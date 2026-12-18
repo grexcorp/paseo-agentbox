@@ -26,19 +26,22 @@ A value drawn as a piece carries its words (`spoken`), which the type `Fact` nee
 no line is read as the tab alone; Connections' view model gives them: an account's name, then how it is used (its first
 letter in lower case), or without an account how it gets none; the services' chips, or what it says without them.
 Boxes' More, Connections' More, Scheduled runs' More (a run's, and a Needs a look row's) and Messages' More (the
-job card's) draw it; no tab draws a More line of its own: no client file but `client/visuals.tsx` sizes a view by
-`MORE_LINE`, `MORE_LABEL` or `moreLabel` (under any import name), and in the Boxes, Connections, Scheduled runs,
-Messages and threads screens a More's lines, found by type, go only to `Facts`, `ProjectFacts` or `MoreDetails`, each of
-which draws one `Facts`.
+job card's) draw it; no tab draws a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
+`MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Connections, Scheduled runs,
+Messages and threads screens a More's lines, found by type, go only to `Facts`, `ProjectFacts` or `MoreDetails`, each
+of which draws one `Facts`.
 
 **Test:**
 
 - "L1: every More is the one panel: inset by the card's padding, on the card's fill, the label in a MORE_LABEL column,
   lines MORE_LINE high with a hairline between"
-- "L1: the More check finds a hand-drawn More line: a view sized as one, a More's lines drawn by hand or handed
-  elsewhere"
-- "L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in
-  Boxes, Connections, Scheduled runs, Messages and the threads screen is a Facts"
+- "L1: the More check finds a More's lines drawn by hand or handed elsewhere"
+- "L1: no hand-drawn More line: every More panel in Boxes, Connections, Scheduled runs, Messages and the threads screen
+  is a Facts"
+- in `test/import-allowlist.test.ts`: "L12: the import allowlist keeps the More line's, the pills' and the account
+  mark's measures to the building blocks, in every form a view sized as a More line took", "L12: the import allowlist
+  gives the More line's measures to client/visuals.tsx alone: another building block that sizes a view as a More line
+  is refused, however it takes the name"
 - "L1: Learn More's row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has
   one"
 - in `test/connections.list.test.ts`: "L1: a More line that leads to another tab is pressed as a whole, read with its
@@ -326,6 +329,11 @@ counted at the file that imports it. No group may use `react-native-svg` or an i
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
 no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `PROJECT_CARD_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`,
 `openCardEdge` or `strongerColors`, only the edges block and `quietTextColor`.
+The measures of a More line (`MORE_LINE`, `MORE_LABEL`, `moreLabel`, `MORE_GAP`, `MORE_CHEVRON`, `MORE_BLEED`) are
+`client/visuals.tsx`'s alone, not even another building block's; a pill's colours (`pillColors`) and an account's mark
+(`markColors`, `ACCOUNT_MARK`) are the building blocks' alone. A screen draws them as `Facts`, `StatusPill`,
+`CountPill`, `ToneIcon` (a state's icon in its pill's colour), `AccountMark` or `AccountPiece`, and takes an account's
+map line as `accountLineColor` and the room of its mark as `accountMarkRoom`.
 
 **Test:**
 
@@ -337,4 +345,7 @@ no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `PROJECT_CARD_RADIUS`,
   element too), renamed, required or loaded, an intrinsic svg element", "L12: the import allowlist keeps Animated to
   client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is refused in a screen and
   in another building block", "L12: a screen reaches no radius and no card line: the raw radii and the line colours
-  are refused in every form, the edges block passes"
+  are refused in every form, the edges block passes", "L12: the import allowlist keeps the More line's, the pills' and
+  the account mark's measures to the building blocks, in every form a view sized as a More line took", "L12: the
+  import allowlist gives the More line's measures to client/visuals.tsx alone: another building block that sizes a
+  view as a More line is refused, however it takes the name"

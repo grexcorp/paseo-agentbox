@@ -1483,7 +1483,7 @@ function linesCheck(screen: string): void {
   // A route's line in its state's colour: the warning colour where it does not work, strong in the text colour.
   assert.equal(
     only("colorOf"),
-    "(line: MapEdge) => line.route !== undefined ? routeLineColor(line.route.tone, line.strong, theme.colors) : !line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong",
+    "(line: MapEdge) => line.route !== undefined ? routeLineColor(line.route.tone, line.strong, theme.colors) : !line.strong ? colors.faint : line.slot !== null ? accountLineColor(line.slot, theme.colors) : colors.strong",
   );
   // Strong lines last, over the faint ones.
   assert.equal(
@@ -1686,10 +1686,10 @@ test("a project's node is as tall as its ports need (projectNodeHeight of the ma
   const node = functionIn("client/connections-screen.tsx", "MapNodeButton");
   const style = returnedJsx(node)[0]!.elements[0]!.values.get("style") as ts.ArrowFunction;
   assert.equal(objectOf(style.body).get("height"), "height ?? undefined");
-  const within = jsxIn(node, "Icon").filter((i) => i.attributes.get("name") === '"Repeat"');
+  const within = jsxIn(node, "ToneIcon").filter((i) => i.attributes.get("name") === '"Repeat"');
   assert.deepEqual(
-    within.map((i) => i.attributes.get("color")),
-    ["pillColors(node.within.tone, theme.colors).text"],
+    within.map((i) => i.attributes.get("tone")),
+    ["node.within.tone"],
   );
   // The legend says what a route's line and one that does not work look like, in their colours.
   const legend = jsxIn(panel, "LegendLine").map((e) => [e.attributes.get("color"), e.attributes.get("label")]);

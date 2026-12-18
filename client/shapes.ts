@@ -63,3 +63,8 @@ export const PROJECT_MARK = { size: 16, gap: 8 } as const;
  * `size` (at scale 1, drawn at `px` of it), and the gap between it and the name.
  */
 export const ACCOUNT_MARK = { size: 18, gap: 6 } as const;
+
+/** The room an account's mark takes before its name at an Interface size: the mark and the gap after it. */
+export function accountMarkRoom(s: Grow): number {
+  return s.px(ACCOUNT_MARK.size) + ACCOUNT_MARK.gap;
+}

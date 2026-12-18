@@ -615,8 +615,10 @@ Labels live in the texts modules or at the button.
 **How it is handled:**
 
 Errors are built in one place (`toError` in `server/infisical.ts`), which removes secrets before shortening.
+A log line describes an error through `server/log-text.ts`: `failure` gives its code or class name, never its
+message; `infisicalFailure` gives an error from Infisical as the text `toError` left of it.
 Never log request or response objects whole.
-The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts`: its
+The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts` (that `failure`): its
 code or class name, never its message, and it never throws, so a log line built in a catch handler cannot raise a new
 error with any text.
 A failure of Paseo's CLI, whose output can repeat an argument such as a prompt, is made of fixed words, codes and
@@ -640,6 +642,9 @@ A text that reaches `log` through a variable is not seen by it.
 One sink (`logSink` in `server/plugin.ts`) puts every line on one line with the one rule (`oneLine` in
 `shared/one-line.ts`) and cuts it to `LOG_LINE_MAX`, before it reaches the log.
 Each value in a log text goes through `logPart`, which keeps it on one line and short.
+`server/log-text.ts` is the one maker of `LogText`, the type of a log line's text; a value placed in a line by its
+builders (`logLine`, `outside`, `failure`, `infisicalFailure`) is a `LogText`, a string is not, so the typecheck finds a
+value without a builder once the parts and the sink take only `LogText` (invariants LG1 and LG2).
 The Switchboard part uses the same rule: its modules log only through `log` in `createSwitchboard`
 (`server/switchboard/index.ts`), which puts the whole line on one line with that `oneLine` (re-exported by
 `server/switchboard/texts.ts`; where else the part uses it: invariants LG1 to LG3) and
@@ -1101,16 +1106,18 @@ screens' import graphs
 through shorthands and a More line's jump (`test/ui-texts.test.ts`); L3's radius check, with the type checker by the
 declaration a radius stands for, also through the type scale's `px`; L10's type size check, with the type checker
 through the type scale's `px` and the variables a size names (in a screen the text and field blocks' style types and
-the import allowlist also refuse a size by hand, L10's test in `test/import-allowlist.test.ts`); L1's More check (a view sized by `MORE_LINE` or
-`MORE_LABEL` under any import name, and a More's lines found by type and handed only to `Facts`); L1's shape of the
+the import allowlist also refuse a size by hand, L10's test in `test/import-allowlist.test.ts`); L1's More check (a
+More's lines found by type and handed only to `Facts`); L1's shape of the
 panel and of a line; L4's account piece without a mark; L8's map node name; the check that a `WordSlot` hides its
 sizers and that none of them can be pressed or focused, following the consts its sizers name (`test/look.test.ts`);
 L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under any import name, through a namespace or run-time
 import of Paseo's UI module), and its checks of the mark's shape and of the places it stands, also the places that
 name a project through `ProjectName` (`test/project-mark.test.ts`); L12's import allowlist, which follows each name a
 client file takes through renamed, default and namespace imports, a namespace's members, re-exports and other client
-files, and a member or destructured name of what `require()` and `import()` return, to its module, and keeps
-`Animated` to `client/soft.tsx`, the one home that moves a value (L11) (`test/import-allowlist.test.ts`); TH3's check
+files, and a member or destructured name of what `require()` and `import()` return, to its module, keeps
+`Animated` to `client/soft.tsx`, the one home that moves a value (L11), and keeps a More line's measures to
+`client/visuals.tsx` and a pill's and an account mark's to the building blocks, so a view sized as a More line
+anywhere else is refused by its import (`test/import-allowlist.test.ts`); TH3's check
 of the threads screen's registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed
 waits in the tests (`test/harness.test.ts`,
 the forms it sees and misses in the comment of `fixedWaits`); N8's check that the wide row's and a More line's
@@ -1184,7 +1191,7 @@ way.
   type size check finds a text size or line height written by hand, however it is written", "L10: the field height
   check finds a text field whose height does not grow with its text, however its style is written", "L2's check reads
   code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line drawn by hand", "L1:
-  the More check finds a hand-drawn More line: a view sized as one, a More's lines drawn by hand or handed elsewhere",
+  the More check finds a More's lines drawn by hand or handed elsewhere",
   "a WordSlot's sizers are hidden on the web (aria-hidden), on iOS and on Android, and none of them can be pressed or
   focused", "L11: the gap check finds a SoftPart in a container that spaces its children with a gap"
   (`test/look.test.ts`)
@@ -1201,7 +1208,11 @@ way.
   refused in a screen and in another building block", "L12: a screen reaches no radius and no card line: the raw radii
   and the line colours are refused in every form, the edges block passes", "L10: in a screen, the allowlist or the
   type checker refuses each form of the L10 checks' self-tests but a field held by a view or a Pressable of a fixed
-  height; a field's size or height set to undefined is let through" (`test/import-allowlist.test.ts`)
+  height; a field's size or height set to undefined is let through", "L12: the import allowlist keeps the More
+  line's, the pills' and the account mark's measures to the building blocks, in every form a view sized as a More line
+  took", "L12: the import allowlist gives the More line's measures to client/visuals.tsx alone: another building block
+  that sizes a view as a More line is refused, however it takes the name"
+  (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
 - "L6: the label check reads a literal given to titleCase or asWritten as written, follows a shorthand, and follows a

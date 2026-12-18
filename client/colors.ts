@@ -301,6 +301,11 @@ export function markColors(slot: number, colors: Colors): { fill: string; text: 
   return { fill: list[((slot % list.length) + list.length) % list.length]!, text: dark ? "#111111" : "#ffffff" };
 }
 
+/** An account's strong line on the Connections map: the fill of its mark (`markColors`). */
+export function accountLineColor(slot: number, colors: Colors): string {
+  return markColors(slot, colors).fill;
+}
+
 /**
  * The edge of an opened card, so it is plain which card the details shown belong to: the text
  * colour in a light theme, the muted text colour (a light grey) in a dark one, where the text

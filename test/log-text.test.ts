@@ -1,0 +1,165 @@
+// The text module (`server/log-text.ts`): the one maker of `LogText`, the type of a log line's text. Its builders
+// keep every text on one line and short (LG1), and an error from Infisical only as `toError` left it, without the
+// secrets of its request (S6).
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import fc from "fast-check";
+import { failure, infisicalFailure, logLine, outside, type LogText } from "../server/log-text";
+import { logSink } from "../server/plugin";
+import { InfisicalClient, InfisicalError } from "../server/infisical";
+import { LOG_LINE_MAX, LOG_PART_MAX, logPart, oneLine } from "../shared/one-line";
+import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
+import { BREAKS_A_LINE } from "./breaks-a-line";
+import { propertyOptions } from "./property";
+
+const params = propertyOptions({ seed: 20261218, numRuns: 400 });
+
+const MARKER = "...";
+
+const awkward = fc.constantFrom("\n", "\r", "\u0000", "\t", "\u0085", "\u2028", "\u2029", "\u202E", " ", "a", "😀");
+const text = fc.oneof(
+  fc.string({ unit: "binary", maxLength: LOG_PART_MAX + 200 }),
+  fc.string({ unit: awkward, maxLength: LOG_PART_MAX + 200 }),
+);
+
+test("LogText: a string is no LogText, and a log line takes only LogText values", () => {
+  // @ts-expect-error a string is not a LogText; only the builders of server/log-text.ts make one.
+  const plain: LogText = "fixed words";
+  const value = "a value from outside";
+  // @ts-expect-error a value in a log line is a LogText, not a string.
+  const line = logLine`agent ${value} started`;
+  assert.equal(typeof plain, "string");
+  assert.equal(typeof line, "string");
+});
+
+test("LG1 for the builders: outside keeps a value on one line and cut to its cap, as logPart does", () => {
+  assert.equal(outside("a\nb"), "a b");
+  assert.equal(outside(42), "42");
+  assert.equal(outside("a".repeat(LOG_PART_MAX + 1)), `${"a".repeat(LOG_PART_MAX)}${MARKER}`);
+  assert.equal(outside("abcdef", 3), `abc${MARKER}`);
+  fc.assert(
+    fc.property(text, fc.integer({ min: 1, max: 300 }), (value, max) => {
+      for (const [made, cap] of [
+        [outside(value), LOG_PART_MAX],
+        [outside(value, max), max],
+      ] as const) {
+        assert.ok(!BREAKS_A_LINE.test(made), JSON.stringify(made));
+        assert.ok(made.length <= cap + MARKER.length, JSON.stringify(made));
+      }
+      assert.equal(outside(value), logPart(value));
+      assert.equal(outside(value, max), logPart(value, max));
+    }),
+    params,
+  );
+});
+
+test("LG1 for the builders: a log line of fixed words and values is one line, its values as outside made them", () => {
+  assert.equal(logLine`plain words`, "plain words");
+  assert.equal(logLine`agent ${outside("ws\n[agent-vault] fake")} started`, "agent ws [agent-vault] fake started");
+  assert.equal(logLine`${outside("a")} and ${outside(1)}`, "a and 1");
+  fc.assert(
+    fc.property(text, text, (a, b) => {
+      const line = logLine`first ${outside(a)}, then ${outside(b)}: ${failure(new Error(b))}`;
+      assert.ok(!BREAKS_A_LINE.test(line), JSON.stringify(line));
+      assert.equal(line, oneLine(`first ${logPart(a)}, then ${logPart(b)}: error (Error)`));
+    }),
+    params,
+  );
+});
+
+test("failure: an error as its code or class name, never its message, and it never throws", () => {
+  assert.equal(failure(Object.assign(new Error("secret text"), { code: "EACCES" })), "error (EACCES)");
+  assert.equal(failure(Object.assign(new Error("secret text"), { code: 7 })), "error (7)");
+  assert.equal(failure(new TypeError("secret text")), "error (TypeError)");
+  assert.equal(failure(Object.assign(new Error("x"), { code: "two\nlines" })), "error (Error)");
+  assert.equal(failure("secret text"), "error");
+  assert.equal(failure(undefined), "error");
+  const hostile = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error("secret text");
+      },
+      getPrototypeOf() {
+        throw new Error("secret text");
+      },
+    },
+  );
+  assert.equal(failure(hostile), "error");
+  fc.assert(
+    fc.property(fc.anything(), text, (value, message) => {
+      // Only a fixed word with a plain code or class name: no room for the message.
+      assert.match(failure(value), /^error( \((-?[0-9]+|[A-Za-z][A-Za-z0-9_]{0,63})\))?$/);
+      const made = failure(Object.assign(new Error(message), { code: value }));
+      assert.ok(made === "error (Error)" || made === `error (${String(value)})`, JSON.stringify(made));
+    }),
+    params,
+  );
+});
+
+let mock: MockInfisical;
+before(async () => {
+  mock = await new MockInfisical().start();
+});
+after(async () => {
+  await mock.stop();
+});
+
+/** The error of a login Infisical refuses with a text that repeats the request, secret included. */
+async function echoedLoginError(secret: string): Promise<unknown> {
+  mock.loginEcho = true;
+  const client = new InfisicalClient({
+    baseUrl: mock.url,
+    projectId: PROJECT_ID,
+    readCredentials: async () => ({ id: CLIENT_ID, secret }),
+  });
+  try {
+    await client.checkLogin();
+  } catch (error) {
+    return error;
+  } finally {
+    mock.loginEcho = false;
+  }
+  assert.fail("the login was refused");
+}
+
+test("S6 against the builder: an Infisical error that repeats the login keeps neither the secret nor the client ID", async () => {
+  const error = await echoedLoginError(CLIENT_SECRET);
+  assert.ok(error instanceof InfisicalError);
+  const made = infisicalFailure(error);
+  assert.ok(!made.includes(CLIENT_SECRET), made);
+  assert.ok(!made.includes(CLIENT_ID), made);
+  assert.match(made, /\*\*\*/);
+  assert.ok(made.startsWith("Login to Infisical failed"), made);
+  assert.ok(!BREAKS_A_LINE.test(made), JSON.stringify(made));
+});
+
+test("S6 against the builder: a long echoed secret does not reach the text in part", async () => {
+  const secret = Array.from({ length: 60 }, (_, i) => `s${i}x`.padEnd(10, "q")).join("");
+  const made = infisicalFailure(await echoedLoginError(secret));
+  assert.ok(!made.includes(secret.slice(0, 20)), made);
+  assert.ok(made.length <= LOG_PART_MAX + MARKER.length, made);
+});
+
+test("infisicalFailure: another error than Infisical's is its code or class name, as failure gives it", () => {
+  assert.equal(infisicalFailure(new Error("secret text")), "error (Error)");
+  assert.equal(infisicalFailure(Object.assign(new Error("secret text"), { code: "ENOENT" })), "error (ENOENT)");
+  assert.equal(
+    infisicalFailure(new InfisicalError("Infisical refused GET /x\n[agent-vault] fake", 403, "Forbidden")),
+    "Infisical refused GET /x [agent-vault] fake",
+  );
+});
+
+test("LG2: the sink gives the same line for a LogText as for a string of the same content", () => {
+  const lines: string[] = [];
+  const log = logSink((line) => lines.push(line));
+  const value = `ws\n${"x".repeat(LOG_LINE_MAX)}`;
+  const made = logLine`agent ${outside(value, LOG_LINE_MAX + 10)} started`;
+  log(made);
+  log(String(made));
+  log(logLine`plain words`);
+  log("plain words");
+  assert.equal(lines[0], lines[1]);
+  assert.equal(lines[2], lines[3]);
+  assert.equal(lines[0]!.length, LOG_LINE_MAX + MARKER.length);
+});
