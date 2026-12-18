@@ -72,3 +72,37 @@ export function typeScale(fontSize: PluginFontSizes | undefined): TypeScale {
     px,
   };
 }
+
+/** The scale's text sizes a text names. */
+export type TextSize = "small" | "smallPlus" | "base" | "title" | "number";
+
+/** The scale's line heights a text names; `smallPlus` is a row's quiet line under its title (19 at scale 1). */
+export type TextLine = "small" | "smallPlus" | "base" | "title" | "number";
+
+const LINES: Readonly<Record<TextLine, (scale: TypeScale) => number>> = {
+  small: (scale) => scale.smallLine,
+  smallPlus: (scale) => scale.px(19),
+  base: (scale) => scale.baseLine,
+  title: (scale) => scale.titleLine,
+  number: (scale) => scale.numberLine,
+};
+
+/**
+ * The text size and line height a text names, at the type scale `scale`; without a line, no line height at all (the
+ * text keeps the one its font gives). Pure, for the tests.
+ */
+export function textOf(
+  size: TextSize,
+  line: TextLine | undefined,
+  scale: TypeScale,
+): { fontSize: number; lineHeight?: number } {
+  return line === undefined ? { fontSize: scale[size] } : { fontSize: scale[size], lineHeight: LINES[line](scale) };
+}
+
+/** The height of a one-line text field and of the round search field, at scale 1. */
+const FIELD_HEIGHTS = { field: 36, search: 34 } as const;
+
+/** A field's text size and height at the type scale `scale`: the base size, and its height grown with it. Pure, for the tests. */
+export function fieldOf(kind: keyof typeof FIELD_HEIGHTS, scale: TypeScale): { height: number; fontSize: number } {
+  return { height: scale.px(FIELD_HEIGHTS[kind]), fontSize: scale.base };
+}
