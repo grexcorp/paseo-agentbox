@@ -1,0 +1,61 @@
+# A request of Paseo with no deadline for the whole of it
+
+So it outlives the 30 s Paseo gives one request: a sum of bounded steps, a shared queue, or a call with no bound; also
+a remaining time with a floor (a time limit raised to a least amount once it has run out, so a fast call begins after
+it and the flow decides and writes on), and a bound only stated, not measured (a handler's `HookShare.boundMs` that
+nothing checks it keeps)
+
+**How it is handled:**
+
+The budget sits at the one place every registration passes, `PluginStop.host` in `server/stop.ts`:
+`PASEO_REQUEST_BUDGET_MS` (25 s, below Paseo's 30 s).
+An RPC or a usage read answers "The plugin did not answer in time" once it has run out; each hook handler is
+registered with its share (`HookShare`, required: a share left to be the rest of the budget once fell below its
+handler's own limit, the Switchboard part's `turnAfterMs` of 20 s after the Claude accounts' 10 s, as they were then)
+and answers `undefined` once that has run out, or throws for a launch hook (`LaunchHook`, a hook whose answer can
+carry `env`, named by type), so Paseo fails the launch rather than start it without its session, and registering
+throws when the shares of one hook's handlers together pass the budget, as Paseo calls one plugin's handlers of a hook
+one after another in one request.
+Either way the work runs on, counted by the stop.
+Work longer than a request runs after the answer as background work the stop counts (`StopState.background`: a
+switch's reopening after a failed turn) or waits a bounded time (a check's wait for the resumes its checks let go on;
+opening an agent again and telling it to go on).
+A source check fails on `handle` or `addHook` reached anywhere but on that host.
+Every hook registration names the handler's own bound (`HookShare.boundMs`, from the constants of its time limits: a
+launch's `HOOK_BUDGET_MS`, an agent's account decision at its open, `OPEN_ACCOUNT_MS`, the read of the settings
+included, the Switchboard part's `turnAfterMs` with the one write that may be under way then), and registering throws
+unless that bound and `HOOK_MARGIN_MS` stay within its share, so a handler's own failure path still decides first and
+a raised constant fails at the start; the Switchboard part's hook handlers take both from their limits in one place
+(`hookShares` in `server/switchboard/limits.ts`), so a limit that does not fit fails the registration; a handler whose
+work may take longer hands it on with `answerWithin` and answers within its bound.
+The Switchboard part's RPCs keep to `rpcMs`; an open past its account's bound decides with what it knows, and nothing
+of it runs later.
+Every remaining time lives in one module, `server/deadline.ts`, on the monotonic clock, as the share's timers are (a
+wall clock set back during a turn once let the turn handler's reads run past `turnAfterMs` and its share): a
+`Deadline` started with its limit gives each call the smaller of its own limit and what is left, and once it has run
+out it fails closed with no floor (no limit is given, no call begins, a signal is already aborted; a floor of 1 ms
+once let fast reads after `turnAfterMs` decide and write on to twice the turn handler's bound, and the connection
+test's 500 ms let it fetch a session after its total); its one exception is `cleanup`, a fixed time for the revoke of
+the connection test's session after the total.
+The Switchboard part's turn handler, its RPCs (their reads, writes, CLI calls and the wait for the settings applies),
+its open's instructions, an open's Claude account decision and the connection test run on it; a source check
+(`test/deadline-source.test.ts`) fails on `performance.now` or a call `Date.now()` in `server/` or `shared/` outside
+it, and on `Math.max(<number literal>, …)` of a difference with a clock reading.
+A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
+its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
+`server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line
+(`boundChecked` in `test/harness.ts`), naming the lines. It is measured on the clock whose timers end the handler at its
+bound: a registration whose handler ends through `later` alone (`answerWithin`) names `laterClock(later)` as
+`HookShare.clock`, so a test whose `later` never fires does not measure the handler against real time; a handler that
+ends on the monotonic clock's time limits, also in part (an agent's open: its launch time limit beside the account
+decision timed by `later`), names none.
+
+**Covered by:**
+
+- RB1-RB4 (`test/call-budget.test.ts`, with "RB2: a hook handler still running past its own bound is measured: the
+  stop logs one line that names the hook, and none for a handler that keeps it"), SR8 (`test/sb-time-limits.test.ts`,
+  the fast reads and slow writes and their random durations, and the two RPCs that wait past their limit), "RB2: an
+  open whose account decision has passed its bound starts no lookup of the agent's model and no check after it"
+  (`test/claude.plugin.test.ts`), "connection test: no step begins after the test's total, while each call answers
+  within its step's limit" and "connection test with the default limits on a clock the test moves: no step begins
+  after the total (…)" (`test/connection-test.test.ts`), `test/deadline.test.ts` and `test/deadline-source.test.ts`
