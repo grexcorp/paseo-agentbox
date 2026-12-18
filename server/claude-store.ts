@@ -11,8 +11,8 @@ import {
 } from "../shared/claude-model";
 import { accountNameSchema } from "../shared/claude-settings";
 import { modelIdSchema, readingSchema, switchEventSchema, type SwitchEvent } from "../shared/claude-rpc";
-import { logPart, messageOf } from "../shared/one-line";
 import type { DataFolder } from "./data-dir";
+import { failure, logLine, outside, type LogText } from "./log-text";
 
 export type { SwitchEvent };
 
@@ -92,7 +92,7 @@ export class ClaudeStore {
 
   constructor(
     private readonly folder: DataFolder,
-    private readonly log: (message: string) => void,
+    private readonly log: (text: LogText) => void,
   ) {
     this.path = join(folder.dir, "claude-accounts.json");
     this.waitingPath = join(folder.dir, "claude-waiting.json");
@@ -112,7 +112,7 @@ export class ClaudeStore {
       return schema.parse(JSON.parse(await readFile(path, "utf8")));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-        this.log(`could not read ${logPart(path)}; starting without ${logPart(what)}`);
+        this.log(logLine`could not read ${outside(path)}; starting without ${outside(what)}`);
       return null;
     }
   }
@@ -253,9 +253,7 @@ export class ClaudeStore {
   /** Writes `content()` as it is when the write's turn comes; writes run one after another. */
   private write(path: string, content: () => unknown): Promise<void> {
     const next = this.chain.then(() => this.folder.write(path, JSON.stringify(content()) + "\n", 0o600));
-    this.chain = next.catch((error: unknown) =>
-      this.log(`could not write ${logPart(path)}: ${logPart(messageOf(error))}`),
-    );
+    this.chain = next.catch((error: unknown) => this.log(logLine`could not write ${outside(path)}: ${failure(error)}`));
     return this.chain as Promise<void>;
   }
 }

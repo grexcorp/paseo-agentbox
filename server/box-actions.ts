@@ -6,8 +6,8 @@ import {
   type BoxActionAnswer,
   type BoxJob,
 } from "../shared/box-actions";
-import { logPart } from "../shared/one-line";
 import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
+import { logLine, outside, type LogText } from "./log-text";
 
 /** How long an action may take; then its process group is killed. After a normal end nothing is killed. */
 export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
@@ -35,7 +35,7 @@ const IN_USE = "is in use";
 export interface BoxActionsOptions {
   /** The one runner of the box command, shared with the list; it holds the stop check. */
   command: BoxCommand;
-  log: (message: string) => void;
+  log: (text: LogText) => void;
   now?: () => number;
   /** Replace the deadlines of `BOX_ACTION_TIMEOUT_MS`, for tests. */
   timeoutMs?: Partial<Record<BoxAction, number>>;
@@ -71,7 +71,7 @@ export class BoxActions {
     if (command.stopping) return { ok: false, reason: "stopping" };
     const program = command.program();
     if (!program.ok) {
-      if (program.reason === "notAbsolute") log(`box action: ${logPart(NOT_ABSOLUTE)}`);
+      if (program.reason === "notAbsolute") log(logLine`box action: ${outside(NOT_ABSOLUTE)}`);
       return { ok: false, reason: "unavailable" };
     }
     const plan = boxActionArgv(input);
@@ -97,7 +97,9 @@ export class BoxActions {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
       log(
-        `box action: ${logPart(plan.argv.join(" "))}: ${logPart(state === "inUse" ? "in use" : state)}${detail ? ` (${logPart(detail)})` : ""}`,
+        detail
+          ? logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)} (${outside(detail)})`
+          : logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)}`,
       );
       // Moved to the end, so the finished jobs stay in the order they ended.
       this.jobs.delete(plan.name);

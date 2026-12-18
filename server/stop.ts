@@ -11,8 +11,8 @@ import type {
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
-import { logPart } from "../shared/one-line";
 import { Deadline, MONOTONIC, type Clock } from "./deadline";
+import { logLine, outside, type LogText } from "./log-text";
 
 /**
  * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
@@ -156,8 +156,8 @@ export const BOUND_SLACK_MS = 100;
 export const BOUND_PASSED = "still runs past its own bound";
 
 /** The one line the stop logs when a handler of `hook` still runs `BOUND_SLACK_MS` after its own bound of `boundMs`. */
-export const boundPassedText = (hook: string, boundMs: number): string =>
-  `a handler of ${logPart(hook)} ${BOUND_PASSED} of ${boundMs} ms`;
+export const boundPassedText = (hook: string, boundMs: number): LogText =>
+  logLine`a handler of ${outside(hook)} ${outside(BOUND_PASSED)} of ${outside(boundMs)} ms`;
 
 /**
  * A hook handler's share of the request budget, with the handler's own bound within it. Every registration names
@@ -296,14 +296,14 @@ export class PluginStop implements Landing, StopState {
   private readonly measuring = new Set<() => void>();
   private readonly timer: Timer;
   private readonly clock: Clock;
-  private readonly log: (line: string) => void;
+  private readonly log: (line: LogText) => void;
 
   /**
    * `options.timer` times the request budget; a timer by default, replaceable for tests. `options.clock` times each
    * hook handler's own bound where its registration names no clock (`HookShare.clock`), the monotonic clock by default. `options.log` gets the line of a handler still running
    * past its bound (`boundPassedText`); without one, nothing is logged (the plugin hands in its log sink).
    */
-  constructor(options: { timer?: Timer; clock?: Clock; log?: (line: string) => void } = {}) {
+  constructor(options: { timer?: Timer; clock?: Clock; log?: (line: LogText) => void } = {}) {
     this.timer = options.timer ?? timer;
     this.clock = options.clock ?? MONOTONIC;
     this.log = options.log ?? (() => undefined);

@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { failure, infisicalFailure, logLine, outside, type LogText } from "../server/log-text";
 import { logSink } from "../server/plugin";
+import type { BoxSourceOptions } from "../server/box-source";
 import type { SwitchboardDeps } from "../server/switchboard/index";
 import type { ListenerDeps } from "../server/switchboard/listener";
 import type { RequestContext } from "../server/switchboard/request-decision";
@@ -189,4 +190,13 @@ test("LG2: the sink gives the same line for a LogText as for a string of the sam
   assert.equal(lines[0], lines[1]);
   assert.equal(lines[2], lines[3]);
   assert.equal(lines[0]!.length, LOG_LINE_MAX + MARKER.length);
+});
+
+test("a part's log takes only a LogText: a string handed to it fails the typecheck", () => {
+  const lines: string[] = [];
+  const log: BoxSourceOptions["log"] = (line) => lines.push(line);
+  // @ts-expect-error a string is no LogText; only the builders here make one
+  log("box command: plain");
+  log(logLine`box command: ${outside("built")}`);
+  assert.deepEqual(lines, ["box command: plain", "box command: built"]);
 });
