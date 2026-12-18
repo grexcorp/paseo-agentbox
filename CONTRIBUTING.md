@@ -201,8 +201,8 @@ one class meet in a line only when they change the same sentence.
 - [label-casing-drift](docs/classes/label-casing-drift.md): a label's casing drifting per screen; enforced by
   `titleCase` and `asWritten` in `client/ui-texts.ts`, checked by `test/ui-texts.test.ts` (L6).
 - [secrets-in-messages](docs/classes/secrets-in-messages.md): secrets in errors, logs or RPC answers; enforced by
-  `toError` in `server/infisical.ts`, the `LogText` type of `server/log-text.ts`, `failureOf` in
-  `server/switchboard/texts.ts`.
+  `toError` in `server/infisical.ts`, the `LogText` type of `server/log-text.ts`, `RpcError` and `errorText` of
+  `server/stop.ts`, the answers' error fields in `shared/rpc.ts`, `failureOf` in `server/switchboard/texts.ts`.
 - [outside-text-in-log](docs/classes/outside-text-in-log.md): text from outside in a log line; enforced by `logSink` in
   `server/plugin.ts`, `oneLine` in `shared/one-line.ts`, the `LogText` type of `server/log-text.ts` (LG1 to LG3).
 - [child-process-contract](docs/classes/child-process-contract.md): the contract of a child process built in each

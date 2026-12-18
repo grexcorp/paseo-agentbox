@@ -4,6 +4,13 @@ import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box
 import { boxProfileSchema, MAX_PROFILES } from "./box-profiles";
 import { boxSchema } from "./boxes";
 import { cappedArray } from "./capped";
+import type { LogText } from "./log-text";
+
+/**
+ * An error text in an answer: the daemon's handler must give a `LogText` (server/log-text.ts makes it, so no secret
+ * or line break from outside reaches it unless a builder put it there), the app reads a string.
+ */
+const errorText = z.custom<LogText>((value) => typeof value === "string").transform((text): string => text);
 
 export const catalogServiceSchema = z.object({
   name: z.string(),
@@ -30,7 +37,7 @@ export const catalogRpc = defineRpc({
   output: z.object({
     services: z.array(catalogServiceSchema).max(MAX_CATALOG),
     fetchedAt: z.string().nullable(),
-    error: z.string().nullable(),
+    error: errorText.nullable(),
     configProblems: z.array(z.string()),
     hostId: z.string(),
   }),
@@ -55,12 +62,14 @@ export const projectStatusSchema = z.object({
     .object({ expiresAt: z.string().nullable(), createdAt: z.string(), services: z.array(z.string()) })
     .nullable(),
   liveSessions: z.number().int(),
-  lastError: z.object({ message: z.string(), at: z.string() }).nullable(),
+  lastError: z.object({ message: errorText, at: z.string() }).nullable(),
   restartNeeded: restartSchema.nullable(),
   /** The workspace asked about gets no session until someone allows it. */
   untrusted: z.boolean(),
 });
 export type ProjectStatus = z.output<typeof projectStatusSchema>;
+/** The status as the daemon answers it: its last error a `LogText`. */
+export type ProjectStatusAnswer = z.input<typeof projectStatusSchema>;
 
 export const statusRpc = defineRpc({
   name: "agent-vault.status",
@@ -91,9 +100,11 @@ export const testStepSchema = z.object({
   id: z.string(),
   label: z.string(),
   status: z.enum(["ok", "failed", "skipped"]),
-  detail: z.string().nullable(),
+  detail: errorText.nullable(),
 });
 export type TestStep = z.output<typeof testStepSchema>;
+/** A step as the daemon answers it: its detail a `LogText`. */
+export type TestStepAnswer = z.input<typeof testStepSchema>;
 
 export const connectionTestResultSchema = z.object({
   ok: z.boolean(),
@@ -101,6 +112,8 @@ export const connectionTestResultSchema = z.object({
   ranAt: z.string(),
 });
 export type ConnectionTestResult = z.output<typeof connectionTestResultSchema>;
+/** The result as the daemon answers it: each step's detail a `LogText`. */
+export type ConnectionTestAnswer = z.input<typeof connectionTestResultSchema>;
 
 /** Checks the saved setup step by step, with one login and a test session revoked right away. */
 export const testConnectionRpc = defineRpc({
@@ -117,10 +130,12 @@ export const proxyCaStatusSchema = z.object({
   validTo: z.string().nullable(),
   fetchedAt: z.string().nullable(),
   changed: z.object({ at: z.string(), previous: z.string() }).nullable(),
-  error: z.string().nullable(),
+  error: errorText.nullable(),
   plainHttp: z.boolean(),
 });
 export type ProxyCaStatus = z.output<typeof proxyCaStatusSchema>;
+/** The status as the daemon answers it: its error a `LogText`. */
+export type ProxyCaAnswer = z.input<typeof proxyCaStatusSchema>;
 
 /** The proxy CA the plugin hands to launches; can fetch it again or hide the change notice. */
 export const proxyCaRpc = defineRpc({

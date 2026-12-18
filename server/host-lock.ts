@@ -1,3 +1,6 @@
+import { logLine } from "./log-text";
+import { RpcError } from "./stop";
+
 /**
  * The host-level lock around sessions. Launches hold it shared; changes that must not interleave
  * with them (connection change, credential change, stop) hold it exclusively. An
@@ -110,16 +113,16 @@ export class Lease {
   }
 }
 
-export class LockWaitAbortedError extends Error {
+export class LockWaitAbortedError extends RpcError {
   constructor() {
-    super("Gave up waiting for the host lock");
+    super(logLine`Gave up waiting for the host lock`);
     this.name = "LockWaitAbortedError";
   }
 }
 
-export class LeaseEndedError extends Error {
+export class LeaseEndedError extends RpcError {
   constructor() {
-    super("The start ran out of time");
+    super(logLine`The start ran out of time`);
     this.name = "LeaseEndedError";
   }
 }

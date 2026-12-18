@@ -1,12 +1,14 @@
 import { timeoutSignal } from "./lifetime";
 import type { CatalogService } from "../shared/rpc";
 import { SharedRead } from "./shared-read";
-import { messageOf } from "../shared/one-line";
+import type { LogText } from "./log-text";
+import { errorText } from "./stop";
 
 export interface CatalogSnapshot {
   services: CatalogService[];
   fetchedAt: number | null;
-  error: string | null;
+  /** Why the last read failed, as the app shows it; null after a read that worked. */
+  error: LogText | null;
 }
 
 /**
@@ -17,7 +19,7 @@ export interface CatalogSnapshot {
 export class Catalog {
   private services: CatalogService[] = [];
   private fetchedAt: number | null = null;
-  private error: string | null = null;
+  private error: LogText | null = null;
   private readonly reads: SharedRead<CatalogService[]>;
 
   constructor(
@@ -38,7 +40,7 @@ export class Catalog {
           return services;
         },
         (error: unknown) => {
-          this.error = messageOf(error);
+          this.error = errorText(error);
           throw error;
         },
       ),
