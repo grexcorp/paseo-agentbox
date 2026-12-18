@@ -524,8 +524,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   /**
    * `work`, awaited as one step of a decision about an agent: every await of `onTurnFailed`,
-   * `resumeWaiting`, `accountForOpen` and `goOn` goes through here (a source check sees to it), so a
-   * test can change the settings, write to the agent or begin the stop after each (`ClaudeDeps.awaited`).
+   * `resumeWaiting`, `accountForOpen` and `goOn` goes through here (the lint rule invariant/c12-decision
+   * sees to it), so a test can change the settings, write to the agent or begin the stop after each
+   * (`ClaudeDeps.awaited`).
    */
   async function step<T>(name: string, work: Promise<T>): Promise<T> {
     const result = await work;
