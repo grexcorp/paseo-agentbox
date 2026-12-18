@@ -103,11 +103,11 @@ Stage 1 of the Switchboard part tidies up the runs of Paseo's schedules. It know
 workspace. A run of an agent schedule is bound to its project by the schedule's signed mark (SS2); a run of a
 schedule the owner listed is taken as its label names it, since the part cannot check it against the schedule's own
 runs. Paseo reserves labels starting with `paseo.` only against callers that are agents: its caller policy refuses
-them when the request names a calling agent through `callerAgentId` (Paseo 0.21.2,
+them when the request names a calling agent through `callerAgentId` (Paseo 0.21.6,
 `server/agent/agent-caller-policy.js` lines 5-8 and 102-109, used by the agent tools in
 `server/agent/tools/paseo-tools.js` lines 405-411), while a create without `callerAgentId` gets the owner's policy,
 which checks nothing (`agent-caller-policy.js` lines 55-66), and its labels as sent (`server/session.js` lines
-3891-3899, `server/agent/create-agent/intent.js` lines 13-20). `callerAgentId` is a field the client sends itself.
+3906-3914, `server/agent/create-agent/intent.js` lines 13-20). `callerAgentId` is a field the client sends itself.
 Faking a run therefore takes a client of the daemon without `callerAgentId`, that is the owner's rights on the
 daemon, and whoever has them can archive agents and workspaces directly: the detour adds nothing. Agents do not
 reach the daemon: its socket is not in the box, Paseo's agent tools are off and the host's address is blocked, and

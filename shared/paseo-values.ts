@@ -52,7 +52,7 @@ export function writtenModelRef(ref: string): boolean {
 /**
  * A point in time Paseo gives as text (a schedule's `nextRunAt` or `lastRunAt`, an agent's `createdAt` or
  * `archivedAt`), in milliseconds, or null when it cannot be read, which each caller handles in its own words.
- * Paseo 0.21.2 writes a schedule's `nextRunAt` with `toISOString()`, so in UTC with `Z` (premise `iso-time-z` in the
+ * Paseo 0.21.6 writes a schedule's `nextRunAt` with `toISOString()`, so in UTC with `Z` (premise `iso-time-z` in the
  * upstream watch); an offset such as `+02:00` is read as the same instant all the same. Compared as an instant and
  * shown only through the client's clock (`client/clock.ts`) or as a span ("3 h ago"), never cut from the text.
  */

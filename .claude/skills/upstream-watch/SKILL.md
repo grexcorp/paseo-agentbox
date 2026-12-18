@@ -48,12 +48,12 @@ Kept here; a run does not derive them anew.
   notifications once the stop has begun, also those of work under way, and its writes once the stop is over
   (invariants P1 to P3). It answers every request within `PASEO_REQUEST_BUDGET_MS` (25 s, `server/stop.ts`,
   RB1-RB4), below the time Paseo gives a request (`REQUEST_TIMEOUT_MS`, 30 s, `requestTimeoutMs` in
-  `packages/server/src/server/plugins/runtime.ts` as of 0.21.2, also for usage reads and hooks): it relies on
+  `packages/server/src/server/plugins/runtime.ts` as of 0.21.6, also for usage reads and hooks): it relies on
   Paseo calling one plugin's handlers of a hook one after another in one request and checking for its cancel
   (`throwIfAborted`) before each (`invoke` in `packages/server/src/server/plugins/lifecycle`), so the shares of
   one hook's handlers together stay within the budget. A launch hook whose share runs out throws
 (`LaunchHook`, RB2): it relies on Paseo failing the launch on a hook's error (`before` in
-`packages/server/src/server/plugins/runtime.ts`, `open` in `.../plugins/session-attachments.ts`, as of 0.21.2)
+`packages/server/src/server/plugins/runtime.ts`, `open` in `.../plugins/session-attachments.ts`, as of 0.21.6)
 and calling no handler after the one that threw (`invoke` and `openSession` in `.../plugins/lifecycle`, which
 `test/call-budget.test.ts` models), so a launch that goes on after its hook threw is a finding, as is a hook added to the SDK whose answer has `env`
 (the typecheck of `LAUNCH_HOOKS` fails on it). Its message (`PluginLateLaunchError`) is written to follow what
@@ -97,7 +97,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
   (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
-  as of 0.21.2): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
+  as of 0.21.6): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
   the profile and memory changes take minutes; a limit below about 5 s would cut off the boxes list (its runs,
   `ls` and `profiles` at the same time, may take 5 s); `useProjects` with `groupBy`
   (`client/tab-projects.ts`, for the Boxes and Connections tabs) and
@@ -152,7 +152,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   contribute (`addTheme`; `packages/app/src/plugins/themes/`, colours checked by `HexColorSchema` in
   `packages/protocol/src/messages.ts`: `#rgb`, `#rrggbb`, `#rrggbbaa`, so `surface0` may have alpha, which
   `client/colors.ts` drops): colours as CSS strings in a form
-  `client/colors.ts` reads (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`; as of 0.21.2 the built-in
+  `client/colors.ts` reads (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`; as of 0.21.6 the built-in
   themes' `border` is a translucent `rgba()` derived on `surface0`, the rest six-digit hex). A colour in another
   form (`hsl()`, `oklch()`, a CSS variable) is left as it is, so the plugin's card lines fall back to Paseo's border
   and its status pills lose their tint. `test/visuals.test.ts` holds the built-in themes' values: new or changed
@@ -171,7 +171,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `windows`, `runsOutAt`, `planLabel`, `details`, `observedAt`; since 0.21 Paseo keeps the account list of
   `discover` for 60 s and clears it when a plugin setting, the plugin switch or the providers change); the open
   hook seeing a reload as a new open. A decision about an agent counts its messages, closes and archives
-  (`AgentChanges`) and relies on how Paseo sends them (as of 0.21.2, in `packages/server/src/server/agent/agent-manager.ts`
+  (`AgentChanges`) and relies on how Paseo sends them (as of 0.21.6, in `packages/server/src/server/agent/agent-manager.ts`
   and `session.ts`): an archive of an open agent sends `agent.archive.after` and then, as it closes the agent,
   `agent.close.after` (`archiveAgentUnlocked`, `persistArchivedRecord`, `closeAgentRuntime`, `emitClosedAgent`)
   (premise `archive-then-close`: `packages/server/src/server/agent/agent-manager.ts`); a reload (`refreshAgentFromPersistence`, `unarchiveAgentState`) un-archives the
@@ -265,7 +265,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `@getpaseo/protocol/schedule/cron-expression` (numbers, `*`, ranges, steps, lists; a field starting with `*` is a
   wildcard, and with either day field one both must match), runs on whole local minutes after the creation, and the
   zone's offset from UTC read with `Intl`'s `timeZoneName: "longOffset"` floored to whole minutes
-  (`createCronOffsetReader` in `packages/server/src/server/schedule/cron.ts`, the same in 0.20.3 and 0.21.2); a
+  (`createCronOffsetReader` in `packages/server/src/server/schedule/cron.ts`, the same from 0.20.3 to 0.21.6); a
   schedule completes at its expiry before a run due at the same moment; `create` trims the name and prompt at both
   ends only, so the mark at the name's end arrives whole; `ls --json` lists every schedule unpaged, a row each as
   `toScheduleRow` builds it (`ScheduleRow` in `packages/cli/src/commands/schedule/shared.ts`), of which the plugin

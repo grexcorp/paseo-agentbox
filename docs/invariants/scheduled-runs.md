@@ -10,7 +10,7 @@ meaning: `test/sb-stage1.test.ts`, `test/sb-stage1-last-check.test.ts`, `test/sb
 
 Not covered, a boundary of Paseo ([security](../security.md), "Scheduled runs"): a run is known by its label
 `paseo.schedule-id`, and for a schedule the owner listed nothing binds the run to that schedule's project. Paseo
-0.21.2 refuses `paseo.` labels only from callers that name a calling agent (`callerAgentId`); a client's create
+0.21.6 refuses `paseo.` labels only from callers that name a calling agent (`callerAgentId`); a client's create
 without it (the owner's rights on the daemon) can set the label. A run of an agent schedule is bound to its project
 by the mark (SS2).
 
