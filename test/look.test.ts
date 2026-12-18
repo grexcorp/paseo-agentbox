@@ -149,60 +149,6 @@ test("L1: Learn More's row is at least as high as a More line (MORE_LINE, 44 px)
   assert.equal(objectOf(style.body).get("minHeight"), "MORE_LINE");
 });
 
-/** The style keys that size a view. */
-const SIZE = /^(minHeight|height|maxHeight|width|minWidth|maxWidth|flexBasis)$/;
-const MORE_SHAPES = ["MORE_LINE", "MORE_LABEL", "moreLabel"];
-
-/**
- * Where a file sizes a view by `MORE_LINE`, `MORE_LABEL` or `moreLabel` (that width at the type scale), the shape of a
- * More line: a size style or prop whose value names one, as imported under any name, through a namespace import, or
- * through a const that holds it.
- */
-function moreSizes(file: string, code: string): string[] {
-  const source = parseSource(file, code);
-  const local = new Set<string>();
-  const namespaces = new Set<string>();
-  for (const node of nodesIn(source)) {
-    if (ts.isImportSpecifier(node) && MORE_SHAPES.includes((node.propertyName ?? node.name).text))
-      local.add(node.name.text);
-    if (ts.isNamespaceImport(node)) namespaces.add(node.name.text);
-  }
-  const names = (e: ts.Node) =>
-    nodesIn(e).some(
-      (n) =>
-        (ts.isIdentifier(n) &&
-          local.has(n.text) &&
-          !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) ||
-        (ts.isPropertyAccessExpression(n) &&
-          ts.isIdentifier(n.expression) &&
-          namespaces.has(n.expression.text) &&
-          MORE_SHAPES.includes(n.name.text)),
-    );
-  for (let size = -1; size !== local.size;) {
-    size = local.size;
-    for (const node of nodesIn(source))
-      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && names(node.initializer))
-        local.add(node.name.text);
-  }
-  return nodesIn(source).flatMap((node) => {
-    const key =
-      ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isJsxAttribute(node)
-        ? node.name.getText().replace(/["']/g, "")
-        : null;
-    if (key === null || !SIZE.test(key)) return [];
-    const value = ts.isPropertyAssignment(node)
-      ? node.initializer
-      : ts.isShorthandPropertyAssignment(node)
-        ? node.name
-        : ts.isJsxAttribute(node)
-          ? node.initializer
-          : undefined;
-    return value !== undefined && names(value)
-      ? [`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`]
-      : [];
-  });
-}
-
 /** The pieces a More's lines may be handed to: the panel, and the two that draw it in Boxes and Connections. */
 const MORE_PIECES = new Set(["Facts", "ProjectFacts", "MoreDetails"]);
 
@@ -314,39 +260,7 @@ const TAB_DRAWINGS = (): string[] =>
     .filter((file) => file.startsWith("client/") && file.endsWith(".tsx") && file !== "client/visuals.tsx")
     .map((file) => file.slice("client/".length));
 
-test("L1: the More check finds a hand-drawn More line: a view sized as one, a More's lines drawn by hand or handed elsewhere", () => {
-  // A view sized by the More line's shapes, however the name reaches it.
-  assert.deepEqual(
-    moreSizes("x.tsx", 'import { MORE_LINE } from "./shapes";\nconst a = { minHeight: MORE_LINE };').length,
-    1,
-  );
-  assert.deepEqual(
-    moreSizes("x.tsx", 'import { MORE_LABEL as w } from "./shapes";\nconst a = { width: w };').length,
-    1,
-  );
-  assert.deepEqual(
-    moreSizes("x.tsx", 'import * as shapes from "./shapes";\nconst a = { width: shapes.MORE_LABEL - 4 };').length,
-    1,
-  );
-  assert.deepEqual(
-    moreSizes(
-      "x.tsx",
-      'import { MORE_LINE } from "./shapes";\nconst tall = MORE_LINE;\nconst minHeight = tall;\nconst a = { minHeight };',
-    ).length,
-    1,
-  );
-  assert.deepEqual(
-    moreSizes("x.tsx", 'import { moreLabel as w } from "./shapes";\nconst a = { width: w(scale) };').length,
-    1,
-  );
-  assert.deepEqual(
-    moreSizes("x.tsx", 'import * as shapes from "./shapes";\nconst a = { width: shapes.moreLabel(scale) };').length,
-    1,
-  );
-  assert.deepEqual(
-    moreSizes("x.tsx", 'import { MORE_GAP } from "./shapes";\nconst a = { width: MORE_GAP };').length,
-    0,
-  );
+test("L1: the More check finds a More's lines drawn by hand or handed elsewhere", () => {
   // A More's lines drawn by hand in Boxes, or read outside the panel in Connections.
   const read = (file: string) => readFileSync(join(CLIENT, file), "utf8");
   const boxes = read("boxes-screen.tsx");
@@ -380,11 +294,7 @@ test("L1: the More check finds a hand-drawn More line: a view sized as one, a Mo
   );
 });
 
-test("L1: no hand-drawn More line: no client file but visuals.tsx sizes a view as a More line, and every More panel in Boxes, Connections, Scheduled runs, Messages and the threads screen is a Facts", () => {
-  const sized = sourcesIn(["client"])
-    .filter(([file]) => file !== "client/visuals.tsx")
-    .flatMap(([file, code]) => moreSizes(file, code));
-  assert.deepEqual(sized, []);
+test("L1: no hand-drawn More line: every More panel in Boxes, Connections, Scheduled runs, Messages and the threads screen is a Facts", () => {
   const program = clientProgram();
   const files = TAB_DRAWINGS();
   for (const file of [

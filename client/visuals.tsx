@@ -97,6 +97,15 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; 
 }
 
 /**
+ * A state's icon without its pill, in the pill's text colour of `tone` (`pillColors`): the tone's own icon, or `name`
+ * where the icon says something of its own. It carries no words; what holds it says them.
+ */
+export function ToneIcon({ tone, name, size, theme }: { tone: Tone; name?: string; size: number; theme: PluginTheme }) {
+  const colors = pillColors(tone, theme.colors);
+  return <Icon name={name ?? colors.icon} size={size} color={colors.text} />;
+}
+
+/**
  * A small round button with a verb on it, in the colours of its kind (`buttonColors`), with an
  * optional icon after the label. Disabled, it is faded and does nothing.
  */
