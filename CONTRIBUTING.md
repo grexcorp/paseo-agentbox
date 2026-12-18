@@ -624,9 +624,11 @@ code or class name, never its message, and it never throws, so a log line built 
 error with any text.
 A failure of Paseo's CLI, whose output can repeat an argument such as a prompt, is made of fixed words, codes and
 Paseo's error code of a fixed shape, never its output (`outcome` in `server/paseo-cli.ts`).
-Switchboard's *Error text outside texts.ts* is the same class for the part: its log lines and errors are built only in
+Switchboard's *Error text outside texts.ts* is the same class for the part: its errors are built only in
 `server/switchboard/texts.ts`, every error it raises by a factory there, and nowhere in the part is an error's
 `message` or `stack` read or a literal thrown (SC5, a source check read as the compiler parses the code).
+Its log lines are built in `texts.ts` too; the type holds only that each is a `LogText` made by the builders, not
+where it is built.
 
 **Covered by:**
 
@@ -1147,7 +1149,8 @@ More line's spoken value read their functions by `functionIn` from the file as i
 check, which reads every client file through the program) and the others read whole files or the program; where one is
 shown to fail on code of its own, that test is named in the last column.
 Still by pattern, each to move to the parser when it is next changed, except where said: N7's searches for requests,
-links and settings documents, N12's check of the view hook, "both tabs read the box list through one hook: one query, one key, one pace, one answer", "one home
+links and settings documents, N12's check of the view hook, "both tabs read the box list through one hook: one query,
+one key, one pace, one answer", "one home
 per text: Add an account, the Claude accounts title and Services are each written once" and the other layout and texts
 checks that read the screen's code (`component` in `test/connections.fixtures.ts`; `test/connections.list.test.ts`,
 `test/connections.map.test.ts`, `test/connections.choice.test.ts`); the lines' ban on SVG anywhere in `client/`

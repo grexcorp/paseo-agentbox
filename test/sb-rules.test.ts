@@ -10,7 +10,8 @@
 // (`ref[key]`), nor a call of a value handed on without its name (`const f = ref.archive` is found, `f()` is not).
 // - Errors are built only in `texts.ts`, and none carries an error's own text: elsewhere, no error built, called,
 //   defined or `super()`, no console; everywhere, no read of `message` or `stack` and no throw of a literal. Log
-//   lines are built only in `texts.ts` too, held by type: the part's `log` takes only a `LogText`.
+//   lines are built in `texts.ts` too, which no rule here holds: the type holds only that the part's `log` takes a
+//   `LogText` made by the builders of `server/log-text.ts`, not where it is built.
 // - The CLI's runner (`PaseoCli`) is named only in `reads.ts` and `writes.ts`, and in `index.ts`, which hands it on.
 // - `within(` is called only in `reads.ts` and in the body of `timedWrite` in `writes.ts`.
 // - In `writes.ts`, in every function that awaits a decision (a call of a function named `decide…`), the last await
