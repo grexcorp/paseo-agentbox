@@ -1181,7 +1181,7 @@ function headerCheck(screen: string): void {
     [
       [
         "Look",
-        "{ theme, quiet: strongerColors(theme.colors).quietText, scale, widths: columns(scale, width, columnsShown(view.columns)) }",
+        "{ theme, quiet: strongerColors(theme.colors).quietText, scale, widths: columns(scale, width, columnsShown(view.columns))}",
       ],
     ],
   );
@@ -1262,9 +1262,9 @@ function thirdLineCheck(screen: string): void {
   assert.equal(cells.length, 1);
   assert.equal(childrenOf(cells[0]!).children.at(-1), "{below ? null : services}");
   const third =
-    '{below && services !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{services}</View> : null}';
+    '{below && services !== null ? (<View style={{ flexDirection: "row", alignItems: "center" }}>{services}</View>) : null}';
   const routes =
-    '{routesCell !== null ? <View style={{ flexDirection: "row", alignItems: "center" }}>{routesCell}</View> : null}';
+    '{routesCell !== null ? (<View style={{ flexDirection: "row", alignItems: "center" }}>{routesCell}</View>) : null}';
   const stacked = holding(line, "View", ["<View>", "<View>", third, routes]);
   assert.deepEqual(
     stacked.map((v) => v.elements[1]!.children),
@@ -1574,7 +1574,7 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   );
   assert.equal(
     valuesBox!.attributes.get("style"),
-    '{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP }',
+    '{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP}',
   );
   // On a phone the chevron stays at the line's right end, after the label, the value and the pill's line.
   const stacked = nodesIn(stackedIf[0]!.thenStatement).filter(ts.isReturnStatement);

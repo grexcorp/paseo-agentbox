@@ -978,12 +978,12 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
       "updateChanged(updateVault, ownWords(change), SETTINGS_TEXTS.notSaved)",
     ),
     plant(
-      "updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)), { stay: true, then })",
-      "updateChanged(updateMessages, phaseWorded((doc) => ({ values: doc, problem: null }), jobStatus), SETTINGS_TEXTS.notSaved)), { stay: true, then })",
+      "updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
+      "updateChanged(updateMessages, phaseWorded((doc) => ({ values: doc, problem: null }), jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
     ),
     plant(
-      "updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)), { stay: true, then })",
-      "updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved)), { stay: true, then })",
+      "updateChanged(updateMessages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
+      "updateChanged(updateMessages, change, SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
     ),
     plant(
       "const [details, setDetails] = useState(false);",

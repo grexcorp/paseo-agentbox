@@ -1482,7 +1482,7 @@ function linesCheck(screen: string): void {
   // A route's line in its state's colour: the warning colour where it does not work, strong in the text colour.
   assert.equal(
     only("colorOf"),
-    "(line: MapEdge) => (line.route !== undefined ? routeLineColor(line.route.tone, line.strong, theme.colors) : !line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong)",
+    "(line: MapEdge) => line.route !== undefined ? routeLineColor(line.route.tone, line.strong, theme.colors) : !line.strong ? colors.faint : line.slot !== null ? markColors(line.slot, theme.colors).fill : colors.strong",
   );
   // Strong lines last, over the faint ones.
   assert.equal(

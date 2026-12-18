@@ -826,7 +826,7 @@ test("the Boxes tab's texts write an ellipsis as one character, never three dots
 
 test("the delete dialog is drawn anew for each box, so its option never carries over to another box", () => {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
-  const uses = screen.match(/<DeleteModal\b[^\n]*/g) ?? [];
+  const uses = screen.match(/<DeleteModal\b[^]*?\/>/g) ?? [];
   assert.equal(uses.length, 1);
   assert.match(uses[0]!, /\bkey=\{dialog\.name\}/);
   assert.match(uses[0]!, /\bname=\{dialog\.name\}/);
@@ -1010,7 +1010,7 @@ test("B18: the screen sends an action only as a request the view model made, thr
   assert.equal(selects.length, 1);
   assert.doesNotMatch(selects[0]!, /\bsend\(|\bact\(/);
   assert.match(selects[0]!, /onValueChange=\{onChoose\}/);
-  const card = screen.match(/\nfunction ChoiceCard\([^]*?\n\}/)?.[0] ?? "";
+  const card = screen.match(/\nfunction ChoiceCard\([^]*?\n\}\n/)?.[0] ?? "";
   assert.ok(card.includes(selects[0]!));
   assert.doesNotMatch(card, /\bsend\(|\bact\(/);
   const cards = screen.match(/<ChoiceCard\b[^]*?\/>/g) ?? [];

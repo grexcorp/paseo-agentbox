@@ -543,7 +543,7 @@ test("N8: a service chip never shrinks or wraps inside itself: its view does not
 });
 
 test("N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink on it", () => {
-  const chipView = "<View style={{ flexShrink: 0,";
+  const chipView = "<View\n      style={{\n        flexShrink: 0,";
   const chipText =
     "<Text style={{ color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }}>{text}</Text>";
   // Each is the chip's alone, so a change below is made inside the chip.
@@ -553,8 +553,8 @@ test("N8: the chip check reads a name however it is quoted: a quoted flex or wid
   assert.deepEqual(chipShrinks(inText("'maxWidth': 40")), ["inside the chip: 'maxWidth': 40"]);
   assert.deepEqual(chipShrinks(inText('["width"]: 40')), ['inside the chip: ["width"]: 40']);
   assert.deepEqual(chipShrinks(inText("flexShrink: 1")), ["inside the chip: flexShrink: 1"]);
-  assert.deepEqual(chipShrinks(SCREEN.replace(chipView, '<View style={{ "flexShrink": 0,')), []);
-  assert.deepEqual(chipShrinks(SCREEN.replace(chipView, "<View style={{ flexShrink: 1,")), [
+  assert.deepEqual(chipShrinks(SCREEN.replace(chipView, chipView.replace("flexShrink: 0", '"flexShrink": 0'))), []);
+  assert.deepEqual(chipShrinks(SCREEN.replace(chipView, chipView.replace("flexShrink: 0", "flexShrink: 1"))), [
     "the chip's flexShrink: 1",
   ]);
 });
@@ -606,7 +606,7 @@ test("N8: the alignment above is the screen's own: the wide row's padding and a 
   );
   assert.match(
     component("ProjectLine"),
-    /<View style=\{\{ flexDirection: "row", alignItems: "center", gap: cols\.gap, paddingHorizontal: card\.paddingX, paddingVertical: card\.paddingY, minHeight: card\.minHeight \}\}>/,
+    /<View\s+style=\{\{\s*flexDirection: "row",\s*alignItems: "center",\s*gap: cols\.gap,\s*paddingHorizontal: card\.paddingX,\s*paddingVertical: card\.paddingY,\s*minHeight: card\.minHeight,?\s*\}\}\s*>/,
   );
   assert.match(component("ProjectLine"), /const card = PROJECT_CARD\[compact \? "compact" : "wide"\];/);
   assert.match(component("MoreDetails"), /inset=\{card\.paddingX\}/);

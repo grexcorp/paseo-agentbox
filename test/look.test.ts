@@ -347,7 +347,7 @@ test("L1: the More check finds a hand-drawn More line: a view sized as one, a Mo
   const connections = read("connections-screen.tsx");
   const byHand = '<Facts facts={row.more.facts} lines="strong" theme={theme} />';
   assert.ok(boxes.includes(byHand));
-  const outside = "<MoreDetails more={card.more}";
+  const outside = "<MoreDetails\n          more={card.more}";
   assert.ok(connections.includes(outside));
   const program = clientProgram(
     new Map([
@@ -514,7 +514,7 @@ test("L2's check reads code, not text: a rule kept only in a comment and replace
     assert.AssertionError,
   );
   const runs = screens.get("client/sb-runs-screen.tsx")!;
-  const drawn = "<SummaryLine counts={view.counts}";
+  const drawn = "<SummaryLine\n        counts={view.counts}";
   assert.ok(runs.includes(drawn));
   const byHand = new Map(screens).set(
     "client/sb-runs-screen.tsx",
@@ -767,7 +767,7 @@ test("L4: an account's name stands as the account piece, with its mark: the Clau
   const more = component("MoreDetails");
   assert.match(
     more,
-    /<AccountPiece mark=\{more\.account\.value\.mark\} name=\{more\.account\.value\.name\} how=\{more\.account\.how\} theme=\{theme\} \/>/,
+    /<AccountPiece\s+mark=\{more\.account\.value\.mark\}\s+name=\{more\.account\.value\.name\}\s+how=\{more\.account\.how\}\s+theme=\{theme\}\s+\/>/,
   );
   // No piece anywhere is drawn without its mark; the check finds one, as in Connections' More.
   assert.deepEqual(
@@ -776,7 +776,7 @@ test("L4: an account's name stands as the account piece, with its mark: the Clau
   );
   const screen = readFileSync(join(CLIENT, "connections-screen.tsx"), "utf8");
   for (const broken of ["mark={null}", "mark={undefined}", ""]) {
-    const code = screen.replace("<AccountPiece mark={more.account.value.mark} ", `<AccountPiece ${broken} `);
+    const code = screen.replace(/<AccountPiece\s+mark=\{more\.account\.value\.mark\}\s/, `<AccountPiece ${broken} `);
     assert.notEqual(code, screen);
     assert.equal(marklessPieces("connections-screen.tsx", code).length, 1, broken);
   }
@@ -799,7 +799,7 @@ test("L5: on a phone a More line, a tile and the Claude account head put the pil
   // Under the line, at the left, on a phone; at the right end only wide.
   assert.match(
     tile,
-    /\{line\}<\/Text>\s*\{phone \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
+    /\{line\}\s*<\/Text>\s*\{phone \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
   );
   assert.equal(tile.match(/\{pillShown\}|\? null : pillShown/g)?.length, 2);
   // The Claude account card's head: the account piece across the width, then its pills at the left, under it.
@@ -822,7 +822,7 @@ test("L5: on a phone a More line, a tile and the Claude account head put the pil
     routeFacts.map((p) => [p.get("pill"), (p.get("value") ?? "").includes("RoutePill")]),
     [
       [
-        'line.pill === null ? undefined : <RoutePill pill={line.pill} align={compact ? "flex-start" : "flex-end"} theme={theme}/>',
+        'line.pill === null ? undefined : (<RoutePill pill={line.pill} align={compact ? "flex-start" : "flex-end"} theme={theme}/>)',
         false,
       ],
     ],
