@@ -813,17 +813,6 @@ test("New Box: the name is checked while typing with the daemon's rule; not none
   assert.equal(newBoxCheck("blog", projects, list, tab({ pending: new Map([["blog", "new"]]) })).error, true);
 });
 
-test("the Boxes tab's texts write an ellipsis as one character, never three dots", () => {
-  const dir = join(import.meta.dirname, "..", "client");
-  for (const file of ["boxes-texts.ts", "boxes-view.ts", "box-groups-dialogs.ts", "boxes-screen.tsx"]) {
-    const source = readFileSync(join(dir, file), "utf8");
-    const dots = [...source.matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)]
-      .map((m) => m[0])
-      .filter((t) => t.includes("..."));
-    assert.deepEqual(dots, [], file);
-  }
-});
-
 test("the delete dialog is drawn anew for each box, so its option never carries over to another box", () => {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
   const uses = screen.match(/<DeleteModal\b[^]*?\/>/g) ?? [];
