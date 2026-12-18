@@ -6,11 +6,10 @@ Both have rules that make review rounds end.
 
 ## Review of every change
 
-Every change is reviewed once it is committed and before its pull request is marked ready: one round, by a
-reviewer (a person or a review agent) who comes to the diff fresh, without having worked on the change. It checks
-the diff against the rules in this repository (CONTRIBUTING.md, docs/invariants/) and against what the change
-set out to do.
-A change to docs or texts only needs green CI.
+Agents run exactly the reviews that the review rule of their global rules gives (which reviews, when, at which
+level); this file sets up no reviews of its own. Without those rules, a review comes to the diff fresh, without
+having worked on the change, and checks it against the rules in this repository (CONTRIBUTING.md,
+docs/invariants/) and against what the change set out to do; a change to docs or texts only needs green CI.
 
 Every finding gets one of three weights, in this review and in the outside review:
 
