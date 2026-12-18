@@ -1,5 +1,16 @@
 // What long text or a long list from outside costs the plugin: linear in its length (CONTRIBUTING.md, "Known classes").
 import assert from "node:assert/strict";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+
+/**
+ * V8's full garbage collection, without `--expose-gc` on the command line: the flag set at run time exposes `gc` in a
+ * context made after it.
+ */
+const collectGarbage = (() => {
+  setFlagsFromString("--expose-gc");
+  return runInNewContext("gc") as () => void;
+})();
 
 /** The milliseconds `run` takes, its promise awaited. */
 async function timed(run: () => unknown): Promise<number> {
@@ -32,7 +43,8 @@ export function underOnLongText(name: string, text: (n: number) => string, read:
  * (or a text) from outside grown to its bound, with budgets growing and tight at the small sizes, so that quadratic code
  * fails at the first rather than holding the test for minutes at the last; `unit` says what `n` counts. The list of
  * each size is made first, then `work` on it is timed up to three times and counts at its best, so a pause of the
- * machine (a garbage collection, a busy neighbour) does not fail it.
+ * machine (a busy neighbour) does not fail it. Before each try the garbage is collected, so the garbage of an earlier
+ * case (a larger list, made and worked on just before) is not collected inside the timed work and counted as its.
  */
 export function underOnLongList<T>(
   name: string,
@@ -59,6 +71,7 @@ export function overBudget<T>(
     const made = list(n);
     let best = Infinity;
     for (let i = 0; i < 3 && best >= budget; i++) {
+      collectGarbage();
       const started = performance.now();
       work(made);
       best = Math.min(best, performance.now() - started);
