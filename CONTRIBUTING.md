@@ -1108,10 +1108,10 @@ import of Paseo's UI module), and its checks of the mark's shape and of the plac
 name a project through `ProjectName` (`test/project-mark.test.ts`); L12's import allowlist, which follows each name a
 client file takes through renamed, default and namespace imports, a namespace's members, re-exports and other client
 files, and a member or destructured name of what `require()` and `import()` return, to its module,
-and keeps a More line's, a pill's and an account mark's measures to the building blocks, so a view sized as a More
-line is refused by its import (`test/import-allowlist.test.ts`); TH3's check of the threads screen's
-registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed waits in the tests
-(`test/harness.test.ts`,
+and keeps a More line's measures to `client/visuals.tsx` and a pill's and an account mark's to the building blocks,
+so a view sized as a More line anywhere else is refused by its import (`test/import-allowlist.test.ts`); TH3's check
+of the threads screen's registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed
+waits in the tests (`test/harness.test.ts`,
 the forms it sees and misses in the comment of `fixedWaits`); N8's check that the wide row's and a More line's
 horizontal padding are the named constants the layout test reads, never a literal, and its check that a service chip
 does not shrink (`test/connections.layout.test.ts`); L1's shape of a jump line and its check that a More line is read
@@ -1196,7 +1196,9 @@ way.
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,
   an intrinsic svg element", "L12: the import allowlist refuses a client file in no group", "L12: the import
   allowlist keeps the More line's, the pills' and the account mark's measures to the building blocks, in every form a
-  view sized as a More line took" (`test/import-allowlist.test.ts`)
+  view sized as a More line took", "L12: the import allowlist gives the More line's measures to client/visuals.tsx
+  alone: another building block that sizes a view as a More line is refused, however it takes the name"
+  (`test/import-allowlist.test.ts`)
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes" (`test/sb-threads-view.test.ts`)
 - "L6: the label check reads a literal given to titleCase or asWritten as written, follows a shorthand, and follows a

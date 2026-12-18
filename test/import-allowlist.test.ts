@@ -327,9 +327,13 @@ function usesIn(
 /** What `file` uses that `group` may not, as `file:line: module` or `file:line: module: name`. */
 function usesOutside(program: ts.Program, file: ts.SourceFile, group: Group): string[] {
   const allowed = ALLOWED[group];
+  const own = relative(CLIENT, file.fileName);
   return usesIn(program, file)
     .filter(({ module, name }) =>
-      name === null ? !Object.hasOwn(allowed, module) : !(allowed[module]?.includes(name) ?? false),
+      name === null
+        ? !Object.hasOwn(allowed, module)
+        : !(allowed[module]?.includes(name) ?? false) ||
+          Object.entries(ONE_FILE).some(([home, names]) => home !== own && (names[module]?.includes(name) ?? false)),
     )
     .map(
       ({ node, module, name }) =>
@@ -1140,6 +1144,17 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
   },
 };
 
+/**
+ * Names that one file of its group alone may use, by that file's name in `client/`: the More line's measures are
+ * `client/visuals.tsx`'s, which draws every More line (`Facts`, `LearnMore`), so no other building block sizes a view
+ * as one.
+ */
+const ONE_FILE: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  "visuals.tsx": {
+    "client/shapes.ts": ["MORE_BLEED", "MORE_CHEVRON", "MORE_GAP", "MORE_LABEL", "MORE_LINE", "moreLabel"],
+  },
+};
+
 /** The client's script files (any `sourcesIn` reads, not only those of the program) in no group or in more than one. */
 function ungrouped(files: readonly string[]): string[] {
   const all = Object.values(GROUPS).flat();
@@ -1385,4 +1400,21 @@ test("L12: the import allowlist keeps the More line's, the pills' and the accoun
         [],
         `${group}: ${module}`,
       );
+});
+
+test("L12: the import allowlist gives the More line's measures to client/visuals.tsx alone: another building block that sizes a view as a More line is refused, however it takes the name", () => {
+  const cases: Array<[string, string]> = [
+    ["MORE_LINE", `import { MORE_LINE } from "./shapes";\nexport const a = { minHeight: MORE_LINE };\n`],
+    ["MORE_LABEL", `import * as shapes from "./shapes";\nexport const a = { width: shapes["MORE_LABEL"] };\n`],
+    ["moreLabel", `const { moreLabel: w } = require("./shapes");\nexport const a = { width: w(1) };\n`],
+    ["MORE_GAP", `export const a = import("./shapes").then(({ MORE_GAP }) => ({ width: MORE_GAP }));\n`],
+  ];
+  const path = join(CLIENT, "route-pill.tsx");
+  for (const [name, code] of cases) {
+    const program = clientProgram(new Map([[path, code]]));
+    const found = usesOutside(program, program.getSourceFile(path)!, "blocks").map((f) =>
+      f.replace(/^[^:]*:\d+: /, ""),
+    );
+    assert.ok(found.includes(`client/shapes.ts: ${name}`), `${name}: ${found.join(", ")}`);
+  }
 });
