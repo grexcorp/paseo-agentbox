@@ -16,7 +16,8 @@ way.
 
 - "a settings document past a cap is refused before any item of it is read"
 - "a huge record of projects is refused at the cost of listing its keys: 200k with own services, 200k with own account"
-- "the settings documents cap their lists and records only through shared/capped.ts, which checks the cap first"
+- the lint rule `invariant/sb2-r1-caps` ([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)), run by
+  `npm run lint`
 
 ### R2
 
