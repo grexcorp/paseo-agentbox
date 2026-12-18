@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DataFolder } from "./data-dir";
-import { messageOf } from "../shared/one-line";
+import { logLine, outside, type LogText } from "./log-text";
+import { errorText, RpcError } from "./stop";
 
 /**
  * Workspaces that get no session until someone allows them, such as ones created from a fork.
@@ -13,7 +14,7 @@ export class UntrustedStore {
   private readonly ids = new Set<string>();
   private chain: Promise<unknown> = Promise.resolve();
   /** Why the record could not be read; null once it was read or found missing. */
-  private loadError: string | null = "not read yet";
+  private loadError: LogText | null = logLine`not read yet`;
 
   constructor(private readonly folder: DataFolder) {
     this.path = join(folder.dir, "untrusted.json");
@@ -24,24 +25,24 @@ export class UntrustedStore {
     try {
       const raw = JSON.parse(await readFile(this.path, "utf8")) as unknown;
       if (!Array.isArray(raw) || raw.some((id) => typeof id !== "string"))
-        throw new Error("not a list of workspace IDs");
+        throw new RpcError(logLine`not a list of workspace IDs`);
       for (const id of raw as string[]) this.ids.add(id);
       this.loadError = null;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") this.loadError = null;
-      else this.loadError = messageOf(error);
+      else this.loadError = errorText(error);
     }
   }
 
   /**
-   * Throws while the record cannot be read: a workspace it may list must not get a session. Each
-   * call tries to read it again, so a passing error clears by itself.
+   * Throws an `RpcError` that says so while the record cannot be read: a workspace it may list must not get a
+   * session. Each call tries to read it again, so a passing error clears by itself.
    */
   async ready(): Promise<void> {
     if (this.loadError !== null) await this.load();
     if (this.loadError !== null) {
-      throw new Error(
-        `Cannot read the list of untrusted workspaces (${this.path}: ${this.loadError}); no workspace gets a session until it can be read`,
+      throw new RpcError(
+        logLine`Cannot read the list of untrusted workspaces (${outside(this.path)}: ${this.loadError}); no workspace gets a session until it can be read`,
       );
     }
   }

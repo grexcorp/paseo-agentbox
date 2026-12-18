@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Settings } from "../shared/settings";
 import { readCredentialFiles, type CredentialPair } from "./credentials";
 import type { DataFolder } from "./data-dir";
-import { logLine } from "./log-text";
+import { logLine, outside } from "./log-text";
 import { RpcError } from "./stop";
 
 /** Printable ASCII without spaces: what Infisical hands out as client ID and secret. */
@@ -112,10 +112,12 @@ export class CredentialStore {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
       if (code === "ENOENT") return { id, secret };
-      throw new Error(`Cannot read the credential fingerprint file ${this.fingerprintFile} (${code})`);
+      throw new RpcError(
+        logLine`Cannot read the credential fingerprint file ${outside(this.fingerprintFile)} (${outside(code)})`,
+      );
     }
     if (stored !== fingerprint(id, secret)) {
-      throw new Error("The stored client ID and secret do not belong together; store them again");
+      throw new RpcError(logLine`The stored client ID and secret do not belong together; store them again`);
     }
     return { id, secret };
   }

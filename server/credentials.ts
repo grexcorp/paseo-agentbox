@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { Settings } from "../shared/settings";
-import { messageOf } from "../shared/one-line";
+import { logLine, outside } from "./log-text";
+import { errorText, RpcError } from "./stop";
 
 /**
  * Expands `~`, `$CREDENTIALS_DIRECTORY` and `${CREDENTIALS_DIRECTORY}` (systemd `LoadCredential`)
@@ -12,30 +13,30 @@ export function expandPath(path: string, env: NodeJS.ProcessEnv = process.env): 
   if (out === "~" || out.startsWith("~/")) out = homedir() + out.slice(1);
   const dir = env.CREDENTIALS_DIRECTORY;
   if (/\$\{?CREDENTIALS_DIRECTORY\}?/.test(out)) {
-    if (!dir) throw new Error(`${path}: CREDENTIALS_DIRECTORY is not set for the daemon`);
+    if (!dir) throw new RpcError(logLine`${outside(path)}: CREDENTIALS_DIRECTORY is not set for the daemon`);
     out = out.replace(/\$\{CREDENTIALS_DIRECTORY\}|\$CREDENTIALS_DIRECTORY/g, dir);
   }
   return out;
 }
 
-/** Reads a one-line secret from a file. Errors name the file, never its content. */
+/** Reads a one-line secret from a file. Its errors are `RpcError`s that name the file, never its content. */
 export async function readSecretFile(label: string, path: string): Promise<string> {
-  if (!path) throw new Error(`No ${label} file is configured`);
+  if (!path) throw new RpcError(logLine`No ${outside(label)} file is configured`);
   let file: string;
   try {
     file = expandPath(path);
   } catch (error) {
-    throw new Error(`Cannot read the ${label} file: ${messageOf(error)}`);
+    throw new RpcError(logLine`Cannot read the ${outside(label)} file: ${errorText(error)}`);
   }
   let text: string;
   try {
     text = await readFile(file, "utf8");
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
-    throw new Error(`Cannot read the ${label} file ${file} (${code})`);
+    throw new RpcError(logLine`Cannot read the ${outside(label)} file ${outside(file)} (${outside(code)})`);
   }
   const value = text.trim();
-  if (!value) throw new Error(`The ${label} file ${file} is empty`);
+  if (!value) throw new RpcError(logLine`The ${outside(label)} file ${outside(file)} is empty`);
   return value;
 }
 

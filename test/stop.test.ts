@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
-import { logLine } from "../server/log-text";
+import { logLine, outside } from "../server/log-text";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
-import { PASEO_CALLS, PluginStop, RPC_FAILED, RpcError, type PaseoCalls } from "../server/stop";
+import { PASEO_CALLS, PluginStop, RPC_FAILED, RpcError, type PaseoCalls, type RpcHandle } from "../server/stop";
 import {
   CLI_LIMITS,
   scheduleCreateArgv,
@@ -19,7 +19,7 @@ import {
   type PaseoCli,
 } from "../server/paseo-cli";
 import { createSwitchboard } from "../server/switchboard/index";
-import { statusRpc } from "../shared/rpc";
+import { catalogRpc, proxyCaRpc, statusRpc, testConnectionRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import type { CheckAnswer } from "../shared/claude-model";
@@ -265,6 +265,51 @@ test("an RPC that fails with an RpcError answers its text, made by the builders 
   assert.deepEqual(lines, [], "an RPC's failure on purpose is no failure of the plugin");
   // @ts-expect-error an RPC's error text is a LogText, not a string.
   void new RpcError("The settings are not loaded yet");
+});
+
+test("an error field of an answer takes only a LogText: a string fails the typecheck, the app reads the same text", () => {
+  // Never called: the handlers below are checked by the typecheck alone.
+  const handle: RpcHandle = () => {};
+  const made = logLine`The proxy is not reachable at ${outside("https://proxy.example.com")}`;
+  const plain = String(made);
+  const status = {
+    projectId: "p",
+    assigned: [],
+    usable: [],
+    dropped: [],
+    conflicts: [],
+    session: null,
+    liveSessions: 0,
+    restartNeeded: null,
+    untrusted: false,
+  };
+  handle(statusRpc, () => ({ ...status, lastError: { message: made, at: "now" } }));
+  // @ts-expect-error a session's last error is a LogText, not a string.
+  handle(statusRpc, () => ({ ...status, lastError: { message: plain, at: "now" } }));
+  const catalog = { services: [], fetchedAt: null, configProblems: [], hostId: "h" };
+  handle(catalogRpc, () => ({ ...catalog, error: made }));
+  // @ts-expect-error the catalog's error is a LogText, not a string.
+  handle(catalogRpc, () => ({ ...catalog, error: plain }));
+  const ca = {
+    mode: "missing" as const,
+    path: null,
+    fingerprint: null,
+    validTo: null,
+    fetchedAt: null,
+    changed: null,
+    plainHttp: false,
+  };
+  handle(proxyCaRpc, () => ({ ...ca, error: made }));
+  // @ts-expect-error the proxy CA's error is a LogText, not a string.
+  handle(proxyCaRpc, () => ({ ...ca, error: plain }));
+  const step = { id: "proxy", label: "Proxy", status: "failed" as const };
+  handle(testConnectionRpc, () => ({ ok: false, steps: [{ ...step, detail: made }], ranAt: "now" }));
+  // @ts-expect-error a test step's detail is a LogText, not a string.
+  handle(testConnectionRpc, () => ({ ok: false, steps: [{ ...step, detail: plain }], ranAt: "now" }));
+  // The app parses the answer into the same text, as a string.
+  const read: string | null = proxyCaRpc.output.parse({ ...ca, error: made }).error;
+  assert.equal(read, plain);
+  assert.throws(() => proxyCaRpc.output.parse({ ...ca, error: 5 }));
 });
 
 test("P2: an RPC under way when the stop begins ends before the stop does", async () => {

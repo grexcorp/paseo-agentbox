@@ -8,8 +8,15 @@ message; `infisicalFailure` gives an error from Infisical as the text `toError` 
 The type holds it: the sink and the `log` of every part take only a `LogText`, which only `server/log-text.ts` makes,
 so a message, a request or a response object placed in a log line without one of its builders fails the typecheck.
 An RPC's error reaches the client only as an `RpcError` (`server/stop.ts`), whose text is a `LogText`: every RPC is
-registered through `PluginHost.handle`, which passes an `RpcError` on and answers anything else a handler throws with
-the fixed text `RPC_FAILED` and a log line of its code or class name (`rpcFailedText`), never its message.
+registered through `PluginHost.handle`, which passes an `RpcError` on, answers an error of Infisical with the text
+`infisicalFailure` gives it, and answers anything else a handler throws with the fixed text `RPC_FAILED` and a log line
+of its code or class name (`rpcFailedText`), never its message.
+The plugin's own errors whose text the app shows (`VaultUnavailableError`, `ProxyError`, the credential files' and the
+untrusted record's errors) are `RpcError`s, their texts built with the builders. An error field of an answer (the
+catalog's error, a session's last error, the proxy CA's error, a connection test step's detail) is a `LogText`:
+`shared/rpc.ts` declares it so for the daemon's handler (the app reads a string), and `errorText` in `server/stop.ts`
+gives an error as such a field shows it: an `RpcError`'s text, an Infisical error's as `infisicalFailure` gives it,
+anything else as `failure` does.
 The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts` (that `failure`): its
 code or class name, never its message, and it never throws, so a log line built in a catch handler cannot raise a new
 error with any text.
@@ -25,7 +32,7 @@ where it is built.
 
 **Covered by:**
 
-- S6 (session model and the tests listed under it, the RPC path among them)
+- S6 (session model and the tests listed under it, the RPC path and the error fields of answers among them)
 - SB5 (`test/sb-texts.test.ts`)
 - PC6 (`test/sb-paseo-cli.test.ts`)
 - SC5 (`test/sb-rules.test.ts`)

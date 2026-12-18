@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { ConnectionTestResult, TestStep } from "../shared/rpc";
+import type { ConnectionTestAnswer, TestStepAnswer } from "../shared/rpc";
 import { infisicalUrlProblem, missingConnectionSettings, proxyUrlProblem, type Settings } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
 import { Deadline, DeadlineError, MONOTONIC, type Clock } from "./deadline";
 import { InfisicalClient, InfisicalError } from "./infisical";
+import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { fetchProxyCa, type FetchedCa } from "./proxy-ca";
-import { messageOf } from "../shared/one-line";
+import { errorText, RpcError } from "./stop";
 
 export const TEST_STEPS = [
   ["settings", "Required settings"],
@@ -57,19 +58,19 @@ class StepFailure extends Error {}
  * gets the smaller of its own limit and what is left of the total, and none begins after the total;
  * only the revoke of a test session fetched in time runs after it, with its own fixed time.
  */
-export async function runConnectionTest(settings: Settings, deps: ConnectionTestDeps): Promise<ConnectionTestResult> {
+export async function runConnectionTest(settings: Settings, deps: ConnectionTestDeps): Promise<ConnectionTestAnswer> {
   const now = deps.now ?? Date.now;
   const total = deps.totalBudgetMs ?? CONNECTION_TEST_MS;
   const deadline = Deadline.start(total, deps.clock ?? MONOTONIC);
   const stepTimeout = deps.stepTimeoutMs ?? TEST_STEP_MS;
-  const steps: TestStep[] = TEST_STEPS.map(([id, label]) => ({ id, label, status: "skipped", detail: null }));
+  const steps: TestStepAnswer[] = TEST_STEPS.map(([id, label]) => ({ id, label, status: "skipped", detail: null }));
   /** The signal of a step's call; throws instead once the total has passed, so the call does not begin. */
   const signal = () => {
     deadline.limit(stepTimeout);
     return deadline.signal(stepTimeout);
   };
 
-  async function step<T>(id: StepId, run: () => Promise<{ value: T; detail: string | null }>): Promise<T> {
+  async function step<T>(id: StepId, run: () => Promise<{ value: T; detail: LogText | null }>): Promise<T> {
     const entry = steps.find((s) => s.id === id)!;
     try {
       const { value, detail } = await run();
@@ -80,7 +81,7 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
       entry.status = "failed";
       entry.detail =
         error instanceof DeadlineError
-          ? `The test used up its ${total / 1000} s before this step was done.`
+          ? logLine`The test used up its ${outside(total / 1000)} s before this step was done.`
           : explain(id, error);
       throw new StepFailure();
     }
@@ -93,48 +94,49 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
         settings.infisicalUrl ? infisicalUrlProblem(settings.infisicalUrl) : null,
         proxyUrlProblem(settings.proxyUrl),
       ].filter(Boolean);
-      if (problems.length > 0) throw new Error(problems.join(" "));
+      // The settings' own problems, which can repeat a value of them (an address).
+      if (problems.length > 0) throw new RpcError(outside(problems.join(" ")));
       return { value: null, detail: null };
     });
 
     const creds = await step("credentials", async () => {
       const value = await deadline.run(Infinity, () => deps.readCredentials(settings));
-      return { value, detail: "Both files are readable and not empty." };
+      return { value, detail: logLine`Both files are readable and not empty.` };
     });
 
     const api = (deps.createApi ?? defaultApi)(settings, creds.id, creds.secret);
 
     await step("login", async () => {
       await api.checkLogin(signal());
-      return { value: null, detail: `Logged in at ${settings.infisicalUrl}.` };
+      return { value: null, detail: logLine`Logged in at ${outside(settings.infisicalUrl)}.` };
     });
 
     const services = await step("catalog", async () => {
       const list = await api.listServices(signal());
-      return { value: list, detail: `Read the services of project ${settings.projectId}.` };
+      return { value: list, detail: logLine`Read the services of project ${outside(settings.projectId)}.` };
     });
 
     const probe = await step("services", async () => {
       const [first] = services;
       if (!first) {
-        throw new Error(
-          "The identity has no services. Grant it an access bundle that holds http or mcp services in the Agent Vault project.",
+        throw new RpcError(
+          logLine`The identity has no services. Grant it an access bundle that holds http or mcp services in the Agent Vault project.`,
         );
       }
       const names = services.map((s) => s.name);
       const shown = names.slice(0, 8).join(", ") + (names.length > 8 ? ", …" : "");
-      return { value: first.name, detail: `${names.length} service(s): ${shown}` };
+      return { value: first.name, detail: logLine`${outside(names.length)} service(s): ${outside(shown)}` };
     });
 
     await step("proxy", async () => {
       const ca = await (deps.fetchCa ?? fetchProxyCa)(settings.proxyUrl, signal());
       await deps.onCa?.(settings.proxyUrl, ca);
-      return { value: null, detail: `An Agent Vault proxy answers at ${settings.proxyUrl}.` };
+      return { value: null, detail: logLine`An Agent Vault proxy answers at ${outside(settings.proxyUrl)}.` };
     });
 
     await step("session", async () => {
       await probeSession(api, probe, deps.hostId, signal, () => deadline.cleanup(TEST_REVOKE_MS));
-      return { value: null, detail: `Fetched a session for ${probe} and revoked it right away.` };
+      return { value: null, detail: logLine`Fetched a session for ${outside(probe)} and revoked it right away.` };
     });
   } catch (error) {
     if (!(error instanceof StepFailure)) throw error;
@@ -188,8 +190,8 @@ async function probeSession(
     const results = await Promise.allSettled(ids.map((x) => api.revokeSession(x, cleanup())));
     const failed = results.find((r) => r.status === "rejected");
     if (!createError && failed) {
-      throw new Error(
-        `The test session was fetched but could not be revoked (${messageOf((failed as PromiseRejectedResult).reason)}). It expires within a minute.`,
+      throw new RpcError(
+        logLine`The test session was fetched but could not be revoked (${errorText((failed as PromiseRejectedResult).reason)}). It expires within a minute.`,
       );
     }
   }
@@ -205,24 +207,27 @@ function defaultApi(settings: Settings, clientId: string, clientSecret: string):
   });
 }
 
-/** A failure message plus what to do about it. Never holds a token or file content. */
-function explain(id: StepId, error: unknown): string {
-  const message = messageOf(error);
-  if (!(error instanceof InfisicalError)) return message;
+/**
+ * A failure as `errorText` gives it, plus what to do about it for an error of Infisical. Never holds a token or file
+ * content.
+ */
+function explain(id: StepId, error: unknown): LogText {
+  if (!(error instanceof InfisicalError)) return errorText(error);
+  const message = infisicalFailure(error);
   if (id === "login") {
     if (/temporarily locked/i.test(message)) {
-      return `${message}. Infisical locks the login after repeated failures. Check the client secret, wait a few minutes, then test once.`;
+      return logLine`${message}. Infisical locks the login after repeated failures. Check the client secret, wait a few minutes, then test once.`;
     }
     if (error.status === 401 || error.status === 403 || error.status === 400) {
-      return `${message}. Check the client ID and secret of the identity's Universal Auth, and that the Infisical URL is the instance the identity belongs to.`;
+      return logLine`${message}. Check the client ID and secret of the identity's Universal Auth, and that the Infisical URL is the instance the identity belongs to.`;
     }
-    if (error.status === 404) return `${message}. Is the Infisical URL right?`;
+    if (error.status === 404) return logLine`${message}. Is the Infisical URL right?`;
   }
   if (id === "catalog") {
     if (error.code === "ProjectMembershipNotFound" || error.status === 403) {
-      return `${message}. Check the project ID, and add the identity to the Agent Vault project with the role Member.`;
+      return logLine`${message}. Check the project ID, and add the identity to the Agent Vault project with the role Member.`;
     }
-    if (error.status === 404) return `${message}. Check the Agent Vault project ID.`;
+    if (error.status === 404) return logLine`${message}. Check the Agent Vault project ID.`;
   }
   return message;
 }

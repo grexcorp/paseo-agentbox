@@ -2,15 +2,15 @@
 // came through a builder here: fixed words of the plugin (`logLine`), a value from outside on one line and cut to its
 // cap (`outside`), an error as its code or class name (`failure`), and an error from Infisical as the text `toError`
 // in server/infisical.ts left of it, with the secrets of its request taken out (`infisicalFailure`). A string is no
-// `LogText`, so the typecheck finds a value placed in a line without a builder.
+// `LogText`, so the typecheck finds a value placed in a line without a builder. The type is declared in
+// shared/log-text.ts, so the answer schemas can name it; this module is still the only one that makes a value of it,
+// for a log line and for an error field of an answer (shared/rpc.ts).
 
+import type { LogText } from "../shared/log-text";
 import { LOG_PART_MAX, oneLine } from "../shared/one-line";
 import { InfisicalError } from "./infisical";
 
-declare const made: unique symbol;
-
-/** The text of a log line or of a part of one, made only by the builders of this module. */
-export type LogText = string & { readonly [made]: "LogText" };
+export type { LogText };
 
 const asLogText = (text: string): LogText => text as LogText;
 

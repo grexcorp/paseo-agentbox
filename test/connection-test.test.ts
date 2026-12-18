@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { runConnectionTest, type ConnectionTestDeps } from "../server/connection-test";
 import type { Clock } from "../server/deadline";
 import { createPlugin } from "../server/plugin";
-import { InfisicalClient, forgetRefusedLogins } from "../server/infisical";
+import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, nth, settle, boundChecked } from "./harness";
@@ -217,7 +217,8 @@ test("connection test: a test session whose answer got lost is found by its mark
             createSession: async (input: any, signal?: AbortSignal) => {
               createCalls++;
               await real.createSession(input, signal);
-              throw new Error("the answer got lost");
+              // As the client fails when the answer does not come: an error of Infisical, which the step shows.
+              throw new InfisicalError("the answer got lost", null, null);
             },
           });
         },
