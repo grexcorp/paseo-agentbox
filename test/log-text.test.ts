@@ -6,6 +6,12 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { failure, infisicalFailure, logLine, outside, type LogText } from "../server/log-text";
 import { logSink } from "../server/plugin";
+import type { BoxSourceOptions } from "../server/box-source";
+import type { SwitchboardDeps } from "../server/switchboard/index";
+import type { ListenerDeps } from "../server/switchboard/listener";
+import type { RequestContext } from "../server/switchboard/request-decision";
+import type { Stage1Deps } from "../server/switchboard/stage1";
+import type { Stage2Deps } from "../server/switchboard/stage2";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { LOG_LINE_MAX, LOG_PART_MAX, logPart, oneLine } from "../shared/one-line";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
@@ -30,6 +36,28 @@ test("LogText: a string is no LogText, and a log line takes only LogText values"
   const line = logLine`agent ${value} started`;
   assert.equal(typeof plain, "string");
   assert.equal(typeof line, "string");
+});
+
+test("LogText: the Switchboard part's log takes only LogText, so a string handed to it fails the typecheck", () => {
+  const lines: string[] = [];
+  const log = (line: LogText): void => void lines.push(line);
+  const part: SwitchboardDeps["log"] = log;
+  const stage1: Stage1Deps["log"] = log;
+  const stage2: Stage2Deps["log"] = log;
+  const listener: ListenerDeps["log"] = log;
+  const request: RequestContext["log"] = log;
+  // @ts-expect-error the part's log takes a LogText built in server/switchboard/texts.ts, not a string.
+  part("switchboard: started");
+  // @ts-expect-error a stage's log takes a LogText, not a string.
+  stage1(`switchboard: run ${"a"}`);
+  // @ts-expect-error a stage's log takes a LogText, not a string.
+  stage2("switchboard: started");
+  // @ts-expect-error the listener's log takes a LogText, not a string.
+  listener("switchboard: started");
+  // @ts-expect-error a request's log takes a LogText, not a string.
+  request("switchboard: started");
+  part(logLine`switchboard: started`);
+  assert.equal(lines.length, 6);
 });
 
 test("LG1 for the builders: outside keeps a value on one line and cut to its cap, as logPart does", () => {
@@ -162,4 +190,13 @@ test("LG2: the sink gives the same line for a LogText as for a string of the sam
   assert.equal(lines[0], lines[1]);
   assert.equal(lines[2], lines[3]);
   assert.equal(lines[0]!.length, LOG_LINE_MAX + MARKER.length);
+});
+
+test("a part's log takes only a LogText: a string handed to it fails the typecheck", () => {
+  const lines: string[] = [];
+  const log: BoxSourceOptions["log"] = (line) => lines.push(line);
+  // @ts-expect-error a string is no LogText; only the builders here make one
+  log("box command: plain");
+  log(logLine`box command: ${outside("built")}`);
+  assert.deepEqual(lines, ["box command: plain", "box command: built"]);
 });

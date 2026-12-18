@@ -92,7 +92,7 @@ export class ClaudeStore {
 
   constructor(
     private readonly folder: DataFolder,
-    private readonly log: (message: LogText) => void,
+    private readonly log: (text: LogText) => void,
   ) {
     this.path = join(folder.dir, "claude-accounts.json");
     this.waitingPath = join(folder.dir, "claude-waiting.json");

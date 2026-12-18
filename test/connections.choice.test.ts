@@ -41,7 +41,7 @@ function noticeCheck(screen: string): void {
   assert.deepEqual(
     ["scale", "fits", "shown"].map((name) => initializers(tab, name).map(printed)),
     [
-      ["typeScale(theme.fontSize)"],
+      ["grow(theme)"],
       ["width === null || width >= mapLeast(model, scale)"],
       ["shownView(views.chosen, compact, fits)"],
     ],
@@ -81,22 +81,16 @@ function noticeCheck(screen: string): void {
   );
   // The sentence's column wraps the jump under it from a width that grows with its text.
   const column = jsxIn(card, "View").filter(
-    (v) => v.children[0] === "<Text>" && v.elements[0]!.children[0] === "{text}",
+    (v) => v.children[0] === "<Words>" && v.elements[0]!.children[0] === "{text}",
   );
   assert.deepEqual(
     column.map((v) => objectOf(v.values.get("style")).get("flexBasis")),
     ["look.scale.px(220)"],
   );
-  const text = jsxIn(card, "Text").filter((t) => JSON.stringify(t.children) === '["{text}"]');
+  const text = jsxIn(card, "Words").filter((t) => JSON.stringify(t.children) === '["{text}"]');
   assert.deepEqual(
-    text.map((t) => [...objectOf(t.values.get("style"))]),
-    [
-      [
-        ["color", "theme.colors.foreground"],
-        ["fontSize", "look.scale.base"],
-        ["lineHeight", "look.scale.baseLine"],
-      ],
-    ],
+    text.map((t) => [t.attributes.get("size"), t.attributes.get("line"), ...objectOf(t.values.get("style"))]),
+    [['"base"', '"base"', ["color", "theme.colors.foreground"]]],
   );
 }
 

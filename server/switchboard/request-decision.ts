@@ -25,6 +25,7 @@ import {
   type Settings,
 } from "../../shared/switchboard/settings";
 import type { Deadline } from "../deadline";
+import type { LogText } from "../log-text";
 import type { CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
 import {
@@ -147,7 +148,7 @@ export interface RequestContext extends CliDeps {
   /** The plugin's way to Paseo, for the owner's push about a new agent schedule. */
   host: Pick<PluginHost, "notify">;
   /** The part's log, for what a write that completes after its time limit leaves behind. */
-  log(line: string): void;
+  log(line: LogText): void;
 }
 
 /** A request refused, by its route or a decision: the reason and answer, and more for the log line. */
@@ -156,10 +157,10 @@ export interface Refusal {
   reason: DecisionReason;
   response: Response;
   /** More for the log line: a failed read's error code, the write a decision did not reach; null when none. */
-  detail: string | null;
+  detail: LogText | null;
 }
 
-export const refuse = (reason: DecisionReason, detail: string | null = null): Refusal => ({
+export const refuse = (reason: DecisionReason, detail: LogText | null = null): Refusal => ({
   ok: false,
   reason,
   response: refusalFor(reason),

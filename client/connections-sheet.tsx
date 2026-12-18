@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
 import {
@@ -9,7 +9,6 @@ import {
   SettingsRow,
   SettingsSelect,
   SettingsSwitch,
-  TextInput,
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
@@ -57,8 +56,8 @@ import { useJobStatus } from "./sb-job-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged, type Updatable } from "./settings-update";
 import { CORNERS } from "./edges";
-import { typeScale } from "./type-scale";
-import { Button, fieldStyle, usePhone } from "./visuals";
+import { Field, grow, Words } from "./words";
+import { Button, usePhone } from "./visuals";
 
 /*
  * A project's sheet "Change" in the Connections tab: the one place the tab writes. It changes only the project's routes
@@ -438,10 +437,11 @@ function Limit({
       () => setDraft(null),
     );
   };
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   return (
     <SettingsRow label={label} hint={unit ?? undefined} error={problem}>
-      <TextInput
+      <Field
+        theme={theme}
         value={text}
         editable={!locked && view.rulesProblem === null}
         onChangeText={setDraft}
@@ -449,7 +449,8 @@ function Limit({
         onSubmitEditing={keep}
         keyboardType="number-pad"
         accessibilityLabel={label}
-        style={{ ...fieldStyle(theme, problem !== null), width: scale.px(80) }}
+        error={problem !== null}
+        style={{ width: scale.px(80) }}
       />
     </SettingsRow>
   );
@@ -596,7 +597,7 @@ function TickRow({
   onPress(): void;
   theme: PluginTheme;
 }) {
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   const quiet = quietTextColor(theme.colors);
   const phone = usePhone();
   return (
@@ -634,9 +635,13 @@ function TickRow({
         {tick.on ? <Icon name="Check" size={scale.px(14)} color={theme.colors.surface1} /> : null}
       </View>
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "70%" : scale.px(200), gap: 2 }}>
-        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{tick.title}</Text>
+        <Words theme={theme} size="base" style={{ color: theme.colors.foreground, fontWeight: "600" }}>
+          {tick.title}
+        </Words>
         {tick.hint !== null ? (
-          <Text style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>{tick.hint}</Text>
+          <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+            {tick.hint}
+          </Words>
         ) : null}
       </View>
       <RoutePill pill={tick.pill} align="flex-end" theme={theme} />
@@ -646,61 +651,50 @@ function TickRow({
 
 /** What agents here are told, as plain text in a quiet box. */
 function Told({ text, theme }: { text: string; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
   return (
     <View style={{ ...CORNERS.field, backgroundColor: theme.colors.surface2, padding: 12 }}>
-      <Text selectable style={{ color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }}>
+      <Words theme={theme} size="small" line="small" selectable style={{ color: theme.colors.foreground }}>
         {text}
-      </Text>
+      </Words>
     </View>
   );
 }
 
 function Heading({ text, theme }: { text: string; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
   return (
-    <Text
+    <Words
+      theme={theme}
+      size="base"
+      line="base"
       accessibilityRole="header"
-      style={{ color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: "600" }}
+      style={{ color: theme.colors.foreground, fontWeight: "600" }}
     >
       {text}
-    </Text>
+    </Words>
   );
 }
 
 function Quiet({ text, theme }: { text: string; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
   return (
-    <Text
-      style={{
-        flexShrink: 1,
-        color: quietTextColor(theme.colors),
-        fontSize: scale.smallPlus,
-        lineHeight: scale.smallLine,
-      }}
-    >
+    <Words theme={theme} size="smallPlus" line="small" style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}>
       {text}
-    </Text>
+    </Words>
   );
 }
 
 /** One sentence with its action at the right, wrapping below it where there is no room. */
 function Line({ text, theme, children }: { text: string; theme: PluginTheme; children: ReactNode }) {
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 6 }}>
-      <Text
-        style={{
-          flexGrow: 1,
-          flexShrink: 1,
-          flexBasis: scale.px(220),
-          color: theme.colors.foreground,
-          fontSize: scale.base,
-          lineHeight: scale.baseLine,
-        }}
+      <Words
+        theme={theme}
+        size="base"
+        line="base"
+        style={{ flexGrow: 1, flexShrink: 1, flexBasis: scale.px(220), color: theme.colors.foreground }}
       >
         {text}
-      </Text>
+      </Words>
       <View style={{ marginLeft: "auto" }}>{children}</View>
     </View>
   );

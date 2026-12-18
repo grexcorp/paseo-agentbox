@@ -641,18 +641,18 @@ A text that reaches `log` through a variable is not seen by it.
 
 One sink (`logSink` in `server/plugin.ts`) puts every line on one line with the one rule (`oneLine` in
 `shared/one-line.ts`) and cuts it to `LOG_LINE_MAX`, before it reaches the log.
-Each value in a log text goes through `logPart`, which keeps it on one line and short.
+Each value in a log text goes through `logPart` or a builder of `server/log-text.ts`, which keep it on one line and
+short.
 `server/log-text.ts` is the one maker of `LogText`, the type of a log line's text; a value placed in a line by its
 builders (`logLine`, `outside`, `failure`, `infisicalFailure`) is a `LogText`, a string is not, so the typecheck finds a
 value without a builder once the parts and the sink take only `LogText` (invariants LG1 and LG2).
-The Switchboard part uses the same rule: its modules log only through `log` in `createSwitchboard`
-(`server/switchboard/index.ts`), which puts the whole line on one line with that `oneLine` (re-exported by
-`server/switchboard/texts.ts`; where else the part uses it: invariants LG1 to LG3) and
-hands it to the sink.
+The Switchboard part uses the same builders: its `log` (`SwitchboardDeps` in `server/switchboard/index.ts`) and the
+`log` of each of its modules take only a `LogText`, each line built in `server/switchboard/texts.ts` with `logLine` and
+each value through `outside` or `failureOf` (invariants LG1 to LG3), and hand it to the sink.
 A source check fails on any other way to the console or the process's output in the daemon's code (by name, through
 the global object, by import, by file descriptor, by the writer handed in past the sink; LG3 names what it cannot see)
-and on a value a `log` call outside `server/switchboard/` places without `logPart`, unless its text is a `logLine`
-template of `server/log-text.ts`, whose values the typecheck holds to its builders.
+and on a value a `log` call outside `server/switchboard/` places without `logPart` or such a builder, unless its text
+is a `logLine` template of `server/log-text.ts`, whose values the typecheck holds to its builders.
 Children are an allowlist, not a list of bad forms: the shipped code imports only the Node built-ins and the packages
 it uses (Paseo's server SDK, whose helpers start programs, only for its types), so `child_process` only in
 `server/child-run.ts`, only as `spawn` with an explicit `stdio` of `"ignore"` and `"pipe"` (the child process contract
@@ -1106,8 +1106,9 @@ screens' import graphs
 (`cardLineFindings` and `lineKinds`, `test/visuals.test.ts`); L6's label check, with the TypeScript checker, also
 through shorthands and a More line's jump (`test/ui-texts.test.ts`); L3's radius check, with the type checker by the
 declaration a radius stands for, also through the type scale's `px`; L10's type size check, with the type checker
-through the type scale's `px` and the variables a size names; L1's More check (a More's lines found by type and
-handed only to `Facts`); L1's shape of the
+through the type scale's `px` and the variables a size names (in a screen the text and field blocks' style types and
+the import allowlist also refuse a size by hand, L10's test in `test/import-allowlist.test.ts`); L1's More check (a
+More's lines found by type and handed only to `Facts`); L1's shape of the
 panel and of a line; L4's account piece without a mark; L8's map node name; the check that a `WordSlot` hides its
 sizers and that none of them can be pressed or focused, following the consts its sizers name (`test/look.test.ts`);
 L9's check that only `ProjectMark` draws Paseo's `ProjectIcon` (under any import name, through a namespace or run-time
@@ -1130,7 +1131,8 @@ N12's check of the screen and its notice (`test/connections.choice.test.ts`); th
 (but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps its `routesOnce` and
 the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the plain button,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
-function that returns it, and L11's checks of its five places and that no part
+function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view that holds one,
+and L11's checks of its five places and that no part
 that opens stands in a container with a gap (`test/look.test.ts`).
 These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): the screen's checks of the header line and the
@@ -1205,7 +1207,9 @@ way.
   an intrinsic svg element", "L12: the import allowlist refuses a client file in no group", "L12: the import allowlist
   keeps Animated to client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is
   refused in a screen and in another building block", "L12: a screen reaches no radius and no card line: the raw radii
-  and the line colours are refused in every form, the edges block passes", "L12: the import allowlist keeps the More
+  and the line colours are refused in every form, the edges block passes", "L10: in a screen, the allowlist or the
+  type checker refuses each form of the L10 checks' self-tests but a field held by a view or a Pressable of a fixed
+  height; a field's size or height set to undefined is let through", "L12: the import allowlist keeps the More
   line's, the pills' and the account mark's measures to the building blocks, in every form a view sized as a More line
   took", "L12: the import allowlist gives the More line's measures to client/visuals.tsx alone: another building block
   that sizes a view as a More line is refused, however it takes the name"

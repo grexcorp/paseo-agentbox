@@ -11,6 +11,7 @@ import type { output as ZodOutput } from "zod";
 import { bindRetried, type NotListeningReason, type listenerStatusRpc } from "../../shared/switchboard/rpc";
 import { agentScheduleRules, type Settings, type settingsDefinition } from "../../shared/switchboard/settings";
 import { Deadline } from "../deadline";
+import type { LogText } from "../log-text";
 import type { PaseoCalls, PluginHost, StopState } from "../stop";
 import type { CliRunner } from "./agent-schedules";
 import { readInstructions } from "./instructions";
@@ -79,7 +80,7 @@ export interface Stage2Deps {
   now: () => Date;
   limits: Stage2Limits;
   /** The part's log; the lines are built in `texts.ts`. */
-  log(line: string): void;
+  log(line: LogText): void;
 }
 
 type Wanted = (
@@ -291,7 +292,7 @@ export function createStage2(deps: Stage2Deps) {
   const doneQueue = createSerialQueue();
 
   /** The log line for archive when done, or null for an agent it does not concern. */
-  function doneLine(agentId: string, result: DoneResult): string | null {
+  function doneLine(agentId: string, result: DoneResult): LogText | null {
     if (result.kind === "archived") return doneText.archived(agentId);
     if (result.kind === "failed") return doneText.archiveFailed(agentId, result.error);
     const { decided } = result;

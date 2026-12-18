@@ -1,4 +1,4 @@
-import { logPart, messageOf } from "../shared/one-line";
+import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import type { Vault } from "./connection";
 import { CONNECTION_REPLACED, InfisicalError } from "./infisical";
 
@@ -39,7 +39,7 @@ export class LeftoverChecks {
     private readonly now: () => number,
     /** How long after a failed check, or after a request without a clear answer, the next one runs. */
     private readonly retryMs: number,
-    private readonly log: (message: string) => void,
+    private readonly log: (text: LogText) => void,
     /** False once the vault's connection was replaced. */
     private readonly inUse: (vault: Vault) => boolean,
   ) {}
@@ -89,7 +89,7 @@ export class LeftoverChecks {
   /** Says once what checks are still noted, as `finish` does; for a stop that ran out of time. */
   report(next: Vault | null, current: Vault | null): void {
     const left = [...this.checks.keys()];
-    const say = (key: string, message: string) => {
+    const say = (key: string, message: LogText) => {
       if (this.reported.has(key)) return;
       this.reported.add(key);
       this.log(message);
@@ -97,22 +97,19 @@ export class LeftoverChecks {
     if (next && left.includes(next)) {
       say(
         "next",
-        "not every session a request without an answer or an earlier run may have left active in Infisical was " +
-          "looked for before the stop; the next start's check for leftovers revokes them",
+        logLine`not every session a request without an answer or an earlier run may have left active in Infisical was looked for before the stop; the next start's check for leftovers revokes them`,
       );
     }
     if (current && current !== next && left.includes(current)) {
       say(
         "current",
-        "not every session the Infisical connection in use at the stop may have left active was looked for before " +
-          "the stop; they may stay active until they expire",
+        logLine`not every session the Infisical connection in use at the stop may have left active was looked for before the stop; they may stay active until they expire`,
       );
     }
     if (left.some((v) => v !== next && v !== current)) {
       say(
         "previous",
-        "not every session the previous Infisical connection may have left active was looked for before the stop; " +
-          "they may stay active until they expire",
+        logLine`not every session the previous Infisical connection may have left active was looked for before the stop; they may stay active until they expire`,
       );
     }
   }
@@ -129,7 +126,7 @@ export class LeftoverChecks {
     };
     const running = this.check(vault, signal)
       .then((r) => {
-        if (r.revoked > 0) this.log(`revoked ${logPart(r.revoked)} session(s) left over from an earlier run`);
+        if (r.revoked > 0) this.log(logLine`revoked ${outside(r.revoked)} session(s) left over from an earlier run`);
         if (r.failed > 0) {
           retry();
           return;
@@ -140,13 +137,12 @@ export class LeftoverChecks {
       .catch((error: unknown) => {
         if (!this.inUse(vault) && cannotLogIn(error)) {
           this.log(
-            "could not check for sessions the previous Infisical connection may have left active; they may stay " +
-              `active until they expire: ${logPart(messageOf(error))}`,
+            logLine`could not check for sessions the previous Infisical connection may have left active; they may stay active until they expire: ${infisicalFailure(error)}`,
           );
           this.drop(vault, check);
           return;
         }
-        this.log(`could not check for leftover sessions: ${logPart(messageOf(error))}`);
+        this.log(logLine`could not check for leftover sessions: ${infisicalFailure(error)}`);
         retry();
       })
       .finally(() => {

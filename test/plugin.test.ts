@@ -526,7 +526,7 @@ test("LG2: the line of services Infisical left out names the project when the li
   assert.ok(line.includes("project prj-a"), line);
 });
 
-test("LG2: an error text from Infisical is logged as whole as the plugin keeps it", async () => {
+test("LG2: a session Infisical refused keeps its whole error text in the status, and its log line names the error's class", async () => {
   mock.sessionError = Array.from({ length: 60 }, (_, i) => `reason-${String(i).padStart(3, "0")}`).join(" ");
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await until(() => listed(mock), "the check for leftovers at start has read its list");
@@ -535,10 +535,8 @@ test("LG2: an error text from Infisical is logged as whole as the plugin keeps i
   await stop();
   const message: string = status.lastError.message;
   assert.ok(message.length > 400, message);
-  assert.ok(
-    logs.some((l) => l.includes(message)),
-    JSON.stringify(logs),
-  );
+  // A log line names an error by its code or class, never its message (server/log-text.ts).
+  assert.ok(logs.includes("no session for workspace ws-a: error (VaultUnavailableError)"), JSON.stringify(logs));
 });
 
 /** Whether `node` lies inside the function declaration `name` of its file. */
@@ -549,16 +547,20 @@ function insideFunction(node: ts.Node, name: string): boolean {
   return false;
 }
 
+/** The builders of shared/one-line.ts and server/log-text.ts that place a value in a log text. */
+const LOG_TEXT_BUILDERS = new Set(["logPart", "outside", "failure", "infisicalFailure"]);
+
 /**
- * Whether a log text only places values through `logPart`: a string, a template whose every value is a
- * `logPart(...)` call or such a text itself, a choice between two such texts, or two joined with `+`; or a
- * `logLine` template of server/log-text.ts, whose values the typecheck holds to its builders (`LogText`).
+ * Whether a log text only places values through `logPart` or a builder of server/log-text.ts: a string, a
+ * template whose every value is such a call or such a text itself, a choice between two such texts, or two joined
+ * with `+`; or a `logLine` template of server/log-text.ts, whose values the typecheck holds to its builders (`LogText`),
+ * so a part made by a helper of its own passes there.
  */
 function placesValuesThroughLogPart(node: ts.Expression): boolean {
   if (ts.isStringLiteralLike(node)) return true;
-  if (ts.isTaggedTemplateExpression(node)) return ts.isIdentifier(node.tag) && node.tag.text === "logLine";
   if (ts.isParenthesizedExpression(node)) return placesValuesThroughLogPart(node.expression);
-  if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && node.expression.text === "logPart";
+  if (ts.isCallExpression(node)) return ts.isIdentifier(node.expression) && LOG_TEXT_BUILDERS.has(node.expression.text);
+  if (ts.isTaggedTemplateExpression(node)) return ts.isIdentifier(node.tag) && node.tag.text === "logLine";
   if (ts.isTemplateExpression(node))
     return node.templateSpans.every((span) => placesValuesThroughLogPart(span.expression));
   if (ts.isConditionalExpression(node))
@@ -954,10 +956,10 @@ function shippedCodeBreaks(file: string, code: string): string[] {
  * output anywhere but in the sink `logSink` of server/plugin.ts (by name, through the global object, an
  * import of `console` or `process`, a member of `process` not in `PROCESS_SILENT`, a write to file
  * descriptor 1 or 2 or a path to them or a stream opened on them by its `fd`, and in server/plugin.ts a read of
- * the writer handed in, `deps.log`, other than as `logSink`'s argument; a child: `shippedCodeBreaks`), a `logPart`
- * other than the one in shared/one-line.ts, and, in server/ outside server/switchboard/, a call of `log`
- * whose text places a value without `logPart`. A message handed on whole, by its name, is allowed: the
- * sink puts it on one line.
+ * the writer handed in, `deps.log`, other than as `logSink`'s argument; a child: `shippedCodeBreaks`), a builder of
+ * `LOG_BUILDERS` other than the one in its home, and, in server/ outside server/switchboard/, a call of `log`
+ * whose text places a value without a builder (`placesValuesThroughLogPart`). A message handed on whole, by its
+ * name, is allowed: the sink puts it on one line.
  */
 function logRuleBreaks(file: string, code: string): string[] {
   const source = parseSource(file, code);
@@ -1021,6 +1023,16 @@ test("source check of the log lines: it finds each way to the console or process
     0,
   );
   assert.equal(breaks("log(`a ${x}`);"), 1);
+  // The builders of server/log-text.ts count as logPart does; a logLine template passes whole, its values held by the
+  // typecheck; a template tagged otherwise does not.
+  assert.equal(
+    breaks(
+      "log(logLine`a ${outside(x)}: ${failure(e)}`); this.log(y ? logLine`b ${infisicalFailure(e)}` : logLine`c`);",
+    ),
+    0,
+  );
+  assert.equal(breaks("log(logLine`a ${x}`);"), 0);
+  assert.equal(breaks("log(other`a ${outside(x)}`);"), 1);
   assert.equal(breaks("this.options.log(`a ${n}`);"), 1);
   assert.equal(breaks('this.log(`a ${y ? ` c ${y}` : ""}`);'), 1);
   assert.equal(breaks('log("a " + x);'), 1);
@@ -1033,9 +1045,7 @@ test("source check of the log lines: it finds each way to the console or process
   assert.equal(breaks('import { logPart } from "./other";'), 1);
   assert.equal(breaks('import { oneLine as logPart } from "../shared/one-line";'), 1);
   assert.equal(breaks("export function logPart(x) { return x; }", "shared/one-line.ts"), 0);
-  // A logLine template of server/log-text.ts passes, its values held by the typecheck; one of its own does not.
-  assert.equal(breaks('import { logLine } from "./log-text"; log(logLine`a ${outside(x)} b ${y}`);'), 0);
-  assert.equal(breaks("log(line`a ${x}`);"), 1);
+  // A logLine of its own, or one taken from elsewhere, does not count either.
   assert.equal(breaks("function logLine(s, ...v) { return s; } log(logLine`a ${x}`);"), 1);
   assert.equal(breaks('import { logLine } from "./other";'), 1);
   assert.equal(breaks('import { oneLine as logLine } from "../shared/one-line";'), 1);
@@ -1895,6 +1905,7 @@ test("review 3: waiting for the first settings load counts toward the start's ti
     return { ...r, refresh: async () => (await settle(300), r.refresh()) };
   };
   const logs: string[] = [];
+  const startLimits: AbortSignal[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
@@ -1902,11 +1913,22 @@ test("review 3: waiting for the first settings load counts toward the start's ti
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
     hookBudgetMs: 400,
+    timeLimit: (ms: number, purpose: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      if (purpose === "start") startLimits.push(controller.signal);
+      return { signal: controller.signal, clear: () => clearTimeout(timer) };
+    },
   });
   const t0 = Date.now();
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
   assert.ok(Date.now() - t0 < 550, `took ${Date.now() - t0} ms`);
-  assert.ok(logs.some((l) => /did not answer within/.test(l)));
+  assert.ok(logs.includes("no session for workspace ws-a: error (VaultUnavailableError)"), JSON.stringify(logs));
+  // The start gave up because its time limit passed, not for another reason: the log line names only the class.
+  assert.deepEqual(
+    startLimits.map((s) => s.aborted),
+    [true],
+  );
   await settle(300);
   await stop();
 });

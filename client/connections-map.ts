@@ -25,7 +25,7 @@ import {
   type ProjectsOf,
 } from "./connections-model";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import type { TypeScale } from "./type-scale";
+import type { Grow } from "./words";
 
 /*
  * The Connections tab as a map, made from the model (`client/connections-model.ts`), like the list:
@@ -188,7 +188,7 @@ export function drawnRoutes(model: Pick<ConnectionsModel, "routes">): ModelRoute
 }
 
 /** The least width the map of `model` needs at an Interface size (`mapWidth`), from its counts alone: accounts, services and routes drawn. */
-export function mapLeast(model: ConnectionsModel, s: TypeScale): number {
+export function mapLeast(model: ConnectionsModel, s: Grow): number {
   return mapWidth(model.accounts.length, model.entries?.length ?? 0, s, drawnRoutes(model).length);
 }
 

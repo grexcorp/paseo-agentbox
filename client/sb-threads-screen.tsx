@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginScreenProps, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { Icon, ScrollView, SettingsRow, SidebarRow } from "@getpaseo/plugin/client/ui";
@@ -21,7 +21,7 @@ import {
   type ThreadLine,
 } from "./sb-threads-view";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { typeScale } from "./type-scale";
+import { grow, Words } from "./words";
 import {
   AttentionCard,
   Button,
@@ -88,7 +88,6 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
   const { refs } = useTabProjects(host.id);
   // Finished starts folded; each section folds on this page only.
   const [folded, setFolded] = useState({ open: false, finished: true });
-  const scale = typeScale(theme.fontSize);
   const quiet = quietTextColor(theme.colors);
   const view = threadsView({
     values,
@@ -104,18 +103,18 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
       <View style={{ gap: 4, paddingHorizontal: 4 }}>
-        <Text
+        <Words
+          theme={theme}
+          size="title"
+          line="title"
           accessibilityRole="header"
-          style={{
-            color: theme.colors.foreground,
-            fontSize: scale.title,
-            lineHeight: scale.titleLine,
-            fontWeight: "700",
-          }}
+          style={{ color: theme.colors.foreground, fontWeight: "700" }}
         >
           {THREADS_TEXTS.title}
-        </Text>
-        <Text style={{ color: quiet, fontSize: scale.base, lineHeight: scale.baseLine }}>{THREADS_TEXTS.intro}</Text>
+        </Words>
+        <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
+          {THREADS_TEXTS.intro}
+        </Words>
       </View>
       {view.note !== null ? (
         <AttentionCard theme={theme} lines="strong" tone="neutral">
@@ -212,7 +211,7 @@ function Section({
 
 /** A thread's two projects, each with its mark, the arrow between them; read as "Alpha to Beta". */
 function Route({ line, refs, theme }: { line: ThreadLine; refs: ProjectRefs; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   return (
     <View
       accessible
@@ -243,7 +242,7 @@ function ThreadItem({
   navigation: PluginScreenProps["navigation"];
 }) {
   const phone = usePhone();
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   const quiet = quietTextColor(theme.colors);
   const sizers = THREAD_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
   const row = {
@@ -259,21 +258,19 @@ function ThreadItem({
   const content = (
     <>
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
-        <Text
+        <Words
+          theme={theme}
+          size="base"
+          line="base"
           numberOfLines={1}
-          style={{
-            color: theme.colors.foreground,
-            fontSize: scale.base,
-            lineHeight: scale.baseLine,
-            fontWeight: "600",
-          }}
+          style={{ color: theme.colors.foreground, fontWeight: "600" }}
         >
           {line.title}
-        </Text>
+        </Words>
         <Route line={line} refs={refs} theme={theme} />
-        <Text numberOfLines={1} style={{ color: quiet, fontSize: scale.small, lineHeight: scale.smallLine }}>
+        <Words theme={theme} size="small" line="small" numberOfLines={1} style={{ color: quiet }}>
           {line.hint}
-        </Text>
+        </Words>
       </View>
       <View
         style={{
@@ -291,7 +288,7 @@ function ThreadItem({
             align={phone ? "flex-start" : "flex-end"}
           />
         </View>
-        {navigation ? <Icon name="ChevronRight" size={scale.base} color={quiet} /> : null}
+        {navigation ? <Icon name="ChevronRight" size={scale.px(14)} color={quiet} /> : null}
       </View>
     </>
   );
@@ -311,7 +308,6 @@ function ThreadItem({
 
 /** What a thread is, in one line; behind Learn More how threads start and end and what each state means. */
 function About({ theme }: { theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
   const { about } = THREADS_TEXTS;
   const sizers = THREAD_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);
   return (
@@ -327,11 +323,9 @@ function About({ theme }: { theme: PluginTheme }) {
                 shown={<StatusPill tone={entry.tone} label={entry.word} theme={theme} />}
                 align="flex-start"
               />
-              <Text
-                style={{ flex: 1, color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }}
-              >
+              <Words theme={theme} size="small" line="small" style={{ flex: 1, color: theme.colors.foreground }}>
                 {entry.meaning}
-              </Text>
+              </Words>
             </View>
           ))}
         </View>

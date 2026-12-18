@@ -1,5 +1,6 @@
 // Stage 1: the `agent.turn.after` hook. The run is decided (`run-decision.ts`) and marked, then acted on;
 // every write decides the run again itself (`writes.ts`).
+import type { LogText } from "../log-text";
 import type { PaseoCalls } from "../stop";
 import type { TurnAfter } from "./run-decision";
 import { createSerialQueue } from "./serial";
@@ -8,12 +9,12 @@ import { archiveRun, archiveRunWorkspace, markRun, pushReport, type RunWriteDeps
 
 export interface Stage1Deps extends RunWriteDeps {
   /** The plugin's log; the lines are built in `texts.ts`. */
-  log: (line: string) => void;
+  log: (line: LogText) => void;
 }
 
 export function createStage1(stage: Stage1Deps) {
   /** Marks the run, then acts. Returns the decision's log line, or null for a run left alone. */
-  async function handle(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls): Promise<string | null> {
+  async function handle(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls): Promise<LogText | null> {
     const runId = event.agent.id;
     const marked = await markRun(deps, event, paseo);
     if (marked.kind === "nothing") return null;

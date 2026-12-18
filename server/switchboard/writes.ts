@@ -64,6 +64,7 @@ import { modelRef } from "../../shared/paseo-values";
 import { SCHEDULE_PUSH_KIND } from "../../shared/switchboard/rpc";
 import type { Settings } from "../../shared/switchboard/settings";
 import { Deadline } from "../deadline";
+import type { LogText } from "../log-text";
 import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
 import { scheduleName, type CliDeps } from "./agent-schedules";
@@ -385,7 +386,7 @@ function workspaceToArchive(
 
 // ---- stage 2 ----
 
-const failed = (reason: DecisionReason, detail: string | null): Refusal => refuse(reason, detail);
+const failed = (reason: DecisionReason, detail: LogText | null): Refusal => refuse(reason, detail);
 
 /** The label on every agent a message started; its value is the sending project's ID. */
 export const FROM_PROJECT_LABEL = "switchboard.from-project";
@@ -442,7 +443,7 @@ export async function createMessageAgent(
 async function archiveLate(
   ctx: RequestContext,
   agentId: string,
-  line: (agentId: string, outcome: LateOutcome) => string,
+  line: (agentId: string, outcome: LateOutcome) => LogText,
 ): Promise<void> {
   if (ctx.stopped()) {
     ctx.log(line(agentId, { kind: "stopped" }));
@@ -530,9 +531,9 @@ export async function discardMessageAgent(
   ctx: RequestContext,
   agentId: string,
   recorded: boolean,
-): Promise<string | null> {
+): Promise<LogText | null> {
   if (ctx.stopped()) return detailText.notArchivedAtStop(agentId);
-  let removal: string | null = null;
+  let removal: LogText | null = null;
   if (recorded) {
     try {
       await timedWrite(
@@ -664,9 +665,9 @@ export type ScheduleCreated = (
   /** Paseo answered with the new schedule's ID. */
   | { ok: true; outcome: "created"; id: string }
   /** Paseo may have made the schedule, also later: `random` is the value of the create's mark. */
-  | { ok: true; outcome: "unclear"; random: string; failure: string }
+  | { ok: true; outcome: "unclear"; random: string; failure: LogText }
   /** No CLI ran, so Paseo makes nothing. */
-  | { ok: true; outcome: "not-started"; failure: string }
+  | { ok: true; outcome: "not-started"; failure: LogText }
 ) & { promptBytes: number | null };
 
 /**

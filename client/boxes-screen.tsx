@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Text, View } from "react-native";
+import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
@@ -10,7 +10,6 @@ import {
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
-  TextInput,
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import type { BoxAction, BoxActionAnswer } from "../shared/box-actions";
@@ -72,7 +71,7 @@ import { useDialogWrite } from "./dialog-write";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
 import { PROJECT_MARK } from "./shapes";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { typeScale } from "./type-scale";
+import { Field, grow, Words } from "./words";
 import {
   AccountPiece,
   AttentionCard,
@@ -80,7 +79,6 @@ import {
   Choice,
   Facts,
   type Fact,
-  fieldStyle,
   FoldingSection,
   Meter,
   Notice,
@@ -313,8 +311,6 @@ function TopLine({
   onNew(): void;
   onGroups(): void;
 }) {
-  const scale = typeScale(theme.fontSize);
-  const quiet = { color: quietTextColor(theme.colors), fontSize: scale.smallPlus };
   // One piece: without a box overview the note replaces the counts, never the buttons.
   return (
     <View style={{ gap: 6, marginTop: 8, marginBottom: 10 }}>
@@ -338,7 +334,9 @@ function TopLine({
         </SettingsSection>
       ) : null}
       {view.skipped !== null ? (
-        <Text style={{ ...quiet, fontSize: scale.small, paddingHorizontal: 4 }}>{view.skipped}</Text>
+        <Words theme={theme} size="small" style={{ color: quietTextColor(theme.colors), paddingHorizontal: 4 }}>
+          {view.skipped}
+        </Words>
       ) : null}
     </View>
   );
@@ -356,7 +354,6 @@ function GroupsNotice({
   onClear(): void;
   onReload(): void;
 }) {
-  const scale = typeScale(theme.fontSize);
   return (
     <View
       style={{
@@ -369,16 +366,9 @@ function GroupsNotice({
         marginBottom: 10,
       }}
     >
-      <Text
-        style={{
-          color: quietTextColor(theme.colors),
-          fontSize: scale.small,
-          lineHeight: scale.smallLine,
-          flexShrink: 1,
-        }}
-      >
+      <Words theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors), flexShrink: 1 }}>
         {notice.text}
-      </Text>
+      </Words>
       {"clear" in notice ? (
         <Button kind="plain" label={notice.clear} onPress={onClear} theme={theme} />
       ) : (
@@ -452,7 +442,7 @@ function Row({
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const quietText = quietTextColor(theme.colors);
-  const scale = typeScale(theme.fontSize);
+  const scale = grow(theme);
   const line = cardDivider(theme, "strong");
   const name = row.name;
   const group = row.group;
@@ -477,15 +467,21 @@ function Row({
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: scale.px(140), gap: 3 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap }}>
             <ProjectMark id={row.projectId} refs={refs} theme={theme} />
-            <Text style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
+            <Words
+              theme={theme}
+              size="base"
+              style={{ flexShrink: 1, color: theme.colors.foreground, fontWeight: "600" }}
+            >
               {row.title}
-            </Text>
+            </Words>
           </View>
           {row.state !== null || row.hint !== null ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
               {row.state !== null ? <StateLine word={row.state.word} dot={row.state.dot} theme={theme} /> : null}
               {row.hint !== null ? (
-                <Text style={{ color: quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>{row.hint}</Text>
+                <Words theme={theme} size="small" line="small" style={{ color: quietText }}>
+                  {row.hint}
+                </Words>
               ) : null}
             </View>
           ) : null}
@@ -553,9 +549,9 @@ function Row({
                   theme={theme}
                 />
                 {choices.note !== null ? (
-                  <Text style={{ color: quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>
+                  <Words theme={theme} size="small" line="small" style={{ color: quietText }}>
                     {choices.note}
-                  </Text>
+                  </Words>
                 ) : null}
                 {/* Pulled in so the toggle's text starts at the cards' edge. */}
                 <View style={{ flexDirection: "row", marginLeft: -QUIET_INSET }}>
@@ -609,13 +605,15 @@ function Row({
                   />
                 ) : null}
                 {row.more.sharedNote !== null ? (
-                  <Text style={{ color: quietText, fontSize: scale.small }}>{row.more.sharedNote}</Text>
+                  <Words theme={theme} size="small" style={{ color: quietText }}>
+                    {row.more.sharedNote}
+                  </Words>
                 ) : null}
               </View>
               {row.more.setUpLine !== null ? (
-                <Text style={{ color: quietText, fontSize: scale.small, lineHeight: scale.smallLine }}>
+                <Words theme={theme} size="small" line="small" style={{ color: quietText }}>
                   {row.more.setUpLine}
-                </Text>
+                </Words>
               ) : null}
             </View>
           ) : null}
@@ -701,9 +699,10 @@ function Actions({ children }: { children: ReactNode }) {
 }
 
 function Body({ text, theme }: { text: string; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
   return (
-    <Text style={{ color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine }}>{text}</Text>
+    <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
+      {text}
+    </Words>
   );
 }
 
@@ -771,17 +770,15 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
 
 /** A sentence under a field: what is wrong in the danger color, else a quiet hint. */
 function FieldLine({ text, error, theme }: { text: string; error: boolean; theme: PluginTheme }) {
-  const scale = typeScale(theme.fontSize);
   return (
-    <Text
-      style={{
-        color: error ? theme.colors.statusDanger : quietTextColor(theme.colors),
-        fontSize: scale.small,
-        lineHeight: scale.smallLine,
-      }}
+    <Words
+      theme={theme}
+      size="small"
+      line="small"
+      style={{ color: error ? theme.colors.statusDanger : quietTextColor(theme.colors) }}
     >
       {text}
-    </Text>
+    </Words>
   );
 }
 
@@ -805,7 +802,8 @@ function NewBoxModal({
       <Modal.Content>
         <Body text={BOX_TEXTS.newWhat} theme={theme} />
         <View style={{ gap: 6 }}>
-          <TextInput
+          <Field
+            theme={theme}
             value={value}
             onChangeText={setValue}
             onSubmitEditing={create}
@@ -815,7 +813,7 @@ function NewBoxModal({
             autoCapitalize="none"
             autoCorrect={false}
             autoFocus
-            style={fieldStyle(theme, check.error)}
+            error={check.error}
           />
           <FieldLine text={check.message} error={check.error} theme={theme} />
         </View>
@@ -913,7 +911,8 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
             onChoose={() => (setChoice("new"), setError(null))}
             theme={theme}
           >
-            <TextInput
+            <Field
+              theme={theme}
               value={name}
               editable={!busy}
               onChangeText={(text) => (setName(text), setError(null))}
@@ -923,11 +922,8 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
               placeholderTextColor={theme.colors.foregroundMuted}
               accessibilityLabel={BOX_TEXTS.groupName}
               maxLength={GROUP_NAME_FIELD_MAX}
-              style={{
-                ...fieldStyle(theme, error !== null && choice === "new"),
-                flex: 1,
-                minWidth: typeScale(theme.fontSize).px(120),
-              }}
+              error={error !== null && choice === "new"}
+              style={{ flex: 1, minWidth: grow(theme).px(120) }}
             />
           </Choice>
         </View>
@@ -974,13 +970,15 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
           <View style={{ gap: 8 }}>
             {dialog.groups.map((g) => (
               <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <TextInput
+                <Field
+                  theme={theme}
                   value={drafts.get(g.id) ?? g.name}
                   editable={!busy}
                   onChangeText={(text) => (setDrafts(new Map(drafts).set(g.id, text)), setError(null))}
                   accessibilityLabel={BOX_TEXTS.groupName}
                   maxLength={GROUP_NAME_FIELD_MAX}
-                  style={{ ...fieldStyle(theme, error?.field === g.id), flex: 1 }}
+                  error={error?.field === g.id}
+                  style={{ flex: 1 }}
                 />
                 <Button
                   kind="redText"
@@ -995,7 +993,8 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
           </View>
         ) : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <TextInput
+          <Field
+            theme={theme}
             value={addText}
             editable={!busy}
             onChangeText={(text) => (setAddText(text), setError(null))}
@@ -1005,7 +1004,8 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
             accessibilityLabel={BOX_TEXTS.groupName}
             maxLength={GROUP_NAME_FIELD_MAX}
             autoFocus={dialog.groups.length === 0}
-            style={{ ...fieldStyle(theme, error?.field === "add"), flex: 1 }}
+            error={error?.field === "add"}
+            style={{ flex: 1 }}
           />
           <Button label={BOX_TEXTS.addGroup} disabled={busy} onPress={add} theme={theme} />
         </View>
