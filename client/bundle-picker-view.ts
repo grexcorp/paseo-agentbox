@@ -16,7 +16,7 @@ import type { Segment } from "./visuals";
 
 /*
  * What the Agent Vault tab's bundle picker works out per drawing, without React, so the cost test measures the code
- * the picker runs (CONTRIBUTING.md, "More than linear work on text or lists from outside").
+ * the picker runs (docs/classes/more-than-linear-work.md).
  */
 
 export function names(list: readonly string[], max = 4): string {

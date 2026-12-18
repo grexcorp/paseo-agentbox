@@ -2,7 +2,7 @@
 // for it, a name Paseo lists for more than one project names none, and a message agent is started only in a project
 // with a root path. The request path (`decideMessage`), the agent instructions (`instructionsAnswer`) and the notes on
 // pair rules (`pairNotes`) all go by it, so a route the screens call working is one a message reaches, and the
-// instructions name only targets a message reaches (CONTRIBUTING.md, "Known classes": display against the code that
+// instructions name only targets a message reaches (docs/classes/state-per-surface.md: display against the code that
 // runs).
 import { firstBy } from "../../shared/first-by";
 import type { PaseoProject } from "./reads";

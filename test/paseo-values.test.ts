@@ -1,7 +1,6 @@
 // Paseo's value forms in one place (shared/paseo-values.ts): a model reference split at its first slash, as Paseo
 // splits it, and a point in time read as an instant and shown through the client's clock. With the source check that
-// no other file splits or joins a model reference by itself (CONTRIBUTING.md, "Known classes", "A value format
-// assumed from Paseo").
+// no other file splits or joins a model reference by itself (docs/classes/assumed-paseo-format.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";

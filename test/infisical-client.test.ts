@@ -1,6 +1,6 @@
 // What the Infisical client says of a request Infisical refused, and where it sends it: the path without its query
 // and without a session's ID, after the base address without its trailing slashes. Each is cut at a cost linear in
-// the text (CONTRIBUTING.md, "Known classes"; `test/regex-source.test.ts`).
+// the text (docs/classes/more-than-linear-work.md; `test/regex-source.test.ts`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { InfisicalClient, InfisicalError } from "../server/infisical";

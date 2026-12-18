@@ -1,7 +1,7 @@
 // Paseo's value forms, read and written in one place: a model reference (`provider/model`) and a point in time
 // (a schedule's `nextRunAt` and last run, an agent's creation and archive). Every other file goes through these
-// functions, so a change of a form Paseo writes is one change here (CONTRIBUTING.md, "Known classes", "A value format
-// assumed from Paseo"; source checks in test/paseo-values.test.ts hold that no file splits or joins a model reference
+// functions, so a change of a form Paseo writes is one change here (docs/classes/assumed-paseo-format.md;
+// source checks in test/paseo-values.test.ts hold that no file splits or joins a model reference
 // or reads one of Paseo's points in time by itself). What Paseo does with
 // these forms is a premise of the upstream watch (.claude/skills/upstream-watch/SKILL.md).
 

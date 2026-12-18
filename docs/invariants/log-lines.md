@@ -78,7 +78,8 @@ never the process; so no starter of children is within reach outside `server/chi
 (`eval`, `Function`, `process.getBuiltinModule`).
 What a log line holds is not this check's: the type holds it (LG2), and a type cannot stop a way to the output.
 *Narrowed:* the check reads names and literals, not values or types, and guards against the usual ways to write the
-thing by mistake, not against hostile code (CONTRIBUTING.md, "Known classes"), so a way to the output known only at run
+thing by mistake, not against hostile code ([pattern-source-checks.md](../classes/pattern-source-checks.md)), so a
+way to the output known only at run
 time (a name or a file descriptor held in a variable, a starter of children handed in from outside, the writer read from
 `deps` under another name) is not found.
 

@@ -1139,9 +1139,9 @@ test("a count and what follows it: the count pill, then what follows as its own 
 });
 
 /**
- * The Connections screen's code, which the checks below read as the compiler parses it (CONTRIBUTING.md, "Known
- * classes"): a comment or a string is no code to them, a style key counts however it is quoted and a value as the
- * compiler prints it. Each takes other code too, for the mutations that show it.
+ * The Connections screen's code, which the checks below read as the compiler parses it
+ * (docs/classes/pattern-source-checks.md): a comment or a string is no code to them, a style key counts however it is
+ * quoted and a value as the compiler prints it. Each takes other code too, for the mutations that show it.
  */
 const SCREEN_FILE = "client/connections-screen.tsx";
 const SCREEN = () => readFileSync(join(ROOT, SCREEN_FILE), "utf8");

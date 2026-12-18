@@ -30,9 +30,9 @@ test("N12: compact always shows the list, whatever was chosen; wide shows the ch
 });
 
 /**
- * N12's check of the screen, on its code or other code (the mutations), read as the compiler parses it (CONTRIBUTING.md,
- * "Known classes"): a comment or a string is no code to it, an attribute counts by its name and a value as the compiler
- * prints it.
+ * N12's check of the screen, on its code or other code (the mutations), read as the compiler parses it
+ * (docs/classes/pattern-source-checks.md): a comment or a string is no code to it, an attribute counts by its name and
+ * a value as the compiler prints it.
  */
 function noticeCheck(screen: string): void {
   const file = "client/connections-screen.tsx";

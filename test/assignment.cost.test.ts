@@ -1,7 +1,7 @@
 // The conflict check of an assignment on a catalog at its cap: linear in the members and the services chosen, not a
 // walk over every pair of chosen services per member (invariant A9); and the Agent Vault tab's views of a catalog at
 // its cap, which look it up through one index per view, not a walk per entry, bundle or row (invariant A11).
-// CONTRIBUTING.md, "More than linear work on text or lists from outside".
+// docs/classes/more-than-linear-work.md.
 import { test } from "node:test";
 import { pickerView } from "../client/bundle-picker-view";
 import {

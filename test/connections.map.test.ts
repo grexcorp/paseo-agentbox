@@ -1119,7 +1119,7 @@ test("N11: the lines are worked out again exactly when anything they read change
   );
 });
 
-// ---- What the lines cost (CONTRIBUTING.md, "More than linear work on text or lists from outside") ---------------
+// ---- What the lines cost (docs/classes/more-than-linear-work.md) ---------------
 
 /**
  * The count of crossings as it was before it sorted the lanes: every piece across against every other owner's lane.
@@ -1408,7 +1408,7 @@ test("the switch: List or Map, wide only, at the right of the title line; a phon
 
 /**
  * The lines' check, on the screen's code or other code (the mutations), read as the compiler parses it
- * (CONTRIBUTING.md, "Known classes"): a comment or a string is no code to it, a style key counts by its name and a
+ * (docs/classes/pattern-source-checks.md): a comment or a string is no code to it, a style key counts by its name and a
  * value as the compiler prints it.
  */
 function linesCheck(screen: string): void {
@@ -1534,7 +1534,7 @@ test("the lines' check reads code, not text: a rule kept only in a comment and r
  * Where the lines run, on the screen's code or other code (the mutations), read as the compiler parses it: the screen
  * never calls `routes` itself; `MapLines` keeps each of its two `routesOnce` (the lines, and the lines at the other
  * strength they fade from or to) across drawings (made in a `useState`), so the lines
- * are worked out again only when what they read changed, not on every drawing (CONTRIBUTING.md, "Known classes").
+ * are worked out again only when what they read changed, not on every drawing (docs/classes/more-than-linear-work.md).
  */
 function routesCheck(screen: string): void {
   const file = "client/connections-screen.tsx";
@@ -1582,8 +1582,8 @@ test("N11: the lines are worked out once per change of what they read: MapLines 
 
 /**
  * The map node's check, on the screen's code or other code (the mutations), read as the compiler parses it
- * (CONTRIBUTING.md, "Known classes"): a comment or a string is no code to it, an attribute or a style key counts by its
- * name and a value as the compiler prints it.
+ * (docs/classes/pattern-source-checks.md): a comment or a string is no code to it, an attribute or a style key counts
+ * by its name and a value as the compiler prints it.
  */
 function nodeCheck(screen: string): void {
   const file = "client/connections-screen.tsx";

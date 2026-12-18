@@ -551,8 +551,8 @@ export function routes(edges: readonly MapEdge[], nodes: ReadonlyMap<string, Pla
  * `routes` for one map on screen, worked out again only when what it reads changed: the lines, the placed nodes and
  * the ratio, each compared whole by `sameData` (every field of every line and node, so a field added later is
  * compared too), as the screen makes them anew on every drawing (a poll of the box list, a selection, a measure).
- * Unchanged, it gives the very lines of the drawing before. The compare is linear, `routes` is not (CONTRIBUTING.md,
- * "Known classes"). `work` is `routes`, or one that counts in a test.
+ * Unchanged, it gives the very lines of the drawing before. The compare is linear, `routes` is not
+ * (docs/classes/more-than-linear-work.md). `work` is `routes`, or one that counts in a test.
  */
 export function routesOnce(
   work: typeof routes = routes,
@@ -567,7 +567,7 @@ export function routesOnce(
 /**
  * How often the lines of a gap cross, with its owners' lanes at `lanes`: a piece across meets another owner's lane
  * where that lane runs. Counted without trying each piece against each lane, which a map of many services would take
- * minutes for (CONTRIBUTING.md, "Known classes"): the lanes are sorted across once, each piece finds the lanes
+ * minutes for (docs/classes/more-than-linear-work.md): the lanes are sorted across once, each piece finds the lanes
  * strictly between its ends by binary search, and the pieces are taken down the map in turn, each counting those of
  * its lanes that run past its row, so the work is about (lines + lanes) x log(lanes).
  */

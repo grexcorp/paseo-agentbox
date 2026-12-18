@@ -351,7 +351,8 @@ const MODEL_TEXT_MAX = 128;
 
 /**
  * `name` without a suffix in brackets at its end (`[1m]`): from the first `[` after the last `]` before the end.
- * Linear in `name`, unlike a regex anchored only at the end, which tries every `[` (CONTRIBUTING.md, "Known classes").
+ * Linear in `name`, unlike a regex anchored only at the end, which tries every `[`
+ * (docs/classes/more-than-linear-work.md).
  */
 function withoutBracketSuffix(name: string): string {
   if (!name.endsWith("]")) return name;

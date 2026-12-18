@@ -6,7 +6,8 @@ stands in the doc of its topic.
 ## Before exploring, read these
 
 - The "Read first" list in AGENTS.md.
-- The doc under `docs/` that covers the area you work in; coding standards and bug classes are in CONTRIBUTING.md.
+- The doc under `docs/` that covers the area you work in; coding standards are in CONTRIBUTING.md, and the bug
+  classes in `docs/classes/`, one file per class, listed in CONTRIBUTING.md.
 
 ## When a skill wants a glossary entry or an ADR
 

@@ -1,7 +1,7 @@
 // `npm test`: every test file of test/, in two runs of Node's test runner. First the files without a cost check, several
 // at once; then the files with one (those that import test/linear-cost.ts), one at a time and with no other file
 // beside them, so a busy neighbour (a file that builds a whole TypeScript program) does not slow the work a cost check
-// times (CONTRIBUTING.md, "More than linear work on text or lists from outside"). The second run runs also when the
+// times (docs/classes/more-than-linear-work.md). The second run runs also when the
 // first fails, so one run shows every failure. Arguments are passed to both runs as options of `node --test`.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";

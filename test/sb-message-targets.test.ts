@@ -1,4 +1,4 @@
-// Display against the code that runs (CONTRIBUTING.md, "Known classes"): what the screens call a working route and
+// Display against the code that runs (docs/classes/state-per-surface.md): what the screens call a working route and
 // what the agent instructions name is what the request path reaches. The target of a message is the project Paseo lists exactly once under the name the
 // message gives, and only one with a root path takes a message agent (SN1); a route whose target no message reaches
 // has a note (MT2, N13), and the instructions name no such target and tell no such project how to reply (SM3).

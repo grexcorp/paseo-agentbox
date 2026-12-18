@@ -1,5 +1,5 @@
 // What the source checks share: code read as the TypeScript compiler parses it, so a check reads
-// syntax, not text, one file at a time and without types (CONTRIBUTING.md, "Known classes").
+// syntax, not text, one file at a time and without types (docs/classes/pattern-source-checks.md).
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

@@ -352,7 +352,7 @@ export const PROCESS_START_MS = 10_000;
 
 /**
  * Waits until `holds()` is true, asking every `everyMs`; fails the test with `what` once `timeoutMs`
- * has passed. When to use it: CONTRIBUTING.md, "Known classes", the section on tests that sleep a fixed time.
+ * has passed. When to use it: docs/classes/fixed-sleep-tests.md.
  */
 export async function until(
   holds: () => boolean | Promise<boolean>,

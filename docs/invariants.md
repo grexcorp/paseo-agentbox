@@ -8,8 +8,8 @@ Lines stay short (at most 400 characters, `test/doc-test-names.test.ts` checks i
 one invariant meet in a line only when they change the same sentence.
 Test names are quoted exactly as in the test files: every quote in an invariant's test list and in the prose, but a
 section's name or an invariant's own text, is a test's name (an ellipsis standing for any text), in the file its list
-item names for it. `test/doc-test-names.test.ts` checks that in these files and in the Covered by lists of the Known
-classes of [CONTRIBUTING.md](../CONTRIBUTING.md).
+item names for it. `test/doc-test-names.test.ts` checks that in these files and in the Covered by lists of the known
+classes in [docs/classes/](classes/).
 A reference to an invariant names its ID alone (invariant SR8), never an area's file, so it cannot point at the wrong
 file; `grep -rn '^### SR8$' docs/invariants/` finds it. `test/doc-test-names.test.ts` checks both.
 

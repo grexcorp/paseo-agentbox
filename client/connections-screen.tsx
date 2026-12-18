@@ -1252,7 +1252,7 @@ function MapLines({ edges, nodes, look }: { edges: MapEdge[]; nodes: ReadonlyMap
   const { theme } = look;
   // Where the lines run, on whole device pixels of this screen, worked out again only when what it reads changed, not
   // on every drawing: the map and its nodes are made anew on each, so one `routesOnce` is kept and compares them by
-  // content (CONTRIBUTING.md, "Known classes"). Strong lines last, over the faint ones.
+  // content (docs/classes/more-than-linear-work.md). Strong lines last, over the faint ones.
   const [routesOf] = useState(() => routesOnce());
   const routed = routesOf(edges, nodes, PixelRatio.get());
   const lines = useMemo(() => [...routed].sort((a, b) => Number(a.strong) - Number(b.strong)), [routed]);

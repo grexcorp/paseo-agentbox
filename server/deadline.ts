@@ -2,7 +2,7 @@
 // of a request's share are, so a wall clock set back never lengthens it. Once it has run out it fails closed: no
 // limit is given (`limit` throws), no call starts (`run` rejects without calling), a signal is already aborted. There
 // is no floor: a remaining time is never raised to a least amount after the deadline, as a floor once let fast calls
-// begin, decide and write on after their limit (CONTRIBUTING.md, "Known classes"). The one named exception is
+// begin, decide and write on after their limit (docs/classes/request-without-deadline.md). The one named exception is
 // `cleanup`, a fixed time for clean-up that must run after the deadline (revoking the connection test's session).
 // `test/deadline-source.test.ts` keeps every other clock reading for a time limit out of `server/` and `shared/`.
 

@@ -1,7 +1,7 @@
 // Text from outside the plugin (an agent's answer, a model name or a folder path Paseo gives, an address from a
 // settings document) read at a cost linear in its length, and bounded before more is done with it. No regex here:
 // a regex anchored only at its end, such as `/\s+$/`, tries every start position and reads to the end from each,
-// which is quadratic on a long run of the characters it takes (CONTRIBUTING.md, "Known classes";
+// which is quadratic on a long run of the characters it takes (docs/classes/more-than-linear-work.md;
 // `test/regex-source.test.ts` fails on that shape).
 
 /** ASCII whitespace: space, tab, line feed, vertical tab, form feed and carriage return; what `\s` takes in ASCII. */
