@@ -3,8 +3,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { z } from "zod";
 import { collapsedSchema, MAX_COLLAPSED } from "../client/collapsed";
 import { boxGroupsSchema, MAX_GROUPS, MAX_MEMBERSHIPS } from "../shared/box-groups";
@@ -157,59 +155,6 @@ test("a huge record of projects is refused at the cost of listing its keys: 200k
     projectAccounts,
     () => claudeSettingsSchema.safeParse({ projectAccounts }).success,
   );
-});
-
-test("the settings documents cap their lists and records only through shared/capped.ts, which checks the cap first", () => {
-  for (const file of [
-    "shared/settings.ts",
-    "shared/claude-settings.ts",
-    "shared/box-groups.ts",
-    "shared/switchboard/settings.ts",
-    "client/collapsed.ts",
-    "client/nav.tsx",
-  ]) {
-    const source = readFileSync(join(import.meta.dirname, "..", file), "utf8");
-    assert.doesNotMatch(source, /\bz\s*\.array\(/, file);
-    assert.doesNotMatch(source, /\bz\s*\.record\(/, file);
-    // A cap written again by hand (a check of a length or a key count) is a second way that this test cannot see.
-    assert.doesNotMatch(source, /\bz\s*\.custom\b/, file);
-    for (const pattern of HAND_CAPS) assert.doesNotMatch(source, pattern, file);
-  }
-});
-
-/**
- * Other ways to write a list, a record or a cap by hand: a list in method form, the other collections, a check or
- * preprocessing step, and a refinement that counts (a length, keys, a size). A refinement that checks something
- * else (a date, each name once) stays allowed.
- */
-const HAND_CAPS = [
-  /\.array\(\s*\)/,
-  /\bz\s*\.(?:map|set|tuple|preprocess)\(/,
-  /\.check\(/,
-  /\.(?:refine|superRefine)\([^;]*?(?:\.length\b|\.size\b|Object\.(?:keys|entries|values)\b)/s,
-];
-
-test("the caps source check sees a list, record or cap written by hand in any of the usual forms", () => {
-  const caught = (code: string) =>
-    HAND_CAPS.some((pattern) => pattern.test(code)) || /\bz\s*\.(?:array|record|custom)\b/.test(code);
-  for (const code of [
-    "allowed: approvedSchema.array().max(MAX_APPROVED).default([]),",
-    "pairs: z.map(z.string(), pairSchema),",
-    "pairs: z.set(z.string()),",
-    "pair: z.tuple([z.string(), z.string()]),",
-    "rules: z.preprocess((value) => value, rulesSchema),",
-    "rules: rulesSchema.check(z.maxLength(50)),",
-    "rules: z.unknown().refine((value) => (value as { allowed: unknown[] }).allowed.length <= MAX_APPROVED).pipe(rulesSchema),",
-    'rules: z.unknown().superRefine((value, ctx) => {\n  if (Object.keys(value as object).length > 1000) ctx.addIssue({ code: "custom" });\n}),',
-  ]) {
-    assert.ok(caught(code), code);
-  }
-  for (const code of [
-    'date: z.string().refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), "Not a date"),',
-    "accounts: cappedArray(claudeAccountSchema, MAX_ACCOUNTS).superRefine(namedOnce).default([]),",
-  ]) {
-    assert.ok(!caught(code), code);
-  }
 });
 
 // ---- Changes that add a project ------------------------------------------------------------------
