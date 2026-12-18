@@ -18,10 +18,12 @@ import {
   openRequest,
   replaceSettingsRead,
   settle,
+  settlesWithin,
   until,
   waitAsLongAgain,
   boundChecked,
 } from "./harness";
+import { manualClock } from "./manual-clock";
 import { shippedSources } from "./sources";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import ts from "typescript";
@@ -2401,4 +2403,30 @@ test("review 4: status reports a workspace blocked by its metadata alone as untr
   assert.equal(status.untrusted, true);
   assert.equal((await h.rpc("agent-vault.status", { projectId: "prj-a", workspaceId: "ws-a2" })).untrusted, false);
   await stop();
+});
+
+test("the plugin runs on the time it is given: a hook handler that hands its work on answers at its bound when that time has passed", async (t) => {
+  const { clock, advance } = manualClock();
+  const { h, stop, logs } = start({ projectId: "" }, { time: clock });
+  t.after(stop);
+  const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const workspaces = h.paseo.workspaces;
+  // Paseo's metadata write never answers: only the handler's bound, on the time given, ends its wait.
+  h.paseo.workspaces = {
+    ...workspaces,
+    ref: (id: string) => ({ ...workspaces.ref(id), setMetadata: () => new Promise<never>(() => undefined) }),
+  };
+  let answered = false;
+  const handled = h
+    .runHook("workspace.create.after", { workspace: { id: "ws-a", untrusted: true } })
+    .then(() => (answered = true));
+  advance(2_999);
+  await looked();
+  assert.equal(answered, false, "not before its bound of 3 s has passed on the time given");
+  advance(1);
+  await settlesWithin(handled, "the handler once its bound passed on the time given", 1_000);
+  advance(60_000);
+  await looked();
+  await looked();
+  assert.deepEqual(logs, [], "its bound, measured on the same time, was kept");
 });
