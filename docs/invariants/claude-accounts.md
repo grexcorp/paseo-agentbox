@@ -181,7 +181,7 @@ An account refused for one model counts as full for that model only; accounts ar
 Claude model id from Paseo's view of the agent, its bracket suffix such as `[1m]` dropped at a cost linear in the name
 and a name over `MODEL_TEXT_MAX` (128) none, never the general check's own) only for models agents use now (open and
 waiting agents', and those of moves that hold, also after a restart); every judgment reads an agent's model from one
-place (`modelFor` in `server/claude-accounts.ts`), and a source check keeps any other code from reading `agentModels`;
+place (`modelFor` in `server/claude-accounts.ts`), and lint rules keep any other code from reading `agentModels`;
 for a model, an account has room only when the general check finds room and the newest check with that model that told
 its limit (numbers or a refusal; a failed check tells nothing) found room, or none did; a limit found with a model holds
 until its reset, as a general one does, also while the general check is stale or failed; at both a general limit and the
@@ -204,8 +204,9 @@ moving an agent after a failed turn the accounts it may move to are checked with
   model"
 - "C10: for an agent's model, an account has room only when the newest check with that model that answered found room
   (or none did), whatever failed after it" (generated check sequences)
-- "C10: one place gives the model an agent is judged for: no code but modelFor in server/claude-accounts.ts reads
-  agentModels" (source check)
+- the lint rules `invariant/c10-model-for` ([lint-rules/c10-model-for.mjs](../../lint-rules/c10-model-for.mjs)) and
+  `invariant/c10-agent-models` ([lint-rules/c10-agent-models.mjs](../../lint-rules/c10-agent-models.mjs)): no code
+  but `modelFor` in `server/claude-accounts.ts` reads `agentModels`
 - "C10: a turn that fails at a model's own limit, the model known only then, has the other accounts checked with it
   before a move"
 - "C10: a limit found with an agent's model holds until its reset, also while the general check is stale or failed"
