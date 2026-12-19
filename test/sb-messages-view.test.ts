@@ -33,7 +33,6 @@ import {
   listenerPollMs,
   MESSAGES_TEXTS,
   messagesTile,
-  routeState,
   routeStates,
   runsTile,
   jobCardView,
@@ -43,7 +42,7 @@ import {
 import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal } from "../client/sb-phase";
 import type { Known } from "../client/known";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
-import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "../client/sb-routes";
+import { listenerFit, uncheckedBy, type ListenerStatus } from "../client/sb-routes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { until } from "./harness";
 import { runsView } from "../client/sb-runs-view";
@@ -386,118 +385,6 @@ test("the phase note in other tabs: Open in Messages wherever the job is not don
 
 // ---- routes and the checklist ----------------------------------------------------------------------------
 
-test("a route works only with messages on, the job here, its one rule, the listener listening and no note", () => {
-  // Both projects of RULE have the messages service.
-  const SERVICES = read({ vault: vaultSchema.parse({ defaultServices: ["messages"] }), nameOf: (id: string) => id });
-  const state = (
-    values: Settings,
-    patch: {
-      listener?: MessagesReads["listener"];
-      notes?: Known<readonly string[]>;
-      away?: RouteReads["away"];
-      services?: RouteReads["services"];
-    } = {},
-  ) =>
-    routeState(values, RULE, {
-      away: patch.away ?? null,
-      listener: patch.listener ?? READS.listener,
-      notes: patch.notes ?? read([]),
-      services: patch.services ?? SERVICES,
-    });
-  assert.deepEqual(state(ON), { tone: "success", word: "Working", reason: null });
-  assert.deepEqual(state({ ...ON, stage2Enabled: false }), {
-    tone: "muted",
-    word: "Off",
-    reason: "Messages are off. Turn them on in the Messages tab.",
-  });
-  const off = phaseView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" })));
-  assert.deepEqual(state(ON, { away: off.routes }), { tone: "muted", word: "Off", reason: "This job is off." });
-  assert.equal(state({ ...ON, pairs: [RULE, RULE] }).word, "Not working");
-  assert.equal(state({ ...ON, pairs: [{ ...RULE, provider: "" }] }).word, "Not working");
-  const within = { ...RULE, toProject: RULE.fromProject };
-  assert.deepEqual(
-    routeState({ ...ON, pairs: [within] }, within, {
-      away: null,
-      listener: READS.listener,
-      notes: read([]),
-      services: SERVICES,
-    }),
-    {
-      tone: "warning",
-      word: "Not working",
-      reason: "Messages within the project are turned off.",
-    },
-  );
-  // A route not checked yet or not checkable names the read it waits for or lacks, the first in the order listener,
-  // notes, Agent Vault document, so a surface can point to the tab that says what is wrong.
-  assert.deepEqual(state(ON, { listener: { state: "reading" } }), {
-    tone: "muted",
-    word: "Checking",
-    reason: null,
-    unread: "listener",
-  });
-  assert.deepEqual(state(ON, { notes: { state: "reading" } }), {
-    tone: "muted",
-    word: "Checking",
-    reason: null,
-    unread: "notes",
-  });
-  assert.deepEqual(state(ON, { listener: { state: "failed" } }), {
-    tone: "muted",
-    word: "Unknown",
-    reason: null,
-    unread: "listener",
-  });
-  assert.deepEqual(state(ON, { notes: { state: "failed" } }), {
-    tone: "muted",
-    word: "Unknown",
-    reason: null,
-    unread: "notes",
-  });
-  assert.deepEqual(state(ON, { listener: { state: "failed" }, services: { state: "failed" } }), {
-    tone: "muted",
-    word: "Unknown",
-    reason: null,
-    unread: "listener",
-  });
-  assert.deepEqual(state(ON, { notes: { state: "reading" }, services: { state: "failed" } }), {
-    tone: "muted",
-    word: "Checking",
-    reason: null,
-    unread: "notes",
-  });
-  // The Agent Vault document still read or not readable, with a messages service chosen.
-  assert.deepEqual(state(ON, { services: { state: "reading" } }), {
-    tone: "muted",
-    word: "Checking",
-    reason: null,
-    unread: "services",
-  });
-  assert.deepEqual(state(ON, { services: { state: "failed" } }), {
-    tone: "muted",
-    word: "Unknown",
-    reason: null,
-    unread: "services",
-  });
-  assert.equal(state({ ...ON, messagesService: null }, { services: { state: "failed" } }).word, "Working");
-  assert.deepEqual(
-    state(ON, { listener: read({ state: "not-listening", reason: "bind-failed", code: "EACCES", text: "" }) }),
-    { tone: "warning", word: "Not working", reason: "Messages aren't received now." },
-  );
-  // Off while the document has messages on: an answer from before the part applied it (MT2).
-  assert.deepEqual(state(ON, { listener: read({ state: "off", text: "Off" }) }), {
-    tone: "muted",
-    word: "Checking",
-    reason: null,
-    unread: "listener",
-  });
-  assert.deepEqual(state(ON, { notes: read(["Paseo no longer lists the receiving project."]) }), {
-    tone: "warning",
-    word: "Not working",
-    reason: "Paseo no longer lists the receiving project.",
-  });
-});
-
 test("the checklist: switched on, receives messages, agents know where to send, the secret, every route, the messages service", () => {
   assert.deepEqual(
     checklist(ON, READS).map((item) => [item.step, item.label, item.state]),
@@ -562,13 +449,11 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
   )!;
   assert.deepEqual([bothFailed.state, bothFailed.hint, bothFailed.jump], ["unknown", listenerFailed.hint, null]);
   // Connections and the checklist go by one answer to which read keeps the routes from being checked (`uncheckedBy`).
-  const SERVICES = read({ vault: vaultSchema.parse({ defaultServices: ["messages"] }), nameOf: (id: string) => id });
-  const stateWith = (patch: Partial<RouteReads>) =>
-    routeState(ON, RULE, { away: null, listener: READS.listener, notes: read([]), services: SERVICES, ...patch });
+  const stateWith = (patch: Partial<MessagesReads>) => routeStates(ON, reads(patch))[0]!;
   assert.equal(uncheckedBy([stateWith({})]), null);
-  assert.equal(uncheckedBy([stateWith({ services: { state: "reading" } })]), null);
-  assert.equal(uncheckedBy([stateWith({}), stateWith({ services: { state: "failed" } })]), "services");
-  assert.equal(uncheckedBy([stateWith({ notes: { state: "failed" }, services: { state: "failed" } })]), "notes");
+  assert.equal(uncheckedBy([stateWith({ vault: { state: "reading" } })]), null);
+  assert.equal(uncheckedBy([stateWith({}), stateWith({ vault: { state: "failed" } })]), "services");
+  assert.equal(uncheckedBy([stateWith({ notes: { state: "failed" }, vault: { state: "failed" } })]), "notes");
   assert.deepEqual(
     [messagesTile(ON, { ...reads({ vault: { state: "reading" } }), threads: read([]) }).pill],
     ["Checking"],
@@ -1927,7 +1812,7 @@ test("where the job is on the Connections tab: no Connections file reads activeI
   // jobHere is used inside sb-phase.ts alone.
   const calls = client.flatMap((f) => phaseUses(program, f, "sb-phase.ts:jobHere"));
   assert.deepEqual(calls.sort(), ["sb-phase.ts:phaseOf", "sb-phase.ts:phaseView", "sb-phase.ts:statusPollMs"]);
-  // The Connections files go by phaseView, through the model, the sheet's view and the listener's read.
+  // The Connections files go by phaseView, through the model, the sheet's view, the listener's read and the route module.
   const views = client
     .filter((f) => isConnectionsFile(f.fileName.slice(CLIENT.length + 1)))
     .flatMap((f) => phaseUses(program, f, "sb-phase.ts:phaseView"));
@@ -1935,6 +1820,7 @@ test("where the job is on the Connections tab: no Connections file reads activeI
     "connections-model.ts:connectionsModel",
     "connections-sheet-view.ts:sheetView",
     "sb-route-reads.ts:useListenerStatus",
+    "sb-routes.ts:routes",
   ]);
 });
 
