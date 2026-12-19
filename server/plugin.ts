@@ -275,9 +275,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const credentials = new CredentialStore(data);
   let credentialGeneration = 0;
   const untrusted = new UntrustedStore(data);
-  // The box command comes from the daemon's environment only, never from the settings. The stop's
-  // signal kills its runs under way and keeps new ones from starting.
-  const boxCommand = new BoxCommand({ daemonEnv, signal: stop.signal });
+  // The box command comes from the daemon's environment only, never from the settings. Its runs' deadlines are the
+  // lifetime's; the stop kills its runs under way and keeps new ones from starting.
+  const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
   const boxes = new BoxSource({ command: boxCommand, log, now });
   const boxActions = new BoxActions({ command: boxCommand, log, now });
   const workspaces = new Map<string, WorkspaceInfo>();

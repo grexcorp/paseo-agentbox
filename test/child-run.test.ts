@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
-import { PluginStop } from "../server/stop";
-import { PROCESS_START_MS, until } from "./harness";
+import { Lifetime } from "../server/lifetime";
+import { PROCESS_START_MS, until, alive } from "./harness";
+import { manualClock } from "./manual-clock";
 
 /*
  * The contract of a child process (B4, B23, PC2, PC3), checked on the started process, for both runners: the box
@@ -72,7 +73,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "s",
     };
-    const result = await new PaseoCli({ stop: new PluginStop(), env }).run(scheduleListArgv(), {
+    const result = await new PaseoCli({ stop: new Lifetime(), env }).run(scheduleListArgv(), {
       ...CLI_LIMITS,
       cliMs: 10_000,
     });
@@ -147,7 +148,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       const pidFile = join(dir, "helper.pid");
       programWithHelper(join(bin, "paseo"), pidFile);
       try {
-        const stop = new PluginStop();
+        const stop = new Lifetime();
         const cli = new PaseoCli({ stop, env: { PATH: `${bin}:/usr/bin:/bin` } });
         const run = cli.run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: limitMs(end) });
         await until(() => existsSync(pidFile), "the helper started");
@@ -178,7 +179,7 @@ test("server/child-run.ts hands out a run's result and a cancel, nothing that st
     daemonEnv: { PATH: "/usr/bin:/bin", MY_SECRET: "s" },
     allowedEnv: ["PATH"],
     stderr: true,
-    timeoutMs: 10_000,
+    deadline: new Lifetime().deadline(10_000),
     maxBytes: 1 << 20,
     whenOver: "fail",
     killGroup: "always",
@@ -190,4 +191,67 @@ test("server/child-run.ts hands out a run's result and a cancel, nothing that st
   assert.deepEqual(result, { kind: "exit", code: 0, signal: null, stdout: "out", stderr: "err" });
   run.cancel();
   assert.deepEqual(await run.result, result);
+});
+
+/** A program at `path` that notes its pid in `pidFile` and never ends. */
+function programThatHangs(path: string, pidFile: string): void {
+  writeFileSync(path, `#!/bin/sh\necho $$ > "${pidFile}.tmp" && mv "${pidFile}.tmp" "${pidFile}"\nexec sleep 60\n`);
+  chmodSync(path, 0o755);
+}
+
+/** Lets the event loop run once, so whatever a clock step settled has answered. */
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test("a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners", async () => {
+  const limitMs = 5000;
+  const runners = {
+    "box command": (lifetime: Lifetime, program: string) =>
+      new BoxCommand({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" }, lifetime })
+        .run(BOX_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })
+        .then((r) => (r.ok ? "ok" : r.kind)),
+    "Paseo's CLI": (lifetime: Lifetime, program: string) =>
+      new PaseoCli({ stop: lifetime, env: { PATH: `${dirname(program)}:/usr/bin:/bin` } })
+        .run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: limitMs })
+        .then((r) => (r.ok ? "ok" : r.why.kind)),
+  };
+  for (const [name, start] of Object.entries(runners)) {
+    const { clock, advance } = manualClock();
+    const lifetime = new Lifetime({ clock });
+    const dir = runDir();
+    mkdirSync(join(dir, "bin"));
+    const program = join(dir, "bin", "paseo");
+    const pidFile = join(dir, "pid");
+    programThatHangs(program, pidFile);
+    let ended: string | undefined;
+    const run = start(lifetime, program).then((kind) => (ended = kind));
+    await until(() => existsSync(pidFile), `${name}: the program started`);
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    advance(limitMs - 1);
+    await turn();
+    assert.equal(ended, undefined, `${name}: the run is still under way before its deadline`);
+    assert.ok(alive(pid), `${name}: the program still runs before its deadline`);
+    advance(1);
+    assert.equal(await run, name === "box command" ? "timeout" : "timed-out", name);
+    await until(() => !alive(pid), `${name}: the program ${pid} is killed at its deadline`);
+  }
+});
+
+test("Paseo's CLI runner ends a run whose exec never answers at the run's deadline: its one limit", async () => {
+  const { clock, advance, pending } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  let killed = 0;
+  const cli = new PaseoCli({
+    stop: lifetime,
+    env: {},
+    exec: () => ({ kill: () => void killed++ }),
+  });
+  let result: CliResult | undefined;
+  const run = cli.run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: 1000 }).then((r) => (result = r));
+  advance(999);
+  await turn();
+  assert.equal(result, undefined, "still under way before its deadline");
+  advance(1);
+  assert.deepEqual(await run, { ok: false, why: { kind: "timed-out", ms: 1000 } });
+  assert.equal(killed, 1, "the run is killed once");
+  assert.equal(pending(), 0, "no timer is left once the run has ended");
 });

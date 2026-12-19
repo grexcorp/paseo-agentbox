@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
+import type { Deadline } from "./deadline";
 
 /*
  * The one module that starts a child process, for both runners: the box command's (`server/box-command.ts`) and
  * the one of Paseo's CLI (`server/paseo-cli.ts`). The contract of a run is built here once: the program runs
  * without a shell, in `/`, in a process group of its own, with exactly the allowed variables of the daemon's
  * environment, its input closed and its output read through pipes, each kept up to a limit. A run ends by its
- * deadline whatever the program does; however it ends, the timer is cleared and the pipes are released, also
- * when something the program started still holds them. Callers get the run's result and a cancel, never the
+ * deadline (a `Deadline` of the plugin's `Lifetime`, so on the plugin's one clock) whatever the program does; however
+ * it ends, it stops waiting on the deadline and the pipes are released, also when something the program started
+ * still holds them. Callers get the run's result and a cancel, never the
  * process.
  */
 
@@ -52,8 +54,8 @@ export interface GroupRunSpec {
   allowedEnv: readonly string[];
   /** Whether the error output is read too; otherwise it is not even opened. */
   stderr: boolean;
-  /** The run's deadline. */
-  timeoutMs: number;
+  /** The run's deadline, from the plugin's `Lifetime`; the run ends `timeout` once it has passed, at once if it has. */
+  deadline: Deadline;
   /** The most bytes kept of each output read. */
   maxBytes: number;
   /** More output than `maxBytes`: `fail` ends the run, `cut` reads on and drops the rest. */
@@ -105,10 +107,12 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
     const stdout = new Capped(spec.maxBytes);
     const stderr = new Capped(spec.maxBytes);
     let done = false;
+    let ended = () => {};
+    const over = new Promise<void>((resolve) => (ended = resolve));
     const finish = (end: GroupRunEnd) => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      ended();
       if (spec.killGroup === "always" || end.kind !== "exit") killGroup(child.pid);
       // Released on every path: a helper the program started out of the group's reach may still hold them.
       child.stdout?.destroy();
@@ -116,9 +120,9 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
       resolve(end);
     };
     cancel = () => finish({ kind: "cancelled" });
-    // The deadline holds even when the program has ended but something it started keeps its output open. The
-    // timer keeps the daemon up for at most that long; the child never does.
-    const timer = setTimeout(() => finish({ kind: "timeout" }), spec.timeoutMs);
+    // The deadline holds even when the program has ended but something it started keeps its output open. Its run
+    // rejects only once the deadline has passed (`over` never rejects); the child never keeps the daemon up.
+    spec.deadline.run(Infinity, () => over).catch(() => finish({ kind: "timeout" }));
     child.unref();
     const read = (into: Capped) => (chunk: Buffer) => {
       if (into.add(chunk) || spec.whenOver === "cut") return;

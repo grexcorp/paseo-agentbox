@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 import { allowedVariables, runInGroup } from "./child-run";
-import type { StopState } from "./stop";
+import type { Deadline } from "./deadline";
+import type { Lifetime } from "./lifetime";
 
 /*
  * Paseo's CLI, the only way a plugin reaches Paseo's schedules, and the one place that starts it.
@@ -161,8 +162,13 @@ export interface ExecOptions {
   env: Record<string, string>;
   /** The most bytes read of each stream; more ends the call with the error code `MAX_BUFFER`. */
   maxBuffer: number;
-  /** The run's time limit. The runner ends the run then itself; an exec may use it to know the limit. */
+  /** The run's time limit in ms, as `execFile` takes it: what `deadline` started with, for an exec to know it. */
   timeout: number;
+  /**
+   * The run's one limit, a deadline of the plugin's lifetime: the runner ends the run once it has passed, and the real
+   * exec hands the same deadline to its run, so both end on its one timer.
+   */
+  deadline: Deadline;
 }
 
 /**
@@ -208,7 +214,7 @@ const execInGroup: Exec = (file, args, options, callback) => {
     daemonEnv: options.env,
     allowedEnv: ALLOWED_ENV,
     stderr: true,
-    timeoutMs: options.timeout,
+    deadline: options.deadline,
     maxBytes: options.maxBuffer,
     whenOver: "fail",
     killGroup: "always",
@@ -229,8 +235,11 @@ const execInGroup: Exec = (file, args, options, callback) => {
 };
 
 export interface PaseoCliOptions {
-  /** The plugin's stop: once it has begun, runs under way are killed and no run starts. */
-  stop: StopState;
+  /**
+   * The plugin's lifetime: each run's deadline is one of its own, and once its stop has begun, runs under way are
+   * killed and no run starts.
+   */
+  stop: Lifetime;
   /** The daemon's environment; the CLI gets only `paseoCliEnv` of it. */
   env: NodeJS.ProcessEnv;
   /** Replaces `execInGroup`, in tests. */
@@ -264,14 +273,17 @@ export class PaseoCli {
       }
       let child: ExecChild | undefined;
       let done = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let ended = () => {};
+      const over = new Promise<void>((settle) => (ended = settle));
+      const deadline = this.options.stop.deadline(limits.cliMs);
       // However the run ends, the exec's kill ends it: its process group is killed, so what the program started in
       // the group and left running (holding the output or not) never outlives the run, and its pipes are released;
       // a program in a session of its own (`setsid`) leaves the group and is out of reach.
       const finish = (result: CliResult) => {
         if (done) return;
         done = true;
-        clearTimeout(timer);
+        ended();
+        deadline.release();
         this.running.delete(end);
         child?.kill?.();
         resolve(result);
@@ -282,7 +294,13 @@ export class PaseoCli {
         child = exec(
           PASEO_PROGRAM,
           argv,
-          { cwd: "/", env: paseoCliEnv(this.options.env), maxBuffer: limits.cliMaxBufferBytes, timeout: limits.cliMs },
+          {
+            cwd: "/",
+            env: paseoCliEnv(this.options.env),
+            maxBuffer: limits.cliMaxBufferBytes,
+            timeout: limits.cliMs,
+            deadline,
+          },
           (error, stdout, stderr) => finish(outcome(error, stdout, stderr, limits)),
         );
       } catch (error) {
@@ -295,8 +313,11 @@ export class PaseoCli {
       }
       if (done) return;
       this.running.add(end);
-      // The limit holds even when the program has ended but something it started keeps its output open.
-      timer = setTimeout(() => finish({ ok: false, why: { kind: "timed-out", ms: limits.cliMs } }), limits.cliMs);
+      // The limit holds even when the program has ended but something it started keeps its output open, and for an
+      // exec that never answers. It is the run's deadline, the one the real exec's run ends at too: no timer of its own.
+      void this.options.stop.wait(over, deadline, { resolve: "late" as const }).then((late) => {
+        if (late === "late") finish({ ok: false, why: { kind: "timed-out", ms: limits.cliMs } });
+      });
     });
   }
 }
