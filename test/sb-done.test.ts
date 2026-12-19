@@ -240,9 +240,9 @@ test("an agent read that fails keeps the message agent open and logs the error",
   const { host, doneThread, turnEnds } = await ready(t);
   const holder = await doneThread();
   const before = host.logs.length;
-  host.fail.refresh = Object.assign(new Error("refresh failed"), { code: "ECONNRESET" });
+  host.fail["agent.refresh"] = Object.assign(new Error("refresh failed"), { code: "ECONNRESET" });
   await turnEnds(holder);
-  host.fail.refresh = false;
+  host.fail["agent.refresh"] = false;
   assert.deepEqual(archived(host), []);
   // Stage 1 reads the agent too and logs its own line; only stage 2's line is looked at here.
   const lines = host.logs.slice(before).filter((line) => line.includes("message agent"));
@@ -254,9 +254,9 @@ test("B-1: a settings read that fails keeps the message agent open, and one log 
   const { host, doneThread, turnEnds } = await ready(t);
   const holder = await doneThread();
   const before = host.logs.length;
-  host.fail.settingsRead = true;
+  host.fail["settings.read"] = true;
   await turnEnds(holder);
-  host.fail.settingsRead = false;
+  host.fail["settings.read"] = false;
   assert.deepEqual(archived(host), []);
   const lines = host.logs.slice(before).filter((line) => line.includes(holder));
   assert.equal(lines.length, 1, lines.join("\n"));

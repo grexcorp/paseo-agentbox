@@ -173,7 +173,7 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
         }
         const changes = host.calls.filter(
           (call) =>
-            !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(
+            !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agentTimeline.refetch"].includes(
               call.op,
             ),
         );
@@ -279,7 +279,9 @@ for (const held of [true, false]) {
     });
     const changes = host.calls.filter(
       (call) =>
-        !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op),
+        !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agentTimeline.refetch"].includes(
+          call.op,
+        ),
     );
     assert.deepEqual(changes, [], "no Paseo change: stage 1 does nothing either");
     assert.deepEqual(host.notifications, [], "no notification");
@@ -352,7 +354,9 @@ test("TK4: with the count of thread replies refused and a listen target set, the
   const changes = () =>
     host.calls.filter(
       (call) =>
-        !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agent.timeline"].includes(call.op),
+        !["agents.list", "projects.list", "providers.snapshot", "agent.refresh", "agentTimeline.refetch"].includes(
+          call.op,
+        ),
     );
   assert.deepEqual(changes(), [], "no Paseo change: stage 1 does nothing either");
   assert.equal(timer.due, 0, "no retry: the part never binds the port");
@@ -410,7 +414,7 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
   // The document as Paseo creates it gives the job here (MT6).
   await started(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
   await until(async () => (await status(host)).state === "active", "the part does the job");
-  host.fail.settingsRead = true;
+  host.fail["settings.read"] = true;
   const unread = await status(host);
   assert.equal(unread.state, "unread");
   await status(host);
@@ -420,7 +424,7 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
     host.logs.join("\n"),
   );
   assert.equal(await bindable(port), false, "the part still holds the port");
-  host.fail.settingsRead = false;
+  host.fail["settings.read"] = false;
   assert.equal((await status(host)).state, "active");
 });
 

@@ -177,7 +177,7 @@ test("the run record is written before the push", async (t) => {
 test("when the run record cannot be written, no push is sent (fail closed)", async (t) => {
   const host = await start(t);
   const run = addRun(host, { says: "2" });
-  host.fail.setMetadata = true;
+  host.fail["agent.setMetadata"] = true;
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(host.notifications, []);
 });
@@ -186,7 +186,8 @@ for (const result of ["rate_limited", "deduplicated", "suppressed", "throw"] as 
   test(`a push that is ${result === "throw" ? "refused with an error" : result}: no retry, no crash, one log line without answer text`, async (t) => {
     const host = await start(t);
     const run = addRun(host, { says: "2 reply\nZQXJ details" });
-    host.notify.result = result;
+    if (result === "throw") host.fail["notifications.send"] = true;
+    else host.notify.result = result;
     await host.fire("agent.turn.after", turnAfter(run));
     await host.fire("agent.turn.after", turnAfter(run));
     assert.equal(host.notifications.length, 1, "sent once, not retried");
@@ -198,6 +199,7 @@ for (const result of ["rate_limited", "deduplicated", "suppressed", "throw"] as 
     assert.ok(!host.logs.some((l) => /zqxj|suggestion/i.test(l)), host.logs.join("\n"));
 
     // The plugin carries on with the next run.
+    host.fail["notifications.send"] = false;
     host.notify.result = "sent";
     const next = addRun(host, { id: "run-2", says: "1" });
     await host.fire("agent.turn.after", turnAfter(next));

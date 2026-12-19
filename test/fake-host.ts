@@ -1,0 +1,873 @@
+// The one fake Paseo host of the tests: the SDK's server context (settings, hooks, RPCs, notifications) and the Paseo
+// calls hooks and RPC handlers get. It follows the Paseo of `PASEO_VERSION`, the SDK version the plugin builds
+// against; test/sb-fake-host.test.ts pins what of it the tests rely on. Where a behaviour mirrors Paseo, its comment
+// names the Paseo source it was read from (paths under `packages/server/src/server/` unless said otherwise; the
+// version in the comment is the one it was read in). Every Paseo call and notification is recorded in `calls` (a
+// settings read is not), every send Paseo would deliver other than through its queue in `violations`, and every call
+// (`Call`: a call in `PASEO_CALLS`, a settings read, a notification) has the same switches: `fail`, `hang`, `late`
+// (until `release`), `slowMs` and `paced`.
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { SettingsDefinition } from "@getpaseo/plugin";
+import type { PluginNotificationSendInput, PluginServerContext } from "@getpaseo/plugin/server";
+import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
+import { PASEO_CALLS, type PaseoCalls } from "../server/stop";
+
+/** The Paseo the fake follows: the version of `@getpaseo/plugin` in package.json (pinned in sb-fake-host). */
+export const PASEO_VERSION = "0.21.6";
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Handler = (payload: any, context: any) => unknown;
+type Groups = typeof PASEO_CALLS;
+
+/** A call by its place in `PASEO_CALLS` (`agent.send`), a settings read or a notification. */
+export type Call =
+  { [G in keyof Groups]: `${G}.${keyof Groups[G] & string}` }[keyof Groups] | "settings.read" | "notifications.send";
+
+/** A call as `calls` records it and `paced` sees it: the call (a `Call`), the agent or workspace, the argument. */
+export type PacedCall = { op: string; id?: string; arg?: unknown };
+
+/** A call the fake makes, by its `Call`. */
+type HostCall = PacedCall & { op: Call };
+
+/**
+ * The fake's side of `PaseoCalls`: every group and call there, with Paseo's parameters; the answers are the fake's, so
+ * an SDK change of a call's parameters fails the typecheck here, one of its answer's shape does not.
+ */
+type Answers<T> = {
+  [K in keyof T]: T[K] extends (...args: infer A) => unknown ? (...args: A) => Promise<unknown> : T[K];
+};
+type AgentRef = ReturnType<PaseoCalls["agents"]["ref"]>;
+type FakeCalls = {
+  [G in keyof PaseoCalls]: G extends "agents"
+    ? Answers<Omit<PaseoCalls["agents"], "ref">> & {
+        ref(id: string): Answers<Omit<AgentRef, "timeline">> & { timeline: Answers<AgentRef["timeline"]> };
+      }
+    : G extends "workspaces"
+      ? { ref(id: string): Answers<ReturnType<PaseoCalls["workspaces"]["ref"]>> }
+      : Answers<PaseoCalls[G]>;
+};
+
+export type TimelineItem =
+  | { type: "user_message"; text: string }
+  | { type: "assistant_message"; text: string }
+  | { type: "reasoning"; text: string }
+  | {
+      type: "tool_call";
+      name: string;
+      callId: string;
+      status: "completed";
+      detail: { type: "unknown"; input: null; output: null };
+      error: null;
+    };
+
+export interface TimelineEntry {
+  item: TimelineItem;
+  turnId?: string;
+}
+
+export interface FakeAgent {
+  id: string;
+  workspaceId?: string;
+  cwd: string;
+  provider: string;
+  title: string | null;
+  labels: Record<string, string>;
+  metadata: Record<string, Json>;
+  archivedAt: string | null;
+  pendingPermissions: unknown[];
+  /** A turn is in flight (Paseo's status `running`); a permission request also keeps the turn in flight. */
+  running?: boolean;
+  /** A status other than `running` or `idle` (Paseo's lifecycle), over `running`. */
+  lifecycle?: "initializing" | "error" | "closed";
+  /** When Paseo created the agent; a fixed time a day before the tests' `NOW` unless set. */
+  createdAt?: string;
+  /** Messages Paseo queued behind the running turn or an open permission, not yet delivered. */
+  queued?: string[];
+  background: boolean;
+  /**
+   * Paseo's internal helper agents (branch-name and git-metadata generators). Paseo creates them
+   * without a workspace (agent/agent-response-loop.ts:385-388) and never lists them.
+   */
+  internal?: boolean;
+  timeline: TimelineEntry[] | "unreadable";
+  /** For agents the plugin created: the `env` the `agent.open.before` hooks produced. */
+  env?: Record<string, string>;
+}
+
+export interface FakeWorkspace {
+  id: string;
+  projectId: string;
+  projectName: string;
+  cwd: string;
+  archivedAt: string | null;
+  /** What plugins stored on the workspace (`setMetadata`); none unless set. */
+  metadata?: Record<string, Json>;
+}
+
+/** A project in Paseo's project list: `projectId`, display name and root path. */
+export interface FakeProject {
+  projectId: string;
+  name: string;
+  rootPath: string;
+}
+
+/** A provider in Paseo's provider snapshot. */
+export interface FakeProvider {
+  provider: string;
+  label?: string;
+  enabled?: boolean;
+  status?: string;
+  models?: Array<{ id: string; label: string; isDefault?: boolean }>;
+  modes?: Array<{ id: string; label: string }>;
+  defaultModeId?: string | null;
+}
+
+export const prompt = (text: string, turnId?: string): TimelineEntry => ({
+  item: { type: "user_message", text },
+  turnId,
+});
+export const answer = (text: string, turnId?: string): TimelineEntry => ({
+  item: { type: "assistant_message", text },
+  turnId,
+});
+export const reasoning = (text: string, turnId?: string): TimelineEntry => ({
+  item: { type: "reasoning", text },
+  turnId,
+});
+export const toolCall = (name: string, turnId?: string): TimelineEntry => ({
+  item: {
+    type: "tool_call",
+    name,
+    callId: `call-${name}`,
+    status: "completed",
+    detail: { type: "unknown", input: null, output: null },
+    error: null,
+  },
+  turnId,
+});
+
+// Paseo's turn grouping (0.18.2 packages/protocol/src/timeline-turn.ts:2-23 `continuesTimelineTurn`):
+// turn IDs decide when both rows have one, otherwise a prompt or a delivered-prompt tool call starts
+// a new turn. A tail page with `wholeTurns` reaches back to its turn's start and `hasOlder` says
+// whether rows lie before it (agent/timeline-projection.ts:467-490 `selectTail`).
+const DELIVERED = new Set(
+  `heartbeat agent_message agent_finished agent_errored agent_needs_permission agent_closed`.split(" "),
+);
+function isTrigger(item: TimelineItem): boolean {
+  return item.type === "user_message" || (item.type === "tool_call" && DELIVERED.has(item.name));
+}
+function continues(previous: TimelineEntry, next: TimelineEntry): boolean {
+  if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
+  return !isTrigger(next.item);
+}
+
+/** The keys an `agent.open.before` result may have besides `capabilities` (0.18.2 `.strict()`). */
+const OPEN_KEYS = new Set([
+  ...["agentId", "workspaceId", "provider", "cwd", "reason", "purpose", "title", "background", "labels"],
+  ...["metadata", "appendSystemPrompt", "tools", "env", "mcpServers", "wrap"],
+]);
+/** What a hook may not change; `background` and `metadata` count only when the result has them. */
+const OPEN_TARGET = ["agentId", "workspaceId", "provider", "cwd", "reason", "purpose", "title", "labels"];
+
+/** 0.21.0's `capabilitiesChanged`: only the fields a result sets are compared. */
+function capabilitiesChanged(
+  previous: Record<string, unknown> | undefined,
+  next: Record<string, unknown> | undefined,
+): boolean {
+  if (next === undefined) return false;
+  if (previous === undefined) return true;
+  return ["tools", "disabledTools", "appendSystemPrompt", "mcpServers"].some(
+    (key) => next[key] !== undefined && !isDeepStrictEqual(next[key], previous[key]),
+  );
+}
+
+/**
+ * Checks one `agent.open.before` result as Paseo does and returns the request the next hook gets: a changed target
+ * fails the open; `capabilities` are read-only (a field set to another value fails the open, a field or object left
+ * out means unchanged); unknown keys are dropped (0.21.0 `S/plugins/lifecycle/index.ts:390-411`, `:452-480`). A
+ * request a test gives without `capabilities` is checked stricter than Paseo: an unknown key fails the open
+ * (0.18.2 `S/plugins/lifecycle/index.ts:111-131`, `:304-362`), so a key Paseo would drop does not pass unseen.
+ */
+function checkOpenResult(previous: Record<string, any>, result: Record<string, any>): Record<string, any> {
+  const hasCapabilities = previous.capabilities !== undefined;
+  const unknown = Object.keys(result).filter(
+    (key) => !OPEN_KEYS.has(key) && !(hasCapabilities && key === "capabilities"),
+  );
+  if (unknown.length > 0 && !hasCapabilities)
+    throw new Error(`agent.open.before result has unknown keys: ${unknown.join(", ")}`);
+  const changed =
+    OPEN_TARGET.some((key) => !isDeepStrictEqual(previous[key], result[key])) ||
+    (result.background !== undefined && result.background !== previous.background) ||
+    (result.metadata !== undefined && !isDeepStrictEqual(result.metadata, previous.metadata)) ||
+    capabilitiesChanged(previous.capabilities, result.capabilities);
+  if (changed)
+    throw new Error("agent.open.before hooks can only change env, tools, mcpServers, appendSystemPrompt, and wrap");
+  const kept = Object.fromEntries(Object.entries(result).filter(([key]) => !unknown.includes(key)));
+  return {
+    ...kept,
+    background: previous.background,
+    metadata: previous.metadata,
+    ...(hasCapabilities ? { capabilities: previous.capabilities } : {}),
+    ...(kept.appendSystemPrompt === undefined && previous.appendSystemPrompt !== undefined
+      ? { appendSystemPrompt: previous.appendSystemPrompt }
+      : {}),
+  };
+}
+
+/** A settings document of the plugin as the host stores it: raw values, a revision, its definition once registered. */
+interface SettingsDocument {
+  definition: SettingsDefinition<any> | null;
+  stored: unknown;
+  revision: number;
+  listeners: Set<(state: any) => unknown>;
+}
+
+/** What a server context member the plugin does not use answers: it is not modelled. */
+const unused = (name: string) => () => {
+  throw new Error(`the fake host does not model ${name}`);
+};
+
+export function createHost() {
+  const dir = mkdtempSync(join(tmpdir(), "av-host-test-"));
+  const hooks = new Map<string, Handler[]>();
+  const rpcs = new Map<string, { contract: any; handler: Handler }>();
+  const documents = new Map<string, SettingsDocument>();
+  const document = (id: string): SettingsDocument => {
+    let doc = documents.get(id);
+    if (!doc) documents.set(id, (doc = { definition: null, stored: {}, revision: 1, listeners: new Set() }));
+    return doc;
+  };
+
+  /** While set, the call fails: with the Error given, or with `<call> failed`. */
+  const fail: Partial<Record<Call, boolean | Error>> = {};
+  /** While set, the call never settles. */
+  const hang: Partial<Record<Call, boolean>> = {};
+  /**
+   * While set, Paseo takes the call and completes it only on `release(call)`: a call that settles after the plugin's
+   * time limit, as Paseo cannot cancel one. A late create makes its agent only once released; a late settings read
+   * answers with the document stored then.
+   */
+  const late: Partial<Record<Call, boolean>> = {};
+  const held = new Map<Call, Array<() => void>>();
+  /** How much later Paseo answers the call, in ms: a slow Paseo, for a test of a time limit. */
+  const slowMs: Partial<Record<Call, number>> = {};
+  /**
+   * When set, every call waits on it after its call-time checks, before it takes effect and answers; a rejection fails
+   * the call there. A model test lets fast-check's scheduler decide here when each call answers.
+   */
+  const paced: { by: ((call: PacedCall) => Promise<void>) | null } = { by: null };
+
+  const agents = new Map<string, FakeAgent>();
+  const workspaces = new Map<string, FakeWorkspace>();
+  /** The IDs of agents whose open failed at their create, so Paseo never registered them. */
+  const failedOpens = new Set<string>();
+  /** Projects in Paseo's list, besides those derived from workspaces. Order is creation order. */
+  const projects = new Map<string, FakeProject>();
+  const providers: FakeProvider[] = [];
+  /**
+   * Where a created agent lands. By default as Paseo: a new workspace in the oldest listed project
+   * whose root path is the `cwd`, else no project. A test can place it elsewhere.
+   */
+  const placement_: { created: ((options: any) => FakeProject | null) | null } = { created: null };
+  let createdCount = 0;
+
+  /** Every call the plugin made, in order. */
+  const calls: PacedCall[] = [];
+  /**
+   * Sends Paseo would have delivered other than through its queue for non-agent senders: any
+   * behaviour but `queue`, a sending agent ID, or an archived recipient. Such a send interrupts or
+   * steers a running turn, clears open permissions and unarchives; every stage-2 test fails on one.
+   */
+  const violations: Array<{ id: string; options: unknown; why: string }> = [];
+  /** Every `notifications.send` input, in order. */
+  const notifications: PluginNotificationSendInput[] = [];
+  /**
+   * What `notifications.send` answers: one of Paseo's results, or a status no Paseo gives yet, as a later one may
+   * add. `suppressed` is Paseo 0.21.0's answer while the owner's desktop or web app shows the agent the notification
+   * opens; a send that opens no agent is sent then (0.21.0 `S/plugins/notifications.ts:340-362`,
+   * `public-docs/plugins/reference.md:1104-1111`).
+   */
+  const notify: { result: "sent" | "deduplicated" | "rate_limited" | "suppressed" | "a-later-status" } = {
+    result: "sent",
+  };
+  /** The plugin's log lines, as the harnesses hand the plugin its `log`. */
+  const logs: string[] = [];
+
+  /** Records the call, runs its call-time `checks`, then fails, hangs, waits or is held as its switches say. */
+  async function take(call: HostCall, checks?: () => void): Promise<void> {
+    calls.push(call);
+    checks?.();
+    await gate(call.op);
+    await settle(call);
+  }
+  async function gate(op: Call): Promise<void> {
+    const failing = fail[op];
+    if (failing) throw failing instanceof Error ? failing : new Error(`${op} failed`);
+    if (hang[op]) await new Promise<never>(() => {});
+    const ms = slowMs[op] ?? 0;
+    if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  /** After the call-time checks: waits for `paced`, then for `release` while the call is late. */
+  async function settle(call: HostCall): Promise<void> {
+    await paced.by?.(call);
+    if (late[call.op]) await new Promise<void>((resolve) => held.set(call.op, [...(held.get(call.op) ?? []), resolve]));
+  }
+
+  function snapshot(a: FakeAgent) {
+    return {
+      id: a.id,
+      provider: a.provider,
+      cwd: a.cwd,
+      ...(a.workspaceId ? { workspaceId: a.workspaceId } : {}),
+      model: null,
+      createdAt: a.createdAt ?? "2026-12-04T08:00:00.000Z",
+      updatedAt: "2026-12-04T08:00:00.000Z",
+      lastUserMessageAt: null,
+      status: a.lifecycle ?? (a.running ? "running" : "idle"),
+      capabilities: {},
+      currentModeId: null,
+      availableModes: [],
+      pendingPermissions: a.pendingPermissions,
+      persistence: null,
+      title: a.title,
+      labels: { ...a.labels },
+      metadata: structuredClone(a.metadata),
+      archivedAt: a.archivedAt,
+      background: a.background,
+    };
+  }
+
+  // As Paseo 0.18.2's agent fetch (session.ts:6060-6127 `resolveAgentIdentifier`): the ID trimmed;
+  // an internal agent by its exact ID only; else the exact ID, and unless it has the form of a full
+  // agent ID, a unique ID prefix, then a unique title. An empty or ambiguous identifier makes the
+  // call fail; no match is null.
+  const FULL_AGENT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  function resolveAgent(id: string): FakeAgent | undefined {
+    const key = id.trim();
+    if (key === "") throw new Error("Agent identifier cannot be empty");
+    const exact = agents.get(key);
+    if (exact) return exact;
+    if (FULL_AGENT_ID.test(key)) return undefined;
+    const known = [...agents.values()].filter((a) => !a.internal);
+    const prefixed = known.filter((a) => a.id.startsWith(key));
+    if (prefixed.length > 1) throw new Error(`Agent identifier ${key} is ambiguous`);
+    if (prefixed.length === 1) return prefixed[0];
+    const titled = known.filter((a) => a.title === key);
+    if (titled.length > 1) throw new Error(`Agent title ${key} is ambiguous`);
+    return titled[0];
+  }
+
+  function placement(a: FakeAgent) {
+    const ws = a.workspaceId ? workspaces.get(a.workspaceId) : undefined;
+    if (!ws) return null;
+    return {
+      projectKey: ws.projectId,
+      projectName: ws.projectName,
+      workspaceName: null,
+      checkout: {
+        cwd: ws.cwd,
+        isGit: false,
+        currentBranch: null,
+        remoteUrl: null,
+        worktreeRoot: ws.cwd,
+        isPaseoOwnedWorktree: false,
+        mainRepoRoot: null,
+      },
+    };
+  }
+
+  const known = (id: string): FakeAgent => {
+    const a = agents.get(id);
+    if (!a) throw new Error(`Agent not found: ${id}`);
+    return a;
+  };
+  /** As Paseo's client writes metadata: top-level keys replace, `null` removes the key. */
+  const patched = (metadata: Record<string, Json>, patch: Record<string, Json>) => {
+    for (const [key, value] of Object.entries(patch))
+      if (value === null) delete metadata[key];
+      else metadata[key] = structuredClone(value);
+  };
+  const refresh = (a: FakeAgent | undefined) => (a ? { agent: snapshot(a), project: placement(a) } : null);
+
+  function agentRef(id: string) {
+    return {
+      id,
+      /**
+       * As Paseo 0.18.2's `fetch_agent` (session.ts:8949-8981): the agent the identifier resolves
+       * to (`resolveAgent`), archived ones included with `archivedAt` set, with its placement
+       * (session.ts:2505-2528: `projectKey` is the project ID; null without a workspace); null
+       * when nothing resolves.
+       */
+      async refresh() {
+        await take({ op: "agent.refresh", id });
+        return refresh(resolveAgent(id));
+      },
+      /** As `refresh`, after Paseo reloaded the agent's session. */
+      async reload() {
+        await take({ op: "agent.reload", id });
+        return refresh(known(id));
+      },
+      async setMetadata(patch: Record<string, Json>) {
+        await take({ op: "agent.setMetadata", id, arg: structuredClone(patch) });
+        patched(known(id).metadata, patch);
+      },
+      async archive() {
+        await take({ op: "agent.archive", id });
+        const a = known(id);
+        // As Paseo: an archived agent keeps its first `archivedAt` and stays readable
+        // (session.ts:3957-3991, agent/lifecycle-command.ts:224-233).
+        a.archivedAt ??= "2026-12-04T09:00:00.000Z";
+        return { archivedAt: a.archivedAt };
+      },
+      /**
+       * As Paseo's client: records the text and the options as given; the text joins the timeline.
+       * As Paseo 0.18.2 (session.ts:9560-9607): a send without a sending agent and with
+       * `activeTurnBehavior: "queue"` is queued behind a running turn or an open permission, which
+       * stays open; any other send interrupts or steers, clears open permissions and unarchives
+       * (agent/agent-prompt.ts:440-448). The fake never delivers what it queued.
+       */
+      async send(text: string, options?: { activeTurnBehavior?: string; sourceAgentId?: string }) {
+        const call: HostCall = {
+          op: "agent.send",
+          id,
+          arg: { text, options: options === undefined ? undefined : structuredClone(options) },
+        };
+        calls.push(call);
+        await gate(call.op);
+        const a = known(id);
+        if (a.archivedAt)
+          violations.push({ id, options: structuredClone(options), why: "sent into an archived agent" });
+        await settle(call);
+        const busy = a.running === true || a.pendingPermissions.length > 0;
+        const queued = options?.activeTurnBehavior === "queue" && options.sourceAgentId === undefined;
+        if (!queued) {
+          violations.push({
+            id,
+            options: structuredClone(options),
+            why: busy ? "direct send into a busy agent" : "direct send",
+          });
+          // As Paseo's direct send: unarchives, clears open permissions, interrupts the turn.
+          a.archivedAt = null;
+          a.pendingPermissions = [];
+          a.running = false;
+        }
+        // As Paseo's queue for non-agent senders: kept until the turn ended, permissions untouched.
+        if (queued && busy) (a.queued ??= []).push(text);
+        else if (a.timeline !== "unreadable") a.timeline.push(prompt(text));
+      },
+      timeline: {
+        async refetch(options: { direction?: string; limit?: number; wholeTurns?: boolean } = {}) {
+          const call: HostCall = { op: "agentTimeline.refetch", id, arg: { ...options } };
+          calls.push(call);
+          const a = known(id);
+          if (a.timeline === "unreadable") throw new Error("timeline unavailable");
+          await gate(call.op);
+          await settle(call);
+          assert.equal(options.direction ?? "tail", "tail", "the fake host serves tail pages only");
+          // An archived agent stays readable. Paseo 0.18.2 reloads it in history mode and rebuilds
+          // its timeline from the provider's history without turn IDs (session.ts:8983-9010,
+          // agent/agent-manager.ts:249, :4442-4448, :5459-5478 `replayProviderHistoryEntry`).
+          const rows = a.archivedAt ? a.timeline.map(({ item }): TimelineEntry => ({ item })) : a.timeline;
+          const limit = Math.max(1, options.limit ?? rows.length);
+          let start = Math.max(0, rows.length - limit);
+          if (options.wholeTurns) {
+            while (start > 0 && rows[start] && rows[start - 1] && continues(rows[start - 1]!, rows[start]!)) start--;
+          }
+          return {
+            requestId: "r",
+            agentId: id,
+            agent: snapshot(a),
+            direction: "tail",
+            projection: "projected",
+            epoch: "e1",
+            reset: false,
+            staleCursor: false,
+            gap: false,
+            window: { minSeq: 0, maxSeq: rows.length, nextSeq: rows.length + 1 },
+            startCursor: null,
+            endCursor: null,
+            hasOlder: start > 0,
+            hasNewer: false,
+            entries: rows.slice(start).map((row, i) => ({
+              provider: a.provider,
+              item: row.item,
+              ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
+              timestamp: "2026-12-04T08:00:00.000Z",
+              seqStart: start + i + 1,
+              seqEnd: start + i + 1,
+              sourceSeqRanges: [],
+              collapsed: [],
+            })),
+            error: null,
+          };
+        },
+      },
+    };
+  }
+
+  const paseo = {
+    agents: {
+      ref: agentRef,
+      async create(options: any) {
+        // As Paseo's client: `config.provider` must be "provider/model", the title 1 to 200 characters.
+        const selection = String(options?.config?.provider ?? "");
+        const slash = selection.indexOf("/");
+        await take({ op: "agents.create", arg: structuredClone(options) }, () => {
+          if (slash <= 0 || slash === selection.length - 1)
+            throw new Error('Expected config.provider in "provider/model" format');
+          if (options.title !== undefined && (options.title.trim().length < 1 || options.title.trim().length > 200))
+            throw new Error("Agent title must be 1-200 characters");
+        });
+        createdCount++;
+        const id = `created-${createdCount}`;
+        const project = placement_.created
+          ? placement_.created(structuredClone(options))
+          : projectForDirectory(options.cwd);
+        let workspaceId: string | undefined;
+        if (project) {
+          workspaceId = `ws-${id}`;
+          workspaces.set(workspaceId, {
+            id: workspaceId,
+            projectId: project.projectId,
+            projectName: project.name,
+            cwd: options.cwd,
+            archivedAt: null,
+          });
+        }
+        const agent: FakeAgent = {
+          id,
+          workspaceId,
+          cwd: options.cwd,
+          provider: selection.slice(0, slash),
+          title: options.title ?? null,
+          labels: { ...(options.labels ?? {}) },
+          metadata: structuredClone(options.metadata ?? {}),
+          archivedAt: null,
+          pendingPermissions: [],
+          background: options.background === true,
+          timeline: options.prompt !== undefined ? [prompt(options.prompt)] : [],
+        };
+        agents.set(id, agent);
+        // As Paseo: creating an agent opens its session, which runs `agent.open.before` while the
+        // create call is still waiting. Paseo registers the agent only after its open (0.21.2
+        // agent-manager.js:1407-1458, `registerSession` after `buildLaunchContext`), so an open that
+        // fails leaves no agent behind.
+        const opening = openSession({
+          agentId: id,
+          workspaceId: workspaceId ?? "",
+          provider: agent.provider,
+          cwd: agent.cwd,
+          reason: "create",
+          purpose: "interactive",
+          title: agent.title,
+          background: agent.background,
+          labels: { ...agent.labels },
+          metadata: structuredClone(agent.metadata),
+          tools: [],
+          env: {},
+          mcpServers: [],
+        });
+        let opened: Record<string, any>;
+        try {
+          opened = await opening;
+        } catch (error) {
+          agents.delete(id);
+          failedOpens.add(id);
+          throw error;
+        }
+        agent.env = opened.env;
+        return agentRef(id);
+      },
+      async list(options: any = {}) {
+        await take({ op: "agents.list", arg: structuredClone(options) });
+        const filter = options.filter ?? {};
+        const includeBackground = options.includeBackground === true || filter.includeBackground === true;
+        // As Paseo 0.18.2's agent list (`fetch_agents`): archived agents only with `includeArchived`;
+        // background agents only with `includeBackground`, as the plugin's client has the capability
+        // `backgroundAgents` (@getpaseo/client connection/index.js:92-114); internal helper agents
+        // never, whatever the filter says (agent/directory.ts:158-166 `admits`); agents without a
+        // placement never (session.ts:6241). Pages of at most 200 (protocol messages.ts:1462).
+        const matching = [...agents.values()].filter((a) => {
+          if (a.archivedAt && filter.includeArchived !== true) return false;
+          if (a.background && !includeBackground) return false;
+          if (a.internal) return false;
+          if (placement(a) === null) return false;
+          for (const [k, v] of Object.entries((filter.labels ?? {}) as Record<string, string>))
+            if (a.labels[k] !== v) return false;
+          return true;
+        });
+        // As Paseo 0.18.2's sorted agent list (session.ts:6365-6395): `created_at` descending orders by
+        // `createdAt`, newest first, ties by ID; without a sort, insertion order stands in for `updated_at`.
+        const sort = options.sort?.[0];
+        if (sort?.key === "created_at") {
+          const at = (a: FakeAgent) => Date.parse(snapshot(a).createdAt);
+          matching.sort(
+            (x, y) => (sort.direction === "asc" ? at(x) - at(y) : at(y) - at(x)) || x.id.localeCompare(y.id),
+          );
+        }
+        // Small pages, so that a plugin reading only the first page misses agents.
+        const limit = Math.min(options.page?.limit ?? 200, 2);
+        const offset = options.page?.cursor ? Number(options.page.cursor) : 0;
+        const page = matching.slice(offset, offset + limit);
+        const hasMore = offset + limit < matching.length;
+        return {
+          requestId: "r",
+          entries: page.map((a) => ({ agent: snapshot(a), project: placement(a) })),
+          pageInfo: { nextCursor: hasMore ? String(offset + limit) : null, prevCursor: null, hasMore },
+        };
+      },
+    },
+    workspaces: {
+      ref(id: string) {
+        const found = () => {
+          const ws = workspaces.get(id);
+          if (!ws) throw new Error(`Workspace not found: ${id}`);
+          return ws;
+        };
+        return {
+          id,
+          async archive() {
+            await take({ op: "workspace.archive", id });
+            const ws = found();
+            const at = "2026-12-04T09:00:00.000Z";
+            ws.archivedAt = at;
+            // Paseo archives every agent of the workspace with it, background ones too
+            // (workspace-archive-service.ts:739-801 `archiveWorkspaceContents`); they stay readable.
+            for (const a of agents.values()) if (a.workspaceId === id && !a.archivedAt) a.archivedAt = at;
+            return { requestId: "r", workspaceId: id, archivedAt: at, error: null };
+          },
+          /**
+           * As Paseo 0.18.2's client `findWorkspace` (packages/client/src/daemon-client-core.ts:3101-3122):
+           * the workspace with exactly this ID, or null; its `projectId` is the project's ID, the same
+           * one an agent's placement names (session.ts:2523, :6426-6428).
+           */
+          async refresh() {
+            await take({ op: "workspace.refresh", id });
+            const ws = workspaces.get(id);
+            return ws
+              ? {
+                  id: ws.id,
+                  projectId: ws.projectId,
+                  projectDisplayName: ws.projectName,
+                  archivedAt: ws.archivedAt,
+                  metadata: structuredClone(ws.metadata ?? {}),
+                }
+              : null;
+          },
+          async setMetadata(patch: Record<string, Json>) {
+            await take({ op: "workspace.setMetadata", id, arg: structuredClone(patch) });
+            patched((found().metadata ??= {}), patch);
+          },
+        };
+      },
+    },
+    projects: {
+      async list() {
+        await take({ op: "projects.list" });
+        return {
+          requestId: "r",
+          projects: listedProjects().map((p) => ({
+            projectId: p.projectId,
+            projectDisplayName: p.name,
+            projectCustomName: null,
+            projectRootPath: p.rootPath,
+            projectKind: "git",
+          })),
+        };
+      },
+    },
+    providers: {
+      async snapshot() {
+        await take({ op: "providers.snapshot" });
+        return {
+          requestId: "r",
+          entries: providers.map((p) => ({ status: "ready", enabled: true, ...structuredClone(p) })),
+        };
+      },
+    },
+  } satisfies FakeCalls;
+
+  /** The project list: explicit projects, then those only known from a workspace. */
+  function listedProjects(): FakeProject[] {
+    const seen = new Map<string, FakeProject>(projects);
+    for (const ws of workspaces.values()) {
+      if (!seen.has(ws.projectId))
+        seen.set(ws.projectId, { projectId: ws.projectId, name: ws.projectName, rootPath: ws.cwd });
+    }
+    return [...seen.values()];
+  }
+
+  /**
+   * As Paseo 0.18.2 places an agent created without a workspace: a new workspace in the oldest
+   * active project whose root path is the `cwd`, else in a new project at the `cwd`
+   * (session/workspace-provisioning/workspace-provisioning-service.ts:211-227,
+   * workspace-registry.ts:443-494). Paseo compares the paths after normalising them; the fake
+   * compares them as given.
+   */
+  function projectForDirectory(cwd: string): FakeProject {
+    const found = listedProjects().find((p) => p.rootPath === cwd);
+    if (found) return found;
+    const made: FakeProject = {
+      projectId: `prj_${String(projects.size + 1).padStart(16, "0")}`,
+      name: cwd.split("/").pop() || cwd,
+      rootPath: cwd,
+    };
+    projects.set(made.projectId, made);
+    return made;
+  }
+
+  const hookContext = () => ({ paseo, signal: new AbortController().signal });
+
+  /** Opens a session as Paseo does: each `agent.open.before` result is checked as `checkOpenResult` says. */
+  async function openSession(request: Record<string, any>): Promise<Record<string, any>> {
+    let current = structuredClone(request);
+    for (const handler of hooks.get("agent.open.before") ?? []) {
+      const given = structuredClone(current);
+      if (given.capabilities) Object.freeze(Object.freeze(given.capabilities).disabledTools);
+      const result = (await handler({ request: given }, hookContext())) as Record<string, any> | undefined;
+      if (result !== undefined) current = checkOpenResult(current, result);
+    }
+    return current;
+  }
+
+  function settingsState(doc: SettingsDocument) {
+    const parsed = doc.definition!.schema.safeParse(doc.stored);
+    return parsed.success
+      ? { status: "ready" as const, revision: String(doc.revision), values: parsed.data }
+      : { status: "invalid" as const, revision: String(doc.revision), error: "invalid settings" };
+  }
+
+  function addHook(name: string, handler: Handler) {
+    const list = hooks.get(name) ?? [];
+    list.push(handler);
+    hooks.set(name, list);
+    return () => {
+      const i = list.indexOf(handler);
+      if (i >= 0) list.splice(i, 1);
+    };
+  }
+
+  const server: PluginServerContext = {
+    registerSettings(definition) {
+      const doc = document(definition.id);
+      doc.definition = definition;
+      return {
+        async read() {
+          await gate("settings.read");
+          await settle({ op: "settings.read" });
+          return settingsState(doc);
+        },
+        // As Paseo: no call on registration, one call per stored document.
+        subscribe(listener) {
+          doc.listeners.add(listener);
+          return () => {
+            doc.listeners.delete(listener);
+          };
+        },
+      };
+    },
+    addHook,
+    on: unused("on"),
+    before: unused("before"),
+    handle(contract: { name: string }, handler: Handler) {
+      rpcs.set(contract.name, { contract, handler });
+    },
+    registerProvider: unused("registerProvider"),
+    registerUsageSource: unused("registerUsageSource"),
+    registerWorktreeManager: unused("registerWorktreeManager"),
+    registerTunnelProvider: unused("registerTunnelProvider"),
+    notifications: {
+      async send(input) {
+        notifications.push(structuredClone(input));
+        await take({ op: "notifications.send" });
+        // As Paseo 0.21.0: only a send that opens an agent can be suppressed; any other is sent.
+        if (notify.result === "suppressed" && input.open?.type === "agent") {
+          return { status: "suppressed", reason: "focused" };
+        }
+        if (notify.result === "sent" || notify.result === "suppressed")
+          return { status: "sent", notificationId: `n${notifications.length}` };
+        // A status a later Paseo may add comes as Paseo sends it, as JSON the SDK's type does not know yet.
+        if (notify.result === "a-later-status") return JSON.parse('{"status":"queued"}');
+        return { status: notify.result };
+      },
+    },
+  };
+
+  return {
+    dir,
+    server,
+    paseo,
+    agents,
+    workspaces,
+    failedOpens,
+    projects,
+    providers,
+    placement: placement_,
+    fail,
+    hang,
+    late,
+    slowMs,
+    paced,
+    calls,
+    violations,
+    notifications,
+    notify,
+    logs,
+    /**
+     * Stores a raw settings document (by default the Switchboard part's messages), as the settings screen would, and
+     * tells its subscribers. Resolves once every subscriber's returned promise settled.
+     */
+    async setSettings(values: unknown, id = messagesDefinition.id): Promise<void> {
+      const doc = document(id);
+      doc.stored = values;
+      doc.revision++;
+      if (doc.definition === null) return;
+      const state = settingsState(doc);
+      await Promise.allSettled([...doc.listeners].map(async (listener) => listener(structuredClone(state))));
+    },
+    /** Lets every call held by `late` settle now, as Paseo would after the plugin gave up on it. */
+    release(call: Call): void {
+      for (const resolve of held.get(call)?.splice(0) ?? []) resolve();
+    },
+    /** The settings definition the plugin registered under `id` (by default the messages); fails before then. */
+    settingsDefinition(id = messagesDefinition.id): SettingsDefinition<any> {
+      return documents.get(id)?.definition ?? assert.fail(`no settings document ${id} registered`);
+    },
+    hookCount: (name: string) => hooks.get(name)?.length ?? 0,
+    /** The names of every RPC registered on the host, in order. */
+    rpcNames: () => [...rpcs.keys()],
+    /** The names of every hook a handler is registered for on the host, in order. */
+    hookNames: () => [...hooks.keys()],
+    /** Fires a hook as Paseo does and waits until every handler finished. */
+    async fire(name: string, payload: unknown): Promise<void> {
+      for (const handler of hooks.get(name) ?? []) await handler(structuredClone(payload), hookContext());
+    },
+    /**
+     * Opens an agent session as Paseo does: every `agent.open.before` handler gets the previous
+     * handler's request and returns a changed one or nothing. Resolves to the final request.
+     */
+    open: openSession,
+    /** The `agent.open.before` handlers' raw results, without waiting; for timing checks. */
+    openRaw(request: Record<string, any>): Promise<unknown>[] {
+      return (hooks.get("agent.open.before") ?? []).map((handler) =>
+        Promise.resolve(handler({ request: structuredClone(request) }, hookContext())),
+      );
+    },
+    async rpc(name: string, input: unknown): Promise<any> {
+      const entry = rpcs.get(name);
+      if (!entry) throw new Error(`no rpc ${name}`);
+      const parsed = entry.contract.input.parse(input);
+      return entry.contract.output.parse(await entry.handler(parsed, { paseo }));
+    },
+    /** The calls of one kind, for assertions. */
+    ops(op: Call) {
+      return calls.filter((c) => c.op === op);
+    },
+  };
+}
+
+export type Host = ReturnType<typeof createHost>;

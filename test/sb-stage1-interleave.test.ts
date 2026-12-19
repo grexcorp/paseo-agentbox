@@ -171,7 +171,7 @@ for (const says of ["silent", "2 deadline"]) {
         forbids: WRITES,
         // After Paseo's schedule list, the decision's later reads follow: the timeline, the run, the settings and, for
         // the workspace, the list of open agents.
-        rest: () => new Set(["agent.timeline", "agent.refresh", "settings.read", "agents.list"]),
+        rest: () => new Set(["agentTimeline.refetch", "agent.refresh", "settings.read", "agents.list"]),
       },
     ];
     let length = 0;
@@ -212,14 +212,18 @@ test("the check: a write after a slow read, a write or a read that sees the chan
   const calls = (...ops: string[]) => ops.map((op) => ({ op }));
   // A change to the settings: after their last read only the write may follow, but for the workspace the list of
   // open agents.
-  assert.deepEqual(actedOnOld(calls("settings.read", "agent.timeline", "agent.archive"), 1, toSwitchboard!), [
-    "agent.archive after agent.timeline",
+  assert.deepEqual(actedOnOld(calls("settings.read", "agentTimeline.refetch", "agent.archive"), 1, toSwitchboard!), [
+    "agent.archive after agentTimeline.refetch",
   ]);
-  assert.deepEqual(actedOnOld(calls("agent.timeline", "settings.read", "agent.archive"), 1, toSwitchboard!), [
+  assert.deepEqual(actedOnOld(calls("agentTimeline.refetch", "settings.read", "agent.archive"), 1, toSwitchboard!), [
     "agent.archive after settings.read",
   ]);
   assert.deepEqual(
-    actedOnOld(calls("agent.timeline", "agent.archive", "agent.refresh", "workspace.archive"), 1, toSwitchboard!),
+    actedOnOld(
+      calls("agentTimeline.refetch", "agent.archive", "agent.refresh", "workspace.archive"),
+      1,
+      toSwitchboard!,
+    ),
     ["workspace.archive after agent.archive, agent.refresh"],
   );
   assert.deepEqual(actedOnOld(calls("settings.read", "agent.refresh", "agent.archive"), 1, toSwitchboard!), [
