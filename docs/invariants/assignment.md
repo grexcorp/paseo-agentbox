@@ -134,20 +134,20 @@ one pass; the Agent Vault tab's picker asks one `HostIndex` of the chosen servic
 A service's host list has no cap, so the keys two services share are collected in the walk over the keys that finds
 the partner (`findConflicts`, `HostIndex.conflicts`), never by going over a service's keys once per partner: a service
 on many hosts beside many services each on one of them costs its keys and the partners, not their product.
-Each grows linearly with the catalog from a fifth of `MAX_CATALOG` to twice it (the cap holds at the read, invariant
-A10, not in these functions), where the walk over every pair grows quadratically, and the conflicts of a service on
-every host of a list with each other service on one of them grow linearly with the hosts and services, past
-`MAX_CATALOG`.
+Each grows linearly with the catalog from `MAX_CATALOG` to thirty times it, the check whether a left-out member can be
+switched on from three to a hundred times it (the cap holds at the read, invariant A10, not in these functions), where
+the walk over every pair grows quadratically, and the conflicts of a service on every host of a list with each other
+service on one of them grow linearly with the hosts and services, past `MAX_CATALOG`.
 
 **Test:**
 
-- "A9: the conflict check grows linearly with the catalog: 200, 1000 and 2000 services, a whole bundle of services
-  apart, in pairs on one host, and two bundles on the same hosts, with a single entry for every fifth service beside
-  them"
+- "A9: the conflict check grows linearly with the catalog: 1000 and 30000 services, a whole bundle of services apart, in
+  pairs on one host, and two bundles on the same hosts, with a single entry for each of its services beside them"
   (`test/assignment.cost.test.ts`, `linearOnLongList`)
-- "A9: the switches grow linearly with the catalog: 200, 1000 and 2000 services, on, off with every other member
-  waiting, and taking a left-out one" (`test/assignment.cost.test.ts`, `linearOnLongList`)
-- "A9: the conflicts of a list grow linearly with it: 200, 1000 and 2000 services, when there are none, and when each
+- "A9: the switches grow linearly with the catalog: 1000 and 30000 services, 3000 and 100000 for whether a left-out
+  member can be switched on, on, off with every other member waiting, off with every other member taken in, and taking a
+  left-out one" (`test/assignment.cost.test.ts`, `linearOnLongList`)
+- "A9: the conflicts of a list grow linearly with it: 1000 and 30000 services, when there are none, and when each
   two share a host" (`test/assignment.cost.test.ts`, `linearOnLongList`)
 - "A9: the conflicts of one service on every host of a list with each other service on one of them are found in linear
   time: 500, 1500 and 5000 hosts and services" (`test/assignment.cost.test.ts`, `linearOnLongList`)
@@ -192,40 +192,42 @@ each changed list finds.
 A row's summary is made once per list on the index (`describeAssignment`), so the rows that follow the defaults, or
 share a list, cost one run of it together, not one each. A chosen service holds its keys as a set in the run, so a
 member that clashes with a service on many hosts finds the keys they share in its own keys, not in the other's.
-The rows of 1000, 3000 and 10000 projects grow linearly with the projects and a catalog a fifth as long, and the
-bundle count and the picker with the catalog from a fifth of `MAX_CATALOG` to twice it (the cap holds at the read,
-invariant A10, not in these views), where the walk per entry, bundle or row grows quadratically: the picker also on
-bundles that share hosts, where a run of the list per card or per hint grows so, with one bundle or 49 that leave out
-nearly every service, where a hint for each left-out service grows so, and on a whole bundle whose members clash in a
-chain, where the ten hint runs and 49 folded cards' previews each run the chain (a factor the bound above allows, as
-the lists of entries stay at `MAX_ENTRIES`).
+The rows of 1000 and 10000 projects grow linearly with the projects and a catalog a fifth as long, and the bundle count
+and the picker with the catalog from `MAX_CATALOG` to thirty times it (on a whole bundle in pairs whose services each
+have a bundle of their own from three to a hundred times it), on a chain of clashes from a fifth of it to twice it (the
+cap holds at the read, invariant A10, not in these views), where the walk per entry, bundle or row grows quadratically:
+the picker also on bundles that share hosts, where a run of the list per card or per hint grows so, with one bundle or
+49 that leave out nearly every service, where a hint for each left-out service grows so, and on a whole bundle whose
+members clash in a chain, where the ten hint runs and 49 folded cards' previews each run the chain (a factor the bound
+above allows, as the lists of entries stay at `MAX_ENTRIES`).
 The rows of projects that all follow defaults of one whole bundle grow linearly with the projects and the bundle
 together, and the picker of a single service on every host beside a bundle whose members are each on one of them
 grows linearly with the hosts and members, past `MAX_CATALOG`.
 
 **Test:**
 
-- "A11: the Agent Vault tab's project rows grow linearly with the projects and the catalog: 1000, 3000 and 10000
-  projects on a catalog a fifth as long, in 100 bundles and with each service its own bundle"
-  (`test/assignment.cost.test.ts`, `linearOnLongList`)
-- "A11: the Agent Vault tab's bundle count and picker grow linearly with the catalog: 200, 1000 and 2000 services in
+- "A11: the Agent Vault tab's project rows grow linearly with the projects and the catalog: 1000 and 10000 projects on a
+  catalog a fifth as long, in 100 bundles and with each service its own bundle" (`test/assignment.cost.test.ts`,
+  `linearOnLongList`)
+- "A11: the Agent Vault tab's bundle count and picker grow linearly with the catalog: 1000 and 30000 services in
   100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own"
   (`test/assignment.cost.test.ts`, `linearOnLongList`)
 - "A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for
   any catalog, with names and bundles twice and services without a bundle, and any lists of entries"
   (`test/assignment.properties.test.ts`)
-- "A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 200, 1000 and 2000
+- "A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 1000 and 30000
   services, each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single
-  services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle
-  on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole
-  bundles on its host" (`test/assignment.cost.test.ts`, `linearOnLongList`)
-- "A11: the Agent Vault tab's picker on a catalog whose whole bundle is a chain of clashes grows linearly with it: 200,
-  1000 and 2000 services, ten hints each running the chain, and 49 single services each folding into a bundle of its
-  own while its head clashes with the start of the chain" (`test/assignment.cost.test.ts`, `linearOnLongList`)
-- "A11: the Agent Vault tab's picker for a single service on every host beside a bundle whose members are each on one
-  of them is made in linear time: 500, 1500 and 5000 hosts and members" and "A11: the Agent Vault tab's project rows
-  are made in linear time when every project follows defaults of one whole bundle: 1000, 3000 and 10000 projects with
-  the bundle at a tenth of them" (`test/assignment.cost.test.ts`, `linearOnLongList`)
+  services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on
+  one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles
+  on its host, and 3000 and 100000 services for a whole bundle in pairs on one host whose services each have a bundle of
+  their own" (`test/assignment.cost.test.ts`, `linearOnLongList`)
+- "A11: the Agent Vault tab's picker on a catalog whose whole bundle is a chain of clashes grows linearly with it: 200
+  and 2000 services, ten hints each running the chain, and 49 single services each folding into a bundle of its own
+  while its head clashes with the start of the chain" (`test/assignment.cost.test.ts`, `linearOnLongList`)
+- "A11: the Agent Vault tab's picker for a single service on every host beside a bundle whose members are each on one of
+  them is made in linear time: 500, 1500 and 5000 hosts and members" and "A11: the Agent Vault tab's project rows are
+  made in linear time when every project follows defaults of one whole bundle: 1000 and 10000 projects with the bundle
+  at a tenth of them" (`test/assignment.cost.test.ts`, `linearOnLongList`)
 - "A11: the picker's previews, worked out from one run of the list, and its hints are exactly what a run of each
   changed list finds: for any catalog whose members clash in chains, and any list, entries twice included"
   (`test/assignment.properties.test.ts`)

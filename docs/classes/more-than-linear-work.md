@@ -151,25 +151,26 @@ entry to another):
   one byte" in `test/sb-private-file.test.ts`
 - A9 (`test/assignment.cost.test.ts`, `linearOnLongList`) and A10 (`test/infisical-client.test.ts`)
 - A11 in `test/assignment.cost.test.ts`: "A11: the Agent Vault tab's project rows grow linearly with the projects and
-  the catalog: 1000, 3000 and 10000 projects on a catalog a fifth as long, in 100 bundles and with each service its own
-  bundle" and "A11: the Agent Vault tab's bundle count and picker grow linearly with the catalog: 200, 1000 and 2000
+  the catalog: 1000 and 10000 projects on a catalog a fifth as long, in 100 bundles and with each service its own
+  bundle" and "A11: the Agent Vault tab's bundle count and picker grow linearly with the catalog: 1000 and 30000
   services in 100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own" and
-  "A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 200, 1000 and 2000
+  "A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 1000 and 30000
   services, each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single
-  services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle
-  on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole
-  bundles on its host" and "A11: the Agent Vault tab's picker on a catalog whose whole bundle is a chain of clashes
-  grows linearly with it: 200, 1000 and 2000 services, ten hints each running the chain, and 49 single services each
-  folding into a bundle of its own while its head clashes with the start of the chain", and "A11: the Agent
-  Vault tab's picker for a single service on every host beside a bundle whose members are each on one of them is made
-  in linear time: 500, 1500 and 5000 hosts and members" and "A11: the Agent Vault tab's project rows are made in linear
-  time when every project follows defaults of one whole bundle: 1000, 3000 and 10000 projects with the bundle at a
-  tenth of them" (`linearOnLongList`), with "A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for any
-  catalog, with names and bundles twice and services without a bundle, and any lists of entries"
-  (`test/assignment.properties.test.ts`) and "A11: the picker's previews, worked out from one run of the list, and
-  its hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any
-  list, entries twice included" and "A11: the picker offers to take a left-out service instead for the first 10 of a
-  drawing, in the order of the cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
+  services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on
+  one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles
+  on its host, and 3000 and 100000 services for a whole bundle in pairs on one host whose services each have a bundle of
+  their own" and "A11: the Agent Vault tab's picker on a catalog whose whole bundle is a chain of clashes grows linearly
+  with it: 200 and 2000 services, ten hints each running the chain, and 49 single services each folding into a bundle of
+  its own while its head clashes with the start of the chain", and "A11: the Agent Vault tab's picker for a single
+  service on every host beside a bundle whose members are each on one of them is made in linear time: 500, 1500 and 5000
+  hosts and members" and "A11: the Agent Vault tab's project rows are made in linear time when every project follows
+  defaults of one whole bundle: 1000 and 10000 projects with the bundle at a tenth of them" (`linearOnLongList`), with
+  "A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for
+  any catalog, with names and bundles twice and services without a bundle, and any lists of entries"
+  (`test/assignment.properties.test.ts`) and "A11: the picker's previews, worked out from one run of the list, and its
+  hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any list,
+  entries twice included" and "A11: the picker offers to take a left-out service instead for the first 10 of a drawing,
+  in the order of the cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
 - RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab, its tile and the Hide Question's write are made in linear time:
   1000 and 10000 schedules Paseo lists, with as many of the document's schedules and answers grown past their cap"
   (`linearOnLongList`), with "RT7: the document's schedules looked up through the map made once are exactly those a walk

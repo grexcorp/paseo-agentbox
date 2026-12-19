@@ -31,6 +31,12 @@ const CATALOGS = [MAX_CATALOG, 30 * MAX_CATALOG];
  * list, so a run per member there is heavy and fails at these sizes already.
  */
 const CHAIN_CATALOGS = [MAX_CATALOG / 5, 2 * MAX_CATALOG];
+/**
+ * The sizes for the walks whose step is one comparison of a string the catalog already holds (a name in the list of
+ * names used, a bundle in each left-out service) beside some microseconds of work per service or card: such a walk
+ * shows only from about a hundred thousand services on.
+ */
+const LONG_CATALOGS = [3 * MAX_CATALOG, 100 * MAX_CATALOG];
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const name = (prefix: string, i: number) => `${prefix}-${String(i).padStart(5, "0")}`;
@@ -110,7 +116,7 @@ test("A9: the conflict check grows linearly with the catalog: 1000 and 30000 ser
   );
 });
 
-test("A9: the switches grow linearly with the catalog: 1000 and 30000 services, on, off with every other member waiting, off with every other member taken in, and taking a left-out one", () => {
+test("A9: the switches grow linearly with the catalog: 1000 and 30000 services, 3000 and 100000 for whether a left-out member can be switched on, on, off with every other member waiting, off with every other member taken in, and taking a left-out one", () => {
   // Each switch takes the last member of its bundle, so a lookup that stops at its first hit walks the whole bundle.
   linearOnLongList("switching off a member of a bundle left out whole", "services", CATALOGS, rivals, (catalog) =>
     setSingleService(both, lastIn(catalog, "second"), false, catalog),
@@ -130,7 +136,7 @@ test("A9: the switches grow linearly with the catalog: 1000 and 30000 services, 
     leftOutByFirst,
     (catalog) => setSingleService([bundleEntry("b")], name("a", 0), false, catalog),
   );
-  linearOnLongList("whether a left-out member can be switched on", "services", CATALOGS, rivals, (catalog) =>
+  linearOnLongList("whether a left-out member can be switched on", "services", LONG_CATALOGS, rivals, (catalog) =>
     switchOnClash(both, lastIn(catalog, "second"), catalog),
   );
   linearOnLongList("taking a left-out member", "services", CATALOGS, rivals, (catalog) =>
@@ -229,13 +235,23 @@ const ownAndAll = (n: number) =>
     bundles: i < n / 2 ? [`b-${name("s", i)}`, "all"] : [],
   }));
 const ownInPairs = (n: number) => eachItsOwn(n).map((s, i) => ({ ...s, hostPattern: `h${Math.floor(i / 2)}.example` }));
+/** Each service its own bundle and in bundle `all`, each two sharing a host: `all` leaves out every second service. */
+const pairsInAll = (n: number) => ownInPairs(n).map((s) => ({ ...s, bundles: [...s.bundles, "all"] }));
 
-test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 1000 and 30000 services, each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host", () => {
+test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 1000 and 30000 services, each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host, and 3000 and 100000 services for a whole bundle in pairs on one host whose services each have a bundle of their own", () => {
   linearOnLongList(
     "the picker, bundle all beside a bundle of its own per service",
     "services",
     CATALOGS,
     ownAndAll,
+    (c) => pickerView(c, [bundleEntry("all")]),
+  );
+  // A card per service and half the services left out: a walk of the reached or the left-out ones per card.
+  linearOnLongList(
+    "the picker, bundle all in pairs on one host, each service also its own bundle",
+    "services",
+    LONG_CATALOGS,
+    pairsInAll,
     (c) => pickerView(c, [bundleEntry("all")]),
   );
   linearOnLongList(
