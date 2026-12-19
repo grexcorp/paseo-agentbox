@@ -46,6 +46,12 @@
 // Before the events, Alpha's first owner agent creates one agent schedule through a request like any other,
 // so that deletes find one.
 //
+// The listen port: other test processes run beside the model and can take its port between `freePort()` and
+// the part's bind, or between a restart's stop and its start. After each start the model reads the listener
+// status and, while the bind failed with EADDRINUSE, moves the port to a free one (`keepPort`). An answer to
+// a request that never reached a server of this process came from such a process: it is not checked as the
+// plugin's, and a run where that port was not one the model found taken and left is a violation.
+//
 // Three narrowings of I7, for agents the plugin cannot archive: an agent of a message the plugin was
 // handling when it stopped (with the Paseo API disposed, it can be left open with or without a
 // record, or appear later); an agent whose create completed after its message was refused and after
@@ -101,9 +107,9 @@ export const PROJECTS: Record<ProjectKey, { id: string; name: string; renamed: s
 };
 const PROJECT_KEYS = Object.keys(PROJECTS) as ProjectKey[];
 const projectById = (id: string | null | undefined) => PROJECT_KEYS.find((k) => PROJECTS[k].id === id) ?? null;
-/** The names a message may be addressed to: every project's name before and after a rename. */
 /** The story's line when another process held the listen port and the run moved to a free one. */
 export const MOVED = "(another process holds the listen port: moved to a free one)";
+/** The names a message may be addressed to: every project's name before and after a rename. */
 export const TARGET_NAMES = ["Alpha", "Beta", "Beta Two", "Gamma", "Gamma Two"];
 
 /** The owner agents (the owner's own, no message started them): two in Alpha, one in Beta. */
@@ -327,6 +333,8 @@ interface Exchange extends SweptExchange {
   sender: string;
   senderProject: string | null;
   sentVersion: number;
+  /** The listen port the request went to. */
+  port: number;
   /** The model's clock when the request was sent, and when the model first saw it settled. */
   sentAt: number;
   settledAt: number | null;
@@ -475,6 +483,10 @@ export class World {
   private readonly killedCreates: Array<{ call: InProcessCall; at: number }> = [];
   private seen = { logs: 0, violations: 0 };
   private notFoundBody: string | null = null;
+  /** The listen ports `keepPort` found another process holding and left. */
+  private readonly takenPorts = new Set<number>();
+  /** Requests answered by a server outside this process (they never arrived at one here): judged in `finish`. */
+  private readonly foreign: Exchange[] = [];
   private renamed = new Set<ProjectKey>();
   /** Agents the owner archived (directly or with their project), and when, as a position in the story. */
   private readonly ownerArchived = new Map<string, number>();
@@ -649,8 +661,14 @@ export class World {
     }
   }
 
-  /** The end of a run: I7, then a stop of its own, then the checks once more. */
+  /** The end of a run: the answers from another process, I7, then a stop of its own, then the checks once more. */
   async finish(): Promise<void> {
+    if (this.violations.length > 0) return;
+    // Another process answers only on a port it took, which `keepPort` then left; any other is a fault of the model.
+    for (const ex of this.foreign) {
+      if (!this.takenPorts.has(ex.port))
+        this.violate("model", `request #${ex.n} was answered by another process on a port the model did not leave`);
+    }
     if (this.violations.length > 0) return;
     this.checkThreads();
     if (this.violations.length > 0) return;
@@ -803,6 +821,7 @@ export class World {
         async ({ listenPort }) => {
           if (!ours()) return;
           this.note(MOVED);
+          this.takenPorts.add(this.port);
           this.port = listenPort;
           const applying = this.save({ ...structuredClone(this.versions.at(-1)!), listenPort });
           this.owner("token", () => this.host.rpc(setTokenRpc.name, { token: TOKEN }));
@@ -892,6 +911,7 @@ export class World {
       sender,
       senderProject: ws?.projectId ?? null,
       sentVersion: this.versions.length - 1,
+      port: this.port,
       sentAt: this.clock,
       settledAt: null,
       headers,
@@ -1427,6 +1447,12 @@ export class World {
       if (!ex.settled || ex.checked) continue;
       ex.checked = true;
       ex.settledAt = this.clock;
+      if (ex.status !== null && !ex.arrived) {
+        this.note(`(answer #${ex.n} came from another process on the listen port)`);
+        this.count("answered by another process");
+        this.foreign.push(ex);
+        continue;
+      }
       this.count(ex.status === null ? `no answer` : `${ex.route} ${ex.status}`);
       if (ex.status !== null && ex.route !== "probe") this.checkAnswer(ex);
     }

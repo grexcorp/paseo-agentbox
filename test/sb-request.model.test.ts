@@ -202,13 +202,25 @@ test(
 
 /**
  * Another test process's server on a port of its own choosing, as `npm test` runs many at once: it takes `port` (any
- * free one for 0) and drops every connection. Returns its port, how many connections reached it, and how to close it.
+ * free one for 0) and drops every connection, or answers each 404 with a body of its own. A plain `net` server that
+ * writes the HTTP answer itself, so the model's hooks on this process's HTTP servers never see its requests, as for a
+ * server in another process. Returns its port, how many connections reached it, and how to close it.
  */
-async function neighbour(port: number): Promise<{ port: number; reached: () => number; close: () => Promise<void> }> {
+async function neighbour(
+  port: number,
+  answer: "drop" | "404" = "drop",
+): Promise<{ port: number; reached: () => number; close: () => Promise<void> }> {
+  const body = '{"error":"another process"}';
   let reached = 0;
   const server = net.createServer((socket) => {
     reached++;
-    socket.destroy();
+    if (answer === "drop") return void socket.destroy();
+    socket.once("data", () =>
+      socket.end(
+        "HTTP/1.1 404 Not Found\r\ncontent-type: application/json\r\n" +
+          `content-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`,
+      ),
+    );
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -253,6 +265,24 @@ test("request model: a listen port another process took during a restart moves t
     assert.deepEqual(world.violations, [], world.story.join("\n"));
     assert.ok(world.story.includes(MOVED), world.story.join("\n"));
     assert.notEqual(world.versions.at(-1)!.listenPort, held.taken.port, world.story.join("\n"));
+  } finally {
+    await held.taken?.close();
+  }
+});
+
+// A request sent while the restarted part has not moved yet reaches the other process and gets its answer, not the
+// plugin's: the model holds it apart from the plugin's answers and excuses it only for a port it found taken.
+test("request model: an answer from the process that took the port during a restart is not the plugin's", async () => {
+  const held: { taken?: Awaited<ReturnType<typeof neighbour>> } = {};
+  try {
+    const stopped = async (port: number) => void (held.taken = await neighbour(port, "404"));
+    const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
+    const events: ModelEvent[] = [{ t: "restart" }, { t: "list", from: 0 }, { t: "list", from: 0 }];
+    const world = await runModel(s!, events, { paseo: [], cli: [] }, undefined, { stopped });
+    assert.ok(held.taken !== undefined && held.taken.reached() > 0, world.story.join("\n"));
+    assert.deepEqual(world.violations, [], world.story.join("\n"));
+    assert.ok(world.outcomes.get("answered by another process")! > 0, world.story.join("\n"));
+    assert.ok(world.story.includes(MOVED), world.story.join("\n"));
   } finally {
     await held.taken?.close();
   }
