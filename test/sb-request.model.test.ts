@@ -8,11 +8,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import net from "node:net";
 import { after, before, test } from "node:test";
 import fc from "fast-check";
 import { requestText } from "../server/switchboard/texts";
 import { propertyOptions } from "./property";
+import { freePort } from "./switchboard/stage2";
 import {
+  MOVED,
   OWNER_AGENTS,
   TARGET_NAMES,
   World,
@@ -196,6 +199,64 @@ test(
     }
   },
 );
+
+/**
+ * Another test process's server on a port of its own choosing, as `npm test` runs many at once: it takes `port` (any
+ * free one for 0) and drops every connection. Returns its port, how many connections reached it, and how to close it.
+ */
+async function neighbour(port: number): Promise<{ port: number; reached: () => number; close: () => Promise<void> }> {
+  let reached = 0;
+  const server = net.createServer((socket) => {
+    reached++;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  return {
+    port: (server.address() as net.AddressInfo).port,
+    reached: () => reached,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+// CI's stress job on 684147e, reproduced under load (seed 418038130): between the model's `freePort()` and the
+// part's bind, another test process took the port. The part's bind failed, its requests reached the other server,
+// and the run broke off before its first event ("the first agent schedule answered 404"). The model moves to
+// another free port, as `listenOnFreePort` does.
+test("request model: a listen port another process took before the first bind moves to a free one", async () => {
+  const taken = await neighbour(0);
+  try {
+    let asked = 0;
+    const ports = async () => (++asked === 1 ? taken.port : freePort());
+    const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
+    const world = await runModel(s!, [{ t: "list", from: 0 }], { paseo: [], cli: [] }, undefined, { ports });
+    assert.deepEqual(world.violations, [], world.story.join("\n"));
+    assert.equal(asked, 2, world.story.join("\n"));
+    assert.equal(taken.reached(), 0, world.story.join("\n"));
+    assert.equal(world.outcomes.get("list 200"), 1, world.story.join("\n"));
+  } finally {
+    await taken.close();
+  }
+});
+
+// The same between a restart's stop and its start: the port the part held is free for a moment, and another process
+// can take it. The model moves to another free port then too.
+test("request model: a listen port another process took during a restart moves to a free one", async () => {
+  const held: { taken?: Awaited<ReturnType<typeof neighbour>> } = {};
+  try {
+    const stopped = async (port: number) => void (held.taken = await neighbour(port));
+    const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
+    const world = await runModel(s!, [{ t: "restart" }], { paseo: [], cli: [] }, undefined, { stopped });
+    assert.ok(held.taken, world.story.join("\n"));
+    assert.deepEqual(world.violations, [], world.story.join("\n"));
+    assert.ok(world.story.includes(MOVED), world.story.join("\n"));
+    assert.notEqual(world.versions.at(-1)!.listenPort, held.taken.port, world.story.join("\n"));
+  } finally {
+    await held.taken?.close();
+  }
+});
 
 test("request model: every invariant holds over random event sequences", async (t) => {
   const options = propertyOptions({ seed: 45, numRuns: 100 });

@@ -108,17 +108,38 @@ export async function freePort(): Promise<number> {
  * test's requests would then reach that process's listener and get its 404.
  */
 export async function listenOnFreePort<S extends { listenPort: number }>(host: Host, settings: S): Promise<S> {
+  await host.setSettings(settings);
+  return onFreePort(
+    settings,
+    () => host.rpc(listenerStatusRpc.name, {}),
+    (moved) => host.setSettings(moved),
+  );
+}
+
+/** The part's listener status as `listenOnFreePort` reads it. */
+export interface BindStatus {
+  state: string;
+  reason?: string;
+  code?: string | null;
+}
+
+/**
+ * The core of `listenOnFreePort` for settings already applied: while `status` says the part's bind failed with
+ * EADDRINUSE, moves `listenPort` to a port from `next` and `apply`s the settings, at most five binds in all. Returns
+ * the settings the part listens with.
+ */
+export async function onFreePort<S extends { listenPort: number }>(
+  settings: S,
+  status: () => Promise<BindStatus>,
+  apply: (moved: S) => Promise<void>,
+  next: () => Promise<number> = freePort,
+): Promise<S> {
   for (let tries = 1; ; tries++) {
-    await host.setSettings(settings);
-    const status = (await host.rpc(listenerStatusRpc.name, {})) as {
-      state: string;
-      reason?: string;
-      code?: string | null;
-    };
-    if (status.state !== "not-listening" || status.reason !== "bind-failed" || status.code !== "EADDRINUSE")
-      return settings;
+    const now = await status();
+    if (now.state !== "not-listening" || now.reason !== "bind-failed" || now.code !== "EADDRINUSE") return settings;
     assert.ok(tries < 5, `port ${settings.listenPort} in use; no free port after ${tries} tries`);
-    settings = { ...settings, listenPort: await freePort() };
+    settings = { ...settings, listenPort: await next() };
+    await apply(settings);
   }
 }
 

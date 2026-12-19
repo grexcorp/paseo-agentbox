@@ -62,7 +62,12 @@ import { mock } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import type fc from "fast-check";
 import { requestText } from "../../server/switchboard/texts";
-import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
+import {
+  agentSchedulesRpc,
+  deleteAgentScheduleRpc,
+  listenerStatusRpc,
+  setTokenRpc,
+} from "../../shared/switchboard/rpc";
 import { inProcessPaseo, type InProcessAnswer, type InProcessCall, type InProcessPaseo } from "./fake-paseo";
 import { createHost, openPart, wallAt, type FakeAgent, type Host, type PacedCall } from "./harness";
 import {
@@ -71,7 +76,9 @@ import {
   badgeOf,
   dataDir,
   freePort,
+  onFreePort,
   secretsOf,
+  type BindStatus,
   stored,
   type Exchange as SweptExchange,
 } from "./stage2";
@@ -95,6 +102,8 @@ export const PROJECTS: Record<ProjectKey, { id: string; name: string; renamed: s
 const PROJECT_KEYS = Object.keys(PROJECTS) as ProjectKey[];
 const projectById = (id: string | null | undefined) => PROJECT_KEYS.find((k) => PROJECTS[k].id === id) ?? null;
 /** The names a message may be addressed to: every project's name before and after a rename. */
+/** The story's line when another process held the listen port and the run moved to a free one. */
+export const MOVED = "(another process holds the listen port: moved to a free one)";
 export const TARGET_NAMES = ["Alpha", "Beta", "Beta Two", "Gamma", "Gamma Two"];
 
 /** The owner agents (the owner's own, no message started them): two in Alpha, one in Beta. */
@@ -426,6 +435,14 @@ export function installModelHooks(): () => void {
   };
 }
 
+/** Where a fixed test reaches into a run's setup: the stand-in for another test process taking the listen port. */
+export interface ModelSeams {
+  /** Where the free listen ports come from (`freePort` by default). */
+  ports?: () => Promise<number>;
+  /** Runs once a restart's stop has ended, before its start, with the listen port the part is about to bind again. */
+  stopped?: (port: number) => Promise<void>;
+}
+
 export class World {
   readonly host: Host;
   readonly cli: InProcessPaseo;
@@ -475,6 +492,7 @@ export class World {
   constructor(
     readonly s: fc.Scheduler,
     readonly faults: Faults,
+    private readonly seams: ModelSeams = {},
   ) {
     this.host = createHost();
     this.host.paced.by = (call) => this.paced(call);
@@ -529,10 +547,13 @@ export class World {
       this.host.workspaces.get(`ws-${owned.id}`)!.cwd = p.root;
     }
     // A port the system assigned, new for every run: a listener of an earlier run never meets it.
-    this.port = await freePort();
-    this.save(initialDoc(this.port));
+    this.port = await (this.seams.ports ?? freePort)();
+    void this.save(initialDoc(this.port));
     this.startPlugin();
+    const kept = this.track(this.keepPort());
     await this.drive(() => true);
+    await kept;
+    if (this.violations.length > 0) return;
     // The body every refusal by rule must have: the identity refusal's.
     const probe = this.request("probe", "POST", "/message", "owner-a1", "{}", "ok", {
       authorization: "Bearer wrong-token-for-the-probe",
@@ -748,7 +769,50 @@ export class World {
   private async restart(): Promise<void> {
     if (this.live === 0) return;
     await this.stop();
+    await this.seams.stopped?.(this.port);
     this.startPlugin();
+    await this.keepPort();
+  }
+
+  /**
+   * Once the running part applied its settings: while its bind fails with EADDRINUSE, moves the listen port to a free
+   * one (`onFreePort`, as `listenOnFreePort` in the other tests) and hands it the token again, so that the run's
+   * requests reach its part, not another test process that took the port between `freePort()` (or a restart's stop)
+   * and the bind. Ends once another start or stop replaced this part, or when the status RPC fails (it has the
+   * plugin's time limit, as the owner's token RPC beside it; noted in the story); a port still taken is a violation.
+   */
+  private async keepPort(): Promise<void> {
+    const instance = this.live;
+    const ours = () => this.live === instance;
+    const unknown: BindStatus = { state: "unknown" };
+    const status = async (): Promise<BindStatus> => {
+      if (!ours()) return unknown;
+      try {
+        return (await als.run({ instance, what: "owner listener" }, () =>
+          this.host.rpc(listenerStatusRpc.name, {}),
+        )) as BindStatus;
+      } catch {
+        this.note("owner listener status: failed");
+        return unknown;
+      }
+    };
+    try {
+      await onFreePort(
+        { listenPort: this.port },
+        status,
+        async ({ listenPort }) => {
+          if (!ours()) return;
+          this.note(MOVED);
+          this.port = listenPort;
+          const applying = this.save({ ...structuredClone(this.versions.at(-1)!), listenPort });
+          this.owner("token", () => this.host.rpc(setTokenRpc.name, { token: TOKEN }));
+          await applying;
+        },
+        this.seams.ports,
+      );
+    } catch (error) {
+      this.violate("model", `the listen port stays taken: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   // ---- events ----
@@ -871,10 +935,11 @@ export class World {
     return ex;
   }
 
-  private save(doc: Doc): void {
+  /** Saves `doc` as the owner would; resolves once the part's subscription took it. */
+  private save(doc: Doc): Promise<void> {
     this.versions.push(structuredClone(doc));
     this.note(`settings v${this.versions.length - 1}`);
-    void this.host.setSettings(structuredClone(doc));
+    return this.host.setSettings(structuredClone(doc));
   }
 
   private change(c: Change): void {
@@ -925,7 +990,7 @@ export class World {
         doc.rateLimitPerHour = c.limit;
         break;
     }
-    this.save(doc);
+    void this.save(doc);
   }
 
   /** Time moves on: the plugin's clock and every time limit. */
@@ -1592,8 +1657,9 @@ export async function runModel(
   events: ModelEvent[],
   faults: Faults,
   atEnd?: (world: World) => void,
+  seams: ModelSeams = {},
 ): Promise<World> {
-  const world = new World(s, faults);
+  const world = new World(s, faults, seams);
   world.events = events;
   try {
     await world.begin();
