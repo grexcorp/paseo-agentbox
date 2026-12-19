@@ -140,6 +140,54 @@ test("a cost check stops a size at its deadline, so code slower than quadratic f
   );
 });
 
+/**
+ * Holds the thread off its core `offPerWork` times as long as it has worked since the last call, as a neighbour that
+ * takes most of the core does: called often, in short waits, so the thread keeps about `1 / (1 + offPerWork)` of its
+ * core, and a stop at a deadline ends the work within a wait.
+ */
+function shared(offPerWork: number): () => void {
+  let since = performance.now();
+  return () => {
+    const worked = performance.now() - since;
+    if (worked < 0.5) return;
+    offCore(worked * offPerWork);
+    since = performance.now();
+  };
+}
+
+/** One pass over the list, holding a tenth of the core. */
+const linearOnTenth = (list: Float64Array): number => {
+  const share = shared(9);
+  let sum = 0;
+  for (let i = 0; i < list.length; i++) {
+    sum += list[i] ?? 0;
+    if (i % 4096 === 0) share();
+  }
+  return sum;
+};
+
+/** A walk per item over the items before it, holding a tenth of the core. */
+const quadraticOnTenth = (list: Float64Array): number => {
+  const share = shared(9);
+  let sum = 0;
+  for (let i = 0; i < list.length; i++) {
+    for (let j = 0; j < i; j++) sum += list[j] ?? 0;
+    share();
+  }
+  return sum;
+};
+
+test("a cost check passes linear work whose thread holds a tenth of its core", () => {
+  assert.equal(overGrowth([100_000, 1_000_000], numbers, linearOnTenth), null);
+});
+
+test("a cost check fails quadratic work whose thread holds a tenth of its core by its growth", () => {
+  const over = overGrowth([1_000, 10_000], numbers, quadraticOnTenth);
+  assert.ok(over !== null, "quadratic passed");
+  assert.equal(over.large, 10_000);
+  assert.ok(over.largeMs > over.bound, `${over.largeMs} ms against ${over.bound} ms`);
+});
+
 test("a cost check passes linear and n log n work and fails quadratic work with a busy neighbour on every core", async () => {
   // Each neighbour ends itself once its parent is gone (killed, even by SIGKILL), as its busy loop blocks its own
   // events: every ten million turns it checks that its parent is still the one it started with.

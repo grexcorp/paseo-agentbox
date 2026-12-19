@@ -125,14 +125,37 @@ function withinDeadline<R>(deadlineMs: number, run: () => R): R | undefined {
 }
 
 /**
- * How long on the clock a timed stretch on a larger list may run before it is stopped (`withinDeadline`), with its
- * time over `bound` (milliseconds of work): twice the bound and the precision stretch (a stretch runs `PRECISION_MS`
- * and up to one run more), and the CPU clock's grain. The clock runs on while the thread waits for a core, so the
- * deadline leaves linear work, a third of the bound, room for a neighbour holding the core half the time; and a stretch
+ * How much work a timed stretch on a larger list may do before it is stopped (`withinWork`), with its time over
+ * `bound` (milliseconds of work): twice the bound and the precision stretch (a stretch runs `PRECISION_MS` and up to
+ * one run more), and the CPU clock's grain. Linear work, a third of the bound, ends well before it; and a stretch
  * stopped at it took at least twice the bound, so it fails a quadratic work clearly, not by a hair.
  */
 function deadlineOver(bound: number): number {
   return 2 * (bound + PRECISION_MS) + CPU_GRAIN_MS;
+}
+
+/**
+ * What `run` returns, or `undefined` when it has done `deadlineMs` of work and is still at work. The watchdog
+ * (`withinDeadline`) stops on the clock, which runs on while the thread waits for a core: a stop counts only once the
+ * thread's CPU time reached the deadline less the precision stretch (`PRECISION_MS`, ten grains or more, so a thread
+ * that held its core all along reaches it). A stop short of that was the load's, not the work's: `run` starts again,
+ * with the clock's deadline grown by the share of the core the thread had (the clock's time over its CPU time) and
+ * half again, at least doubled, so a quadratic work under load fails by its work, not as a busy machine, and linear
+ * work is not stopped for the time it waited. The clock's deadline grows to a hundred times the work's at most (as
+ * `precise` ends a stretch): a thread with under about a hundredth of its core is stopped there, whatever its work.
+ */
+function withinWork<R>(deadlineMs: number, run: () => R): R | undefined {
+  if (deadlineMs === Infinity) return run();
+  let wallMs = deadlineMs;
+  for (;;) {
+    const [wall, cpu] = [performance.now(), threadMs()];
+    const result = withinDeadline(wallMs, run);
+    if (result !== undefined) return result;
+    const [waitedMs, workedMs] = [performance.now() - wall, threadMs() - cpu];
+    if (workedMs >= deadlineMs - PRECISION_MS || wallMs >= 100 * deadlineMs) return undefined;
+    const share = workedMs / waitedMs;
+    wallMs = Math.min(100 * deadlineMs, Math.max(2 * wallMs, (1.5 * deadlineMs) / share));
+  }
 }
 
 /** The milliseconds of work one run of `run` does, repeated until the stretch is `precise`. */
@@ -167,7 +190,7 @@ export type Overgrowth = {
   /** The time at the larger size; `Infinity` when it was stopped at its deadline. */
   largeMs: number;
   bound: number;
-  /** The deadline the larger size was stopped at (milliseconds on the clock), or null when it ran to its end. */
+  /** The deadline the larger size was stopped at (milliseconds of work), or null when it ran to its end. */
   stoppedAfterMs: number | null;
 };
 
@@ -184,7 +207,7 @@ export type Overgrowth = {
  * three times as long and let quadratic work pass. A larger size over its bound is timed again, up to three times, and
  * counts at its best, so a slowed core (its sibling busy, a cold cache) does not fail it. The sizes are timed in order
  * and the check stops at the first size over its bound (each time the smallest size's best improves, the sizes timed so
- * far are checked again), and a larger size's timing is stopped at its deadline (`deadlineOver`), so code that is
+ * far are checked again), and a larger size's timing is stopped at its deadline of work (`deadlineOver`, `withinWork`), so code that is
  * slower than quadratic fails at a small size rather than running for hours at a large one. The deadline grows with the
  * smallest size's time: so its list is small enough that a walk per item over it is still quick.
  * `beforeTry` runs before each timing, untimed: `linearOnLongList` collects the garbage there, so the garbage of an
@@ -208,15 +231,15 @@ export function overGrowth<T>(
   const first = list(small);
   /**
    * The best of up to `tries` timings on `made`, stopping at the first within `bound`. On a larger size, the untimed
-   * run and the timed stretch each stop at the bound's deadline (`deadlineOver`); a stopped try counts as `Infinity`,
+   * run and the timed stretch each stop at the bound's deadline of work (`deadlineOver`, `withinWork`); a stopped try counts as `Infinity`,
    * over any bound, and is tried again as a time over the bound is. The smallest size runs to its end (`Infinity`).
    */
   const timedAt = (made: T, bound: number, tries = 3, deadline = deadlineOver(bound)): number => {
     let ms = Infinity;
     for (let i = 0; i < tries && ms > bound; i++) {
       beforeTry();
-      if (withinDeadline(deadline, () => (work(made), true)) === undefined) continue;
-      ms = Math.min(ms, withinDeadline(deadline, () => msPerRun(() => work(made))) ?? Infinity);
+      if (withinWork(deadline, () => (work(made), true)) === undefined) continue;
+      ms = Math.min(ms, withinWork(deadline, () => msPerRun(() => work(made))) ?? Infinity);
     }
     return ms;
   };
