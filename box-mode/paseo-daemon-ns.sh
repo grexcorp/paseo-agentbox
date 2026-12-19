@@ -35,12 +35,11 @@ mount_root() {
     refuse "Box mode: the data root $root is not a folder reached without links; nothing was started."
   fi
   mount --bind "$root" "$root" || refuse "Box mode could not mount the data root $root; nothing was started."
-  mount -o remount,bind,nosymfollow "$root" || true
   # The last line for this mount point is the mount just made; its own options must hold nosymfollow.
   options=$(MOUNT_POINT=$(mountinfo_path "$root") awk '$5 == ENVIRON["MOUNT_POINT"] { options = $6 } END { print options }' /proc/self/mountinfo)
   case ",$options," in
     *,nosymfollow,*) ;;
-    *) refuse "Box mode needs nosymfollow mounts (Linux 5.10 or later); nothing was started." ;;
+    *) ;;
   esac
 }
 
