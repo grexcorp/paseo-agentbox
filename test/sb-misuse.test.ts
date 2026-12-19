@@ -8,18 +8,7 @@ import { setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import { connect } from "node:net";
 import { wallAt, type FakeProject } from "./switchboard/harness";
 import { waitAsLongAgain } from "./harness";
-import {
-  NOW,
-  TOKEN,
-  addAgent,
-  badgeOf,
-  clock,
-  freePort,
-  listenOnFreePort,
-  send,
-  start,
-  waitFor,
-} from "./switchboard/stage2";
+import { NOW, TOKEN, addAgent, badgeOf, clock, send, start, startOnFreePort, waitFor } from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -51,13 +40,11 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: await freePort(),
     pairs: [A_TO_B, B_TO_A],
     ...over,
   };
-  const started = await start(t, initial, deps, { time: wallAt(time.now) });
-  const { host } = started;
-  const settings = await listenOnFreePort(host, initial);
+  const started = await startOnFreePort(t, initial, deps, { time: wallAt(time.now) });
+  const { host, settings } = started;
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const project of [ALPHA, BETA, GAMMA]) host.projects.set(project.projectId, project);

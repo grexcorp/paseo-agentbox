@@ -4,13 +4,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { Server, createServer } from "node:net";
+import { Server } from "node:net";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import type { Host } from "./switchboard/harness";
-import { freePort, listenOnFreePort, start } from "./switchboard/stage2";
+import { bindOnFreePort, heldPort, listenOnFreePort, start } from "./switchboard/stage2";
 
 const status = (host: Host) => host.rpc(listenerStatusRpc.name, {});
+
+/** Stage 2 on at 127.0.0.1, the port left to `listenOnFreePort`. */
+const at = () => ({ stage2Enabled: true, listenAddress: "127.0.0.1" });
 
 const on = (port: unknown, address: unknown = "127.0.0.1") => ({
   stage2Enabled: true,
@@ -31,7 +34,7 @@ test("stage 2 off: the status is off", async (t) => {
 });
 
 test("A-N5: while the job is not here, the status says so, not off, also with stage 2 on", async (t) => {
-  const port = await freePort();
+  const port = await heldPort(t);
   const { host } = await start(t, { ...on(port), activeIn: "not-here" });
   await host.setSettings({ ...on(port), activeIn: "not-here" });
   const read = await status(host);
@@ -40,16 +43,29 @@ test("A-N5: while the job is not here, the status says so, not off, also with st
 });
 
 test("A-N5, A-N7: right after a start the status waits for the first apply: listening, never off or not known yet", async (t) => {
-  const port = await freePort();
-  const { host } = await start(t, { ...on(port), activeIn: "agent-vault" });
-  // No settings change and no wait: the first read is the first one after the start.
-  assert.deepEqual(await kindOf(host), { state: "listening", address: "127.0.0.1", port });
+  // Each try is a new start; a try whose port another process took is left for a start on another port.
+  let host: Host | undefined;
+  let first: Record<string, unknown> = {};
+  const { listenPort: port } = await bindOnFreePort(
+    { ...at(), activeIn: "agent-vault" },
+    {
+      begin: async (settings) => {
+        ({ host } = await start(t, settings));
+      },
+      // No settings change and no wait: the first read is the first one after the start.
+      status: async () => {
+        const { text: _text, ...read } = await status(host!);
+        first = read;
+        return read;
+      },
+    },
+  );
+  assert.deepEqual(first, { state: "listening", address: "127.0.0.1", port });
 });
 
 test("stage 2 on with a free port on 127.0.0.1: listening on that address and port", async (t) => {
-  const port = await freePort();
   const { host } = await start(t);
-  const applied = await listenOnFreePort(host, on(port) as { listenPort: number });
+  const applied = await listenOnFreePort(host, at());
   const read = await status(host);
   assert.deepEqual(
     { ...read, text: undefined },
@@ -59,10 +75,7 @@ test("stage 2 on with a free port on 127.0.0.1: listening on that address and po
 });
 
 test("a port the test already bound: not listening, bind failed with the code EADDRINUSE only", async (t) => {
-  const port = await freePort();
-  const busy = createServer();
-  await new Promise<void>((resolve) => busy.listen(port, "127.0.0.1", resolve));
-  t.after(() => busy.close());
+  const port = await heldPort(t);
   const { host } = await start(t);
   await host.setSettings(on(port));
   const read = await status(host);
@@ -89,7 +102,7 @@ for (const [what, settings, reason] of [
 }
 
 test("a settings read that fails: not listening, the settings could not be read", async (t) => {
-  const port = await freePort();
+  const port = await heldPort(t);
   const { host } = await start(t);
   host.fail["settings.read"] = true;
   await host.setSettings(on(port));
@@ -97,7 +110,7 @@ test("a settings read that fails: not listening, the settings could not be read"
 });
 
 test("a settings read over its time limit: not listening, the settings could not be read", async (t) => {
-  const port = await freePort();
+  const port = await heldPort(t);
   const { host } = await start(t, {}, { limits: { paseoCallMs: 40 } });
   host.late["settings.read"] = true;
   await host.setSettings(on(port));
@@ -106,14 +119,14 @@ test("a settings read over its time limit: not listening, the settings could not
 });
 
 test("an invalid settings document: not listening, the settings document is invalid", async (t) => {
-  const port = await freePort();
+  const port = await heldPort(t);
   const { host } = await start(t);
   await host.setSettings({ ...on(port), listenPort: "not a number" });
   assert.deepEqual(await kindOf(host), { state: "not-listening", reason: "settings-invalid", code: null });
 });
 
 test("a refused private folder with stage 2 on: not listening, the private folder cannot be used", async (t) => {
-  const port = await freePort();
+  const port = await heldPort(t);
   const { host } = await start(
     t,
     {},
@@ -140,11 +153,10 @@ test("a refused private folder with stage 2 on: not listening, the private folde
 });
 
 test("a settings change that removes the cause: listening once applied, no earlier reason left", async (t) => {
-  const port = await freePort();
   const { host } = await start(t);
-  await host.setSettings(on(port, "0.0.0.0"));
+  await host.setSettings(on(8787, "0.0.0.0"));
   assert.equal((await kindOf(host)).reason, "address");
-  const applied = await listenOnFreePort(host, on(port) as { listenPort: number });
+  const applied = await listenOnFreePort(host, at());
   const read = await status(host);
   assert.deepEqual(Object.keys(read).sort(), ["address", "port", "state", "text"]);
   assert.deepEqual(
@@ -155,10 +167,9 @@ test("a settings change that removes the cause: listening once applied, no earli
 });
 
 test("the status RPC makes no Paseo call and no CLI call", async (t) => {
-  const port = await freePort();
   const fake = inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined });
   const { host } = await start(t, {}, {}, { runner: fake.runner });
-  await host.setSettings(on(port));
+  await listenOnFreePort(host, at());
   const paseoBefore = host.calls.length;
   const cliBefore = fake.calls.length;
   await status(host);
@@ -173,7 +184,8 @@ for (const [what, code, shown] of [
   ["a code that is not a plain word", `E ${CANARY}`, null],
 ] as const) {
   test(`a bind error whose message carries a canary, with ${what}: the canary is not in the RPC's output`, async (t) => {
-    const port = await freePort();
+    // Every bind fails below, so the port is never bound.
+    const port = 8787;
     const { host } = await start(t);
     // Every bind in this process fails while the settings are applied, with the canary in the message.
     const listen = t.mock.method(Server.prototype, "listen", function (this: Server) {

@@ -9,7 +9,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, symlinkSync }
 import { join } from "node:path";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { createHost } from "./switchboard/harness";
-import { BADGE_VARIABLE, dataDir, freePort, openRequest, start, stored, waitFor } from "./switchboard/stage2";
+import { BADGE_VARIABLE, dataDir, heldPort, openRequest, start, stored, waitFor } from "./switchboard/stage2";
 
 const mode = (path: string) => lstatSync(path).mode & 0o777;
 
@@ -41,7 +41,8 @@ test("two installations get different secrets; a restart keeps the secret", asyn
 });
 
 test("a private folder others can open is refused, not narrowed: nothing is written there and stage 2 stays off", async (t) => {
-  const port = await freePort();
+  // The part never binds with the folder refused; the test holds the port, so no other process takes it either.
+  const port = await heldPort(t);
   const on = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port };
   const { host } = await start(
     t,

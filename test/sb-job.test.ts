@@ -31,7 +31,7 @@ import {
 } from "./switchboard/harness";
 import { propertyOptions } from "./property";
 import { addRun, turnAfter } from "./switchboard/runs";
-import { freePort, openRequest, sha256 } from "./switchboard/stage2";
+import { assertNoBind, bindOnFreePort, heldPort, listenOnFreePort, openRequest, sha256 } from "./switchboard/stage2";
 import { messageOf } from "../shared/one-line";
 
 const NOW = "2026-12-05T10:00:00.000Z";
@@ -91,6 +91,19 @@ async function started(
 }
 
 const status = (host: Host) => host.rpc(jobStatusRpc.name, {});
+
+/**
+ * Starts the part as `started` does with `settings` and a free listen port in them, moved while the start's bind fails
+ * with EADDRINUSE (`bindOnFreePort`). Returns the settings the part listens with.
+ */
+const startedOnFreePort = <S extends object>(t: TestContext, host: Host, settings: S & { listenPort?: never }) =>
+  bindOnFreePort<S>(settings, {
+    begin: async (first) => {
+      await started(t, host, first);
+    },
+    apply: (moved) => host.setSettings(moved),
+    status: () => host.rpc(listenerStatusRpc.name, {}),
+  });
 
 /** The messages document as the host holds it now, parsed. */
 const savedDocument = (host: Host, raw: unknown): Settings => settingsSchema.parse(raw);
@@ -227,9 +240,8 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
 // the Messages tab's phase says what to do (MT1).
 for (const held of [true, false]) {
   test(`TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port ${held ? "held by another program" : "free"})`, async (t) => {
-    const other = held ? await holdPort() : null;
-    t.after(() => other?.close().catch(() => undefined));
-    const port = other?.port ?? (await freePort());
+    // Free: a port no one holds, as far as the part could tell; the part never tries it (`assertNoBind` below).
+    const port = held ? await heldPort(t) : 8787;
     const timer = retryClock();
     const host = createHost();
     const settings = {
@@ -286,12 +298,13 @@ for (const held of [true, false]) {
     assert.deepEqual(changes, [], "no Paseo change: stage 1 does nothing either");
     assert.deepEqual(host.notifications, [], "no notification");
     assert.equal(timer.due, 0, "no retry: the part never binds the port");
-    if (!held) assert.equal(await bindable(port), true, "the part opened no port");
+    await assertNoBind(host);
   });
 }
 
 test("MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard", async (t) => {
-  const port = await freePort();
+  // The part never binds with the keys refused; the test holds the port, so no other process takes it either.
+  const port = await heldPort(t);
   const host = createHost();
   await started(
     t,
@@ -321,7 +334,8 @@ test("MT1, A-N4: with keys this start refused, neither the listener's line nor t
 });
 
 test("TK4: with the count of thread replies refused and a listen target set, the part does no job and opens no port; without one stage 1 runs", async (t) => {
-  const port = await freePort();
+  // The part never binds with the count refused; the test holds the port, so no other process takes it either.
+  const port = await heldPort(t);
   const timer = retryClock();
   const host = createHost();
   const settings = {
@@ -360,7 +374,7 @@ test("TK4: with the count of thread replies refused and a listen target set, the
     );
   assert.deepEqual(changes(), [], "no Paseo change: stage 1 does nothing either");
   assert.equal(timer.due, 0, "no retry: the part never binds the port");
-  assert.equal(await bindable(port), true, "the part opened no port");
+  await assertNoBind(host);
   // Without a listen target nothing changes: stage 1 tidies the silent run.
   await host.setSettings({ ...settings, listenPort: 0 });
   await until(async () => (await status(host)).state === "active", "the part does the job");
@@ -383,8 +397,7 @@ test("MT6: the document as Paseo creates it gives the job to this plugin: it doe
   const host = createHost();
   await started(t, host);
   assert.deepEqual(await status(host), { state: "active" });
-  const port = await freePort();
-  await host.setSettings({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
+  const { listenPort: port } = await listenOnFreePort(host, { stage2Enabled: true, listenAddress: "127.0.0.1" });
   await until(async () => !(await bindable(port)), "the part holds the port");
   assert.equal((await status(host)).state, "active");
 });
@@ -393,8 +406,7 @@ test("MT6: with Switchboard's folders on the host, the document as Paseo creates
   const host = createHost();
   mkdirSync(join(host.dir, "plugin-settings", "switchboard"), { recursive: true, mode: 0o700 });
   mkdirSync(join(host.dir, "plugin-data", "switchboard"), { recursive: true, mode: 0o700 });
-  const port = await freePort();
-  await started(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
+  const { listenPort: port } = await startedOnFreePort(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1" });
   await until(async () => !(await bindable(port)), "the part holds the port");
   assert.deepEqual(await status(host), { state: "active" });
   assert.ok((await host.open(openRequest("agent-1"))).env.SWITCHBOARD_BADGE, "a badge: the part does the job");
@@ -402,17 +414,17 @@ test("MT6: with Switchboard's folders on the host, the document as Paseo creates
 
 test("MT6: turned off, the part stays off and leaves the listen target alone", async (t) => {
   const host = createHost();
-  const port = await freePort();
+  // The test holds the port, so no other process takes it either; a bind of the part there would fail and show.
+  const port = await heldPort(t);
   await started(t, host, { activeIn: "not-here", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
   assert.equal((await status(host)).state, "inactive");
-  assert.equal(await bindable(port), true);
+  await assertNoBind(host);
 });
 
 test("TK5, C-4: a document the part cannot read is answered unread, not inactive, while the part goes on doing the job", async (t) => {
   const host = createHost();
-  const port = await freePort();
   // The document as Paseo creates it gives the job here (MT6).
-  await started(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
+  const { listenPort: port } = await startedOnFreePort(t, host, { stage2Enabled: true, listenAddress: "127.0.0.1" });
   await until(async () => (await status(host)).state === "active", "the part does the job");
   host.fail["settings.read"] = true;
   const unread = await status(host);
@@ -430,9 +442,12 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
 
 test("TK5: turning off closes the listener and frees the port; the part does nothing then", async (t) => {
   const host = createHost();
-  const port = await freePort();
-  const on = { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port };
-  await started(t, host, on);
+  const on = await startedOnFreePort(t, host, {
+    activeIn: "agent-vault",
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+  });
+  const port = on.listenPort;
   await until(async () => (await status(host)).state === "active", "the part does the job");
   assert.equal(await bindable(port), false, "the part holds the port");
   await host.setSettings(turnOff(savedDocument(host, on)));

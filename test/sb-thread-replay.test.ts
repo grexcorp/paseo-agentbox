@@ -18,10 +18,10 @@ import {
   addAgent,
   badgeOf,
   dataDir,
-  freePort,
-  listenOnFreePort,
+  heldPort,
   send,
   start,
+  startOnFreePort,
   stored,
   waitFor,
 } from "./switchboard/stage2";
@@ -43,12 +43,11 @@ async function ready(t: TestContext, host?: Host) {
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: await freePort(),
     pairs: [A_TO_B],
     rateLimitPerHour: 100,
   };
-  const started = await start(t, initial, {}, host === undefined ? {} : { host });
-  const settings = await listenOnFreePort(started.host, initial);
+  const started = await startOnFreePort(t, initial, {}, host === undefined ? {} : { host });
+  const { settings } = started;
   await started.host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const project of [ALPHA, BETA]) started.host.projects.set(project.projectId, project);
   if (!started.host.agents.has("agent-1")) addAgent(started.host, "agent-1", { id: ALPHA.projectId, name: ALPHA.name });
@@ -240,7 +239,8 @@ test("the part itself sends at most 5 replies per thread, also after the job was
 });
 
 test("a count file that is not the part's keeps messages off, says so in the log, and changes nothing", async (t) => {
-  const port = await freePort();
+  // The part never binds with the count refused; the test holds the port, so no other process listens there either.
+  const port = await heldPort(t);
   const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port, pairs: [A_TO_B] };
   const { host } = await start(
     t,
