@@ -5,11 +5,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mygrexit/paseo-infisical-agent-vault.git"
+    "url": "git+https://github.com/grexcorp/paseo-agentbox.git"
   },
-  "homepage": "https://github.com/mygrexit/paseo-infisical-agent-vault#readme",
+  "homepage": "https://github.com/grexcorp/paseo-agentbox#readme",
   "bugs": {
-    "url": "https://github.com/mygrexit/paseo-infisical-agent-vault/issues"
+    "url": "https://github.com/grexcorp/paseo-agentbox/issues"
   },
   "keywords": [
     "paseo",

@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The merge queue's runs, once the queue is on in the ruleset: every job of a pull request runs there too, under
+  # The merge queue's runs: every job of a pull request runs there too, under
   # the same name.
   merge_group:
   # Every night, for the stress job only: new seeds find failures without any change.
