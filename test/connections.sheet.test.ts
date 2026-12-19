@@ -1352,7 +1352,7 @@ const SHEET_CASES: ReadonlyArray<{
   { unit: "providers", sizes: { at: [1000, 10_000], ceilingMs: 200 }, shape: (providers) => ({ providers }) },
   {
     unit: "models and modes of one provider",
-    sizes: { at: [1000, 10_000], ceilingMs: 90 },
+    sizes: { at: [1000, 10_000], ceilingMs: 100 },
     shape: (models) => ({ models }),
   },
   { unit: "routes out", sizes: { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 200 }, shape: (out) => ({ out }) },
@@ -1532,12 +1532,13 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
     lists.providers[0]!.modes = [...modes, ...modes];
     return { lists, agent: { provider: "prov0", model: "model-0", mode: `mode-${m - 1}` } };
   };
-  for (const [unit, make] of [
-    ["providers of one model", byProviders],
-    ["models of one provider", byModels],
-    ["modes of one provider", byModes],
+  // Each list with the ceiling of agentOptions on it (defaultAgent's is 10 ms on each).
+  for (const [unit, make, ceilingMs] of [
+    ["providers of one model", byProviders, 60],
+    ["models of one provider", byModels, 90],
+    ["modes of one provider", byModes, 50],
   ] as const) {
-    linearOnLongList("agentOptions", unit, { at: PICK_SIZES, ceilingMs: 90 }, make, ({ lists, agent }) =>
+    linearOnLongList("agentOptions", unit, { at: PICK_SIZES, ceilingMs }, make, ({ lists, agent }) =>
       agentOptions(lists, agent),
     );
     linearOnLongList("defaultAgent", unit, { at: PICK_SIZES, ceilingMs: 10 }, make, ({ lists, agent }) =>

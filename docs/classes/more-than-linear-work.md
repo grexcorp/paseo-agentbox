@@ -54,7 +54,8 @@ its work took there when it was set, rounded up to one significant digit, at lea
 Two checks keep a budget per size instead (`underOnLongList`, `overBudget`): B10, where a walk per row with a cheap step
 stays within the growth bound against a row's work of some microseconds, and the regex check of OT2 (`costProblems`),
 which timed by growth would take minutes. The Switchboard part's views that read one long list against a capped one
-compare the work with one pass over the long list (`costsOnePassMore`, SN8).
+compare the work with one pass over the long list (`costsOnePassMore`, SN8), which sees a constant factor itself, so
+they have no ceiling.
 A cost test runs with no other test file beside it: `npm test` runs every
 file that imports `test/linear-cost.ts` alone, after the others (`scripts/test-run.mjs`), as a neighbour that builds a
 whole TypeScript program slows the work it times even in CPU time (shared cache and memory).

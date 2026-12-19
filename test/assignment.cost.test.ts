@@ -227,28 +227,29 @@ test("A11: the Agent Vault tab's project rows are made in linear time: 1000 and 
 
 test("A11: the Agent Vault tab's bundle count and picker are made in linear time: 1000 and 30000 services in 100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own", () => {
   const count = (catalog: readonly CatalogService[]) => bundleGroups(catalog).filter((g) => g.bundle !== null).length;
-  for (const [shape, catalog] of [
-    ["in 100 bundles", in100Bundles],
-    ["each service its own bundle", eachItsOwn],
+  // The ceilings of each shape: the bundle count, the picker with nothing assigned, with a list of its own.
+  for (const [shape, catalog, ceilingMs] of [
+    ["in 100 bundles", in100Bundles, [100, 1000, 900]],
+    ["each service its own bundle", eachItsOwn, [400, 3000, 5000]],
   ] as const) {
     linearOnLongList(
       `the bundle count, catalog ${shape}`,
       "services",
-      { at: CATALOGS, ceilingMs: 400 },
+      { at: CATALOGS, ceilingMs: ceilingMs[0] },
       catalog,
       count,
     );
     linearOnLongList(
       `the picker, nothing assigned, catalog ${shape}`,
       "services",
-      { at: CATALOGS, ceilingMs: 3000 },
+      { at: CATALOGS, ceilingMs: ceilingMs[1] },
       catalog,
       (c) => pickerView(c, []),
     );
     linearOnLongList(
       `the picker, a list of its own, catalog ${shape}`,
       "services",
-      { at: CATALOGS, ceilingMs: 5000 },
+      { at: CATALOGS, ceilingMs: ceilingMs[2] },
       (n) => {
         const c = catalog(n);
         return { c, entries: assignedServices(vault(c, 1).values, "p0") };

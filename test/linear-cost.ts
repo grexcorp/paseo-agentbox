@@ -300,9 +300,7 @@ export function overGrowth<T>(
 
 /**
  * The sizes a cost check times its work at (`at`, for `overGrowth`), and the ceiling of that work's time at the largest
- * (`ceilingMs`, milliseconds of work), set for each check: ten times the time its work took there when it was set,
- * rounded up to one significant digit, and at least 10 ms, so a slower machine does not fail it, while work that walks
- * a capped list per item does.
+ * (`ceilingMs`, milliseconds of work), set for each check as docs/classes/more-than-linear-work.md says.
  */
 export type Sizes = { readonly at: readonly number[]; readonly ceilingMs: number };
 
@@ -395,9 +393,7 @@ export async function costsOnePassMore(
   );
 }
 
-// Fixed budgets per size, for the two cost checks that growth cannot time: B10 in `test/boxes.view.test.ts` (a walk
-// per row with a cheap step stays within the growth bound against the row's work) and the regex check in
-// `test/regex-source.test.ts` (timed by growth, it takes minutes, not seconds).
+// Fixed budgets per size, for the two cost checks docs/classes/more-than-linear-work.md names.
 /**
  * Asserts that `work` takes less than its budget on `list(n)` for each `[n, budget in milliseconds]` of `sizes`: a list
  * (or a text) from outside grown to its bound, with budgets growing and tight at the small sizes, so that quadratic code

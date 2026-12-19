@@ -13,19 +13,25 @@ import { linearOnLongText } from "./linear-cost";
 // search for the first word or the line's end runs to the far end. Shared keys, duplicates and chains do not apply: an
 // answer is one text, with no lookup by key and no reference.
 test("firstLine, isSilent and reportLine take linear time on an answer of up to 1e6 spaces between two words, alone and before the first word", () => {
+  // Each reader with its ceilings: spaces between two words, whitespace only, blank lines before the first word.
   const readers = [
-    ["firstLine", firstLine],
-    ["isSilent", isSilent],
-    ["reportLine", reportLine],
+    ["firstLine", firstLine, [10, 50, 300]],
+    ["isSilent", isSilent, [10, 200, 300]],
+    ["reportLine", reportLine, [600, 50, 300]],
   ] as const;
   for (const space of [" ", "\t", "\r", "\v", "\f"]) {
-    for (const [name, read] of readers) {
-      linearOnLongText(`${name} with ${JSON.stringify(space)}`, (n) => "x" + space.repeat(n) + "y", read, 600);
+    for (const [name, read, ceilingMs] of readers) {
+      linearOnLongText(`${name} with ${JSON.stringify(space)}`, (n) => "x" + space.repeat(n) + "y", read, ceilingMs[0]);
     }
   }
-  for (const [name, read] of readers) {
-    linearOnLongText(`${name}, whitespace only`, (n) => " \t\r\v\f".repeat(n / 5), read, 200);
-    linearOnLongText(`${name}, blank lines before the first word`, (n) => `${" \t\n".repeat(n / 3)}x`, read, 300);
+  for (const [name, read, ceilingMs] of readers) {
+    linearOnLongText(`${name}, whitespace only`, (n) => " \t\r\v\f".repeat(n / 5), read, ceilingMs[1]);
+    linearOnLongText(
+      `${name}, blank lines before the first word`,
+      (n) => `${" \t\n".repeat(n / 3)}x`,
+      read,
+      ceilingMs[2],
+    );
   }
 });
 
