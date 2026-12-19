@@ -1,4 +1,5 @@
-import { anySignal, Lifetime, timeoutSignal, timerDelay } from "./lifetime";
+import { anySignal, Lifetime, timerDelay } from "./lifetime";
+import type { Deadline } from "./deadline";
 import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -100,9 +101,13 @@ export interface PluginDeps {
   /** The plugin's own folder; defaults to `$PASEO_HOME/plugin-data/agent-vault`. */
   dataDir?: string;
   fetchCa?: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa>;
-  /** Makes the time limit of a start, a stop or the stop's read of the settings; replaceable for tests. Defaults to a timer. */
-  timeLimit?: (ms: number, purpose: TimeLimitPurpose) => TimeLimit;
-  /** Runs `upkeep` every `ms` and returns what cancels it; replaceable for tests. The Claude accounts plan on `time`. */
+  /**
+   * For tests: a signal that ends the time limit of a start, a stop or the stop's read of the settings instead of its
+   * `ms` (the model of `test/session-model.ts` ends one start's limit alone this way), or undefined to keep its `ms`.
+   * Each limit is a deadline of the plugin's lifetime on `time` either way.
+   */
+  timeLimit?: (ms: number, purpose: TimeLimitPurpose) => AbortSignal | undefined;
+  /** Runs `upkeep` every `ms` and returns what cancels it; the lifetime's `every` unless replaced for tests. The Claude accounts plan on `time`. */
   every?: (ms: number, upkeep: () => void) => () => void;
   /** Runs `run` once after `ms` on `time` and returns what cancels it; replaceable for tests. The Claude accounts wait on `time`. */
   later?: (ms: number, run: () => void) => () => void;
@@ -118,12 +123,6 @@ export interface PluginDeps {
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
 export type TimeLimitPurpose = "start" | "stop" | "stop read";
-
-/** A time limit as a signal, for work that should stop waiting once it has passed. */
-export interface TimeLimit {
-  signal: AbortSignal;
-  clear(): void;
-}
 
 /** A stable name for this daemon: machine name plus a short hash of its Paseo home. */
 export function computeHostId(env: NodeJS.ProcessEnv = process.env): string {
@@ -168,45 +167,6 @@ function connectionProblems(s: Settings): string[] {
   return problems;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, message: LogText): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new VaultUnavailableError(message)), ms);
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
-function budget(ms: number): TimeLimit {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  return { signal: controller.signal, clear: () => clearTimeout(timer) };
-}
-
-/** Runs `run` once after `ms` on `clock`'s timer. */
-const laterOn =
-  (clock: Clock): Timer =>
-  (ms, run) =>
-    // Timers longer than about 24.8 days overflow; a week's reset is within that.
-    clock.timer(timerDelay(ms), run);
-
-function every(ms: number, upkeep: () => void): () => void {
-  const timer = setInterval(upkeep, ms);
-  timer.unref?.();
-  return () => clearInterval(timer);
-}
-
-/** `promise`, or a `VaultUnavailableError` with `message` once `signal` aborts. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal, message: LogText): Promise<T> {
-  promise.catch(() => undefined);
-  if (signal.aborted) return Promise.reject(new VaultUnavailableError(message));
-  let onAbort!: () => void;
-  const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(new VaultUnavailableError(message));
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  return Promise.race([promise, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
-}
-
 /** What the stop leaves to the next start (see `nextStart` in `createPlugin`). */
 interface NextStart {
   next: Vault | null;
@@ -247,12 +207,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const log = logSink(deps.log);
   const daemonEnv = deps.daemonEnv ?? process.env;
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
-  const timeLimit = deps.timeLimit ?? budget;
   /**
    * `time`, with `later`'s timers where a test still replaces `later`: the hook handlers that end at their bound through
-   * `later` are measured on it (`HookShare.clock`), the lifetime's clock unless replaced.
+   * `later` are measured on it (`HookShare.clock`), the lifetime's clock unless replaced. A timer longer than about
+   * 24.8 days overflows; a week's reset is within that.
    */
-  const onLater: Clock = { now: () => time.now(), wall: () => time.wall(), timer: deps.later ?? laterOn(time) };
+  const onLater: Clock = {
+    now: () => time.now(),
+    wall: () => time.wall(),
+    timer: deps.later ?? ((ms, run) => time.timer(timerDelay(ms), run)),
+  };
   /** The settings as applied and the Infisical connection made from them; replaced, never changed. */
   let connection: Connection | null = null;
   /**
@@ -261,6 +225,18 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   const stop = new Lifetime({ clock: time, budgetTimer: deps.budgetTimer, log });
   const host = stop.host(server);
+  /**
+   * The time limit of `purpose`: `ms` on the lifetime's clock, or until the signal a test hands in (`timeLimit`); run
+   * out sooner once `sooner`, a limit it lies within, has run out.
+   */
+  const limitOf = (ms: number, purpose: TimeLimitPurpose, sooner?: Deadline): Deadline => {
+    const byHand = deps.timeLimit?.(ms, purpose);
+    const ends = sooner ? anySignal([byHand, sooner.signal(Infinity)]).signal : byHand;
+    return byHand ? stop.deadline(Infinity, ends) : stop.deadline(ms, ends);
+  };
+  const every = deps.every ?? ((ms: number, task: () => void) => stop.every(ms, task));
+  /** What a wait under a time limit does once the limit has passed: it fails with `message`. */
+  const timeout = (message: LogText) => ({ reject: () => new VaultUnavailableError(message) });
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);
   const lock = new HostLock();
@@ -290,7 +266,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // Answered the way launches answer it; a workspace that cannot be told gets no account.
     workspace: async (paseo, workspaceId) => {
       try {
-        const ws = await withTimeout(resolveWorkspace(paseo, workspaceId), 5_000, logLine`timeout`);
+        const ws = await stop.within(5_000, resolveWorkspace(paseo, workspaceId), timeout(logLine`timeout`));
         return { projectId: ws.projectId, projectName: ws.projectName, untrusted: ws.untrusted };
       } catch {
         return null;
@@ -425,7 +401,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * not keep them.
    */
   const leftovers = new LeftoverChecks(
-    (vault, signal) => manager.revokeLeftovers(vault.api, signal ?? timeoutSignal(20_000)),
+    (vault, signal) => manager.revokeLeftovers(vault.api, signal ?? stop.timeoutSignal(20_000)),
     now,
     LEFTOVER_RETRY_MS,
     log,
@@ -482,7 +458,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   async function isUntrusted(paseo: PaseoCalls, workspaceId: string): Promise<boolean> {
     try {
-      return (await withTimeout(resolveWorkspace(paseo, workspaceId), 5_000, logLine`timeout`)).untrusted;
+      return (await stop.within(5_000, resolveWorkspace(paseo, workspaceId), timeout(logLine`timeout`))).untrusted;
     } catch {
       return untrusted.ready().then(
         () => untrusted.has(workspaceId),
@@ -517,11 +493,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // (within the hook budget) rather than starting without the CA.
     if (!proxyCa.pathFor(s.proxyUrl)) {
       // Briefly: a hanging proxy must not cost the launch its session.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        proxyCa.settled(s.proxyUrl),
-        new Promise<void>((resolve) => (timer = setTimeout(resolve, CA_WAIT_MS))),
-      ]).finally(() => clearTimeout(timer));
+      await stop.within(CA_WAIT_MS, proxyCa.settled(s.proxyUrl), { resolve: undefined });
     }
     return proxyCa.pathFor(s.proxyUrl);
   }
@@ -543,18 +515,18 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     incoming: Record<string, string>,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
-    const limit = timeLimit(hookBudget, "start");
+    const limit = limitOf(hookBudget, "start");
     let projectId: string | null = null;
     // Set once the settings are loaded; decides what a failure does.
     let entry: Connection | null = null;
     try {
-      await untilAborted(initialLoad, limit.signal, logLine`settings not loaded`).catch(() => undefined);
+      await stop.wait(initialLoad, limit, { resolve: undefined }).catch(() => undefined);
       entry = forLaunches();
       if (!entry) return null;
       const work = (async () => {
         // Past the budget the launch gives up and its lease ends with the limit, so from then on it changes no
         // session state (see `SessionManager.acquire`); a fetch it started keeps a lease of its own.
-        const lease = await lock.shared(limit.signal);
+        const lease = await lock.shared(limit.signal(Infinity));
         try {
           const ws = await resolveWorkspace(paseo, workspaceId);
           projectId = ws.projectId;
@@ -576,10 +548,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           lease.release();
         }
       })();
-      const result = await untilAborted(
+      const result = await stop.wait(
         work,
-        limit.signal,
-        logLine`Agent Vault did not answer within ${outside(Math.round(hookBudget / 1000))} s`,
+        limit,
+        timeout(logLine`Agent Vault did not answer within ${outside(Math.round(hookBudget / 1000))} s`),
       );
       if (!result) return null;
       const built = buildEnv(
@@ -602,7 +574,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agent Vault: ${errorText(error)}`);
       return null;
     } finally {
-      limit.clear();
+      limit.release();
     }
   }
 
@@ -700,10 +672,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const vault = connection?.vault;
     if (vault) {
       try {
-        await withTimeout(
-          refresh ? vault.catalog.refresh() : vault.catalog.get(60_000),
+        await stop.within(
           hookBudget,
-          logLine`Infisical did not answer within 10 s`,
+          refresh ? vault.catalog.refresh() : vault.catalog.get(60_000),
+          timeout(logLine`Infisical did not answer within 10 s`),
         );
       } catch {
         // The snapshot carries the error.
@@ -724,7 +696,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   host.handle(statusRpc, async ({ projectId, workspaceId }, { paseo }) => {
     const vault = connection?.vault;
-    if (vault) await withTimeout(vault.catalog.get(60_000), 5_000, logLine`timeout`).catch(() => undefined);
+    if (vault) await stop.within(5_000, vault.catalog.get(60_000), timeout(logLine`timeout`)).catch(() => undefined);
     manager.prune();
     return {
       ...manager.status(projectId, connection),
@@ -787,7 +759,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         const result = await runConnectionTest(values, {
           hostId: manager.hostId,
           now,
-          clock: time,
+          lifetime: stop,
           // The CA the test fetched is as good as one fetched in the background.
           onCa: values.caFile ? undefined : (proxyUrl, ca) => proxyCa.store(proxyUrl, ca).catch(() => undefined),
           readCredentials: (settings) => credentials.read(settings),
@@ -846,7 +818,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   async function setAsideOldCredentials(): Promise<{ unrevoked: number; setAside: boolean }> {
     const current = connection;
     if (!current?.vault || !credentials.inUse(current.settings)) return { unrevoked: 0, setAside: false };
-    const r = await manager.revokeAll("the credentials changed", timeoutSignal(10_000));
+    const r = await manager.revokeAll("the credentials changed", stop.timeoutSignal(10_000));
     if (r.revoked > 0) log(logLine`revoked ${outside(r.revoked)} session(s) before changing the credentials`);
     if (r.failed > 0)
       log(logLine`${outside(r.failed)} session(s) could not be revoked before changing the credentials`);
@@ -923,7 +895,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   );
 
-  const stopUpkeep = (deps.every ?? every)(deps.pruneIntervalMs ?? 30_000, () => {
+  const stopUpkeep = every(deps.pruneIntervalMs ?? 30_000, () => {
     manager.prune();
     refreshCaIfDue(connection?.settings ?? null);
     void manager.flushRevokeQueue().catch(() => undefined);
@@ -936,23 +908,22 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * another connection or cannot be read, when the next start connects otherwise or not at all and
    * its check cannot see what `c`'s identity left), and `replaced`, whether the saved settings make
    * another connection (a connection or credential change the stop overtook). The read gets
-   * `STOP_READ_MS` from when it begins, and less when `signal`, the stop's time, aborts first
+   * `STOP_READ_MS` from when it begins, and less when `stopLimit`, the stop's time, passes first
    * (`undefined` for a turn that launches held up past the stop's time); one that does not answer
    * in it counts as one that cannot be read.
    */
-  async function nextStart(c: Connection | null, signal: AbortSignal | undefined): Promise<NextStart> {
+  async function nextStart(c: Connection | null, stopLimit: Deadline | undefined): Promise<NextStart> {
     if (!c?.vault) return NOTHING_FOR_NEXT_START;
-    const readLimit = timeLimit(STOP_READ_MS, "stop read");
-    const deadline = anySignal([signal, readLimit.signal]);
+    const readLimit = limitOf(STOP_READ_MS, "stop read", stopLimit);
     // A read that throws at once counts as one that fails.
     const reading = new Promise<Awaited<ReturnType<typeof settingsHandle.read>>>((resolve) =>
       resolve(settingsHandle.read()),
     );
-    const state = await untilAborted(reading, deadline.signal, logLine`settings not read in time`)
+    const state = await stop
+      .wait(reading, readLimit, timeout(logLine`settings not read in time`))
       .catch(() => null)
       .finally(() => {
-        deadline.release();
-        readLimit.clear();
+        readLimit.release();
       });
     if (state?.status !== "ready") return NOTHING_FOR_NEXT_START;
     const same = connectionKey(state.values as Settings, credentialGeneration) === c.key;
@@ -972,7 +943,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // Exclusively: sessions being fetched now are revoked too, and no launch waiting for the lock
     // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
     // what fits in that time. Should launches hold the lock longer, this still runs once they end.
-    const limit = timeLimit(STOP_BUDGET_MS, "stop");
+    const limit = limitOf(STOP_BUDGET_MS, "stop");
     // What the report after the time is up says: the first decision made, by the stop's turn or,
     // when the time was up before the turn decided, by the report itself (nothing for the next
     // start). A turn that decides after the report acts on its own decision.
@@ -983,13 +954,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       last = connection;
       // The stop's time ends the read too, so the revocations begin before Paseo ends the process;
       // a turn that launches held up past it reads within the read's own share.
-      const turnDecision = await nextStart(connection, limit.signal.aborted ? undefined : limit.signal);
+      const turnDecision = await nextStart(connection, limit.passed ? undefined : limit);
       reported ??= turnDecision;
       const { next, replaced } = turnDecision;
       // Picked after the read: the rest of the stop's time, or a time of its own from now once that
       // is up (launches held the turn up past it, or it ran out during the read) and the process
       // still runs, so the revocations still get their chance.
-      const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;
+      const signal = limit.passed ? stop.timeoutSignal(STOP_BUDGET_MS) : limit.signal(Infinity);
       connection = null;
       // A connection or credential change this stop overtook: as in that change, the old client
       // never logs in again, as its credential files may hold the next identity by now.
@@ -1001,18 +972,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       ]);
       return r;
     });
-    const r = await untilAborted(revoking, limit.signal, logLine`timeout`).catch(() => null);
+    const r = await stop.wait(revoking, limit, timeout(logLine`timeout`)).catch(() => null);
     // RPCs and hooks under way end first, then the writes they handed in (the proxy CA, untrusted
     // workspaces, Claude account checks), so the next start reads them; the Switchboard part closes
     // meanwhile. What is still under way when the time is up writes nothing and changes nothing in
     // Paseo once the stop is over.
     const written = stop.idle().then(() => Promise.all([proxyCa.idle(), untrusted.idle()]));
-    await untilAborted(
-      Promise.all([written, claude.stop(), switchboard.close()]),
-      limit.signal,
-      logLine`timeout`,
-    ).catch(() => undefined);
-    limit.clear();
+    await stop
+      .wait(Promise.all([written, claude.stop(), switchboard.close()]), limit, timeout(logLine`timeout`))
+      .catch(() => undefined);
+    limit.release();
     if (!r) {
       // The report never waits for the settings: the turn's decision if it is made, otherwise
       // nothing for the next start.

@@ -3,7 +3,7 @@
 // stop and the hook bounds it measures.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DeadlineError } from "../server/deadline";
+import { Deadline, DeadlineError } from "../server/deadline";
 import { anySignal, Lifetime } from "../server/lifetime";
 import { boundPassedText, BOUND_SLACK_MS, PluginStoppedError, type PaseoCalls } from "../server/stop";
 import { statusRpc } from "../shared/rpc";
@@ -202,6 +202,49 @@ test("lifetime: a bounded wait gives the work's answer or own error in time, and
   const failsLater = new Promise<never>((_, reject) => setImmediate(() => reject(new Error("after"))));
   assert.equal(await lifetime.wait(failsLater, deadline, { resolve: "passed" }), "passed");
   await new Promise<void>((resolve) => setImmediate(resolve));
+});
+
+test("lifetime: a deadline also ended by a signal runs out once the signal aborts or its time passes, at once when the signal already has", async () => {
+  const { clock, advance } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  const hand = new AbortController();
+  const byHand = lifetime.deadline(Infinity, hand.signal);
+  const byTime = lifetime.deadline(100, new AbortController().signal);
+  const waiting = settled(lifetime.wait(never(), byHand, { resolve: "ended by hand" }));
+  const signal = byHand.signal(Infinity);
+  advance(1_000_000);
+  assert.equal(byHand.passed, false, "a signal that has not aborted leaves it open");
+  assert.equal(byTime.passed, true, "its own time still ends it");
+  hand.abort();
+  assert.equal(byHand.passed, true);
+  assert.equal(signal.aborted, true, "a call's signal under it aborts with it");
+  assert.deepEqual(await waiting, { value: "ended by hand" });
+  assert.equal(lifetime.deadline(100, hand.signal).passed, true, "ended at once by a signal already aborted");
+});
+
+test("deadline: one that ends only with a signal bounds a wait until the signal aborts, and lets go of the signal when released", async () => {
+  const hand = new AbortController();
+  const deadline = Deadline.until(hand.signal);
+  const waiting = settled(deadline.wait(never(), { reject: () => new Error("aborted") }));
+  assert.equal(await deadline.wait(Promise.resolve(3), { resolve: 0 }), 3);
+  hand.abort();
+  assert.deepEqual(await waiting, { error: new Error("aborted") });
+  const other = new AbortController();
+  const released = Deadline.until(other.signal);
+  released.release();
+  other.abort();
+  assert.equal(released.passed, false, "released, it no longer listens");
+});
+
+test("lifetime: within waits on work for its time on the lifetime's clock and lets go of its timer once the work has answered", async () => {
+  const { clock, advance, pending } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  assert.equal(await lifetime.within(100, Promise.resolve("in time"), { resolve: "late" }), "in time");
+  assert.equal(pending(), 0, "no timer left behind");
+  const waiting = settled(lifetime.within(100, never(), { reject: () => new Error("late") }));
+  advance(100);
+  assert.deepEqual(await waiting, { error: new Error("late") });
+  assert.equal(pending(), 0);
 });
 
 test("lifetime: a bounded wait on work it starts starts it only while its deadline has not passed", async () => {

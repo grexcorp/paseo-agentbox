@@ -1,6 +1,7 @@
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import type { Vault } from "./connection";
 import { CONNECTION_REPLACED, InfisicalError } from "./infisical";
+import { Deadline } from "./deadline";
 
 export interface LeftoverResult {
   revoked: number;
@@ -81,7 +82,9 @@ export class LeftoverChecks {
       if (check.running) await check.running;
       if (this.checks.get(vault) === check) await this.run(vault, signal);
     });
-    await untilAborted(Promise.all(runs), signal);
+    const deadline = Deadline.until(signal);
+    await deadline.wait(Promise.all(runs), { resolve: undefined }).catch(() => undefined);
+    deadline.release();
     this.report(next, current);
     this.checks.clear();
   }
@@ -163,17 +166,4 @@ function cannotLogIn(error: unknown): boolean {
     error instanceof InfisicalError &&
     (error.code === CONNECTION_REPLACED || error.status === 401 || error.status === 403)
   );
-}
-
-/** Resolves when `work` settles or `signal` aborts, whichever comes first. */
-function untilAborted(work: Promise<unknown>, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      signal.removeEventListener("abort", done);
-      resolve();
-    };
-    signal.addEventListener("abort", done, { once: true });
-    work.then(done, done);
-  });
 }

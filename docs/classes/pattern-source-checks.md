@@ -114,7 +114,7 @@ all run by `npm run lint`.
 
 - "P5: the stop path's source check finds a parameter of a method, accessor or constructor that shadows the stop's
   signal", "P5: the stop path's source check reads code after a string with // in it", "P5: the stop path's source
-  check counts an await using as a wait without a deadline", "P5: the stop path's source check finds the stop's signal
+  check counts an await using as a wait without a deadline", "P5: the stop path's source check finds the stop's deadline
   assigned through a type assertion or a non-null assertion" (`test/stop.test.ts`)
 - "N7: the read-only check fails on a screen that adds a request through another module's hook", "N7: the read-only
   check fails on a settings write anywhere in the tab's graph, not only in its own modules", "the Connections screen's
