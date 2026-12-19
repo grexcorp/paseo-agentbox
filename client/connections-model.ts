@@ -4,7 +4,8 @@ import { assignedServices, type Settings } from "../shared/settings";
 import type { PairNotes, JobStatus } from "../shared/switchboard/rpc";
 import type { BoxesResult } from "../shared/rpc";
 import type { Settings as MessagesSettings } from "../shared/switchboard/settings";
-import { boxesView, claudeProjectViews, NO_TAB_STATE, type Dot, type TabProject } from "./boxes-view";
+import { boxListState, boxStates, type Dot } from "./box-state";
+import { claudeProjectViews, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { Known, KnownState } from "./known";
@@ -18,8 +19,8 @@ import { routes as routesWithStates, type ListenerStatus, type RouteState } from
  * list, the box list the Boxes tab reads, the settings documents of this plugin, and the two reads a
  * route's state needs (the notes on the pair rules, the listener's state). Names only (project titles,
  * box state words, account display names, service and bundle names, route state words), never an
- * address, a port, a token, a path or a credential. A project's box is worded by the Boxes tab's own
- * view model (`boxesView`), how it gets its account by `claudeProjectViews` (the Boxes tab's
+ * address, a port, a token, a path or a credential. A project's box is worded by the box module
+ * (`boxStates`, as the Boxes tab's rows), how it gets its account by `claudeProjectViews` (the Boxes tab's
  * `claudeProjectView`, with the accounts' cards made once), and a route's state by the route module
  * (`routes`, client/sb-routes.ts), so the tabs never word one fact differently.
  */
@@ -130,19 +131,14 @@ export interface ConnectionsModel {
   counts: { projects: number; accounts: number | null; services: number | null; routes: number | null };
 }
 
-/** Each project's box as the Boxes tab words it: "Checking…" while it loads, null without a box overview. */
-function boxParts(projects: readonly TabProject[], answer: Known<BoxesResult>, now: number): Map<string, BoxPart> {
-  if (answer.state === "reading")
+/** Each project's box as the box module says it: "Checking…" while the list is read, none while it is not readable. */
+function boxParts(projects: readonly TabProject[], answer: Known<BoxesResult>): Map<string, BoxPart> {
+  const states = boxStates(projects, answer);
+  if (states.state === "reading")
     return new Map(projects.map((p) => [p.id, { word: CONNECTION_TEXTS.checking, dot: null }]));
-  if (answer.state === "failed" || !answer.value.available) return new Map();
-  const rows = boxesView(projects, answer, now, NO_TAB_STATE).projects;
+  if (states.state === "failed") return new Map();
   return new Map(
-    rows.map((r) => [
-      r.projectId ?? r.key,
-      r.state !== null
-        ? { word: r.state.word, dot: r.state.dot }
-        : { word: r.hint ?? CONNECTION_TEXTS.noBox, dot: null },
-    ]),
+    states.value.projects.map((one, index) => [projects[index]!.id, one.line ?? { word: one.hint, dot: null }]),
   );
 }
 
@@ -170,7 +166,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
       active: claude!.activeAccount === a.name,
     };
   });
-  const parts = boxParts(projects, boxes, now);
+  const parts = boxParts(projects, boxes);
   const entry = (e: string): ModelEntry => ({ entry: e, label: entryLabel(e) });
   const claudeOf = claudeProjectViews(claude, null, now);
   const accountByName = new Map<string, ModelAccount>();
@@ -203,7 +199,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   const routes = messages === null ? null : routesOf(list, messages, inputs);
   return {
     projects: list,
-    boxes: boxes.state !== "read" ? boxes.state : boxes.value.available ? "read" : "none",
+    boxes: boxListState(boxes),
     claude: claudeKnown,
     vault: inputs.vault.state,
     messages: inputs.messages.state,
