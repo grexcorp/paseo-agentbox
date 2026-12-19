@@ -496,14 +496,14 @@ test("P2: a credential change whose turn comes after the stop's revocations chan
   // The form stores the credentials only while no files are set by hand.
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
-  const saving = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" });
-  await stop();
-  const answer = await saving.then(
+  // The answer is taken at once: the change may be refused while the stop runs, before the stop returns.
+  const answer = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
     () => "saved",
     (error: unknown) => messageOf(error),
   );
+  await stop();
   await settle(300);
-  assert.equal(answer, STOPPED);
+  assert.equal(await answer, STOPPED);
   assert.ok(!Object.keys(files(h.dir)).some((path) => path.includes("credentials")), "no credential file written");
 });
 
@@ -552,17 +552,17 @@ test("P2: allowing a workspace still under way when the stop ran out of time lea
       await ref(id).setMetadata(patch);
     },
   });
-  const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" });
+  // The answer is taken at once: the allowing may be refused while the stop runs, before the stop returns.
+  const answer = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" }).then(
+    () => "allowed",
+    (error: unknown) => messageOf(error),
+  );
   await settle(10);
   await stop();
   const atStop = files(h.dir);
   release();
-  const answer = await trusting.then(
-    () => "allowed",
-    (error: unknown) => messageOf(error),
-  );
   await settle(300);
-  assert.equal(answer, STOPPED);
+  assert.equal(await answer, STOPPED);
   assert.deepEqual(files(h.dir), atStop, "the record of untrusted workspaces is as it was at the stop");
   assert.equal(readFileSync(join(h.dir, "data", "untrusted.json"), "utf8"), '["ws-fork"]\n');
 });
