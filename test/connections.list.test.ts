@@ -525,7 +525,7 @@ test("N4: the list of a model is made in linear time: 100 and 1000 projects with
   linearOnLongList(
     "connectionsView",
     `projects with ${MAX_ENTRIES} services each and five routes each`,
-    LIST_SIZES,
+    { at: LIST_SIZES, ceilingMs: 2000 },
     host,
     ({ model, opened }) => {
       for (const pivot of ["projects", "accounts", "services", "routes"] as const)
@@ -538,7 +538,7 @@ test("N4: the list of a model is made in linear time: 100 and 1000 projects with
   linearOnLongList(
     "connectionsView",
     "projects without services and five routes each",
-    ROUTES_SIZES,
+    { at: ROUTES_SIZES, ceilingMs: 600 },
     (n) => {
       const model = bigModel(n);
       return withRoutes({ ...model, projects: model.projects.map((p) => ({ ...p, entries: [] })) }, 5 * n, MAX_LIST);

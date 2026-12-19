@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Box mode: the git view works in box projects. Paseo's own `git` runs through a wrapper the plugin ships,
+  `box-mode/bin/git`, under Landlock: nothing a box writes into a repository's configuration runs on the host, git
+  writes only below the data roots, and fetch and push from the app do not work (agents push from their box). The
+  data roots are mounted `noexec` for the daemon, and box mode now needs Landlock ABI 2 (Linux 5.19) and Git 2.41
+  (invariants BM6 to BM8; docs/security.md, "Box mode: Paseo's own Git").
+- Box mode: the host user's `paseo` in a terminal runs through a wrapper the plugin ships, `box-mode/paseo-cli.sh`,
+  as the boxes' user, since `PASEO_HOME` belongs to that user; arguments reach `paseo` unchanged (invariant BM5).
+  Setup, "In your terminal, in box mode", has the steps.
 - Boxes: before each run the plugin checks the box command. A program another user owns, or that group or others
   may write (the file or a folder above it), is not started: the tab says *No box overview on this host*, an action
   fails, and the daemon log names the path and why. The rule: invariant B26.

@@ -35,10 +35,28 @@ The Connections tab finds the projects of each account and service through one i
 of key in one pass over the projects and their entries, never by a walk over the projects per node or section
 (`projectIndex` in `client/connections-model.ts`, which the map's `mapView` and the list's sections by account and by
 service in `connectionsView` read; N10, N4).
-Every view over lists from outside stands in a cost test: one that makes it from lists at the schema's limits, a list
-without a cap far past any real host, within a fixed budget that a walk per item fails (`underOnLongList` in
-`test/linear-cost.ts`); a new view comes with its cost test.
-A cost test times the work in its thread's CPU time and runs with no other test file beside it: `npm test` runs every
+Every view over lists from outside stands in a cost test (`linearOnLongList` in `test/linear-cost.ts`); a new view
+comes with its cost test.
+A cost test makes the view at two or more sizes of its lists, the largest at least ten times the smallest and past the
+schema's cap where the view does not hold that cap itself (a list without a cap far past any real host), and fails when
+its time grows more than `(N/n) ** 1.5` from the smallest size `n` to a size `N`: at ten times the items linear work
+takes about 10 times as long, n log n about 13 and quadratic about 100, and the bound, about 32, lies between linear and
+quadratic by the same factor. Each time is the work per run, after the garbage is collected and one run untimed (V8
+drops a loop's compiled code at a full collection, so the first run after one is slow), repeated until the timed stretch
+reaches the precision (`PRECISION_MS`, at least 40 ms); the smallest size is timed again after each larger one and
+counts at its best, and a size over its bound is timed again, up to three times. A time is the clock's while the thread
+holds its core, never more than its CPU time and the CPU clock's grain, so the time a busy neighbour holds the core is
+not counted. A larger size is stopped at a deadline of work, about twice its bound, so code slower than quadratic fails
+in seconds; a stop counts only once the thread's CPU time reached the deadline, else the run starts again, the garbage
+collected and one run untimed first. Growth does not see a constant factor (a walk over a capped list per item stays
+linear in the long list), so the largest size is also held to a fixed ceiling, set for each check: ten times the time
+its work took there when it was set, rounded up to one significant digit, at least 10 ms (`ceilingMs` of its `Sizes`).
+Two checks keep a budget per size instead (`underOnLongList`, `overBudget`): B10, where a walk per row with a cheap step
+stays within the growth bound against a row's work of some microseconds, and the regex check of OT2 (`costProblems`),
+which timed by growth would take minutes. The Switchboard part's views that read one long list against a capped one
+compare the work with one pass over the long list (`costsOnePassMore`, SN8), which sees a constant factor itself, so
+they have no ceiling.
+A cost test runs with no other test file beside it: `npm test` runs every
 file that imports `test/linear-cost.ts` alone, after the others (`scripts/test-run.mjs`), as a neighbour that builds a
 whole TypeScript program slows the work it times even in CPU time (shared cache and memory).
 The Connections model, list and map stand in one (N1, N4, N10, N11); the model makes the accounts' cards once, not
@@ -50,10 +68,10 @@ The catalog from Infisical holds at most `MAX_CATALOG` services (`shared/rpc.ts`
 before any work on its services, never cutting it (A10), and the conflict check of an assignment checks each service
 through an index of the chosen services' hosts made once per list (`HostIndex` in `shared/hosts.ts`), so
 `expandEntries`, the switches of `shared/assignment.ts` and `findConflicts` are linear in the members and the services
-chosen and stand in a cost test at `MAX_CATALOG` (A9). A service's host list has no cap, so the keys two services
-share are collected in the walk that finds the partner, never by a service's keys once per partner (`sharedKey` in
-`shared/hosts.ts`, and the keys of a chosen service as a set in `Expansion`), and those stand in a cost test with one
-service on every host growing past `MAX_CATALOG` (A9, A11).
+chosen and stand in a cost test from `MAX_CATALOG` to thirty times past it (A9). A service's host list has no cap, so
+the keys two services share are collected in the walk that finds the partner, never by a service's keys once per
+partner (`sharedKey` in `shared/hosts.ts`, and the keys of a chosen service as a set in `Expansion`), and those stand
+in a cost test with one service on every host growing past `MAX_CATALOG` (A9, A11).
 The Agent Vault tab looks the catalog up through one index made once per view (`CatalogIndex` in
 `shared/assignment.ts`, which `expandEntries`, `bundleGroups`, `describeAssignment` and the switches take in place of
 the list): the project rows share one for the list and a row's summary is made once per list on it, so every row
@@ -63,7 +81,7 @@ run of the list (`Expansion` in `shared/assignment.ts`) that runs again only the
 `MAX_PREFER_ROWS` (10) "Use … instead" rows per drawing, each hint one run of its changed list. A chain of clashes can
 make a folded card's preview and each hint a whole run, so the picker is linear in the catalog times a factor that
 `MAX_ENTRIES` and `MAX_PREFER_ROWS` bound, never one per member or bundle; the rows, the count and the picker stand in
-a cost test at `MAX_CATALOG` (A11).
+a cost test from `MAX_CATALOG` to thirty times past it, one case to a hundred times (A11).
 Scheduled runs and its tile look a schedule Paseo lists up in the document's schedules through a map made once per view
 (`runsDoc` in `client/sb-runs-view.ts`, `scheduleEntries` in `shared/switchboard/settings.ts`), never by a walk over
 them per schedule, and stand in a cost test (RT7).
@@ -112,7 +130,7 @@ entry to another):
   waiting agents, with the accounts at their cap" (`linearOnLongList` in `test/linear-cost.ts`), with "C13: clock and
   dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's
   zone as it is now, and for a time no date holds"
-- B10 in `test/boxes.view.test.ts`: "B10: the view of the projects at the schema's limits is made in a fixed budget:
+- B10 in `test/boxes.view.test.ts`: "B10: the view of the projects at the schema's limits is made within a budget per size:
   1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at
   their caps", with "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's
   order, and a row's Move names its group" and "B19: a name with several jobs shows the first one the answer lists at
@@ -121,8 +139,8 @@ entry to another):
   limits are made in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects
   with their own; 1000, 10000 and 100000 services; 1000 and 10000 projects, boxes, jobs and names sent"
   (`linearOnLongList` in `test/linear-cost.ts`)
-- SN7: "checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000
-  projects and 20,000 models" in `test/sb-pair-notes.test.ts`
+- SN7 in `test/sb-pair-notes.test.ts`: "SN7: checking the rules is linear in the rules and Paseo's lists: 1000 and
+  100000 rules, as many projects, each listed twice, and as many models" (`linearOnLongList` in `test/linear-cost.ts`)
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` and `linearOnLongList` in `test/linear-cost.ts`)
 - N11 in `test/connections.map.test.ts`: "N11: the lines of a map are worked out in linear time: crossings and routes at
   20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap"
@@ -184,15 +202,15 @@ entry to another):
   as the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
 - MT8 in `test/sb-messages-view.test.ts`: "MT8: the reading again of the listener takes only the document's single
   fields it reads, no list, and answers as for the whole document"
-- N14 in `test/connections.sheet.test.ts`: "N14: the sheet is made in linear time: each list alone from 1000 to 10000,
-  Paseo's projects, providers and models, and the routes out, the approvals, the records by project and the catalog
-  from their caps to ten times past them, and the lists a lookup joins together from 300 to 30000" and "N14: the lines
-  of the removed projects are made in linear time: 1000 and 10000 projects, the rules each from a removed project and
-  the records by project full of removed ones from their caps to ten times past them, and all three together from 300
-  to 30000" (`linearOnLongList` in `test/linear-cost.ts`), with "N14: the sheet's ticks, routes, agents and labels,
-  and the removed projects' lines, are what a walk over the projects, the rules and Paseo's lists finds, the first
-  where one comes twice, in their order"
+- N14 in `test/connections.sheet.test.ts`: "N14: the sheet is made in linear time: each list alone from 1000 to 100000,
+  Paseo's projects, providers and models, and the routes out, the approvals, the records by project and the catalog from
+  their caps to a hundred times past them, and the lists a lookup joins together from 300 to 30000" and "N14: the lines
+  of the removed projects are made in linear time: 1000 and 100000 projects, the rules each from a removed project and
+  the records by project full of removed ones from their caps to a hundred times past them, and all three together from
+  300 to 30000" (`linearOnLongList` in `test/linear-cost.ts`), with "N14: the sheet's ticks, routes, agents and labels,
+  and the removed projects' lines, are what a walk over the projects, the rules and Paseo's lists finds, the first where
+  one comes twice, in their order"
 - N17 in `test/connections.sheet.test.ts`: "N17: the agent's options, a provider's default agent, the map's least width
-  and the tab's projects are made in linear time: 1000 and 10000 providers, models or modes, 100 and 1000
-  projects with the cap of services and routes, and the routes grown ten times past their cap, and 1000, 10000 and
-  100000 of Paseo's projects" (`linearOnLongList` in `test/linear-cost.ts`)
+  and the tab's projects are made in linear time: 1000 and 100000 providers, models or modes, 10 and 1000 projects with
+  the cap of services and routes, and the routes grown a hundred times past their cap, and 1000, 10000 and 100000 of
+  Paseo's projects" (`linearOnLongList` in `test/linear-cost.ts`)

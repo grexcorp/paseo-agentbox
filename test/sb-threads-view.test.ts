@@ -410,6 +410,13 @@ test("TH3: the screen is registered once: a sidebar footer row and a command cen
  */
 const THREADS_SIZES = [1_000, 10_000];
 
+/*
+ * Input shapes of the TH4 cost test (docs/classes/more-than-linear-work.md). Every list grows: the threads, and the
+ * document's schedules and routes with them, which the screen's note reads (`phaseView`). The threads come in no order
+ * and in every state, so the sort and the split by state have work to do. The hit at the end or missing, shared keys and
+ * duplicates do not apply: the views look up no entry by a key, they sort the threads and split them by state. Chains
+ * do not apply: no thread refers to another.
+ */
 test("TH4: the screen and the Messages tab's card are made in linear time: 1000 and 10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes grown past their cap", () => {
   const valuesOf = (n: number): Settings => ({
     ...ON,
@@ -438,7 +445,7 @@ test("TH4: the screen and the Messages tab's card are made in linear time: 1000 
   linearOnLongList(
     "threadsView and threadsCard",
     "threads, schedules and routes",
-    THREADS_SIZES,
+    { at: THREADS_SIZES, ceilingMs: 2000 },
     rows,
     ({ values, list }) => {
       threadsView(input({ document: read(values), read: listed(list) }));

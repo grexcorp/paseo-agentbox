@@ -246,3 +246,37 @@ Left out on purpose: `PASEO_HOST` (it would send the CLI to another daemon, and 
 refuses to run), `PASEO_PASSWORD` (the local credential is enough for the local daemon, so the password stays in
 the daemon), `PASEO_AGENT_ID` and `PASEO_WORKSPACE_ID` (the CLI would act for an agent or in a workspace), and
 everything else, this plugin's variables and proxy settings too.
+
+### In your terminal, in box mode
+
+In box mode the daemon runs as the boxes' user (`box-mode/paseo-daemon.sh`, and
+[Limits](limits.md#box-mode-what-the-kernel-must-offer)), and `PASEO_HOME` belongs to that user. The plugin's own calls
+above do not change: they run inside the daemon, as that user already. Your own `paseo` in a terminal of the host,
+though, cannot read the local credential in `PASEO_HOME` any more. Run it through the wrapper the plugin ships,
+`box-mode/paseo-cli.sh`, and `paseo ls`, `paseo send` and the other commands work as before:
+
+1. Copy `paseo-cli.sh` and `paseo-cli-ns.sh` from the plugin's `box-mode/` folder into one folder of your own, side by
+   side. Do not link to them where the plugin is installed: that is in `PASEO_HOME`, which the boxes' user may write,
+   and the wrapper's second half runs as you. Copy them as your namespace's root, since `PASEO_HOME` is not yours:
+   `mkdir -p ~/.local/lib/paseo-box && podman unshare cp <the two files> ~/.local/lib/paseo-box/`.
+2. Link the wrapper as `paseo` in a folder that comes before Paseo's own `paseo` on your `PATH`:
+   `mkdir -p ~/.local/bin && ln -s ~/.local/lib/paseo-box/paseo-cli.sh ~/.local/bin/paseo`.
+
+The wrapper enters your rootless user namespace (`podman unshare`) and starts the first `paseo` on your `PATH` that
+is not itself, as the owner of `PASEO_HOME` there, with `setpriv --no-new-privs` and no other groups. Every argument
+reaches `paseo` unchanged, read by no shell. `paseo` gets a clean environment: `PASEO_HOME` (yours, or Paseo's
+default `~/.paseo`), `PATH` (the folder of your `node`, `/usr/bin` and `/bin`), and of yours only `TERM`,
+`COLORTERM`, `NO_COLOR`, `LANG`, `LC_ALL` and `TZ`. A token you have exported does not reach it: the boxes' user,
+the daemon's, could read it there. `paseo`, `node` and every folder on the way to them must be readable for the
+boxes' user, as for the daemon.
+
+It prints one sentence, exits 78 and runs nothing when:
+
+- its folder or `paseo-cli-ns.sh` is not yours, or group or others may write it;
+- `PASEO_HOST` is set (Paseo's CLI refuses it next to `PASEO_HOME`; for another daemon run `paseo` itself);
+- the command starts the daemon (`start`, `onboard`, `daemon start`, `daemon run`, and `paseo` alone or with a first
+  `--relay` or `--no-relay`, which Paseo runs as `onboard`): in box mode the daemon starts
+  only through box mode's own service, with its mounts;
+- it finds no other `paseo`, no `node` or no `setpriv` on your `PATH`;
+- `PASEO_HOME` is no absolute path, no folder reached without links, belongs to you (no box mode on this host: run
+  `paseo` itself), or to no user of your namespace.

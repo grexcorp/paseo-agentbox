@@ -1,14 +1,16 @@
 // Box mode (box-mode/paseo-daemon.sh): the real Paseo daemon (@getpaseo/cli), started by the plugin's starter,
 // spoken to with Paseo's own client (@getpaseo/client), against a real rootless Podman box (test/box-mode/daemon.ts
-// has the setup and its layout). Not part of `npm test` (it needs Podman, user namespaces, `nosymfollow`, Landlock and
+// has the setup and its layout); and the host user's `paseo` through box-mode/paseo-cli.sh against that daemon. Not part of `npm test` (it needs Podman, user namespaces, `nosymfollow`, Landlock and
 // setpriv >= 2.40): `npm run test:box-mode`, and CI's job `box-mode` on every pull request. A missing kernel feature
 // fails the run, it never skips it.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { listAsBox, PASEO, STARTER, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
 
+const ROOT = join(import.meta.dirname, "..", "..");
+const CLI_WRAPPER = join(ROOT, "box-mode", "paseo-cli.sh");
 const RACE_SAVES = 3000;
 
 let daemon: BoxDaemon | undefined;
@@ -150,4 +152,37 @@ test("box mode: while the box swaps a folder and a link to outside, no save land
   assert.deepEqual(listAsBox(outside), before, "a save or a create landed outside the data roots");
   // The race ran against real saves, not only refusals.
   assert.ok(written > 0, "no save was written at all");
+});
+
+/** Runs `paseo` as the host user through box-mode/paseo-cli.sh, as a user's terminal would. */
+function hostPaseo(args: string[]): { status: number | null; stdout: string; stderr: string } {
+  const r = spawnSync(CLI_WRAPPER, args, {
+    cwd: daemon?.base,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      PATH: `${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PASEO_HOME: daemon?.home,
+    },
+  });
+  if (r.error) throw r.error;
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+test("box mode: the host user's paseo ls --json reaches the daemon through the wrapper", () => {
+  const r = hostPaseo(["ls", "--json"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(Array.isArray(JSON.parse(r.stdout)), r.stdout);
+});
+
+test("box mode: the host user's paseo gets an argument with a space and a $ unchanged, after the daemon's answer", () => {
+  const id = "agent 1 costs $HOME and $(id)";
+  // The CLI asks the daemon for this agent, and only after its answer names the id it was given.
+  const r = hostPaseo(["inspect", id, "--json"]);
+  assert.notEqual(r.status, 0);
+  // Paseo writes the error as JSON with --json; on stdout or stderr, whichever it chose.
+  const answer = JSON.parse(r.stdout.trim() || r.stderr) as { error?: { code?: string; message?: string } };
+  assert.equal(answer.error?.code, "AGENT_NOT_FOUND", r.stdout + r.stderr);
+  assert.ok(answer.error?.message?.endsWith(`: ${id}`), r.stdout + r.stderr);
 });
