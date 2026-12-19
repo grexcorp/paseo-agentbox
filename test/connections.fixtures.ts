@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
-import type { BoxesAnswer, TabProject } from "../client/boxes-view";
+import type { TabProject } from "../client/boxes-view";
 import type { ConnectionsModel, Inputs, ModelRoute } from "../client/connections-model";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, type BoxJob } from "../shared/box-actions";
 import type { Box } from "../shared/boxes";
@@ -38,14 +38,10 @@ export const box = (name: string, state = "running"): Box => ({
   profile: null,
   memory: null,
 });
-export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): BoxesResult => ({
-  available: true,
-  boxes,
-  skipped: 0,
-  profiles: null,
-  checkedAt: iso(CHECKED),
-  jobs: [],
-  ...patch,
+/** A box list as read: the answer of the boxes call. */
+export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResult> => ({
+  state: "read",
+  value: { available: true, boxes, skipped: 0, profiles: null, checkedAt: iso(CHECKED), jobs: [], ...patch },
 });
 
 const PROJECTS: TabProject[] = [
@@ -208,9 +204,9 @@ const anyProjects = (s: Secrets) =>
     }),
     { maxLength: 7, selector: (p) => p.id },
   );
-const anyBoxes = (s: Secrets): fc.Arbitrary<BoxesAnswer> =>
+const anyBoxes = (s: Secrets): fc.Arbitrary<Known<BoxesResult>> =>
   fc.oneof(
-    fc.constantFrom<BoxesAnswer>("loading", "failed", answer([], { available: false })),
+    fc.constantFrom<Known<BoxesResult>>({ state: "reading" }, { state: "failed" }, answer([], { available: false })),
     fc
       .tuple(
         fc.array(

@@ -313,7 +313,7 @@ test("Agent Vault settings still loading or not readable: the column says so, wi
 });
 
 test("the box dots: none without a box overview or when the list could not be read, said once above the map; kept free while loading", () => {
-  for (const boxes of ["failed", answer([], { available: false })] as Inputs["boxes"][]) {
+  for (const boxes of [{ state: "failed" }, answer([], { available: false })] as Inputs["boxes"][]) {
     const v = map({ boxes });
     assert.equal(v.dots, false);
     assert.equal(v.legend.box, null);
@@ -327,7 +327,7 @@ test("the box dots: none without a box overview or when the list could not be re
       "web-shop: Work, 3 services",
     );
   }
-  const loading = map({ boxes: "loading" });
+  const loading = map({ boxes: { state: "reading" } });
   assert.deepEqual([loading.dots, loading.legend.box, loading.notices], [true, "Box running", []]);
   for (const n of column(loading, "projects").nodes) assert.equal(n.dot, null);
 });

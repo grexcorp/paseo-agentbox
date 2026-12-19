@@ -7,7 +7,6 @@ import { join } from "node:path";
 import fc from "fast-check";
 import type { ReactElement } from "react";
 import ts from "typescript";
-import type { BoxesAnswer } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { connectionsView, type Jump, type ListView, type ProjectRow } from "../client/connections-list";
 import { mapView } from "../client/connections-map";
@@ -170,11 +169,11 @@ test("More opens a row in place: the box, the Claude account and the services, e
 });
 
 test("the box line while the list loads, without a box overview, and when the call failed", () => {
-  const loading = view({ boxes: "loading" }, { opened: new Set(["p-shop"]) });
+  const loading = view({ boxes: { state: "reading" } }, { opened: new Set(["p-shop"]) });
   assert.deepEqual(row(loading, "web-shop").box, { word: "Checking…", dot: null });
   assert.deepEqual(row(loading, "web-shop").more?.box?.value, { word: "Checking…", dot: null });
   assert.deepEqual(loading.notices, []);
-  for (const boxes of ["failed", answer([], { available: false })] as BoxesAnswer[]) {
+  for (const boxes of [{ state: "failed" }, answer([], { available: false })] as Inputs["boxes"][]) {
     const v = view({ boxes }, { opened: new Set(["p-shop"]) });
     assert.equal(v.columns.box, null);
     for (const r of projectRows(v)) assert.equal(r.box, null, r.title);
@@ -182,7 +181,7 @@ test("the box line while the list loads, without a box overview, and when the ca
   }
   // The answer cannot tell a box command that is not set from one that failed (both are `available: false`), so
   // both, like a call that failed, get the Boxes tab's sentence, as the Boxes tab does.
-  for (const boxes of ["failed", answer([], { available: false })] as BoxesAnswer[]) {
+  for (const boxes of [{ state: "failed" }, answer([], { available: false })] as Inputs["boxes"][]) {
     assert.deepEqual(view({ boxes }).notices, [
       {
         key: "boxes",
@@ -282,7 +281,9 @@ test("Agent Vault settings that cannot be read: one sentence with where to look,
 
 test("several documents not readable at once: one sentence each, boxes first", () => {
   assert.deepEqual(
-    view({ boxes: "failed", claude: { state: "failed" }, vault: { state: "failed" } }).notices.map((n) => n.key),
+    view({ boxes: { state: "failed" }, claude: { state: "failed" }, vault: { state: "failed" } }).notices.map(
+      (n) => n.key,
+    ),
     ["boxes", "claude", "vault"],
   );
 });
@@ -616,7 +617,7 @@ test("the columns' names: each left out without its data (no box overview, no ac
   assert.deepEqual(view().columns, { box: "Box", account: "Claude account", services: "Services", routes: "Routes" });
   assert.deepEqual(
     view({
-      boxes: "loading",
+      boxes: { state: "reading" },
       claude: { state: "reading" },
       vault: { state: "reading" },
       messages: { state: "reading" },
@@ -629,8 +630,12 @@ test("the columns' names: each left out without its data (no box overview, no ac
     },
   );
   assert.deepEqual(
-    view({ boxes: "failed", claude: { state: "failed" }, vault: { state: "failed" }, messages: { state: "failed" } })
-      .columns,
+    view({
+      boxes: { state: "failed" },
+      claude: { state: "failed" },
+      vault: { state: "failed" },
+      messages: { state: "failed" },
+    }).columns,
     { box: null, account: null, services: null, routes: null },
   );
   assert.deepEqual(
@@ -652,7 +657,7 @@ test("N9: an unknown state never reads as none: while a document loads or cannot
         for (const none of ["No Claude accounts are listed yet.", "No account", BOX_TEXTS.noAccount])
           assert.ok(!all.has(none), none);
       if (given.vault.state !== "read") for (const none of ["No services", "None"]) assert.ok(!all.has(none), none);
-      if (given.boxes === "failed") assert.ok(all.has(BOX_TEXTS.noOverview));
+      if (given.boxes.state === "failed") assert.ok(all.has(BOX_TEXTS.noOverview));
     }),
     params,
   );

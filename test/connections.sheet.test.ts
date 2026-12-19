@@ -1205,7 +1205,7 @@ function manySheet(n: number, out: number, providers: number, models: number): S
   const model = connectionsModel({
     ...given(),
     projects,
-    boxes: "failed",
+    boxes: { state: "failed" },
     vault: { state: "reading" },
     claude: { state: "reading" },
     messages: read(messages),

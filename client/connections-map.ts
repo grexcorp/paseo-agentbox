@@ -236,7 +236,7 @@ export function mapView(
   projectsOf: ProjectsOf = projectIndex(model.projects),
 ): MapView {
   const listed = model.accounts.length > 0;
-  const dots = model.boxes === "ready" || model.boxes === "loading";
+  const dots = model.boxes === "read" || model.boxes === "reading";
 
   const drawn = drawnRoutes(model);
   const { plans, ports } = routePlans(model, drawn);

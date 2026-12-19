@@ -78,15 +78,15 @@ test("the model: each project sorted by title, with its box, its account and how
 });
 
 test("the model's box while the list loads, without a box overview, when the call failed, and as the Boxes tab words a job or a folder", () => {
-  for (const p of connectionsModel(inputs({ boxes: "loading" })).projects)
+  for (const p of connectionsModel(inputs({ boxes: { state: "reading" } })).projects)
     assert.deepEqual(p.box, { word: "Checking…", dot: null });
   // No box overview on the host is a fact; a list that could not be read is not, and is told apart.
   const none = connectionsModel(inputs({ boxes: answer([], { available: false }) }));
-  const failed = connectionsModel(inputs({ boxes: "failed" }));
+  const failed = connectionsModel(inputs({ boxes: { state: "failed" } }));
   assert.deepEqual([none.boxes, failed.boxes], ["none", "failed"]);
   for (const p of [...none.projects, ...failed.projects]) assert.equal(p.box, null);
-  assert.equal(connectionsModel(inputs()).boxes, "ready");
-  assert.equal(connectionsModel(inputs({ boxes: "loading" })).boxes, "loading");
+  assert.equal(connectionsModel(inputs()).boxes, "read");
+  assert.equal(connectionsModel(inputs({ boxes: { state: "reading" } })).boxes, "reading");
   const projects: TabProject[] = [
     ...inputs().projects,
     { id: "p-odd", rootPath: "/srv/My_Project", title: "odd" },
@@ -104,7 +104,7 @@ test("the model's box while the list loads, without a box overview, when the cal
       endedAt: null,
     },
   ];
-  const m = connectionsModel(inputs({ projects, boxes: answer(BOXES.boxes, { jobs }) }));
+  const m = connectionsModel(inputs({ projects, boxes: answer(valueOf(BOXES).boxes, { jobs }) }));
   assert.deepEqual(project(m, "web-shop").box, { word: "Stopping…", dot: "busy" });
   assert.deepEqual(project(m, "odd").box, { word: BOX_TEXTS.noName, dot: null });
   assert.deepEqual(project(m, "api a").box, { word: BOX_TEXTS.ambiguous, dot: null });
@@ -231,10 +231,10 @@ test("N3: a project's box word and dot are those of its row in the Boxes tab", (
     fc.property(anyHost, ({ inputs: given }) => {
       const m = connectionsModel(given);
       const rows = boxesView(given.projects, given.boxes, given.now, NO_TAB_STATE).projects;
-      const overview = typeof given.boxes !== "string" && given.boxes.available;
+      const overview = given.boxes.state === "read" && given.boxes.value.available;
       for (const p of m.projects) {
         const there = rows.find((r) => r.projectId === p.id)!;
-        if (given.boxes === "loading") assert.deepEqual(p.box, { word: BOX_TEXTS.checking, dot: null });
+        if (given.boxes.state === "reading") assert.deepEqual(p.box, { word: BOX_TEXTS.checking, dot: null });
         else if (!overview) assert.equal(p.box, null);
         else assert.deepEqual(p.box, there.state ?? { word: there.hint, dot: null });
       }

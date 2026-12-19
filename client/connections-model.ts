@@ -2,8 +2,9 @@ import { entryLabel } from "../shared/assignment";
 import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
 import type { PairNotes, JobStatus } from "../shared/switchboard/rpc";
+import type { BoxesResult } from "../shared/rpc";
 import { PairIndex, type Settings as MessagesSettings } from "../shared/switchboard/settings";
-import { boxesView, claudeProjectViews, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
+import { boxesView, claudeProjectViews, NO_TAB_STATE, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { Known, KnownState } from "./known";
@@ -32,7 +33,7 @@ import {
 
 export interface Inputs {
   projects: readonly TabProject[];
-  boxes: BoxesAnswer;
+  boxes: Known<BoxesResult>;
   vault: Known<Settings>;
   claude: Known<ClaudeSettings>;
   /** The messages document, which holds the routes. */
@@ -113,10 +114,10 @@ export interface ConnectionsModel {
   /** Every project of the host once, sorted by title. */
   projects: ModelProject[];
   /**
-   * The box list: `ready`, `loading`, `none` (the host has no box overview) or `failed` (it could not be
-   * read). Only while it is ready or loading do projects have a box part.
+   * The box list: `read`, `reading`, `none` (the host has no box overview) or `failed` (it could not be
+   * read). Only while it is read or being read do projects have a box part.
    */
-  boxes: "ready" | "loading" | "none" | "failed";
+  boxes: KnownState | "none";
   claude: KnownState;
   vault: KnownState;
   messages: KnownState;
@@ -137,9 +138,10 @@ export interface ConnectionsModel {
 }
 
 /** Each project's box as the Boxes tab words it: "Checking…" while it loads, null without a box overview. */
-function boxParts(projects: readonly TabProject[], answer: BoxesAnswer, now: number): Map<string, BoxPart> {
-  if (answer === "loading") return new Map(projects.map((p) => [p.id, { word: CONNECTION_TEXTS.checking, dot: null }]));
-  if (answer === "failed" || !answer.available) return new Map();
+function boxParts(projects: readonly TabProject[], answer: Known<BoxesResult>, now: number): Map<string, BoxPart> {
+  if (answer.state === "reading")
+    return new Map(projects.map((p) => [p.id, { word: CONNECTION_TEXTS.checking, dot: null }]));
+  if (answer.state === "failed" || !answer.value.available) return new Map();
   const rows = boxesView(projects, answer, now, NO_TAB_STATE).projects;
   return new Map(
     rows.map((r) => [
@@ -208,7 +210,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   const routes = messages === null || phase === null ? null : routesOf(list, messages, phase.routes, inputs);
   return {
     projects: list,
-    boxes: boxes === "loading" || boxes === "failed" ? boxes : boxes.available ? "ready" : "none",
+    boxes: boxes.state !== "read" ? boxes.state : boxes.value.available ? "read" : "none",
     claude: claudeKnown,
     vault: inputs.vault.state,
     messages: inputs.messages.state,

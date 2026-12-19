@@ -23,7 +23,7 @@ import {
 } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
-import { boxActionRpc, statusRpc } from "../shared/rpc";
+import { boxActionRpc, statusRpc, type BoxesResult } from "../shared/rpc";
 import { useBoxList } from "./box-list";
 import {
   addCheck,
@@ -52,7 +52,6 @@ import {
   refusalOf,
   setUpDialog,
   vaultView,
-  type BoxesAnswer,
   type BoxesView,
   type BoxRow,
   type CallRefusal,
@@ -69,6 +68,7 @@ import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { useDialogWrite } from "./dialog-write";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
+import { loaded, type Known } from "./known";
 import { PROJECT_MARK } from "./shapes";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { Field, grow, Words } from "./words";
@@ -141,12 +141,18 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const { projects, refs } = useTabProjects(host.id);
 
   const now = Date.now();
-  const saved: BoxGroups | null = groupSettings.status === "ready" ? (groupSettings.values ?? EMPTY_GROUPS) : null;
+  // A ready document without values holds no groups yet.
+  const savedGroups = loaded<BoxGroups>(
+    groupSettings.status === "ready"
+      ? { status: "ready", values: groupSettings.values ?? EMPTY_GROUPS }
+      : groupSettings,
+  );
+  const saved = savedGroups.state === "read" ? savedGroups.value : null;
   // Only invalid groups may be cleared, and only what was offered: the notice and the Clear dialog come from the
   // offer alone; a failed read is read again (D5).
   const clearOffer = resetOffered(groupSettings);
   const groups: GroupsState = {
-    saved: groupSettings.status === "error" ? "unread" : saved,
+    saved: savedGroups,
     clear: clearOffer,
     collapsed: collapsedIn(folded.value, host.id),
   };
@@ -215,7 +221,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       <TopLine
         theme={theme}
         view={view}
-        loading={answer === "loading"}
+        loading={answer.state === "reading"}
         refreshing={boxes.isFetching}
         onRefresh={() => {
           void boxes.refetch();
@@ -789,7 +795,7 @@ function NewBoxModal({
   theme,
   close,
   send,
-}: ModalProps & { projects: readonly TabProject[]; answer: BoxesAnswer; tab: TabState }) {
+}: ModalProps & { projects: readonly TabProject[]; answer: Known<BoxesResult>; tab: TabState }) {
   const [value, setValue] = useState("");
   const check = newBoxCheck(value, projects, answer, tab);
   const create = () => {

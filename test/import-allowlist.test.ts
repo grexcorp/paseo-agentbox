@@ -530,7 +530,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "@tanstack/react-query": ["UseQueryResult", "useQuery", "useQueryClient"],
     react: ["createContext", "useCallback", "useContext", "useEffect", "useRef", "useState"],
     zod: ["z"],
-    "client/boxes-view.ts": ["BoxesAnswer", "NO_TAB_STATE", "TabProject", "TabState", "pollMs"],
+    "client/boxes-view.ts": ["NO_TAB_STATE", "TabProject", "TabState", "pollMs"],
     "client/collapsed.ts": ["collapsedSchema"],
     "client/colors.ts": ["Tone"],
     "client/connections-choice.ts": ["ConnectionsView", "viewChoiceSchema"],
@@ -649,7 +649,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/boxes-texts.ts": ["BOX_TEXTS", "CallRefusalReason"],
     "client/boxes-view.ts": [
       "BoxRow",
-      "BoxesAnswer",
       "BoxesView",
       "CallRefusal",
       "ChoiceView",

@@ -276,7 +276,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   ];
   const listed = model.accounts.length > 0;
   const columns: Columns = {
-    box: model.boxes === "ready" || model.boxes === "loading" ? CONNECTION_TEXTS.box : null,
+    box: model.boxes === "read" || model.boxes === "reading" ? CONNECTION_TEXTS.box : null,
     account: listed || model.claude === "reading" ? CONNECTION_TEXTS.claude : null,
     services: model.vault === "failed" ? null : CONNECTION_TEXTS.services,
     routes: model.messages === "failed" ? null : CONNECTION_TEXTS.routes,

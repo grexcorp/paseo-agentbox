@@ -43,6 +43,7 @@ import {
 } from "../shared/box-groups";
 import { resetOffered, updateDocument, type ResetOffer, type Updatable } from "../client/settings-update";
 import { BOX_TEXTS } from "../client/boxes-texts";
+import type { Known } from "../client/known";
 import { HOUR, MINUTE, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
@@ -78,15 +79,13 @@ const box = (name: string, patch: Partial<Box> = {}): Box => ({
   ...patch,
 });
 
-const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): BoxesResult => ({
-  available: true,
-  boxes,
-  skipped: 0,
-  profiles: null,
-  checkedAt: iso(CHECKED),
-  jobs: [],
-  ...patch,
+/** A box list as read: the answer of the boxes call. */
+const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResult> => ({
+  state: "read",
+  value: { available: true, boxes, skipped: 0, profiles: null, checkedAt: iso(CHECKED), jobs: [], ...patch },
 });
+const READING: Known<BoxesResult> = { state: "reading" };
+const FAILED: Known<BoxesResult> = { state: "failed" };
 
 /** A job that ended before the list was read, unless patched. */
 const job = (name: string, patch: Partial<BoxJob> = {}): BoxJob => ({
@@ -120,7 +119,7 @@ const row = (view: BoxesView, title: string): BoxRow => {
 const tab = (patch: Partial<TabState>): TabState => ({ ...NO_TAB_STATE, ...patch });
 
 test("B10: without a box overview on the host: one calm note, no box data at any project", () => {
-  for (const result of [answer([box("web-shop")], { available: false }), "failed" as const]) {
+  for (const result of [answer([box("web-shop")], { available: false }), FAILED]) {
     const view = boxesView(PROJECTS, result, NOW);
     assert.equal(view.note, BOX_TEXTS.noOverview);
     assert.deepEqual(
@@ -142,7 +141,7 @@ test("B10: without a box overview on the host: one calm note, no box data at any
     assert.deepEqual(view.others, []);
     assert.deepEqual([view.counts, view.updated, view.skipped, view.canCreate], [null, null, null, false]);
   }
-  const loading = boxesView(PROJECTS, "loading", NOW);
+  const loading = boxesView(PROJECTS, READING, NOW);
   assert.equal(loading.note, null);
   assert.equal(loading.canCreate, false);
 });
@@ -398,8 +397,8 @@ test("B19: a job still reads as under way until a list read that began after it 
 });
 
 test("B19: the list is read every 2 seconds while a job runs, has ended after the list was read, or was sent; else every minute", () => {
-  assert.equal(pollMs("loading", NO_TAB_STATE), 60_000);
-  assert.equal(pollMs("failed", NO_TAB_STATE), 60_000);
+  assert.equal(pollMs(READING, NO_TAB_STATE), 60_000);
+  assert.equal(pollMs(FAILED, NO_TAB_STATE), 60_000);
   assert.equal(pollMs(answer([], { jobs: [job("web-shop")] }), NO_TAB_STATE), 60_000);
   assert.equal(
     pollMs(answer([], { jobs: [job("web-shop", { state: "running", endedAt: null })] }), NO_TAB_STATE),
@@ -665,10 +664,10 @@ test("Profile and memory: not offered without a profile list, for the shared box
   // An empty list still offers Standard and the memory.
   const empty = boxesView(PROJECTS, answer([box("web-shop")], { profiles: [] }), NOW);
   assert.deepEqual(row(empty, "Web shop").more.choices?.profile.options, [{ label: "Standard", value: "-" }]);
-  for (const answered of ["loading", "failed"] as const) {
+  for (const answered of [READING, FAILED]) {
     assert.ok(
       boxesView(PROJECTS, answered, NOW).projects.every((r) => r.more.choices === null),
-      answered,
+      answered.state,
     );
   }
 });
@@ -829,7 +828,7 @@ function requestsOf(
   view: BoxesView,
   names: readonly string[],
   projects: typeof PROJECTS,
-  result: BoxesResult,
+  result: Known<BoxesResult>,
   state: TabState,
 ) {
   const out: Array<{ request: object; from: string }> = [];
@@ -1139,11 +1138,16 @@ test("B9: box fields are shown as plain text only, and links open only through o
 
 // ---- Own groups --------------------------------------------------------------------------------
 
+/** The groups as the tab has them: read, still being read, or not readable (invalid when `clear` is given). */
 const groups = (
-  saved: GroupsState["saved"],
+  saved: BoxGroups | "reading" | "failed",
   collapsed: string[] = [],
   clear: ResetOffer | null = null,
-): GroupsState => ({ saved, clear, collapsed: new Set(collapsed) });
+): GroupsState => ({
+  saved: typeof saved === "string" ? { state: saved } : { state: "read", value: saved },
+  clear,
+  collapsed: new Set(collapsed),
+});
 /** An offer to clear groups that are invalid, as the screen gets it from `resetOffered`; opaque to the view model. */
 const CLEAR_OFFER: ResetOffer = (() => {
   const offer = resetOffered({ status: "invalid", reset: async () => true });
@@ -1225,7 +1229,7 @@ test("G5: a row's group key: box:NAME for a row with a box name, project:ID for 
     ],
   );
   // Without a box overview, projects keep the same keys, so their groups stay.
-  const off = boxesView(GROUPED_PROJECTS, "failed", NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  const off = boxesView(GROUPED_PROJECTS, FAILED, NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
   assert.deepEqual(
     off.projects.map((r) => r.group),
     ["box:web-shop", "box:research-notes", "project:p-one", "project:p-two", "project:p-odd"],
@@ -1281,7 +1285,7 @@ test("with groups: a section per group in the order made, with its count, then O
 
 test("G6: saved groups that cannot be read show as no groups with one plain notice; the one way out is to clear them", () => {
   // Invalid groups: the screen has no groups and an offer to clear them.
-  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups(null, ["g1"], CLEAR_OFFER));
+  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("failed", ["g1"], CLEAR_OFFER));
   assert.deepEqual(
     sectionsOf(view).map((s) => s[0]),
     ["Projects", "Other boxes"],
@@ -1297,7 +1301,7 @@ test("G6: saved groups that cannot be read show as no groups with one plain noti
   );
   // Also without a box overview.
   assert.deepEqual(
-    boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups(null, [], CLEAR_OFFER)).groupsNotice,
+    boxesView(PROJECTS, FAILED, NOW, NO_TAB_STATE, groups("failed", [], CLEAR_OFFER)).groupsNotice,
     view.groupsNotice,
   );
   // Clearing asks first, in one sentence; the screen then resets the document, which reads as no groups.
@@ -1309,7 +1313,7 @@ test("G6: saved groups that cannot be read show as no groups with one plain noti
   assert.deepEqual(boxGroupsSchema.parse({}), EMPTY_GROUPS);
   // Readable groups: no notice; groups that load: none either. Clear Groups comes from the offer alone.
   assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(EMPTY_GROUPS)).groupsNotice, null);
-  assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups(null)).groupsNotice, null);
+  assert.equal(boxesView(PROJECTS, answer([]), NOW, NO_TAB_STATE, groups("reading")).groupsNotice, null);
 });
 
 test("G6: the Clear Groups dialog is dropped once its offer is gone (cleared, read again or written by another app), so it never reopens unasked; other dialogs stay", () => {
@@ -1323,7 +1327,7 @@ test("G6: the Clear Groups dialog is dropped once its offer is gone (cleared, re
 });
 
 test("G6: saved groups whose read failed (not invalid) show as no groups with one notice that offers to read them again, never to clear them", () => {
-  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("unread", ["g1"]));
+  const view = boxesView(PROJECTS, answer([box("worker")]), NOW, NO_TAB_STATE, groups("failed", ["g1"]));
   assert.deepEqual(
     sectionsOf(view).map((s) => s[0]),
     ["Projects", "Other boxes"],
@@ -1337,7 +1341,7 @@ test("G6: saved groups whose read failed (not invalid) show as no groups with on
     [...view.projects, ...view.others].map((r) => r.move),
     [null, null, null],
   );
-  assert.deepEqual(boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups("unread")).groupsNotice, view.groupsNotice);
+  assert.deepEqual(boxesView(PROJECTS, FAILED, NOW, NO_TAB_STATE, groups("failed")).groupsNotice, view.groupsNotice);
 });
 
 const anyGroups: fc.Arbitrary<GroupsState> = fc
@@ -1361,11 +1365,9 @@ const anyGroups: fc.Arbitrary<GroupsState> = fc
   .chain(({ groups: list, memberOf, collapsed }) => {
     const parsed = boxGroupsSchema.safeParse({ groups: list, memberOf });
     return fc.constantFrom<GroupsState>(
-      parsed.success
-        ? { saved: parsed.data, clear: null, collapsed: new Set(collapsed) }
-        : { saved: null, clear: CLEAR_OFFER, collapsed: new Set(collapsed) },
-      { saved: null, clear: CLEAR_OFFER, collapsed: new Set() },
-      { saved: "unread", clear: null, collapsed: new Set(collapsed) },
+      parsed.success ? groups(parsed.data, collapsed) : groups("failed", collapsed, CLEAR_OFFER),
+      groups("failed", [], CLEAR_OFFER),
+      groups("failed", collapsed),
       NO_GROUPS_STATE,
     );
   });
@@ -1379,13 +1381,13 @@ test("G5: with or without groups, every row the tab has is shown in exactly one 
       anyTab,
       anyGroups,
       (projects, boxes, jobs, state, g) => {
-        for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const]) {
+        for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), FAILED]) {
           const view = boxesView(projects, result, NOW, state, g);
           const inSections = view.sections.flatMap((s) => s.rows);
           assert.deepEqual(new Set(inSections), new Set([...view.projects, ...view.others]));
           assert.equal(inSections.length, view.projects.length + view.others.length);
-          const saved = g.saved;
-          if (saved === null || saved === "unread" || saved.groups.length === 0) {
+          const saved = g.saved.state === "read" ? g.saved.value : null;
+          if (saved === null || saved.groups.length === 0) {
             assert.deepEqual(
               view.sections.map((s) => s.id),
               view.others.length > 0 ? [null, null] : [null],
@@ -1760,7 +1762,7 @@ test("G5: no two rows share a group key, for any box list, jobs, projects and gr
       anyTab,
       anyGroups,
       (projects, boxes, jobs, state, g) => {
-        for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const]) {
+        for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), FAILED]) {
           const view = boxesView(projects, result, NOW, state, g);
           const keys = [...view.projects, ...view.others].map((r) => r.group).filter((k) => k !== null);
           assert.equal(new Set(keys).size, keys.length, JSON.stringify(keys));
@@ -1793,11 +1795,7 @@ test("no two rows share a row key, also when the box list names a box twice", ()
       anyTab,
       anyGroups,
       (projects, boxes, jobs, state, g) => {
-        for (const result of [
-          answer(boxes as Box[], { jobs: jobs as BoxJob[] }),
-          "failed" as const,
-          "loading" as const,
-        ]) {
+        for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), FAILED, READING]) {
           const view = boxesView(projects, result, NOW, state, g);
           const keys = [...view.projects, ...view.others].map((r) => r.key);
           assert.ok(
@@ -1845,7 +1843,7 @@ test("G5: a box name the list has twice: the project is ambiguous and keyed by i
 });
 
 test("without a box overview the groups button stays in the top line, as Move stays at the rows", () => {
-  const view = boxesView(PROJECTS, "failed", NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
+  const view = boxesView(PROJECTS, FAILED, NOW, NO_TAB_STATE, groups(EMPTY_GROUPS));
   assert.notEqual(view.note, null);
   assert.equal(view.groupsButton, "New Group…");
   assert.deepEqual(
@@ -1903,7 +1901,7 @@ test("B10: the view of the projects at the schema's limits is made in a fixed bu
     projects,
     (list) => {
       boxesView(list, full, NOW, NO_TAB_STATE, g);
-      boxesView(list, "loading", NOW, NO_TAB_STATE, g);
+      boxesView(list, READING, NOW, NO_TAB_STATE, g);
     },
   );
 });
@@ -2057,9 +2055,9 @@ test("G5: every section holds exactly the rows a walk over all rows finds for it
       anyTab,
       anyGroups,
       (projects, boxes, jobs, state, g) => {
-        const saved = g.saved;
-        if (saved === null || saved === "unread" || saved.groups.length === 0) return;
-        for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), "failed" as const]) {
+        if (g.saved.state !== "read" || g.saved.value.groups.length === 0) return;
+        const saved = g.saved.value;
+        for (const result of [answer(boxes as Box[], { jobs: jobs as BoxJob[] }), FAILED]) {
           const view = boxesView(projects, result, NOW, state, g);
           const all = [...view.projects, ...view.others];
           const groupOfRow = (r: BoxRow): BoxGroups["groups"][number] | undefined => {
