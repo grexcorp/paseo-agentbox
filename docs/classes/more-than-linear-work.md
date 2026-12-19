@@ -149,27 +149,28 @@ entry to another):
   lists and Maps of 100,000 entries each, twice a map's at the schema's limits", `linearOnLongList`)
 - "readPrivateFile refuses a file that grows past its limit after the size check, and reads no more than the limit and
   one byte" in `test/sb-private-file.test.ts`
-- A9 (`test/assignment.cost.test.ts`, `underOnLongList` and `linearOnLongList`) and A10 (`test/infisical-client.test.ts`)
-- A11 in `test/assignment.cost.test.ts`: "A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are made
-  in a fixed budget: 1000, 3000 and 10000 projects, with the catalog in 100 bundles and with each service its own
-  bundle" and "A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed
-  budget: in 100 bundles and each service its own bundle, the picker with nothing assigned and with a list of its own"
-  and "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed
-  budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single
-  services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle
-  on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole
-  bundles on its host" and "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose whole bundle is a
-  chain of clashes is made in a fixed budget: ten hints each running the chain, and 49 single services each folding
-  into a bundle of its own while its head clashes with the start of the chain" (`underOnLongList`), and "A11: the Agent
-  Vault tab's picker for a single service on every host beside a bundle whose members are each on one of them is made
-  in linear time: 500, 1500 and 5000 hosts and members" and "A11: the Agent Vault tab's project rows are made in linear
-  time when every project follows defaults of one whole bundle: 1000, 3000 and 10000 projects with the bundle at a
-  tenth of them" (`linearOnLongList`), with "A11: the Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for any
-  catalog, with names and bundles twice and services without a bundle, and any lists of entries"
-  (`test/assignment.properties.test.ts`) and "A11: the picker's previews, worked out from one run of the list, and
-  its hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any
-  list, entries twice included" and "A11: the picker offers to take a left-out service instead for the first 10 of a
-  drawing, in the order of the cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
+- A9 (`test/assignment.cost.test.ts`, `linearOnLongList`) and A10 (`test/infisical-client.test.ts`)
+- A11 in `test/assignment.cost.test.ts`: "A11: the Agent Vault tab's project rows are made in linear time: 1000 and
+  10000 projects, half with a list of their own, on a catalog as long, in 100 bundles and with each service its
+  own bundle" and "A11: the Agent Vault tab's bundle count and picker are made in linear time: 1000 and 30000 services
+  in 100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own" and "A11: the
+  Agent Vault tab's picker on a catalog whose bundles share hosts is made in linear time: 1000 and 30000 services, each
+  card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and
+  the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and
+  a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host,
+  and 3000 and 100000 services for a whole bundle in pairs on one host whose services each have a bundle of their own"
+  and "A11: the Agent Vault tab's picker on a catalog whose whole bundle is a chain of clashes is made in linear time:
+  200 and 2000 services, ten hints each running the chain, and 49 single services each folding into a bundle of its own
+  while its head clashes with the start of the chain", and "A11: the Agent Vault tab's picker for a single service on
+  every host beside a bundle whose members are each on one of them is made in linear time: 500, 1500 and 5000 hosts and
+  members" and "A11: the Agent Vault tab's project rows are made in linear time when every project follows defaults of
+  one whole bundle: 1000 and 10000 projects with the bundle at a tenth of them" (`linearOnLongList`), with "A11: the
+  Agent Vault tab's views from one index of the catalog are exactly what a walk over the catalog finds: for any catalog,
+  with names and bundles twice and services without a bundle, and any lists of entries"
+  (`test/assignment.properties.test.ts`) and "A11: the picker's previews, worked out from one run of the list, and its
+  hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any list,
+  entries twice included" and "A11: the picker offers to take a left-out service instead for the first 10 of a drawing,
+  in the order of the cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
 - RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab, its tile and the Hide Question's write are made in linear time:
   1000 and 10000 schedules Paseo lists, with as many of the document's schedules and answers grown past their cap"
   (`linearOnLongList`), with "RT7: the document's schedules looked up through the map made once are exactly those a walk
@@ -179,8 +180,8 @@ entry to another):
   their cap" (`linearOnLongList`)
 - MT7 in `test/route-states.test.ts`: "MT7: routeStates is made in linear time with the server's notes far past the
   rules, and with the rules grown past MAX_LIST, each incomplete" and the same for the checklist, the overview's tile
-  and the Connections model's routes (`linearOnLongList`), with "MT7: the rules per pair from one index decide exactly as
-  the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
+  and the Connections model's routes (`linearOnLongList`), with "MT7: the rules per pair from one index decide exactly
+  as the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
 - MT8 in `test/sb-messages-view.test.ts`: "MT8: the reading again of the listener takes only the document's single
   fields it reads, no list, and answers as for the whole document"
 - N14 in `test/connections.sheet.test.ts`: "N14: the sheet is made in linear time: each list alone from 1000 to 10000,
