@@ -10,8 +10,7 @@ views of the Connections tab N1, N4, N10 and N11.
 ### OT1
 
 `trimAscii` takes exactly the ASCII whitespace `\s` takes at both ends, `withoutTrailing` every given character at the
-end, and `boundText` cuts text to its bound without half a character; each is linear, under 100 ms on a million
-characters.
+end, and `boundText` cuts text to its bound without half a character; each is linear up to a million characters.
 
 **Test:**
 
@@ -19,7 +18,7 @@ characters.
 - "withoutTrailing takes every given character at the end, and only there"
 - "boundText keeps text up to its bound as it is, and cuts longer text to its start without half a character" (each
   against the regex it replaces) and "the helpers are linear: up to 1e6 characters of what each takes, between two
-  words, under 100 ms each" in `test/outside-text.test.ts`
+  words" in `test/outside-text.test.ts`
 
 ### OT2
 

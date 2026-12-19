@@ -60,7 +60,7 @@ import {
   printed,
   returnedJsx,
 } from "./source-code";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
 
 const map = (patch: Partial<Inputs> = {}, selection: Selection | null = null) =>
@@ -1252,63 +1252,49 @@ function bigMap(projects: number) {
 }
 
 /**
- * Projects with `MAX_ENTRIES` distinct services each, and the budget in milliseconds of `crossings` (one count) and of
- * `routes` (both gaps, each counted for both orders, and every line's pieces). Measured on a quiet machine at the
- * sizes: crossings about 2, 25 and 130 ms, routes about 11, 130 and 550 ms; counted pair by pair, crossings took 128
- * ms and routes 323 ms already at 20 projects, minutes at 300. The budgets are tight at 20, so pair by pair fails
- * there within a second.
+ * Projects with `MAX_ENTRIES` distinct services each, for `crossings` (one count) and `routes` (both gaps, each counted
+ * for both orders, and every line's pieces). Measured on a quiet machine at the sizes: crossings about 2, 25 and 130
+ * ms, routes about 11, 130 and 550 ms; counted pair by pair, crossings took 128 ms and routes 323 ms already at 20
+ * projects, minutes at 300, so pair by pair fails at 300.
  */
-const CROSSINGS_BUDGETS: ReadonlyArray<[number, number]> = [
-  [20, 60],
-  [300, 400],
-  [MAX_PROJECTS, 1000],
-];
-const ROUTES_BUDGETS: ReadonlyArray<[number, number]> = [
-  [20, 150],
-  [300, 800],
-  [MAX_PROJECTS, 2000],
-];
+const LINES_SIZES = [20, 300, MAX_PROJECTS];
 
-test("N11: the lines of a map at the schema's limits are worked out in a fixed budget: crossings and routes at 20, 300 and 1000 projects with 50 services each", () => {
+test("N11: the lines of a map are worked out in linear time: crossings and routes at 20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap", () => {
   const unit = `projects with ${MAX_ENTRIES} services each`;
-  underOnLongList("crossings", unit, CROSSINGS_BUDGETS, bigMap, (m) => crossings(m.lines, m.rects, m.gap, m.lanes));
-  underOnLongList("routes", unit, ROUTES_BUDGETS, bigMap, (m) => routes(m.edges, m.nodes, 2));
-  // With the schema's most routes too (MAX_LIST, 40 of them out of one project), laid out as the screen does: measured
-  // about 10, 105 and 480 ms, as without them.
-  underOnLongList(
+  linearOnLongList("crossings", unit, LINES_SIZES, bigMap, (m) => crossings(m.lines, m.rects, m.gap, m.lanes));
+  linearOnLongList("routes", unit, LINES_SIZES, bigMap, (m) => routes(m.edges, m.nodes, 2));
+  // With routes too, five per project (40 of them out of one project), past their cap (`MAX_LIST`) from 100 projects
+  // on: the map reads the model as given. Laid out as the screen does.
+  linearOnLongList(
     "routes with route lines",
-    `${unit} and ${MAX_LIST} routes`,
-    ROUTES_BUDGETS,
-    (n) => laidOut(mapView(withRoutes(bigModel(n), MAX_LIST, 40), null)),
+    `${unit} and five routes each`,
+    LINES_SIZES,
+    (n) => laidOut(mapView(withRoutes(bigModel(n), (n * MAX_LIST) / 100, 40), null)),
     (m) => routes(m.edges, m.nodes, 2),
   );
 });
 
 /**
- * Projects with `MAX_ENTRIES` distinct services each, and the budget in milliseconds of `mapView` three times (without a
- * selection, a service and an account selected). Measured on a quiet machine at the sizes: about 19, 70 and 350 ms;
- * with a walk over the projects for each node, 680 ms already at 100 and 4.6 s at 300, so it fails at the first.
+ * Projects with `MAX_ENTRIES` distinct services each, for `mapView` three times (without a selection, a service and an
+ * account selected). Measured on a quiet machine at the sizes: about 19, 70 and 350 ms; with a walk over the projects
+ * for each node, 680 ms already at 100 and 4.6 s at 300. The sizes start at 20, where such a walk is still quick: from
+ * 100, where it is not, to 300 it grows only by a little more than the bound.
  */
-const MAP_VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
-  [100, 150],
-  [300, 400],
-  [MAX_PROJECTS, 1500],
-];
+const MAP_VIEW_SIZES = [20, 300, MAX_PROJECTS];
 
-test("N10: the map's view of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, with and without a selection", () => {
+test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared, and with five routes per project grown past their cap, with and without a selection", () => {
   const unit = `projects with ${MAX_ENTRIES} services each`;
-  underOnLongList("mapView", unit, MAP_VIEW_BUDGETS, bigModel, (m) => {
+  linearOnLongList("mapView", unit, MAP_VIEW_SIZES, bigModel, (m) => {
     mapView(m, null);
     mapView(m, { kind: "service", key: "s0" });
     mapView(m, { kind: "account", key: "a0" });
   });
-  // With the schema's most routes too (MAX_LIST rules, each a route of its own), and a project selected: measured about
-  // 21, 50 and 215 ms, within the same budgets.
-  underOnLongList(
+  // With routes too, five per project, past their cap (`MAX_LIST`) from 100 projects on, and a project selected.
+  linearOnLongList(
     "mapView with routes",
-    `${unit} and ${MAX_LIST} routes`,
-    MAP_VIEW_BUDGETS,
-    (n) => withRoutes(bigModel(n), MAX_LIST, 40),
+    `${unit} and five routes each`,
+    MAP_VIEW_SIZES,
+    (n) => withRoutes(bigModel(n), (n * MAX_LIST) / 100, 40),
     (m) => {
       mapView(m, null);
       mapView(m, { kind: "project", key: "p0" });
@@ -1318,29 +1304,25 @@ test("N10: the map's view of a model at the schema's limits is made in a fixed b
 });
 
 /**
- * A project with 4 routes out and one with 40, on a map of 41 projects, and the budget of the map's view in
- * milliseconds: the ports are ordered by the partner's row and the lanes by the route's length, one sort each, never
- * by trying orders (40 routes have 40! orders). Measured on a quiet machine: the view about 0.7 ms for 4 and 0.8 ms
- * for 40, the route lines about 1 ms for 4 and 0.7 ms for 40.
+ * A project with 4 routes out and one with 40, on a map of 41 projects: the ports are ordered by the partner's row and
+ * the lanes by the route's length, one sort each, never by trying orders (40 routes have 40! orders). Measured on a
+ * quiet machine: the view about 0.7 ms for 4 and 0.8 ms for 40, the route lines about 1 ms for 4 and 0.7 ms for 40.
  */
-const PORT_BUDGETS: ReadonlyArray<[number, number]> = [
-  [4, 15],
-  [40, 15],
-];
+const PORT_SIZES = [4, 40];
 
-test("N13: a project with 40 routes out lays out its ports in a fixed small budget, as one with 4 does", () => {
-  underOnLongList(
+test("N13: a project with 40 routes out lays out its ports in linear time, against one with 4", () => {
+  linearOnLongList(
     "ports",
     "routes out of one project",
-    PORT_BUDGETS,
+    PORT_SIZES,
     (n) => withRoutes(bigModelOf(41), n, n),
     (m) => mapView(m, { kind: "project", key: "p0" }),
   );
   // And the lines of those 40 placed on screen, as `routes` works them out.
-  underOnLongList(
+  linearOnLongList(
     "route lines",
     "routes out of one project",
-    PORT_BUDGETS,
+    PORT_SIZES,
     (n) => laidOut(mapView(withRoutes(bigModelOf(41), n, n), null)),
     ({ edges, nodes }) => routes(edges, nodes, 2),
   );

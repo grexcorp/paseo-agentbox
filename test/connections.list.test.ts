@@ -33,7 +33,7 @@ import {
   JOB_ACTIVE,
   withRoutes,
 } from "./connections.fixtures";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { sourcesIn } from "./sources";
 import {
   childrenOf,
@@ -500,31 +500,43 @@ test("N4: by Claude accounts and by services every section holds exactly the pro
 });
 
 /**
- * Projects with `MAX_ENTRIES` distinct services each and the schema's most routes (`MAX_LIST`), and the budget in
- * milliseconds of the list made nine times: in each of its four orders, without and with a search, and by projects with
- * every row opened. Measured on a quiet machine at the sizes: about 5, 15 and 75 ms; with a walk over the projects for
- * each service, 195 ms already at 100 and 2 s at 300, so it fails at the first.
+ * Projects with `MAX_ENTRIES` distinct services each and five routes per project, 500 to 5000 (`MAX_LIST`; the list
+ * reads the model as given, so the routes grow past their cap with the projects), 40 of them out of the first project;
+ * the list is made nine times: in each of its four orders, without and with a search, and by projects with every row
+ * opened. With a walk over the projects for each service, 195 ms already at 100 projects and 2 s at 300.
  */
-const LIST_BUDGETS: ReadonlyArray<[number, number]> = [
-  [100, 80],
-  [300, 300],
-  [MAX_PROJECTS, 1000],
-];
+const LIST_SIZES = [100, MAX_PROJECTS];
+const ROUTES_SIZES = [MAX_PROJECTS, 10 * MAX_PROJECTS];
 
-test("N4: the list of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, in each of its four orders, with and without a search, and with every row opened", () => {
+test("N4: the list of a model is made in linear time: 100 and 1000 projects with 50 services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap, in each of its four orders, with and without a search, and with every row opened", () => {
   const host = (n: number) => {
-    const model = withRoutes(bigModel(n), MAX_LIST, 40);
+    const model = withRoutes(bigModel(n), (n * MAX_LIST) / 100, 40);
     return { model, opened: new Set(model.projects.map((p) => p.id)) };
   };
-  underOnLongList(
+  linearOnLongList(
     "connectionsView",
-    `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`,
-    LIST_BUDGETS,
+    `projects with ${MAX_ENTRIES} services each and five routes each`,
+    LIST_SIZES,
     host,
     ({ model, opened }) => {
       for (const pivot of ["projects", "accounts", "services", "routes"] as const)
         for (const search of ["", "p1"]) connectionsView(model, state({ pivot, search }));
       connectionsView(model, state({ opened }));
+    },
+  );
+  // And the routes without services, so a project's work is small enough that a walk over the routes per project
+  // shows: five routes per project, 1000 and 10000 projects.
+  linearOnLongList(
+    "connectionsView",
+    "projects without services and five routes each",
+    ROUTES_SIZES,
+    (n) => {
+      const model = bigModel(n);
+      return withRoutes({ ...model, projects: model.projects.map((p) => ({ ...p, entries: [] })) }, 5 * n, 40);
+    },
+    (model) => {
+      for (const pivot of ["projects", "routes"] as const)
+        for (const search of ["", "p1"]) connectionsView(model, state({ pivot, search }));
     },
   );
 });

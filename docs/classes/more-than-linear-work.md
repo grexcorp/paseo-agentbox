@@ -98,7 +98,7 @@ entry to another):
 - OT2 (`test/regex-source.test.ts`, with its self-test, and `test/infisical-client.test.ts`)
 - SR9 (`test/sb-core.test.ts`, `test/sb-answer.test.ts`)
 - the cost tests of C10 (`test/claude.model.test.ts`) and B6 (`test/boxes.test.ts`), each on text growing to a million
-  characters (`underOnLongText` in `test/linear-cost.ts`)
+  characters (`linearOnLongText` in `test/linear-cost.ts`)
 - C13 in `test/claude.view.test.ts`: "C13: the Claude tab's cards, recommendation, account choices and overview tiles
   at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models checked, agents, switches and
   waiting agents, with the accounts and projects at their caps" and "C13: the switch log's and the waiting agents'
@@ -118,26 +118,27 @@ entry to another):
 - SN7: "checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000
   projects and 20,000 models" in `test/sb-pair-notes.test.ts`
 - SN8 (`test/sb-project-lists.test.ts`, `costsOnePassMore` in `test/linear-cost.ts`)
-- N11 in `test/connections.map.test.ts`: "N11: the lines of a map at the schema's limits are worked out in a fixed
-  budget: crossings and routes at 20, 300 and 1000 projects with 50 services each" (`underOnLongList` in
-  `test/linear-cost.ts`), "N11: the crossings counted by sorted lanes are exactly those counted pair by pair, for any
-  lines, rows and lanes, ties too", "N11: a drawing again with the same data does not work the lines out again, though
-  the screen makes the map anew on every drawing" and "N11: the lines are worked out once per change of what they
-  read: MapLines keeps its routesOnce across drawings and the screen never calls routes itself" and "N11: the lines
-  are worked out again exactly when anything they read changed: any field of a line or a node, a node or a line added,
-  removed or moved, the density; unchanged, the very lines before", and for N10 "N10: the map's view of a model at the
-  schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, with and
-  without a selection" and "N10: the map's projects per node come from one index: the map with it is exactly the map
-  with a walk over the projects per node, for any model and selection", and for N4 in `test/connections.list.test.ts`:
-  "N4: the list of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50
-  services each, none shared, in each of its four orders, with and without a search, and with every row opened" and
-  "N4: by Claude accounts and by services every section holds exactly the projects a walk over the projects finds for
-  it, in the list's order, for any host and search"
-- N1 in `test/connections.model.test.ts`: "N1: the model at the schema's limits is made in a fixed budget: 100, 300 and
-  1000 projects with 50 services each, none shared, and an account of their own out of 20, each with a token date"
-  (`underOnLongList` in `test/linear-cost.ts`)
+- N11 in `test/connections.map.test.ts`: "N11: the lines of a map are worked out in linear time: crossings and routes at
+  20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap"
+  (`linearOnLongList` in `test/linear-cost.ts`), "N11: the crossings counted by sorted lanes are exactly those counted
+  pair by pair, for any lines, rows and lanes, ties too", "N11: a drawing again with the same data does not work the
+  lines out again, though the screen makes the map anew on every drawing" and "N11: the lines are worked out once per
+  change of what they read: MapLines keeps its routesOnce across drawings and the screen never calls routes itself" and
+  "N11: the lines are worked out again exactly when anything they read changed: any field of a line or a node, a node or
+  a line added, removed or moved, the density; unchanged, the very lines before", and for N10 "N10: the map's view of a
+  model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared, and with five routes per
+  project grown past their cap, with and without a selection" and "N10: the map's projects per node come from one index:
+  the map with it is exactly the map with a walk over the projects per node, for any model and selection", and for N4 in
+  `test/connections.list.test.ts`: "N4: the list of a model is made in linear time: 100 and 1000 projects with 50
+  services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap, in
+  each of its four orders, with and without a search, and with every row opened" and "N4: by Claude accounts and by
+  services every section holds exactly the projects a walk over the projects finds for it, in the list's order, for any
+  host and search"
+- N1 in `test/connections.model.test.ts`: "N1: the model is made in linear time: 5000 and 50000 projects, and 20
+  projects with 50 and 2000 services each, grown past their caps, none shared, each project with an account of its own
+  out of 20, each with a token date" (`linearOnLongList` in `test/linear-cost.ts`)
 - `test/same-data.test.ts` (each kind of data, and "sameData: its work is linear in the size of the data: two equal
-  lists and Maps of 100,000 entries each, twice a map's at the schema's limits", `underOnLongList`)
+  lists and Maps of 100,000 entries each, twice a map's at the schema's limits", `linearOnLongList`)
 - "readPrivateFile refuses a file that grows past its limit after the size check, and reads no more than the limit and
   one byte" in `test/sb-private-file.test.ts`
 - A9 (`test/assignment.cost.test.ts`, `underOnLongList`) and A10 (`test/infisical-client.test.ts`)
@@ -158,17 +159,17 @@ entry to another):
   its hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any
   list, entries twice included" and "A11: the picker offers to take a left-out service instead for the first 10 of a
   drawing, in the order of the cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
-- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile at the schema's limits are made in a fixed budget:
-  1000, 3000 and 10000 schedules Paseo lists, with the document's schedules at their cap" (`underOnLongList`), with
-  "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
-  first of an ID, and no push entry for a blank one"
-- TH4 in `test/sb-threads-view.test.ts`: "TH4: the screen and the Messages tab's card at the schema's limits are made
-  in a fixed budget: 1000, 3000 and 10000 threads Paseo lists, in every state and no order, with the document's
-  schedules and routes at their cap" (`underOnLongList`)
-- MT7 in `test/route-states.test.ts`: "MT7: routeStates is made in a fixed budget with the server's notes far past the
-  rules, and with the rules at MAX_LIST, each incomplete" and the same for the checklist, the overview's tile and the
-  Connections model's routes (`underOnLongList`), with "MT7: the rules per pair from one index decide exactly as the
-  walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
+- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile are made in linear time: 1000 and 10000 schedules Paseo
+  lists, with as many of the document's schedules grown past their cap" (`linearOnLongList`), with "RT7: the document's
+  schedules looked up through the map made once are exactly those a walk over them finds: the first of an ID, and no
+  push entry for a blank one"
+- TH4 in `test/sb-threads-view.test.ts`: "TH4: the screen and the Messages tab's card are made in linear time: 1000 and
+  10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes grown past
+  their cap" (`linearOnLongList`)
+- MT7 in `test/route-states.test.ts`: "MT7: routeStates is made in linear time with the server's notes far past the
+  rules, and with the rules grown past MAX_LIST, each incomplete" and the same for the checklist, the overview's tile
+  and the Connections model's routes (`linearOnLongList`), with "MT7: the rules per pair from one index decide exactly as
+  the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
 - MT8 in `test/sb-messages-view.test.ts`: "MT8: the reading again of the listener takes only the document's single
   fields it reads, no list, and answers as for the whole document"
 - N14 in `test/connections.sheet.test.ts`: "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000

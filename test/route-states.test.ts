@@ -12,7 +12,6 @@ import { settingsSchema as vaultSchema } from "../shared/settings";
 import { pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
 import { fitsAsProvider } from "../shared/paseo-values";
 import {
-  MAX_LIST,
   PairIndex,
   pairRule,
   sameProjectAllowed,
@@ -21,58 +20,38 @@ import {
   type Settings,
 } from "../shared/switchboard/settings";
 import { inputs, LISTENING, read, JOB_ACTIVE } from "./connections.fixtures";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 /**
- * Rules at their cap, each incomplete, so each route's rule is looked for twice (whether it allows its route, and
- * whether it is one of two). One call at the cap takes about a millisecond with the maps, too short to time against a
- * fixed budget on a busy machine, so each timed call runs the work `RULE_RUNS` times. The budgets in milliseconds are
- * about midway (by ratio) between the walk and the maps, measured on a quiet machine after the runs on the notes below,
- * for the ten runs: `routeStates` and the checklist about 10 ms with the maps against 67 to 95 with the walk, the
- * overview's tile (which reads the routes twice) about 15 to 18 against 93 to 118, the Connections model about 13 to
- * 16 against 50 to 69.
+ * The two loads of each surface, with the rules grown past their cap (`MAX_LIST`): the views read the document as given,
+ * so a walk over the rules per rule, or over the server's notes per route, grows with the square of the size. The
+ * server's notes, a list the RPC's schema does not cap, ten times as many as the rules, every route working, growing
+ * tenfold; and the rules alone, each incomplete, so each route's rule is looked for twice (whether it allows its route,
+ * and whether it is one of two), growing twentyfold: a rule's own work is large enough that at tenfold a walk over the
+ * rules per rule stays within twice the bound.
  */
-const RULE_RUNS = 10;
-const RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 25]];
-const TILE_RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 40]];
-const MODEL_RULES_AT_CAP: ReadonlyArray<[number, number]> = [[MAX_LIST, 28]];
-
-/**
- * The server's notes, a list the RPC's schema does not cap, grown far past the rules at their cap, with the budgets
- * in milliseconds. Measured on a quiet machine at 50,000: `routeStates`, the checklist and the Connections model
- * about 30 ms with the maps against 400 to 530 with the walk, the overview's tile about 55 against 750 to 820.
- */
-const NOTES: ReadonlyArray<[number, number]> = [
-  [5_000, 20],
-  [50_000, 120],
-];
-const TILE_NOTES: ReadonlyArray<[number, number]> = [
-  [5_000, 40],
-  [50_000, 240],
-];
+const NOTES_SIZES = [5_000, 50_000];
+const RULES_SIZES = [1_000, 20_000];
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 /**
- * A messages document of `MAX_LIST` rules, each from one project to the next: every route working, or with
- * `incomplete` each rule without its model, so none allows its route.
+ * A messages document of `rules` rules, each from one project to the next, past `MAX_LIST` too (the document is parsed
+ * with one, then given them all): every route working, or with `incomplete` each rule without its model, so none
+ * allows its route.
  */
-function messages(incomplete: boolean): Settings {
-  return messagesSchema.parse({
+function messages(incomplete: boolean, rules: number): Settings {
+  const doc = messagesSchema.parse({
     activeIn: "agent-vault",
     stage2Enabled: true,
     listenAddress: LISTENING.state === "listening" ? LISTENING.address : "",
     listenPort: LISTENING.state === "listening" ? LISTENING.port : null,
     messagesService: "messages",
-    pairs: range(MAX_LIST).map((i) => ({
-      fromProject: `p${i}`,
-      toProject: `p${i + 1}`,
-      provider: "claude",
-      model: incomplete ? "" : "fable",
-      mode: "plan",
-    })),
+    pairs: [{ fromProject: "p0", toProject: "p1", provider: "claude", model: incomplete ? "" : "fable", mode: "plan" }],
   });
+  const [rule] = doc.pairs;
+  return { ...doc, pairs: range(rules).map((i) => ({ ...rule!, fromProject: `p${i}`, toProject: `p${i + 1}` })) };
 }
 
 /**
@@ -122,55 +101,34 @@ function connectionsInputs(values: Settings, notes = 0) {
   return inputs({ vault: VAULT, messages: values, notes: read(notesFor(values, notes)), listener: read(LISTENING) });
 }
 
-/**
- * The two loads of each surface: the server's notes grown past the rules, then the rules at their cap, each
- * incomplete, the work `RULE_RUNS` times per timed call (timed second, so the work is no longer run for the first
- * time there).
- */
-function underBoth<T>(
-  name: string,
-  budgets: { notes: ReadonlyArray<[number, number]>; rules: ReadonlyArray<[number, number]> },
-  make: (values: Settings, notes: number) => T,
-  work: (made: T) => unknown,
-): void {
-  underOnLongList(
+/** The two loads of each surface (`NOTES_SIZES`, `RULES_SIZES`) in linear time. */
+function linearInBoth<T>(name: string, make: (values: Settings, notes: number) => T, work: (made: T) => unknown): void {
+  linearOnLongList(
     `${name}, every route working`,
-    "notes from the server",
-    budgets.notes,
-    (n) => make(messages(false), n),
+    "notes from the server and a tenth as many rules",
+    NOTES_SIZES,
+    (n) => make(messages(false, n / 10), n),
     work,
   );
-  underOnLongList(
-    `${name}, every rule incomplete, ${RULE_RUNS} times`,
-    "rules",
-    budgets.rules,
-    () => make(messages(true), 0),
-    (made) => {
-      for (let i = 0; i < RULE_RUNS; i++) work(made);
-    },
-  );
+  linearOnLongList(`${name}, every rule incomplete`, "rules", RULES_SIZES, (n) => make(messages(true, n), 0), work);
 }
 
-test("MT7: routeStates is made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
-  underBoth("routeStates", { notes: NOTES, rules: RULES_AT_CAP }, messagesInputs, ({ values, reads }) =>
-    routeStates(values, reads),
-  );
+test("MT7: routeStates is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
+  linearInBoth("routeStates", messagesInputs, ({ values, reads }) => routeStates(values, reads));
 });
 
-test("MT7: the checklist is made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
-  underBoth("checklist", { notes: NOTES, rules: RULES_AT_CAP }, messagesInputs, ({ values, reads }) =>
-    checklist(values, reads),
-  );
+test("MT7: the checklist is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
+  linearInBoth("checklist", messagesInputs, ({ values, reads }) => checklist(values, reads));
 });
 
-test("MT7: the overview's messages tile is made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
-  underBoth("messagesTile", { notes: TILE_NOTES, rules: TILE_RULES_AT_CAP }, messagesInputs, ({ values, reads }) =>
+test("MT7: the overview's messages tile is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
+  linearInBoth("messagesTile", messagesInputs, ({ values, reads }) =>
     messagesTile(values, { ...reads, threads: read([]) }),
   );
 });
 
-test("MT7: the Connections model's routes are made in a fixed budget with the server's notes far past the rules, and with the rules at MAX_LIST, each incomplete", () => {
-  underBoth("connectionsModel", { notes: NOTES, rules: MODEL_RULES_AT_CAP }, connectionsInputs, connectionsModel);
+test("MT7: the Connections model's routes are made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
+  linearInBoth("connectionsModel", connectionsInputs, connectionsModel);
 });
 
 // ---- The maps decide as the walk did ---------------------------------------------------------------------------
