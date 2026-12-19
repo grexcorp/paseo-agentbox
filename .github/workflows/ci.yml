@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue's runs, once the queue is on in the ruleset: every job of a pull request runs there too, under
+  # the same name.
+  merge_group:
   # Every night, for the stress job only: new seeds find failures without any change.
   schedule:
     - cron: "17 3 * * *"
@@ -12,7 +15,35 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  # `npm run check` (package.json) in three jobs side by side, each part in exactly one: the short parts together
+  # (each under half a minute on the runner, about what a job's setup costs), each half of `npm test`
+  # (scripts/test-run.mjs) alone. In quick-checks every part runs also when one before it fails, so one run shows each
+  # failure.
+  quick-checks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - id: setup
+        run: npm run setup
+      - run: npm run format:check
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: npm run typecheck
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: npm run lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: npm run smoke
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+
+  # The test files without a cost check, several at once.
+  test-others:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -25,7 +56,23 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm run setup
-      - run: npm run check
+      - run: npm test -- --half=others
+
+  # The test files with a cost check, one at a time, on a runner of their own so no other job's work is beside them.
+  test-costs:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm run setup
+      - run: npm test -- --half=costs
 
   # The build again, without node_modules, as the daemon builds the installed package (it has no dependencies):
   # an import that only a devDependency resolves fails here and not first on the host.
@@ -90,10 +137,11 @@ jobs:
 
   # The whole suite three times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
   # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.
-  # Not on pull requests: a red round there is rarely the pull request's fault, and every merge would wait for it.
+  # Not on pull requests nor in the merge queue: a red round there is rarely the pull request's fault, and every
+  # merge would wait for it.
   # It runs on each push to main and every night; CONTRIBUTING.md says what a red run on main becomes.
   stress:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
