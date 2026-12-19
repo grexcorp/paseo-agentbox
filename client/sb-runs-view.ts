@@ -11,7 +11,8 @@ import { enabledEntry, scheduleEntries, type ScheduleEntry, type Settings } from
 import type { z } from "zod";
 import { clock } from "./clock";
 import { paseoTime } from "../shared/paseo-values";
-import { phaseView, type Known } from "./sb-phase";
+import { phaseView } from "./sb-phase";
+import type { Known } from "./known";
 import { SUMMARY_TEXTS } from "./ui-texts";
 
 /*

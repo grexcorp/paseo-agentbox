@@ -21,7 +21,7 @@ import {
 } from "../shared/switchboard/rpc";
 import { settingsSchema as messagesSchema, type Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import type { Known } from "../client/sb-phase";
+import type { Known } from "../client/known";
 import type { ListenerStatus } from "../client/sb-routes";
 import { propertyOptions } from "./property";
 
@@ -72,6 +72,11 @@ const CLAUDE: ClaudeSettings = claudeSettingsSchema.parse({
 /** The messages document of the example host: messages on and done here, no route yet. */
 const MESSAGES: MessagesSettings = messagesSchema.parse({ activeIn: "agent-vault", stage2Enabled: true });
 export const read = <T>(value: T): Known<T> => ({ state: "read", value });
+/** The value of a document or a read the test knows is read. */
+export function valueOf<T>(known: Known<T> | undefined): T {
+  assert.equal(known?.state, "read");
+  return (known as { value: T }).value;
+}
 export const LISTENING: ListenerStatus = {
   state: "listening",
   address: "192.0.2.10",
@@ -85,9 +90,9 @@ export const JOB_ACTIVE: Known<JobStatus> = read({ state: "active" });
 export const INPUTS: Inputs = {
   projects: PROJECTS,
   boxes: BOXES,
-  vault: VAULT,
-  claude: CLAUDE,
-  messages: MESSAGES,
+  vault: read(VAULT),
+  claude: read(CLAUDE),
+  messages: read(MESSAGES),
   notes: read([]),
   listener: read(LISTENING),
   jobStatus: JOB_ACTIVE,
@@ -129,23 +134,27 @@ const RULES = [
  * and a port the tab never shows.
  */
 export const ROUTES: Partial<Inputs> = {
-  vault: settingsSchema.parse({
-    defaultServices: ["github"],
-    assignments: {
-      "p-shop": ["stripe", "github", "bundle:observability", "messages"],
-      "p-notes": ["messages"],
-      "p-billing": ["stripe"],
-    },
-  }),
-  messages: messagesSchema.parse({
-    activeIn: "agent-vault",
-    stage2Enabled: true,
-    messagesService: "messages",
-    allowSameProject: { "p-shop": true },
-    listenAddress: "192.0.2.10",
-    listenPort: 8787,
-    pairs: RULES,
-  }),
+  vault: read(
+    settingsSchema.parse({
+      defaultServices: ["github"],
+      assignments: {
+        "p-shop": ["stripe", "github", "bundle:observability", "messages"],
+        "p-notes": ["messages"],
+        "p-billing": ["stripe"],
+      },
+    }),
+  ),
+  messages: read(
+    messagesSchema.parse({
+      activeIn: "agent-vault",
+      stage2Enabled: true,
+      messagesService: "messages",
+      allowSameProject: { "p-shop": true },
+      listenAddress: "192.0.2.10",
+      listenPort: 8787,
+      pairs: RULES,
+    }),
+  ),
   notes: read(
     RULES.map(({ fromProject, toProject, provider, model, mode }) => ({
       rule: { fromProject, toProject, provider, model, mode },
@@ -229,8 +238,11 @@ const anyBoxes = (s: Secrets): fc.Arbitrary<BoxesAnswer> =>
       )
       .map(([boxes, jobs]) => answer(boxes as Box[], { jobs: jobs as BoxJob[] })),
   );
-/** A settings document as the screen has it: its values, still loading, or not readable. */
-const NOT_READY = fc.constantFrom<"loading" | "unreadable">("loading", "unreadable");
+/** A settings document as the screen has it while it is not read: still being read, or not readable. */
+const NOT_READY = fc.constantFrom<{ state: "reading" } | { state: "failed" }>(
+  { state: "reading" },
+  { state: "failed" },
+);
 const anyVault = (s: Secrets) =>
   fc.oneof(
     NOT_READY,
@@ -250,7 +262,8 @@ const anyVault = (s: Secrets) =>
           caFile: `${s.path}-ca`,
           gitUrls: [s.url],
         }),
-      ),
+      )
+      .map((v) => read(v)),
   );
 const anyClaude = (s: Secrets) =>
   fc.oneof(
@@ -271,7 +284,7 @@ const anyClaude = (s: Secrets) =>
           { maxKeys: 4 },
         ),
       })
-      .map((c) => claudeSettingsSchema.parse({ ...c, gatewayUrl: s.gateway })),
+      .map((c) => read(claudeSettingsSchema.parse({ ...c, gatewayUrl: s.gateway }))),
   );
 /** Project IDs of the generated hosts, and some Paseo no longer lists. */
 const ROUTE_ENDS = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9"];
@@ -295,7 +308,9 @@ const anyMessages = (s: Secrets) =>
         ),
       })
       .map((m) =>
-        messagesSchema.parse({ ...m, listenAddress: s.listen, listenPort: Number(s.port), agentAddress: s.agent }),
+        read(
+          messagesSchema.parse({ ...m, listenAddress: s.listen, listenPort: Number(s.port), agentAddress: s.agent }),
+        ),
       ),
   );
 /** A read of a route's reads: still read, failed, or read. */
@@ -305,19 +320,17 @@ const anyRead = <T>(value: fc.Arbitrary<T>): fc.Arbitrary<Known<T>> =>
     value.map((v) => read(v)),
   );
 /** The notes on the rules of `messages`, each with any kinds and the text the server sends for its kind. */
-const anyNotes = (s: Secrets, messages: Inputs["messages"]): fc.Arbitrary<Known<PairNotes>> =>
-  anyRead(
-    fc
-      .tuple(...(typeof messages === "string" ? [] : messages.pairs).map(() => fc.subarray([...PAIR_NOTE_KINDS])))
-      .map((kinds) =>
-        (typeof messages === "string" ? [] : messages.pairs).map(
-          ({ fromProject, toProject, provider, model, mode }, i) => ({
-            rule: { fromProject, toProject, provider, model, mode },
-            notes: kinds[i]!.map((kind) => ({ kind, text: pairNoteText[kind] })),
-          }),
-        ),
-      ),
+const anyNotes = (s: Secrets, messages: Inputs["messages"]): fc.Arbitrary<Known<PairNotes>> => {
+  const pairs = messages.state === "read" ? messages.value.pairs : [];
+  return anyRead(
+    fc.tuple(...pairs.map(() => fc.subarray([...PAIR_NOTE_KINDS]))).map((kinds) =>
+      pairs.map(({ fromProject, toProject, provider, model, mode }, i) => ({
+        rule: { fromProject, toProject, provider, model, mode },
+        notes: kinds[i]!.map((kind) => ({ kind, text: pairNoteText[kind] })),
+      })),
+    ),
   );
+};
 /** The listener, with the address and the port in its fields and its text. */
 const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
   anyRead(
@@ -382,19 +395,19 @@ export function bigInputs(projects: number, accounts = MAX_ACCOUNTS, entries = M
   const [account] = claude.accounts;
   return inputs({
     projects: ids.map((id) => ({ id, rootPath: `/srv/projects/${id}`, title: id })),
-    vault: {
+    vault: read({
       ...settingsSchema.parse({}),
       defaultServices: Array.from({ length: entries }, (_, s) => `d${s}`),
       assignments: Object.fromEntries(
         ids.map((id, p) => [id, Array.from({ length: entries }, (_, s) => `s${p * entries + s}`)]),
       ),
-    },
-    claude: {
+    }),
+    claude: read({
       ...claude,
       accounts: Array.from({ length: accounts }, (_, a) => ({ ...account!, name: `a${a}`, label: `A${a}` })),
       activeAccount: "a0",
       projectAccounts: Object.fromEntries(ids.map((id, p) => [id, `a${p % accounts}`])),
-    },
+    }),
   });
 }
 
@@ -422,9 +435,9 @@ export function bigModel(projects: number): ConnectionsModel {
       routes: { out: [], in: [], within: null },
     })),
     boxes: "none",
-    claude: "ready",
-    vault: "ready",
-    messages: "ready",
+    claude: "read",
+    vault: "read",
+    messages: "read",
     accounts,
     entries,
     routes: [],

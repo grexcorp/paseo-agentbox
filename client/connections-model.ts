@@ -6,7 +6,8 @@ import { PairIndex, type Settings as MessagesSettings } from "../shared/switchbo
 import { boxesView, claudeProjectViews, NO_TAB_STATE, type BoxesAnswer, type Dot, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { phaseView, type Known as Read, type PhaseView } from "./sb-phase";
+import type { Known, KnownState } from "./known";
+import { phaseView, type PhaseView } from "./sb-phase";
 import {
   notesIndex,
   routeRules,
@@ -29,41 +30,20 @@ import {
  * (client/sb-routes.ts), so the tabs never word one fact differently.
  */
 
-/** A settings document as the screen has it: its values, still loading, or not readable (an error, or values that do not match). */
-export type Loaded<T> = T | "loading" | "unreadable";
-
-/** How far a document is known: an unknown one never reads as empty. */
-export type Known = "ready" | "loading" | "unreadable";
-
 export interface Inputs {
   projects: readonly TabProject[];
   boxes: BoxesAnswer;
-  vault: Loaded<Settings>;
-  claude: Loaded<ClaudeSettings>;
+  vault: Known<Settings>;
+  claude: Known<ClaudeSettings>;
   /** The messages document, which holds the routes. */
-  messages: Loaded<MessagesSettings>;
+  messages: Known<MessagesSettings>;
   /** The notes on the pair rules (`agent-vault.sb.pair-notes`), read beside the box list. */
-  notes: Read<PairNotes>;
+  notes: Known<PairNotes>;
   /** The listener's state (`agent-vault.sb.listener.status`), read beside the box list; only its state is used. */
-  listener: Read<ListenerStatus>;
+  listener: Known<ListenerStatus>;
   /** Where the job is (`agent-vault.sb.job.status`), as the part says it; read only through `phaseView`. */
-  jobStatus: Read<JobStatus>;
+  jobStatus: Known<JobStatus>;
   now: number;
-}
-
-/** A document's state as the screen has it from Paseo's `useSettings`. */
-export function loaded<T>(settings: { status: string; values?: T }): Loaded<T> {
-  if (settings.status === "loading") return "loading";
-  return settings.status === "ready" && settings.values ? settings.values : "unreadable";
-}
-
-/** A document's state (`loaded`) as a read the route and sheet views take: reading, failed, or read with its values. */
-export function readOf<T>(value: Loaded<T>): Read<T> {
-  return value === "loading"
-    ? { state: "reading" }
-    : value === "unreadable"
-      ? { state: "failed" }
-      : { state: "read", value };
 }
 
 /** A box's state word with its dot; no dot for a project without a box, or while the list loads. */
@@ -137,9 +117,9 @@ export interface ConnectionsModel {
    * read). Only while it is ready or loading do projects have a box part.
    */
   boxes: "ready" | "loading" | "none" | "failed";
-  claude: Known;
-  vault: Known;
-  messages: Known;
+  claude: KnownState;
+  vault: KnownState;
+  messages: KnownState;
   /** The listed accounts, in the settings' order; empty when none is listed or the settings are not known. */
   accounts: ModelAccount[];
   /** The entries any project uses, each once, sorted by label; null while the Agent Vault settings are not known. */
@@ -176,14 +156,14 @@ const byLabel = (a: ModelEntry, b: ModelEntry) => a.label.localeCompare(b.label)
 const byTitle = (a: { title: string; id: string }, b: { title: string; id: string }) =>
   a.title.localeCompare(b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-const known = (value: unknown): Known =>
-  value === "loading" ? "loading" : value === "unreadable" ? "unreadable" : "ready";
+/** A document's value once it is read; null while it is still being read or can't be read. */
+const valueOf = <T>(known: Known<T>): T | null => (known.state === "read" ? known.value : null);
 
 export function connectionsModel(inputs: Inputs): ConnectionsModel {
   const { projects, boxes, now } = inputs;
-  const vault = typeof inputs.vault === "string" ? null : inputs.vault;
-  const given = typeof inputs.claude === "string" ? null : inputs.claude;
-  const claudeKnown = known(inputs.claude);
+  const vault = valueOf(inputs.vault);
+  const given = valueOf(inputs.claude);
+  const claudeKnown = inputs.claude.state;
   const claude = given !== null && given.accounts.length > 0 ? given : null;
   const accounts: ModelAccount[] = (claude?.accounts ?? []).map((a, slot) => {
     const label = accountLabel(claude!, a.name);
@@ -202,12 +182,12 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   for (const a of accounts) if (!accountByName.has(a.name)) accountByName.set(a.name, a);
   /** How a project gets its account, in the Boxes tab's words, or that it is not known. */
   const howOf = (id: string): string => {
-    if (claudeKnown === "loading") return CONNECTION_TEXTS.checking;
-    if (claudeKnown === "unreadable") return CONNECTION_TEXTS.cantRead;
+    if (claudeKnown === "reading") return CONNECTION_TEXTS.checking;
+    if (claudeKnown === "failed") return CONNECTION_TEXTS.cantRead;
     const how = claudeOf(id);
     return how === null ? CONNECTION_TEXTS.noAccounts : how.kind === "none" ? how.text : how.how;
   };
-  const messages = typeof inputs.messages === "string" ? null : inputs.messages;
+  const messages = valueOf(inputs.messages);
   const list: ModelProject[] = projects
     .map((p) => {
       const name = claude === null ? null : chosenAccount(claude, p.id);
@@ -230,15 +210,15 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
     projects: list,
     boxes: boxes === "loading" || boxes === "failed" ? boxes : boxes.available ? "ready" : "none",
     claude: claudeKnown,
-    vault: known(inputs.vault),
-    messages: known(inputs.messages),
+    vault: inputs.vault.state,
+    messages: inputs.messages.state,
     accounts,
     entries,
     routes,
     job: phase === null ? null : { settingsWritable: phase.settingsWritable, connections: phase.connections },
     counts: {
       projects: list.length,
-      accounts: claudeKnown === "ready" ? accounts.length : null,
+      accounts: claudeKnown === "read" ? accounts.length : null,
       services: entries?.length ?? null,
       routes: routes?.length ?? null,
     },
@@ -263,9 +243,8 @@ function routesOf(
     const p = byId.get(id);
     return { id, title: p?.title ?? id, listed: p !== undefined };
   };
-  const { vault } = inputs;
-  const read = readOf(vault);
-  const services: Read<RouteServices> =
+  const read = inputs.vault;
+  const services: Known<RouteServices> =
     read.state === "read" ? { state: "read", value: { vault: read.value, nameOf: (id) => end(id).title } } : read;
   const pairs = new PairIndex(messages);
   const notesFor = notesIndex(inputs.notes);

@@ -18,7 +18,8 @@ import {
 } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import { count } from "./count";
-import { PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
+import { PHASE_TEXTS, phaseView, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
+import type { Known } from "./known";
 import { SETTINGS_TABS, type TabId } from "./nav";
 import {
   doubtsFirst,

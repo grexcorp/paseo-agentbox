@@ -2,6 +2,7 @@ import type { Changed } from "../shared/settings";
 import type { JobStatus } from "../shared/switchboard/rpc";
 import type { MessagesChange, Refusal, Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
+import type { Known } from "./known";
 
 /*
  * Where the job of messages and schedules set by agents is, and what every surface shows and allows for it: one table
@@ -11,9 +12,6 @@ import type { Tone } from "./colors";
  * messages document (`phaseWorded`) take their piece of the one record and decide nothing of the phase themselves:
  * no other client file says where the job is (MT1).
  */
-
-/** A status a screen reads: still being read, not readable, or read. */
-export type Known<T> = { state: "reading" } | { state: "failed" } | { state: "read"; value: T };
 
 /**
  * Where the job of messages and schedules set by agents is, from the document and the part's status: `fresh`, turned

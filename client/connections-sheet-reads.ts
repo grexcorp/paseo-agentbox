@@ -10,7 +10,7 @@ import {
 } from "../shared/switchboard/rpc";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { CATALOG_KEY, SB_AGENT_SCHEDULES_KEY, SB_LISTS_KEY, sbInstructionsKey } from "./keys";
-import type { Known } from "./sb-phase";
+import type { Known } from "./known";
 import { known, latest, settled } from "./sb-route-reads";
 
 /*

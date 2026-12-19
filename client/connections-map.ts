@@ -321,9 +321,9 @@ export function mapView(
     title: CONNECTION_TEXTS.tiles.accounts,
     nodes: model.accounts.map((a) => counted("account", a.name, a.label, { mark: markOf(a).mark })),
     note:
-      model.claude === "loading"
+      model.claude === "reading"
         ? note(CONNECTION_TEXTS.checking)
-        : model.claude === "unreadable"
+        : model.claude === "failed"
           ? unreadable("claude")
           : listed
             ? null
@@ -337,7 +337,7 @@ export function mapView(
         p.routes === null ? 0 : p.routes.out.length + p.routes.in.length + (p.routes.within === null ? 0 : 1);
       const within = p.routes?.within ?? null;
       const parts = [
-        ...(model.claude === "ready" && listed ? [p.account?.label ?? CONNECTION_TEXTS.noAccount] : []),
+        ...(model.claude === "read" && listed ? [p.account?.label ?? CONNECTION_TEXTS.noAccount] : []),
         ...(p.entries === null ? [] : [CONNECTION_TEXTS.serviceCount(p.entries.length)]),
         ...(p.box === null ? [] : [p.box.word]),
         ...(routes === 0 ? [] : [CONNECTION_TEXTS.routeCount(routes)]),
@@ -355,9 +355,9 @@ export function mapView(
     title: CONNECTION_TEXTS.tiles.services,
     nodes: (model.entries ?? []).map((e) => counted("service", e.entry, e.label, {})),
     note:
-      model.vault === "loading"
+      model.vault === "reading"
         ? note(CONNECTION_TEXTS.checking)
-        : model.vault === "unreadable"
+        : model.vault === "failed"
           ? unreadable("vault")
           : model.entries?.length === 0
             ? note(CONNECTION_TEXTS.noServices)

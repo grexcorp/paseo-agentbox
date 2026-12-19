@@ -55,9 +55,10 @@ import {
   type Selection,
   type ColumnKey,
 } from "./connections-map";
-import { connectionsModel, loaded, readOf, type RouteEnd as End } from "./connections-model";
+import { connectionsModel, type RouteEnd as End } from "./connections-model";
 import { ConnectionsSheet } from "./connections-sheet";
 import { useSbLists } from "./connections-sheet-reads";
+import { loaded } from "./known";
 import { idLabel, removedLines } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SETTINGS_TABS, useNav } from "./nav";
@@ -128,7 +129,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   // often as the box list is read.
   const messagesDocument = useSettings(messagesDefinition);
   const messages = loaded(messagesDocument);
-  const messagesValues = typeof messages === "string" ? null : messages;
+  const messagesValues = messages.state === "read" ? messages.value : null;
   // Where the job is, with the other tabs' key and pace (MT6: where the document does not set it, the part says).
   const jobStatus = known(
     useJobStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null),
@@ -143,12 +144,11 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   // The project whose sheet "Change" is open; null while none is.
   const [sheet, setSheet] = useState<string | null>(null);
 
-  const vaultLoaded = loaded(vaultSettings);
-  const vaultKnown = readOf(vaultLoaded);
+  const vault = loaded(vaultSettings);
   const model = connectionsModel({
     projects,
     boxes: answer,
-    vault: vaultLoaded,
+    vault,
     claude: loaded(claudeSettings),
     messages,
     notes: notesRead(notes),
@@ -317,7 +317,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
           projectId={sheet}
           projects={projects}
           messages={messagesValues}
-          vault={vaultKnown}
+          vault={vault}
           routes={model.routes ?? []}
           theme={theme}
           close={() => setSheet(null)}
@@ -405,7 +405,7 @@ function ChangeLine({ title, card, look, onPress }: { title: string; card: CardS
 function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress(): void }) {
   const { theme, quiet, scale } = look;
   const { foreground, surface0, surface1, surface2 } = theme.colors;
-  const unreadable = tile.state === "unreadable";
+  const unreadable = tile.state === "failed";
   const phone = usePhone();
   return (
     <Pressable

@@ -5,7 +5,7 @@ import { threadsRpc, tokenStatusRpc, type ThreadRow } from "../shared/switchboar
 import type { Settings } from "../shared/switchboard/settings";
 import { CATALOG_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY, SB_JOB_KEY, SB_THREADS_KEY, SB_TOKEN_KEY } from "./keys";
 import { listenerPollMs, type MessagesReads } from "./sb-messages-view";
-import type { Known } from "./sb-phase";
+import { loaded, type Known } from "./known";
 import { threadsRead } from "./sb-threads-view";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
@@ -44,12 +44,7 @@ export function useMessagesReads(values: Settings | null, revision: string | nul
     notes: notesRead(notes),
     services:
       services.state === "read" ? { state: "read", value: services.value.services.map((s) => s.name) } : services,
-    vault:
-      vault.status === "loading"
-        ? { state: "reading" }
-        : vault.status === "ready" && vault.values
-          ? { state: "read", value: vault.values }
-          : { state: "failed" },
+    vault: loaded(vault),
     // A read that failed hides the list read before it (`threadsRead`).
     threads: threadsRead(threads),
   };

@@ -41,7 +41,7 @@ export const CONNECTION_TEXTS = {
     state: string;
     attention: boolean;
   }) =>
-    `${state === "unreadable" ? `${label}: ${value}` : `${value} ${label}`}${attention ? `, ${NEEDS_LOOK.toLowerCase()}` : ""}`,
+    `${state === "failed" ? `${label}: ${value}` : `${value} ${label}`}${attention ? `, ${NEEDS_LOOK.toLowerCase()}` : ""}`,
   /** A tile's number while it is not known yet. */
   unknown: "…",
   /** In place of a tile's number when its settings cannot be read. */

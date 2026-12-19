@@ -3,13 +3,13 @@ import {
   projectIndex,
   type BoxPart,
   type ConnectionsModel,
-  type Known,
   type ModelAccount,
   type ModelProject,
   type ModelRoute,
   type RouteEnd,
 } from "./connections-model";
 import type { Pivot, TabState } from "./connections-state";
+import type { KnownState } from "./known";
 import type { Mark } from "./claude-view";
 import type { Tone } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
@@ -142,7 +142,7 @@ export interface Tile {
   /** Null while it is not known. */
   count: number | null;
   /** Whether the count is known, still loading, or cannot be read: each looks different. */
-  state: Known;
+  state: KnownState;
   value: string;
   chosen: boolean;
   /** Whether one of what it counts needs a look (a route that does not work). */
@@ -200,7 +200,7 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
   const notices: Notice[] = [];
   if (model.boxes === "failed" || model.boxes === "none")
     notices.push({ key: "boxes", text: BOX_TEXTS.noOverview, hint: BOX_TEXTS.noOverviewHint, jump: JUMPS.boxes });
-  if (model.claude === "unreadable") {
+  if (model.claude === "failed") {
     notices.push({
       key: "claude",
       text: CONNECTION_TEXTS.claudeUnreadable,
@@ -208,7 +208,7 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
       jump: JUMPS.claude,
     });
   }
-  if (model.vault === "unreadable") {
+  if (model.vault === "failed") {
     notices.push({
       key: "vault",
       text: CONNECTION_TEXTS.vaultUnreadable,
@@ -229,7 +229,7 @@ export function noticesOf(model: ConnectionsModel): Notice[] {
  * is said by their notice, one sentence per source.
  */
 function messagesNotice(model: ConnectionsModel): { text: string; hint: string } | null {
-  if (model.messages === "unreadable")
+  if (model.messages === "failed")
     return { text: CONNECTION_TEXTS.messagesUnreadable, hint: CONNECTION_TEXTS.saysWhy("messages") };
   if (model.job?.connections) return model.job.connections;
   const states = (model.routes ?? []).map((r) => r.state);
@@ -259,17 +259,17 @@ export const projectNeedsLook = (p: ModelProject): boolean => routesOfProject(p)
 
 export function connectionsView(model: ConnectionsModel, state: TabState): ListView {
   const { counts } = model;
-  const tile = (pivot: Pivot, n: number | null, known: Known, attention = false): Tile => ({
+  const tile = (pivot: Pivot, n: number | null, known: KnownState, attention = false): Tile => ({
     pivot,
     label: CONNECTION_TEXTS.tiles[pivot],
     count: n,
-    state: n === null ? known : "ready",
-    value: n !== null ? String(n) : known === "unreadable" ? CONNECTION_TEXTS.tileCantRead : CONNECTION_TEXTS.unknown,
+    state: n === null ? known : "read",
+    value: n !== null ? String(n) : known === "failed" ? CONNECTION_TEXTS.tileCantRead : CONNECTION_TEXTS.unknown,
     chosen: state.pivot === pivot,
     attention,
   });
   const tiles = [
-    tile("projects", counts.projects, "ready"),
+    tile("projects", counts.projects, "read"),
     tile("accounts", counts.accounts, model.claude),
     tile("services", counts.services, model.vault),
     tile("routes", counts.routes, model.messages, (model.routes ?? []).some(needsLook)),
@@ -277,9 +277,9 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   const listed = model.accounts.length > 0;
   const columns: Columns = {
     box: model.boxes === "ready" || model.boxes === "loading" ? CONNECTION_TEXTS.box : null,
-    account: listed || model.claude === "loading" ? CONNECTION_TEXTS.claude : null,
-    services: model.vault === "unreadable" ? null : CONNECTION_TEXTS.services,
-    routes: model.messages === "unreadable" ? null : CONNECTION_TEXTS.routes,
+    account: listed || model.claude === "reading" ? CONNECTION_TEXTS.claude : null,
+    services: model.vault === "failed" ? null : CONNECTION_TEXTS.services,
+    routes: model.messages === "failed" ? null : CONNECTION_TEXTS.routes,
   };
   const notices = noticesOf(model);
   if (model.projects.length === 0) {
@@ -297,7 +297,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   const shown = model.projects.filter((p) => p.title.toLowerCase().includes(needle));
   const accountPart = (p: ModelProject): AccountPart | null => {
     if (columns.account === null) return null;
-    if (model.claude === "loading") return { mark: null, name: CONNECTION_TEXTS.checking };
+    if (model.claude === "reading") return { mark: null, name: CONNECTION_TEXTS.checking };
     return p.account === null ? { mark: null, name: CONNECTION_TEXTS.noAccount } : markOf(p.account);
   };
   const servicesLine = (p: ModelProject): string | null =>
@@ -343,12 +343,12 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     };
   };
   /** A list whose source is not known yet says so; one that cannot be read is told by its notice alone. */
-  const unknown = (state: Known): ListView => ({
+  const unknown = (state: KnownState): ListView => ({
     tiles,
     columns,
     notices,
     sections: [],
-    empty: state === "loading" ? { label: CONNECTION_TEXTS.checking, hint: null } : null,
+    empty: state === "reading" ? { label: CONNECTION_TEXTS.checking, hint: null } : null,
   });
 
   if (state.pivot === "projects") {
@@ -358,7 +358,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     return finish([section("projects", CONNECTION_TEXTS.projects, rows, { count: String(rows.length) })]);
   }
   if (state.pivot === "routes") {
-    if (model.messages !== "ready" || model.routes === null) return unknown(model.messages);
+    if (model.messages !== "read" || model.routes === null) return unknown(model.messages);
     const found = (end: RouteEnd) => end.title.toLowerCase().includes(needle);
     // Those that need a look first, then those that work, then the rest; each kept in the model's order.
     const rank = (r: ModelRoute) => (r.state.tone === "warning" ? 0 : r.state.tone === "success" ? 1 : 2);
@@ -386,7 +386,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   // projects shown, made once, never from a walk over them per account or entry (`projectIndex`).
   const projectsOf = projectIndex(shown);
   if (state.pivot === "accounts") {
-    if (model.claude !== "ready") return unknown(model.claude);
+    if (model.claude !== "read") return unknown(model.claude);
     const none = section(
       "no-account",
       CONNECTION_TEXTS.noAccount,
@@ -405,7 +405,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     });
     return finish(none.rows.length > 0 ? [...sections, none] : sections);
   }
-  if (model.vault !== "ready" || model.entries === null) return unknown(model.vault);
+  if (model.vault !== "read" || model.entries === null) return unknown(model.vault);
   const sections = model.entries.map(({ entry, label }) =>
     section(
       `entry:${entry}`,
@@ -468,7 +468,7 @@ function routeRow(r: ModelRoute): RouteRow {
  * first of a direction only; a direction without a route says so; then the route within it. While the messages
  * document is not known, both directions say that instead.
  */
-function routeLines(p: ModelProject, messages: Known): RouteLine[] {
+function routeLines(p: ModelProject, messages: KnownState): RouteLine[] {
   const plain = (key: string, label: string, text: string): RouteLine => ({
     key,
     label,
@@ -478,7 +478,7 @@ function routeLines(p: ModelProject, messages: Known): RouteLine[] {
     reason: null,
   });
   if (p.routes === null) {
-    const text = messages === "unreadable" ? CONNECTION_TEXTS.cantRead : CONNECTION_TEXTS.checking;
+    const text = messages === "failed" ? CONNECTION_TEXTS.cantRead : CONNECTION_TEXTS.checking;
     return [plain("to", CONNECTION_TEXTS.routesTo, text), plain("from", CONNECTION_TEXTS.routesFrom, text)];
   }
   const direction = (key: "to" | "from", label: string, routes: readonly ModelRoute[]): RouteLine[] =>
@@ -512,7 +512,7 @@ export function moreView(p: ModelProject, model: Pick<ConnectionsModel, "vault" 
   const account = p.account === null ? null : markOf(p.account);
   const chips = (p.entries ?? []).map((e) => e.label);
   const none =
-    vault === "unreadable"
+    vault === "failed"
       ? CONNECTION_TEXTS.cantRead
       : p.entries === null
         ? CONNECTION_TEXTS.checking

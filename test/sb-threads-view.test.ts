@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { clock } from "../client/clock";
-import { PHASE_TEXTS, phaseView, type Known } from "../client/sb-phase";
+import { PHASE_TEXTS, phaseView } from "../client/sb-phase";
+import type { Known } from "../client/known";
 import { messagesTile, type MessagesReads } from "../client/sb-messages-view";
 import {
   THREAD_WORDS,
@@ -22,7 +23,6 @@ import {
   THREADS_TEXTS,
   threadsView,
   type ThreadsInput,
-  type ThreadsRead,
 } from "../client/sb-threads-view";
 import { ORIGIN_STATES, THREAD_STATES, threadsRpc, type JobStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import { settingsSchema as vaultSchema } from "../shared/settings";
@@ -50,12 +50,13 @@ const read = <T>(value: T): Known<T> => ({ state: "read", value });
 const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agent-vault", stage2Enabled: true };
 const DONE: JobStatus = { state: "active" };
 const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
-const listed = (rows: readonly ThreadRow[]): ThreadsRead => ({ state: "read", value: rows, at: READ_AT });
+const listed = (rows: readonly ThreadRow[]): Known<readonly ThreadRow[]> => read(rows);
 const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({
   values: ON,
   loading: false,
   status: read(DONE),
   read: listed([ROW]),
+  at: READ_AT,
   now: NOW,
   ...patch,
 });
@@ -178,20 +179,18 @@ test("TH1: a thread list read only in part shows the error, never a part of the 
     data: before,
     isError: true,
     error: new Error("The agents could not be listed"),
-    dataUpdatedAt: READ_AT,
   });
   assert.deepEqual(failed, { state: "failed", error: "The agents could not be listed" });
-  assert.deepEqual(threadsRead({ data: undefined, isError: true, error: "not an error", dataUpdatedAt: 0 }), {
+  assert.deepEqual(threadsRead({ data: undefined, isError: true, error: "not an error" }), {
     state: "failed",
     error: THREADS_TEXTS.unread,
   });
-  assert.deepEqual(threadsRead({ data: undefined, isError: false, error: null, dataUpdatedAt: 0 }), {
+  assert.deepEqual(threadsRead({ data: undefined, isError: false, error: null }), {
     state: "reading",
   });
-  assert.deepEqual(threadsRead({ data: before, isError: false, error: null, dataUpdatedAt: READ_AT }), {
+  assert.deepEqual(threadsRead({ data: before, isError: false, error: null }), {
     state: "read",
     value: before.threads,
-    at: READ_AT,
   });
   const view = threadsView(input({ read: failed }));
   assert.deepEqual([view.open, view.finished, view.noneOpen, view.empty, view.updated], [[], [], null, null, null]);

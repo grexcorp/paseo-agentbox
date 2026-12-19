@@ -11,6 +11,9 @@ Whether a workspace is untrusted is answered in one place (`resolveWorkspace` in
 plugin's own record) for launches and the status RPC alike.
 In the client, each of a settings document's states (`loading`, `error`, `invalid`, `ready`) is its own: `error` is
 never treated as `invalid`.
+Every view model takes a document or a read as the client's one load type, `Known` in `client/known.ts` (still being
+read, not readable, or read with its value; `loaded` makes it from Paseo's settings state), so the value is reached
+only after the check that it was read, and a document that can't be read is never shown as empty or "none".
 A reset is offered only for `invalid`, decided in one place, `resetOffered` in `client/settings-update.ts`, which
 answers an offer (`ResetOffer`, a type only it builds) or null; `resetDocument` and `resetAndSay` take only an offer,
 so the type checker refuses an offer made outside `client/settings-update.ts`, and a screen shows its reset from the
@@ -44,6 +47,8 @@ line (SM4).
   literal invalid outside client/settings-update.ts", and `test/boxes.view.test.ts`, with "G6: the Clear Groups dialog
   is dropped once its offer is gone (cleared, read again or written by another app), so it never reopens unasked;
   other dialogs stay")
+- N1 (`test/known.test.ts`, with the type test "N1: a document's or a read's value is reached only after the check that
+  it was read: still read or not readable has none")
 - SC4 (`test/sb-time-limits.test.ts`)
 - "a request whose sender lookup fails is refused with a reason word in its one log line"
   (`test/sb-identity.test.ts`), "an identified sender's request whose settings cannot be read is a refusal by rule:

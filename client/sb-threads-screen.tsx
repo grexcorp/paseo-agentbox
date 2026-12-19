@@ -94,6 +94,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
     loading: settings.status === "loading",
     status: known(status),
     read: threadsRead(threads),
+    at: threads.dataUpdatedAt,
     now: new Date(),
   });
   const item = (line: ThreadLine) => (
