@@ -333,7 +333,7 @@ list's notice of it (`noticesOf`), and an account card's active and unused words
 - "N10: the map's projects per node come from one index: the map with it is exactly the map with a walk over the
   projects per node, for any model and selection"
 - "N10: the map's view of a model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared,
-  and with five routes per project grown past their cap, with and without a selection"
+  and 100 and 3000 without services, with five routes per project grown past their cap, with and without a selection"
 - plus the examples "a project selected: its account and services lit, its own lines strong, the rest dimmed, and below
   the list's More of it"
 - "an account selected: its projects and their services lit, with their lines; below its name, count, projects and the
@@ -510,8 +510,9 @@ against one with a tenth of them.
 - in `test/connections.map.test.ts`: "routes on the map: a line from project to project for each route between two
   projects it shows, with its ports, its lane and its state", "N13: route lines on screen: each leaves its sender's left
   edge and reaches its receiver's, on odd rows a port apart from where the account's line arrives, on a lane of its own
-  between the accounts' lanes and the projects, the shortest nearest them", "N13: a project with the cap of routes out
-  lays out its ports in linear time, against one with a tenth of them" (the view and the lines, `linearOnLongList` in
+  between the accounts' lanes and the projects, the shortest nearest them", "N13: the ports of a project are laid out
+  in linear time: 500 and 20000 routes out of one project, grown past their cap, in their sorted order and the
+  reverse, and their lines at a tenth of the cap and the cap" (the view and the lines, `linearOnLongList` in
   `test/linear-cost.ts`), "the gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each
   a spacing apart, with a margin between them", "a project's node is as tall as its ports need (projectNodeHeight of the
   map's ports), the others keep their least height; a route within a project shows by its mark in its state's colour",
