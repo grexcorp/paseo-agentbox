@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Box mode: tests at the daemon's protocol boundary show that nothing a project names runs in the daemon: a
-  `portScript` that is a program in the project or a worktree fails, a draft's slash commands and controls start the
-  provider's command, the way into the box, and `worktree-include` copies nothing through a link (invariants BM11 to
-  BM13; docs/security.md, "Box mode: what a project names").
+- Box mode: tests at the daemon's protocol boundary for what a project names: a `portScript` that is a program in the
+  project or a worktree fails, a draft's slash commands and controls start the provider's command, the way into the
+  box, and `worktree-include` copies nothing through a link (invariants BM11 to BM13). A `portScript` that names an
+  interpreter still runs a file the box wrote in the daemon (docs/security.md, "Box mode: what a project names").
 - Box mode: the daemon reaches Podman over the socket of the host user's Podman service, named by the starter's new
   `--podman-socket`. The starter hands the socket to the boxes' user alone (mode 600) and sets `CONTAINER_HOST` for
   the daemon and every program it starts, so a terminal of the app can enter its box. A box command or starter sets
