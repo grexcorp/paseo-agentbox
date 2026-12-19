@@ -384,10 +384,25 @@ An account's card reads its general checks once (`accountState`) and per model o
 
 **Test:**
 
-- "B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in a fixed
-  budget: 1000, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000
-  and 100000 services; 1000, 3000 and 10000 projects, boxes, jobs and names sent" (`underOnLongList` in
+- "B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time:
+  100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and
+  100000 services; 1000 and 10000 projects, boxes, jobs and names sent" (`linearOnLongList` in
   `test/linear-cost.ts`)
+
+### B25
+
+The Delete dialog (`deleteDialog`) with *Also delete files and chats* on names the box to type and labels its field,
+and gives a request (`rm NAME --data`) only when what was typed equals the box name exactly: no trimming, case counts;
+otherwise *Delete Box, Files and Chats* is disabled. With the option off nothing is asked and the request stands with
+nothing typed. The screen clears what was typed when the option is switched, and closing the dialog unmounts it (read
+from its source, not tested, like the rest of the screen below). The guard is in the app only: the server and the argv
+do not change ([Security](../security.md#box-overview-and-actions)).
+
+**Test:**
+
+- "B25: with its option on, Delete asks for the box name and sends only for the exact name; without it, nothing to
+  type"
+- "B25: for any typed text, Delete gives a request with data exactly when the text is the box name"
 
 The tab's screen (`client/boxes-screen.tsx`) has no automated test: that it draws these views, that *Preview*
 hands the preview to `openPreview` (the last test of B9) and that it sends only the view model's requests (B18)

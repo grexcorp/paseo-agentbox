@@ -31,7 +31,7 @@ async function readyWith(t: TestContext, rules: Record<string, unknown>, inProce
   const host = createHost();
   if (inProcess) {
     const paseo = inProcessPaseo({ now: () => NOW, begin: async () => undefined });
-    return { ...(await ready(t, { agentSchedules: alphaWith(rules) }, {}, { host, exec: paseo.exec })), paseo };
+    return { ...(await ready(t, { agentSchedules: alphaWith(rules) }, {}, { host, runner: paseo.runner })), paseo };
   }
   return { ...(await ready(t, { agentSchedules: alphaWith(rules) }, {}, { host })), paseo: null };
 }

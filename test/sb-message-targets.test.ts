@@ -154,8 +154,8 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
     assert.deepEqual(
       route.state,
       works
-        ? { tone: "success", word: "Working", reason: null }
-        : { tone: "warning", word: "Not working", reason: pairNoteText["to-name-shared"] },
+        ? { tone: "success", word: "Working", key: "working", reason: null }
+        : { tone: "warning", word: "Not working", key: "not-working", reason: pairNoteText["to-name-shared"] },
     );
 
     // The sender is told the target, and the receiver how to reply, only where a message reaches it; else both are

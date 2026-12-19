@@ -1,7 +1,7 @@
 // Ported from Switchboard's `test/request-model.ts`; the issue, ticket and spec numbers below are Switchboard's,
 // and GLOSSARY is Switchboard's glossary. The event-sequence model for stages 2 and 3 (issue #46): the real part,
 // started as `createPlugin` starts it (`openPart`), requests over HTTP to its real listener, the fake host and the
-// in-process fake `paseo` in place of the CLI runner's exec, here in the test process. fast-check's scheduler decides when each event starts and when each Paseo call, settings
+// in-process fake `paseo` in place of the CLI runner's process runner (`runInGroup`), here in the test process. fast-check's scheduler decides when each event starts and when each Paseo call, settings
 // read and CLI call answers. Time moves only by `time` events: `setTimeout` is mocked, so a call runs
 // over its time limit exactly when such an event passes while it is still waiting, and it completes
 // whenever the scheduler releases it afterwards.
@@ -698,12 +698,12 @@ export class World {
     const who: Who = { instance: this.live, what: "plugin" };
     this.note(`plugin start #${this.live}`);
     // `openPart` starts the part before its first await: its hooks, RPCs and settings subscription are in place
-    // when it returns. The fake `paseo` takes the place of the CLI runner's exec.
+    // when it returns. The fake `paseo` takes the place of the CLI runner's process runner.
     const started = als.run(who, () =>
       openPart({
         host: this.host,
         env: { PASEO_HOME: this.host.dir, PATH: "/nonexistent", PASEO_AGENT_ID: "agent-daemon" },
-        exec: this.cli.exec,
+        runner: this.cli.runner,
         time: wallAt(() => new Date(this.clock)),
         deps: { limits: LIMITS },
       }),

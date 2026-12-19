@@ -46,7 +46,9 @@ a terminal or a setup command that the plugin cannot decide within its 15 second
 Switchboard part, which waits at most 2 of them for the agent instructions) fails, whatever *When no session can be
 fetched* says: it never starts without the services it should get. Paseo then shows *Plugin agent-vault <hook>
 failed:* and the plugin's sentence that it took too long to get the start ready and held it back, to start it
-again (`PluginLateLaunchError` in `server/stop.ts`).
+again (`PluginLateLaunchError` in `server/stop.ts`). A start the plugin fails to get ready for another reason that
+has no sentence of its own shows that it could not get the start ready and held it back, to start it again and to
+look at the plugin log, which names the cause (`HOOK_LAUNCH_FAILED`).
 
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.
@@ -249,7 +251,8 @@ says why. *More* (*Less* while open) opens the details in place, one fact per li
 version, preview address, the state as the program reported it, the project's Agent Vault services, and its Claude
 account with its mark, how the project gets it and its pill), and *Set Up Again…* and *Delete Box…*, each behind a
 dialog. The shared box is never offered for deletion. The delete dialog's option
-*Also delete files and chats* is the only way to `rm NAME --data`. *New Box…* checks the name while it is typed,
+*Also delete files and chats* is the only way to `rm NAME --data`; with it on, *Delete Box, Files and Chats* stays
+disabled until the box name is typed exactly (case counts, no spaces trimmed). *New Box…* checks the name while it is typed,
 with the same pattern as the daemon, refuses `none` and names already listed, and says which project will use
 the box.
 

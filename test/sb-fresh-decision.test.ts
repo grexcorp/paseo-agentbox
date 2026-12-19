@@ -226,7 +226,7 @@ async function withSlowList(t: TestContext) {
       await change();
     },
   });
-  const stage3 = await readyStage3(t, {}, {}, { exec: paseo.exec });
+  const stage3 = await readyStage3(t, {}, {}, { runner: paseo.runner });
   assert.equal((await stage3.create()).status, 202);
   /** The `schedule <sub>` calls the fake saw. */
   const calls = (sub: "create" | "delete") => paseo.calls.filter((call) => call.argv[1] === sub);
@@ -283,7 +283,7 @@ test("turned off while paseo schedule create runs: the schedule stays, the owner
     now: () => "2026-12-05T10:00:00.000Z",
     begin: async (call) => void (call.argv[1] === "create" ? await during() : undefined),
   });
-  const { host, create, settle } = await readyStage3(t, {}, {}, { exec: paseo.exec });
+  const { host, create, settle } = await readyStage3(t, {}, {}, { runner: paseo.runner });
   // The owner moves the job back while the create is under way; the push is decided after it.
   during = () => settle({ activeIn: "not-here" });
   const answered = create().catch(() => null);

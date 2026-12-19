@@ -1,3 +1,4 @@
+import type { JobRead } from "./sb-job-reads";
 import type { z } from "zod";
 import type { Settings as VaultSettings } from "../shared/settings";
 import {
@@ -33,6 +34,7 @@ import {
 import { openThread } from "./sb-threads-view";
 import {
   listenerFit,
+  listenerTrouble,
   ROUTE_TEXTS,
   routeRules,
   routes,
@@ -266,7 +268,7 @@ const agentScheduleProjects = (values: Settings) =>
   Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
 
 /** The card of where the job is, as the status RPC answers, under the document as saved now. */
-export function jobCardView(values: Settings, status: Known<JobStatus>): JobCardView {
+export function jobCardView(values: Settings, status: Known<JobRead>): JobCardView {
   const T = MESSAGES_TEXTS.job;
   const empty = { busy: false, actions: [], pill: null, more: null };
   const { key: phase } = phaseView(values, status);
@@ -305,7 +307,7 @@ export type { RouteState } from "./sb-routes";
 
 /** What messages between projects read besides the document, each as the tab read it. */
 export interface MessagesReads {
-  status: Known<JobStatus>;
+  status: Known<JobRead>;
   listener: Known<ListenerStatus>;
   token: Known<TokenStatus>;
   notes: Known<PairNotes>;
@@ -356,10 +358,10 @@ export function routeStates(values: Settings, reads: MessagesReads): RouteState[
  * Where the job is, as the checklist needs it: from the status once read; while it is read or can't be, `done` where the
  * document gives the job here (the listener's own read then says what is received), else still read or not known.
  */
-function phaseFor(values: Settings, status: Known<JobStatus>): PhaseKey {
-  const { key } = phaseView(values, status);
+function phaseFor(values: Settings, status: Known<JobRead>): PhaseKey {
+  const { key, settingsWritable } = phaseView(values, status);
   if (key !== "reading" && key !== "failed") return key;
-  return values.activeIn !== "not-here" ? "done" : key;
+  return settingsWritable ? "done" : key;
 }
 
 /** A checklist item that waits for where the job is, while that is still read or can't be read. */
@@ -379,13 +381,13 @@ function listenerItem(values: Settings, listener: Known<ListenerStatus>): Pick<C
   const fit = listenerFit(values, status, true);
   if (fit === "matches") return { state: "done", hint: null };
   if (fit === "moving") return { state: "checking", hint: null };
-  if (status.state !== "not-listening") return { state: "todo", hint: L.other };
+  const trouble = listenerTrouble(status);
   const hint =
-    status.reason === "missing"
+    trouble === "missing"
       ? L.missing
-      : status.reason === "address" || status.reason === "port"
+      : trouble === "refused"
         ? L.refused
-        : status.reason === "bind-failed"
+        : trouble === "bind-failed"
           ? L.bindFailed
           : L.other;
   return { state: "todo", hint };
@@ -439,12 +441,12 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
   else if (routeRules(values).size === 0) routes = { state: "todo", hint: C.routes.none };
   else {
     const states = routeStates(values, reads);
-    const working = states.filter((s) => s.word === "Working").length;
+    const working = states.filter((s) => s.key === "working").length;
     const unchecked = uncheckedBy(states);
     routes =
       working === states.length
         ? { state: "done", hint: C.routes.all(working) }
-        : states.some((s) => s.word === "Checking")
+        : states.some((s) => s.key === "checking")
           ? { state: "checking", hint: null }
           : unchecked !== null
             ? { state: "unknown", hint: C.routes.unread[unchecked] }
@@ -491,7 +493,7 @@ export interface SbTile {
 }
 
 /** The tile while this plugin does not do the job, or while where the job is can't be told: the phase's (`phaseView`). */
-function phaseTile(id: SbTile["id"], values: Settings, status: Known<JobStatus>): SbTile | null {
+function phaseTile(id: SbTile["id"], values: Settings, status: Known<JobRead>): SbTile | null {
   const { tiles } = phaseView(values, status);
   return tiles === null ? null : { id, title: tabTitle(id), ...tiles[id] };
 }
@@ -501,7 +503,7 @@ function phaseTile(id: SbTile["id"], values: Settings, status: Known<JobStatus>)
  * a look (a question about a run, or set to tidy up and gone from Paseo) or wait for their first run; the phase's
  * sentence while this plugin does not do the job.
  */
-export function runsTile(values: Settings, list: Known<ScheduleList>, status: Known<JobStatus>, now: Date): SbTile {
+export function runsTile(values: Settings, list: Known<ScheduleList>, status: Known<JobRead>, now: Date): SbTile {
   const T = MESSAGES_TEXTS.tile;
   const phased = phaseTile("runs", values, status);
   if (phased !== null) return phased;
@@ -580,8 +582,7 @@ export function messagesTile(
     values.listenAddress !== null &&
     values.listenPort !== null &&
     reads.listener.state === "read" &&
-    reads.listener.value.state === "not-listening" &&
-    reads.listener.value.reason !== "missing";
+    (listenerTrouble(reads.listener.value) ?? "missing") !== "missing";
   if (stopped) return tile("danger", "Problem", T.notReceived);
   // Routes that exist and do not work are no step left: they need a look.
   const todo = items.filter(
@@ -599,7 +600,7 @@ export function messagesTile(
   if (items.some((item) => item.state === "checking")) return tile("muted", "Checking", T.checking);
   if (items.some((item) => item.state === "unknown")) return tile("danger", "Problem", T.unknown);
   const states = routeStates(values, reads);
-  const working = states.filter((s) => s.word === "Working").length;
+  const working = states.filter((s) => s.key === "working").length;
   const parts = [T.routes(working, states.length)];
   if (reads.threads.state === "read") parts.push(T.threads(reads.threads.value.filter(openThread).length));
   const allowing = agentScheduleProjects(values);
@@ -653,7 +654,7 @@ export const LISTENER_POLL_MS = 2000;
  */
 export function listenerPollMs(
   values: Pick<Settings, "activeIn" | "stage2Enabled" | "listenAddress" | "listenPort">,
-  status: Known<JobStatus>,
+  status: Known<JobRead>,
   listener: ListenerStatus | undefined,
   answers: number,
 ): number | false {

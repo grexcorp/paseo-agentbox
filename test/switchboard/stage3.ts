@@ -43,8 +43,8 @@ export const BETA_ON = {
 export interface ReadyOptions {
   /** The fake host to start on: a new one by default, the same one for a restart on the same data. */
   host?: Host;
-  /** The in-process fake `paseo` (`inProcessPaseo(…).exec`) in place of the executable on the PATH. */
-  exec?: PartOptions["exec"];
+  /** The in-process fake `paseo` (`inProcessPaseo(…).runner`) in place of the executable on the PATH. */
+  runner?: PartOptions["runner"];
   /** The fake `paseo` an earlier start installed, kept with its schedules for a restart; a new one by default. */
   cli?: FakePaseo;
   /** The daemon's environment; by default the fake `paseo` first on the PATH and an agent ID, as below. */
@@ -82,7 +82,7 @@ export async function ready(
     time: wallAt(options.wall ?? time.now),
     host,
     env,
-    ...(options.exec ? { exec: options.exec } : {}),
+    ...(options.runner ? { runner: options.runner } : {}),
     ...(options.seed ? { seed: options.seed } : {}),
   });
   const settings = await listenOnFreePort(host, initial);
@@ -127,7 +127,7 @@ export interface InProcessPlan {
 
 /**
  * The fake `paseo` inside the test process for one test, answering as Paseo at once until the test
- * changes `plan`; its `exec` goes to `ready`. No call starts a process, so no call's duration grows with
+ * changes `plan`; its `runner` goes to `ready`. No call starts a process, so no call's duration grows with
  * the machine's load: an `ls` takes `plan.lsMs` by the clock of the RPC's `Deadline` (`REAL_CLOCK`), and only a
  * call that hangs meets its time limit. A test with a short CLI time limit uses it, so that only the call meant to
  * meet the limit does.
@@ -145,7 +145,7 @@ export function inProcess() {
       return monotonicDelay(sub === "ls" ? plan.lsMs : 0);
     },
   });
-  return { paseo, plan, exec: paseo.exec };
+  return { paseo, plan, runner: paseo.runner };
 }
 
 /**

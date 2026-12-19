@@ -11,7 +11,6 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_THREADS_KEY } from "./keys";
 import { useNav } from "./nav";
 import { useJobStatus } from "./sb-job-reads";
-import { known } from "./sb-route-reads";
 import { loaded } from "./known";
 import {
   THREAD_WORDS,
@@ -80,8 +79,8 @@ export function SbThreadsScreen(props: PluginScreenProps) {
 
 function Threads({ theme, host, navigation }: PluginScreenProps) {
   const settings = useSettings(settingsDefinition);
-  const values = settings.status === "ready" ? (settings.values ?? null) : null;
-  const status = useJobStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
+  const document = loaded(settings);
+  const status = useJobStatus(document, settings.status === "ready" ? (settings.revision ?? null) : null);
   const getThreads = useRpc(threadsRpc);
   // The key the Messages tab and the Overview read the threads under, so the three show one read.
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
@@ -91,8 +90,8 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
   const [folded, setFolded] = useState({ open: false, finished: true });
   const quiet = quietTextColor(theme.colors);
   const view = threadsView({
-    document: loaded(settings),
-    status: known(status),
+    document,
+    status,
     read: threadsRead(threads),
     at: threads.dataUpdatedAt,
     now: new Date(),

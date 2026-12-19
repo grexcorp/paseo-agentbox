@@ -17,9 +17,13 @@ catalog's error, a session's last error, the proxy CA's error, a connection test
 `shared/rpc.ts` declares it so for the daemon's handler (the app reads a string), and `errorText` in `server/stop.ts`
 gives an error as such a field shows it: an `RpcError`'s text, an Infisical error's as `infisicalFailure` gives it,
 anything else as `failure` does.
-Two ways reach Paseo outside `PluginHost.handle`, and throw only an `RpcError`: a launch hook in block mode refuses the
-start with `Agent Vault: ` and `errorText` of what failed, and a usage read of an account no longer listed names it
-through `outside`.
+The host holds the same on the other two ways to Paseo: what a hook handler (`PluginHost.addHook`) or a usage read
+(`discover`, `fetch` of `PluginHost.registerUsageSource`) throws reaches Paseo only with a text `shownText` gives (an
+`RpcError`, among them `PluginLateLaunchError`, an error of Infisical, a `DeadlineError`); anything else becomes a
+fixed text (`HOOK_LAUNCH_FAILED` for a launch hook, `RPC_FAILED` otherwise) and a log line of the hook's or the
+read's name and the error's code or class name (`rpcFailedText`). `shownText` is the one place that decides it for
+all three ways. A launch hook in block mode refuses the start on purpose with an `RpcError` of `Agent Vault: ` and
+`errorText` of what failed, and a usage read of an account no longer listed names it through `outside`.
 The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts` (that `failure`): its
 code or class name, never its message, and it never throws, so a log line built in a catch handler cannot raise a new
 error with any text.
@@ -28,8 +32,8 @@ Paseo's error code of a fixed shape, never its output (`outcome` in `server/pase
 Switchboard's *Error text outside texts.ts* is the same class for the part: its errors are built only in
 `server/switchboard/texts.ts`, every error it raises by a factory there (an RPC's on purpose an `RpcError` of
 `rpcError`), and nowhere in the part is an error's `message` or `stack` read or a literal thrown (SC5, a source check
-read as the compiler parses the code). The type holds the literal only on an RPC's way: a hook of the part
-(`agent.open.before`) lets what it throws reach Paseo, so the ban stays.
+read as the compiler parses the code). The host now filters a hook of the part (`agent.open.before`) too, so a
+literal it throws no longer reaches Paseo; the ban stays for the part's own rule that its texts live in `texts.ts`.
 Its log lines are built in `texts.ts` too; the type holds only that each is a `LogText` made by the builders, not
 where it is built.
 

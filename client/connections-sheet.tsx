@@ -1,3 +1,4 @@
+import type { JobRead } from "./sb-job-reads";
 import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -51,7 +52,7 @@ import { useDialogWrite } from "./dialog-write";
 import type { TabId } from "./nav";
 import { RoutePill } from "./route-pill";
 import { phaseWorded } from "./sb-phase";
-import type { Known } from "./known";
+import { loaded, type Known } from "./known";
 import { known } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
@@ -88,7 +89,7 @@ interface SheetWrites {
 /** The one place the Connections tab writes: the sheet's two documents, each change applied as saved by then (`updateChanged`), through one dialog write. */
 function useSheetWrites(
   document: Updatable<MessagesSettings>,
-  jobStatus: Known<JobStatus>,
+  jobStatus: Known<JobRead>,
   close: () => void,
   deleteSchedule: (scheduleId: string) => Promise<string | null>,
 ): SheetWrites {
@@ -139,7 +140,7 @@ export function ConnectionsSheet(props: SheetProps) {
   const revision = document.status === "ready" ? (document.revision ?? null) : null;
   const reads = useSheetReads(id, revision);
   // Where the job is, with the screen's key (MT6).
-  const jobStatus = known(useJobStatus(document.status === "ready" ? (document.values ?? null) : null, revision));
+  const jobStatus = useJobStatus(loaded(document), revision);
   // Paseo's lists, read again each time the sheet opens: its choices, what is gone, and when Remove may go.
   const listsRead = useSbLists(true, true);
   const writes = useSheetWrites(document, jobStatus, close, reads.remove);

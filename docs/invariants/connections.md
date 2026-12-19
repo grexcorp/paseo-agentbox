@@ -84,12 +84,17 @@ without a dot).
 While the list loads the box is being read on both tabs (no state line in Boxes, whose top line says the list is read;
 "Checking…" on the map); when the list could not be read, or the host has no box overview, no project has a box on
 either tab, and the model tells the two apart.
+An action either tab sent that the list does not show yet makes the box busy on both: the actions sent are the box
+list's (`boxSent` in `client/box-list.ts`, one store for the app, by host), not the Boxes tab's own; a box of the
+same name on another host is not busy for it.
 The Connections model takes the box from the module, not from the Boxes tab's view model.
 
 **Test:**
 
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
-  word, also while the list loads or can't be read" (`test/box-state.test.ts`)
+  word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
+  yet", "N3: an action sent at a box is busy on the host it was sent on only: a box of the same name on another host
+  stays as its list says, and the store is the same while nothing changes" (`test/box-state.test.ts`)
 - "the model's box while the list loads, without a box overview, when the call failed, and as the Boxes tab words a job
   or a folder"
 
@@ -587,10 +592,12 @@ Names and fixed words only (N2).
 - "a limit typed into its field is kept only as a whole number within its range"
 - "N2 for the sheet: no address, port, token or folder path of any document or read reaches what the sheet shows, for
   any project of any host"
-- "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects, and 100, 1000 and
-  10000 models or providers, with the cap of routes out and of approvals" and "N14: the lines of the removed projects
-  at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 projects, with the cap of rules each from a
-  removed project and the records by project full of removed ones" (`underOnLongList` in `test/linear-cost.ts`)
+- "N14: the sheet is made in linear time: each list alone from 1000 to 10000, Paseo's projects, providers and models,
+  and the routes out, the approvals, the records by project and the catalog from their caps to ten times past them, and
+  the lists a lookup joins together from 300 to 30000" and "N14: the lines of the removed projects are made in linear
+  time: 1000 and 10000 projects, the rules each from a removed project and the records by project full of removed ones
+  from their caps to ten times past them, and all three together from 300 to 30000" (`linearOnLongList` in
+  `test/linear-cost.ts`)
 - "N14: the sheet's ticks, routes, agents and labels, and the removed projects' lines, are what a walk over the
   projects, the rules and Paseo's lists finds, the first where one comes twice, in their order"
 
@@ -664,10 +671,10 @@ once, never a walk per item.
 
 **Test:**
 
-- "N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in a
-  fixed budget: 100, 1000 and 10000 providers, models or modes, 100, 300 and 1000 projects with the cap of services
-  and routes, and 1000, 10000 and 100000 of Paseo's projects" (`test/connections.sheet.test.ts`, `underOnLongList` in
-  `test/linear-cost.ts`)
+- "N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in
+  linear time: 1000 and 10000 providers, models or modes, 100 and 1000 projects with the cap of services and
+  routes, and the routes grown ten times past their cap, and 1000, 10000 and 100000 of Paseo's projects"
+  (`test/connections.sheet.test.ts`, `linearOnLongList` in `test/linear-cost.ts`)
 
 The screen (`client/connections-screen.tsx`) has no automated test beyond source checks: N7, N8, N13 (the route reads
 and their pace, one line per kind of row, the route pill's slot and its place on a phone, the tiles two by two on a
