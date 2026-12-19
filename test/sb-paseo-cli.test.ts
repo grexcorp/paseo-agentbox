@@ -21,8 +21,8 @@ import {
   type ExecOptions,
   type ScheduleCreateInput,
 } from "../server/paseo-cli";
-import { PluginStop } from "../server/stop";
-import { PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
+import { Lifetime } from "../server/lifetime";
+import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
 import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
 
@@ -62,17 +62,8 @@ function runs(home: string): string[][] {
   return lines.map((line) => JSON.parse(line) as string[]);
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function cli(env: NodeJS.ProcessEnv, exec?: Exec) {
-  const stop = new PluginStop();
+  const stop = new Lifetime();
   return { stop, cli: new PaseoCli({ stop, env, ...(exec ? { exec } : {}) }) };
 }
 
@@ -370,12 +361,15 @@ test("PC2: an exec put in its place gets the program paseo, the argv and the opt
   for (const call of calls) {
     assert.equal(call.file, "paseo");
     assert.deepEqual([...call.args], ["schedule", "ls", "--json"]);
-    assert.deepEqual(call.options, {
+    const { deadline, ...options } = call.options;
+    assert.deepEqual(options, {
       cwd: "/",
       env: { PATH: "/usr/bin" },
       maxBuffer: CLI_LIMITS.cliMaxBufferBytes,
       timeout: 1234,
     });
+    // The run's one limit, started with the same time.
+    assert.ok(deadline.left() > 0 && deadline.left() <= 1234);
   }
 });
 
@@ -474,7 +468,7 @@ test("PC5: a stop that begins kills the runs under way at once, with what they s
   const pid = Number(readFileSync(join(hang.home, "pid"), "utf8"));
   await until(() => !alive(pid), `the program ${pid} is killed`);
   // Another runner's stop, with a program that left one of its own holding the output.
-  const otherStop = new PluginStop();
+  const otherStop = new Lifetime();
   const second = new PaseoCli({ stop: otherStop, env: left.env }).run(scheduleListArgv(), limits({ cliMs: 60_000 }));
   await until(() => existsSync(join(left.home, "grandchild.pid")), "the program started its own");
   otherStop.begin();

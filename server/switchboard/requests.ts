@@ -30,6 +30,7 @@ import {
 } from "./request-decision";
 import { createSerialQueue } from "./serial";
 import type { ThreadState } from "./thread-state";
+import type { PartTime } from "./within";
 import type { Settings } from "../../shared/switchboard/settings";
 import {
   RESPONSES,
@@ -71,6 +72,8 @@ interface RequestDeps {
   /** Whether the part does the job under `settings`. */
   active(settings: Settings): boolean;
   now(): Date;
+  /** The plugin's lifetime, for each write's own time limit. */
+  time: PartTime;
   /** The part's log; the lines are built in `texts.ts`. */
   log(line: LogText): void;
 }
@@ -392,6 +395,7 @@ export function createRequestHandler(deps: RequestDeps): (req: IncomingMessage, 
       active: deps.active,
       counted,
       clock: deps.now,
+      time: deps.time,
       secret,
       threads,
       limits: deps.limits,

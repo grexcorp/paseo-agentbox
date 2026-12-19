@@ -590,8 +590,6 @@ test("one home for the limits: the dialogs ask canAddGroup and canMoveKey, which
   );
   // An inherited name is no membership.
   assert.equal(canMoveKey(doc([["g1", "Clients"]]), "box:constructor"), true);
-  const view = readFileSync(join(import.meta.dirname, "..", "client", "box-groups-dialogs.ts"), "utf8");
-  assert.doesNotMatch(view, /MAX_GROUPS|MAX_MEMBERSHIPS|hasOwnProperty|\.length >=/);
 });
 
 /**

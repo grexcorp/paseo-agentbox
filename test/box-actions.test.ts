@@ -20,7 +20,7 @@ import {
 import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
-import { createHarness, until, waitAsLongAgain, boundChecked } from "./harness";
+import { createHarness, until, waitAsLongAgain, boundChecked, alive } from "./harness";
 import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
 
@@ -879,15 +879,6 @@ test("B15: without the variable, the action call answers unavailable and runs no
   await stop();
   assert.deepEqual(runs(dir), []);
 });
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 test("B16: once the stop has begun no action starts a program; a job under way is killed with its group", async () => {
   const dir = runDir();

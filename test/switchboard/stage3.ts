@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
 import { inProcessPaseo, installFakePaseo, type CliCall, type FakePaseo, type InProcessAnswer } from "./fake-paseo";
-import { createHost, type FakeProject, type Host, type PartOptions } from "./harness";
+import { createHost, wallAt, type FakeProject, type Host, type PartOptions } from "./harness";
 import { REAL_CLOCK } from "../../server/time";
 import { addRun } from "./runs";
 import { NOW, TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start } from "./stage2";
@@ -51,6 +51,8 @@ export interface ReadyOptions {
   env?: NodeJS.ProcessEnv;
   /** Fills the data folder before the start (`PartOptions.seed`). */
   seed?: PartOptions["seed"];
+  /** The wall clock the part reads; by default that of the `time` `ready` answers, which the test moves by hand. */
+  wall?: () => Date;
 }
 
 /**
@@ -76,17 +78,13 @@ export async function ready(
     ...over,
   };
   const env = options.env ?? { PASEO_HOME: host.dir, PATH: cli.path, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
-  const started = await start(
-    t,
-    initial,
-    { now: time.now, ...deps },
-    {
-      host,
-      env,
-      ...(options.exec ? { exec: options.exec } : {}),
-      ...(options.seed ? { seed: options.seed } : {}),
-    },
-  );
+  const started = await start(t, initial, deps, {
+    time: wallAt(options.wall ?? time.now),
+    host,
+    env,
+    ...(options.exec ? { exec: options.exec } : {}),
+    ...(options.seed ? { seed: options.seed } : {}),
+  });
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });

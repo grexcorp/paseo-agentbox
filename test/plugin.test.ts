@@ -2445,3 +2445,30 @@ test("the plugin runs on the time it is given: a hook handler that hands its wor
   await looked();
   assert.deepEqual(logs, [], "its bound, measured on the same time, was kept");
 });
+
+test("work that outlives its lease ends on the plugin's time: a session request that never answers is given up 15 s later on the time given", async (t) => {
+  const { clock, advance } = manualClock();
+  const signals: AbortSignal[] = [];
+  const { h, stop } = start(
+    { defaultServices: ["test-b"] },
+    {
+      time: clock,
+      createApi: (s: Settings) =>
+        mockClient(s, () => ({
+          createSession: (_input, signal) => {
+            if (signal) signals.push(signal);
+            return new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(noAnswer())));
+          },
+        })),
+    },
+  );
+  t.after(stop);
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await until(() => signals.length === 1, "the launch asked for a session");
+  const asked = nth(signals, 0);
+  advance(14_999);
+  assert.equal(asked.aborted, false, "still under way before its 15 s on the time given");
+  advance(1);
+  assert.equal(asked.aborted, true, "given up once its 15 s passed on the time given");
+  await settlesWithin(launch, "the launch", 1_000);
+});

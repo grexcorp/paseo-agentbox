@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import { createHmac } from "node:crypto";
 import { settle } from "./harness";
-import type { FakeProject, Host } from "./switchboard/harness";
+import { wallAt, type FakeProject, type Host } from "./switchboard/harness";
 import {
   NOW,
   TOKEN,
@@ -53,7 +53,7 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
     rateLimitPerHour: 100,
     ...over,
   };
-  const { host } = await start(t, initial, { now: time.now, ...deps });
+  const { host } = await start(t, initial, deps, { time: wallAt(time.now) });
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
