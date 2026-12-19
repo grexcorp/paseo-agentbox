@@ -187,6 +187,18 @@ test("box mode: the explorer lists a box project, without the link out of it", a
   assert.deepEqual(names, ["link-in", "race", "secret.txt", "sub"]);
 });
 
+test("box mode: a PASEO_HOME inside a data root refuses the start, as the box could change the daemon's config", () => {
+  const inside = join(project, ".paseo");
+  inBox("mkdir /projects/p1/.paseo");
+  const r = spawnSync(STARTER, ["--home", inside, "--root", projects, "--paseo", PASEO], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.equal(r.status, 78, r.stderr);
+  assert.match(r.stderr, /^Box mode: PASEO_HOME .* lies in the data root .*; nothing was started\.$/m);
+  inBox("rmdir /projects/p1/.paseo");
+});
+
 test("box mode: the explorer reads a 0600 file the box wrote", async () => {
   const file = await c().readFile(project, "secret.txt");
   assert.equal(Buffer.from(file.bytes).toString(), "secret\n");
