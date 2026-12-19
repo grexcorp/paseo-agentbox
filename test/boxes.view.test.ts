@@ -61,7 +61,7 @@ import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, 
 import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { sourcesIn } from "./sources";
-import { linearOnLongList } from "./linear-cost";
+import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -1864,9 +1864,10 @@ test("without a box overview the groups button stays in the top line, as Move st
  * The view of `n` projects, each in a folder `box-NNNNN`, beside a box list and a job list as long as the projects (the
  * client's schema caps neither; the server keeps the first `MAX_BOXES` boxes), its profiles at their cap, and the
  * groups document at its caps: `MAX_GROUPS` groups and `MAX_MEMBERSHIPS` rows in them. Paseo's project list has no cap,
- * so the sizes go far past any real host. The view is made twice, from the box list and while it loads. The profiles
- * stay at their cap, which the box list's schema holds (`shared/rpc.ts`): each row offers all of them, so its select
- * grows with them by right.
+ * so the sizes go far past any real host. The budget is in milliseconds for the view made twice, from the box list and
+ * while it loads. Measured on a quiet machine at the sizes: about 50, 80 and 300 ms, and 820 ms at 30,000; with a walk
+ * per project over the boxes about 1200 ms at the last size, and with a walk per row over the jobs over the budget
+ * from 3000 on.
  *
  * Input shapes (docs/classes/more-than-linear-work.md): every list grows with `n` (projects, boxes, jobs); the groups
  * stand at their caps, which the schema holds. The hit is at the end or missing: the boxes are named for every second
@@ -1875,10 +1876,19 @@ test("without a box overview the groups button stays in the top line, as Move st
  * project shares its folder with the one before (`folders`), every tenth box is listed twice (`namesTwice`, the rows
  * keyed by `boxRowKey`), and every job name comes twice (`jobsByName` keeps the first). Chains do not apply: no entry
  * refers to another.
+ *
+ * B10 keeps a budget in milliseconds rather than a bound on growth (`linearOnLongList`): a row is several microseconds
+ * of work, a walk per row over the boxes or the jobs a cheap comparison per entry, so from 1000 to 10000 projects such
+ * a walk took 1.2 to 1.7 times the bound on growth (1.3 times from 1000 to 30000), short of the twice a cost test must
+ * reach; that would take about 100,000 projects.
  */
-const VIEW_SIZES = [1000, 3000, 10_000];
+const VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
+  [1000, 120],
+  [3000, 250],
+  [10_000, 700],
+];
 
-test("B10: the view of the projects at the schema's limits is made in linear time: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
+test("B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
   const pad = (i: number) => String(i).padStart(5, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   const profiles = range(MAX_PROFILES).map((i) => ({ name: `prof-${i}`, title: `Profile ${i}`, about: "" }));
@@ -1913,10 +1923,10 @@ test("B10: the view of the projects at the schema's limits is made in linear tim
     others.some((r) => r.key.endsWith("/2")),
     "a name twice",
   );
-  linearOnLongList(
+  underOnLongList(
     "boxesView",
     `projects, as many boxes and jobs, and the groups at their caps`,
-    VIEW_SIZES,
+    VIEW_BUDGETS,
     lists,
     (l) => {
       boxesView(l.projects, l.full, NOW, NO_TAB_STATE, g);
@@ -1953,15 +1963,18 @@ test("the change dialog finds the value chosen in its select's options in one pa
 /**
  * The lists of the Claude status, which no schema caps: grown far past what the server keeps (48 checks per account, 12
  * per model, models agents used in the last week). The card is made from every account's, about 80 ms at 1000 and 800
- * ms at 10,000; a walk of the checks per model took 2.7 s at 1000.
+ * ms at 10,000. They start at 100, where linear work takes a few milliseconds, and the next is thirty times that: a
+ * walk of the general checks per model checked took 2.9 s at 1000 and only 1.6 times its bound at 3000 timed from
+ * 1000; timed from 100 it is stopped at its deadline at 3000.
  */
-const CLAUDE_SIZES = [1000, 3000, 10_000];
+const CLAUDE_SIZES = [100, 3000, 10_000];
 
 /** A project's Agent Vault lists, which no schema caps, far past the Agent Vault's own: under 1, 4 and 50 ms. */
 const SERVICES_SIZES = [1000, 10_000, 100_000];
 
 /**
- * Five New Box checks (one per keystroke): about 4, 7 and 30 ms.
+ * Five New Box checks (one per keystroke): about 4 and 30 ms. Tenfold in one step: a walk per name over the names
+ * taken was 1.7 times its bound at 3000 and is stopped at its deadline at 10000.
  *
  * Input shapes of the B24 test (docs/classes/more-than-linear-work.md). The Claude card: every list grows with `n`
  * (checks, models, the checks of one model, agents); the accounts and projects stand at their caps, which the
@@ -1972,9 +1985,9 @@ const SERVICES_SIZES = [1000, 10_000, 100_000];
  * names looked for are the last of their list, used by no list at all, or shared by two projects (half the projects
  * share one folder); duplicates and chains do not apply beyond that shared folder: no entry refers to another.
  */
-const NEW_BOX_SIZES = [1000, 3000, 10_000];
+const NEW_BOX_SIZES = [1000, 10_000];
 
-test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time: 1000, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects, boxes, jobs and names sent", () => {
+test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000 and 10000 projects, boxes, jobs and names sent", () => {
   const pad = (i: number) => String(i).padStart(6, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   // The accounts do not grow with the other lists: they stay at `MAX_ACCOUNTS`, the schema's bound for the class
