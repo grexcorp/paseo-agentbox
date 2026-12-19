@@ -27,7 +27,7 @@ import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
 import { createHarness, PROCESS_START_MS, until, waitAsLongAgain, boundChecked, alive } from "./harness";
 import { outside } from "../server/log-text";
-import { boxFixture, unsafeLayouts } from "./box-fixtures";
+import { boxFixture, unsafeLayouts, nodeFolder } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
 
@@ -41,8 +41,8 @@ import { Lifetime } from "../server/lifetime";
 
 /** A copy of a fixture in a folder with known rights, as B26's check wants it (test/box-fixtures.ts). */
 const fixture = boxFixture;
-/** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
-const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+/** A safe folder with node (nodeFolder), so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
+const PATH = `${nodeFolder()}:/usr/bin:/bin`;
 const runDir = () => mkdtempSync(join(tmpdir(), "av-box-"));
 
 function source(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {

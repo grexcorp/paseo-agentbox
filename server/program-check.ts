@@ -9,10 +9,14 @@ import { isAbsolute, posix } from "node:path";
  * with the sticky bit and owned by root (such as /tmp). It holds along the path as written (a symlink in the last part
  * not followed: its owner counts, its mode means nothing) and along the path after resolving symlinks, the file
  * included, which has to be a regular file; a symlink among the folders as written has to belong to root or the
- * daemon's user too. The answer is the resolved path, the one checked, so the start follows no link again. For a bare name, the plugin looks it up on PATH itself like execvp (the
- * first entry with an executable regular file of that name), and every PATH folder searched before the match is
- * checked as a folder; an empty or relative entry before it is refused. Anything a stat call refuses is a refusal
- * with its error code; only a program that is not there is no refusal, it cannot start as before.
+ * daemon's user too. The answer is the resolved path, the one checked, so the start follows no link again. Every
+ * folder of the PATH the program gets is checked first, for an absolute path and a bare name alike: the program
+ * searches the whole PATH itself (`#!/usr/bin/env node`, a box command that starts `podman`), so what it can find
+ * there lies in checked folders. An entry itself is held to a stricter rule (no sticky exception), one that is not
+ * there passes only when nobody else can make it, and an empty or relative entry anywhere is refused. A bare name the plugin then looks
+ * up on that PATH itself like execvp (the first entry with an executable regular file of that name). Anything a stat
+ * call refuses is a refusal with its error code; only a program that is not there is no refusal, it cannot start as
+ * before.
  */
 
 /** Why a program is refused, in the fixed words the daemon log gives after the path. */
@@ -130,15 +134,48 @@ async function checkFolders(
 }
 
 /**
- * A PATH folder searched before the match: the folders as written and after resolving symlinks. One that is not
- * there holds nothing to start, and its folders above it were safe, so nobody else can make it.
+ * A PATH entry. The program may look any name up in it, so the folder itself lets nobody else add a file: not writable
+ * by group or others, the sticky bit no exception (it only keeps others from removing one). Its folders as written
+ * pass the folder rule (a sticky folder above it is fine), and so does the folder it resolves to with every folder
+ * above that. An entry that is not there holds nothing to start as long as nobody else can make it: the nearest folder
+ * above it that is there is held to the entry's rule instead. A symlink on the way that points nowhere or to no
+ * folder is refused, as whoever may make or replace its target could fill it.
  */
-async function checkSearchedFolder(folder: string, uid: number, facts: FileFacts): Promise<Verdict> {
-  const written = await checkFolders(prefixes(folder), uid, facts, () => OK);
-  if (!written.ok) return written;
-  const real = await facts.realpath(folder);
-  if (!real.ok) return absent(real.code) ? OK : refuse(folder, cannotBeChecked(real.code));
-  return checkFolders(prefixes(real.path), uid, facts, () => OK);
+async function checkPathEntry(entry: string, uid: number, facts: FileFacts): Promise<Verdict> {
+  if (!isAbsolute(entry)) return refuse(entry, REFUSAL.notAbsoluteEntry);
+  // The deepest folder of the entry as written that is there: the entry itself, or the nearest one above it.
+  let nearest = "/";
+  for (const folder of prefixes(entry)) {
+    const own = await facts.lstat(folder);
+    if (!own.ok) {
+      if (absent(own.code)) break;
+      return refuse(folder, cannotBeChecked(own.code));
+    }
+    if (own.type === "symlink" && !ownerOk(own.uid, uid)) return refuse(folder, REFUSAL.otherUser);
+    const part = own.type === "symlink" ? await facts.stat(folder) : own;
+    if (!part.ok) {
+      // A symlink that points nowhere: its target could be made by anybody who may write where it points.
+      if (absent(part.code) && own.type !== "symlink") break;
+      return refuse(folder, cannotBeChecked(part.code));
+    }
+    if (part.type !== "directory") {
+      // A symlink to a file: whoever may replace the file with a folder could fill the entry.
+      if (own.type === "symlink") return refuse(folder, cannotBeChecked("ENOTDIR"));
+      break;
+    }
+    const verdict = judgeFolder(folder, part, uid);
+    if (!verdict.ok) return verdict;
+    nearest = folder;
+  }
+  const real = await facts.realpath(nearest);
+  if (!real.ok) return refuse(nearest, cannotBeChecked(real.code));
+  const folders = await checkFolders(prefixes(real.path), uid, facts, (code) =>
+    refuse(real.path, cannotBeChecked(code)),
+  );
+  if (!folders.ok) return folders;
+  const self = await facts.stat(real.path);
+  if (!self.ok) return refuse(real.path, cannotBeChecked(self.code));
+  return (self.mode & 0o022) !== 0 ? refuse(real.path, REFUSAL.writable) : OK;
 }
 
 /**
@@ -174,19 +211,20 @@ export async function checkProgram(request: ProgramRequest, facts: FileFacts = d
   const { program, uid } = request;
   if (uid === undefined || !Number.isSafeInteger(uid) || uid < 0)
     return { ok: false, kind: "refused", path: program, reason: REFUSAL.ownerUnknown };
-  if (isAbsolute(program)) {
-    return checkFile(program, uid, facts);
+  // An empty PATH is one empty entry, as execvp reads it.
+  const entries = request.pathValue === undefined ? [] : request.pathValue.split(":");
+  for (const entry of entries) {
+    const verdict = await checkPathEntry(entry, uid, facts);
+    if (!verdict.ok) return verdict.check;
   }
-  if (!bareName(program) || request.pathValue === undefined) return { ok: false, kind: "notFound", code: "ENOENT" };
-  for (const entry of request.pathValue.split(":")) {
-    if (!isAbsolute(entry)) return { ok: false, kind: "refused", path: entry, reason: REFUSAL.notAbsoluteEntry };
+  if (isAbsolute(program)) return checkFile(program, uid, facts);
+  if (!bareName(program)) return { ok: false, kind: "notFound", code: "ENOENT" };
+  for (const entry of entries) {
     const candidate = posix.join(entry, program);
     const found = await facts.stat(candidate);
     if (found.ok && found.type === "file" && (await facts.executable(candidate))) {
       return checkFile(candidate, uid, facts);
     }
-    const verdict = await checkSearchedFolder(entry, uid, facts);
-    if (!verdict.ok) return verdict.check;
   }
   return { ok: false, kind: "notFound", code: "ENOENT" };
 }
