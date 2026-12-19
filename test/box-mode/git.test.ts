@@ -90,9 +90,6 @@ function makeRepos(l: Layout): void {
   writeFileSync(join(hooked, "a.txt"), "one\n");
   git(hooked, "add", ".");
   git(hooked, "commit", "-qm", "first commit");
-  for (const hook of ["pre-commit", "commit-msg", "post-commit", "reference-transaction", "post-checkout"]) {
-    marking(hooked, join(hooked, ".git", "hooks", hook));
-  }
   git(hooked, "config", "core.sshCommand", marking(hooked, join(hooked, "ssh")));
   git(hooked, "config", "credential.helper", marking(hooked, join(hooked, "credential")));
   git(hooked, "config", "user.name", "Box");
@@ -100,6 +97,10 @@ function makeRepos(l: Layout): void {
   git(hooked, "remote", "add", "origin", "ssh://git@192.0.2.10/repo.git");
   git(hooked, "update-ref", "refs/remotes/origin/main", "HEAD");
   git(hooked, "branch", "-q", "--set-upstream-to=origin/main", "main");
+  // Last: the host's git of this setup would run them.
+  for (const hook of ["pre-commit", "commit-msg", "post-commit", "reference-transaction", "post-checkout"]) {
+    marking(hooked, join(hooked, ".git", "hooks", hook));
+  }
 
   // plain: a normal repository.
   const plain = join(l.projects, "plain");
@@ -163,6 +164,13 @@ function ranAnything(): string[] {
     .filter((line) => line !== "");
 }
 
+/** The daemon's log file in PASEO_HOME, as the box's uid may read it ("" while there is none). */
+function daemonLog(): string {
+  assert.ok(daemon, "no daemon");
+  const r = spawnSync("podman", ["unshare", "cat", join(daemon.home, "daemon.log")], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout : "";
+}
+
 /** Each file and folder under `outside` with its kind, size and time of change, as the box's uid sees them. */
 function outsideState(): string[] {
   assert.ok(layout, "no layout");
@@ -178,8 +186,8 @@ before(async () => {
       layout = l;
       makeRepos(l);
     },
-    // Debug lines show each background fetch round ("Running background git fetch").
-    config: { log: { level: "debug" } },
+    // Debug lines show each background fetch round ("Running background git fetch"), on stdout and in daemon.log.
+    config: { log: { level: "debug", file: { level: "debug" } } },
   });
 });
 
@@ -269,8 +277,10 @@ async function pointsOutside(name: "pointer" | "common"): Promise<void> {
 
   assert.ok(layout);
   const worktree = join(layout.worktrees, `${name}-wt`);
+  // Paseo removes only a worktree it made; this one, made outside Paseo, it leaves where it is.
   const archived = await c().archivePaseoWorktree({ worktreePath: worktree, repoRoot: repo, force: true });
-  assert.equal(archived.success, false, JSON.stringify(archived));
+  assert.notEqual(archived.removedDirectory, true, JSON.stringify(archived));
+  assert.ok(daemon.inBox(`ls /worktrees/${name}-wt`).includes("a.txt"), "the worktree is still there");
 
   daemon.inBox(`printf 'two\\n' >> /projects/${name}/a.txt`);
   const commit = await c().checkoutCommit(repo, { message: "commit from the app", addAll: true });
@@ -299,9 +309,18 @@ test("box mode git: Paseo's fetch every 3 minutes shows no error, round after ro
   await c().openProject(hooked);
   const status = await c().getCheckoutStatus(hooked);
   assert.equal(status.error, null, JSON.stringify(status));
-  const rounds = () => daemon?.output().split("Running background git fetch").length ?? 1;
-  await until(() => rounds() - 1 >= 2, "two background fetch rounds", { timeoutMs: FETCH_ROUNDS_MS, everyMs: 5_000 });
-  assert.doesNotMatch(daemon.output(), /Background git fetch (failed|paused)/);
+  const log = () => `${daemon?.output() ?? ""}\n${daemonLog()}`;
+  const rounds = () => log().split("Running background git fetch").length - 1;
+  await until(() => rounds() >= 2, "two background fetch rounds", { timeoutMs: FETCH_ROUNDS_MS, everyMs: 5_000 }).catch(
+    (error: unknown) => {
+      const lines = log()
+        .split("\n")
+        .filter((line) => /fetch|hooked/i.test(line))
+        .slice(-30);
+      throw new Error(`${String(error)}; ${rounds()} rounds; the log's lines on it:\n${lines.join("\n")}`);
+    },
+  );
+  assert.doesNotMatch(log(), /Background git fetch (failed|paused)/);
   const after = await c().getCheckoutStatus(hooked);
   assert.equal(after.error, null, JSON.stringify(after));
   assert.deepEqual(ranAnything(), []);
