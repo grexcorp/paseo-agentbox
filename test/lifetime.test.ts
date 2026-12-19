@@ -479,21 +479,26 @@ test("lifetime: a hook handler that hands its work on answers at its bound on th
 
 test("lifetime: work that outlives a call starts only from an owner's registration, never from the lifetime itself", () => {
   const lifetime = new Lifetime({ clock: manualClock().clock });
-  // @ts-expect-error: background work is started only from the object `own` answers
-  lifetime.background(() => Promise.resolve());
-  // @ts-expect-error: as is a one-off task
-  lifetime.later(1, () => undefined);
-  // @ts-expect-error: as is a repeating one
-  lifetime.every(1, () => undefined);
-  // @ts-expect-error: and the signal of the stop's begin, which a part would hang its own work on
-  void lifetime.signal;
-  // @ts-expect-error: and a hook's answer within its bound, which hands its work on as background work
-  void lifetime.answerWithin(1, () => Promise.resolve());
+  /** A part that takes the whole lifetime and tries to start work past a call: the typecheck refuses each line. */
+  const part = (whole: Lifetime) => {
+    // @ts-expect-error: background work is started only from the object `own` answers
+    whole.background(() => Promise.resolve());
+    // @ts-expect-error: as is a one-off task
+    whole.later(1, () => undefined);
+    // @ts-expect-error: as is a repeating one
+    whole.every(1, () => undefined);
+    // @ts-expect-error: and the signal of the stop's begin, which a part would hang its own work on
+    void whole.signal;
+    // @ts-expect-error: and a hook's answer within its bound, which hands its work on as background work
+    void whole.answerWithin(1, () => Promise.resolve());
+  };
   /** A part that starts background work: it takes a registration. */
-  const part = (registration: Registration) => registration.begun;
+  const registered = (registration: Registration) => registration.begun;
   // @ts-expect-error: the whole lifetime is no registration, so a part that takes one cannot be handed it instead
-  part(lifetime);
-  part(lifetime.own("begin", () => undefined));
+  const refused = () => registered(lifetime);
+  assert.equal(typeof part, "function");
+  assert.equal(typeof refused, "function");
+  assert.equal(registered(lifetime.own("begin", () => undefined)), false);
 });
 
 test("lifetime: the stop's write phase begins once every call under way and the work it handed on have ended", async () => {
