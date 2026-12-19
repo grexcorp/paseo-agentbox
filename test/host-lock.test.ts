@@ -1,19 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HostLock, LeaseEndedError, LockWaitAbortedError, SerialQueue } from "../server/host-lock";
+import { Lifetime } from "../server/lifetime";
 import { SharedRead } from "../server/shared-read";
 import { nth } from "./harness";
+import { manualClock } from "./manual-clock";
 
 const tick = () => new Promise((r) => setImmediate(r));
+/** The signal of a deadline of a lifetime that never runs out. */
+const open = () => new Lifetime().deadline(Infinity).signal(Infinity);
 
 test("host lock: exclusive waits for shared leases and keeps later ones out", async () => {
   const lock = new HostLock();
   const order: string[] = [];
-  const a = await lock.shared();
+  const a = await lock.shared(open());
   const ex = lock.exclusive(async () => {
     order.push("exclusive");
   });
-  const later = lock.shared().then((lease) => {
+  const later = lock.shared(open()).then((lease) => {
     order.push("later shared");
     lease.release();
   });
@@ -28,23 +32,46 @@ test("host lock: exclusive waits for shared leases and keeps later ones out", as
   assert.deepEqual(order, ["exclusive", "later shared"]);
 });
 
-test("host lock: exclusive runs one after another; an aborted wait leaves the queue", async () => {
+test("host lock: exclusive runs one after another; a wait whose deadline passes leaves the queue; a lease ends at its deadline", async () => {
+  const { clock, advance } = manualClock();
+  const lifetime = new Lifetime({ clock });
   const lock = new HostLock();
   const order: string[] = [];
   let release!: () => void;
   const first = lock.exclusive(() => new Promise<void>((r) => (release = r)).then(() => void order.push("first")));
   const second = lock.exclusive(async () => void order.push("second"));
-  const controller = new AbortController();
-  const waiting = lock.shared(controller.signal);
-  controller.abort();
+  let gaveUp = false;
+  const waiting = lock.shared(lifetime.deadline(100).signal(Infinity));
+  waiting.catch(() => (gaveUp = true));
+  advance(99);
+  await tick();
+  assert.equal(gaveUp, false, "still waiting before its deadline");
+  advance(1);
   await assert.rejects(waiting, LockWaitAbortedError);
+  await assert.rejects(
+    lock.shared(lifetime.deadline(0).signal(Infinity)),
+    LockWaitAbortedError,
+    "a deadline already passed",
+  );
   await tick();
   release();
   await Promise.all([first, second]);
   assert.deepEqual(order, ["first", "second"]);
-  const lease = await lock.shared();
-  lease.release();
+  const lease = await lock.shared(lifetime.deadline(50).signal(Infinity));
+  const fork = lease.fork();
+  advance(49);
+  assert.equal(lease.active, true, "held before its deadline");
+  advance(1);
+  assert.equal(lease.active, false, "ended at its deadline on the lifetime's clock");
   assert.throws(() => lease.fork(), LeaseEndedError);
+  assert.equal(fork.active, true, "a fork is work that outlives the lease and ends in its own turn");
+  let ran = false;
+  const after = lock.exclusive(async () => void (ran = true));
+  await tick();
+  assert.equal(ran, false, "the fork still counts");
+  fork.release();
+  await after;
+  assert.equal(ran, true);
 });
 
 test("serial queue: one item at a time, in order, failures do not stop it", async () => {
