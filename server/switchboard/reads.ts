@@ -140,7 +140,10 @@ const PAGE_SIZE = 200;
 /** The most pages read; a host with more agents than this counts as unknown. */
 const MAX_PAGES = 50;
 
-/** One Paseo call under `time`: begun only while its deadline has not passed, limited to `paseoMs` within what is left of it. */
+/**
+ * One Paseo call under `time`: begun only while its deadline has not passed, limited to `paseoMs` within what is left
+ * of it.
+ */
 const paseoCall = <T>(time: ReadTime, call: () => Promise<T>): Promise<T> =>
   within(time.deadline.run(time.paseoMs, call));
 

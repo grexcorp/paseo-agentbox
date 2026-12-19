@@ -144,6 +144,12 @@ function timedWrite<T>(
   return result;
 }
 
+/**
+ * No deadline beyond a write's own limit, on the plugin's clock: for a write that only undoes what its request did
+ * (`discardMessageAgent`, the archive of a late agent), made whatever is left of the request's own.
+ */
+const undoing = (time: PartTime): Deadline => time.deadline(Infinity);
+
 // ---- stage 1 ----
 
 export interface RunWriteDeps extends RunDecisionDeps {
@@ -459,8 +465,7 @@ async function archiveLate(
   try {
     await timedWrite(
       ctx.time,
-      // No deadline but the write's own limit: it only undoes what its request did, whatever is left of the request's.
-      ctx.time.deadline(Infinity),
+      undoing(ctx.time),
       () => ctx.paseo.agents.ref(agentId).archive(),
       ctx.limits.paseoCallMs,
       "takes-rights-away",
@@ -549,8 +554,7 @@ export async function discardMessageAgent(
     try {
       await timedWrite(
         ctx.time,
-        // No deadline but the write's own limit: it only undoes what its request did, whatever is left of the request's.
-        ctx.time.deadline(Infinity),
+        undoing(ctx.time),
         () => ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }),
         ctx.limits.paseoCallMs,
         "takes-rights-away",
@@ -564,8 +568,7 @@ export async function discardMessageAgent(
   try {
     await timedWrite(
       ctx.time,
-      // No deadline but the write's own limit: it only undoes what its request did, whatever is left of the request's.
-      ctx.time.deadline(Infinity),
+      undoing(ctx.time),
       () => ctx.paseo.agents.ref(agentId).archive(),
       ctx.limits.paseoCallMs,
       "takes-rights-away",

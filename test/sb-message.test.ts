@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import { createHmac } from "node:crypto";
 import { connect, type Socket } from "node:net";
-import { settlesWithin } from "./harness";
+import { settlesWithin, until } from "./harness";
+import { manualClock } from "./manual-clock";
 import { wallAt, type FakeProject, type PartOptions } from "./switchboard/harness";
 import {
   NOW,
@@ -420,7 +421,11 @@ test("if writing the record does not finish in time, the agent is archived and t
 // removal is applied after the late write. The wrapper below keeps that order for the message agent.
 test("a thread record write that completes after its time limit leaves no thread record on the discarded agent", async (t) => {
   const LIMIT_MS = 200;
-  const { host, message } = await ready(t, {}, { limits: { paseoCallMs: LIMIT_MS } });
+  const manual = manualClock({ wall: Date.parse(NOW) });
+  const { host, message } = await ready(t, {}, { limits: { paseoCallMs: LIMIT_MS } }, { time: manual.clock });
+  /** Set once the record write reached Paseo; `complete` lets Paseo apply it. */
+  let writing = false;
+  let complete: () => void = () => undefined;
   let tail: Promise<unknown> = Promise.resolve();
   const inOrder = <T>(change: () => Promise<T>): Promise<T> => {
     const result = tail.then(change);
@@ -435,14 +440,21 @@ test("a thread record write that completes after its time limit leaves no thread
     // Paseo applies the record write only after the plugin's time limit; every later change waits for it.
     handle.setMetadata = (patch) =>
       inOrder(async () => {
-        if (patch["switchboard/thread"] !== null) await new Promise((resolve) => setTimeout(resolve, 3 * LIMIT_MS));
+        if (patch["switchboard/thread"] !== null) {
+          writing = true;
+          await new Promise<void>((resolve) => (complete = resolve));
+        }
         return setMetadata(patch);
       });
     handle.archive = () => inOrder(() => archive());
     return handle;
   };
-  const reply = await message({ to: "Beta", text: "please check the invoice" });
+  const replied = message({ to: "Beta", text: "please check the invoice" });
+  await until(() => writing, "the record write reached Paseo");
+  manual.advance(LIMIT_MS);
+  const reply = await replied;
   assert.equal(reply.status, 404, "the record write ran over its time limit: refused");
+  complete();
   await waitFor(() => host.agents.get("created-1")!.archivedAt != null, "the message agent archived");
   assert.equal(
     host.agents.get("created-1")!.metadata["switchboard/thread"],

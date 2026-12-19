@@ -6,8 +6,8 @@
 // archives its agents. Where a blocker test relies on a behaviour, its doc comment names the Paseo 0.18.2
 // source (paths under `packages/server/src/server/` unless said otherwise). Notifications are recorded and
 // answer as `notify.result` says (sent, deduplicated, rate_limited, suppressed from Paseo 0.21.0 on, a
-// status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `Lifetime` and its
-// `host`, with a data folder and the one runner of Paseo's CLI.
+// status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as
+// `createPlugin` does: through a `Lifetime` and its `host`, with a data folder and the one runner of Paseo's CLI.
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -941,7 +941,10 @@ export interface PartOptions {
   exec?: Exec;
   /** Any other of the part's deps. */
   deps?: Partial<Omit<SwitchboardDeps, "data" | "stop" | "cli">>;
-  /** The clock the plugin's lifetime runs on, and with it the part: the real one by default (`wallAt` for a set wall clock). */
+  /**
+   * The clock the plugin's lifetime runs on, and with it the part: the real one by default (`wallAt` for a set wall
+   * clock).
+   */
   time?: Clock;
   /** Fills the data folder (`<host folder>/data`, not made yet) before the start. */
   seed?: (dataDir: string) => void;
@@ -1001,7 +1004,9 @@ function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessE
   }
 }
 
-/** The real clock with the wall clock `wall`: time limits run as in production, the part reads its dates from `wall`. */
+/**
+ * The real clock with the wall clock `wall`: time limits run as in production, the part reads its dates from `wall`.
+ */
 export function wallAt(wall: () => Date): Clock {
   return { now: REAL_CLOCK.now, timer: REAL_CLOCK.timer, wall };
 }
@@ -1021,8 +1026,8 @@ export interface StartedPart {
 }
 
 /**
- * Starts the part as `createPlugin` does: a `Lifetime` on the test's clock, its `host` over the fake server, a data folder
- * and a `PaseoCli` under that stop, then `createSwitchboard`. The test stops it when it ends.
+ * Starts the part as `createPlugin` does: a `Lifetime` on the test's clock, its `host` over the fake server, a data
+ * folder and a `PaseoCli` under that stop, then `createSwitchboard`. The test stops it when it ends.
  */
 export async function startPart(t: TestContext, options: PartOptions = {}): Promise<StartedPart> {
   const started = await openPart(options);

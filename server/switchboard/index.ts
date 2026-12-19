@@ -181,8 +181,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   /**
    * The reads of one turn's end under the turn handler's one time limit, a deadline started when the handler begins
-   * (a deadline of the plugin's lifetime, on its monotonic clock): each read gets what is left of it (no more than its own limit), so
-   * the reads together never exceed it, and a read or write begun after it fails closed without a call.
+   * (a deadline of the plugin's lifetime, on its monotonic clock): each read gets what is left of it (no more than its
+   * own limit), so the reads together never exceed it, and a read or write begun after it fails closed without a call.
    */
   const turnTime = (): ReadTime => ({
     deadline: stop.deadline(limits.turnAfterMs),

@@ -36,12 +36,13 @@ import { messageOf } from "../shared/one-line";
 
 const NOW = "2026-12-05T10:00:00.000Z";
 
-/** The port retry's time in these tests: no other timer of the part runs this long, so the retries can be told apart. */
+/** The port retry's time in these tests: no other timer of the part is set to it, so the retries can be told apart. */
 const RETRY_MS = 7_777;
 
 /**
- * The part's clock, moved by hand (the manual one), and its retries of a taken port: those due, and `runDue`, which
- * moves the clock on by the retry time so each retry due runs.
+ * The part's clock, moved by hand (the manual one), and its retries of a taken port, told apart by their time: those
+ * due, and `runDue`, which moves the clock on by the retry time, so each retry due runs, and any other timer due by
+ * then too.
  */
 function retryClock() {
   const manual = manualClock({ wall: Date.parse(NOW) });
