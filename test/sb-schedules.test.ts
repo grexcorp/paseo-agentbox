@@ -330,8 +330,8 @@ test("every create reads Paseo's list once, before its create", async (t) => {
 test("fail closed: a list that cannot be read refuses the create: 404 and no create call", async (t) => {
   // A short CLI time limit for the ls that hangs; the calls before it run in the test process, so they meet it
   // however loaded the machine is.
-  const { paseo, plan, exec } = inProcess();
-  const { host, create } = await ready(t, {}, { limits: { cliMs: CLI_MS } }, { exec });
+  const { paseo, plan, runner } = inProcess();
+  const { host, create } = await ready(t, {}, { limits: { cliMs: CLI_MS } }, { runner });
   assert.equal((await create()).status, 202);
   // Exit 1, no answer, and exit 0 with JSON of another shape ("{}").
   for (const answer of ["exit", "hang", "other-json"] as const) {
@@ -512,7 +512,7 @@ async function clockMovesDuringList(t: TestContext, byMs: number) {
       return Promise.resolve();
     },
   });
-  const stage3 = await ready(t, {}, { limits: { cliMs: 2000 } }, { exec: paseo.exec });
+  const stage3 = await ready(t, {}, { limits: { cliMs: 2000 } }, { runner: paseo.runner });
   advance = stage3.time.advance;
   return { ...stage3, paseo };
 }
@@ -784,7 +784,11 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
       const cliMs = hang ? CLI_MS : CLI_LIMITS.cliMs;
       const deps: PartOptions["deps"] = { limits: { cliMs } };
       const env = answer === "no-paseo" ? { env: { PASEO_HOME: host.dir, PATH: empty } } : {};
-      const { create, cli, port } = await ready(t, {}, deps, { host, ...env, ...(hang ? { exec: hang.exec } : {}) });
+      const { create, cli, port } = await ready(t, {}, deps, {
+        host,
+        ...env,
+        ...(hang ? { runner: hang.runner } : {}),
+      });
       if (hang) hang.plan.create = "hang";
       else if (answer !== "no-paseo") cli.answer("create", answer);
       const started = Date.now();
@@ -803,8 +807,8 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
 });
 
 test("after a CLI that never answered, the listener serves the next request normally", async (t) => {
-  const { plan, exec } = inProcess();
-  const { create } = await ready(t, {}, { limits: { cliMs: CLI_MS } }, { exec });
+  const { plan, runner } = inProcess();
+  const { create } = await ready(t, {}, { limits: { cliMs: CLI_MS } }, { runner });
   plan.create = "hang";
   assert.equal((await create()).status, 404);
   plan.create = "paseo";
@@ -824,7 +828,7 @@ test("a create that fails after Paseo made the schedule: 404, nothing is looked 
         t,
         { agentSchedules: alphaWith({ cap: 1 }) },
         { limits: { cliMs } },
-        hang ? { exec: hang.exec } : {},
+        hang ? { runner: hang.runner } : {},
       );
       if (hang) hang.plan.create = "made-then-hang";
       else cli.answer("create", { kind: "created-then", then });

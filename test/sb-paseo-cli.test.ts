@@ -7,7 +7,6 @@ import fc from "fast-check";
 import {
   asArgument,
   CLI_LIMITS,
-  MAX_BUFFER,
   PaseoCli,
   paseoCliEnv,
   SCHEDULE_ID,
@@ -16,11 +15,9 @@ import {
   scheduleListArgv,
   type CliLimits,
   type CliResult,
-  type Exec,
-  type ExecCallback,
-  type ExecOptions,
   type ScheduleCreateInput,
 } from "../server/paseo-cli";
+import { allowedVariables, type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
 import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
 import { shippedSources } from "./sources";
@@ -62,10 +59,22 @@ function runs(home: string): string[][] {
   return lines.map((line) => JSON.parse(line) as string[]);
 }
 
-function cli(env: NodeJS.ProcessEnv, exec?: Exec) {
+function cli(env: NodeJS.ProcessEnv, runner?: GroupRunner) {
   const stop = new Lifetime();
-  return { stop, cli: new PaseoCli({ lifetime: stop, env, ...(exec ? { exec } : {}) }) };
+  return { stop, cli: new PaseoCli({ lifetime: stop, env, ...(runner ? { runner } : {}) }) };
 }
+
+/** A run that has ended as `end` says, at once. */
+const ended = (end: GroupRunEnd) => ({ result: Promise.resolve(end), cancel: () => undefined });
+
+/** A program's exit with `code` and both outputs. */
+const exit = (code: number | null, stdout: string, stderr = "", signal: NodeJS.Signals | null = null): GroupRunEnd => ({
+  kind: "exit",
+  code,
+  signal,
+  stdout,
+  stderr,
+});
 
 const limits = (over: Partial<CliLimits> = {}): CliLimits => ({ ...CLI_LIMITS, cliMs: PROCESS_START_MS, ...over });
 
@@ -332,43 +341,47 @@ test("PC2: a run starts paseo from the PATH with exactly the builder's argv, no 
   assert.deepEqual(runs(home).at(-1), ["schedule", "ls", "--json"]);
 });
 
-test("PC2: an exec put in its place gets the program paseo, the argv and the options; its answers are read as execFile's", async () => {
-  const calls: Array<{ file: string; args: readonly string[]; options: ExecOptions }> = [];
-  const answers: Array<Parameters<ExecCallback>> = [
-    [null, '[{"id":"a1"}]', ""],
-    [{ code: 1, signal: null }, MARKER, JSON.stringify({ error: { code: "SCHEDULE_FAILED", message: MARKER } })],
-    [{ code: null, killed: true, signal: "SIGKILL" }, MARKER, MARKER],
-    [{ code: MAX_BUFFER }, MARKER, ""],
-    [{ code: "ENOENT" }, "", MARKER],
-    [null, MARKER, MARKER],
+test("PC2: a process runner put in its place gets the program paseo, the argv, the allowed variables and the limits; its ends are read as the real runner's", async () => {
+  const specs: GroupRunSpec[] = [];
+  const ends: GroupRunEnd[] = [
+    exit(0, '[{"id":"a1"}]'),
+    exit(1, MARKER, JSON.stringify({ error: { code: "SCHEDULE_FAILED", message: MARKER } })),
+    exit(null, MARKER, MARKER, "SIGTERM"),
+    { kind: "timeout" },
+    { kind: "tooMuchOutput" },
+    { kind: "cannotStart", code: "ENOENT" },
+    exit(0, MARKER, MARKER),
   ];
-  const exec: Exec = (file, args, options, callback) => {
-    calls.push({ file, args, options });
-    callback(...answers[calls.length - 1]!);
-    return {};
+  const runner: GroupRunner = (spec) => {
+    specs.push(spec);
+    return ended(ends[specs.length - 1]!);
   };
-  const { cli: runner } = cli({ PATH: "/usr/bin", PASEO_AGENT_ID: "agent-1" }, exec);
+  const { cli: paseo } = cli({ PATH: "/usr/bin", PASEO_AGENT_ID: "agent-1" }, runner);
   const results: CliResult[] = [];
-  for (let i = 0; i < answers.length; i++) results.push(await runner.run(scheduleListArgv(), limits({ cliMs: 1234 })));
+  for (let i = 0; i < ends.length; i++) results.push(await paseo.run(scheduleListArgv(), limits({ cliMs: 1234 })));
   assert.deepEqual(results, [
     { ok: true, output: [{ id: "a1" }] },
     { ok: false, why: { kind: "exit", code: 1, signal: null, error: "SCHEDULE_FAILED" } },
+    { ok: false, why: { kind: "exit", code: null, signal: "SIGTERM", error: null } },
     { ok: false, why: { kind: "timed-out", ms: 1234 } },
     { ok: false, why: { kind: "too-much-output" } },
     { ok: false, why: { kind: "not-started", code: "ENOENT" } },
     { ok: false, why: { kind: "not-json" } },
   ]);
-  for (const call of calls) {
-    assert.equal(call.file, "paseo");
-    assert.deepEqual([...call.args], ["schedule", "ls", "--json"]);
-    const { deadline, ...options } = call.options;
-    assert.deepEqual(options, {
-      cwd: "/",
-      env: { PATH: "/usr/bin" },
-      maxBuffer: CLI_LIMITS.cliMaxBufferBytes,
+  for (const spec of specs) {
+    const { deadline, daemonEnv, ...rest } = spec;
+    assert.deepEqual(rest, {
+      program: "paseo",
+      argv: scheduleListArgv(),
+      allowedEnv: ["PATH", "HOME", "PASEO_HOME"],
+      stderr: true,
+      maxBytes: CLI_LIMITS.cliMaxBufferBytes,
+      whenOver: "fail",
+      killGroup: "always",
     });
+    assert.deepEqual(allowedVariables(daemonEnv, spec.allowedEnv), { PATH: "/usr/bin" });
     // The run's one limit, started with the same time.
-    assert.ok(deadline.left() > 0 && deadline.left() <= 1234);
+    assert.ok(deadline.ms === 1234 && deadline.left() > 0 && deadline.left() <= 1234);
   }
 });
 
@@ -442,13 +455,12 @@ test("PC4: more output than the cap on either stream fails the run at once and k
 
 test("PC4: output up to the cap is read whole", async () => {
   const output = JSON.stringify([{ id: "a1", name: "x".repeat(1000) }]);
-  const exec: Exec = (_file, _args, options, callback) => {
-    assert.equal(options.maxBuffer, Buffer.byteLength(output));
-    callback(null, output, "");
-    return {};
+  const runner: GroupRunner = (spec) => {
+    assert.equal(spec.maxBytes, Buffer.byteLength(output));
+    return ended(exit(0, output));
   };
-  const { cli: runner } = cli({}, exec);
-  const result = await runner.run(scheduleListArgv(), limits({ cliMaxBufferBytes: Buffer.byteLength(output) }));
+  const { cli: paseo } = cli({}, runner);
+  const result = await paseo.run(scheduleListArgv(), limits({ cliMaxBufferBytes: Buffer.byteLength(output) }));
   assert.deepEqual(result, { ok: true, output: JSON.parse(output) });
 });
 
@@ -480,21 +492,20 @@ test("PC5: a stop that begins kills the runs under way at once, with what they s
 });
 
 test("PC5: once the stop has begun no run starts, also with a runner made after it", async () => {
-  let execs = 0;
-  const exec: Exec = (_file, _args, _options, callback) => {
-    execs++;
-    callback(null, "[]", "");
-    return {};
+  let starts = 0;
+  const runner: GroupRunner = () => {
+    starts++;
+    return ended(exit(0, "[]"));
   };
-  const { stop, cli: runner } = cli({}, exec);
-  assert.deepEqual(await runner.run(scheduleListArgv(), limits()), { ok: true, output: [] });
+  const { stop, cli: paseo } = cli({}, runner);
+  assert.deepEqual(await paseo.run(scheduleListArgv(), limits()), { ok: true, output: [] });
   stop.begin();
   for (const argv of [scheduleListArgv(), scheduleDeleteArgv("a1")!, scheduleCreateArgv(VALID)!]) {
-    assert.deepEqual(await runner.run(argv, limits()), { ok: false, why: { kind: "stopped" } });
+    assert.deepEqual(await paseo.run(argv, limits()), { ok: false, why: { kind: "stopped" } });
   }
-  const late = new PaseoCli({ lifetime: stop, env: {}, exec });
+  const late = new PaseoCli({ lifetime: stop, env: {}, runner });
   assert.deepEqual(await late.run(scheduleListArgv(), limits()), { ok: false, why: { kind: "stopped" } });
-  assert.equal(execs, 1, "nothing ran after the stop began");
+  assert.equal(starts, 1, "nothing ran after the stop began");
 
   // The same with the real program: a run asked for after the stop starts nothing.
   const { home, env } = host("echo");
@@ -555,8 +566,12 @@ test("PC7: one module starts paseo, names the program and makes its argv", () =>
   assert.deepEqual(where(/as (unknown as )?PaseoArgv/), ["server/paseo-cli.ts"]);
   const own = files.find(([file]) => file === "server/paseo-cli.ts")![1];
   assert.equal(own.match(/as unknown as PaseoArgv/g)?.length, 1);
-  // The program is the constant; the run gets only what the exec was handed.
-  assert.match(own, /exec\(\s*PASEO_PROGRAM,\s*argv,/);
+  // One run, of the real runner or the one put in its place, on one spec: the program is the constant, the argv the
+  // builder's.
   assert.equal(own.match(/\brunInGroup\(/g)?.length, 1);
-  assert.match(own, /runInGroup\(\{\s*program: file,\s*argv: args,\s*daemonEnv: options\.env,/);
+  assert.match(
+    own,
+    /const spec: GroupRunSpec = \{\s*program: PASEO_PROGRAM,\s*argv,\s*daemonEnv: this\.options\.env,\s*allowedEnv: ALLOWED_ENV,/,
+  );
+  assert.match(own, /const run = this\.options\.runner \? this\.options\.runner\(spec\) : runInGroup\(spec\);/);
 });

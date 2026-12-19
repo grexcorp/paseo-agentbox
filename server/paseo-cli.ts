@@ -1,6 +1,5 @@
 import { isAbsolute } from "node:path";
-import { allowedVariables, runInGroup } from "./child-run";
-import type { Deadline } from "./deadline";
+import { allowedVariables, runInGroup, type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "./child-run";
 import type { Owned, Owners } from "./lifetime";
 
 /*
@@ -153,85 +152,6 @@ export type CliFailure =
   /** The plugin's stop began before the run started, or while it ran (it was killed). */
   | { kind: "stopped" };
 
-/** The error an exec reports for a stream past `maxBuffer`, as Node's `execFile` does. */
-export const MAX_BUFFER = "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
-
-/** What an exec is given: Node's `execFile` options the runner uses. */
-export interface ExecOptions {
-  cwd: string;
-  env: Record<string, string>;
-  /** The most bytes read of each stream; more ends the call with the error code `MAX_BUFFER`. */
-  maxBuffer: number;
-  /**
-   * The run's one limit, a deadline of the plugin's lifetime: the runner ends the run once it has passed, and the real
-   * exec hands the same deadline to its run, so both end on its one timer.
-   */
-  deadline: Deadline;
-}
-
-/**
- * An exec's error, as Node's `execFile` gives it: `code` the exit code or an error code, `signal`
- * the signal that ended the program, `killed` whether the exec killed it at its time limit.
- */
-export interface ExecError {
-  code?: number | string | null;
-  signal?: NodeJS.Signals | string | null;
-  killed?: boolean;
-}
-
-export type ExecCallback = (error: ExecError | null, stdout: string, stderr: string) => void;
-
-/**
- * The started program as the runner sees it: `kill` ends the run, killing its process group and releasing its
- * pipes. A fake may leave it out.
- */
-export interface ExecChild {
-  kill?(): unknown;
-}
-
-/**
- * Starts the program, with `execFile`'s calling convention: the callback gets the output when it
- * has ended, or the error. May throw for arguments it cannot pass at all. Tests put a fake here.
- */
-export type Exec = (
-  file: typeof PASEO_PROGRAM,
-  args: readonly string[],
-  options: ExecOptions,
-  callback: ExecCallback,
-) => ExecChild;
-
-/**
- * The real exec: a run of server/child-run.ts (in `/`, as `options.cwd` always is), whose group is killed however
- * it ends (PC3), its answers given as Node's `execFile` gives them. `options.env` holds only the allowed variables
- * already; the run takes them again by the same list, and leaves out what Node would add.
- */
-const execInGroup: Exec = (file, args, options, callback) => {
-  const run = runInGroup({
-    program: file,
-    argv: args,
-    daemonEnv: options.env,
-    allowedEnv: ALLOWED_ENV,
-    stderr: true,
-    deadline: options.deadline,
-    maxBytes: options.maxBuffer,
-    whenOver: "fail",
-    killGroup: "always",
-  });
-  void run.result.then((end) => {
-    if (end.kind === "exit")
-      callback(
-        end.code === 0 && end.signal === null ? null : { code: end.code, signal: end.signal },
-        end.stdout,
-        end.stderr,
-      );
-    else if (end.kind === "cannotStart") callback({ code: end.code ?? "error" }, "", "");
-    else if (end.kind === "timeout") callback({ code: null, killed: true, signal: "SIGKILL" }, "", "");
-    else if (end.kind === "tooMuchOutput") callback({ code: MAX_BUFFER }, "", "");
-    // A cancelled run was ended by the runner, which answered then.
-  });
-  return { kill: run.cancel };
-};
-
 export interface PaseoCliOptions {
   /**
    * The plugin's lifetime, where the runner registers to kill the runs under way as the stop begins (after which no run
@@ -240,8 +160,8 @@ export interface PaseoCliOptions {
   lifetime: Owners;
   /** The daemon's environment; the CLI gets only `paseoCliEnv` of it. */
   env: NodeJS.ProcessEnv;
-  /** Replaces `execInGroup`, in tests. */
-  exec?: Exec;
+  /** Replaces `runInGroup`, in tests: the in-process fake (`test/switchboard/fake-paseo.ts`). */
+  runner?: GroupRunner;
 }
 
 /** The one place that runs Paseo's CLI. */
@@ -268,49 +188,42 @@ export class PaseoCli {
         resolve({ ok: false, why: { kind: "stopped" } });
         return;
       }
-      let child: ExecChild | undefined;
       let done = false;
       let ended = () => {};
       const over = new Promise<void>((settle) => (ended = settle));
       const deadline = this.lifetime.deadline(limits.cliMs);
-      // However the run ends, the exec's kill ends it: its process group is killed, so what the program started in
-      // the group and left running (holding the output or not) never outlives the run, and its pipes are released;
-      // a program in a session of its own (`setsid`) leaves the group and is out of reach.
+      // A run of server/child-run.ts (in `/`), whose group is killed however it ends (PC3), with only the allowed
+      // variables of the daemon's environment. Its deadline is the run's one limit: the runner waits on it below too.
+      const spec: GroupRunSpec = {
+        program: PASEO_PROGRAM,
+        argv,
+        daemonEnv: this.options.env,
+        allowedEnv: ALLOWED_ENV,
+        stderr: true,
+        deadline,
+        maxBytes: limits.cliMaxBufferBytes,
+        whenOver: "fail",
+        killGroup: "always",
+      };
+      // `runInGroup` only called directly (LG3); a runner put in its place gets the same spec.
+      const run = this.options.runner ? this.options.runner(spec) : runInGroup(spec);
+      // However the run ends, its cancel ends it: its process group is killed, so what the program started in the
+      // group and left running (holding the output or not) never outlives the run, and its pipes are released; a
+      // program in a session of its own (`setsid`) leaves the group and is out of reach.
       const finish = (result: CliResult) => {
         if (done) return;
         done = true;
         ended();
         deadline.release();
         this.running.delete(end);
-        child?.kill?.();
+        run.cancel();
         resolve(result);
       };
       const end = () => finish({ ok: false, why: { kind: "stopped" } });
-      const exec = this.options.exec ?? execInGroup;
-      try {
-        child = exec(
-          PASEO_PROGRAM,
-          argv,
-          {
-            cwd: "/",
-            env: paseoCliEnv(this.options.env),
-            maxBuffer: limits.cliMaxBufferBytes,
-            deadline,
-          },
-          (error, stdout, stderr) => finish(outcome(error, stdout, stderr, limits)),
-        );
-      } catch (error) {
-        // Arguments it cannot pass at all, such as one with a NUL byte, throw.
-        finish({
-          ok: false,
-          why: { kind: "not-started", code: errorCode((error as NodeJS.ErrnoException | null)?.code) },
-        });
-        return;
-      }
-      if (done) return;
       this.running.add(end);
-      // The limit holds even when the program has ended but something it started keeps its output open, and for an
-      // exec that never answers. It is the run's deadline, the one the real exec's run ends at too: no timer of its own.
+      void run.result.then((runEnd) => finish(outcome(runEnd, limits)));
+      // The limit holds also for a runner that never answers. It is the run's deadline, the one the real runner ends
+      // at too: no timer of its own.
       void this.lifetime.wait(over, deadline, { resolve: "late" as const }).then((late) => {
         if (late === "late") finish({ ok: false, why: { kind: "timed-out", ms: limits.cliMs } });
       });
@@ -318,25 +231,33 @@ export class PaseoCli {
   }
 }
 
-/** A run's result from what the exec gave; never any of its output but parsed JSON and an error code. */
-function outcome(error: ExecError | null, stdout: string, stderr: string, limits: CliLimits): CliResult {
-  if (error) {
-    if (error.code === MAX_BUFFER) return { ok: false, why: { kind: "too-much-output" } };
-    if (typeof error.code === "string") return { ok: false, why: { kind: "not-started", code: errorCode(error.code) } };
-    if (error.killed === true && error.signal === "SIGKILL")
+/** A run's result from how the run ended; never any of its output but parsed JSON and an error code. */
+function outcome(end: GroupRunEnd, limits: CliLimits): CliResult {
+  switch (end.kind) {
+    case "cannotStart":
+      return { ok: false, why: { kind: "not-started", code: errorCode(end.code) } };
+    case "timeout":
       return { ok: false, why: { kind: "timed-out", ms: limits.cliMs } };
+    case "tooMuchOutput":
+      return { ok: false, why: { kind: "too-much-output" } };
+    case "cancelled":
+      // Only this runner cancels a run, at its stop or its end, and answered then already.
+      return { ok: false, why: { kind: "stopped" } };
+    case "exit":
+      break;
+  }
+  if (end.code !== 0 || end.signal !== null)
     return {
       ok: false,
       why: {
         kind: "exit",
-        code: typeof error.code === "number" ? error.code : null,
-        signal: typeof error.signal === "string" && /^SIG[A-Z0-9]{1,16}$/.test(error.signal) ? error.signal : null,
-        error: paseoError(stderr) ?? paseoError(stdout),
+        code: end.code,
+        signal: end.signal !== null && /^SIG[A-Z0-9]{1,16}$/.test(end.signal) ? end.signal : null,
+        error: paseoError(end.stderr) ?? paseoError(end.stdout),
       },
     };
-  }
   try {
-    return { ok: true, output: JSON.parse(stdout) as unknown };
+    return { ok: true, output: JSON.parse(end.stdout) as unknown };
   } catch {
     return { ok: false, why: { kind: "not-json" } };
   }

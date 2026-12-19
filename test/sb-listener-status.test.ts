@@ -157,7 +157,7 @@ test("a settings change that removes the cause: listening once applied, no earli
 test("the status RPC makes no Paseo call and no CLI call", async (t) => {
   const port = await freePort();
   const fake = inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined });
-  const { host } = await start(t, {}, {}, { exec: fake.exec });
+  const { host } = await start(t, {}, {}, { runner: fake.runner });
   await host.setSettings(on(port));
   const paseoBefore = host.calls.length;
   const cliBefore = fake.calls.length;

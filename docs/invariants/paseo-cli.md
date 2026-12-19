@@ -3,9 +3,13 @@
 Code: `server/paseo-cli.ts`
 
 Paseo's CLI, through which the plugin reaches Paseo's schedules (the Switchboard part lists, creates and deletes
-them), starts only in `server/paseo-cli.ts`. Tests in `test/sb-paseo-cli.test.ts`, against
-`test/fixtures/paseo-cli.mjs`, put on the PATH as `paseo`, which behaves as a file in its `PASEO_HOME` says, and
-against an exec put in place of the real one.
+them), starts only in `server/paseo-cli.ts`. Its seam is the process runner, in the form of `runInGroup` in
+`server/child-run.ts` (`GroupRunner`: a spec in, a run with its end and a cancel out), with exactly two adapters: the
+real `runInGroup` and the in-process fake (`inProcessPaseo` in `test/switchboard/fake-paseo.ts`).
+`test/sb-cli-contract.test.ts` runs the same cases (list, create, delete, an error answer, output that is no JSON, too
+much output, the time limit, the stop) through `PaseoCli` with both and gets the same results.
+Tests in `test/sb-paseo-cli.test.ts`, against `test/fixtures/paseo-cli.mjs`, put on the PATH as `paseo`, which behaves
+as a file in its `PASEO_HOME` says, and against a process runner put in place of the real one.
 
 ### PC1
 
@@ -31,7 +35,9 @@ A run starts `paseo` as the PATH it hands on finds it, with exactly the builder'
 syntax runs nothing), in `/`, with of the daemon's variables only `PATH`, `HOME` and `PASEO_HOME`, those that are set:
 also not one Node adds from the daemon's own environment (`NODE_V8_COVERAGE`, left out by `childEnv` in
 `server/child-run.ts`); *narrowed* under Node's permission model as B4 is.
-An exec put in its place gets the same, and its answers are read as Node's `execFile` gives them.
+A process runner put in its place gets the same spec as `runInGroup` (the program `paseo`, the argv, the daemon's
+environment with the allowed variables to take from it, the cap and the run's deadline), and its ends are read as the
+real one's.
 A program that cannot start fails with its error code.
 
 **Test:**
@@ -39,7 +45,8 @@ A program that cannot start fails with its error code.
 - "PC2: the CLI's environment holds only the allowed variables, and only those set"
 - "PC2: a run starts paseo from the PATH with exactly the builder's argv, no shell, in /, with only the allowed
   variables"
-- "PC2: an exec put in its place gets the program paseo, the argv and the options; its answers are read as execFile's"
+- "PC2: a process runner put in its place gets the program paseo, the argv, the allowed variables and the limits; its
+  ends are read as the real runner's"
 - "PC2: a program that cannot start fails with its error code only"
 - "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Paseo's CLI"
   (`test/child-run.test.ts`)
@@ -47,9 +54,9 @@ A program that cannot start fails with its error code.
 ### PC3
 
 A run answers by its time limit whatever the program does, also when something it started keeps its output open after it
-ended, and also when an exec put in its place never answers.
+ended, and also when a process runner put in its place never answers.
 The time limit is one deadline of the plugin's lifetime (`Lifetime.deadline`), the run's only one: the runner waits on
-it, and the real exec hands the same deadline to its run, so both end on its one timer, on the plugin's one clock.
+it, and hands the same deadline to the run, so both end on its one timer, on the plugin's one clock.
 However a run ends (an answer, an exit, output that is not JSON, the time limit, too much output, the stop), the
 program's whole process group is killed then, so nothing in that group outlives the run, and the run's pipes are
 released.
@@ -64,7 +71,7 @@ reach it; the pipes it holds are released all the same, so its output reaches no
   output that is not JSON"
 - "after a stop or the time limit the run's pipes are released, also when a setsid helper holds them",
   "a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners",
-  "Paseo's CLI runner ends a run whose exec never answers at the run's deadline: its one limit"
+  "Paseo's CLI runner ends a run whose process runner never answers at the run's deadline: its one limit"
   (`test/child-run.test.ts`)
 
 ### PC4

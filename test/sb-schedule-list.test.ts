@@ -211,7 +211,11 @@ for (const [what, answer] of [
     // the executable fake under the RPC's own limit, which a program's start on a loaded machine does not reach.
     const hang = answer.kind === "hang" ? inProcess() : null;
     const rpcMs = hang ? 300 : DEFAULT_LIMITS.rpcMs;
-    const { host, cli, read } = await begin(t, { limits: { cliMs: 60_000, rpcMs } }, hang ? { exec: hang.exec } : {});
+    const { host, cli, read } = await begin(
+      t,
+      { limits: { cliMs: 60_000, rpcMs } },
+      hang ? { runner: hang.runner } : {},
+    );
     if (hang) hang.plan.ls = "hang";
     else {
       cli.add({ id: A });
@@ -234,8 +238,8 @@ for (const [what, answer] of [
 test("a slow agent list and an `ls` that never answers together stay within the RPC's one time limit", async (t) => {
   const RPC_MS = 1_200;
   // In the test process, so that only the ls that never answers meets the RPC's short limit.
-  const { plan, exec } = inProcess();
-  const { host, read } = await begin(t, { limits: { paseoCallMs: 1_000, rpcMs: RPC_MS, cliMs: 60_000 } }, { exec });
+  const { plan, runner } = inProcess();
+  const { host, read } = await begin(t, { limits: { paseoCallMs: 1_000, rpcMs: RPC_MS, cliMs: 60_000 } }, { runner });
   plan.ls = "hang";
   // The agent list answers within the limit for one call, and takes most of the RPC's limit.
   host.slowMs.listAgents = 900;

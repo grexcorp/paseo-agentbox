@@ -169,7 +169,7 @@ const agentScheduleRun =
         if (walking && call.argv[1] === "ls") cli.tick();
       },
     });
-    const { host, part, create } = await ready(t, { schedules: [] }, {}, { exec: paseo.exec });
+    const { host, part, create } = await ready(t, { schedules: [] }, {}, { runner: paseo.runner });
     assert.equal((await create()).status, 202);
     const run = addAlphaRun(host, { scheduleId: "a0000001", says });
     return {

@@ -2,11 +2,11 @@
 // the PATH the part's `PaseoCli` hands to its runs. It records each call's argument list and environment
 // and answers as told: Paseo's `--json` output for `schedule create`, `schedule ls` and `schedule delete`,
 // a failure with Paseo's error shape, output that is no JSON, output over any sane buffer, or no answer
-// at all. The runner's real exec starts it. It keeps Paseo's schedules in `schedules.json`: `create` adds
+// at all. The real runner (`runInGroup`) starts it. It keeps Paseo's schedules in `schedules.json`: `create` adds
 // one, `delete` removes one, `ls` prints them all. Unlike Paseo's `ls`, every row also carries the
 // schedule's prompt, so a prompt passed on to an agent would show, and errors are printed on one line,
 // not pretty-printed. `inProcessPaseo` below is the same fake inside the test process, put in through
-// `PaseoCli`'s `exec` option.
+// `PaseoCli`'s `runner` option.
 // Every file the fake and its host side rewrite is written to a temporary file in the same folder and
 // renamed over the target, so no reader, in a test or in another call of the fake, sees half a file.
 // `calls.jsonl` is appended to; `calls()` reads only the lines that ended.
@@ -27,7 +27,8 @@
 //   schedule/store.ts:257 removes the file with `force`).
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Exec } from "../../server/paseo-cli";
+import type { GroupRunEnd, GroupRunner } from "../../server/child-run";
+import { carryOutAsPaseo, paseoFailure, type PaseoOutput, type PaseoSchedules } from "./paseo-schedules";
 
 /** How the fake answers one subcommand. */
 export type CliAnswer =
@@ -231,15 +232,19 @@ export type InProcessAnswer =
   /** `create` only: makes the schedule, then fails with exit code 1, like `created-then` "exit". */
   | "made-then-exit"
   /** Exits 0 and prints `{}`: JSON in the shape of no command's answer, without effect. */
-  | "other-json";
+  | "other-json"
+  /** Exits 0 and prints text that is no JSON, without effect. */
+  | "not-json"
+  /** Prints more than the run reads of the output (its `maxBytes`), without effect. */
+  | "flood";
 
 /** One `paseo` call of the in-process fake. */
 export interface InProcessCall {
   argv: string[];
   answer: InProcessAnswer;
-  /** The part's time limit for the call, from the exec's `timeout`. */
+  /** The part's time limit for the call, from the run's deadline. */
   timeoutMs: number;
-  /** The runner killed the call (its time limit, or the stop): the CLI gave up; Paseo may still carry it out. */
+  /** The run was ended first (its deadline, or the runner's cancel at the stop): the CLI gave up; Paseo may still carry it out. */
   killed: boolean;
   /** Paseo carried the call out (or refused it); it has no further effect. */
   done: boolean;
@@ -248,120 +253,89 @@ export interface InProcessCall {
 }
 
 /**
- * The fake `paseo` inside the test process, for tests that must decide when each CLI call answers:
- * its `exec` goes into `PaseoCli`'s `exec` option in place of the real one, and it keeps Paseo's
- * schedules in memory with the answers of the executable above. `begin` is called as each call starts
- * (after `call.answer` may be set by it) and resolves when the call is to answer. A call the runner
- * kills first (at its time limit, on whatever clock `setTimeout` runs, or at the stop) ends as the
- * CLI's kill does; Paseo carries it out when it is released, or when `carryOut` is called.
+ * The fake `paseo` inside the test process, for tests that must decide when each CLI call answers: its `runner` goes
+ * into `PaseoCli`'s `runner` option in place of `runInGroup`, in the same form, and it keeps Paseo's schedules in
+ * memory, answering as `carryOutAsPaseo` (test/switchboard/paseo-schedules.ts) says. `begin` is called as each call
+ * starts (after `call.answer` may be set by it) and resolves when the call is to answer. A run ends as the real one
+ * does: at its deadline (`timeout`), with more output than it reads (`tooMuchOutput`), or by its cancel
+ * (`cancelled`); a call ended first is killed as far as the CLI goes, and Paseo carries it out when it is released, or
+ * when `carryOut` is called. test/sb-cli-contract.test.ts holds it to the real runner.
  */
 export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall): Promise<void> }) {
-  const schedules: Array<ScheduleRow & { expiresAt: string | null }> = [];
+  const state: PaseoSchedules = { schedules: [], counter: 0 };
   const calls: InProcessCall[] = [];
-  let counter = 0;
-  const LS_FIELDS = ["id", "name", "cadence", "target", "status", "nextRunAt", "lastRunAt", "prompt"] as const;
-  const failed = (code: string) => ({
-    code: 1,
-    stdout: "",
-    stderr: JSON.stringify({ error: { code, message: "failed" } }),
-  });
-
-  function value(argv: string[], flag: string): string | undefined {
-    const end = argv.indexOf("--");
-    const i = argv.indexOf(flag);
-    return i >= 0 && (end < 0 || i < end) ? argv[i + 1] : undefined;
-  }
 
   /** Paseo carries the call out once; its output and exit code. */
-  function carryOut(call: InProcessCall): { code: number; stdout: string; stderr: string } {
-    const argv = call.argv;
-    const sub = argv[0] === "schedule" ? argv[1] : "other";
+  function carryOut(call: InProcessCall): PaseoOutput {
+    const sub = call.argv[0] === "schedule" ? call.argv[1] : "other";
     if (call.done || call.answer === "exit") {
       call.done = true;
-      return failed("SCHEDULE_FAILED");
+      return paseoFailure("SCHEDULE_FAILED");
     }
     call.done = true;
     if (call.answer === "other-json") return { code: 0, stdout: "{}\n", stderr: "" };
-    if (sub === "create") {
-      counter++;
-      const id = (0xa0000000 + counter).toString(16);
-      const tz = value(argv, "--timezone");
-      const seconds = /^(\d+)s$/.exec(value(argv, "--expires-in") ?? "")?.[1];
-      const row = {
-        id,
-        name: value(argv, "--name")?.trim() || null,
-        cadence: `cron:${value(argv, "--cron")}${tz ? ` (${tz})` : ""}`,
-        target: `new-agent:${value(argv, "--provider")}`,
-        status: "active" as const,
-        nextRunAt: "2026-12-06T09:00:00.000Z",
-        lastRunAt: null,
-        prompt: argv[argv.length - 1]!.trim(),
-        cwd: value(argv, "--cwd") ?? "",
-        expiresAt:
-          seconds === undefined ? null : new Date(Date.parse(call.startedAt) + Number(seconds) * 1000).toISOString(),
-      };
-      schedules.push(row);
-      if (call.answer === "made-then-exit") return failed("SCHEDULE_CREATE_FAILED");
-      const { prompt: _p, cwd: _c, expiresAt: _e, ...printed } = row;
-      return { code: 0, stdout: `${JSON.stringify(printed, null, 2)}\n`, stderr: "" };
-    }
-    if (sub === "ls") {
-      const shown = argv.includes("--all") ? schedules : schedules.filter((s) => s.target.startsWith("new-agent:"));
-      const rows = shown.map((s) => Object.fromEntries(LS_FIELDS.map((k) => [k, s[k]])));
-      return { code: 0, stdout: `${JSON.stringify(rows, null, 2)}\n`, stderr: "" };
-    }
-    if (sub === "delete") {
-      const i = schedules.findIndex((s) => s.id === argv[2]);
-      if (i >= 0) schedules.splice(i, 1);
-      return { code: 0, stdout: `${JSON.stringify({ id: argv[2], status: "deleted" })}\n`, stderr: "" };
-    }
-    return failed("UNKNOWN");
+    if (call.answer === "not-json") return { code: 0, stdout: "Created schedule\n", stderr: "" };
+    if (call.answer === "flood") return { code: 0, stdout: "x".repeat(MAX_FLOOD), stderr: "" };
+    const output = carryOutAsPaseo(state, call.argv, call.startedAt);
+    if (sub === "create" && call.answer === "made-then-exit") return paseoFailure("SCHEDULE_CREATE_FAILED");
+    return output;
   }
 
-  const exec: Exec = (_file, args, options, callback) => {
+  const runner: GroupRunner = (spec) => {
     const call: InProcessCall = {
-      argv: [...args],
+      argv: [...spec.argv],
       answer: "paseo",
       // The limit the runner started the call's deadline with.
-      timeoutMs: options.deadline.ms,
+      timeoutMs: spec.deadline.ms,
       killed: false,
       done: false,
       startedAt: hooks.now(),
     };
     calls.push(call);
-    let answered = false;
-    void hooks.begin(call).then(() => {
-      const result = carryOut(call);
-      if (answered) return;
-      answered = true;
-      if (result.code === 0) callback(null, result.stdout, result.stderr);
-      else callback({ code: result.code, killed: false, signal: null }, result.stdout, result.stderr);
+    let end: (how: GroupRunEnd) => void = () => {};
+    let ended = false;
+    let over = () => {};
+    const done = new Promise<void>((resolve) => (over = resolve));
+    const result = new Promise<GroupRunEnd>((resolve) => {
+      end = (how) => {
+        if (ended) return;
+        ended = true;
+        if (how.kind === "timeout" || how.kind === "cancelled") call.killed = true;
+        over();
+        resolve(how);
+      };
     });
-    // No pid: the runner kills the call through `kill`, at its time limit or at the stop.
-    return {
-      kill() {
-        if (answered) return;
-        answered = true;
-        call.killed = true;
-      },
-    };
+    // As the real run: it ends at its deadline whatever the call does.
+    spec.deadline.run(Infinity, () => done).catch(() => end({ kind: "timeout" }));
+    void hooks.begin(call).then(() => {
+      const output = carryOut(call);
+      if (ended) return;
+      const read = (text: string) => (spec.stderr ? Buffer.byteLength(text) : 0);
+      if (Buffer.byteLength(output.stdout) > spec.maxBytes || read(output.stderr) > spec.maxBytes)
+        end({ kind: "tooMuchOutput" });
+      else end({ kind: "exit", code: output.code, signal: null, stdout: output.stdout, stderr: output.stderr });
+    });
+    return { result, cancel: () => end({ kind: "cancelled" }) };
   };
 
   return {
     /** Paseo's schedules, with their prompts and expiry. */
-    schedules,
+    schedules: state.schedules,
     /** Every call so far, in order. */
     calls,
     /** Paseo carries out a call the CLI gave up on, now. */
     carryOut,
     /** As Paseo once time passed: every schedule whose expiry is at or before `now` is completed. */
     expire(now: string) {
-      for (const s of schedules)
+      for (const s of state.schedules)
         if (s.expiresAt !== null && Date.parse(s.expiresAt) <= Date.parse(now)) s.status = "completed";
     },
-    /** The exec to hand to `PaseoCli` (`exec` option) in place of the real one. */
-    exec,
+    /** The runner to hand to `PaseoCli` (`runner` option) in place of `runInGroup`. */
+    runner,
   };
 }
+
+/** The output a "flood" answer prints: more than `CLI_LIMITS` reads of it. */
+const MAX_FLOOD = 2 * 1024 * 1024;
 
 export type InProcessPaseo = ReturnType<typeof inProcessPaseo>;

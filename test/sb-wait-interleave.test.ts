@@ -110,7 +110,7 @@ type Routed = Awaited<ReturnType<typeof readyToRoute>>;
 async function readyToRoute(t: TestContext, seen: (call: PacedCall) => Promise<void>) {
   const host = createHost();
   const cli = inProcessPaseo({ now: () => NOW, begin: (call) => seen({ op: `schedule.${call.argv[1]}` }) });
-  const part = await ready(t, { pairs: [PAIR] }, {}, { exec: cli.exec, host });
+  const part = await ready(t, { pairs: [PAIR] }, {}, { runner: cli.runner, host });
   addAgent(part.host, "agent-3", { id: ALPHA.projectId, name: ALPHA.name });
   part.host.paced.by = seen;
   return part;

@@ -52,7 +52,7 @@ test("property: while the job is turned off, no run gets a run record, an archiv
         ...(c.agentSchedules ? { agentSchedules: { "prj-a": { enabled: true } } } : {}),
       };
       const host = createHost();
-      const { close } = await openPart({ host, settings, exec: fake.exec, time: wallAt(() => new Date(NOW)) });
+      const { close } = await openPart({ host, settings, runner: fake.runner, time: wallAt(() => new Date(NOW)) });
       try {
         // Once the settings are applied, so the case does not pass only by coming first.
         assert.equal((await host.rpc(jobStatusRpc.name, {})).state, "inactive");
