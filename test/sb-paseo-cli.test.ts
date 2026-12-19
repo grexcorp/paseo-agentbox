@@ -17,9 +17,11 @@ import {
   type CliResult,
   type ScheduleCreateInput,
 } from "../server/paseo-cli";
-import { allowedVariables, type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "../server/child-run";
+import { type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
 import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
+import ts from "typescript";
+import { initializers, nodesIn, objectOf, parseSource, printed } from "./source-code";
 import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
 
@@ -379,7 +381,8 @@ test("PC2: a process runner put in its place gets the program paseo, the argv, t
       whenOver: "fail",
       killGroup: "always",
     });
-    assert.deepEqual(allowedVariables(daemonEnv, spec.allowedEnv), { PATH: "/usr/bin" });
+    // Only the allowed variables the daemon has set, never PASEO_AGENT_ID.
+    assert.deepEqual(daemonEnv, { PATH: "/usr/bin" });
     // The run's one limit, started with the same time.
     assert.ok(deadline.ms === 1234 && deadline.left() > 0 && deadline.left() <= 1234);
   }
@@ -567,11 +570,18 @@ test("PC7: one module starts paseo, names the program and makes its argv", () =>
   const own = files.find(([file]) => file === "server/paseo-cli.ts")![1];
   assert.equal(own.match(/as unknown as PaseoArgv/g)?.length, 1);
   // One run, of the real runner or the one put in its place, on one spec: the program is the constant, the argv the
-  // builder's.
-  assert.equal(own.match(/\brunInGroup\(/g)?.length, 1);
-  assert.match(
-    own,
-    /const spec: GroupRunSpec = \{\s*program: PASEO_PROGRAM,\s*argv,\s*daemonEnv: this\.options\.env,\s*allowedEnv: ALLOWED_ENV,/,
+  // builder's, the environment only the allowed variables. Read as the compiler parses it.
+  const code = parseSource("server/paseo-cli.ts", own);
+  const runs = nodesIn(code).filter(
+    (n): n is ts.CallExpression =>
+      ts.isCallExpression(n) && /^(runInGroup|this\.options\.runner)$/.test(printed(n.expression)),
   );
-  assert.match(own, /const run = this\.options\.runner \? this\.options\.runner\(spec\) : runInGroup\(spec\);/);
+  assert.deepEqual(runs.map(printed), ["this.options.runner(spec)", "runInGroup(spec)"]);
+  const specs = initializers(code, "spec");
+  assert.equal(specs.length, 1);
+  const spec = objectOf(specs[0]);
+  assert.deepEqual(
+    [spec.get("program"), spec.get("argv"), spec.get("daemonEnv"), spec.get("allowedEnv")],
+    ["PASEO_PROGRAM", "argv", "paseoCliEnv(this.options.env)", "ALLOWED_ENV"],
+  );
 });

@@ -193,11 +193,11 @@ export class PaseoCli {
       const over = new Promise<void>((settle) => (ended = settle));
       const deadline = this.lifetime.deadline(limits.cliMs);
       // A run of server/child-run.ts (in `/`), whose group is killed however it ends (PC3), with only the allowed
-      // variables of the daemon's environment. Its deadline is the run's one limit: the runner waits on it below too.
+      // variables of the daemon's environment (`paseoCliEnv`; the run takes them again by the same list). Its deadline is the run's one limit: the runner waits on it below too.
       const spec: GroupRunSpec = {
         program: PASEO_PROGRAM,
         argv,
-        daemonEnv: this.options.env,
+        daemonEnv: paseoCliEnv(this.options.env),
         allowedEnv: ALLOWED_ENV,
         stderr: true,
         deadline,
