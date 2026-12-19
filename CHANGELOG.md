@@ -5,6 +5,9 @@
 - Boxes: before each run the plugin checks the box command. A program another user owns, or that group or others
   may write (the file or a folder above it), is not started: the tab says *No box overview on this host*, an action
   fails, and the daemon log names the path and why. The rule: invariant B26.
+- Schedules: before each call of Paseo's CLI the plugin looks `paseo` up on the daemon's `PATH` itself and checks it
+  by the same rule, the `PATH` folders before it included, then starts the file it checked. A `paseo` that fails is
+  not started: the call fails, and the daemon log names the path and why (invariant PC8).
 - Messages: the instructions agents get name every answer of the listener, `503` (not ready yet, try again later)
   included, and call a `413` "too large" rather than a bad body.
 - Some parts that open and close, and the *Connections* map's highlight, move softly (a quarter of a second); which places
