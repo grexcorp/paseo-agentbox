@@ -48,6 +48,7 @@ home=
 paseo=
 node=
 owner=
+roots=
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || refuse "Box mode: $1 needs a value; nothing was started."
   case "$1" in
@@ -60,6 +61,8 @@ while [ $# -gt 0 ]; do
       [ -z "$owner" ] || [ "$this" = "$owner" ] ||
         refuse "Box mode: the data roots belong to different owners ($owner and $this); nothing was started."
       owner=$this
+      roots="$roots$2
+"
       ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
@@ -76,9 +79,18 @@ overflow=$(cat /proc/sys/kernel/overflowuid)
 if [ "$uid" -eq 0 ] || [ "$gid" -eq 0 ] || [ "$uid" -eq "$overflow" ]; then
   refuse "Box mode: the data roots belong to $owner in the namespace, not to a box's user; nothing was started."
 fi
-if [ ! -d "$home" ] || [ -L "$home" ] || [ "$(stat -c %u:%g -- "$home")" != "$owner" ]; then
-  refuse "Box mode: PASEO_HOME $home is not a folder of the box's user $owner; nothing was started."
+if [ ! -d "$home" ] || [ "$(realpath -e -- "$home")" != "$home" ] || [ "$(stat -c %u:%g -- "$home")" != "$owner" ]; then
+  refuse "Box mode: PASEO_HOME $home is not a folder of the box's user $owner reached without links; nothing was started."
 fi
+# Boxes never mount PASEO_HOME: in a data root, a box could change the daemon's config for its next start.
+while IFS= read -r root; do
+  [ -n "$root" ] || continue
+  case "$home/" in
+    "${root%/}"/*) refuse "Box mode: PASEO_HOME $home lies in the data root $root; nothing was started." ;;
+  esac
+done <<ROOTS
+$roots
+ROOTS
 case "$node" in
   /*) ;;
   *) refuse "Box mode: node $node is not an absolute path; nothing was started." ;;

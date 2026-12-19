@@ -20,7 +20,6 @@ The kernel holds it, not Paseo: no link on a data root is followed.
 
 - "box mode: while the box swaps a folder and a link to outside, no save lands outside the data roots" in
   `test/box-mode/files.test.ts`
-- "box mode: the explorer does not read a link out of the project" in `test/box-mode/files.test.ts`
 
 ### BM2
 
@@ -29,8 +28,10 @@ afterwards: the files stay the box's.
 
 **Test:**
 
-- "box mode: the explorer lists a box project, without the link out of it", "box mode: the explorer reads a 0600 file the box wrote", "box mode:
-  the explorer reads a link that stays in the project" in `test/box-mode/files.test.ts`
+- "box mode: the explorer lists a box project, without the link out of it", "box mode: the explorer reads a 0600 file
+  the box wrote", "box mode: the explorer reads a link that stays in the project" in `test/box-mode/files.test.ts`
+- "box mode: the explorer does not read a link out of the project" in `test/box-mode/files.test.ts` (Paseo's own
+  check by real path holds it, box mode or not)
 - "box mode: a save with the current revision is written, a stale one is refused" in `test/box-mode/files.test.ts`
 - "box mode: the explorer creates a file, and the box writes it and the saved file afterwards" in
   `test/box-mode/files.test.ts`
@@ -49,3 +50,13 @@ exits 78 and starts nothing (podman is not called).
 - "starter: user namespaces turned off refuse the start with their sentence, nothing started" in
   `test/box-mode-starter.test.ts`
 - "starter: an argument it does not know refuses the start, nothing started" in `test/box-mode-starter.test.ts`
+
+### BM4
+
+PASEO_HOME lies in no data root: a box could change the daemon's config for its next start.
+The starter refuses such a home with one sentence and exit 78, as it does a home not of the box's uid.
+
+**Test:**
+
+- "box mode: a PASEO_HOME inside a data root refuses the start, as the box could change the daemon's config" in
+  `test/box-mode/files.test.ts`
