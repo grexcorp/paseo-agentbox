@@ -1353,9 +1353,10 @@ test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 pr
  * alone, it hides behind the map's work.
  *
  * Input shapes (docs/classes/more-than-linear-work.md): the routes out of one project grow, all on the selected
- * project's node (shared keys); the hit at the end: the routes come in the order the sort gives them, so a walk for
- * each route's place runs to the end of the ports placed, and also in the reverse. Duplicates and chains do not
- * apply, as a route refers to projects, not to another route, and the model holds each route once.
+ * project's node (shared keys); the accounts stand at their cap (`MAX_ACCOUNTS`, B42), each the account of many
+ * projects; the hit at the end: the routes come in the order the sort gives them, so a walk for each route's place
+ * runs to the end of the ports placed, and also in the reverse. Duplicates and chains do not apply, as a route refers
+ * to projects, not to another route, and the model holds each route once.
  */
 const PORT_SIZES = [MAX_LIST, 40 * MAX_LIST];
 /** The routes' lines, at a tenth of the cap and the cap, on a map of `MAX_LIST` + 1 projects. */
