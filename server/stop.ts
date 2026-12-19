@@ -98,11 +98,6 @@ export class PluginLateError extends RpcError {
   }
 }
 
-/**
- * What a launch hook (`LaunchHook`) throws once its share has run out: Paseo then fails the launch and shows
- * the user "Plugin agent-vault <hook> failed: " and this message, so it says in one plain sentence what
- * happened and what to do. Its one home.
- */
 /** What a launch hook answers once the stop has begun, when its share says such a start is refused. */
 export class PluginStoppingLaunchError extends RpcError {
   constructor() {
@@ -111,6 +106,11 @@ export class PluginStoppingLaunchError extends RpcError {
   }
 }
 
+/**
+ * What a launch hook (`LaunchHook`) throws once its share has run out: Paseo then fails the launch and shows
+ * the user "Plugin agent-vault <hook> failed: " and this message, so it says in one plain sentence what
+ * happened and what to do. Its one home.
+ */
 export class PluginLateLaunchError extends RpcError {
   constructor() {
     super(
