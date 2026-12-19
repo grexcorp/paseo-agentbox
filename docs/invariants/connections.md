@@ -84,12 +84,17 @@ without a dot).
 While the list loads the box is being read on both tabs (no state line in Boxes, whose top line says the list is read;
 "Checking…" on the map); when the list could not be read, or the host has no box overview, no project has a box on
 either tab, and the model tells the two apart.
+An action either tab sent that the list does not show yet makes the box busy on both: the actions sent are the box
+list's (`boxSent` in `client/box-list.ts`, one store for the app, by host), not the Boxes tab's own; a box of the
+same name on another host is not busy for it.
 The Connections model takes the box from the module, not from the Boxes tab's view model.
 
 **Test:**
 
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
-  word, also while the list loads or can't be read" (`test/box-state.test.ts`)
+  word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
+  yet", "N3: an action sent at a box is busy on the host it was sent on only: a box of the same name on another host
+  stays as its list says, and the store is the same while nothing changes" (`test/box-state.test.ts`)
 - "the model's box while the list loads, without a box overview, when the call failed, and as the Boxes tab words a job
   or a folder"
 

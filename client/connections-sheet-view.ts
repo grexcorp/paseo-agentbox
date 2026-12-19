@@ -1,3 +1,4 @@
+import type { JobRead } from "./sb-job-reads";
 import type { z } from "zod";
 import { canAddProject, type Changed } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
@@ -57,7 +58,7 @@ export interface SheetInputs {
   /** Every route with its state, as the tab's model has them. */
   routes: readonly ModelRoute[];
   /** Where the job is, as the part says it (MT6); read only through `phaseView`. */
-  jobStatus: Known<JobStatus>;
+  jobStatus: Known<JobRead>;
   lists: Known<Lists>;
   /** Paseo's lists as what is gone needs them (`latest`): none after a read that failed. */
   listsLatest: Known<Lists>;

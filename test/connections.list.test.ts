@@ -2124,32 +2124,29 @@ function routeReadsCheck(screen: string): void {
   const tab = screenFunction(screen, "Connections");
   const declared = nodesIn(tab).filter(
     (n): n is ts.VariableDeclaration =>
-      ts.isVariableDeclaration(n) && n.initializer !== undefined && printed(n.initializer) === "useBoxList()",
+      ts.isVariableDeclaration(n) && n.initializer !== undefined && printed(n.initializer) === "useBoxList(host.id)",
   );
   assert.deepEqual(
     declared.map((d) => printed(d.name)),
-    ["{ answer, pace }"],
+    ["{ answer, pending, pace }"],
   );
   const calls = (name: string) =>
     nodesIn(tab).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === name);
   assert.deepEqual(
     calls("usePairNotes").map((c) => c.arguments.map(printed)),
-    [["messagesValues", "pace"]],
+    [["messages", "pace"]],
     "usePairNotes",
   );
   assert.deepEqual(
     calls("useListenerStatus").map((c) => c.arguments.map(printed)),
-    [["messagesValues", "jobStatus", "pace"]],
+    [["messages", "jobStatus", "pace"]],
     "useListenerStatus",
   );
-  assert.deepEqual(initializers(tab, "messagesValues").map(printed), [
-    'messages.state === "read" ? messages.value : null',
-  ]);
   assert.deepEqual(initializers(tab, "messages").map(printed), ["loaded(messagesDocument)"]);
   assert.deepEqual(initializers(tab, "messagesDocument").map(printed), ["useSettings(messagesDefinition)"]);
   // Where the job is: the one read of the job's status, with the other tabs' key (the document's revision).
   assert.deepEqual(initializers(tab, "jobStatus").map(printed), [
-    'known(useJobStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null))',
+    'useJobStatus(messages, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null)',
   ]);
   const model = calls("connectionsModel");
   assert.equal(model.length, 1);
@@ -2175,12 +2172,15 @@ test("the screen reads the messages document and a route's two reads with the Me
   const screen = SCREEN();
   routeReadsCheck(screen);
   for (const [line, instead] of [
-    ["const notes = usePairNotes(messagesValues, pace);", "const notes = usePairNotes(messagesValues, 2000);"],
+    ["const notes = usePairNotes(messages, pace);", "const notes = usePairNotes(messages, 2000);"],
     [
-      "const listener = useListenerStatus(messagesValues, jobStatus, pace);",
-      "const listener = useListenerStatus(messagesValues, jobStatus);",
+      "const listener = useListenerStatus(messages, jobStatus, pace);",
+      "const listener = useListenerStatus(messages, jobStatus);",
     ],
-    ["const { answer, pace } = useBoxList();", "const { answer } = useBoxList();\n  const pace = 1000;"],
+    [
+      "const { answer, pending, pace } = useBoxList(host.id);",
+      "const { answer, pending } = useBoxList(host.id);\n  const pace = 1000;",
+    ],
   ]) {
     assert.throws(() => routeReadsCheck(commentedOut(screen, line!, instead!)), assert.AssertionError, line);
   }

@@ -1,14 +1,17 @@
 // Shared by the tests of the Connections tab (test/connections.*.test.ts): a host with four projects, generators
 // for any host, with an address, a token-like value or a path in every field of the settings and the box list that
 // is not a name, the source of one component of the screen, and a model at the schema's limits for the cost tests.
+import { jobKnown, type JobRead } from "../client/sb-job-reads";
+import { ROUTE_LOOKS } from "../client/sb-routes";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
+import type { Pending } from "../client/box-state";
 import type { TabProject } from "../client/boxes-view";
 import type { ConnectionsModel, Inputs, ModelRoute } from "../client/connections-model";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, type BoxJob } from "../shared/box-actions";
-import type { Box } from "../shared/boxes";
+import { boxNameOf, type Box } from "../shared/boxes";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult } from "../shared/rpc";
 import { MAX_ENTRIES, settingsSchema, type Settings } from "../shared/settings";
@@ -80,12 +83,13 @@ export const LISTENING: ListenerStatus = {
   text: "Listening on 192.0.2.10:8787.",
 };
 /** Where the job is, as the part answers where it does the job. */
-export const JOB_ACTIVE: Known<JobStatus> = read({ state: "active" });
+export const JOB_ACTIVE: Known<JobRead> = read({ state: "active" });
 
 /** The example host. */
 export const INPUTS: Inputs = {
   projects: PROJECTS,
   boxes: BOXES,
+  boxesSent: new Map(),
   vault: read(VAULT),
   claude: read(CLAUDE),
   messages: read(MESSAGES),
@@ -347,16 +351,38 @@ const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
     ),
   );
 /** Where the job is, as the part answers it (MT6): any state. */
-const anyJobStatus: fc.Arbitrary<Known<JobStatus>> = anyRead(fc.record({ state: fc.constantFrom(...JOB_STATES) }));
+const anyJobStatus: fc.Arbitrary<Known<JobRead>> = anyRead(fc.record({ state: fc.constantFrom(...JOB_STATES) })).map(
+  (status) => (status.state === "read" ? jobKnown(status.value, false) : status),
+);
+/** Actions sent at some of the projects' box names (by their folder) that the list does not show yet. */
+const anySent = (projects: ReadonlyArray<{ rootPath: string }>): fc.Arbitrary<Pending> =>
+  fc
+    .array(
+      fc.tuple(fc.constantFrom(...projects.map((p) => boxNameOf(p.rootPath) ?? "")), fc.constantFrom(...BOX_ACTIONS)),
+    )
+    .map((entries) => new Map(entries.filter(([name]) => name !== "")));
 /** Any host, with the secrets put into it. */
 export const anyHost = secrets.chain((s) =>
   fc
     .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s), anyJobStatus)
     .chain(([projects, boxes, vault, claude, messages, listener, jobStatus]) =>
-      anyNotes(s, messages).map((notes) => ({
-        s,
-        inputs: { projects, boxes, vault, claude, messages, notes, listener, jobStatus, now: NOW } as Inputs,
-      })),
+      fc
+        .tuple(anyNotes(s, messages), projects.length > 0 ? anySent(projects) : fc.constant(new Map()))
+        .map(([notes, boxesSent]) => ({
+          s,
+          inputs: {
+            projects,
+            boxes,
+            boxesSent,
+            vault,
+            claude,
+            messages,
+            notes,
+            listener,
+            jobStatus,
+            now: NOW,
+          } as Inputs,
+        })),
     ),
 );
 export const params = propertyOptions({ seed: 20261215, numRuns: 400 });
@@ -469,7 +495,7 @@ export function withRoutes(model: ConnectionsModel, n: number, out = 0): Connect
       from: end(a),
       to: end(b),
       within: false,
-      state: { tone: "success", word: "Working", reason: null },
+      state: { ...ROUTE_LOOKS.working, key: "working", reason: null },
     };
     routes.push(route);
     ps[a]!.routes.out.push(route);
