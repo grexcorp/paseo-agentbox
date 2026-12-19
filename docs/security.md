@@ -50,6 +50,13 @@ folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#box-overview-optional) lists, so no token, credential path or proxy variable reaches it. It can
 still read whatever the daemon user can, the plugin's credential files too, so name only a program you trust.
 
+Before each run, for the list and for every action, the plugin checks who can change the program, so that no other
+user can swap it for theirs: the file and the folders above it have to belong to root or the daemon user and must
+not be writable by group or others. The exact rule is invariant B26. A program that
+fails is not started: the tab shows *No box overview on this host* as for a missing program, an action fails as one
+that could not start, and only the daemon log names the path and why. The check runs before each start, so a
+repaired program runs again without a restart; it does not close the moment between the check and the start.
+
 The lists always run as `ls --json` and `profiles --json`. An action from the tab runs with exactly two
 arguments, the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name), or three:
 `rm NAME --data`, `profile NAME PROFILE` or `profile NAME -`, `memory NAME SIZE` or `memory NAME -`. One function
