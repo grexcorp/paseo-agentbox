@@ -211,23 +211,23 @@ test("the schedule list looks each row's project up through one map: 10,000 agen
       },
       project: null,
     }));
-  const reads = (projects: PaseoProject[], agents = runs(LONG)): Reads =>
+  const [oneRun, longRuns] = [runs(1), runs(LONG)];
+  const reads = (projects: PaseoProject[], agents: ReturnType<typeof runs>): Reads =>
     fakeReads({
       scheduleList: async () => ({ ok: true, rows }),
       recentAgents: async () => ({ ok: true, value: agents as never }),
       projects: async () => ({ ok: true, value: projects }),
     });
   const [short, long] = [listed(1), listed(LONG)];
-  const read = await readScheduleList(reads(long), SECRET, NOW);
+  const read = await readScheduleList(reads(long, longRuns), SECRET, NOW);
   assert.equal(read.schedules.filter((s) => s.agent && s.project !== null).length, rows.size);
   assert.equal(read.schedules.at(-1)!.recent.length, RECENT_RUNS);
   assert.notEqual(read.schedules.at(-1)!.lastSilentAt, null);
   await costsOnePassMore("readScheduleList", {
-    short: () => readScheduleList(reads(short), SECRET, NOW),
-    long: () => readScheduleList(reads(long), SECRET, NOW),
+    short: () => readScheduleList(reads(short, oneRun), SECRET, NOW),
+    long: () => readScheduleList(reads(long, oneRun), SECRET, NOW),
     pass: onePass(long),
   });
-  const [oneRun, longRuns] = [runs(1), runs(LONG)];
   await costsOnePassMore("readScheduleList, runs", {
     short: () => readScheduleList(reads(short, oneRun), SECRET, NOW),
     long: () => readScheduleList(reads(short, longRuns), SECRET, NOW),

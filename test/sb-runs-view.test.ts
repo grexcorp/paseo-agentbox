@@ -900,8 +900,8 @@ test("RT1: every write is safe on any document: refused, it gives the same docum
  * Input shapes (docs/classes/more-than-linear-work.md): Paseo's schedules, the document's schedules and its answers
  * grow together. The hit at the end or missing: the document's first half are schedules Paseo does not list, its entries
  * of the listed ones come last. Duplicates: the document holds every listed schedule's ID twice (`runsDoc` keeps the
- * first). The answers: one for every second listed schedule and as many for schedules not listed, which the write
- * drops. Shared keys and chains do not apply: the schedules are looked up by their own ID, and none refers to another.
+ * first). The answers: one for every second listed schedule, up to the most the write keeps, and half as many as
+ * there are schedules for schedules not listed, which the write drops. Shared keys and chains do not apply: the schedules are looked up by their own ID, and none refers to another.
  */
 const RUNS_SIZES = [1_000, 10_000];
 
@@ -916,7 +916,11 @@ test("RT7: the tab, its tile and the Hide Question's write are made in linear ti
         ...half(n, (i) => [`sched-${i}`, i % 2 !== 0]),
       ].map(([scheduleId, push]) => ({ scheduleId, push: push as boolean })),
       silentConfirmed: Object.fromEntries([
-        ...half(n, (i) => [`sched-${2 * i}`, FIVE_REPORTS.lastRun!.at]),
+        // As many listed as the write keeps beside the one it adds, so it writes rather than refuses.
+        ...Array.from({ length: Math.min(n / 2, MAX_LIST - 1) }, (_, i) => [
+          `sched-${2 * i}`,
+          FIVE_REPORTS.lastRun!.at,
+        ]),
         ...half(n, (i) => [`gone-${i}`, FIVE_REPORTS.lastRun!.at]),
       ]) as Record<string, string>,
     } satisfies Settings,
@@ -931,6 +935,18 @@ test("RT7: the tab, its tile and the Hide Question's write are made in linear ti
     },
   });
   const status = { state: "read" as const, value: ACTIVE };
+  // The write runs to its end at each size: it keeps the listed answers and drops the others.
+  for (const n of RUNS_SIZES) {
+    const { values, list: l } = list(n);
+    const written = confirmSilent(
+      values,
+      "sched-1",
+      FIVE_REPORTS.lastRun!.at,
+      l.schedules.map((row) => row.id),
+    );
+    assert.equal(written.problem, null);
+    assert.equal(Object.keys(written.values.silentConfirmed).length, Math.min(n / 2, MAX_LIST - 1) + 1);
+  }
   linearOnLongList("runsView, runsTile and confirmSilent", "schedules", RUNS_SIZES, list, ({ values, list: l }) => {
     runsView(input({ values, list: l }));
     runsTile(values, { state: "read", value: l }, status, NOW);
