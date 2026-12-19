@@ -5,7 +5,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { availableParallelism } from "node:os";
-import { CPU_GRAIN_MS, linearOnLongList, msPerRun, overGrowth, threadMs, workMs } from "./linear-cost";
+import {
+  CPU_GRAIN_MS,
+  type Clocks,
+  cpuGrainMs,
+  linearOnLongList,
+  msPerRun,
+  overGrowth,
+  threadMs,
+  workMs,
+} from "./linear-cost";
 
 /** Holds the thread off the core for `ms`, as a busy neighbour does: the time passes, the thread does no work. */
 function offCore(ms: number): void {
@@ -78,6 +87,21 @@ test("a cost check times a short work within a quarter of its work, though its t
     off += 19 * perRun;
   }, clocks);
   assert.ok(ms <= 1.25 * perRun, `${ms} ms per run against ${perRun} ms of work, grain ${CPU_GRAIN_MS} ms`);
+});
+
+/** A clock that moves a millisecond each time it is read, and a CPU clock that stands still. */
+function stuckCpu(): Clocks {
+  let wall = 0;
+  return { wall: () => wall++, cpu: () => 0 };
+}
+
+test("a CPU clock that does not move fails the measurement of its grain, which is never 0", () => {
+  assert.throws(() => cpuGrainMs(stuckCpu()), /^Error: the thread's CPU clock did not move in 2000 ms/);
+});
+
+test("a cost check ends its stretch though the CPU clock does not move, rather than run forever", () => {
+  const ms = msPerRun(() => {}, stuckCpu());
+  assert.ok(Number.isFinite(ms), `${ms} ms per run`);
 });
 
 test("busy works until a difference of its clock's readings reaches its milliseconds, rounding included", () => {

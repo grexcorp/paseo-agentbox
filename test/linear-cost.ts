@@ -24,6 +24,12 @@ export function threadMs(): number {
   return (user + system) / 1000;
 }
 
+/** The two clocks a measurement reads: the clock (`wall`) and the thread's CPU time (`cpu`). A test passes its own. */
+export type Clocks = { wall: () => number; cpu: () => number };
+
+/** The machine's clocks: `performance.now` and `threadMs`. */
+const machineClocks: Clocks = { wall: () => performance.now(), cpu: threadMs };
+
 /**
  * The largest step the thread's CPU clock (`threadMs`) moves in: on Linux it is brought up to date at the scheduler's
  * tick (4 ms at 250 Hz), so a reading lags the work done by up to a step, and a difference of two readings is off by up
@@ -31,20 +37,25 @@ export function threadMs(): number {
  * 100 ms (25 ticks at 250 Hz, 10 at 100 Hz) or 2 s have passed on the clock. A switch of threads or a wakeup brings the
  * clock up to date between ticks too, so on a busy machine most steps are shorter than the tick: only a stretch in
  * which the thread held its core from one tick to the next shows a whole one, and the largest of a few steps can read
- * an eighth of the tick. The largest step seen is the longest the clock was seen to lag, a tick or a late one.
+ * an eighth of the tick. The largest step seen is the longest the clock was seen to lag, a tick or a late one. Throws
+ * when the CPU clock did not move at all: a grain of 0 would leave every measurement built on it without a margin.
  */
-export const CPU_GRAIN_MS = (() => {
-  const until = performance.now() + 2000;
-  const started = threadMs();
+export function cpuGrainMs(clocks: Clocks): number {
+  const until = clocks.wall() + 2000;
+  const started = clocks.cpu();
   let grain = 0;
   let last = started;
-  while (last - started < 100 && performance.now() < until) {
-    const now = threadMs();
+  while (last - started < 100 && clocks.wall() < until) {
+    const now = clocks.cpu();
     grain = Math.max(grain, now - last);
     last = now;
   }
+  if (!(grain > 0)) throw new Error(`the thread's CPU clock did not move in 2000 ms: it read ${started}, then ${last}`);
   return grain;
-})();
+}
+
+/** The grain of this machine's CPU clock (`cpuGrainMs`). */
+export const CPU_GRAIN_MS = cpuGrainMs(machineClocks);
 
 /**
  * The milliseconds of work in a timed stretch of `wallMs` on the clock and `cpuMs` of the thread's CPU time: the clock,
@@ -54,12 +65,6 @@ export const CPU_GRAIN_MS = (() => {
 function workOf(wallMs: number, cpuMs: number): number {
   return Math.min(wallMs, cpuMs + CPU_GRAIN_MS);
 }
-
-/** The two clocks a measurement reads: the clock (`wall`) and the thread's CPU time (`cpu`). A test passes its own. */
-export type Clocks = { wall: () => number; cpu: () => number };
-
-/** The machine's clocks: `performance.now` and `threadMs`. */
-const machineClocks: Clocks = { wall: () => performance.now(), cpu: threadMs };
 
 /**
  * The milliseconds of work `run` does (`workOf`): on the clock while the thread holds its core, else at most its CPU
@@ -88,9 +93,12 @@ const PRECISION_MS = Math.max(40, 10 * CPU_GRAIN_MS);
 /**
  * Whether a stretch started at `wall` and `cpu` on `clocks` has reached `PRECISION_MS` on both: on the clock alone, a
  * thread off its core most of the stretch would end it with little work done, and its CPU clock's grain would decide.
+ * Also once the clock alone has run a hundred times `PRECISION_MS`: the thread then had under a hundredth of its core,
+ * or its CPU clock stands still, and the stretch ends imprecise rather than never.
  */
 function precise(clocks: Clocks, wall: number, cpu: number): boolean {
-  return clocks.wall() - wall >= PRECISION_MS && clocks.cpu() - cpu >= PRECISION_MS;
+  const wallMs = clocks.wall() - wall;
+  return wallMs >= 100 * PRECISION_MS || (wallMs >= PRECISION_MS && clocks.cpu() - cpu >= PRECISION_MS);
 }
 
 /** The context `withinDeadline` runs a work in, and the script that calls it there. */
