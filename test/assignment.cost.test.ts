@@ -405,3 +405,7 @@ const followingOneBundle = (n: number) => {
 test("A11: the Agent Vault tab's project rows are made in linear time when every project follows defaults of one whole bundle: 1000 and 10000 projects with the bundle at a tenth of them", () => {
   linearOnLongList("the rows, all following one whole bundle", "projects", PROJECTS, followingOneBundle, rows);
 });
+
+test("B58 deliberately red, cost half", () => {
+  throw new Error("B58: deliberately red in the cost half");
+});
