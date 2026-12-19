@@ -1878,9 +1878,9 @@ test("without a box overview the groups button stays in the top line, as Move st
  * refers to another.
  *
  * B10 keeps a budget in milliseconds rather than a bound on growth (`linearOnLongList`): a row is several microseconds
- * of work, a walk per row over the boxes or the jobs a cheap comparison per entry, so from 1000 to 10000 projects such
- * a walk took 1.1 to 1.7 times the bound on growth, or passed (1.3 times from 1000 to 30000), short of the twice a
- * cost test must reach; that would take about 100,000 projects.
+ * of work, a walk per row over the boxes, the jobs or the projects a cheap comparison per entry, so from 1000 to 10000
+ * projects such a walk took 1.1 to 1.7 times the bound on growth, or stayed within it (1.3 times from 1000 to 30000):
+ * too close to the bound to fail for sure. By estimate it would take about 100,000 projects.
  */
 const VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
   [1000, 120],
@@ -1991,7 +1991,8 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
   const pad = (i: number) => String(i).padStart(6, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   // The accounts do not grow with the other lists: they stay at `MAX_ACCOUNTS`, the schema's bound for the class
-  // (docs/classes/more-than-linear-work.md), which the card's walks over the accounts rely on.
+  // (docs/classes/more-than-linear-work.md; growing them is B42, wontfix), which the card's walks over the accounts
+  // rely on.
   const accounts = range(MAX_ACCOUNTS).map((i) => ({
     name: `acct${i}`,
     label: `Account ${i}`,
