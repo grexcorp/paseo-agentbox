@@ -1445,7 +1445,7 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
     "mapLeast",
     `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`,
     MAP_LEAST_BUDGETS,
-    (n) => withRoutes(bigModel(n), MAX_LIST, 40),
+    (n) => withRoutes(bigModel(n), MAX_LIST, MAX_LIST),
     (m) => mapLeast(m, scale),
   );
   // Paseo's projects as useTabProjects reads them: the first half in one group of a shared folder and of a shared name,

@@ -399,11 +399,12 @@ export function bigInputs(projects: number, accounts = MAX_ACCOUNTS, entries = M
 }
 
 /**
- * A model of `projects` projects with `MAX_ENTRIES` services each, none shared, all in the catalog, and three accounts,
- * each project on one of them: what the list and the map are made from at the schema's limits.
+ * A model of `projects` projects with `MAX_ENTRIES` services each, none shared, all in the catalog, and the accounts
+ * at their cap (`MAX_ACCOUNTS`), each project on one of them: what the list and the map are made from at the schema's
+ * limits.
  */
 export function bigModel(projects: number): ConnectionsModel {
-  const accounts = Array.from({ length: 3 }, (_, slot) => ({
+  const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, slot) => ({
     name: `a${slot}`,
     label: `A${slot}`,
     initial: "A",

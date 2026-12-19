@@ -498,12 +498,13 @@ A project's ports are laid out in work that grows linearly with its routes: one 
 - in `test/connections.map.test.ts`: "routes on the map: a line from project to project for each route between two
   projects it shows, with its ports, its lane and its state", "N13: route lines on screen: each leaves its sender's left
   edge and reaches its receiver's, on odd rows a port apart from where the account's line arrives, on a lane of its own
-  between the accounts' lanes and the projects, the shortest nearest them", "N13: a project with 40 routes out lays out
-  its ports in linear time, against one with 4" (the view and the lines, `linearOnLongList` in `test/linear-cost.ts`),
-  "the gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a
-  margin between them", "a project's node is as tall as its ports need (projectNodeHeight of the map's ports), the
-  others keep their least height; a route within a project shows by its mark in its state's colour", "a project with a
-  route that does not work: its map node has the Needs a look mark, and its label says so; none without such a route"
+  between the accounts' lanes and the projects, the shortest nearest them", "N13: a project with the cap of routes out
+  lays out its ports in linear time, against one with a tenth of them" (the view and the lines, `linearOnLongList` in
+  `test/linear-cost.ts`), "the gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each
+  a spacing apart, with a margin between them", "a project's node is as tall as its ports need (projectNodeHeight of the
+  map's ports), the others keep their least height; a route within a project shows by its mark in its state's colour",
+  "a project with a route that does not work: its map node has the Needs a look mark, and its label says so; none
+  without such a route"
 - in `test/look.test.ts`: "L5: on a phone a More line, a tile and the Claude account head put the pill at the left,
   under the text and before the action, never at the right end"
 
