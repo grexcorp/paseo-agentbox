@@ -58,7 +58,7 @@ import {
   JOB_ACTIVE,
   withRoutes,
 } from "./connections.fixtures";
-import { linearOnLongList } from "./linear-cost";
+import { linearOnLongList, type Sizes } from "./linear-cost";
 import { initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
 import type { PaseoProject } from "../server/switchboard/reads";
@@ -1329,7 +1329,7 @@ function manySheet(shape: SheetShape): SheetInputs[] {
  * a nanosecond or two against microseconds of the sheet's work per entry, grows clearly past the bound; from 300, so the
  * smallest size runs often enough in its timing to be compiled at its best even when the largest fails at once.
  */
-const JOINED_SIZES = [300, 30_000];
+const JOINED_SIZES: Sizes = { at: [300, 30_000], ceilingMs: 5_000 };
 
 /**
  * The cost cases of the sheet, each from `SHEET_SHORT` with some lists grown to `n`: each list alone, then the lists a
@@ -1341,20 +1341,36 @@ const JOINED_SIZES = [300, 30_000];
  */
 const SHEET_CASES: ReadonlyArray<{
   unit: string;
-  sizes: readonly number[];
+  sizes: Sizes;
   shape: (n: number) => Partial<SheetShape>;
 }> = [
-  { unit: "projects with as many agent schedules", sizes: [1000, 10_000], shape: (projects) => ({ projects }) },
-  { unit: "providers", sizes: [1000, 10_000], shape: (providers) => ({ providers }) },
-  { unit: "models and modes of one provider", sizes: [1000, 10_000], shape: (models) => ({ models }) },
-  { unit: "routes out", sizes: [MAX_LIST, 10 * MAX_LIST], shape: (out) => ({ out }) },
-  { unit: "approvals", sizes: [MAX_APPROVED, 10 * MAX_APPROVED], shape: (approvals) => ({ approvals }) },
+  {
+    unit: "projects with as many agent schedules",
+    sizes: { at: [1000, 10_000], ceilingMs: 500 },
+    shape: (projects) => ({ projects }),
+  },
+  { unit: "providers", sizes: { at: [1000, 10_000], ceilingMs: 500 }, shape: (providers) => ({ providers }) },
+  {
+    unit: "models and modes of one provider",
+    sizes: { at: [1000, 10_000], ceilingMs: 500 },
+    shape: (models) => ({ models }),
+  },
+  { unit: "routes out", sizes: { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 200 }, shape: (out) => ({ out }) },
+  {
+    unit: "approvals",
+    sizes: { at: [MAX_APPROVED, 10 * MAX_APPROVED], ceilingMs: 10 },
+    shape: (approvals) => ({ approvals }),
+  },
   {
     unit: "projects in each record by project",
-    sizes: [MAX_PROJECTS, 10 * MAX_PROJECTS],
+    sizes: { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 500 },
     shape: (records) => ({ records }),
   },
-  { unit: "services in the catalog", sizes: [MAX_CATALOG, 10 * MAX_CATALOG], shape: (catalog) => ({ catalog }) },
+  {
+    unit: "services in the catalog",
+    sizes: { at: [MAX_CATALOG, 10 * MAX_CATALOG], ceilingMs: 500 },
+    shape: (catalog) => ({ catalog }),
+  },
   {
     unit: "projects, with twice as many routes out, half to projects Paseo does not list",
     sizes: JOINED_SIZES,
@@ -1446,14 +1462,18 @@ const removedInputs = ({ projects: n, rules, records }: { projects: number; rule
 const REMOVED_SHORT = { projects: 10, rules: 2, records: 1 };
 const REMOVED_CASES: ReadonlyArray<{
   unit: string;
-  sizes: readonly number[];
+  sizes: Sizes;
   shape: (n: number) => Partial<typeof REMOVED_SHORT>;
 }> = [
-  { unit: "projects", sizes: [1000, 10_000], shape: (projects) => ({ projects }) },
-  { unit: "rules of one removed project", sizes: [MAX_LIST, 10 * MAX_LIST], shape: (rules) => ({ rules }) },
+  { unit: "projects", sizes: { at: [1000, 10_000], ceilingMs: 500 }, shape: (projects) => ({ projects }) },
+  {
+    unit: "rules of one removed project",
+    sizes: { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 200 },
+    shape: (rules) => ({ rules }),
+  },
   {
     unit: "removed projects in each record by project",
-    sizes: [MAX_PROJECTS, 10 * MAX_PROJECTS],
+    sizes: { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 500 },
     shape: (records) => ({ records }),
   },
   {
@@ -1492,8 +1512,8 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
  * order of the projects; duplicates and chains do not apply, as Paseo lists a project once per grouping and no project
  * refers to another.
  */
-const PICK_SIZES = [1000, 10_000];
-const TAB_PROJECTS_SIZES = [1000, 10_000, 100_000];
+const PICK_SIZES: Sizes = { at: [1000, 10_000], ceilingMs: 500 };
+const TAB_PROJECTS_SIZES: Sizes = { at: [1000, 10_000, 100_000], ceilingMs: 2_000 };
 
 test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 1000 and 10000 providers, models or modes, 100 and 1000 projects with the cap of services and routes, and the routes grown ten times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
   // The provider and the model asked for are the last Paseo lists, so a walk finds them last.
@@ -1524,7 +1544,7 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
   linearOnLongList(
     "mapLeast",
     `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`,
-    [100, MAX_PROJECTS],
+    { at: [100, MAX_PROJECTS], ceilingMs: 10 },
     (n) => withRoutes(bigModel(n), MAX_LIST, MAX_LIST),
     (m) => mapLeast(m, scale),
   );
@@ -1533,7 +1553,7 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
   linearOnLongList(
     "mapLeast",
     `routes between ${MAX_PROJECTS} projects with ${MAX_ENTRIES} services each`,
-    [MAX_LIST, 10 * MAX_LIST],
+    { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 200 },
     (n) => withRoutes(routesModel, n),
     (m) => mapLeast(m, scale),
   );

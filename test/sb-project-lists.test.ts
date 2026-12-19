@@ -17,7 +17,7 @@ import { RECENT_RUNS } from "../shared/switchboard/rpc";
 import { MAX_THREADS, ThreadState } from "../server/switchboard/thread-state";
 import { readThreads } from "../server/switchboard/threads";
 import { MAX_LIST, settingsSchema } from "../shared/switchboard/settings";
-import { costsOnePassMore, linearOnLongList } from "./linear-cost";
+import { costsOnePassMore, linearOnLongList, type Sizes } from "./linear-cost";
 import { fakeReads } from "./switchboard/fake-reads";
 
 /**
@@ -157,13 +157,17 @@ test("the agent instructions check each rule through one index of the rules, and
   assert.equal(told?.includes(`To ${MAX_LIST - 3}`), true);
   assert.equal(told?.includes(`To ${MAX_LIST - 1}`), false);
   // Without the targets listed, the check of the rules is most of the work; with them, each target's name is looked up.
-  linearOnLongList("instructionsFor, no target listed", "rules", [50, 160, MAX_LIST], toListed, ({ values }) =>
-    instructionsFor(values, "prj_from", []),
+  linearOnLongList(
+    "instructionsFor, no target listed",
+    "rules",
+    { at: [50, 160, MAX_LIST], ceilingMs: 10 },
+    toListed,
+    ({ values }) => instructionsFor(values, "prj_from", []),
   );
   linearOnLongList(
     "instructionsFor, each target listed",
     "rules",
-    [50, 160, MAX_LIST],
+    { at: [50, 160, MAX_LIST], ceilingMs: 10 },
     toListed,
     ({ values, projects }) => instructionsFor(values, "prj_from", projects),
   );

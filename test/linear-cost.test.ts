@@ -121,7 +121,8 @@ test("busy works until a difference of its clock's readings reaches its millisec
 test("a cost check passes linear and n log n work and fails quadratic work, naming the sizes, both times and the bound", () => {
   checkWorks();
   assert.throws(
-    () => linearOnLongList("a walk per item", "items", [1_000, 10_000], numbers, quadratic),
+    () =>
+      linearOnLongList("a walk per item", "items", { at: [1_000, 10_000], ceilingMs: Infinity }, numbers, quadratic),
     /^AssertionError.*a walk per item: (stopped after )?[\d.]+ ms on 10000 items, [\d.]+ ms on 1000 items, over the bound of [\d.]+ ms/,
   );
 });
@@ -135,7 +136,7 @@ const endless = (list: Float64Array): number => {
 
 test("a cost check stops a size at its deadline, so code slower than quadratic fails in seconds, not hours", () => {
   assert.throws(
-    () => linearOnLongList("an endless walk", "items", [1_000, 10_000], numbers, endless),
+    () => linearOnLongList("an endless walk", "items", { at: [1_000, 10_000], ceilingMs: Infinity }, numbers, endless),
     /^AssertionError.*an endless walk: stopped after [\d.]+ ms on 10000 items, [\d.]+ ms on 1000 items, over the bound of [\d.]+ ms/,
   );
 });
@@ -217,4 +218,37 @@ test("a cost check passes linear and n log n work and fails quadratic work with 
     process.off("exit", killAll);
     killAll();
   }
+});
+
+test("a cost check started again after a stop for the load collects the garbage and runs once untimed before it times", () => {
+  // A work that the load stops at the large size (its thread off the core, no work done) three times at most, each
+  // time at its first timed run of a try, and leaves garbage that costs the next run 50 ms unless collected
+  // (`beforeTry`); its first run after a collection is 50 ms slow too, as V8 drops its compiled loop then. Started
+  // again without the collection, the timed run pays the garbage; with the collection but no untimed run, it pays
+  // the slow first run. Either is far over the bound of a pass over 10,000 numbers.
+  let [stops, sinceCollected, garbage, cold] = [0, 0, false, false];
+  const collect = (): void => {
+    [sinceCollected, garbage, cold] = [0, false, true];
+  };
+  const work = (list: Float64Array): number => {
+    sinceCollected++;
+    if (garbage) [garbage] = [false, busy(50)];
+    if (cold) [cold] = [false, busy(50)];
+    if (list.length > 1_000 && sinceCollected === 2 && stops < 3) {
+      stops++;
+      garbage = true;
+      offCore(60_000);
+    }
+    return linear(list);
+  };
+  assert.equal(overGrowth([1_000, 10_000], numbers, work, collect), null);
+  assert.equal(stops, 3, "stopped for the load three times");
+});
+
+test("a cost check fails linear work over its ceiling at the largest size, naming the ceiling", () => {
+  const sizes = { at: [1_000, 10_000], ceilingMs: 0.000_001 };
+  assert.throws(
+    () => linearOnLongList("a pass too slow", "items", sizes, numbers, linear),
+    /^AssertionError.*a pass too slow: [\d.]+ ms on 10000 items, [\d.]+ ms on 1000 items, over its ceiling of 0.000001 ms/,
+  );
 });

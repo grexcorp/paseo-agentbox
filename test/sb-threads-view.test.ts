@@ -29,7 +29,7 @@ import { ORIGIN_STATES, THREAD_STATES, threadsRpc, type JobStatus, type ThreadRo
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
 import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, printed } from "./source-code";
-import { linearOnLongList } from "./linear-cost";
+import { linearOnLongList, type Sizes } from "./linear-cost";
 import { ROOT } from "./sources";
 
 const ROW: ThreadRow = {
@@ -408,8 +408,15 @@ test("TH3: the screen is registered once: a sidebar footer row and a command cen
  * their cap (`MAX_LIST`): the views read the document as given, so a walk over one list per entry of another grows
  * with the square of `n`.
  */
-const THREADS_SIZES = [1_000, 10_000];
+const THREADS_SIZES: Sizes = { at: [1_000, 10_000], ceilingMs: 2_000 };
 
+/*
+ * Input shapes of the TH4 cost test (docs/classes/more-than-linear-work.md). Every list grows: the threads, and the
+ * document's schedules and routes with them, which the screen's note reads (`phaseView`). The threads come in no order
+ * and in every state, so the sort and the split by state have work to do. The hit at the end or missing, shared keys and
+ * duplicates do not apply: the views look up no entry by a key, they sort the threads and split them by state. Chains
+ * do not apply: no thread refers to another.
+ */
 test("TH4: the screen and the Messages tab's card are made in linear time: 1000 and 10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes grown past their cap", () => {
   const valuesOf = (n: number): Settings => ({
     ...ON,

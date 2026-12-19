@@ -489,6 +489,9 @@ test("B6: examples of folder names", () => {
 
 // docs/classes/more-than-linear-work.md: a project's folder comes from Paseo, so its trailing slashes are dropped at a
 // cost linear in it.
+// Input shapes of the B6 cost test (docs/classes/more-than-linear-work.md): a text, no list, so only its runs apply:
+// a run of slashes before a last name, and one at the end with nothing after it, so the trailing run is found last.
+// Shared keys, duplicates and chains do not apply: the folder is one text with no lookup.
 test("B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes", () => {
   linearOnLongText("boxNameOf", (n) => `/srv/web${"/".repeat(n)}x`, boxNameOf);
   linearOnLongText("boxNameOf at the end", (n) => `/srv/web${"/".repeat(n)}`, boxNameOf);

@@ -20,7 +20,7 @@ import {
   type Settings,
 } from "../shared/switchboard/settings";
 import { inputs, LISTENING, read, JOB_ACTIVE } from "./connections.fixtures";
-import { linearOnLongList } from "./linear-cost";
+import { linearOnLongList, type Sizes } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 /**
@@ -38,8 +38,8 @@ import { propertyOptions } from "./property";
  * Connections model half the routes' projects are listed and half are not. Chains: each other rule goes from a project
  * to the next, but no lookup follows them, as a route's state reads only its own rule and notes.
  */
-const NOTES_SIZES = [5_000, 50_000];
-const RULES_SIZES = [1_000, 20_000];
+const NOTES_SIZES: Sizes = { at: [5_000, 50_000], ceilingMs: 2_000 };
+const RULES_SIZES: Sizes = { at: [1_000, 20_000], ceilingMs: 2_000 };
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 

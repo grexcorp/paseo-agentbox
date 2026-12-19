@@ -16,7 +16,7 @@ import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import { MAX_PROJECTS } from "../shared/settings";
 import { MOVED_AT_MOST, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
-import { linearOnLongList } from "./linear-cost";
+import { linearOnLongList, type Sizes } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
@@ -312,10 +312,10 @@ test("the tab says how often an agent is moved at most by the pause the move dec
  * general checks per model checked took 2 seconds at 1000, only 1.7 times its bound at tenfold, and is stopped at its
  * deadline at 3000 rather than timed for minutes at 10000.
  */
-const TAB_SIZES = [100, 3_000, 10_000];
+const TAB_SIZES: Sizes = { at: [100, 3_000, 10_000], ceilingMs: 5_000 };
 
 /** The sizes of the switch log and the waiting agents, a line for each: linear work took 7, 23 and 62 ms. */
-const LINE_SIZES = [1_000, 3_000, 10_000];
+const LINE_SIZES: Sizes = { at: [1_000, 3_000, 10_000], ceilingMs: 100 };
 
 /**
  * The accounts at their cap, each its own project's account up to the cap of projects, the gateway set. The accounts

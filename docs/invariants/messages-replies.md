@@ -108,13 +108,12 @@ text.
 
 ### SN7
 
-Checking the pair rules costs about one pass over Paseo's project and provider lists, which have no cap, whatever the
-number of rules: each list is looked up by ID through a map made once (`pairNotes`), never walked per rule.
+Checking the pair rules is linear in the rules and in Paseo's project and provider lists, which have no cap: each list
+is looked up by ID through a map made once (`pairNotes`), never walked per rule.
 
 **Test:**
 
-- "checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000
-  projects and 20,000 models"
+- "SN7: checking the rules is linear in the rules and Paseo's lists: 1000 and 100000 rules, as many projects, each listed twice, and as many models"
 
 ### SN8
 

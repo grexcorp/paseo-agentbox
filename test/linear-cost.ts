@@ -149,12 +149,14 @@ function deadlineOver(bound: number): number {
  * work is not stopped for the time it waited. The clock's deadline grows to `MOST_CLOCK_PER_WORK` times the work's at
  * most, where a stop counts whatever the work did. A start again with the clock's deadline grown is allowed more work
  * too: a thread whose core is freed meanwhile may work past `deadlineMs` before it is stopped, so a stop takes longer,
- * but a work that ends is timed as it is.
+ * but a work that ends is timed as it is. `again` runs before each start again, untimed and without a deadline: the
+ * stopped run leaves garbage of its own, which the run started again would otherwise collect and count.
  */
-function withinWork<R>(deadlineMs: number, run: () => R): R | undefined {
+function withinWork<R>(deadlineMs: number, run: () => R, again: () => void = () => {}): R | undefined {
   if (deadlineMs === Infinity) return run();
   let wallMs = deadlineMs;
-  for (;;) {
+  for (let started = false; ; started = true) {
+    if (started) again();
     const [wall, cpu] = [performance.now(), threadMs()];
     const result = withinDeadline(wallMs, run);
     if (result !== undefined) return result;
@@ -189,14 +191,17 @@ export function growthBound(ratio: number): number {
   return ratio ** 1.5;
 }
 
-/** What `overGrowth` found at the first size whose time grew over the bound. */
+/** What `overGrowth` found at the first size whose time grew over the bound, or at the largest over its ceiling. */
 export type Overgrowth = {
   small: number;
   smallMs: number;
   large: number;
   /** The time at the larger size; `Infinity` when it was stopped at its deadline. */
   largeMs: number;
+  /** The bound `largeMs` is over: the growth's from the smallest size, or the ceiling at the largest. */
   bound: number;
+  /** Whether `bound` is the largest size's ceiling (`ceilingMs`), not the growth's. */
+  ceiling: boolean;
   /** The deadline the larger size was stopped at (milliseconds of work), or null when it ran to its end. */
   stoppedAfterMs: number | null;
 };
@@ -204,7 +209,9 @@ export type Overgrowth = {
 /**
  * The first size of `sizes` at which `work` on `list(n)` takes more time than `growthBound` allows over the smallest
  * size, with both times and the bound in milliseconds; null when each stays within it. `sizes` grow, and the largest
- * is at least ten times the smallest, so linear and quadratic work lie far apart.
+ * is at least ten times the smallest, so linear and quadratic work lie far apart. At the largest size the time is
+ * also held to `ceilingMs`, a fixed ceiling well over the work's own time: growth alone does not see a constant
+ * factor, so work that walks a capped list per item (linear in the long list, a thousand times slower) passes it.
  *
  * Each list is made first, untimed. A time is the work per run, after one run untimed (a full garbage collection
  * drops the code V8 compiled for a loop inside a run, so the first run after one is slow), repeated to `PRECISION_MS`
@@ -227,6 +234,7 @@ export function overGrowth<T>(
   list: (n: number) => T,
   work: (list: T) => unknown,
   beforeTry: () => void = () => {},
+  ceilingMs = Infinity,
 ): Overgrowth | null {
   const [small, ...larger] = sizes;
   const largest = larger.at(-1);
@@ -247,26 +255,35 @@ export function overGrowth<T>(
     let ms = Infinity;
     for (let i = 0; i < tries && ms > bound; i++) {
       beforeTry();
-      if (withinWork(deadline, () => (work(made), true)) === undefined) continue;
-      ms = Math.min(ms, withinWork(deadline, () => msPerRun(() => work(made))) ?? Infinity);
+      if (withinWork(deadline, () => (work(made), true), beforeTry) === undefined) continue;
+      // Started again after a stop for the load: the garbage collected, then a run untimed, as at the start of a try.
+      const again = (): void => {
+        beforeTry();
+        work(made);
+      };
+      ms = Math.min(ms, withinWork(deadline, () => msPerRun(() => work(made)), again) ?? Infinity);
     }
     return ms;
   };
   let smallMs = timedAt(first, 0, 1, Infinity);
-  const over = (large: number, largeMs: number, bound: number): Overgrowth => ({
+  const over = (large: number, largeMs: number, bound: number, ceiling = false): Overgrowth => ({
     small,
     smallMs,
     large,
     largeMs,
     bound,
+    ceiling,
     stoppedAfterMs: largeMs === Infinity ? Math.ceil(deadlineOver(bound)) : null,
   });
   const timed: Array<{ large: number; made: T; largeMs: number }> = [];
   for (const large of larger) {
     const made = list(large);
     const bound = smallMs * growthBound(large / small);
-    const largeMs = timedAt(made, bound);
+    // The largest size is timed again, as a time over its bound is, while over its ceiling too.
+    const retryOver = large === largest ? Math.min(bound, ceilingMs) : bound;
+    const largeMs = timedAt(made, retryOver, 3, deadlineOver(bound));
     if (largeMs > bound) return over(large, largeMs, bound);
+    if (largeMs > retryOver) return over(large, largeMs, ceilingMs, true);
     timed.push({ large, made, largeMs });
     // Once more at the smallest size, now that the larger one has run the work long enough to compile it at its best;
     // then each size timed so far against the bound from the smallest size's best.
@@ -282,28 +299,39 @@ export function overGrowth<T>(
 }
 
 /**
- * Asserts that `work` on `list(n)` grows no more than linear work does over `sizes` (`overGrowth`, which says how it
- * is timed): a list (or a text) from outside grown to its bound, `unit` saying what `n` counts. Before each timing the
- * garbage is collected.
+ * The sizes a cost test times its work at (`at`, for `overGrowth`), and the ceiling of its time at the largest
+ * (`ceilingMs`, milliseconds of work): ten times the time the slowest work on them took there when it was set, rounded
+ * up, and at least 10 ms, so a slower machine does not fail it, while work that walks a capped list per item does.
+ */
+export type Sizes = { readonly at: readonly number[]; readonly ceilingMs: number };
+
+/**
+ * Asserts that `work` on `list(n)` grows no more than linear work does over `sizes.at` and stays within its ceiling at
+ * the largest (`overGrowth`, which says how it is timed): a list (or a text) from outside grown to its bound, `unit`
+ * saying what `n` counts. Before each timing the garbage is collected.
  */
 export function linearOnLongList<T>(
   name: string,
   unit: string,
-  sizes: readonly number[],
+  sizes: Sizes,
   list: (n: number) => T,
   work: (list: T) => unknown,
 ): void {
-  const over = overGrowth(sizes, list, work, collectGarbage);
+  const over = overGrowth(sizes.at, list, work, collectGarbage, sizes.ceilingMs);
   if (over === null) return;
   const large =
     over.stoppedAfterMs === null ? `${over.largeMs.toFixed(3)} ms` : `stopped after ${over.stoppedAfterMs} ms`;
+  const bound = over.ceiling ? `its ceiling of ${over.bound} ms` : `the bound of ${over.bound.toFixed(3)} ms`;
   assert.fail(
-    `${name}: ${large} on ${over.large} ${unit}, ${over.smallMs.toFixed(3)} ms on ${over.small} ${unit}, over the bound of ${over.bound.toFixed(3)} ms`,
+    `${name}: ${large} on ${over.large} ${unit}, ${over.smallMs.toFixed(3)} ms on ${over.small} ${unit}, over ${bound}`,
   );
 }
 
-/** The text sizes `linearOnLongText` reads at, up to a million characters. */
-const TEXT_SIZES = [10_000, 100_000, 1_000_000];
+/**
+ * The text sizes `linearOnLongText` reads at, up to a million characters: a pass over a million characters takes a few
+ * milliseconds.
+ */
+const TEXT_SIZES: Sizes = { at: [10_000, 100_000, 1_000_000], ceilingMs: 1000 };
 
 /** Asserts that `read` on `text(n)` grows no more than linear work does up to a million characters. */
 export function linearOnLongText(name: string, text: (n: number) => string, read: (text: string) => unknown): void {
@@ -358,26 +386,9 @@ export async function costsOnePassMore(
   );
 }
 
-// OLD
-/**
- * The text sizes `underOnLongText` reads at, each with its budget in milliseconds: growing, and tight at the small
- * sizes, so that quadratic code fails at the first (a run of 10,000 characters tried from every start position takes
- * tens of milliseconds) rather than holding the test for minutes at the last.
- */
-const SIZES: ReadonlyArray<[number, number]> = [
-  [10_000, 10],
-  [100_000, 20],
-  [1_000_000, 100],
-];
-
-/**
- * Asserts that `read` takes less than its budget on `text(n)` for each size of `SIZES` (up to a million characters,
- * under 100 ms). Linear code takes a few milliseconds at the largest.
- */
-export function underOnLongText(name: string, text: (n: number) => string, read: (text: string) => unknown): void {
-  underOnLongList(name, "characters", SIZES, text, read);
-}
-
+// Fixed budgets per size, for the two cost checks that growth cannot time: B10 in `test/boxes.view.test.ts` (a walk
+// per row with a cheap step stays within the growth bound against the row's work) and the regex check in
+// `test/regex-source.test.ts` (timed by growth, it takes minutes, not seconds).
 /**
  * Asserts that `work` takes less than its budget on `list(n)` for each `[n, budget in milliseconds]` of `sizes`: a list
  * (or a text) from outside grown to its bound, with budgets growing and tight at the small sizes, so that quadratic code

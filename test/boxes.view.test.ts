@@ -61,7 +61,7 @@ import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, 
 import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { sourcesIn } from "./sources";
-import { linearOnLongList, underOnLongList } from "./linear-cost";
+import { linearOnLongList, underOnLongList, type Sizes } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -1935,7 +1935,7 @@ const VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
   [10_000, 700],
 ];
 
-test("B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
+test("B10: the view of the projects at the schema's limits is made within a budget per size: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
   const pad = (i: number) => String(i).padStart(5, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   const profiles = range(MAX_PROFILES).map((i) => ({ name: `prof-${i}`, title: `Profile ${i}`, about: "" }));
@@ -1991,7 +1991,7 @@ test("B10: the view of the projects at the schema's limits is made in a fixed bu
  * looked for is the last option, or one no option holds. Shared keys, duplicates and chains do not apply: each
  * option is a profile of its own name, offered once (`choicesOf` drops a name twice), and none refers to another.
  */
-const CHANGE_SIZES = [MAX_PROFILES, 10_000, 100_000];
+const CHANGE_SIZES: Sizes = { at: [MAX_PROFILES, 10_000, 100_000], ceilingMs: 50 };
 
 test("the change dialog finds the value chosen in its select's options in one pass, at the cap of profiles and far past it", () => {
   const shop = (n: number) => {
@@ -2014,10 +2014,10 @@ test("the change dialog finds the value chosen in its select's options in one pa
  * walk of the general checks per model checked took 2.9 s at 1000 and only 1.6 times its bound at 3000 timed from
  * 1000; timed from 100 it is stopped at its deadline at 3000.
  */
-const CLAUDE_SIZES = [100, 3000, 10_000];
+const CLAUDE_SIZES: Sizes = { at: [100, 3000, 10_000], ceilingMs: 5_000 };
 
 /** A project's Agent Vault lists, which no schema caps, far past the Agent Vault's own: under 1, 4 and 50 ms. */
-const SERVICES_SIZES = [1000, 10_000, 100_000];
+const SERVICES_SIZES: Sizes = { at: [1000, 10_000, 100_000], ceilingMs: 500 };
 
 /**
  * Five New Box checks (one per keystroke): about 4 and 30 ms. Tenfold in one step: a walk per name over the names
@@ -2032,7 +2032,7 @@ const SERVICES_SIZES = [1000, 10_000, 100_000];
  * names looked for are the last of their list, used by no list at all, or shared by two projects (half the projects
  * share one folder); duplicates and chains do not apply beyond that shared folder: no entry refers to another.
  */
-const NEW_BOX_SIZES = [1000, 10_000];
+const NEW_BOX_SIZES: Sizes = { at: [1000, 10_000], ceilingMs: 500 };
 
 test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000 and 10000 projects, boxes, jobs and names sent", () => {
   const pad = (i: number) => String(i).padStart(6, "0");

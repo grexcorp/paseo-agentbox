@@ -16,7 +16,7 @@ import {
 import { conflictsWith, findConflicts } from "../shared/hosts";
 import { MAX_CATALOG, type CatalogService } from "../shared/rpc";
 import { assignedServices, MAX_ENTRIES, MAX_PROJECTS, settingsSchema } from "../shared/settings";
-import { linearOnLongList } from "./linear-cost";
+import { linearOnLongList, type Sizes } from "./linear-cost";
 
 /**
  * The catalog sizes, `MAX_CATALOG` and thirty times it. The cap holds where the catalog is read (`listServices`,
@@ -25,18 +25,18 @@ import { linearOnLongList } from "./linear-cost";
  * against each service) shows only from some thousand services on, and the check stops at the first size over its
  * bound, so a size between them would fail such a walk by little.
  */
-const CATALOGS = [MAX_CATALOG, 30 * MAX_CATALOG];
+const CATALOGS: Sizes = { at: [MAX_CATALOG, 30 * MAX_CATALOG], ceilingMs: 20_000 };
 /**
  * The sizes for the chain of clashes, a fifth of `MAX_CATALOG` and twice it: each of its runs is a whole run of the
  * list, so a run per member there is heavy and fails at these sizes already.
  */
-const CHAIN_CATALOGS = [MAX_CATALOG / 5, 2 * MAX_CATALOG];
+const CHAIN_CATALOGS: Sizes = { at: [MAX_CATALOG / 5, 2 * MAX_CATALOG], ceilingMs: 5_000 };
 /**
  * The sizes for the picker's walk per card over the services it reaches, whose step is one comparison of a name the
  * catalog already holds, beside some microseconds of work per card: such a walk shows only from about a hundred
  * thousand services on.
  */
-const LONG_CATALOGS = [3 * MAX_CATALOG, 100 * MAX_CATALOG];
+const LONG_CATALOGS: Sizes = { at: [3 * MAX_CATALOG, 100 * MAX_CATALOG], ceilingMs: 100_000 };
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const name = (prefix: string, i: number) => `${prefix}-${String(i).padStart(5, "0")}`;
@@ -186,7 +186,7 @@ const rows = ({ values, ids, catalog }: ReturnType<typeof vault>) => {
  * The project counts of the rows, half of them with a list of their own; the catalog grows with them, as long, so
  * every list of its own differs from the others and a walk of the catalog per row or per list is slow.
  */
-const PROJECTS = [1000, 10_000];
+const PROJECTS: Sizes = { at: [1000, 10_000], ceilingMs: 20_000 };
 
 test("A11: the Agent Vault tab's project rows are made in linear time: 1000 and 10000 projects, half with a list of their own, on a catalog as long, in 100 bundles and with each service its own bundle", () => {
   linearOnLongList(
@@ -366,7 +366,7 @@ test("A11: the Agent Vault tab's picker on a catalog whose whole bundle is a cha
  * one service on all `n` hosts and `n` others each on one of them, so a walk over the wide service's keys per partner
  * costs `n` times `n`.
  */
-const HOST_SIZES = [500, 1500, 5000];
+const HOST_SIZES: Sizes = { at: [500, 1500, 5000], ceilingMs: 500 };
 
 /** Service `x-00000` (no bundle) on `n` hosts, and `n` services of bundle `b`, each on one of those hosts. */
 const wide = (n: number): CatalogService[] => [

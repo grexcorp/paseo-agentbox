@@ -61,7 +61,7 @@ import {
   printed,
   returnedJsx,
 } from "./source-code";
-import { linearOnLongList } from "./linear-cost";
+import { linearOnLongList, type Sizes } from "./linear-cost";
 import { ROOT } from "./sources";
 
 const map = (patch: Partial<Inputs> = {}, selection: Selection | null = null) =>
@@ -1264,7 +1264,7 @@ function bigMap(projects: number) {
  * service's lines cross the same lanes as a project's. The hit's place, duplicates and chains do not apply: the lines
  * are counted and placed, never looked up, the map holds each node and line once, and no line refers to another.
  */
-const LINES_SIZES = [20, 300, MAX_PROJECTS];
+const LINES_SIZES: Sizes = { at: [20, 300, MAX_PROJECTS], ceilingMs: 10_000 };
 
 test("N11: the lines of a map are worked out in linear time: crossings and routes at 20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap", () => {
   const unit = `projects with ${MAX_ENTRIES} services each`;
@@ -1296,8 +1296,8 @@ test("N11: the lines of a map are worked out in linear time: crossings and route
  * against a walk with shared ones. Duplicates and chains do not apply: the model holds each node once, and no node
  * refers to another.
  */
-const MAP_VIEW_SIZES = [20, 300, MAX_PROJECTS];
-const ROUTE_PLAN_SIZES = [MAX_PROJECTS / 10, 3 * MAX_PROJECTS];
+const MAP_VIEW_SIZES: Sizes = { at: [20, 300, MAX_PROJECTS], ceilingMs: 10_000 };
+const ROUTE_PLAN_SIZES: Sizes = { at: [MAX_PROJECTS / 10, 3 * MAX_PROJECTS], ceilingMs: 5_000 };
 
 test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared, and 100 and 3000 without services, with five routes per project grown past their cap, with and without a selection", () => {
   const unit = `projects with ${MAX_ENTRIES} services each`;
@@ -1358,9 +1358,9 @@ test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 pr
  * runs to the end of the ports placed, and also in the reverse. Duplicates and chains do not apply, as a route refers
  * to projects, not to another route, and the model holds each route once.
  */
-const PORT_SIZES = [MAX_LIST, 40 * MAX_LIST];
+const PORT_SIZES: Sizes = { at: [MAX_LIST, 40 * MAX_LIST], ceilingMs: 5_000 };
 /** The routes' lines, at a tenth of the cap and the cap, on a map of `MAX_LIST` + 1 projects. */
-const PORT_LINES_SIZES = [MAX_LIST / 10, MAX_LIST];
+const PORT_LINES_SIZES: Sizes = { at: [MAX_LIST / 10, MAX_LIST], ceilingMs: 100 };
 
 /** `model` with the routes out of its first project in reverse. */
 const reversedOut = (model: ConnectionsModel): ConnectionsModel => ({

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { sameData } from "../shared/same-data";
-import { linearOnLongList } from "./linear-cost";
+import { linearOnLongList, type Sizes } from "./linear-cost";
 
 const PAIRS: ReadonlyArray<readonly [unknown, unknown]> = [
   [null, null],
@@ -161,8 +161,15 @@ test("sameData: a Map is compared by its entries, not by itself", () => {
  * 4.8 s: so the sizes start at 1000, where such a walk is still quick, and it fails at 10,000 rather than running for
  * minutes at 100,000.
  */
-const SIZES = [1000, 10_000, 100_000];
+const SIZES: Sizes = { at: [1000, 10_000, 100_000], ceilingMs: 2_000 };
 
+/*
+ * Input shapes of the sameData cost test (docs/classes/more-than-linear-work.md). Every list grows: the list and the
+ * Map together, as a walk over one per entry of the other is slow only when both are long. The hit is at the end: the
+ * two data are equal, so every entry is compared and every key of one Map is looked up in the other. Shared keys: the
+ * edges share their kind and one of three slots. Duplicates do not apply: a Map holds each key once, and a list is
+ * compared by position, with no lookup. Chains do not apply: no entry refers to another.
+ */
 test("sameData: its work is linear in the size of the data: two equal lists and Maps of 100,000 entries each, twice a map's at the schema's limits", () => {
   const data = (n: number) => {
     const edges = Array.from({ length: n }, (_, i) => ({
