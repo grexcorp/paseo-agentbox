@@ -17,6 +17,9 @@ catalog's error, a session's last error, the proxy CA's error, a connection test
 `shared/rpc.ts` declares it so for the daemon's handler (the app reads a string), and `errorText` in `server/stop.ts`
 gives an error as such a field shows it: an `RpcError`'s text, an Infisical error's as `infisicalFailure` gives it,
 anything else as `failure` does.
+Two ways reach Paseo outside `PluginHost.handle`, and throw only an `RpcError`: a launch hook in block mode refuses the
+start with `Agent Vault: ` and `errorText` of what failed, and a usage read of an account no longer listed names it
+through `outside`.
 The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts` (that `failure`): its
 code or class name, never its message, and it never throws, so a log line built in a catch handler cannot raise a new
 error with any text.
