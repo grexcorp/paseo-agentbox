@@ -1,4 +1,4 @@
-import { anySignal, Lifetime, timerDelay } from "./lifetime";
+import { anySignal, Lifetime } from "./lifetime";
 import type { Deadline } from "./deadline";
 import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
@@ -51,7 +51,7 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
-import { answerWithin, PluginStoppedError, errorText, RpcError, type PaseoCalls, type Timer } from "./stop";
+import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -86,11 +86,9 @@ export interface PluginDeps {
   hostId?: string;
   /**
    * The one clock the plugin runs on (`server/time.ts`): the real one by default, the manual one in tests. Its lifetime
-   * (`server/lifetime.ts`) runs on it, and so do the other times below unless a test still replaces one of them.
+   * (`server/lifetime.ts`) and every part of the plugin run on it; it is the plugin's only time dependency.
    */
   time?: Clock;
-  /** The wall clock in epoch ms; that of `time` by default. The Claude accounts read `time` alone. */
-  now?: () => number;
   daemonEnv?: NodeJS.ProcessEnv;
   /** Where the log lines go, each already on one line (see `logSink`); the console by default. */
   log?: (message: LogText) => void;
@@ -107,18 +105,12 @@ export interface PluginDeps {
    * Each limit is a deadline of the plugin's lifetime on `time` either way.
    */
   timeLimit?: (ms: number, purpose: TimeLimitPurpose) => AbortSignal | undefined;
-  /** Runs `upkeep` every `ms` and returns what cancels it; the lifetime's `every` unless replaced for tests. The Claude accounts plan on `time`. */
-  every?: (ms: number, upkeep: () => void) => () => void;
-  /** Runs `run` once after `ms` on `time` and returns what cancels it; replaceable for tests. The Claude accounts wait on `time`. */
-  later?: (ms: number, run: () => void) => () => void;
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
   /** Called after each await of a Claude account decision about an agent (`ClaudeDeps.awaited`), for tests. */
   claudeAwaited?: (step: string) => void | Promise<void>;
   /** Replaces the Switchboard part, for tests. */
   switchboard?: typeof createSwitchboard;
-  /** Runs `fire` once a request's budget of `ms` has passed on `time` and returns what cancels it; replaceable for tests. */
-  budgetTimer?: Timer;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -202,28 +194,19 @@ interface WorkspaceInfo {
 
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
   const time = deps.time ?? REAL_CLOCK;
-  const now = deps.now ?? (() => time.wall().getTime());
+  /** The wall clock in epoch ms, of `time`. */
+  const now = () => time.wall().getTime();
   /** The plugin's own log lines and the `log` of its parts, each built in server/log-text.ts. */
   const log = logSink(deps.log);
   const daemonEnv = deps.daemonEnv ?? process.env;
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
-  /**
-   * `time`, with `later`'s timers where a test still replaces `later`: the hook handlers that end at their bound through
-   * `later` are measured on it (`HookShare.clock`), the lifetime's clock unless replaced. A timer longer than about
-   * 24.8 days overflows; a week's reset is within that.
-   */
-  const onLater: Clock = {
-    now: () => time.now(),
-    wall: () => time.wall(),
-    timer: deps.later ?? ((ms, run) => time.timer(timerDelay(ms), run)),
-  };
   /** The settings as applied and the Infisical connection made from them; replaced, never changed. */
   let connection: Connection | null = null;
   /**
    * The plugin's lifetime with its stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
    * source, notifications) and every file is written through `data`, so the stop is enforced there.
    */
-  const stop = new Lifetime({ clock: time, budgetTimer: deps.budgetTimer, log });
+  const stop = new Lifetime({ clock: time, log });
   const host = stop.host(server);
   /**
    * The time limit of `purpose`: `ms` on the lifetime's clock, or until the signal a test hands in (`timeLimit`); run
@@ -234,7 +217,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const ends = sooner ? anySignal([byHand, sooner.signal(Infinity)]).signal : byHand;
     return byHand ? stop.deadline(Infinity, ends) : stop.deadline(ms, ends);
   };
-  const every = deps.every ?? ((ms: number, task: () => void) => stop.every(ms, task));
   /** What a wait under a time limit does once the limit has passed: it fails with `message`. */
   const timeout = (message: LogText) => ({ reject: () => new VaultUnavailableError(message) });
   /** The connection launches decide with: none once the plugin is stopping. */
@@ -708,7 +690,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ workspace }, { paseo }) => {
       claude.seen(paseo);
       if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
-      await answerWithin(stop, onLater.timer, NOTE_BOUND_MS, async () => {
+      await stop.answerWithin(NOTE_BOUND_MS, async () => {
         // Remember it across restarts in two places; Paseo tells plugins only at creation.
         const [file, metadata] = await Promise.allSettled([
           untrusted.add(workspace.id),
@@ -721,7 +703,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         }
       });
     },
-    { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS, clock: onLater },
+    { budgetMs: NOTE_SHARE_MS, boundMs: NOTE_BOUND_MS },
   );
   host.addHook(
     "agent.close.after",
@@ -746,7 +728,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const switchboard = (deps.switchboard ?? createSwitchboard)(host, {
     data,
     stop,
-    cli: new PaseoCli({ stop, env: daemonEnv }),
+    cli: new PaseoCli({ lifetime: stop, env: daemonEnv }),
     log,
   });
 
@@ -977,7 +959,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   );
 
-  const stopUpkeep = every(deps.pruneIntervalMs ?? 30_000, () => {
+  const stopUpkeep = stop.every(deps.pruneIntervalMs ?? 30_000, () => {
     manager.prune();
     refreshCaIfDue(connection?.settings ?? null);
     void manager.flushRevokeQueue().catch(() => undefined);

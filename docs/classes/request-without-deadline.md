@@ -55,10 +55,8 @@ A handler's bound is measured: `PluginStop.host` starts a deadline over each hoo
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line
 (`boundChecked` in `test/harness.ts`), naming the lines. It is measured on the clock whose timers end the handler at its
-bound: the lifetime's, which its deadline and `Lifetime.answerWithin` end it on; a registration whose handler ends
-through a `later` a test still replaces names a clock with `later`'s timers as `HookShare.clock` (the
-vault's `onLater` in `server/plugin.ts`), so a test whose `later` never fires does not
-measure the handler against real time.
+bound: the lifetime's, which its deadline and `Lifetime.answerWithin` end it on, so a test whose clock never moves
+does not measure the handler against real time.
 
 **Covered by:**
 

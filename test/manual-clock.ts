@@ -1,7 +1,7 @@
 // The manual clock of the tests: a `Clock` (`server/time.ts`) that moves only when the test advances it, so a test
 // waits for no real time and a timer it never passes never fires. It lives here, not beside the real one, as only
 // tests use it and the package ships no test code. `test/time.test.ts` runs the adapters' contract against it.
-import type { Clock } from "../server/time";
+import { REAL_CLOCK, type Clock } from "../server/time";
 
 /** Where a manual clock starts unless told: 0 on the monotonic time, the start of 2026 on the wall clock. */
 const START = { now: 0, wall: Date.parse("2026-01-01T00:00:00.000Z") };
@@ -20,11 +20,14 @@ export function manualClock(start: { now?: number; wall?: number } = {}) {
   let at = origin;
   let set = 0;
   let pending: Pending[] = [];
+  /** How long each timer was set for, in the order they were set. */
+  const setFor: number[] = [];
   const clock: Clock = {
     now: () => at,
     wall: () => new Date(wallOrigin + (at - origin)),
     timer: (ms, fire) => {
       const entry = { due: at + ms, order: set++, fire };
+      setFor.push(ms);
       pending.push(entry);
       return () => {
         pending = pending.filter((t) => t !== entry);
@@ -60,6 +63,13 @@ export function manualClock(start: { now?: number; wall?: number } = {}) {
     pending: () => pending.length,
     /** How long from now each timer that waits to fire is due in, in ms, in the order they were set. */
     dueIn: () => pending.map((t) => t.due - at),
+    /** A mark of the timers set so far, for `setSince`. */
+    mark: () => set,
+    /**
+     * How long each timer set since `mark` (by `mark()`) was set for, in the order they were set: also those fired or
+     * cancelled since.
+     */
+    setSince: (mark: number) => setFor.slice(mark),
   };
 }
 
@@ -72,4 +82,13 @@ export async function stopOnManualClock(stop: () => Promise<void>, advance: (ms:
   const stopped = stop();
   advance(60_000);
   await stopped;
+}
+
+/**
+ * The real clock with a wall clock the test sets: `wall()` reads `at()` (epoch ms), while the monotonic time and the
+ * timers stay real. For a test that moves the wall time alone (a session's expiry, a cache's age) and lets every time
+ * limit pass as on the real clock.
+ */
+export function wallClockAt(at: () => number): Clock {
+  return { now: () => REAL_CLOCK.now(), wall: () => new Date(at()), timer: (ms, fire) => REAL_CLOCK.timer(ms, fire) };
 }

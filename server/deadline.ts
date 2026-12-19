@@ -172,6 +172,17 @@ export class Deadline {
     });
   }
 
+  /**
+   * `wait`, then lets go of the deadline (`release`) once the wait has ended: for a deadline made for this one wait (a
+   * time limit of its own, a caller's signal), so the three steps stand in one place.
+   */
+  waitOnce<T>(work: Promise<T> | (() => Promise<T>), late: { reject: () => unknown }): Promise<T>;
+  waitOnce<T, L>(work: Promise<T> | (() => Promise<T>), late: { resolve: L }): Promise<T | L>;
+  waitOnce<T, L>(work: Promise<T> | (() => Promise<T>), late: Late<L>): Promise<T | L>;
+  waitOnce<T, L>(work: Promise<T> | (() => Promise<T>), late: Late<L>): Promise<T | L> {
+    return this.wait(work, late).finally(() => this.release());
+  }
+
   /** A signal for one call of at most `cap` ms started now: aborted once `limit(cap)` has passed, at once after the deadline. */
   signal(cap: number): AbortSignal {
     const controller = new AbortController();

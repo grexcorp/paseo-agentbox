@@ -4,7 +4,7 @@
 // Its parts: the stop with its two moments and the plugin's way to Paseo (`PluginStop` in `server/stop.ts`, the one
 // place every registration passes) and the remaining time of a deadline (`server/deadline.ts`).
 import { Deadline, type Late } from "./deadline";
-import { answerWithin, PluginStop, type Timer } from "./stop";
+import { answerWithin, PluginStop } from "./stop";
 import { REAL_CLOCK, type Clock } from "./time";
 import type { LogText } from "./log-text";
 
@@ -91,13 +91,11 @@ export class Lifetime extends PluginStop implements Owners {
   private readonly closing: Array<() => void> = [];
 
   /**
-   * `options.clock` is the one clock of the plugin (the real one by default); `options.budgetTimer` times the request
-   * budget alone where a test still hands one in (the clock's timer by default); `options.log` gets the line of a hook
-   * handler still running past its bound.
+   * `options.clock` is the one clock of the plugin (the real one by default), which times everything under the lifetime,
+   * the request budget included; `options.log` gets the line of a hook handler still running past its bound.
    */
-  constructor(options: { clock?: Clock; budgetTimer?: Timer; log?: (line: LogText) => void } = {}) {
-    const clock = options.clock ?? REAL_CLOCK;
-    super({ clock, timer: options.budgetTimer ?? clock.timer, log: options.log });
+  constructor(options: { clock?: Clock; log?: (line: LogText) => void } = {}) {
+    super({ clock: options.clock ?? REAL_CLOCK, log: options.log });
   }
 
   /**
@@ -180,8 +178,7 @@ export class Lifetime extends PluginStop implements Owners {
   within<T>(ms: number, work: Promise<T>, late: { reject: () => unknown }): Promise<T>;
   within<T, L>(ms: number, work: Promise<T>, late: { resolve: L }): Promise<T | L>;
   within<T, L>(ms: number, work: Promise<T>, late: Late<L>): Promise<T | L> {
-    const deadline = this.deadline(ms);
-    return deadline.wait(work, late).finally(() => deadline.release());
+    return this.deadline(ms).waitOnce(work, late);
   }
 
   /** A signal aborted once `ms` have passed on the lifetime's clock. */

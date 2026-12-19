@@ -12,6 +12,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { createHarness, openRequest, until, boundChecked } from "./harness";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 
 let mock: MockInfisical;
@@ -71,17 +72,18 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
   h.setMessages(MESSAGES);
   const logs: string[] = [];
   const dataDir = join(h.dir, "data");
+  // On a clock that moves only at the stop: the upkeep and every later task never run.
+  const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,
-    every: () => () => undefined,
-    later: () => () => undefined,
+    time: clock,
     claudeProbe: async () => ({ status: 200, headers: {} }),
   });
-  t.after(stop);
+  t.after(() => stopOnManualClock(stop, advance));
   /** The badge of `agentId` under the secret the part stored. */
   const badgeOf = (agentId: string) =>
     createHmac("sha256", Buffer.from(readFileSync(join(dataDir, "switchboard", "secret"), "utf8"), "hex"))

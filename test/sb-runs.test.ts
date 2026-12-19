@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import type { CheckAnswer } from "../shared/claude-model";
 import { createHarness, openRequest, boundChecked } from "./harness";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { answer, createHost, openPart, prompt, wallAt } from "./switchboard/harness";
 import { jobStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
@@ -192,16 +193,17 @@ function plugin(t: TestContext, probe: (url: string) => Promise<CheckAnswer>) {
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
   h.setMessages({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
   const logs: string[] = [];
+  // On a clock that moves only at the stop: the upkeep and every later task never run.
+  const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
     log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
-    every: () => () => undefined,
-    later: () => () => undefined,
+    time: clock,
     claudeProbe: probe,
   });
-  t.after(stop);
+  t.after(() => stopOnManualClock(stop, advance));
   return { h, logs };
 }
 

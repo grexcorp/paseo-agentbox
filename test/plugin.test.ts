@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { builtinModules, isBuiltin } from "node:module";
-import { createPlugin, logSink } from "../server/plugin";
+import { createPlugin, logSink, type PluginDeps } from "../server/plugin";
 import type { LogText } from "../server/log-text";
 import { LOG_LINE_MAX, LOG_PART_MAX, messageOf } from "../shared/one-line";
 import { settingsDefinition, type Settings } from "../shared/settings";
@@ -23,7 +23,7 @@ import {
   waitAsLongAgain,
   boundChecked,
 } from "./harness";
-import { manualClock, stopOnManualClock } from "./manual-clock";
+import { manualClock, stopOnManualClock, wallClockAt } from "./manual-clock";
 import { shippedSources } from "./sources";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import ts from "typescript";
@@ -52,7 +52,7 @@ beforeEach(() => {
   mock.now = Date.now;
 });
 
-function start(settings: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
+function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
   const h = createHarness({ infisicalUrl: mock.url, ...settings });
   h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
   h.workspaces.set("ws-a2", { id: "ws-a2", projectId: "prj-a", projectDisplayName: "Alpha" });
@@ -295,7 +295,7 @@ test("concurrent starts in one project share one fetch", async () => {
 test("renewal after half the lifetime; old session stays until it expires", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ defaultServices: ["test-b"], sessionTtlHours: 24 }, { now: () => now });
+  const { h, stop } = start({ defaultServices: ["test-b"], sessionTtlHours: 24 }, { time: wallClockAt(() => now) });
   await settle();
   const first = await h.runHook("agent.open.before", { request: openRequest() });
   now += 11 * 3_600_000;
@@ -1309,7 +1309,7 @@ test("review: a session fetched while leftovers are listed is not revoked", asyn
 test("review: renewal does not hold up a launch while the current session is valid", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ defaultServices: ["test-b"] }, { now: () => now, hookBudgetMs: 300 });
+  const { h, stop } = start({ defaultServices: ["test-b"] }, { time: wallClockAt(() => now), hookBudgetMs: 300 });
   await settle();
   const first = await h.runHook("agent.open.before", { request: openRequest() });
   now += 13 * 3_600_000;
@@ -1595,16 +1595,15 @@ test("hardening: leftovers are looked for again after Infisical was down at star
     metadata: { app: "paseo", "paseo-host": "testhost-1234" },
   });
   mock.failAll = 503;
-  let clock = Date.now();
-  const { stop, logs } = start({ defaultServices: ["test-b"] }, { now: () => clock, pruneIntervalMs: 20 });
-  await settle(150);
-  assert.ok(logs.some((l) => /could not check for leftover/.test(l)));
+  const { clock, advance } = manualClock({ wall: Date.now() });
+  const { stop, logs } = start({ defaultServices: ["test-b"] }, { time: clock });
+  await until(() => logs.some((l) => /could not check for leftover/.test(l)), "the check at start failed");
   assert.equal(nth(mock.sessions, 0).revokedAt, null);
   mock.failAll = null;
-  clock += 6 * 60_000;
-  await settle(200);
-  assert.ok(nth(mock.sessions, 0).revokedAt, "revoked on the retry");
-  await stop();
+  // To the retry of the check (5 min), where the upkeep runs it; not past it, so the check's own time limit stands.
+  advance(5 * 60_000);
+  await until(() => nth(mock.sessions, 0).revokedAt !== null, "revoked on the retry");
+  await stopOnManualClock(stop, advance);
 });
 
 test("hardening: a login error that repeats the request does not carry the secret", async () => {
@@ -1660,7 +1659,7 @@ test("review 2: a wider older session is revoked too, not only the current one",
   mock.now = () => now;
   const { h, stop, logs } = start(
     { assignments: { "prj-a": ["bundle:bundle-b"] }, sessionTtlHours: 24 },
-    { now: () => now },
+    { time: wallClockAt(() => now) },
   );
   const fetched = () => logs.filter((l) => l.startsWith("fetched a session for project prj-a")).length;
   await h.runHook("agent.open.before", { request: openRequest() });
@@ -1760,8 +1759,8 @@ test("review 2: a change during the first settings read is not undone by that re
 });
 
 test("review 2: a session request without an answer is looked for later", async () => {
-  let clock = Date.now();
-  const { h, stop } = start({ defaultServices: ["test-b"] }, { now: () => clock, pruneIntervalMs: 20 });
+  const { clock, advance } = manualClock({ wall: Date.now() });
+  const { h, stop } = start({ defaultServices: ["test-b"] }, { time: clock });
   await settle(200);
   // The session Infisical created although the answer was lost.
   const client = new InfisicalClient({
@@ -1781,10 +1780,11 @@ test("review 2: a session request without an answer is looked for later", async 
   mock.failAll = null;
   await settle(100);
   assert.equal(nth(mock.sessions, 0).revokedAt, null, "not at once");
-  clock += 6 * 60_000;
-  await settle(200);
-  assert.ok(nth(mock.sessions, 0).revokedAt, "revoked by the later check");
-  await stop();
+  // To the time of the later check (5 min), where the upkeep runs it; not past it, so the check's own time limit
+  // stands.
+  advance(5 * 60_000);
+  await until(() => nth(mock.sessions, 0).revokedAt !== null, "revoked by the later check");
+  await stopOnManualClock(stop, advance);
 });
 
 test("review 2: a long echoed secret does not leak in part", async () => {
@@ -1853,7 +1853,7 @@ test("review 3: a start that runs out of time during its workspace lookup does n
   mock.now = () => now;
   const { h, stop } = start(
     { defaultServices: ["test-b"], sessionTtlHours: 24 },
-    { now: () => now, hookBudgetMs: 200 },
+    { time: wallClockAt(() => now), hookBudgetMs: 200 },
   );
   h.workspaces.set("ws-slow", { id: "ws-slow", projectId: "prj-a", projectDisplayName: "Alpha" });
   const ref = h.paseo.workspaces.ref;
@@ -1913,7 +1913,7 @@ test("review 3: a session Infisical gives fewer services is reported, not fetche
 test("review 3: an assignment changed and changed back does not revoke the sessions that fit", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ assignments: { "prj-a": ["test-b"] } }, { now: () => now });
+  const { h, stop } = start({ assignments: { "prj-a": ["test-b"] } }, { time: wallClockAt(() => now) });
   await settle();
   await h.runHook("agent.open.before", { request: openRequest({ agentId: "a1" }) });
   now += 13 * 3_600_000; // past half: the next start queues a renewal
@@ -1981,21 +1981,25 @@ test("review 3: a connection change does not log in at the old Infisical with th
   }
 });
 
+/** A stop's time limit the test ends by hand (`stopLimit.abort()`), the other limits at their time. */
+function stopLimitByHand() {
+  const stopLimit = new AbortController();
+  const timeLimit: PluginDeps["timeLimit"] = (_ms, purpose) => (purpose === "stop" ? stopLimit.signal : undefined);
+  return { stopLimit, timeLimit };
+}
+
 test("review 3: a stop that runs out of time says so", async () => {
-  const { h, stop, logs } = start(
-    { defaultServices: ["test-b"] },
-    {
-      // The stop has 200 ms here instead of 1.8 s.
-      timeLimit: (_ms: number, purpose: string) => (purpose === "stop" ? timeoutSignal(200) : undefined),
-    },
-  );
+  const { stopLimit, timeLimit } = stopLimitByHand();
+  const { h, stop, logs } = start({ defaultServices: ["test-b"] }, { timeLimit });
   await settle();
   await h.rpc("agent-vault.catalog", { refresh: false });
   mock.delays = { "/api/v1/agent-vault/sessions": 500 };
   const launch = h.runHook("agent.open.before", { request: openRequest() });
   await settle(50);
   const t0 = Date.now();
-  await stop();
+  const stopping = stop();
+  stopLimit.abort();
+  await stopping;
   assert.ok(Date.now() - t0 < 400);
   assert.ok(logs.some((l) => /stop ran out of time before every session was revoked/.test(l)));
   await launch;
@@ -2024,7 +2028,7 @@ test("review 3: a session request without an answer during a check for leftovers
   const { h, stop } = start(
     { defaultServices: ["test-b"] },
     {
-      now: () => clock,
+      time: wallClockAt(() => clock),
       pruneIntervalMs: 20,
       createApi: (s: any) => lossyApi(s, { lossy: () => true, listDelayMs: 300 }),
     },
@@ -2049,7 +2053,7 @@ test("review 3: a session request without an answer is looked for after a connec
     const { h, stop, logs } = start(
       { defaultServices: ["test-b"] },
       {
-        now: () => clock,
+        time: wallClockAt(() => clock),
         pruneIntervalMs: 20,
         createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }),
       },
@@ -2080,7 +2084,7 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
     const { h, stop, logs } = start(
       { defaultServices: ["test-b"] },
       {
-        now: () => clock,
+        time: wallClockAt(() => clock),
         pruneIntervalMs,
         createApi: (s: any) => lossyApi(s, { lossy: () => s.infisicalUrl === mock.url }),
       },
@@ -2143,7 +2147,7 @@ test("review 3: a panel revoke does not hold up starts in other projects", async
 test("review 3: a session Infisical still accepts is revoked although the plugin no longer uses it", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ defaultServices: ["test-b"], sessionTtlHours: 24 }, { now: () => now });
+  const { h, stop } = start({ defaultServices: ["test-b"], sessionTtlHours: 24 }, { time: wallClockAt(() => now) });
   await settle();
   await h.rpc("agent-vault.catalog", { refresh: false });
   // Infisical takes its time: it creates the session an hour after the plugin asked (on the mock's
@@ -2162,18 +2166,16 @@ test("review 3: a session Infisical still accepts is revoked although the plugin
 });
 
 test("review 3: a stop held up past its time still revokes once the starts under way end", async () => {
-  const { h, stop } = start(
-    { defaultServices: ["test-b"] },
-    {
-      timeLimit: (_ms: number, purpose: string) => (purpose === "stop" ? timeoutSignal(200) : undefined),
-    },
-  );
+  const { stopLimit, timeLimit } = stopLimitByHand();
+  const { h, stop } = start({ defaultServices: ["test-b"] }, { timeLimit });
   await settle();
   await h.rpc("agent-vault.catalog", { refresh: false });
   mock.delays = { "/api/v1/agent-vault/sessions": 400 };
   const launch = h.runHook("agent.open.before", { request: openRequest() });
   await settle(50);
-  await stop();
+  const stopping = stop();
+  stopLimit.abort();
+  await stopping;
   mock.delays = {};
   assert.ok(await launch);
   await until(() => mock.activeSessions().length === 0, "revoked once the start ended");
@@ -2214,7 +2216,7 @@ test("final review: an older session agents still use is checked against the ass
   ];
   const { h, stop } = start(
     { assignments: { "prj-a": ["svc-one", "svc-two"] }, sessionTtlHours: 24 },
-    { now: () => now },
+    { time: wallClockAt(() => now) },
   );
   await settle();
   const older = tokenOf((await h.runHook("agent.open.before", { request: openRequest({ agentId: "old" }) })).env);
@@ -2296,18 +2298,11 @@ test("final review: a stop that cannot look for such a session says the next sta
 });
 
 test("final review: a revocation the replaced client cannot make is handed to the current connection's check", async () => {
-  let clock = Date.now();
-  let tick: () => void = () => {};
-  const { h, stop, logs } = start(
-    { defaultServices: ["test-b"] },
-    {
-      now: () => clock,
-      every: (_ms: number, upkeep: () => void) => {
-        tick = upkeep;
-        return () => {};
-      },
-    },
-  );
+  // The plugin's clock moves only when the test advances it; each move by `UPKEEP_MS` runs the upkeep once.
+  const UPKEEP_MS = 1_000;
+  const { clock, advance } = manualClock({ wall: Date.now() });
+  const tick = () => advance(UPKEEP_MS);
+  const { h, stop, logs } = start({ defaultServices: ["test-b"] }, { time: clock, pruneIntervalMs: UPKEEP_MS });
   await settle();
   await h.runHook("agent.open.before", { request: openRequest() });
   // Infisical is down while the connection changes (another path to the same credentials).
@@ -2326,11 +2321,12 @@ test("final review: a revocation the replaced client cannot make is handed to th
   const lines = logs.slice(before).filter((l) => /could not revoke/.test(l));
   assert.equal(lines.length, 1, `tried once, not at every tick: ${lines.join(" | ")}`);
   assert.match(nth(lines, 0), /replaced Infisical connection.*check for leftovers of the connection in use/);
-  clock += 6 * 60_000;
-  tick();
+  // To the retry of the check for leftovers, 5 min after the failed try within the five ticks; not 20 s past it, so
+  // the check's own time limit stands.
+  advance(5 * 60_000);
   await settle(300);
   assert.equal(mock.activeSessions().length, 0, "the current connection's check revoked it");
-  await stop();
+  await stopOnManualClock(stop, advance);
 });
 
 test("final review: a login that hangs does not hold up callers past their own time", async () => {
@@ -2358,7 +2354,7 @@ test("final review: a gateway timeout to a session request is looked for later",
   const { h, stop } = start(
     { defaultServices: ["test-b"] },
     {
-      now: () => clock,
+      time: wallClockAt(() => clock),
       pruneIntervalMs: 20,
       createApi: (s: any) => {
         const api = lossyApi(s, { lossy: () => false });
@@ -2387,7 +2383,10 @@ test("final review: a gateway timeout to a session request is looked for later",
 test("review 4: restart needed gives the reason of the session the agent uses, not an older one", async () => {
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ assignments: { "prj-a": ["test-b"] }, sessionTtlHours: 1 }, { now: () => now });
+  const { h, stop } = start(
+    { assignments: { "prj-a": ["test-b"] }, sessionTtlHours: 1 },
+    { time: wallClockAt(() => now) },
+  );
   assert.ok(await h.runHook("agent.open.before", { request: openRequest() }));
   assert.equal((await h.rpc("agent-vault.revoke", { projectId: "prj-a" })).revoked, 1);
   let status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
