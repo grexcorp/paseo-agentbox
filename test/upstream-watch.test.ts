@@ -36,6 +36,19 @@ test("the watch installs the newest SDK with each exact peer the plugin pins, so
   assert.deepEqual(specs("0.20.3", PLUGIN, JSON.stringify(peers)), ["@getpaseo/plugin@0.20.3", "zod@4.4.3"]);
 });
 
+test("the watch moves every @getpaseo package the plugin names to the newest SDK version, so they stay on one version", () => {
+  const plugin = {
+    devDependencies: { ...PLUGIN.devDependencies, "@getpaseo/cli": "0.21.2", "@getpaseo/client": "0.21.2" },
+  };
+  const peers = { "@getpaseo/client": "0.20.3", zod: "4.4.3" };
+  assert.deepEqual(specs("0.22.0", plugin, JSON.stringify(peers)), [
+    "@getpaseo/plugin@0.22.0",
+    "@getpaseo/cli@0.22.0",
+    "@getpaseo/client@0.22.0",
+    "zod@4.4.3",
+  ]);
+});
+
 test("the watch installs only the SDK when it has no peers", () => {
   assert.deepEqual(specs("0.22.0", PLUGIN, ""), ["@getpaseo/plugin@0.22.0"]);
 });
