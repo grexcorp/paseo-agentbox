@@ -42,6 +42,7 @@ import { typeScale } from "../client/type-scale";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { modelRef, splitModelRef } from "../shared/paseo-values";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
+import { MAX_CATALOG } from "../shared/rpc";
 import {
   anyHost,
   bigModel,
@@ -1157,38 +1158,61 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const pad = (i: number) => String(i).padStart(5, "0");
 const manyProjects = (n: number) =>
   range(n).map((i) => ({ id: `p${i}`, rootPath: `/srv/projects/box-${pad(i)}`, title: `Project ${pad(i)}` }));
-/** Paseo's lists of `projects`, with `providers` providers of `models` models each. */
+/**
+ * Paseo's lists of `projects`, with `providers` providers of `models` models and as many modes each (at least two),
+ * each provider listed twice, and each model and mode twice in its provider: the second of an ID after all the
+ * firsts, so a lookup by ID that keeps the first meets the duplicates. The default model and the plan mode come last.
+ */
 const manyLists = (
   projects: readonly { id: string; title: string; rootPath: string }[],
   providers: number,
   models: number,
-): Lists => ({
-  projects: projects.map((p) => ({ projectId: p.id, name: p.title, rootPath: p.rootPath })),
-  providers: range(providers).map((i) => ({
+): Lists => {
+  const twice = <T>(items: T[]) => [...items, ...items];
+  const modes = Math.max(2, models);
+  const listed = range(providers).map((i) => ({
     provider: `prov${i}`,
     label: `Provider ${i}`,
-    models: range(models).map((m) => ({ id: `model-${m}`, label: `Model ${m}`, isDefault: m === 0 })),
-    modes: [
-      { id: "plan", label: "Plan" },
-      { id: "default", label: "Default" },
-    ],
-  })),
-});
+    models: twice(range(models).map((m) => ({ id: `model-${m}`, label: `Model ${m}`, isDefault: m === models - 1 }))),
+    modes: twice(
+      range(modes).map((m) =>
+        m === modes - 1 ? { id: "plan", label: "Plan" } : { id: `mode-${m}`, label: `Mode ${m}` },
+      ),
+    ),
+  }));
+  return {
+    projects: projects.map((p) => ({ projectId: p.id, name: p.title, rootPath: p.rootPath })),
+    providers: twice(listed),
+  };
+};
+
+/** The project a removed project's sheet is of: none of Paseo's lists holds it, the messages document does. */
+const GONE = "gone";
 
 /**
- * The sheet of p0 of `n` projects with `out` routes from it to the last `out` projects, their states from the tab's
- * model, `providers` providers of `models` models each in Paseo's lists, the routes' agent the last provider's last
- * model, and the cap of approvals of it.
+ * The sheets of the last of `n` projects and of a removed one, with `out` routes from the last to the first `out`
+ * projects, their states from the tab's model, `providers` providers of `models` models each in Paseo's lists
+ * (`manyLists`), the routes' agent the last provider's last model in plan mode, the cap of approvals of the last
+ * project, the records by project at their caps, `n` of Paseo's agent schedules, half of them the last project's, and
+ * Add the Service asked for the catalog's last service at `MAX_CATALOG` by a project with its own list one short of
+ * `MAX_ENTRIES`.
  */
-function manySheet(n: number, out: number, providers: number, models: number): SheetInputs {
+function manySheet(n: number, out: number, providers: number, models: number): SheetInputs[] {
   const projects = manyProjects(n);
+  const id = `p${n - 1}`;
   const agent = { provider: `prov${providers - 1}`, model: `model-${models - 1}`, mode: "plan" };
+  const records = <T>(value: T) =>
+    Object.fromEntries([id, GONE, ...range(MAX_PROJECTS - 2).map((i) => `gone-${i}`)].map((k) => [k, value]));
+  const catalog = range(MAX_CATALOG).map((i) => listed(`svc-${pad(i)}`, `s${i}.example.com`));
   const messages = messagesSchema.parse({
     activeIn: "agent-vault",
     stage2Enabled: true,
-    pairs: range(out).map((i) => pair("p0", `p${n - 1 - i}`, agent)),
+    messagesService: `svc-${pad(MAX_CATALOG - 1)}`,
+    pairs: range(out).map((i) => pair(id, `p${i}`, agent)),
+    allowSameProject: records(true),
     agentSchedules: {
-      p0: {
+      ...records({ ...AGENT_SCHEDULE_DEFAULTS, enabled: true }),
+      [id]: {
         ...AGENT_SCHEDULE_DEFAULTS,
         enabled: true,
         allowed: range(MAX_APPROVED).map((i) => ({ provider: `${agent.provider}/${agent.model}-${i}`, mode: "plan" })),
@@ -1201,8 +1225,9 @@ function manySheet(n: number, out: number, providers: number, models: number): S
       notes: [],
     })),
   );
+  const tab = given();
   const model = connectionsModel({
-    ...given(),
+    ...tab,
     projects,
     boxes: "failed",
     vault: "loading",
@@ -1212,13 +1237,20 @@ function manySheet(n: number, out: number, providers: number, models: number): S
     listener: read(LISTENING),
     jobStatus: JOB_ACTIVE,
   });
+  const vault = tab.vault as Exclude<Inputs["vault"], string>;
+  const own = catalog.slice(0, MAX_ENTRIES - 1).map((s) => s.name);
+  const assignments = Object.fromEntries(range(MAX_PROJECTS).map((i) => [i === 0 ? id : `gone-${i}`, own]));
   const lists = read(manyLists(projects, providers, models));
-  const schedules = read({ schedules: [], usable: true, listed: true });
-  return {
-    projectId: "p0",
+  const schedules = read({
+    schedules: range(n).map((i) => row(`s${i}`, i % 2 === 0 ? id : `p${i - 1}`)),
+    usable: true,
+    listed: true,
+  });
+  const sheetOf = (projectId: string): SheetInputs => ({
+    projectId,
     projects,
     messages,
-    vault: { state: "reading" },
+    vault: read({ ...vault, defaultServices: [], assignments }),
     routes: model.routes ?? [],
     jobStatus: JOB_ACTIVE,
     lists,
@@ -1226,14 +1258,15 @@ function manySheet(n: number, out: number, providers: number, models: number): S
     schedules,
     settled: { lists, schedules },
     instructions: read({ told: "none" as const, why: "nothing" as const }),
-    catalog: read([]),
-  };
+    catalog: read(catalog),
+  });
+  return [sheetOf(id), sheetOf(GONE)];
 }
 
 /**
- * Budgets in milliseconds for the sheet. Paseo's project list and its lists of providers and models have no cap, so
- * the sizes go far past any real host; the routes out are at the cap of rules, the approvals at theirs. Measured on a
- * quiet machine: about 4, 2 and 10 ms by projects, 3, 2 and 5 ms by models, 1, 1 and 5 ms by providers; with a walk
+ * Budgets in milliseconds for the two sheets. Paseo's project list and its lists of providers and models have no cap,
+ * so the sizes go far past any real host; the routes out are at the cap of rules, the approvals at theirs. Measured on
+ * a quiet machine: about 7, 10 and 28 ms by projects, 4, 7 and 15 ms by models, 7, 6 and 13 ms by providers; with a walk
  * over the projects, the routes and the rules per tick and route and over Paseo's lists per route and per provider,
  * about 28, 65 and 151 ms, 19, 44 and 420 ms, and 18, 39 and 898 ms, over the budget at each size.
  */
@@ -1255,34 +1288,61 @@ const SHEET_BUDGETS = {
   ],
 } satisfies Record<string, Array<[number, number]>>;
 
+/** The two sheets of `manySheet`: the listed project's and the removed one's. */
+const sheets = (inputs: readonly SheetInputs[]) => inputs.map(sheetView);
+
+/*
+ * Input shapes of the N14 sheet test (docs/classes/more-than-linear-work.md). Every list grows in its own case:
+ * Paseo's projects with its agent schedules, its providers, and its models with as many modes; the routes out, the
+ * approvals, the records by project and the catalog stand at their caps, which the schemas hold. The hit at the end or
+ * missing: the sheet is of the last project, the routes' agent is the last provider's last model in the last mode,
+ * the default model and the plan mode come last, the service to add is the catalog's last, the approvals name models
+ * no list holds, and the second sheet is of a project no list holds. Shared keys: half of the agent schedules are the
+ * sheet's project's. Duplicates: every provider, model and mode is listed twice (`firstBy` keeps the first). Chains do
+ * not apply: no entry refers to another.
+ */
 test("N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects, and 100, 1000 and 10000 models or providers, with the cap of routes out and of approvals", () => {
+  // The shapes reach their branches: Add the Service checked, the schedules listed, the routes' agent found, the
+  // default agent the last model in plan mode, and the removed project's sheet.
+  const [listedSheet, removedSheet] = sheets(manySheet(1000, MAX_LIST, 5, 20));
+  assert.deepEqual(listedSheet!.lacking?.problem, null);
+  assert.equal(listedSheet!.agentSchedules.lines.length, 500);
+  assert.equal(listedSheet!.routes.length, MAX_LIST);
+  assert.deepEqual(listedSheet!.newAgent, { provider: "prov0", model: "model-19", mode: "plan" });
+  assert.notEqual(removedSheet!.removed, null);
   underOnLongList(
     "sheetView",
     `projects with ${MAX_LIST} routes out`,
     SHEET_BUDGETS.projects,
     (n) => manySheet(n, MAX_LIST, 5, 20),
-    sheetView,
+    sheets,
   );
   underOnLongList(
     "sheetView",
     `models of one provider, 1000 projects and ${MAX_LIST} routes out`,
     SHEET_BUDGETS.models,
     (m) => manySheet(1000, MAX_LIST, 1, m),
-    sheetView,
+    sheets,
   );
   underOnLongList(
     "sheetView",
     `providers of one model, 1000 projects and ${MAX_LIST} routes out`,
     SHEET_BUDGETS.providers,
     (p) => manySheet(1000, MAX_LIST, p, 1),
-    sheetView,
+    sheets,
   );
 });
 
 /**
- * Budgets in milliseconds for the removed projects' lines, at the caps of rules and of the records by project (2500
- * removed projects). Measured on a quiet machine: about 10, 10 and 13 ms; with a walk over the rules and the projects
+ * Budgets in milliseconds for the removed projects' lines, at the caps of rules and of the records by project (1001
+ * removed projects). Measured on a quiet machine: about 4, 6 and 14 ms; with a walk over the rules and the projects
  * per removed project, about 43, 56 and 107 ms.
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): Paseo's projects grow; the rules and the records by project
+ * stand at their caps, which the schema holds. The hit at the end or missing: the removed projects are in no list, the
+ * rules name the last listed projects. Shared keys: every rule is of one removed project, so its bucket of rules to
+ * and from it holds them all. Duplicates: each removed project of the records is in both records by project. Chains
+ * do not apply: a rule refers to projects, not to another rule.
  */
 const REMOVED_BUDGETS: Array<[number, number]> = [
   [1000, 25],
@@ -1296,17 +1356,21 @@ test("N14: the lines of the removed projects at the schema's limits are made in 
     const messages = messagesSchema.parse({
       activeIn: "agent-vault",
       stage2Enabled: true,
-      pairs: range(MAX_LIST).map((i) => pair(`gone-a-${i}`, `p${n - 1 - i}`)),
+      // All rules of one removed project, half from it and half to it, each with a listed project, the last first.
+      pairs: range(MAX_LIST).map((i) =>
+        i % 2 === 0 ? pair("gone-a", `p${n - 1 - i}`) : pair(`p${n - 1 - i}`, "gone-a"),
+      ),
+      // The same removed projects in both records by project.
       allowSameProject: Object.fromEntries(range(MAX_PROJECTS).map((i) => [`gone-b-${i}`, true])),
       agentSchedules: Object.fromEntries(
-        range(MAX_PROJECTS).map((i) => [`gone-c-${i}`, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true }]),
+        range(MAX_PROJECTS).map((i) => [`gone-b-${i}`, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true }]),
       ),
     });
     return { projects, messages, lists: read(manyLists(projects, 1, 1)) };
   };
   assert.equal(
     removedLines(removed(1000).messages, removed(1000).lists, removed(1000).projects).length,
-    MAX_LIST + 2 * MAX_PROJECTS,
+    1 + MAX_PROJECTS,
   );
   underOnLongList("removedLines", "projects", REMOVED_BUDGETS, removed, ({ projects, messages, lists }) =>
     removedLines(messages, lists, projects),
@@ -1320,6 +1384,15 @@ test("N14: the lines of the removed projects at the schema's limits are made in 
  * providers, 0.1, 0.3 and 3 ms by models and 0.1, 0.4 and 4 ms by modes, the default agent under 0.2 ms at each, and
  * a walk over the providers per provider about 0.1, 7 and 290 ms; the tab's projects about 1, 8 and 73 ms, and with a
  * walk over the groups per project about 14 ms at 1000 and 920 ms at 10000.
+ *
+ * Input shapes of the N17 test (docs/classes/more-than-linear-work.md). The agent's options and the default agent:
+ * Paseo's providers, a provider's models and its modes each grow in their own case; the hit at the end, the provider,
+ * model and mode asked for are the last listed, the default model last, and plan mode last or missing; duplicates,
+ * each provider, model and mode is listed twice (`manyLists`); shared keys and chains do not apply, they have no
+ * bucket and no reference. The map's least width counts at the caps of projects, services and routes, with no
+ * lookup, so only the growing lists apply. The tab's projects: Paseo's projects grow; shared keys, half of them in one
+ * folder group and one name group; the hit at the end, the groups come in the reverse order of the projects;
+ * duplicates and chains do not apply, as Paseo lists a project once per grouping and no project refers to another.
  */
 const PICK_BUDGETS: Array<[number, number]> = [
   [100, 15],
@@ -1375,7 +1448,8 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
     (n) => withRoutes(bigModel(n), MAX_LIST, 40),
     (m) => mapLeast(m, scale),
   );
-  // Paseo's projects, each in a group of its own folder and of its own name, as useTabProjects reads them.
+  // Paseo's projects as useTabProjects reads them: the first half in one group of a shared folder and of a shared name,
+  // the rest each in a group of its own folder and of its own name, the groups in the reverse order of the projects.
   const tab = (n: number) => {
     const refs = range(n).map((i): ProjectRef => ({
       kind: "project",
@@ -1383,9 +1457,17 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
       hostId: "host-1",
       id: `p${i}`,
     }));
-    const groups = (key: (i: number) => string) =>
-      refs.map((ref, i) => ({ key: key(i), title: null, color: null, items: [ref] }));
-    return { refs, folders: groups((i) => `/srv/projects/box-${pad(i)}`), names: groups((i) => `Project ${pad(i)}`) };
+    const half = Math.floor(n / 2);
+    const groups = (shared: string, key: (i: number) => string) =>
+      [
+        { key: shared, title: null, color: null, items: refs.slice(0, half) },
+        ...refs.slice(half).map((ref, i) => ({ key: key(half + i), title: null, color: null, items: [ref] })),
+      ].reverse();
+    return {
+      refs,
+      folders: groups("/srv/projects/shared", (i) => `/srv/projects/box-${pad(i)}`),
+      names: groups("Shared", (i) => `Project ${pad(i)}`),
+    };
   };
   underOnLongList("tabProjectsOf", "of Paseo's projects", TAB_PROJECTS_BUDGETS, tab, ({ refs, folders, names }) =>
     tabProjectsOf(refs, folders, names),
