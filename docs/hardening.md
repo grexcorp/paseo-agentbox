@@ -17,7 +17,9 @@ Nothing to set up. Each item links to the paragraph of [Security](security.md) t
 
 Before each run the plugin checks who can change the program it starts: the box command
 ([Security](security.md#box-command-check)) and `paseo`, which it looks up on the daemon's `PATH` itself
-([Security](security.md#paseo-cli-check)). A program another user could swap is not started.
+([Security](security.md#paseo-cli-check)). A program another user could swap is not started. The check does not
+reach the `node` that `paseo` runs with nor what `paseo` starts by name, so keep every folder of the daemon's `PATH`
+safe.
 
 <a id="standard-no-program-from-settings"></a>
 
@@ -32,7 +34,7 @@ connected app can change names a program ([box command](security.md#box-command-
 ### Only the variables a program needs
 
 The box command and `paseo` get a short list of the daemon's variables, never a token, credential path or proxy
-variable ([box command](security.md#box-command-start), [Paseo CLI](security.md#paseo-cli-start)).
+variable of this plugin ([box command](security.md#box-command-start), [Paseo CLI](security.md#paseo-cli-start)).
 
 <a id="standard-no-shell"></a>
 
@@ -178,9 +180,10 @@ mirrors) and lets in only the way you reach Paseo (such as a VPN), nothing else.
 
 ### Podman's address for the host blocked
 
-The firewall drops traffic from the boxes to `169.254.1.2`, so no box reaches a service of the host, whatever
-address it listens on. With nftables, for example, a rule for the user the boxes run as (`meta skuid`) that drops
-packets to that address.
+The firewall blocks `169.254.1.2` for the daemon user, so no box reaches a service of the host, whatever address it
+listens on. Rootless Podman may pass that traffic on through a helper process of the daemon user, so the packets
+the host sees need not name `169.254.1.2`: write the rule for what your network setup shows, then try from inside a box
+that a service of the host no longer answers.
 
 <a id="hardened-root-owned-starter"></a>
 
