@@ -27,18 +27,21 @@ export function threadMs(): number {
 /**
  * The largest step the thread's CPU clock (`threadMs`) moves in: on Linux it is brought up to date at the scheduler's
  * tick (4 ms at 250 Hz), so a reading lags the work done by up to a step, and a difference of two readings is off by up
- * to a step either way. Read once per file, by watching the clock step a few times while the thread works.
+ * to a step either way. Read once per file, by watching the clock step while the thread works, until it has worked
+ * 100 ms (25 ticks at 250 Hz, 10 at 100 Hz) or 2 s have passed on the clock. A switch of threads or a wakeup brings the
+ * clock up to date between ticks too, so on a busy machine most steps are shorter than the tick: only a stretch in
+ * which the thread held its core from one tick to the next shows a whole one, and the largest of a few steps can read
+ * an eighth of the tick. The largest step seen is the longest the clock was seen to lag, a tick or a late one.
  */
 export const CPU_GRAIN_MS = (() => {
-  const until = performance.now() + 100;
+  const until = performance.now() + 2000;
+  const started = threadMs();
   let grain = 0;
-  let last = threadMs();
-  for (let steps = 0; steps < 8 && performance.now() < until;) {
+  let last = started;
+  while (last - started < 100 && performance.now() < until) {
     const now = threadMs();
-    if (now === last) continue;
     grain = Math.max(grain, now - last);
     last = now;
-    steps++;
   }
   return grain;
 })();
