@@ -19,12 +19,11 @@ export interface BoxLine {
   dot: Dot;
 }
 
-/** A project's box: the name it acts on, its box, the action under way, and its state line or else its hint. */
+/** A project's box: the name it acts on, its box, and its state line or else its hint. */
 export type ProjectBox = {
   /** The box name: its folder name, when that is a box name that names one box of one project; else null. */
   name: string | null;
   box: Box | null;
-  busy: BoxAction | null;
 } & ({ line: BoxLine; hint: null } | { line: null; hint: string });
 
 /** The box list as each box's state. */
@@ -33,7 +32,9 @@ export interface BoxesRead {
   projects: ProjectBox[];
   /** The boxes no project maps to, in the list's order. */
   others: Box[];
-  /** The action under way at a box name: a job of the list, else one this tab sent; null when none is. */
+  /** The first job of each name in the list, as a walk with `find` would meet it: the one a row tells of. */
+  jobs: ReadonlyMap<string, BoxJob>;
+  /** The action under way at a box name: its job (`jobs`) while under way, else one this tab sent; null when none is. */
   busy: (name: string) => BoxAction | null;
 }
 
@@ -74,7 +75,7 @@ export function boxStates(
   if (answer.state === "reading") return { state: "reading" };
   if (answer.state === "failed" || !answer.value.available) return { state: "failed" };
   const { boxes, jobs, checkedAt } = answer.value;
-  // The first job of each name, as a walk with `find` would meet it: one map, not a walk per box.
+  // One map, not a walk per box.
   const byName = new Map<string, BoxJob>();
   for (const job of jobs) if (!byName.has(job.name)) byName.set(job.name, job);
   const busy = (name: string): BoxAction | null => {
@@ -88,13 +89,10 @@ export function boxStates(
     const name = box?.name ?? (match.kind === "none" ? boxNameOf(projects[index]!.rootPath) : null);
     if (name === null) {
       const hint = match.kind === "ambiguous" ? BOX_TEXTS.ambiguous : BOX_TEXTS.noName;
-      return { name: null, box: null, busy: null, line: null, hint };
+      return { name: null, box: null, line: null, hint };
     }
-    const now = busy(name);
-    const line = boxLine(box, now);
-    return line === null
-      ? { name, box, busy: now, line: null, hint: BOX_TEXTS.noBox }
-      : { name, box, busy: now, line, hint: null };
+    const line = boxLine(box, busy(name));
+    return line === null ? { name, box, line: null, hint: BOX_TEXTS.noBox } : { name, box, line, hint: null };
   });
-  return { state: "read", value: { projects: states, others: overview.unmatched, busy } };
+  return { state: "read", value: { projects: states, others: overview.unmatched, jobs: byName, busy } };
 }

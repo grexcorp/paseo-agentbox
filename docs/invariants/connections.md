@@ -15,8 +15,8 @@ Claude accounts, messages), each as its values, still loading, or not readable, 
 with the Messages tab's keys (`usePairNotes`, `useListenerStatus` in `client/sb-route-reads.ts`, their one home), read
 as often as the box list. A route's state is worded in one place for both tabs (`routeState`, `ROUTE_TEXTS`,
 `ROUTE_WORDS` in `client/sb-routes.ts`); a project's box, its dot and word, comes from the box module
-(`boxStates` in `client/box-state.ts`), as the Boxes tab's rows do (N3, in `test/box-state.test.ts`); where the job is, and every sentence and pill about it, comes from the one
-table (`phaseView` in `client/sb-phase.ts`) alone, given
+(`boxStates` in `client/box-state.ts`), as the Boxes tab's rows do (N3, in `test/box-state.test.ts`); where the job
+is, and every sentence and pill about it, comes from the one table (`phaseView` in `client/sb-phase.ts`) alone, given
 the part's status (`job.status`), which the tab reads with the other tabs' key (`useJobStatus` in
 `client/sb-job-reads.ts`) and never reads a field of (MT6). The model
 (`client/connections-model.ts`) holds the projects sorted by title, the accounts in the settings' order and the
@@ -78,10 +78,11 @@ used, and a route's note is the fixed text the server sends.
 
 A box has one state, decided by the box module (`boxStates` in `client/box-state.ts`) and nowhere else: a project's
 Boxes row and its node on the Connections map show the same dot and word (the state word with its dot, or the hint
-without a dot). While the list loads the box is being read on both tabs (no state line in Boxes, whose top line says the
-list is read; "Checking…" on the map); when the list could not be read, or the host has no box overview, no project has
-a box on either tab, and the model tells the two apart. The Connections model takes the box from the module, not from
-the Boxes tab's view model.
+without a dot).
+While the list loads the box is being read on both tabs (no state line in Boxes, whose top line says the list is read;
+"Checking…" on the map); when the list could not be read, or the host has no box overview, no project has a box on
+either tab, and the model tells the two apart.
+The Connections model takes the box from the module, not from the Boxes tab's view model.
 
 **Test:**
 

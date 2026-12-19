@@ -256,20 +256,7 @@ interface Activity {
   notices: RowNotice[];
 }
 
-/** The first job of each name in the answer, as a walk with `find` would meet it: one map per view, not a walk per row. */
-function jobsByName(jobs: readonly BoxJob[]): Map<string, BoxJob> {
-  const byName = new Map<string, BoxJob>();
-  for (const job of jobs) if (!byName.has(job.name)) byName.set(job.name, job);
-  return byName;
-}
-
-function activityOf(
-  name: string,
-  read: BoxesRead,
-  jobs: ReadonlyMap<string, BoxJob>,
-  tab: TabState,
-  atProject: boolean,
-): Activity {
+function activityOf(name: string, read: BoxesRead, tab: TabState, atProject: boolean): Activity {
   const notices: RowNotice[] = [];
   const refusal = tab.refusals.get(name);
   if (refusal) {
@@ -282,7 +269,7 @@ function activityOf(
   }
   const busy = read.busy(name);
   if (busy !== null) return { busy, notices: [] };
-  const job = jobs.get(name);
+  const job = read.jobs.get(name);
   if (job) {
     const key = `job:${name}:${job.startedAt}`;
     const verb = BOX_TEXTS.verbs[job.action];
@@ -549,13 +536,12 @@ export function boxesView(
   }
   const list = answer.value;
   const read = states.value;
-  const jobs = jobsByName(list.jobs);
   const rows = read.projects.map((one, index): BoxRow => {
     const { id, title, rootPath } = projects[index]!;
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: one.hint };
     if (one.name !== null) {
       const profiles = one.box === null ? null : list.profiles;
-      return boxRow(base, one.name, one.box, activityOf(one.name, read, jobs, tab, true), profiles);
+      return boxRow(base, one.name, one.box, activityOf(one.name, read, tab, true), profiles);
     }
     return {
       ...base,
@@ -579,7 +565,7 @@ export function boxesView(
       },
       box.name,
       box,
-      activityOf(box.name, read, jobs, tab, false),
+      activityOf(box.name, read, tab, false),
       list.profiles,
     ),
   );
@@ -588,7 +574,7 @@ export function boxesView(
   const known = [...list.jobs.map((j) => j.name), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, read, jobs, tab, false);
+    const activity = activityOf(name, read, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(
       boxRow(

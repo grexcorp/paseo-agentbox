@@ -87,7 +87,7 @@ test("a job under way, or an action this tab sent, shows its word with the busy 
     [BOX_TEXTS.underWay.new, "busy"],
   ]);
   assert.deepEqual(
-    read.projects.map((p) => p.busy),
+    ["web-shop", "research-notes", "billing-api", "blog"].map((name) => read.busy(name)),
     ["stop", null, null, "new"],
   );
   const sent = readOf(boxStates(projects.slice(0, 3), list, new Map([["billing-api", "new"]])));

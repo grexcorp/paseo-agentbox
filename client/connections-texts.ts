@@ -61,7 +61,6 @@ export const CONNECTION_TEXTS = {
   checking: BOX_TEXTS.checking,
   /** In a row or under More, where a document that cannot be read leaves a value unknown. */
   cantRead: "Can't be read right now",
-  noBox: BOX_TEXTS.noBox,
 
   noAccount: "No account",
   noAccounts: "No Claude accounts are listed yet.",
