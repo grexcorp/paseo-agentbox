@@ -1,5 +1,5 @@
 import { PROBE_MODEL, type CheckAnswer } from "../shared/claude-model";
-import { anySignal, timeoutSignal } from "./signal";
+import { anySignal, timeoutSignal } from "./lifetime";
 
 export { PROBE_MODEL };
 export const PROBE_TIMEOUT_MS = 10_000;

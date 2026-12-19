@@ -174,7 +174,7 @@ one class meet in a line only when they change the same sentence.
   one; enforced by the immutable connection (`server/connection.ts`), `server/host-lock.ts`, `server/shared-read.ts`,
   `readCredentials` of `server/infisical.ts`, the `Decided` type of `server/claude-accounts.ts`,
   `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts` and
-  `test/claude.model.test.ts`, and the lint rule `invariant/c12-decision`.
+  `test/claude.model.test.ts`, and the lint rules `invariant/c12-decision` and `invariant/c12-waiting`.
 - [outlives-lease](docs/classes/outlives-lease.md): work that outlives its lease or starts after the plugin stopped;
   enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, `BoxCommand`, `PaseoCli`, and a source
   check in `test/sb-rules.test.ts`.
@@ -184,7 +184,8 @@ one class meet in a line only when they change the same sentence.
 - [stop-await-without-deadline](docs/classes/stop-await-without-deadline.md): an await without a deadline in the stop
   path; enforced by `untilAborted` with the stop's signal, and P5's source check (`test/stop.test.ts`).
 - [request-without-deadline](docs/classes/request-without-deadline.md): a request of Paseo with no deadline for the
-  whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `server/deadline.ts`, and
+  whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `Lifetime` in
+  `server/lifetime.ts` with its deadlines (`server/deadline.ts`), and
   the source checks in `test/call-budget.test.ts` and `test/deadline-source.test.ts`.
 - [two-services-one-host](docs/classes/two-services-one-host.md): assignment combinations that end in two services on
   one host; enforced by `expandEntries` and `setSingleService` in `shared/assignment.ts`, with the property tests in

@@ -1,4 +1,4 @@
-import { timeoutSignal } from "./signal";
+import { timeoutSignal } from "./lifetime";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
 import { LOG_LINE_MAX } from "../shared/one-line";

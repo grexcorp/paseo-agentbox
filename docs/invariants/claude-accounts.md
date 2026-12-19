@@ -298,10 +298,9 @@ The stop's begin does not undo a record already decided (P2).
   agent is not opened again or told to go on" and "C12: a decision about an agent copied from one decidedNow made, by
   structuredClone, is refused at run time: the waiting agent is not opened again or told to go on"
   (`test/claude.plugin.test.ts`)
-- "C12: the waiting record is written only by compare and set: the store's one writer replaces a wait only while it is
-  the one expected, and the accounts part hands it the wait its decision saw" (source check,
-  `test/claude.model.test.ts`), with its own test "C12: the waiting record's source check finds a raw write, a write
-  outside its functions, a compare with another record and a wait ended elsewhere"
+- the lint rule `invariant/c12-waiting` ([lint-rules/c12-waiting.mjs](../../lint-rules/c12-waiting.mjs)), run by
+  `npm run lint`: the waiting record is written only by compare and set, the store's one writer is `replaceWaiting`,
+  and the accounts part hands it the wait its decision saw
 
 ### C13
 
