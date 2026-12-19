@@ -17,6 +17,8 @@ read them and show its answer, and the single-route rule behind it is not export
 its own.
 A box's dot and word come from one module, `boxStates` in `client/box-state.ts`, which the Boxes tab's rows and the
 Connections model (its list and map) both take; the Connections model does not build the Boxes tab's view model.
+The actions sent that the list does not show yet are the box list's too (`boxSent` and `useBoxList` in
+`client/box-list.ts`, one store for the app, by host), so a box one tab sent an action at is busy on both.
 A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
 caller word it, by the phase (`phaseWorded`).
 The server's boundary guesses no cause: the refusals of `token.set` and of an agent schedule's delete and the
@@ -25,8 +27,12 @@ the port from a port not bound yet or refused keys.
 A test over every phase collects every string of Connections, the job's card, the listener's line and the refused
 writes and fails on one naming Switchboard; a parsed source check fails on a literal naming Switchboard outside a short
 list of tables.
-A parsed source check fails when a client file but `client/sb-phase.ts` reads the job status's
-`state` or the document's `activeIn`, beyond a listed set of reads, each with what it decides.
+The raw status of each thing is read only in its state modules, so no surface can decide from it on its own: where
+the job is in `client/sb-phase.ts` (and `jobKnown` in `client/sb-job-reads.ts`, which turns the part's answer into a
+`Known`), a route's listener and the notes on its rule in `client/sb-routes.ts` and `client/sb-route-reads.ts`, the
+box list's jobs and a box's state in `client/box-state.ts` and `client/box-list.ts`, an account's checks in
+`client/claude-account.ts`. The import allowlist (L12, `RAW_FIELDS`) fails on a read of such a field anywhere else,
+however it is written.
 The document itself names no plugin for a job that is not here: `activeIn` is `agent-vault`, `not-here` or not set
 (SB1).
 What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
@@ -47,14 +53,16 @@ whose pill says At limit or Problem, or one Running low while another says Has r
 **Covered by:**
 
 - MT1: "MT1: one table says per phase what every surface shows and allows: no Switchboard, Open in Messages where the
-  Messages tab is the way on, the token writable only once done, no plugin's pill while unread", "MT1: no client file
-  but sb-phase.ts reads where the job is (the job's state, the document's activeIn) to decide a text or a lock;
-  the listed reads remain", "MT1: no surface speaks of Switchboard: Connections (list, map, pills,
-  sheet), the job card, the listener's line and every refused write, in every phase", "MT1: a text names
-  Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a
-  Connections file never does" (`test/sb-messages-view.test.ts`)
+  Messages tab is the way on, the token writable only once done, no plugin's pill while unread", "MT1: no surface speaks
+  of Switchboard: Connections (list, map, pills, sheet), the job card, the listener's line and every refused write, in
+  every phase", "MT1: a text names Switchboard only in the listed tables of the app, the shared messages code and the
+  part's texts; a server refusal or a Connections file never does" (`test/sb-messages-view.test.ts`)
+- L12: "L12: a route's, a Claude account's and a box's raw status is read only in the thing's state module", "L12: a
+  client file that reads a route's, a Claude account's or a box's raw status outside the thing's state module is
+  refused, however the field is read; other fields and look-alikes pass" (`test/import-allowlist.test.ts`)
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
-  word, also while the list loads or can't be read" (`test/box-state.test.ts`)
+  word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
+  yet" (`test/box-state.test.ts`)
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
   a rule without a project as none" (`test/sb-messages-view.test.ts`)
 - "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the

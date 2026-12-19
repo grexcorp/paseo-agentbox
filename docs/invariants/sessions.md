@@ -210,7 +210,9 @@ The client secret, client ID, session tokens and access tokens never appear in l
 settings.
 An RPC's error reaches the client only as an `RpcError` (`server/stop.ts`), whose text is a `LogText`, as a
 `DeadlineError` by its fixed text, or as an error of Infisical by the text `infisicalFailure` gives it (`toError` took
-the request's secrets out); anything else a handler throws answers the fixed text `RPC_FAILED`. An error field of an
+the request's secrets out); anything else a handler throws answers the fixed text `RPC_FAILED`. What a hook handler or a
+usage read throws reaches Paseo the same way (`PluginHost.addHook`, `PluginHost.registerUsageSource`), with
+`HOOK_LAUNCH_FAILED` in place of `RPC_FAILED` for a launch hook. An error field of an
 answer (the catalog's error, a session's last error, the proxy CA's error, a connection test step's detail) is a
 `LogText` too (`errorText` in `server/stop.ts`): the answer schemas of `shared/rpc.ts` take nothing else from the
 daemon's handler (typecheck).
@@ -228,7 +230,14 @@ daemon's handler (typecheck).
   class", "an RPC whose handler throws a DeadlineError answers that the time limit ran out", "an RPC that fails with an
   RpcError answers its text, made by the builders of server/log-text.ts", "an error field of an answer takes only a
   LogText: a string fails the typecheck, the app reads the same text", "an answer's error field shows the fixed text of
-  the plugin's own errors: data folder, time limit, host lock"
+  the plugin's own errors: data folder, time limit, host lock", "S6: a hook handler that throws another error carrying a
+  secret gives Paseo a fixed text and logs the hook and its code (agent.open.before)", "S6: a hook handler that throws
+  another error carrying a secret gives Paseo a fixed text and logs the hook and its code (agent.turn.after)", "S6: a
+  hook handler that throws at once, before it returns a promise, is filtered as one that rejects", "a hook handler's
+  RpcError, PluginLateLaunchError and DeadlineError reach Paseo with their texts, logging nothing", "S6: a usage
+  discover that throws another error carrying a secret gives Paseo a fixed text and logs the source and its code", "S6:
+  a usage fetch that throws another error carrying a secret gives Paseo a fixed text and logs the source and its code",
+  "a usage fetch that fails with an RpcError gives Paseo its text, logging nothing"
 - `test/credentials.test.ts`: "a pair whose save was cut off between its two files is not used, and says so"
 
 ### S7

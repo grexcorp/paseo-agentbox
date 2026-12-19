@@ -20,7 +20,7 @@ import { SB_SCHEDULES_KEY } from "./keys";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useJobStatus } from "./sb-job-reads";
 import { phaseWorded } from "./sb-phase";
-import { known } from "./sb-route-reads";
+import { loaded } from "./known";
 import {
   LOOK_WORDS,
   RUNS_TEXTS,
@@ -87,12 +87,12 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   const { refs } = useTabProjects(host.id);
   const [writing, setWriting] = useState(false);
   const running = useRef(false);
-  const values = settings.status === "ready" ? (settings.values ?? null) : null;
-  const jobStatus = useJobStatus(values, settings.status === "ready" ? (settings.revision ?? null) : null);
+  const document = loaded(settings);
+  const jobStatus = useJobStatus(document, settings.status === "ready" ? (settings.revision ?? null) : null);
   const update = useSettingsUpdater<Settings>(settings);
   // The list is read again when the schedules set to tidy up here change, and on Refresh; never on a timer, since each
   // read runs Paseo's CLI (as Switchboard's tab).
-  const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");
+  const ids = document.state === "read" ? document.value.schedules.map((s) => s.scheduleId).join("\n") : "";
   const list = useQuery({
     queryKey: [...SB_SCHEDULES_KEY, ids],
     queryFn: () => fetchSchedules({}),
@@ -116,8 +116,8 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
       </Words>
     </View>
   );
-  if (settings.status === "loading") return <Loading />;
-  if (values === null) {
+  if (document.state === "reading") return <Loading />;
+  if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
       <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
@@ -131,6 +131,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
       </View>
     );
   }
+  const values = document.value;
 
   /** Writes one change at a time; says a refusal or a failed write in one toast. */
   const write = async (change: (doc: Settings) => MessagesChange) => {
@@ -138,7 +139,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     running.current = true;
     setWriting(true);
     // A refusal because the job is not here is said in the phase's words (MT1).
-    const said = await updateChanged(update, phaseWorded(change, known(jobStatus)), SETTINGS_TEXTS.notSaved);
+    const said = await updateChanged(update, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved);
     running.current = false;
     setWriting(false);
     if (said !== null) toast.error(said);
@@ -156,7 +157,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     updatedAt: list.dataUpdatedAt > 0 ? list.dataUpdatedAt : null,
     now: new Date(),
     zone: deviceZone(),
-    status: known(jobStatus),
+    status: jobStatus,
   });
   const shared: Shared = {
     theme,

@@ -24,7 +24,7 @@ import {
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { boxActionRpc, statusRpc, type BoxesResult } from "../shared/rpc";
-import { useBoxList } from "./box-list";
+import { boxSent, useBoxList } from "./box-list";
 import {
   addCheck,
   clearGroupsDialog,
@@ -126,12 +126,12 @@ function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K
 function Boxes({ theme, host }: PluginSurfaceProps) {
   const queryClient = useQueryClient();
   const act = useRpc(boxActionRpc);
-  const [tab, setTab] = useState<TabState>(NO_TAB_STATE);
+  // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike.
+  const [kept, setTab] = useState<Omit<TabState, "pending">>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
-  const tabNow = useRef(tab);
-  tabNow.current = tab;
   const calls = useRef(0);
-  const { query: boxes, answer } = useBoxList(tabNow);
+  const { query: boxes, answer, pending } = useBoxList(host.id);
+  const tab: TabState = { ...kept, pending };
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const groupSettings = useSettings(boxGroupsDefinition);
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
@@ -165,11 +165,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   async function send(request: TabRequest) {
     const name = request.name;
     const action: BoxAction = request.action;
-    setTab((t) => ({
-      ...t,
-      pending: withEntry(t.pending, name, action),
-      refusals: withEntry<string, CallRefusal>(t.refusals, name, null),
-    }));
+    boxSent(host.id, name, action);
+    setTab((t) => ({ ...t, refusals: withEntry<string, CallRefusal>(t.refusals, name, null) }));
     let result: BoxActionAnswer | Error;
     try {
       result = await act(request);
@@ -179,11 +176,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     const refusal = refusalOf(result, ++calls.current);
     // The job is in the next read; until it is, the row says the action is under way.
     if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
-    setTab((t) => ({
-      ...t,
-      pending: withEntry(t.pending, name, null),
-      refusals: withEntry(t.refusals, name, refusal),
-    }));
+    boxSent(host.id, name, null);
+    setTab((t) => ({ ...t, refusals: withEntry(t.refusals, name, refusal) }));
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
@@ -746,26 +740,59 @@ function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: Con
   );
 }
 
+/**
+ * Delete, with *Also delete files and chats* as the only way to data. With the option on, the button stays disabled
+ * until the box name is typed exactly (B25); switching the option clears what was typed, and closing unmounts the
+ * dialog, so an old entry never unlocks a later delete.
+ */
 function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }) {
   const [withData, setWithData] = useState(false);
-  const dialog = deleteDialog(name, withData);
+  const [typed, setTyped] = useState("");
+  const dialog = deleteDialog(name, withData, typed);
   if (dialog === null) return null;
+  const confirm = () => {
+    if (dialog.request === null) return;
+    close();
+    send(dialog.request);
+  };
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
       <Modal.Content>
         <Body text={dialog.text} theme={theme} />
         <SettingsCard>
-          <SettingsSwitch label={dialog.option} hint={dialog.optionHint} value={withData} onValueChange={setWithData} />
+          <SettingsSwitch
+            label={dialog.option}
+            hint={dialog.optionHint}
+            value={withData}
+            onValueChange={(on) => {
+              setWithData(on);
+              setTyped("");
+            }}
+          />
         </SettingsCard>
+        {dialog.typeName !== null ? (
+          <View style={{ gap: 6 }}>
+            <FieldLine text={dialog.typeName.hint} error={false} theme={theme} />
+            <Field
+              theme={theme}
+              value={typed}
+              onChangeText={setTyped}
+              onSubmitEditing={confirm}
+              accessibilityLabel={dialog.typeName.label}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              error={false}
+            />
+          </View>
+        ) : null}
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button
             kind="danger"
             label={dialog.confirm}
-            onPress={() => {
-              close();
-              send(dialog.request);
-            }}
+            disabled={dialog.request === null}
+            onPress={confirm}
             theme={theme}
           />
         </Actions>

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { z } from "zod";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import { logLine, outside } from "../server/log-text";
@@ -13,7 +14,9 @@ import { DeadlineError } from "../server/deadline";
 import { LeaseEndedError, LockWaitAbortedError } from "../server/host-lock";
 import {
   errorText,
+  HOOK_LAUNCH_FAILED,
   PASEO_CALLS,
+  PluginLateLaunchError,
   PluginStop,
   RPC_FAILED,
   RpcError,
@@ -261,6 +264,111 @@ test("S6: an RPC whose handler throws another error carrying a secret answers a 
     return true;
   });
   assert.deepEqual(lines, ["agent-vault.status failed: error (ENOENT)"]);
+});
+
+/** A hook share far beyond what the tests below take: they end at once. */
+const SHARE = { budgetMs: 5_000, boundMs: 0 };
+
+/** An error whose message carries a secret, as a file system error with a path or a parse error with its input would. */
+const leaking = () => Object.assign(new Error(`read ${CLIENT_SECRET}`), { code: "EACCES" });
+
+for (const [hook, shown] of [
+  ["agent.open.before", HOOK_LAUNCH_FAILED],
+  ["agent.turn.after", RPC_FAILED],
+] as const) {
+  test(`S6: a hook handler that throws another error carrying a secret gives Paseo a fixed text and logs the hook and its code (${hook})`, async () => {
+    const h = createHarness({});
+    const lines: string[] = [];
+    const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+    host.addHook(hook, () => Promise.reject(leaking()), SHARE);
+    await assert.rejects(h.runHook(hook, { request: openRequest() }), (error: Error) => {
+      assert.equal(error.message, shown);
+      return true;
+    });
+    assert.deepEqual(lines, [`${hook} failed: error (EACCES)`]);
+  });
+}
+
+test("S6: a hook handler that throws at once, before it returns a promise, is filtered as one that rejects", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  host.addHook(
+    "agent.turn.after",
+    () => {
+      throw leaking();
+    },
+    SHARE,
+  );
+  await assert.rejects(h.runHook("agent.turn.after", {}), (error: Error) => error.message === RPC_FAILED);
+  assert.deepEqual(lines, ["agent.turn.after failed: error (EACCES)"]);
+});
+
+test("a hook handler's RpcError, PluginLateLaunchError and DeadlineError reach Paseo with their texts, logging nothing", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  const errors: Array<[Error, string]> = [
+    [new RpcError(logLine`Agent Vault: the vault is locked`), "Agent Vault: the vault is locked"],
+    [new PluginLateLaunchError(), new PluginLateLaunchError().message],
+    [new DeadlineError(0), "The time limit ran out"],
+  ];
+  let next = 0;
+  host.addHook("agent.open.before", () => Promise.reject(errors[next++]?.[0]), SHARE);
+  for (const [, expected] of errors) {
+    await assert.rejects(
+      h.runHook("agent.open.before", { request: openRequest() }),
+      (error: Error) => error.message === expected,
+    );
+  }
+  assert.deepEqual(lines, [], "an error built for the user is no failure of the plugin");
+});
+
+test("a hook handler that answers gives Paseo its answer", async () => {
+  const h = createHarness({});
+  const host = new PluginStop().host(h.server);
+  const request = openRequest();
+  host.addHook("agent.open.before", async (payload) => ({ ...payload.request, env: { A: "1" } }), SHARE);
+  assert.deepEqual(await h.runHook("agent.open.before", { request }), { ...request, env: { A: "1" } });
+});
+
+for (const call of ["discover", "fetch"] as const) {
+  test(`S6: a usage ${call} that throws another error carrying a secret gives Paseo a fixed text and logs the source and its code`, async () => {
+    const h = createHarness({});
+    const lines: string[] = [];
+    const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+    host.registerUsageSource({
+      id: "claude-accounts",
+      label: "Claude account",
+      input: z.unknown(),
+      discover: () => Promise.reject(leaking()),
+      fetch: () => Promise.reject(leaking()),
+    });
+    const source = h.usageSource();
+    await assert.rejects(
+      call === "discover" ? source.discover({ kind: "global" }) : source.fetch({}),
+      (error: Error) => error.message === RPC_FAILED,
+    );
+    assert.deepEqual(lines, [`claude-accounts.${call} failed: error (EACCES)`]);
+  });
+}
+
+test("a usage fetch that fails with an RpcError gives Paseo its text, logging nothing", async () => {
+  const h = createHarness({});
+  const lines: string[] = [];
+  const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
+  host.registerUsageSource({
+    id: "claude-accounts",
+    label: "Claude account",
+    input: z.unknown(),
+    discover: async () => [],
+    fetch: () => Promise.reject(new RpcError(logLine`Claude account a is no longer listed`)),
+  });
+  await assert.rejects(
+    h.usageSource().fetch({}),
+    (error: Error) => error.message === "Claude account a is no longer listed",
+  );
+  assert.deepEqual(lines, []);
 });
 
 test("an RPC whose handler throws a DeadlineError answers that the time limit ran out", async () => {
