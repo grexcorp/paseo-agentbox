@@ -96,7 +96,7 @@ project or among the unmatched.
 
 - "B6: each project gets its box by folder name; shared names are ambiguous, never guessed"
 - "B6: examples of folder names"
-- "B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes under 100 ms"
+- "B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes"
 
 ### B7
 

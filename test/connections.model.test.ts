@@ -8,11 +8,11 @@ import { BOX_TEXTS } from "../client/boxes-texts";
 import { connectionsModel, loaded, type ConnectionsModel } from "../client/connections-model";
 import type { BoxJob } from "../shared/box-actions";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
-import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
+import { MAX_ENTRIES } from "../shared/settings";
 import { notesOf, routeState } from "../client/sb-routes";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import {
   answer,
   anyHost,
@@ -178,23 +178,32 @@ test("N1: the model has every project of the host once, sorted by title, and cou
 });
 
 /**
- * The budget in milliseconds of the model made at the schema's limits, at 100, 300 and `MAX_PROJECTS` projects.
- * Measured on a quiet machine at the sizes: about 8, 9 and 30 ms, the cold first call at 100 about 35 ms; with every
- * account's card made anew for each project, about 170 to 200 ms already at 100 and 1.8 s at 1000, so it fails at the
- * first.
+ * The two loads of the model, each growing tenfold past the schema's caps, which the model does not enforce (it reads
+ * the settings as given): 5000 to 50000 projects (`MAX_PROJECTS`) with a service each, so a walk over the projects per
+ * project grows with the square of the size; and 20 projects with 50 to 2000 services each (`MAX_ENTRIES`), so a walk
+ * over a project's services or every service per service does. A project's work is a few microseconds, a step of a
+ * walk a nanosecond: only past thousands of projects does a walk per project outgrow it, and a service's work is large
+ * enough that at tenfold a walk over every service per service stays within twice the bound, so the services grow
+ * fortyfold. The accounts stay at their cap (`MAX_ACCOUNTS`), the schema's bound for the class
+ * (`docs/classes/more-than-linear-work.md`), which the work's walks over the accounts rely on: the cards of the
+ * accounts count each account's projects by a walk over every project's account.
  */
-const MODEL_BUDGETS: ReadonlyArray<[number, number]> = [
-  [100, 90],
-  [300, 100],
-  [MAX_PROJECTS, 300],
-];
+const MODEL_SIZES = [5000, 50_000];
+const SERVICES_SIZES = [MAX_ENTRIES, 40 * MAX_ENTRIES];
 
-test("N1: the model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each, none shared, and an account of their own out of 20, each with a token date", () => {
-  underOnLongList(
+test("N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown past their caps, none shared, each project with an account of its own out of 20, each with a token date", () => {
+  linearOnLongList(
     "connectionsModel",
-    `projects with ${MAX_ENTRIES} services each and an account of their own out of ${MAX_ACCOUNTS}`,
-    MODEL_BUDGETS,
-    bigInputs,
+    `projects with a service each and ${MAX_ACCOUNTS} accounts`,
+    MODEL_SIZES,
+    (n) => bigInputs(n, MAX_ACCOUNTS, 1),
+    connectionsModel,
+  );
+  linearOnLongList(
+    "connectionsModel",
+    "services each of 20 projects",
+    SERVICES_SIZES,
+    (n) => bigInputs(20, MAX_ACCOUNTS, n),
     connectionsModel,
   );
 });
