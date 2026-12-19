@@ -129,13 +129,13 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   // often as the box list is read.
   const messagesDocument = useSettings(messagesDefinition);
   const messages = loaded(messagesDocument);
-  const messagesValues = messages.state === "read" ? messages.value : null;
   // Where the job is, with the other tabs' key and pace (MT6: where the document does not set it, the part says).
-  const jobStatus = known(
-    useJobStatus(messagesValues, messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null),
+  const jobStatus = useJobStatus(
+    messages,
+    messagesDocument.status === "ready" ? (messagesDocument.revision ?? null) : null,
   );
-  const notes = usePairNotes(messagesValues, pace);
-  const listener = useListenerStatus(messagesValues, jobStatus, pace);
+  const notes = usePairNotes(messages, pace);
+  const listener = useListenerStatus(messages, jobStatus, pace);
   const { projects, refs } = useTabProjects(host.id);
   const [state, setState] = useState<TabState>(START);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -159,12 +159,13 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const view = connectionsView(model, state);
   // Changes are offered only while the job is here (`phaseView`, through the model); Paseo's lists are read only then,
   // for the projects Paseo no longer lists and the sheet's choices.
-  const editable = messagesValues !== null && model.job?.settingsWritable === true;
+  const editable = messages.state === "read" && model.job?.settingsWritable === true;
   const { latest } = useSbLists(editable);
   // What is left of each project Paseo no longer lists, as Switchboard's list of removed projects said it.
-  const removed = editable
-    ? removedLines(messagesValues, latest, projects).map(({ id, left }) => ({ id, label: idLabel(id), left }))
-    : [];
+  const removed =
+    editable && messages.state === "read"
+      ? removedLines(messages.value, latest, projects).map(({ id, left }) => ({ id, label: idLabel(id), left }))
+      : [];
   const change = editable ? (id: string) => setSheet(id) : undefined;
   // Paseo's Interface size, worked out once per drawing: the text and every width that holds text follow it.
   const scale = grow(theme);
@@ -311,12 +312,12 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
       {(map !== null || state.pivot === "projects") && removed.length > 0 && change !== undefined ? (
         <RemovedCard rows={removed} look={look} onChange={change} />
       ) : null}
-      {sheet !== null && messagesValues !== null ? (
+      {sheet !== null && messages.state === "read" ? (
         <ConnectionsSheet
           key={sheet}
           projectId={sheet}
           projects={projects}
-          messages={messagesValues}
+          messages={messages.value}
           vault={vault}
           routes={model.routes ?? []}
           theme={theme}

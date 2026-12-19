@@ -1,3 +1,4 @@
+import type { JobRead } from "./sb-job-reads";
 import type { z } from "zod";
 import { isBundleEntry } from "../shared/assignment";
 import { assignedServices, type Settings as VaultSettings } from "../shared/settings";
@@ -61,17 +62,45 @@ export const ROUTE_TEXTS = {
  */
 export type RouteRead = "jobStatus" | "listener" | "notes" | "services";
 
+/** What a route's state can be: a closed set, which a surface decides by; its word and tone are `ROUTE_LOOKS`'. */
+export type RouteKey = "working" | "not-working" | "off" | "checking" | "unknown";
+
+/** A route's word and tone per state: one set of words plugin wide, the one table every pill and count shows. */
+export const ROUTE_LOOKS: Readonly<Record<RouteKey, { word: string; tone: Tone }>> = {
+  working: { word: "Working", tone: "success" },
+  "not-working": { word: "Not working", tone: "warning" },
+  off: { word: "Off", tone: "muted" },
+  checking: { word: "Checking", tone: "muted" },
+  unknown: { word: "Unknown", tone: "muted" },
+};
+
 /**
- * A route's state: its pill and why, when it does not work. One set of words plugin wide. A route not checked yet
- * (Checking) or not checkable (Unknown) names the read it waits for or lacks (`unread`), so a surface points to the
- * tab that says what is wrong with that read, never to one that cannot.
+ * A route's state: its key, with its word and tone from `ROUTE_LOOKS`, and why, when it does not work. A route not
+ * checked yet (`checking`) or not checkable (`unknown`) names the read it waits for or lacks (`unread`), so a surface
+ * points to the tab that says what is wrong with that read, never to one that cannot.
  */
-export type RouteState =
-  | { tone: Tone; word: Exclude<(typeof ROUTE_WORDS)[number], "Checking" | "Unknown">; reason: string | null }
-  | { tone: "muted"; word: "Checking" | "Unknown"; reason: null; unread: RouteRead };
+export type RouteState = { word: string; tone: Tone } & (
+  | { key: Exclude<RouteKey, "checking" | "unknown">; reason: string | null }
+  | { key: "checking" | "unknown"; reason: null; unread: RouteRead }
+);
+
+/** A route's state of `key` with why, worded by the table. */
+const said = (key: Exclude<RouteKey, "checking" | "unknown">, reason: string | null): RouteState => ({
+  ...ROUTE_LOOKS[key],
+  key,
+  reason,
+});
+
+/** A route not checked yet or not checkable, with the read it waits for or lacks, worded by the table. */
+const waiting = (key: "checking" | "unknown", unread: RouteRead): RouteState => ({
+  ...ROUTE_LOOKS[key],
+  key,
+  reason: null,
+  unread,
+});
 
 /** Every word of a route's pill, so the pill's slot is as wide as the widest. */
-export const ROUTE_WORDS = ["Working", "Not working", "Off", "Checking", "Unknown"] as const;
+export const ROUTE_WORDS: readonly string[] = Object.values(ROUTE_LOOKS).map((look) => look.word);
 
 /**
  * The notes the server found for each rule (by its fields, as the server read the document), with the notes put in a
@@ -175,13 +204,10 @@ function routeState(
   pairs: PairIndex = new PairIndex(values),
 ): RouteState {
   const R = ROUTE_TEXTS;
-  const notWorking = (reason: string): RouteState => ({ tone: "warning", word: "Not working", reason });
+  const notWorking = (reason: string): RouteState => said("not-working", reason);
   const { away } = reads;
-  if (away !== null)
-    return away.word === "Checking" || away.word === "Unknown"
-      ? { tone: "muted", word: away.word, reason: null, unread: "jobStatus" }
-      : { tone: "muted", word: away.word, reason: away.reason };
-  if (!values.stage2Enabled) return { tone: "muted", word: "Off", reason: R.off };
+  if (away !== null) return away.key === "off" ? said("off", away.reason) : waiting(away.key, "jobStatus");
+  if (!values.stage2Enabled) return said("off", R.off);
   const { fromProject, toProject } = rule;
   if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) return notWorking(R.within);
   if (pairs.pairRule(fromProject, toProject) === null) {
@@ -195,17 +221,17 @@ function routeState(
   const first = (state: "reading" | "failed"): RouteRead =>
     listener.state === state ? "listener" : notes.state === state ? "notes" : "services";
   if (listener.state === "reading" || notes.state === "reading" || services.state === "reading")
-    return { tone: "muted", word: "Checking", reason: null, unread: first("reading") };
+    return waiting("checking", first("reading"));
   if (listener.state === "failed" || notes.state === "failed" || services.state === "failed")
-    return { tone: "muted", word: "Unknown", reason: null, unread: first("failed") };
+    return waiting("unknown", first("failed"));
   // Not yet what the document asks (not known yet, or a change the part applies a moment later): as still read.
   const fit = listenerFit(values, listener.value, true);
-  if (fit === "moving") return { tone: "muted", word: "Checking", reason: null, unread: "listener" };
+  if (fit === "moving") return waiting("checking", "listener");
   if (fit !== "matches") return notWorking(R.notReceived);
   if (notes.value.length > 0) return notWorking(notes.value[0]!);
   const lacking = services.value === null ? null : lackingOf(values, rule, services.value);
   if (lacking !== null) return notWorking(R.lacking(lacking.project, lacking.service));
-  return { tone: "success", word: "Working", reason: null };
+  return said("working", null);
 }
 
 /** Everything a route's state reads, each as the tab read it. */
@@ -213,7 +239,7 @@ export interface RouteInputs {
   /** The messages document, which holds the rules. */
   messages: Settings;
   /** Where the job is, as the part says it; read only through `phaseView`. */
-  jobStatus: Known<JobStatus>;
+  jobStatus: Known<JobRead>;
   /** The listener's state (`agent-vault.sb.listener.status`). */
   listener: Known<ListenerStatus>;
   /** The notes on the pair rules (`agent-vault.sb.pair-notes`). */
@@ -259,6 +285,6 @@ export function routes(inputs: RouteInputs): Route[] {
  * so the first says it), or null when every route is checked. The one answer both tabs point by.
  */
 export function uncheckedBy(states: readonly RouteState[]): RouteRead | null {
-  for (const s of states) if (s.word === "Unknown") return s.unread;
+  for (const s of states) if (s.key === "unknown") return s.unread;
   return null;
 }

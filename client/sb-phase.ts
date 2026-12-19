@@ -1,8 +1,8 @@
 import type { Changed } from "../shared/settings";
-import type { JobStatus } from "../shared/switchboard/rpc";
 import type { MessagesChange, Refusal, Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import type { Known } from "./known";
+import type { JobRead } from "./sb-job-reads";
 
 /*
  * Where the job of messages and schedules set by agents is, and what every surface shows and allows for it: one table
@@ -38,17 +38,16 @@ function jobHere(values: Pick<Settings, "activeIn">): boolean {
 /**
  * How often the job's status is read again: every `ms` while the job is here and the part does not do it yet
  * (starting, or the keys refused), since the part tries every 2 s, and while the part could not read the document
- * (`failed`); else not.
+ * (`failed`); else not, nor while the document or the status is still read.
  */
-export function statusPollMs(values: Settings | null, status: JobStatus | undefined, ms: number): number | false {
-  if (values === null || status === undefined) return false;
-  const key = phaseOf(values, status);
-  return key !== "done" && (key === "failed" || jobHere(values)) ? ms : false;
+export function statusPollMs(document: Known<Settings>, status: Known<JobRead>, ms: number): number | false {
+  if (document.state !== "read" || status.state === "reading") return false;
+  if (status.state === "failed") return ms;
+  return phaseOf(document.value, status.value) !== "done" && jobHere(document.value) ? ms : false;
 }
 
-/** The row of the table for a status read: `failed` where the part could not read the document, so nothing claims where the job is then. */
-function phaseOf(values: Pick<Settings, "activeIn">, status: JobStatus): Exclude<PhaseKey, "reading"> {
-  if (status.state === "unread") return "failed";
+/** The row of the table for a status read. */
+function phaseOf(values: Pick<Settings, "activeIn">, status: JobRead): Exclude<PhaseKey, "reading" | "failed"> {
   if (!jobHere(values)) return "fresh";
   if (status.state === "active") return "done";
   return status.state === "keys-refused" ? "keys-refused" : "starting";
@@ -92,9 +91,12 @@ export interface PhaseTile {
   line: string;
 }
 
-/** Every route's pill while the job is not here, and why (Connections' one sentence above the routes). */
+/**
+ * Every route's state while the job is not here (a key of the route module's, which words it), and why (Connections'
+ * one sentence above the routes).
+ */
 export interface PhaseRoute {
-  word: "Off" | "Checking" | "Unknown";
+  key: "off" | "checking" | "unknown";
   reason: string;
 }
 
@@ -130,7 +132,7 @@ interface Row {
    * Connections while the document does not give the job here: every route's pill and the one sentence above the
    * routes. Null in the rows `phaseOf` gives only where the document gives the job here.
    */
-  away: { pill: PhaseRoute["word"]; text: string; hint: string } | null;
+  away: { route: PhaseRoute["key"]; text: string; hint: string } | null;
 }
 
 const T = PHASE_TEXTS;
@@ -147,7 +149,7 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
     tile: { tone: "muted", pill: "Off", messages: T.optional },
     locked: T.lockedOff,
     tokenLocked: null,
-    away: { pill: "Off", text: T.jobOff, hint: T.turnOn },
+    away: { route: "off", text: T.jobOff, hint: T.turnOn },
   },
   starting: {
     note: T.starting,
@@ -168,19 +170,19 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
     tile: { tone: "muted", pill: "Checking" },
     locked: T.lockedOff,
     tokenLocked: T.tokenUnread,
-    away: { pill: "Checking", text: T.reading, hint: T.routesLater },
+    away: { route: "checking", text: T.reading, hint: T.routesLater },
   },
   failed: {
     note: T.unread,
     tile: { tone: "muted", pill: "Unknown" },
     locked: T.lockedOff,
     tokenLocked: T.tokenUnread,
-    away: { pill: "Unknown", text: T.unreadShort, hint: T.logSaysWhy },
+    away: { route: "unknown", text: T.unreadShort, hint: T.logSaysWhy },
   },
 };
 
 /** What every surface shows and allows under the document as saved and the job's status. */
-export function phaseView(values: Pick<Settings, "activeIn">, status: Known<JobStatus>): PhaseView {
+export function phaseView(values: Pick<Settings, "activeIn">, status: Known<JobRead>): PhaseView {
   const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
   const settingsWritable = jobHere(values);
   const tokenWritable = key === "done";
@@ -207,7 +209,7 @@ export function phaseView(values: Pick<Settings, "activeIn">, status: Known<JobS
     tokenLocked: settingsWritable ? row.tokenLocked : null,
     settingsWritable,
     tokenWritable,
-    routes: away === null ? null : { word: away.pill, reason: away.text },
+    routes: away === null ? null : { key: away.route, reason: away.text },
     connections: away === null ? null : { text: away.text, hint: away.hint },
   };
 }
@@ -224,7 +226,7 @@ export function lockedText(view: PhaseView): string {
  */
 export function phaseWorded(
   change: (doc: Settings) => MessagesChange,
-  status: Known<JobStatus>,
+  status: Known<JobRead>,
 ): (doc: Settings) => Changed<Settings> {
   return (doc) => {
     const changed = change(doc);
@@ -233,6 +235,6 @@ export function phaseWorded(
 }
 
 /** A refusal of a write of `doc` in words: its own sentence, or for `NOT_HERE` the phase's (`phaseWorded`). */
-export function wordedRefusal(problem: Refusal | null, doc: Settings, status: Known<JobStatus>): string | null {
+export function wordedRefusal(problem: Refusal | null, doc: Settings, status: Known<JobRead>): string | null {
   return problem === null || typeof problem === "string" ? problem : lockedText(phaseView(doc, status));
 }

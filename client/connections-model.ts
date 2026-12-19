@@ -1,3 +1,4 @@
+import type { JobRead } from "./sb-job-reads";
 import { entryLabel } from "../shared/assignment";
 import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
@@ -37,7 +38,7 @@ export interface Inputs {
   /** The listener's state (`agent-vault.sb.listener.status`), read beside the box list; only its state is used. */
   listener: Known<ListenerStatus>;
   /** Where the job is (`agent-vault.sb.job.status`), as the part says it; read only through `phaseView`. */
-  jobStatus: Known<JobStatus>;
+  jobStatus: Known<JobRead>;
   now: number;
 }
 

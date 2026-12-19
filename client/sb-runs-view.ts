@@ -1,3 +1,4 @@
+import type { JobRead } from "./sb-job-reads";
 import {
   RECENT_RUNS,
   RUNS_BACK_DAYS,
@@ -513,7 +514,7 @@ export interface RunsInput {
   /** The device's time zone. */
   zone: string;
   /** Where the job is (the status RPC), for the phase's sentence. */
-  status: Known<JobStatus>;
+  status: Known<JobRead>;
 }
 
 const projectOf = (row: ScheduleListRow): RunProject | null =>

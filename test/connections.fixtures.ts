@@ -1,6 +1,8 @@
 // Shared by the tests of the Connections tab (test/connections.*.test.ts): a host with four projects, generators
 // for any host, with an address, a token-like value or a path in every field of the settings and the box list that
 // is not a name, the source of one component of the screen, and a model at the schema's limits for the cost tests.
+import { jobKnown, type JobRead } from "../client/sb-job-reads";
+import { ROUTE_LOOKS } from "../client/sb-routes";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,7 +82,7 @@ export const LISTENING: ListenerStatus = {
   text: "Listening on 192.0.2.10:8787.",
 };
 /** Where the job is, as the part answers where it does the job. */
-export const JOB_ACTIVE: Known<JobStatus> = read({ state: "active" });
+export const JOB_ACTIVE: Known<JobRead> = read({ state: "active" });
 
 /** The example host. */
 export const INPUTS: Inputs = {
@@ -347,7 +349,9 @@ const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
     ),
   );
 /** Where the job is, as the part answers it (MT6): any state. */
-const anyJobStatus: fc.Arbitrary<Known<JobStatus>> = anyRead(fc.record({ state: fc.constantFrom(...JOB_STATES) }));
+const anyJobStatus: fc.Arbitrary<Known<JobRead>> = anyRead(fc.record({ state: fc.constantFrom(...JOB_STATES) })).map(
+  (status) => (status.state === "read" ? jobKnown(status.value, false) : status),
+);
 /** Any host, with the secrets put into it. */
 export const anyHost = secrets.chain((s) =>
   fc
@@ -469,7 +473,7 @@ export function withRoutes(model: ConnectionsModel, n: number, out = 0): Connect
       from: end(a),
       to: end(b),
       within: false,
-      state: { tone: "success", word: "Working", reason: null },
+      state: { ...ROUTE_LOOKS.working, key: "working", reason: null },
     };
     routes.push(route);
     ps[a]!.routes.out.push(route);

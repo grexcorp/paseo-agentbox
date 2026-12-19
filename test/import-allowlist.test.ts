@@ -563,7 +563,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "heldChange",
       "withDeviceValue",
     ],
-    "client/sb-job-reads.ts": ["useJobStatus"],
+    "client/sb-job-reads.ts": ["JobRead", "useJobStatus"],
     "client/sb-messages-view.ts": ["MessagesReads", "listenerPollMs"],
     "client/known.ts": ["Known", "KnownState", "loaded"],
     "client/sb-phase.ts": ["PHASE_TEXTS", "PhaseRoute", "phaseView", "statusPollMs"],
@@ -584,6 +584,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/rpc.ts": ["BoxesResult", "CatalogService", "boxesRpc", "catalogRpc"],
     "shared/settings.ts": ["Changed", "Settings", "assignedServices", "settingsDefinition"],
     "shared/switchboard/rpc.ts": [
+      "JobState",
       "JobStatus",
       "Lists",
       "PORT_RETRY_MS",
@@ -821,7 +822,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/project-services.tsx": ["ProjectServicesEditor", "ProjectsSection"],
     "client/proxy-ca.tsx": ["useProxyCaRows"],
     "client/route-pill.tsx": ["RoutePill"],
-    "client/sb-job-reads.ts": ["useJobStatus"],
+    "client/sb-job-reads.ts": ["JobRead", "useJobStatus"],
     "client/sb-messages-edits.ts": [
       "Draft",
       "LISTENER_FIELDS",

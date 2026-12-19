@@ -39,10 +39,11 @@ import {
   tokenView,
   type MessagesReads,
 } from "../client/sb-messages-view";
+import { jobKnown, type JobRead } from "../client/sb-job-reads";
 import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal } from "../client/sb-phase";
 import type { Known } from "../client/known";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
-import { listenerFit, uncheckedBy, type ListenerStatus } from "../client/sb-routes";
+import { ROUTE_LOOKS, listenerFit, uncheckedBy, type ListenerStatus } from "../client/sb-routes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { until } from "./harness";
 import { runsView } from "../client/sb-runs-view";
@@ -115,7 +116,7 @@ const ON: Settings = {
   pairs: [RULE],
   messagesService: "messages",
 };
-const STATUS: JobStatus = { state: "active" };
+const STATUS: JobRead = { state: "active" };
 const LISTENING = {
   state: "listening" as const,
   address: "127.0.0.1",
@@ -138,12 +139,12 @@ const items = (values: Settings, patch: Partial<MessagesReads> = {}) =>
 // ---- the job: the buttons follow the status RPC ------------------------------------------------------------
 
 /** A status of every kind the RPC answers, and the document's `activeIn`. */
-const statusOf = (patch: Partial<JobStatus>): JobStatus => ({ ...STATUS, ...patch });
+const statusOf = (patch: Partial<JobRead>): JobRead => ({ ...STATUS, ...patch });
 
 test("the phases are those of a plugin on its own: the document as Paseo creates it with status active is done with Turn Off under More, `not-here` is fresh with Turn On, a port not ours is starting, and no phase, card, tile, route pill or note names Switchboard", () => {
   const paseos = settingsSchema.parse({});
   const turnedOff: Settings = { ...paseos, activeIn: "not-here" };
-  const at = (state: JobStatus["state"]) => read(statusOf({ state }));
+  const at = (state: JobStatus["state"]) => jobKnown({ state }, false);
   const card = (values: Settings, state: JobStatus["state"]) => {
     const view = jobCardView(values, at(state));
     return [view.phase, view.title, view.hint, view.actions, view.more?.action.action ?? null];
@@ -191,7 +192,7 @@ test("the buttons of the card of where the job is follow the status RPC: a table
   const rows: string[] = [];
   for (const activeIn of ["not-here", "agent-vault", null] as const) {
     for (const state of JOB_STATES) {
-      const view = jobCardView({ ...ON, activeIn }, read(statusOf({ state })));
+      const view = jobCardView({ ...ON, activeIn }, jobKnown({ state }, false));
       const shown = [...view.actions, ...(view.more === null ? [] : [`more:${view.more.action.action}`])];
       rows.push(`${activeIn} ${state} => ${view.phase}: ${shown.join(",")}`);
     }
@@ -252,17 +253,24 @@ test("MT6: on a new host every surface lets the job be changed, also while the p
 
 test("C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it is read again", () => {
   // A new host where one settings read of the part failed.
-  const unread = statusOf({ state: "unread" });
-  const view = phaseView(FRESH, read(unread));
+  // The one place the part's answer becomes a `Known` says it is not readable, as an answer that failed.
+  const unread = jobKnown({ state: "unread" }, false);
+  assert.deepEqual(unread, { state: "failed" });
+  const view = phaseView(FRESH, unread);
   assert.deepEqual([view.key, view.note, view.tokenWritable], ["failed", PHASE_TEXTS.unread, false]);
-  assert.deepEqual(jobCardView(FRESH, read(unread)).actions, []);
-  assert.equal(statusPollMs(FRESH, unread, 2000), 2000);
+  assert.deepEqual(jobCardView(FRESH, unread).actions, []);
+  assert.equal(statusPollMs(read(FRESH), unread, 2000), 2000);
   // A-N7: the same with the job set here: not starting, but failed, and read again.
   const here = { ...FRESH, activeIn: "agent-vault" as const };
-  assert.equal(phaseView(here, read(unread)).key, "failed");
-  assert.equal(statusPollMs(here, unread, 2000), 2000);
-  // Once the part reads it again, the job is here and done: no more reads.
-  assert.equal(statusPollMs(FRESH, { ...unread, state: "active" }, 2000), false);
+  assert.equal(phaseView(here, unread).key, "failed");
+  assert.equal(statusPollMs(read(here), unread, 2000), 2000);
+  // Once the part reads it again, the job is here and done: no more reads; nor while the document or the status is read.
+  assert.equal(statusPollMs(read(FRESH), jobKnown({ state: "active" }, false), 2000), false);
+  assert.equal(statusPollMs({ state: "reading" }, unread, 2000), false);
+  assert.equal(statusPollMs(read(here), jobKnown(undefined, false), 2000), false);
+  // An answer that failed with nothing before it is not readable either; one read before it stays.
+  assert.deepEqual(jobKnown(undefined, true), { state: "failed" });
+  assert.deepEqual(jobKnown({ state: "starting" }, true), read({ state: "starting" }));
 });
 
 test("L5: while where the job is can't be read or is still read, the checklist claims no way on for the listener and the routes", () => {
@@ -295,7 +303,7 @@ test("MT6: on a new host a change is written as asked and where the job is stays
     save: async (values) => (saves.push(values), true),
     reload: async () => undefined,
   };
-  const write = (from: Updatable<Settings>, status: Known<JobStatus>) =>
+  const write = (from: Updatable<Settings>, status: Known<JobRead>) =>
     updateChanged<Settings>(
       (change) => updateDocument(() => from, change),
       phaseWorded((doc) => setMessagesOn(doc, true), status),
@@ -361,7 +369,7 @@ test("while messages are off, the job pill is the muted Off; while on, Working",
 });
 
 test("the phase note in other tabs: Open in Messages wherever the job is not done", () => {
-  const note = (activeIn: Settings["activeIn"], patch: Partial<JobStatus>) =>
+  const note = (activeIn: Settings["activeIn"], patch: Partial<JobRead>) =>
     phaseView({ ...ON, activeIn }, read(statusOf(patch))).note;
   assert.deepEqual(note("not-here", { state: "inactive" }), "This job is off. Turn it on in the Messages tab.");
   assert.deepEqual(
@@ -683,7 +691,7 @@ const TIDIED: Settings = {
   ],
 };
 const listOf = (schedules: ScheduleListRow[]) => read({ listed: true, runsRead: true, schedules });
-const runs = (values: Settings, list = listOf([ROW, { ...ROW, id: "b" }]), status: Known<JobStatus> = read(STATUS)) => {
+const runs = (values: Settings, list = listOf([ROW, { ...ROW, id: "b" }]), status: Known<JobRead> = read(STATUS)) => {
   const tile = runsTile(values, list, status, NOW);
   return { tone: tile.tone, pill: tile.pill, line: tile.line };
 };
@@ -1145,7 +1153,13 @@ test("MT2: a listener listening on another address or port than the saved docume
   ]) {
     const answer = read(other);
     assert.deepEqual(items(ON, { listener: answer }).listener, ["checking", null], JSON.stringify(other));
-    assert.deepEqual(stateOf(answer), { tone: "muted", word: "Checking", reason: null, unread: "listener" });
+    assert.deepEqual(stateOf(answer), {
+      tone: "muted",
+      word: "Checking",
+      key: "checking",
+      reason: null,
+      unread: "listener",
+    });
     assert.notEqual(items(ON, { listener: answer }).routes?.[0], "done");
     for (const answers of [1, 2, 5]) assert.equal(listenerPollMs(ON, read(STATUS), other, answers), 2000);
   }
@@ -1345,15 +1359,15 @@ test("the listener's state is read again every 2 s while it differs from what th
  * Every phase and the status still read or not readable, under the document with the job here, turned off or not set,
  * and the document read by the part or not; `here`, whether the job is this plugin's.
  */
-function phaseCases(): { label: string; values: Settings; status: Known<JobStatus>; here: boolean }[] {
-  const cases: { label: string; values: Settings; status: Known<JobStatus>; here: boolean }[] = [];
+function phaseCases(): { label: string; values: Settings; status: Known<JobRead>; here: boolean }[] {
+  const cases: { label: string; values: Settings; status: Known<JobRead>; here: boolean }[] = [];
   for (const activeIn of ["not-here", "agent-vault", null] as const) {
     const values: Settings = { ...ON, activeIn };
     const here = activeIn !== "not-here";
     for (const state of ["reading", "failed"] as const)
       cases.push({ label: `${activeIn} ${state}`, values, status: { state }, here });
     for (const state of JOB_STATES)
-      cases.push({ label: `${activeIn} ${state}`, values, status: read(statusOf({ state })), here });
+      cases.push({ label: `${activeIn} ${state}`, values, status: jobKnown({ state }, false), here });
   }
   return cases;
 }
@@ -1371,7 +1385,7 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
       view.locked,
       view.tokenLocked,
       ...tiles.flatMap((tile) => [tile.line, tile.pill]),
-      view.routes?.word,
+      view.routes === null ? null : ROUTE_LOOKS[view.routes.key].word,
       view.routes?.reason,
       view.connections?.text,
       view.connections?.hint,
@@ -1421,7 +1435,7 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
 
 /** Every refusal a write of the messages document can give on `values`, as the app says it. */
 
-function refusalsOn(values: Settings, status: Known<JobStatus>): string[] {
+function refusalsOn(values: Settings, status: Known<JobRead>): string[] {
   const agent = { provider: "claude", model: "opus", mode: "plan" };
   const writes: ((doc: Settings) => MessagesChange)[] = [
     (doc) => setMessagesOn(doc, true),
@@ -1508,7 +1522,7 @@ test("refused keys: the card says a restart does not help and the keys must be m
 });
 
 test("the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked with the phase's one sentence", () => {
-  const token = (status: Known<JobStatus>) => tokenView(read({ set: true, usable: true }), phaseView(ON, status));
+  const token = (status: Known<JobRead>) => tokenView(read({ set: true, usable: true }), phaseView(ON, status));
   assert.deepEqual([token(read(STATUS)).writable, token(read(STATUS)).note], [true, null]);
   for (const status of [
     read(statusOf({ state: "starting" })),
@@ -1576,10 +1590,15 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
 /**
  * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase (how
  * often the listener is read again goes by `phaseView`, like its query key in client/sb-route-reads.ts; the status's
- * pace is `statusPollMs` in sb-phase.ts): the writes' own guards on the document as saved (`jobAssigned`, MT6); and
+ * pace is `statusPollMs` in sb-phase.ts): the one place the part's answer becomes a `Known` (`jobKnown`, which says
+ * `unread` is not readable and decides nothing else); the writes' own guards on the document as saved (`jobAssigned`, MT6); and
  * the checklist, which while the status is unread says what the document alone says.
  */
-const JOB_READS_ALLOWED = ["sb-messages-edits.ts:saveDraft: activeIn", "sb-messages-view.ts:phaseFor: activeIn"];
+const JOB_READS_ALLOWED = [
+  "sb-job-reads.ts:jobKnown: state",
+  "sb-messages-edits.ts:saveDraft: activeIn",
+  "sb-messages-view.ts:phaseFor: activeIn",
+];
 
 test("MT1: the check of where the job is read finds a read of the job's status or the document's activeIn, however it is written, and nothing else", () => {
   const head =
