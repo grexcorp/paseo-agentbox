@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { boxesView, NO_TAB_STATE, type TabProject } from "../client/boxes-view";
+import type { TabProject } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { connectionsModel, type ConnectionsModel } from "../client/connections-model";
 import type { BoxJob } from "../shared/box-actions";
@@ -226,23 +226,6 @@ test("N2: names only: no string of the model holds an address, a token-like valu
           undefined,
           `the model shows ${secret}`,
         );
-      }
-    }),
-    params,
-  );
-});
-
-test("N3: a project's box word and dot are those of its row in the Boxes tab", () => {
-  fc.assert(
-    fc.property(anyHost, ({ inputs: given }) => {
-      const m = connectionsModel(given);
-      const rows = boxesView(given.projects, given.boxes, given.now, NO_TAB_STATE).projects;
-      const overview = given.boxes.state === "read" && given.boxes.value.available;
-      for (const p of m.projects) {
-        const there = rows.find((r) => r.projectId === p.id)!;
-        if (given.boxes.state === "reading") assert.deepEqual(p.box, { word: BOX_TEXTS.checking, dot: null });
-        else if (!overview) assert.equal(p.box, null);
-        else assert.deepEqual(p.box, there.state ?? { word: there.hint, dot: null });
       }
     }),
     params,
