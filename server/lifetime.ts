@@ -83,7 +83,10 @@ export interface Registrar {
  * (`background`, `answerWithin`, `later`, `every`, `signal`). The lifetime itself offers none of these, so a part that
  * takes the whole `Lifetime` cannot start such work without registering, and the lifetime is no `Registration`.
  */
-export interface Registration extends Pick<Lifetime, "time" | "begun" | "deadline" | "wait" | "within" | "timeoutSignal"> {
+export interface Registration extends Pick<
+  Lifetime,
+  "time" | "begun" | "deadline" | "wait" | "within" | "timeoutSignal"
+> {
   /** A signal that aborts once the stop has begun. */
   readonly signal: AbortSignal;
   /**
