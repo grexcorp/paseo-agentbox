@@ -160,11 +160,19 @@ test("a restart resets the window", async (t) => {
   for (let i = 0; i < 6; i++) await first.allowed();
   assert.equal((await first.allowed()).status, 429);
   await first.stop();
-  const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: first.port, pairs: [A_TO_B] };
-  const { host } = await start(t, settings, {}, { host: first.host, time: wallAt(first.time.now) });
-  await host.setSettings(settings);
+  // The restart binds anew: on a free port, since the one closed by the stop may have been taken meanwhile.
+  const {
+    host,
+    settings: { listenPort: port },
+  } = await startOnFreePort(
+    t,
+    { stage2Enabled: true, listenAddress: "127.0.0.1", pairs: [A_TO_B] },
+    {},
+    { host: first.host, time: wallAt(first.time.now) },
+  );
   await host.rpc(tokenStatusRpc.name, {});
-  assert.equal((await first.allowed()).status, 202);
+  const again = await send(port, { headers: first.headers(), body: JSON.stringify({ to: "Beta", text: "hello" }) });
+  assert.equal(again.status, 202);
 });
 
 test("at the lowest rate limit, 1 per hour, the second request of a project within the hour gets 429 and creates no agent", async (t) => {

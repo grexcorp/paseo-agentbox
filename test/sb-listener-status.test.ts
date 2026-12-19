@@ -8,7 +8,7 @@ import { Server } from "node:net";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import type { Host } from "./switchboard/harness";
-import { bindOnFreePort, heldPort, listenOnFreePort, start } from "./switchboard/stage2";
+import { bindOnFreePort, heldPort, listenOnFreePort, loggedBindStatus, start } from "./switchboard/stage2";
 
 const status = (host: Host) => host.rpc(listenerStatusRpc.name, {});
 
@@ -169,7 +169,8 @@ test("a settings change that removes the cause: listening once applied, no earli
 test("the status RPC makes no Paseo call and no CLI call", async (t) => {
   const fake = inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined });
   const { host } = await start(t, {}, {}, { runner: fake.runner });
-  await listenOnFreePort(host, at());
+  // No status RPC before the one measured: the first RPC hands the part the Paseo API.
+  await listenOnFreePort(host, at(), loggedBindStatus(host));
   const paseoBefore = host.calls.length;
   const cliBefore = fake.calls.length;
   await status(host);

@@ -94,8 +94,8 @@ export async function start(
 }
 
 /**
- * A port that was free a moment ago. Exported only for the request model (`request-model.ts`), which moves to another
- * port itself (`onFreePort`): another test process can take it before the part binds it, so tests get a port only
+ * A port that was free a moment ago. Exported only for the request model (`request-model.ts`, and its seam in
+ * `test/sb-request.model.test.ts`), which moves to another port itself (`onFreePort`): another test process can take it before the part binds it, so tests get a port only
  * through `listenOnFreePort`, `startOnFreePort` or `bindOnFreePort`, which move to another one then, or through
  * `heldPort` and `handedOverPort` for a port the test holds (docs/classes/free-port-race.md).
  */
@@ -217,6 +217,17 @@ export async function handedOverPort(t: TestContext): Promise<{ port: number; re
   };
   t.after(release);
   return { port: (holder.address() as AddressInfo).port, release };
+}
+
+/** Binds 127.0.0.1:port exclusively and closes again; resolves to whether the bind succeeded. */
+export async function bindable(port: number): Promise<boolean> {
+  const probe = createServer();
+  const bound = await new Promise<boolean>((resolve) => {
+    probe.once("error", () => resolve(false));
+    probe.listen({ host: "127.0.0.1", port, exclusive: true }, () => resolve(true));
+  });
+  if (bound) await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return bound;
 }
 
 /**

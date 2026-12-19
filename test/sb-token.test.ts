@@ -109,7 +109,8 @@ test("right after a start with the job here and a listen target, setting the tok
     {
       begin: async (first) => {
         ({ host } = await start(t, first));
-        set = await host.rpc(setTokenRpc.name, { token: TOKEN });
+        // A port another process took refuses the token; the status read below then moves to another port.
+        set = await host.rpc(setTokenRpc.name, { token: TOKEN }).catch((error: unknown) => error);
       },
       status: () => host!.rpc(listenerStatusRpc.name, {}),
     },
@@ -140,7 +141,8 @@ test("SL5: a listen port saved right before the token's write has its turn in th
           // waiting for what the part does with it.
           if (++reads === 2) void on.setSettings({ ...settled, listenPort: moved.listenPort });
         };
-        set = await on.rpc(setTokenRpc.name, { token: TOKEN });
+        // A second port another process took refuses the token; the status read below then moves to another port.
+        set = await on.rpc(setTokenRpc.name, { token: TOKEN }).catch((error: unknown) => error);
         on.paced.by = null;
       },
       status: () => host!.rpc(listenerStatusRpc.name, {}),

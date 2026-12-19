@@ -4,12 +4,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
-import { Server as NetServer, connect, createServer } from "node:net";
+import { Server as NetServer, connect } from "node:net";
 import { join } from "node:path";
 import { tokenStatusRpc } from "../shared/switchboard/rpc";
 import { addRun, archivedAgents, turnAfter } from "./switchboard/runs";
 import {
   assertNoBind,
+  bindable,
   handedOverPort,
   heldPort,
   listenOnFreePort,
@@ -121,17 +122,6 @@ test("stopping the plugin while a connection is open still closes the listener",
   await stop();
   assert.equal(await listening(port), false);
 });
-
-/** Binds 127.0.0.1:port exclusively and closes again; resolves to whether the bind succeeded. */
-async function bindable(port: number): Promise<boolean> {
-  const probe = createServer();
-  const bound = await new Promise<boolean>((resolve) => {
-    probe.once("error", () => resolve(false));
-    probe.listen({ host: "127.0.0.1", port, exclusive: true }, () => resolve(true));
-  });
-  if (bound) await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return bound;
-}
 
 test("a stop while the listener is opening resolves only once the port is free: a new bind succeeds and no connection is accepted", async (t) => {
   // The test holds the port until the part's bind of it, so no other process takes it before.
@@ -289,7 +279,7 @@ test("until a hook handed the part a Paseo API, every request gets 503", async (
 
 test("an RPC call hands the part the Paseo API too", async (t) => {
   const { host } = await start(t);
-  const { listenPort: port } = await listenOnFreePort(host, at());
+  const { listenPort: port } = await listenOnFreePort(host, at(), loggedBindStatus(host));
   await host.rpc(tokenStatusRpc.name, {});
   assert.equal((await send(port)).status, 404);
 });

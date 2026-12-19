@@ -31,7 +31,16 @@ import {
 } from "./switchboard/harness";
 import { propertyOptions } from "./property";
 import { addRun, turnAfter } from "./switchboard/runs";
-import { assertNoBind, bindOnFreePort, heldPort, listenOnFreePort, openRequest, sha256 } from "./switchboard/stage2";
+import {
+  assertNoBind,
+  bindOnFreePort,
+  bindable,
+  handedOverPort,
+  heldPort,
+  listenOnFreePort,
+  openRequest,
+  sha256,
+} from "./switchboard/stage2";
 import { messageOf } from "../shared/one-line";
 
 const NOW = "2026-12-05T10:00:00.000Z";
@@ -92,6 +101,13 @@ async function started(
 
 const status = (host: Host) => host.rpc(jobStatusRpc.name, {});
 
+/** A port the test held and let go of at once: free a moment ago. */
+async function letGo(t: TestContext): Promise<number> {
+  const { port, release } = await handedOverPort(t);
+  release();
+  return port;
+}
+
 /**
  * Starts the part as `started` does with `settings` and a free listen port in them, moved while the start's bind fails
  * with EADDRINUSE (`bindOnFreePort`). Returns the settings the part listens with.
@@ -114,15 +130,6 @@ async function holdPort(): Promise<{ port: number; server: Server; close(): Prom
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
   return { port, server, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
-}
-
-/** Whether a new server can bind 127.0.0.1:port now. */
-async function bindable(port: number): Promise<boolean> {
-  const probe = createServer();
-  return new Promise((resolve) => {
-    probe.once("error", () => resolve(false));
-    probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
-  });
 }
 
 test("TK4: while another server holds the port, nothing of the part acts, whatever happens; it does the job within one retry after that server closes", async () => {
@@ -240,8 +247,9 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
 // the Messages tab's phase says what to do (MT1).
 for (const held of [true, false]) {
   test(`TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port ${held ? "held by another program" : "free"})`, async (t) => {
-    // Free: a port no one holds, as far as the part could tell; the part never tries it (`assertNoBind` below).
-    const port = held ? await heldPort(t) : 8787;
+    // Free: a port the test held a moment ago and let go of. Whatever takes it since, the part never tries it
+    // (`assertNoBind` below).
+    const port = held ? await heldPort(t) : await letGo(t);
     const timer = retryClock();
     const host = createHost();
     const settings = {

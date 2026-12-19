@@ -19,6 +19,7 @@ import {
   badgeOf,
   dataDir,
   heldPort,
+  listenOnFreePort,
   send,
   start,
   startOnFreePort,
@@ -201,9 +202,10 @@ test("an open thread whose sealed record already counts 3 replies the part never
 // SN4: what holds without exception is the part's own count, which only grows: a record put back with fewer replies,
 // after the job was turned off and on again, never lets the part send a sixth.
 test("the part itself sends at most 5 replies per thread, also after the job was turned off and on again and its agent put back the part's own record", async (t) => {
-  const { host, port, thread, reply } = await ready(t);
+  const started = await ready(t);
+  const { host, port, thread } = started;
   const holder = await thread();
-  assert.equal((await reply(holder)).status, 202);
+  assert.equal((await started.reply(holder)).status, 202);
   const partSealed = recordOf(host, holder);
   assert.equal(partSealed.replies, 1);
   const settings = {
@@ -224,11 +226,10 @@ test("the part itself sends at most 5 replies per thread, also after the job was
   const usedUp = { ...fields, replies: 5 };
   putBack(host, holder, { ...usedUp, mac: switchboardMac(secret, holder, usedUp) });
   // Back here within the thread's days; its agent puts back the record the part sealed after its own reply.
-  await host.setSettings({ ...settings, activeIn: "agent-vault" });
-  await waitFor(
-    async () => (await host.rpc(listenerStatusRpc.name, {})).state === "listening",
-    "the part listens again",
-  );
+  // Listening again binds anew: on a free port, since the one closed above may have been taken meanwhile.
+  const { listenPort: _closed, ...on } = settings;
+  const back = await listenOnFreePort(host, { ...on, activeIn: "agent-vault" });
+  const { reply } = withRequests(started, back.listenPort);
   assert.equal((await reply(holder)).status, 404, "used up as the record says");
   putBack(host, holder, partSealed);
   for (let n = 0; n < 2 * 5; n++) await reply(holder);
