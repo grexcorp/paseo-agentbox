@@ -35,6 +35,7 @@ import {
 } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until, boundChecked } from "./harness";
+import { manualClock } from "./manual-clock";
 import { allowed, answer, createHost, prompt, startPart, wallAt, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { freePort } from "./switchboard/stage2";
@@ -62,8 +63,8 @@ function plugin(replace?: (h: Harness) => NonNullable<PluginDeps["switchboard"]>
     daemonEnv: { PATH: "/usr/bin:/bin" },
     log: boundChecked((m) => logs.push(m)),
     dataDir,
-    every: () => () => undefined,
-    later: () => () => undefined,
+    // A clock that never moves: the upkeep and every later task never run, and the stop waits for its owners.
+    time: manualClock().clock,
     claudeProbe: async () => ({ status: 200, headers: {} }),
     ...(switchboard ? { switchboard } : {}),
   });
@@ -463,7 +464,7 @@ test("a key folder the part cannot use is logged once, without a path, and chang
   const part = createSwitchboard(stop.host(host.server), {
     data: new DataFolder(dir, stop),
     stop,
-    cli: new PaseoCli({ stop, env: {} }),
+    cli: new PaseoCli({ lifetime: stop, env: {} }),
     log: (line) => host.logs.push(line),
   });
   t.after(() => stop.end());
@@ -506,7 +507,7 @@ test("keys that do not belong together are logged as such, holding neither value
     const part = createSwitchboard(stop.host(host.server), {
       data: new DataFolder(dir, stop),
       stop,
-      cli: new PaseoCli({ stop, env: {} }),
+      cli: new PaseoCli({ lifetime: stop, env: {} }),
       log: (line) => logs.push(line),
     });
     await part.close();
@@ -544,7 +545,7 @@ test("a run's first answer is read no further than ANSWER_MAX code units, never 
   const reads = createReads({
     settings: stop.host(host.server).registerSettings(settingsDefinition),
     cli: new PaseoCli({
-      stop,
+      lifetime: stop,
       env: {},
       exec: inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined }).exec,
     }),
@@ -587,7 +588,7 @@ test(
     });
     const reads = createReads({
       settings: stop.host(host.server).registerSettings(settingsDefinition),
-      cli: new PaseoCli({ stop, env: {}, exec: fake.exec }),
+      cli: new PaseoCli({ lifetime: stop, env: {}, exec: fake.exec }),
       limits: { ...DEFAULT_LIMITS, paseoCallMs: 50, cliMs: 50, cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes },
       time: stop,
     }).on(paseo);

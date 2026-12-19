@@ -3,21 +3,14 @@ import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/clau
 import { assignedServices, type Settings } from "../shared/settings";
 import type { PairNotes, JobStatus } from "../shared/switchboard/rpc";
 import type { BoxesResult } from "../shared/rpc";
-import { PairIndex, type Settings as MessagesSettings } from "../shared/switchboard/settings";
+import type { Settings as MessagesSettings } from "../shared/switchboard/settings";
 import { boxListState, boxStates, type Dot } from "./box-state";
 import { claudeProjectViews, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { Known, KnownState } from "./known";
 import { phaseView, type PhaseView } from "./sb-phase";
-import {
-  notesIndex,
-  routeRules,
-  routeState,
-  type ListenerStatus,
-  type RouteServices,
-  type RouteState,
-} from "./sb-routes";
+import { routes as routesWithStates, type ListenerStatus, type RouteState } from "./sb-routes";
 
 /*
  * What the Connections tab knows about the host, before any list or map is made of it: each
@@ -28,8 +21,8 @@ import {
  * box state words, account display names, service and bundle names, route state words), never an
  * address, a port, a token, a path or a credential. A project's box is worded by the box module
  * (`boxStates`, as the Boxes tab's rows), how it gets its account by `claudeProjectViews` (the Boxes tab's
- * `claudeProjectView`, with the accounts' cards made once), and a route's state by `routeState`
- * (client/sb-routes.ts), so the tabs never word one fact differently.
+ * `claudeProjectView`, with the accounts' cards made once), and a route's state by the route module
+ * (`routes`, client/sb-routes.ts), so the tabs never word one fact differently.
  */
 
 export interface Inputs {
@@ -203,7 +196,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   const entries =
     vault === null ? null : [...new Set(list.flatMap((p) => p.entries!.map((e) => e.entry)))].map(entry).sort(byLabel);
   const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);
-  const routes = messages === null || phase === null ? null : routesOf(list, messages, phase.routes, inputs);
+  const routes = messages === null ? null : routesOf(list, messages, inputs);
   return {
     projects: list,
     boxes: boxListState(boxes),
@@ -224,35 +217,28 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
 }
 
 /**
- * Every route of the messages document once (two rules for one route are one route, which `routeState` says does not
- * work), sorted by the titles of its projects, each also put in its projects' lists (`ProjectRoutes`, which `list`
+ * Every route of the messages document once, as the route module gives it (two rules for one route are one route,
+ * which does not work), sorted by the titles of its projects, each also put in its projects' lists (`ProjectRoutes`, which `list`
  * starts empty), there sorted by the partner's title. A rule without a project at one end is no route. One pass over
  * the rules and the projects, and a sort.
  */
-function routesOf(
-  list: readonly ModelProject[],
-  messages: MessagesSettings,
-  away: PhaseView["routes"],
-  inputs: Inputs,
-): ModelRoute[] {
+function routesOf(list: readonly ModelProject[], messages: MessagesSettings, inputs: Inputs): ModelRoute[] {
   const byId = new Map(list.map((p) => [p.id, p]));
-  const first = routeRules(messages);
   const end = (id: string): RouteEnd => {
     const p = byId.get(id);
     return { id, title: p?.title ?? id, listed: p !== undefined };
   };
-  const read = inputs.vault;
-  const services: Known<RouteServices> =
-    read.state === "read" ? { state: "read", value: { vault: read.value, nameOf: (id) => end(id).title } } : read;
-  const pairs = new PairIndex(messages);
-  const notesFor = notesIndex(inputs.notes);
-  const routes: ModelRoute[] = [...first].map(([key, rule]) => ({
-    key,
-    from: end(rule.fromProject),
-    to: end(rule.toProject),
-    within: rule.fromProject === rule.toProject,
-    state: routeState(messages, rule, { away, listener: inputs.listener, notes: notesFor(rule), services }, pairs),
-  }));
+  const { jobStatus, listener, notes, vault } = inputs;
+  const nameOf = (id: string) => end(id).title;
+  const routes: ModelRoute[] = routesWithStates({ messages, jobStatus, listener, notes, vault, nameOf }).map(
+    ({ key, rule, state }) => ({
+      key,
+      from: end(rule.fromProject),
+      to: end(rule.toProject),
+      within: rule.fromProject === rule.toProject,
+      state,
+    }),
+  );
   routes.sort((a, b) => byTitle(a.from, b.from) || byTitle(a.to, b.to));
   for (const route of routes) {
     const from = byId.get(route.from.id)?.routes;

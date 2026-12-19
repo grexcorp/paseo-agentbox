@@ -64,7 +64,7 @@ function runs(home: string): string[][] {
 
 function cli(env: NodeJS.ProcessEnv, exec?: Exec) {
   const stop = new Lifetime();
-  return { stop, cli: new PaseoCli({ stop, env, ...(exec ? { exec } : {}) }) };
+  return { stop, cli: new PaseoCli({ lifetime: stop, env, ...(exec ? { exec } : {}) }) };
 }
 
 const limits = (over: Partial<CliLimits> = {}): CliLimits => ({ ...CLI_LIMITS, cliMs: PROCESS_START_MS, ...over });
@@ -366,7 +366,6 @@ test("PC2: an exec put in its place gets the program paseo, the argv and the opt
       cwd: "/",
       env: { PATH: "/usr/bin" },
       maxBuffer: CLI_LIMITS.cliMaxBufferBytes,
-      timeout: 1234,
     });
     // The run's one limit, started with the same time.
     assert.ok(deadline.left() > 0 && deadline.left() <= 1234);
@@ -469,7 +468,10 @@ test("PC5: a stop that begins kills the runs under way at once, with what they s
   await until(() => !alive(pid), `the program ${pid} is killed`);
   // Another runner's stop, with a program that left one of its own holding the output.
   const otherStop = new Lifetime();
-  const second = new PaseoCli({ stop: otherStop, env: left.env }).run(scheduleListArgv(), limits({ cliMs: 60_000 }));
+  const second = new PaseoCli({ lifetime: otherStop, env: left.env }).run(
+    scheduleListArgv(),
+    limits({ cliMs: 60_000 }),
+  );
   await until(() => existsSync(join(left.home, "grandchild.pid")), "the program started its own");
   otherStop.begin();
   assert.deepEqual(await second, { ok: false, why: { kind: "stopped" } });
@@ -490,7 +492,7 @@ test("PC5: once the stop has begun no run starts, also with a runner made after 
   for (const argv of [scheduleListArgv(), scheduleDeleteArgv("a1")!, scheduleCreateArgv(VALID)!]) {
     assert.deepEqual(await runner.run(argv, limits()), { ok: false, why: { kind: "stopped" } });
   }
-  const late = new PaseoCli({ stop, env: {}, exec });
+  const late = new PaseoCli({ lifetime: stop, env: {}, exec });
   assert.deepEqual(await late.run(scheduleListArgv(), limits()), { ok: false, why: { kind: "stopped" } });
   assert.equal(execs, 1, "nothing ran after the stop began");
 

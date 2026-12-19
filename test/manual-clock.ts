@@ -20,11 +20,14 @@ export function manualClock(start: { now?: number; wall?: number } = {}) {
   let at = origin;
   let set = 0;
   let pending: Pending[] = [];
+  /** How long each timer was set for, in the order they were set. */
+  const setFor: number[] = [];
   const clock: Clock = {
     now: () => at,
     wall: () => new Date(wallOrigin + (at - origin)),
     timer: (ms, fire) => {
       const entry = { due: at + ms, order: set++, fire };
+      setFor.push(ms);
       pending.push(entry);
       return () => {
         pending = pending.filter((t) => t !== entry);
@@ -60,6 +63,13 @@ export function manualClock(start: { now?: number; wall?: number } = {}) {
     pending: () => pending.length,
     /** How long from now each timer that waits to fire is due in, in ms, in the order they were set. */
     dueIn: () => pending.map((t) => t.due - at),
+    /** A mark of the timers set so far, for `setSince`. */
+    mark: () => set,
+    /**
+     * How long each timer set since `mark` (by `mark()`) was set for, in the order they were set: also those fired or
+     * cancelled since.
+     */
+    setSince: (mark: number) => setFor.slice(mark),
   };
 }
 

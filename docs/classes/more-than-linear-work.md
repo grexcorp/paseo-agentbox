@@ -106,10 +106,10 @@ entry to another):
 - the cost tests of C10 (`test/claude.model.test.ts`) and B6 (`test/boxes.test.ts`), each on text growing to a million
   characters (`linearOnLongText` in `test/linear-cost.ts`)
 - C13 in `test/claude.view.test.ts`: "C13: the Claude tab's cards, recommendation, account choices and overview tiles
-  at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models checked, agents, switches and
+  at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models checked, agents, switches and
   waiting agents, with the accounts and projects at their caps" and "C13: the switch log's and the waiting agents'
-  lines at the schema's limits are made in a fixed budget: a line for each of 1000, 3000 and 10000 switches and
-  waiting agents, with the accounts at their cap" (`underOnLongList` in `test/linear-cost.ts`), with "C13: clock and
+  lines at the schema's limits are made in linear time: a line for each of 1000, 3000 and 10000 switches and
+  waiting agents, with the accounts at their cap" (`linearOnLongList` in `test/linear-cost.ts`), with "C13: clock and
   dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's
   zone as it is now, and for a time no date holds"
 - B10 in `test/boxes.view.test.ts`: "B10: the view of the projects at the schema's limits is made in a fixed budget:
@@ -132,9 +132,10 @@ entry to another):
   change of what they read: MapLines keeps its routesOnce across drawings and the screen never calls routes itself" and
   "N11: the lines are worked out again exactly when anything they read changed: any field of a line or a node, a node or
   a line added, removed or moved, the density; unchanged, the very lines before", and for N10 "N10: the map's view of a
-  model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared, and with five routes per
-  project grown past their cap, with and without a selection" and "N10: the map's projects per node come from one index:
-  the map with it is exactly the map with a walk over the projects per node, for any model and selection", and for N4 in
+  model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared, and 100 and 3000 without
+  services, with five routes per project grown past their cap, with and without a selection" and "N10: the map's
+  projects per node come from one index: the map with it is exactly the map with a walk over the projects per node, for
+  any model and selection", and for N4 in
   `test/connections.list.test.ts`: "N4: the list of a model is made in linear time: 100 and 1000 projects with 50
   services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap, in
   each of its four orders, with and without a search, and with every row opened" and "N4: by Claude accounts and by

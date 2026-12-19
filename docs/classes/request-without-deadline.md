@@ -9,8 +9,8 @@ nothing checks it keeps)
 
 By structure: every request passes one place that bounds it, every remaining time is one of the plugin's lifetime, and
 work that runs on past its answer is registered with the lifetime and counted by its stop (`Lifetime.own`,
-`StopState.background`); the tests below hold the values and the two source checks that remain (RB4's registration
-check and `test/deadline-source.test.ts`).
+`StopState.background`); the tests below hold the values, with RB4's registration source check and the lint rule
+`invariant/raw-time`.
 The budget sits at the one place every registration passes, `PluginStop.host` in `server/stop.ts`:
 `PASEO_REQUEST_BUDGET_MS` (25 s, below Paseo's 30 s).
 An RPC or a usage read answers "The plugin did not answer in time" once it has run out; each hook handler is
@@ -45,20 +45,19 @@ handler's bound, and the connection test's 500 ms let it fetch a session after i
 The Switchboard part's turn handler, its RPCs (their reads, writes, CLI calls and the wait for the settings applies),
 its open's instructions, an open's Claude account decision and the connection test run on it; the part takes every
 time from the lifetime it is handed (`SwitchboardDeps.stop`: its deadlines, each write's own limit, its dates and
-the retry of a taken port), so it has no clock of its own to replace; a source check
-(`test/deadline-source.test.ts`) fails on `performance.now` or a call `Date.now()` in `server/` or `shared/` outside
-the real time adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the
-tests' manual clock), and on `Math.max(<number literal>, …)` of a difference with a clock reading. The remaining raw
-timers (`setTimeout` and `setInterval` in `server/plugin.ts`) and `new Date()` move to the
-adapter in the later Lifetime tickets; the check does not see them yet.
+the retry of a taken port), so it has no clock of its own to replace; the lint rule `invariant/raw-time`
+([lint-rules/raw-time.mjs](../../lint-rules/raw-time.mjs)), run by `npm run lint`, reports `setTimeout`,
+`setInterval` and any read of `performance.now` or `Date.now` in `server/` or `shared/` outside the real time
+adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the tests' manual
+clock), and `Math.max(<number literal>, …)` of a difference with a clock reading. The plugin takes no
+other time than that clock (`PluginDeps.time` is its only time dependency); the rule does not see `new Date()`
+(one is left in `server/credential-store.ts`) or `setImmediate`.
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line
 (`boundChecked` in `test/harness.ts`), naming the lines. It is measured on the clock whose timers end the handler at its
-bound: the lifetime's, which its deadline and `Lifetime.answerWithin` end it on; a registration whose handler ends
-through a `later` a test still replaces names a clock with `later`'s timers as `HookShare.clock` (the
-vault's `onLater` in `server/plugin.ts`), so a test whose `later` never fires does not
-measure the handler against real time.
+bound: the lifetime's, which its deadline and `Lifetime.answerWithin` end it on, so a test whose clock never moves
+does not measure the handler against real time.
 
 **Covered by:**
 
@@ -68,5 +67,6 @@ measure the handler against real time.
   open whose account decision has passed its bound starts no lookup of the agent's model and no check after it"
   (`test/claude.plugin.test.ts`), "connection test: no step begins after the test's total, while each call answers
   within its step's limit" and "connection test with the default limits on a clock the test moves: no step begins
-  after the total (…)" (`test/connection-test.test.ts`), `test/lifetime.test.ts`,
-  `test/time.test.ts` and `test/deadline-source.test.ts`
+  after the total (…)" (`test/connection-test.test.ts`), `test/lifetime.test.ts`
+  and `test/time.test.ts`
+- the lint rule `invariant/raw-time` ([lint-rules/raw-time.mjs](../../lint-rules/raw-time.mjs)), run by `npm run lint`

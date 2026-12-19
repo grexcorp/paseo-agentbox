@@ -180,8 +180,8 @@ one class meet in a line only when they change the same sentence.
   `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts` and
   `test/claude.model.test.ts`, and the lint rules `invariant/c12-decision` and `invariant/c12-waiting`.
 - [outlives-lease](docs/classes/outlives-lease.md): work that outlives its lease or starts after the plugin stopped;
-  enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, `BoxCommand`, `PaseoCli`, and a source
-  check in `test/sb-rules.test.ts`.
+  enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, the owners registered with `Lifetime`
+  in `server/lifetime.ts` (`BoxCommand`, `PaseoCli`), and a source check in `test/sb-rules.test.ts`.
 - [overwritten-follow-up](docs/classes/overwritten-follow-up.md): pending follow-up work kept in one slot a later event
   overwrites; enforced by the numbered notes of `server/leftovers.ts`, `timedWrite` in `server/switchboard/writes.ts`,
   and SC5's source check.
@@ -191,7 +191,7 @@ one class meet in a line only when they change the same sentence.
 - [request-without-deadline](docs/classes/request-without-deadline.md): a request of Paseo with no deadline for the
   whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `Lifetime` in
   `server/lifetime.ts` with its deadlines (`server/deadline.ts`), and
-  the source checks in `test/call-budget.test.ts` and `test/deadline-source.test.ts`.
+  the source check in `test/call-budget.test.ts` and the lint rule `invariant/raw-time`.
 - [two-services-one-host](docs/classes/two-services-one-host.md): assignment combinations that end in two services on
   one host; enforced by `expandEntries` and `setSingleService` in `shared/assignment.ts`, with the property tests in
   `test/assignment.properties.test.ts`.
@@ -231,7 +231,8 @@ one class meet in a line only when they change the same sentence.
 - [silent-port-difference](docs/classes/silent-port-difference.md): a port that refuses or reads otherwise what the
   original took; enforced by `approvalKey` in `shared/switchboard/settings.ts`; SB1 and RW1.
 - [fixed-sleep-tests](docs/classes/fixed-sleep-tests.md): tests that sleep a fixed time and then assert; enforced by
-  `until` and `waitAsLongAgain` in `test/harness.ts`, the count of fixed waits in `test/harness.test.ts`.
+  `until` and `waitAsLongAgain` in `test/harness.ts`, the manual clock in `test/manual-clock.ts` (the plugin's one time
+  dependency, `PluginDeps.time`), the count of fixed waits in `test/harness.test.ts`.
 - [pattern-source-checks](docs/classes/pattern-source-checks.md): source checks that read code by pattern miss shapes;
   enforced by `parseSource` and `nodesIn` in `test/source-code.ts`, `sourcesIn` in `test/sources.ts`.
 - [unawaited-promise](docs/classes/unawaited-promise.md): a promise nobody awaits; enforced by the lint rule
@@ -254,8 +255,9 @@ one class meet in a line only when they change the same sentence.
 - [unknown-answered-as-settled](docs/classes/unknown-answered-as-settled.md): a state not known yet answered as a
   settled one; enforced by `portFor` and `settled` in `server/switchboard/stage2.ts` (SC6, TK4, SL6, MT2).
 - [state-per-surface](docs/classes/state-per-surface.md): one state shown by several surfaces that disagree; enforced by
-  `phaseView` in `client/sb-phase.ts`, `boxStates` in `client/box-state.ts`, the `NOT_HERE` code (`phaseWorded`), and
-  parsed source checks (MT1).
+  `phaseView` in `client/sb-phase.ts`, the route module (`routes` in `client/sb-routes.ts`), `boxStates` in
+  `client/box-state.ts`, `accountJudge` in `client/claude-account.ts`, the `NOT_HERE` code (`phaseWorded`), and parsed
+  source checks (MT1).
 - [recognised-by-resemblance](docs/classes/recognised-by-resemblance.md): *Recognised by resemblance*: an agent schedule
   told by its look; enforced by the signed mark of `server/switchboard/agent-schedules.ts` and
   `server/switchboard/keys.ts` (SS2, SK1).

@@ -19,7 +19,10 @@ the login of every account and that your agents already reach Claude through. Th
   its usage popover. From the last checks the plugin works out the pace: when an account runs out before its
   reset at the recent rate, the tab and the card say when.
 - **Recommendation:** with two or more accounts that can be chosen, the tab names the one that lasts longest and
-  chooses it for new agents with one click.
+  chooses it for new agents with one click. An account whose pill says *Has room* (both limits below 70 percent, and
+  neither runs out before its reset) always comes before one *Running low*; within each group the one that lasts
+  longest, then the lower weekly share, then the lower five-hour share. The automatic choices below use the same
+  order.
 - **Automatic switching** (off by default), described below.
 - **Clear errors:** a failed check shows what went wrong and the next step on the account's card and in Paseo's
   usage list. Opening an agent whose account failed its last check sends a notification (once per account
@@ -206,7 +209,8 @@ empties the list and the gateway address, which are then set again with the name
 The texts on the page, in the usage cards and in notifications use these words, for readers who are not
 technical. The lint rule `invariant/claude-accounts-words`
 ([lint-rules/claude-accounts-words.mjs](../lint-rules/claude-accounts-words.mjs)), run by `npm run lint`, checks the
-texts of `shared/claude-texts.ts`, `client/claude-view.ts`, `client/claude-screen.tsx` and `client/overview.tsx`.
+texts of `shared/claude-texts.ts`, `client/claude-account.ts`, `client/claude-view.ts`, `client/claude-screen.tsx`
+and `client/overview.tsx`.
 
 | Say | Not |
 |---|---|

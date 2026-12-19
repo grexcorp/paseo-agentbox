@@ -5,8 +5,8 @@
 // the deadline, as a floor once let fast calls begin, decide and write on after their limit
 // (docs/classes/request-without-deadline.md). The one named exception is `cleanup`, a fixed time for clean-up that must
 // run after the deadline (revoking the connection test's session). It reads its time and sets its timers through a
-// `Clock` (`server/time.ts`), the real one unless a test hands in another; `test/deadline-source.test.ts` keeps every
-// other clock reading out of `server/` and `shared/`.
+// `Clock` (`server/time.ts`), the real one unless a test hands in another; the lint rule `invariant/raw-time`
+// (`lint-rules/raw-time.mjs`) keeps every other clock reading and timer out of `server/` and `shared/`.
 import { REAL_CLOCK, type Clock } from "./time";
 import { logLine, type LogText } from "./log-text";
 
@@ -48,7 +48,8 @@ export class Deadline {
   private readonly unlisten: () => void = NOTHING;
 
   private constructor(
-    ms: number,
+    /** The time it was started with, in ms (`Infinity` for one that runs out only by its signal): what a run knows its limit by. */
+    readonly ms: number,
     private readonly clock: Clock,
     ends?: AbortSignal,
   ) {
@@ -170,6 +171,17 @@ export class Deadline {
       if ("reject" in late) throw late.reject();
       return late.resolve;
     });
+  }
+
+  /**
+   * `wait`, then lets go of the deadline (`release`) once the wait has ended: for a deadline made for this one wait (a
+   * time limit of its own, a caller's signal), so the three steps stand in one place.
+   */
+  waitOnce<T>(work: Promise<T> | (() => Promise<T>), late: { reject: () => unknown }): Promise<T>;
+  waitOnce<T, L>(work: Promise<T> | (() => Promise<T>), late: { resolve: L }): Promise<T | L>;
+  waitOnce<T, L>(work: Promise<T> | (() => Promise<T>), late: Late<L>): Promise<T | L>;
+  waitOnce<T, L>(work: Promise<T> | (() => Promise<T>), late: Late<L>): Promise<T | L> {
+    return this.wait(work, late).finally(() => this.release());
   }
 
   /** A signal for one call of at most `cap` ms started now: aborted once `limit(cap)` has passed, at once after the deadline. */

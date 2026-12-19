@@ -330,7 +330,7 @@ export function mapLineColors(colors: Colors): LineColors {
 }
 
 /**
- * A route's line on the map, by its state's tone (`routeState`): one that does not work in the warning colour, also
+ * A route's line on the map, by its state's tone (the route module, `routes`): one that does not work in the warning colour, also
  * faint, so it shows without a selection; a working one in the muted text colour, and one that waits (off, or the job
  * turned off) as faint as a line of use; strong (the selection's), each but the warning one in the text colour.
  */
