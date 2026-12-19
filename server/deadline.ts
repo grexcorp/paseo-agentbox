@@ -5,8 +5,8 @@
 // the deadline, as a floor once let fast calls begin, decide and write on after their limit
 // (docs/classes/request-without-deadline.md). The one named exception is `cleanup`, a fixed time for clean-up that must
 // run after the deadline (revoking the connection test's session). It reads its time and sets its timers through a
-// `Clock` (`server/time.ts`), the real one unless a test hands in another; `test/deadline-source.test.ts` keeps every
-// other clock reading out of `server/` and `shared/`.
+// `Clock` (`server/time.ts`), the real one unless a test hands in another; the lint rule `invariant/raw-time` (`lint-rules/raw-time.mjs`)
+// keeps every other clock reading and timer out of `server/` and `shared/`.
 import { REAL_CLOCK, type Clock } from "./time";
 import { logLine, type LogText } from "./log-text";
 
