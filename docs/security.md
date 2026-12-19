@@ -8,29 +8,17 @@ can read the other agents' environment (and with it their session tokens), the p
 credential files, and the assignment is a convenience, not a boundary.
 
 The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo
-daemon (everyone with its password) can change the assignment.
+daemon (everyone with its password) can change the assignment. What you can do about it, from an own user for Paseo
+to the host identity's trusted IPs: [Recommended hardening](hardening.md).
+
+<a id="log-lines"></a>
 
 Each line the plugin writes to the daemon log stays one line: a value from outside (a workspace ID, a name, an
 error's message) cannot add a line that looks like the plugin's.
 
 ## Harden the host identity
 
-The machine identity can open sessions for every service in the bundles granted to it. Whoever holds its client
-secret can do the same from anywhere Infisical accepts the login. Keep that reach small:
-
-- **Trusted IPs.** Open the identity, then *Authentication → Universal Auth* and edit it. Set *Client Secret
-  Trusted IPs* and *Access Token Trusted IPs* to the address the daemon host reaches Infisical from (a single IP
-  or a small range) instead of `0.0.0.0/0`. A copied secret then does not work from anywhere else.
-- **Least-privilege bundles.** Grant the host identity only the bundles its projects need, and prefer small
-  bundles of related services over one bundle with everything. Give each host its own identity, so revoking one
-  host does not touch the others. Keep read-only and writing services for the same API in separate bundles, so a
-  project that only reads does not get write access along with them.
-- **Short-lived, rotated secrets.** Give client secrets a TTL (such as 90 days) when you create them. To
-  rotate, create a new secret, click *Replace* under *Machine identity* in the plugin settings and store it,
-  wait for *Connected*, then revoke the old secret in Infisical. Replacing revokes the host's sessions, so
-  running agents need a restart.
-- **Lockout.** Keep Universal Auth's lockout after failed logins switched on; the plugin stops retrying refused
-  credentials for a minute so it does not trigger the lockout itself.
+Moved to [Recommended hardening](hardening.md#simple-host-identity).
 
 ## Claude accounts
 
@@ -43,6 +31,8 @@ variable itself. Separate accounts at the gateway, not in the plugin.
 
 ## Box overview and actions
 
+<a id="box-command-start"></a>
+
 The program behind the *Boxes* tab is named only by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment, never
 by a plugin setting: settings can be changed from every connected app, and a setting would let whoever changes
 them make the daemon run a program of their choice. The program runs as the daemon user, without a shell, in the
@@ -50,12 +40,16 @@ folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#box-overview-optional) lists, so no token, credential path or proxy variable reaches it. It can
 still read whatever the daemon user can, the plugin's credential files too, so name only a program you trust.
 
+<a id="box-command-check"></a>
+
 Before each run, for the list and for every action, the plugin checks who can change the program, so that no other
 user can swap it for theirs: the file and the folders above it have to belong to root or the daemon user and must
 not be writable by group or others. The exact rule is invariant B26. A program that
 fails is not started: the tab shows *No box overview on this host* as for a missing program, an action fails as one
 that could not start, and only the daemon log names the path and why. The check runs before each start, so a
 repaired program runs again without a restart; it does not close the moment between the check and the start.
+
+<a id="box-command-arguments"></a>
 
 The lists always run as `ls --json` and `profiles --json`. An action from the tab runs with exactly two
 arguments, the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name), or three:
@@ -66,6 +60,8 @@ the plugin writes, for null), the size one of `4g`, `6g`, `8g` and `10g`; `--dat
 only with `profile` and a size only with `memory`. `rm none` is never run, with or without `--data`, nor
 `profile none` or `memory none`.
 
+<a id="box-delete"></a>
+
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's
 password can create, rebuild, stop and delete boxes, change their profile and memory (each sets the box up
 again), and with *Also delete files and chats* delete a box's
@@ -74,6 +70,8 @@ while a chat or terminal runs in the box.
 With that option on, the app unlocks *Delete Box, Files and Chats* only once the box name is typed exactly
 (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
 daemon's password can send `rm NAME --data` to the action RPC directly, and the server asks for no name.
+
+<a id="box-command-output"></a>
 
 The program's output never reaches the log, an answer or an error, except the checked fields of the two lists.
 The box list's output is checked strictly ([Setup](setup.md#box-overview-optional)): an entry with one invalid
@@ -84,6 +82,8 @@ only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the va
 markup, and opens a preview only as an `https://` address, checked again right before it is opened.
 
 ## Paseo CLI
+
+<a id="paseo-cli-start"></a>
 
 Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them call
 Paseo's CLI. One runner starts it (`server/paseo-cli.ts`), built like the box command's: the program is `paseo` as
@@ -96,6 +96,8 @@ plugin. It signs in with the daemon's local credential and can do what the daemo
 turned off (the messages document says `activeIn: "not-here"`, invariant MT6), the Switchboard part runs only the
 schedule list, for the owner's schedules screen, never a create or a delete (invariant SC2).
 
+<a id="paseo-cli-arguments"></a>
+
 Its arguments come only from three builders: the schedule list, a delete of one schedule ID, and a create in the
 shape Switchboard uses. No option value may be empty or start with `-`; the prompt, which an agent writes, comes
 last, after `--`, so the CLI never reads it as an option, and no shell sees it. A run ends at the latest at its
@@ -105,6 +107,8 @@ the kill does not reach it. Once the stop has begun, no run starts.
 The CLI's output never reaches a log, an error or an answer: a run hands its parsed JSON to its caller, or fails
 with fixed words, an exit code, a signal name and at most Paseo's error code (such as `SCHEDULE_FAILED`), which
 has to match `^[A-Z][A-Z0-9_]{0,63}$`.
+
+<a id="paseo-cli-check"></a>
 
 Before each run the plugin looks `paseo` up on the daemon's `PATH` itself and checks it by the same rule as the box
 command (invariant B26), and every `PATH` folder searched before it too, so that nobody can slip a `paseo` of their
