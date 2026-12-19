@@ -53,8 +53,8 @@ pill says *Has room* for one *Running low*: one rule decides both (`hasRoom` in 
 - "one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is
   recommended whose pill says At limit or Problem, nor one Running low while another says Has room, over random checks
   and checks with a model" (`test/claude-account.test.ts`)
-- "the recommendation, the switch and the open pass over no account with room: one at 70 percent of its five hours
-  runs low, whatever its week"
+- "the recommendation passes over no account with room: one at 70 percent of its five hours runs low, whatever its
+  week"
 
 ### C5
 
@@ -67,6 +67,8 @@ an account with room before one running low.
 - "C5: a switch only with automatic switching on, only off a full account, at most once per cooldown, never to the same
   account"
 - "C5: a failed turn at the limit moves the agent, opens it again and tells it to go on; not again within the cooldown"
+- "a switch passes over no account with room for one running low"
+- "an open passes over no account with room for one running low"
 
 ### C6
 

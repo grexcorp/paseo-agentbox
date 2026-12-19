@@ -34,8 +34,8 @@ A property test fails where the request path refuses a route's target but the ro
 name it; another where the write refuses but the button says nothing.
 A Claude account's standing (Not checked, Problem, At limit, Running low, Has room) comes from one module,
 `accountJudge` in `client/claude-account.ts`, by `stateFor` and `hasRoom` of the shared model, the rules the
-recommendation and the switch judge by: the accounts tab's card, the overview's tile and Boxes show its pill and its reason (the card's
-notice), none decides on its own.
+recommendation and the switch judge by: the accounts tab's card, the overview's tile and Boxes show its pill and its
+reason (the card's notice), none decides on its own.
 A property test over random checks fails where a surface shows an account otherwise, or an account is recommended
 whose pill says At limit or Problem, or one Running low while another says Has room.
 

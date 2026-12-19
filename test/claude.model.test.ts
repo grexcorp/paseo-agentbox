@@ -341,13 +341,27 @@ test("the recommendation: the account that lasts longest, ties to the lower week
   });
 });
 
-test("the recommendation, the switch and the open pass over no account with room: one at 70 percent of its five hours runs low, whatever its week", () => {
-  // The active account at its limit; a runs low (75 percent of five hours) with the lower weekly share, b has room.
-  const accounts = [account("active"), account("a"), account("b")];
-  const histories = { active: [ok(NOW, 1)], a: [ok(NOW, 0.75, 0.1)], b: [ok(NOW, 0.1, 0.5)] };
+// The active account at its limit; a runs low (75 percent of five hours) with the lower weekly share, b has room.
+const lowAndRoom = {
+  accounts: [account("active"), account("a"), account("b")],
+  histories: { active: [ok(NOW, 1)], a: [ok(NOW, 0.75, 0.1)], b: [ok(NOW, 0.1, 0.5)] },
+};
+
+test("the recommendation passes over no account with room: one at 70 percent of its five hours runs low, whatever its week", () => {
+  const { accounts, histories } = lowAndRoom;
   assert.equal(hasRoom(stateFor(histories, "a", NOW)), false);
   assert.equal(hasRoom(stateFor(histories, "b", NOW)), true);
   assert.deepEqual(recommend(accounts, histories, NOW, ["active"]), { kind: "pick", name: "b", lastsUntil: null });
+  const withoutB = recommend(accounts, histories, NOW, ["active", "b"]);
+  assert.equal(
+    withoutB.kind === "pick" ? withoutB.name : null,
+    "a",
+    "without room, an account running low still serves",
+  );
+});
+
+test("a switch passes over no account with room for one running low", () => {
+  const { accounts, histories } = lowAndRoom;
   const decision = decideSwitch({
     from: "active",
     autoSwitch: true,
@@ -357,14 +371,12 @@ test("the recommendation, the switch and the open pass over no account with room
     now: NOW,
   });
   assert.deepEqual(decision, { kind: "switch", to: "b", limitedUntil: NOW + 2 * HOUR });
+});
+
+test("an open passes over no account with room for one running low", () => {
+  const { accounts, histories } = lowAndRoom;
   const opened = accountAtOpen({ chosen: "active", override: null, autoSwitch: true, accounts, histories, now: NOW });
   assert.equal(opened.account, "b");
-  const withoutB = recommend(accounts, histories, NOW, ["active", "b"]);
-  assert.equal(
-    withoutB.kind === "pick" ? withoutB.name : null,
-    "a",
-    "without room, an account running low still serves",
-  );
 });
 
 test("C4: the recommendation never picks an account that is flagged, full, failing, unchecked or about to lose its token", () => {
