@@ -61,7 +61,7 @@ import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, 
 import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { sourcesIn } from "./sources";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -1864,10 +1864,9 @@ test("without a box overview the groups button stays in the top line, as Move st
  * The view of `n` projects, each in a folder `box-NNNNN`, beside a box list and a job list as long as the projects (the
  * client's schema caps neither; the server keeps the first `MAX_BOXES` boxes), its profiles at their cap, and the
  * groups document at its caps: `MAX_GROUPS` groups and `MAX_MEMBERSHIPS` rows in them. Paseo's project list has no cap,
- * so the sizes go far past any real host. The budget is in milliseconds for the view made twice, from the box list and
- * while it loads. Measured on a quiet machine at the sizes: about 50, 80 and 300 ms, and 820 ms at 30,000; with a walk
- * per project over the boxes about 1200 ms at the last size, and with a walk per row over the jobs over the budget
- * from 3000 on.
+ * so the sizes go far past any real host. The view is made twice, from the box list and while it loads. The profiles
+ * stay at their cap, which the box list's schema holds (`shared/rpc.ts`): each row offers all of them, so its select
+ * grows with them by right.
  *
  * Input shapes (docs/classes/more-than-linear-work.md): every list grows with `n` (projects, boxes, jobs); the groups
  * stand at their caps, which the schema holds. The hit is at the end or missing: the boxes are named for every second
@@ -1877,13 +1876,9 @@ test("without a box overview the groups button stays in the top line, as Move st
  * keyed by `boxRowKey`), and every job name comes twice (`jobsByName` keeps the first). Chains do not apply: no entry
  * refers to another.
  */
-const VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
-  [1000, 120],
-  [3000, 250],
-  [10_000, 700],
-];
+const VIEW_SIZES = [1000, 3000, 10_000];
 
-test("B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
+test("B10: the view of the projects at the schema's limits is made in linear time: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
   const pad = (i: number) => String(i).padStart(5, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   const profiles = range(MAX_PROFILES).map((i) => ({ name: `prof-${i}`, title: `Profile ${i}`, about: "" }));
@@ -1918,10 +1913,10 @@ test("B10: the view of the projects at the schema's limits is made in a fixed bu
     others.some((r) => r.key.endsWith("/2")),
     "a name twice",
   );
-  underOnLongList(
+  linearOnLongList(
     "boxesView",
     `projects, as many boxes and jobs, and the groups at their caps`,
-    VIEW_BUDGETS,
+    VIEW_SIZES,
     lists,
     (l) => {
       boxesView(l.projects, l.full, NOW, NO_TAB_STATE, g);
@@ -1932,14 +1927,14 @@ test("B10: the view of the projects at the schema's limits is made in a fixed bu
 
 /**
  * The profiles a change dialog's select offers come from the box list, which the server refuses past `MAX_PROFILES`;
- * the sizes go far past that, so a walk per option in `changeDialog` fails the budget (at 10000 profiles, a walk per
- * option is 100 million steps) while one pass stays at about a millisecond at the last size.
+ * `changeDialog` reads the row's options as they are, so the sizes go far past that cap: one pass stays at about a
+ * millisecond at the last size, while a walk per option (100 million steps at 10000 profiles) is stopped.
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): the list grows with `n` (the select's options); the value
+ * looked for is the last option, or one no option holds. Shared keys, duplicates and chains do not apply: each
+ * option is a profile of its own name, offered once (`choicesOf` drops a name twice), and none refers to another.
  */
-const CHANGE_BUDGETS: ReadonlyArray<[number, number]> = [
-  [MAX_PROFILES, 5],
-  [10_000, 10],
-  [100_000, 20],
-];
+const CHANGE_SIZES = [MAX_PROFILES, 10_000, 100_000];
 
 test("the change dialog finds the value chosen in its select's options in one pass, at the cap of profiles and far past it", () => {
   const shop = (n: number) => {
@@ -1947,7 +1942,7 @@ test("the change dialog finds the value chosen in its select's options in one pa
     return row(boxesView(PROJECTS, answer([box("web-shop")], { profiles }), NOW), "Web shop");
   };
   assert.equal(shop(MAX_PROFILES).more.choices?.profile.options.length, MAX_PROFILES + 1);
-  underOnLongList("changeDialog", "profiles", CHANGE_BUDGETS, shop, (r) => {
+  linearOnLongList("changeDialog", "profiles", CHANGE_SIZES, shop, (r) => {
     const last = r.more.choices!.profile.options.at(-1)!.value;
     assert.notEqual(changeDialog(r, "profile", last), null);
     assert.equal(changeDialog(r, "profile", "not-offered"), null);
@@ -1960,18 +1955,10 @@ test("the change dialog finds the value chosen in its select's options in one pa
  * per model, models agents used in the last week). The card is made from every account's, about 80 ms at 1000 and 800
  * ms at 10,000; a walk of the checks per model took 2.7 s at 1000.
  */
-const CLAUDE_BUDGETS: ReadonlyArray<[number, number]> = [
-  [1000, 300],
-  [3000, 800],
-  [10_000, 2500],
-];
+const CLAUDE_SIZES = [1000, 3000, 10_000];
 
 /** A project's Agent Vault lists, which no schema caps, far past the Agent Vault's own: under 1, 4 and 50 ms. */
-const SERVICES_BUDGETS: ReadonlyArray<[number, number]> = [
-  [1000, 10],
-  [10_000, 40],
-  [100_000, 300],
-];
+const SERVICES_SIZES = [1000, 10_000, 100_000];
 
 /**
  * Five New Box checks (one per keystroke): about 4, 7 and 30 ms.
@@ -1985,15 +1972,13 @@ const SERVICES_BUDGETS: ReadonlyArray<[number, number]> = [
  * names looked for are the last of their list, used by no list at all, or shared by two projects (half the projects
  * share one folder); duplicates and chains do not apply beyond that shared folder: no entry refers to another.
  */
-const NEW_BOX_BUDGETS: ReadonlyArray<[number, number]> = [
-  [1000, 30],
-  [3000, 50],
-  [10_000, 120],
-];
+const NEW_BOX_SIZES = [1000, 3000, 10_000];
 
-test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects, boxes, jobs and names sent", () => {
+test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time: 1000, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects, boxes, jobs and names sent", () => {
   const pad = (i: number) => String(i).padStart(6, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+  // The accounts do not grow with the other lists: they stay at `MAX_ACCOUNTS`, the schema's bound for the class
+  // (docs/classes/more-than-linear-work.md), which the card's walks over the accounts rely on.
   const accounts = range(MAX_ACCOUNTS).map((i) => ({
     name: `acct${i}`,
     label: `Account ${i}`,
@@ -2035,7 +2020,7 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
         expected: "acct0",
         projectName: `Project ${i}`,
       })),
-      // Lists the card does not read, as long, so a card that came to read them stays in the budget.
+      // Lists the card does not read, as long, so a card that came to read them stays within the bound.
       switches: range(n).map((i) => ({
         at: NOW - i,
         agentId: `agent-${i}`,
@@ -2048,16 +2033,16 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
       waiting: range(n).map((i) => ({ agentId: `agent-${i}`, projectName: null, from: "acct1", since: NOW - i })),
     };
   };
-  underOnLongList("claudeProjectView", "checks, models and agents", CLAUDE_BUDGETS, status, (s) => {
+  linearOnLongList("claudeProjectView", "checks, models and agents", CLAUDE_SIZES, status, (s) => {
     claudeProjectView(settings, s, "p1", NOW);
     claudeProjectView(settings, s, "p-without-own", NOW);
   });
 
   const entries = (n: number) => range(n).map((i) => (i % 2 === 0 ? `bundle:group-${pad(i)}` : `service-${pad(i)}`));
-  underOnLongList(
+  linearOnLongList(
     "vaultView",
     "services",
-    SERVICES_BUDGETS,
+    SERVICES_SIZES,
     (n) => projectStatus({ assigned: entries(n), usable: entries(n), dropped: entries(n) }),
     (s) => vaultView(s, null),
   );
@@ -2075,7 +2060,7 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
     ),
     tab: tab({ pending: new Map(range(n).map((i) => [`sent-${pad(i)}`, "new" as const])) }),
   });
-  underOnLongList("newBoxCheck", "projects, boxes, jobs and names sent", NEW_BOX_BUDGETS, lists, (l) => {
+  linearOnLongList("newBoxCheck", "projects, boxes, jobs and names sent", NEW_BOX_SIZES, lists, (l) => {
     // Each keystroke checks anew: a free name, one used by two projects, a box's, a job's and a sent one.
     const last = pad(l.projects.length - 1);
     for (const value of ["new-000002", "new-000000", `box-${last}`, `job-${last}`, `sent-${last}`])
