@@ -1,8 +1,7 @@
 // How Paseo answers `schedule create`, `schedule ls` and `schedule delete` with `--json`, on schedules kept in a plain
 // object, shared by the in-process fake (`inProcessPaseo` in fake-paseo.ts) and the
 // fixture program test/fixtures/paseo-cli.mjs (its behaviour `paseo`), so the contract test of the CLI seam
-// (test/sb-cli-contract.test.ts) runs the same Paseo in the test process and in a started program. The executable fake
-// of fake-paseo.ts (`installFakePaseo`) still keeps a copy of its own in its script, until it goes. What it mirrors
+// (test/sb-cli-contract.test.ts) runs the same Paseo in the test process and in a started program. What it mirrors
 // of Paseo, with the source lines, stands in fake-paseo.ts. The fixture runs this file with Node's own type
 // stripping, outside the test runner: no imports, only syntax Node can strip.
 
