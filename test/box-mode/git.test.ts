@@ -258,33 +258,39 @@ test("box mode git: in a plain repo, worktree create and archive, branch rename,
   assert.equal(stashes.entries.length, 1, JSON.stringify(stashes));
 });
 
-for (const name of ["pointer", "common"]) {
-  test(`box mode git: with a ${name} out of the data roots, worktree create and archive, commit and stash fail visibly, and nothing outside changes`, async () => {
-    const repo = at(name);
-    assert.ok(daemon);
-    const before = outsideState();
+async function pointsOutside(name: "pointer" | "common"): Promise<void> {
+  const repo = at(name);
+  assert.ok(daemon);
+  const before = outsideState();
 
-    const created = await c().createPaseoWorktree({ cwd: repo, worktreeSlug: `${name}-w1` });
-    assert.notEqual(created.error, null, JSON.stringify(created));
-    assert.equal(created.workspace, null);
+  const created = await c().createPaseoWorktree({ cwd: repo, worktreeSlug: `${name}-w1` });
+  assert.notEqual(created.error, null, JSON.stringify(created));
+  assert.equal(created.workspace, null);
 
-    assert.ok(layout);
-    const worktree = join(layout.worktrees, `${name}-wt`);
-    const archived = await c().archivePaseoWorktree({ worktreePath: worktree, repoRoot: repo, force: true });
-    assert.equal(archived.success, false, JSON.stringify(archived));
+  assert.ok(layout);
+  const worktree = join(layout.worktrees, `${name}-wt`);
+  const archived = await c().archivePaseoWorktree({ worktreePath: worktree, repoRoot: repo, force: true });
+  assert.equal(archived.success, false, JSON.stringify(archived));
 
-    daemon.inBox(`printf 'two\\n' >> /projects/${name}/a.txt`);
-    const commit = await c().checkoutCommit(repo, { message: "commit from the app", addAll: true });
-    assert.equal(commit.success, false, JSON.stringify(commit));
-    assert.notEqual(commit.error, null);
+  daemon.inBox(`printf 'two\\n' >> /projects/${name}/a.txt`);
+  const commit = await c().checkoutCommit(repo, { message: "commit from the app", addAll: true });
+  assert.equal(commit.success, false, JSON.stringify(commit));
+  assert.notEqual(commit.error, null);
 
-    const stashed = await c().stashSave(repo);
-    assert.equal(stashed.success, false, JSON.stringify(stashed));
-    assert.notEqual(stashed.error, null);
+  const stashed = await c().stashSave(repo);
+  assert.equal(stashed.success, false, JSON.stringify(stashed));
+  assert.notEqual(stashed.error, null);
 
-    assert.deepEqual(outsideState(), before, "git wrote outside the data roots");
-  });
+  assert.deepEqual(outsideState(), before, "git wrote outside the data roots");
 }
+
+test("box mode git: with .git a gitdir: file out of the data roots, worktree create and archive, commit and stash fail visibly, and nothing outside changes", async () => {
+  await pointsOutside("pointer");
+});
+
+test("box mode git: with a commondir out of the data roots, worktree create and archive, commit and stash fail visibly, and nothing outside changes", async () => {
+  await pointsOutside("common");
+});
 
 // Last: it waits for Paseo's background fetch to come round twice.
 test("box mode git: Paseo's fetch every 3 minutes shows no error, round after round", async () => {

@@ -1,14 +1,18 @@
 # Box mode
 
-Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`
+Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow`
 (docs/limits.md, its section on what the kernel must offer for box mode).
+Every `git` the daemon starts runs through the git wrapper under Landlock (docs/security.md, its section on Paseo's
+own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
-`test/box-mode/files.test.ts`: it runs in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
+`test/box-mode/files.test.ts` and `test/box-mode/git.test.ts` (setup in `test/box-mode/daemon.ts`): they run in CI's
+job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
-`test/box-mode-starter.test.ts`.
+`test/box-mode-starter.test.ts`; the wrapper with stand-ins for `setpriv` and git in
+`test/box-mode-git-wrapper.test.ts`.
 
 ### BM1
 
@@ -47,6 +51,8 @@ exits 78 and starts nothing (podman is not called).
   `test/box-mode-starter.test.ts`
 - "starter: a kernel without Landlock refuses the start with its sentence, nothing started", "starter: an unreadable
   list of security modules refuses the start, nothing started" in `test/box-mode-starter.test.ts`
+- "starter: a kernel with Landlock older than ABI 2 refuses the start with its sentence, nothing started" in
+  `test/box-mode-starter.test.ts`
 - "starter: user namespaces turned off refuse the start with their sentence, nothing started" in
   `test/box-mode-starter.test.ts`
 - "starter: an argument it does not know refuses the start, nothing started" in `test/box-mode-starter.test.ts`
@@ -60,3 +66,43 @@ The starter refuses such a home with one sentence and exit 78, as it does a home
 
 - "box mode: a PASEO_HOME inside a data root refuses the start, as the box could change the daemon's config" in
   `test/box-mode/files.test.ts`
+
+### BM5
+
+Nothing a box writes into a repository's configuration runs when Paseo uses Git: no filter, `fsmonitor`, textconv,
+pager, external diff (also the loader named as one), hook, `core.sshCommand` or credential helper. Status, diff,
+commits and a commit from the app still work.
+Landlock holds it: the git wrapper lets git execute only git and its loader, and without Landlock git does not run.
+
+**Test:**
+
+- "box mode git: status, diff and commits of a repo with a hostile filter, fsmonitor and external diff are right, and
+  nothing of it runs", "box mode git: a commit in a repo with hooks works, and no hook runs", "box mode git: pull and
+  push from the app fail visibly, and no ssh command or credential helper runs" in `test/box-mode/git.test.ts`
+- "git wrapper: git runs only under setpriv, with execute and write fixed by the starter and hooks off", "git
+  wrapper: without Landlock at run time setpriv fails and git does not run", "git wrapper: without what the starter
+  sets it runs nothing" in `test/box-mode-git-wrapper.test.ts`
+
+### BM6
+
+Paseo's Git writes only below the data roots (and to `/dev/null`): a `.git` file `gitdir:` or a `commondir` that
+points outside makes the worktree, commit and stash actions fail visibly, and no file outside changes. In a normal
+repository the same actions, and a branch rename, work.
+
+**Test:**
+
+- "box mode git: with .git a gitdir: file out of the data roots, worktree create and archive, commit and stash fail
+  visibly, and nothing outside changes", "box mode git: with a commondir out of the data roots, worktree create and
+  archive, commit and stash fail visibly, and nothing outside changes", "box mode git: in a plain repo, worktree
+  create and archive, branch rename, commit and stash work" in `test/box-mode/git.test.ts`
+
+### BM7
+
+Paseo's background fetch every 3 minutes shows no error, round after round: the wrapper answers it as "nothing new"
+without running git. Every other fetch, pull and push runs git in the sandbox, where it fails.
+
+**Test:**
+
+- "box mode git: Paseo's fetch every 3 minutes shows no error, round after round" in `test/box-mode/git.test.ts`
+- "git wrapper: Paseo's background fetch is answered as nothing new without running git", "git wrapper: any other
+  fetch, pull or push goes to git under the sandbox" in `test/box-mode-git-wrapper.test.ts`
