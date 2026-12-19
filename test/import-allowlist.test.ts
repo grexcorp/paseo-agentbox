@@ -369,7 +369,8 @@ function usesOutside(program: ts.Program, file: ts.SourceFile, group: Group): st
  *   they should reach (`shapes`, `type-scale`, `colors`, `motion`).
  * - state: the modules that read or write the raw status and settings documents and hold what a tab keeps: the
  *   settings store and its writes, the `*-reads` hooks and their query keys, the box list and Paseo's projects, the
- *   phase of the job and a route's state, and the device settings (`nav`, `collapsed`, `connections-choice`).
+ *   phase of the job, a route's state and a Claude account's standing, and the device settings (`nav`, `collapsed`,
+ *   `connections-choice`).
  * - screens: the screens and their view models, texts and layouts: the rest.
  */
 const GROUPS: Readonly<Record<Group, readonly string[]>> = {
@@ -391,6 +392,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
   state: [
     "box-list.ts",
     "box-state.ts",
+    "claude-account.ts",
     "collapsed.ts",
     "connections-choice.ts",
     "connections-sheet-reads.ts",
@@ -533,6 +535,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     zod: ["z"],
     "client/boxes-texts.ts": ["BOX_TEXTS"],
     "client/boxes-view.ts": ["NO_TAB_STATE", "TabProject", "TabState", "pollMs"],
+    "client/clock.ts": ["clock"],
     "client/collapsed.ts": ["collapsedSchema"],
     "client/colors.ts": ["Tone"],
     "client/connections-choice.ts": ["ConnectionsView", "viewChoiceSchema"],
@@ -574,6 +577,10 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/box-groups.ts": ["GROUP_ID_PATTERN", "OTHER_SECTION"],
     "shared/boxes.ts": ["Box", "boxNameOf", "boxesForProjects"],
     "shared/capped.ts": ["cappedArray", "cappedRecord"],
+    "shared/claude-model.ts": ["AccountState", "failedCheck", "stateFor", "usedTone"],
+    "shared/claude-rpc.ts": ["ClaudeStatus"],
+    "shared/claude-settings.ts": ["ClaudeSettings", "gatewayUrlProblem"],
+    "shared/claude-texts.ts": ["NOT_CHECKED", "NO_GATEWAY", "checkErrorText", "limitNotice"],
     "shared/rpc.ts": ["BoxesResult", "CatalogService", "boxesRpc", "catalogRpc"],
     "shared/settings.ts": ["Changed", "Settings", "assignedServices", "settingsDefinition"],
     "shared/switchboard/rpc.ts": [
@@ -678,6 +685,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/bundle-picker-view.ts": ["MAX_PREFER_ROWS", "PickerCard", "names", "pickerView"],
     "client/bundle-picker.tsx": ["BundlePicker"],
+    "client/claude-account.ts": ["Standing", "accountJudge"],
     "client/claude-screen.tsx": ["useClaudeStatus"],
     "client/claude-view.ts": [
       "AccountView",
@@ -1015,8 +1023,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "AccountState",
       "Histories",
       "WindowReading",
-      "accountState",
-      "failedCheck",
       "modelState",
       "recommend",
       "tokenExpiry",
@@ -1043,11 +1049,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "CHECK_EVERY",
       "GOES_ON_BY_ITSELF",
       "MOVED_AT_MOST",
-      "NOT_CHECKED",
-      "NO_GATEWAY",
       "checkErrorShort",
-      "checkErrorText",
-      "limitNotice",
       "tokenText",
       "windowLabel",
     ],
