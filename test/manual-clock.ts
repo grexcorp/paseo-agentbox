@@ -58,5 +58,7 @@ export function manualClock(start: { now?: number; wall?: number } = {}) {
     },
     /** How many timers wait to fire. */
     pending: () => pending.length,
+    /** How long from now each timer that waits to fire is due in, in ms, in the order they were set. */
+    dueIn: () => pending.map((t) => t.due - at),
   };
 }

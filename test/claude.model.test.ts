@@ -43,7 +43,7 @@ import {
 import { programOf } from "./client-program";
 import { ClaudeStore } from "../server/claude-store";
 import { DataFolder } from "../server/data-dir";
-import { ROOT, sourcesIn } from "./sources";
+import { ROOT } from "./sources";
 import { propertyOptions } from "./property";
 
 /*
@@ -951,24 +951,6 @@ test("C8: a weekly limit found before a failed general check counts for an agent
     { kind: "switch", to: "b", limitedUntil: NOW + 3 * DAY },
     "other models: the weekly limit too",
   );
-});
-
-test("C10: one place gives the model an agent is judged for: no code but modelFor in server/claude-accounts.ts reads agentModels", () => {
-  const files = sourcesIn(["server", "shared"]);
-  const accounts = files.find(([file]) => file === join("server", "claude-accounts.ts"));
-  assert.ok(accounts, "server/claude-accounts.ts is read");
-  const modelFor = /\n( *)function modelFor\([^)]*\)[^{]*\{\n[\s\S]*?\n\1\}\n/.exec(accounts[1]);
-  assert.ok(modelFor && /agentModels\.get\(/.test(modelFor[0]), "modelFor reads agentModels");
-  for (const [file, text] of files) {
-    const rest = file === accounts[0] ? text.replace(modelFor[0], "\n") : text;
-    // Code only: comments may name it.
-    const code = rest.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    // Writing it (what Paseo said), and making it, are no judgment.
-    const reads = code
-      .replace(/\bconst agentModels = new Map<[^>]*>\(\)/g, "")
-      .replace(/\bagentModels\.(set|delete)\(/g, "");
-    assert.doesNotMatch(reads, /\bagentModels\b/, `${file} reads agentModels for a judgment; use modelFor`);
-  }
 });
 
 /** A general check made a minute ago: full until `until` (the 5-hour window, or the weekly one beyond five hours), or with room. */

@@ -216,7 +216,7 @@ one class meet in a line only when they change the same sentence.
   `server/claude-store.ts` (C1, C2).
 - [account-judged-by-other-request](docs/classes/account-judged-by-other-request.md): an account judged by a request
   other than the agent's; enforced by `stateFor` in `shared/claude-model.ts`, `modelFor` in `server/claude-accounts.ts`,
-  and a source check (C10).
+  and the lint rules `invariant/c10-model-for` and `invariant/c10-agent-models` (C10).
 - [failed-check-as-room](docs/classes/failed-check-as-room.md): a failed check counts as room or hides a limit; enforced
   by `limitChecks`, `accountState` and `keepLimitChecks` in `shared/claude-model.ts` (C8, C10).
 - [daemon-time-zone](docs/classes/daemon-time-zone.md): a time for the reader written on the daemon; enforced by `clock`

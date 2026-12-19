@@ -21,6 +21,7 @@ when there is none.
 
 - C10 (`test/claude.model.test.ts`, `test/claude.plugin.test.ts`, `test/claude.view.test.ts`), with the property "C10:
   for an agent's model, an account at a general limit and the model's own counts as full until the later one, when
-  moving, waiting and ending a move" over generated readings, and the source check "C10: one place gives the model an
-  agent is judged for: no code but modelFor in server/claude-accounts.ts reads agentModels"
+  moving, waiting and ending a move" over generated readings, and the lint rules `invariant/c10-model-for`
+  ([lint-rules/c10-model-for.mjs](../../lint-rules/c10-model-for.mjs)) and `invariant/c10-agent-models`
+  ([lint-rules/c10-agent-models.mjs](../../lint-rules/c10-agent-models.mjs)): no code but `modelFor` reads `agentModels`
 - the tests of C7, C8 and C11 that name a model's own limit (after a restart, after its reset, after a failed check)
