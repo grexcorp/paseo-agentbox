@@ -27,7 +27,7 @@ import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
 import { createHarness, openRequest, until, boundChecked, checkPastBound } from "./harness";
-import { manualClock } from "./manual-clock";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
@@ -46,6 +46,8 @@ const PASEO_REQUEST_TIMEOUT_MS = 30_000;
 const LATE = "The plugin did not answer in time";
 /** The plugin's ID, which Paseo names in a hook's error. */
 const PLUGIN_ID = "agent-vault";
+/** The vault's own time for a launch in these tests (`PluginDeps.hookBudgetMs`). */
+const HOOK_BUDGET_MS = 100;
 
 /**
  * Checks what the user reads when a handler of the launch hook `name` refuses the launch with `error`: Paseo shows
@@ -237,7 +239,7 @@ function start(t: TestContext, options: Options = {}) {
         deps,
       ),
     pruneIntervalMs: 60_000,
-    hookBudgetMs: 100,
+    hookBudgetMs: HOOK_BUDGET_MS,
     dataDir: join(h.dir, "data"),
     createApi: nothingAnswers,
     fetchCa: () => never(),
@@ -264,8 +266,20 @@ function start(t: TestContext, options: Options = {}) {
       );
     },
   });
-  t.after(stop);
+  t.after(() => stopOnManualClock(stop, clock.advance));
   return { h, state, budgets, timers, clock, probes, logs, partHooks, messagesReads: () => messagesReads };
+}
+
+/**
+ * An agent's open of a Claude agent before the outside calls hang, as RB1 and RB2 begin: the vault never answers, so the
+ * open waits for its session until the vault's own time (`HOOK_BUDGET_MS`), which passes on the plugin's clock once
+ * the test moves it.
+ */
+async function firstOpen(run: ReturnType<typeof start>): Promise<void> {
+  const opening = watched(run.h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }));
+  await until(() => opening.done || run.clock.dueIn().includes(HOOK_BUDGET_MS), "the open waits for its session");
+  if (!opening.done) run.clock.advance(HOOK_BUDGET_MS);
+  await until(() => opening.done, "the open answers once the vault's own time has passed");
 }
 
 /** One input with the fields of every RPC's input, as P1's (test/stop.test.ts). */
@@ -325,7 +339,7 @@ test("RB1: with every outside call hanging, every RPC and usage read the plugin 
   assert.ok(PASEO_REQUEST_BUDGET_MS < PASEO_REQUEST_TIMEOUT_MS, "the budget is below Paseo's time for a request");
   const run = start(t);
   const { h, state } = run;
-  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }).catch(() => undefined);
+  await firstOpen(run);
   state.hang = true;
   const names = h.rpcNames();
   // Every RPC the plugin registers: the vault's, the Claude accounts', the boxes' and the Switchboard part's.
@@ -406,7 +420,7 @@ async function eachRefusesFirst(
 test("RB2: with every outside call hanging, the handlers of each hook answer within their shares, which together stay within the request budget, so Paseo calls every one", async (t) => {
   const run = start(t);
   const { h, state } = run;
-  await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }).catch(() => undefined);
+  await firstOpen(run);
   state.hang = true;
   const byName = new Map<string, Array<(payload: unknown) => Promise<unknown>>>();
   for (const [name, handler] of h.hookHandlers()) byName.set(name, [...(byName.get(name) ?? []), handler]);
@@ -707,16 +721,17 @@ function registered(t: TestContext) {
 function registrations(t: TestContext) {
   const seen = registered(t);
   const h = createHarness({ projectId: "" });
+  const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: {},
     log: boundChecked(() => undefined),
     dataDir: join(h.dir, "data"),
-    time: manualClock().clock,
+    time: clock,
     every: () => () => undefined,
     later: () => () => undefined,
   });
-  t.after(stop);
+  t.after(() => stopOnManualClock(stop, advance));
   return { h, seen };
 }
 

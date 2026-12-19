@@ -23,7 +23,7 @@ import {
   waitAsLongAgain,
   boundChecked,
 } from "./harness";
-import { manualClock } from "./manual-clock";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { shippedSources } from "./sources";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import ts from "typescript";
@@ -2418,12 +2418,7 @@ test("review 4: status reports a workspace blocked by its metadata alone as untr
 test("the plugin runs on the time it is given: a hook handler that hands its work on answers at its bound when that time has passed", async (t) => {
   const { clock, advance } = manualClock();
   const { h, stop, logs } = start({ projectId: "" }, { time: clock });
-  // The stop's time runs on the time given too: the test moves it past the stop's budget.
-  t.after(async () => {
-    const stopped = stop();
-    advance(60_000);
-    await stopped;
-  });
+  t.after(() => stopOnManualClock(stop, advance));
   const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
   const workspaces = h.paseo.workspaces;
   // Paseo's metadata write never answers: only the handler's bound, on the time given, ends its wait.
