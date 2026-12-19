@@ -70,6 +70,10 @@ jobs:
           sysctl user.max_user_namespaces kernel.apparmor_restrict_unprivileged_userns || true
           ls -ld "$HOME" "$GITHUB_WORKSPACE"
       - run: npm run setup
+      # The daemon runs as the box's uid, which is not the runner's user: it must pass through the runner's home
+      # (mode 750 on the image) to the checkout's node_modules/.bin/paseo.
+      - name: Let the box's uid reach the checkout
+        run: chmod o+x "$HOME"
       - run: npm run test:box-mode 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
         shell: bash -o pipefail {0}
       # The job log cannot be read everywhere the checks API can: the run's last lines as one annotation.

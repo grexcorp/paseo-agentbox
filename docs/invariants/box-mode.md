@@ -4,7 +4,7 @@ Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow`
-(docs/limits.md, "Box mode: what the kernel must offer").
+(docs/limits.md, its section on what the kernel must offer for box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
 `test/box-mode/files.test.ts`: it runs in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
