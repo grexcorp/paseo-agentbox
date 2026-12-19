@@ -7,10 +7,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
+import type { Pending } from "../client/box-state";
 import type { TabProject } from "../client/boxes-view";
 import type { ConnectionsModel, Inputs, ModelRoute } from "../client/connections-model";
 import { BOX_ACTIONS, BOX_JOB_FAILURES, BOX_JOB_STATES, type BoxJob } from "../shared/box-actions";
-import type { Box } from "../shared/boxes";
+import { boxNameOf, type Box } from "../shared/boxes";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult } from "../shared/rpc";
 import { MAX_ENTRIES, settingsSchema, type Settings } from "../shared/settings";
@@ -88,6 +89,7 @@ export const JOB_ACTIVE: Known<JobRead> = read({ state: "active" });
 export const INPUTS: Inputs = {
   projects: PROJECTS,
   boxes: BOXES,
+  boxesSent: new Map(),
   vault: read(VAULT),
   claude: read(CLAUDE),
   messages: read(MESSAGES),
@@ -352,15 +354,35 @@ const anyListener = (s: Secrets): fc.Arbitrary<Known<ListenerStatus>> =>
 const anyJobStatus: fc.Arbitrary<Known<JobRead>> = anyRead(fc.record({ state: fc.constantFrom(...JOB_STATES) })).map(
   (status) => (status.state === "read" ? jobKnown(status.value, false) : status),
 );
+/** Actions sent at some of the projects' box names (by their folder) that the list does not show yet. */
+const anySent = (projects: ReadonlyArray<{ rootPath: string }>): fc.Arbitrary<Pending> =>
+  fc
+    .array(
+      fc.tuple(fc.constantFrom(...projects.map((p) => boxNameOf(p.rootPath) ?? "")), fc.constantFrom(...BOX_ACTIONS)),
+    )
+    .map((entries) => new Map(entries.filter(([name]) => name !== "")));
 /** Any host, with the secrets put into it. */
 export const anyHost = secrets.chain((s) =>
   fc
     .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s), anyJobStatus)
     .chain(([projects, boxes, vault, claude, messages, listener, jobStatus]) =>
-      anyNotes(s, messages).map((notes) => ({
-        s,
-        inputs: { projects, boxes, vault, claude, messages, notes, listener, jobStatus, now: NOW } as Inputs,
-      })),
+      fc
+        .tuple(anyNotes(s, messages), projects.length > 0 ? anySent(projects) : fc.constant(new Map()))
+        .map(([notes, boxesSent]) => ({
+          s,
+          inputs: {
+            projects,
+            boxes,
+            boxesSent,
+            vault,
+            claude,
+            messages,
+            notes,
+            listener,
+            jobStatus,
+            now: NOW,
+          } as Inputs,
+        })),
     ),
 );
 export const params = propertyOptions({ seed: 20261215, numRuns: 400 });

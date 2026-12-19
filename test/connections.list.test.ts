@@ -2128,7 +2128,7 @@ function routeReadsCheck(screen: string): void {
   );
   assert.deepEqual(
     declared.map((d) => printed(d.name)),
-    ["{ answer, pace }"],
+    ["{ answer, pending, pace }"],
   );
   const calls = (name: string) =>
     nodesIn(tab).filter((n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === name);

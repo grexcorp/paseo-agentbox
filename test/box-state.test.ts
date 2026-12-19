@@ -111,11 +111,15 @@ test("while the list loads every box is being read; a list that can't be read, o
   );
 });
 
-test("N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and word, also while the list loads or can't be read", () => {
+test("N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show yet", () => {
   fc.assert(
     fc.property(anyHost, ({ inputs: given }) => {
-      const states = boxStates(given.projects, given.boxes);
-      const rows = boxesView(given.projects, given.boxes, given.now, NO_TAB_STATE).projects;
+      // The actions sent are the box list's, so a box one tab sent at is busy on both.
+      const states = boxStates(given.projects, given.boxes, given.boxesSent);
+      const rows = boxesView(given.projects, given.boxes, given.now, {
+        ...NO_TAB_STATE,
+        pending: given.boxesSent,
+      }).projects;
       const model = connectionsModel(given);
       const nodes = mapView(model, null).columns.find((c) => c.key === "projects")!.nodes;
       given.projects.forEach((p, i) => {

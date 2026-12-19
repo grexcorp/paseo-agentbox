@@ -122,7 +122,7 @@ const BOTTOM_SPACE = 32;
 function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const nav = useNav();
   // The Boxes tab's query, so both tabs show one box list.
-  const { answer, pace } = useBoxList();
+  const { answer, pending, pace } = useBoxList();
   const vaultSettings = useVaultSettings();
   const claudeSettings = useSettings(claudeSettingsDefinition);
   // The routes: the messages document, and what a route's state reads besides it, with the Messages tab's keys, as
@@ -148,6 +148,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
   const model = connectionsModel({
     projects,
     boxes: answer,
+    boxesSent: pending,
     vault,
     claude: loaded(claudeSettings),
     messages,

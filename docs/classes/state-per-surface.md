@@ -17,6 +17,8 @@ read them and show its answer, and the single-route rule behind it is not export
 its own.
 A box's dot and word come from one module, `boxStates` in `client/box-state.ts`, which the Boxes tab's rows and the
 Connections model (its list and map) both take; the Connections model does not build the Boxes tab's view model.
+The actions sent that the list does not show yet are the box list's too (`boxSent` and `useBoxList` in
+`client/box-list.ts`, one store for the app), so a box one tab sent an action at is busy on both.
 A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
 caller word it, by the phase (`phaseWorded`).
 The server's boundary guesses no cause: the refusals of `token.set` and of an agent schedule's delete and the
@@ -54,7 +56,8 @@ whose pill says At limit or Problem, or one Running low while another says Has r
   Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a
   Connections file never does" (`test/sb-messages-view.test.ts`)
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
-  word, also while the list loads or can't be read" (`test/box-state.test.ts`)
+  word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
+  yet" (`test/box-state.test.ts`)
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
   a rule without a project as none" (`test/sb-messages-view.test.ts`)
 - "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the

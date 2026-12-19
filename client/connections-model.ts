@@ -5,7 +5,7 @@ import { assignedServices, type Settings } from "../shared/settings";
 import type { PairNotes, JobStatus } from "../shared/switchboard/rpc";
 import type { BoxesResult } from "../shared/rpc";
 import type { Settings as MessagesSettings } from "../shared/switchboard/settings";
-import { boxListState, boxStates, type Dot } from "./box-state";
+import { boxListState, boxStates, type Dot, type Pending } from "./box-state";
 import { claudeProjectViews, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
@@ -29,6 +29,8 @@ import { routes as routesWithStates, type ListenerStatus, type RouteState } from
 export interface Inputs {
   projects: readonly TabProject[];
   boxes: Known<BoxesResult>;
+  /** The actions sent that the box list does not show yet (`useBoxList`): busy here as on the Boxes tab. */
+  boxesSent: Pending;
   vault: Known<Settings>;
   claude: Known<ClaudeSettings>;
   /** The messages document, which holds the routes. */
@@ -133,8 +135,8 @@ export interface ConnectionsModel {
 }
 
 /** Each project's box as the box module says it: "Checking…" while the list is read, none while it is not readable. */
-function boxParts(projects: readonly TabProject[], answer: Known<BoxesResult>): Map<string, BoxPart> {
-  const states = boxStates(projects, answer);
+function boxParts(projects: readonly TabProject[], answer: Known<BoxesResult>, pending: Pending): Map<string, BoxPart> {
+  const states = boxStates(projects, answer, pending);
   if (states.state === "reading")
     return new Map(projects.map((p) => [p.id, { word: CONNECTION_TEXTS.checking, dot: null }]));
   if (states.state === "failed") return new Map();
@@ -167,7 +169,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
       active: claude!.activeAccount === a.name,
     };
   });
-  const parts = boxParts(projects, boxes);
+  const parts = boxParts(projects, boxes, inputs.boxesSent);
   const entry = (e: string): ModelEntry => ({ entry: e, label: entryLabel(e) });
   const claudeOf = claudeProjectViews(claude, null, now);
   const accountByName = new Map<string, ModelAccount>();
