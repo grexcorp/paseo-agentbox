@@ -1814,10 +1814,11 @@ interface StopPathFunction {
  */
 const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
   nextStart: {
-    // The read's share of the stop's time (the stop's time, when it ends first, ends the wait inside it).
+    // The read's share of the stop's time, which the stop's time ends too when it ends first.
     signals: ["readLimit"],
     bindings: {
-      readLimit: 'const readLimit = limitOf(STOP_READ_MS, "stop read")',
+      stopLimit: "stopLimit: Deadline | undefined",
+      readLimit: 'const readLimit = limitOf(STOP_READ_MS, "stop read", stopLimit)',
     },
     exceptions: [],
   },
@@ -2141,6 +2142,21 @@ test("P5: the stop path's source check finds a signal variable that does not hol
   );
 });
 
+test("P5: the stop path's source check finds a read of the settings whose limit the stop's deadline does not end", () => {
+  const source = [
+    "async function nextStart(c, stopLimit: Deadline | undefined) {",
+    '  const readLimit = limitOf(STOP_READ_MS, "stop read");',
+    "  return stop.wait(settingsHandle.read(), readLimit, late);",
+    "}",
+  ].join("\n");
+  assert.ok(
+    unbounded(source, "nextStart", STOP_PATH.nextStart!).some((problem) =>
+      problem.startsWith('nextStart binds readLimit as const readLimit = limitOf(STOP_READ_MS, "stop read")'),
+    ),
+    "a read limit of its own alone is not the stop's",
+  );
+});
+
 test("P5: the stop path's source check finds a promise a stop-path function returns without the stop's deadline", () => {
   const source = ["async function nextStart(c) {", "  return settingsHandle.read();", "}"].join("\n");
   assert.ok(
@@ -2333,7 +2349,7 @@ test("P5: the stop path's source check finds the stop's deadline assigned throug
   ]) {
     const source = [
       "async function nextStart(connection, stopLimit: Deadline | undefined) {",
-      '  const readLimit = limitOf(STOP_READ_MS, "stop read");',
+      '  const readLimit = limitOf(STOP_READ_MS, "stop read", stopLimit);',
       `  ${line}`,
       "  return stop.wait(settingsHandle.read(), readLimit, late);",
       "}",

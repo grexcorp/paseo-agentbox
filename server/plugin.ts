@@ -1,4 +1,4 @@
-import { Lifetime, timeoutSignal, timerDelay } from "./lifetime";
+import { anySignal, Lifetime, timerDelay } from "./lifetime";
 import type { Deadline } from "./deadline";
 import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
@@ -225,10 +225,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   const stop = new Lifetime({ clock: time, budgetTimer: deps.budgetTimer, log });
   const host = stop.host(server);
-  /** The time limit of `purpose`: `ms` on the lifetime's clock, or until the signal a test hands in (`timeLimit`). */
-  const limitOf = (ms: number, purpose: TimeLimitPurpose): Deadline => {
+  /**
+   * The time limit of `purpose`: `ms` on the lifetime's clock, or until the signal a test hands in (`timeLimit`); run
+   * out sooner once `sooner`, a limit it lies within, has run out.
+   */
+  const limitOf = (ms: number, purpose: TimeLimitPurpose, sooner?: Deadline): Deadline => {
     const byHand = deps.timeLimit?.(ms, purpose);
-    return byHand ? stop.deadline(Infinity, byHand) : stop.deadline(ms);
+    const ends = sooner ? anySignal([byHand, sooner.signal(Infinity)]).signal : byHand;
+    return byHand ? stop.deadline(Infinity, ends) : stop.deadline(ms, ends);
   };
   const every = deps.every ?? ((ms: number, task: () => void) => stop.every(ms, task));
   /** What a wait under a time limit does once the limit has passed: it fails with `message`. */
@@ -400,7 +404,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * not keep them.
    */
   const leftovers = new LeftoverChecks(
-    (vault, signal) => manager.revokeLeftovers(vault.api, signal ?? timeoutSignal(20_000)),
+    (vault, signal) => manager.revokeLeftovers(vault.api, signal ?? stop.timeoutSignal(20_000)),
     now,
     LEFTOVER_RETRY_MS,
     log,
@@ -817,7 +821,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   async function setAsideOldCredentials(): Promise<{ unrevoked: number; setAside: boolean }> {
     const current = connection;
     if (!current?.vault || !credentials.inUse(current.settings)) return { unrevoked: 0, setAside: false };
-    const r = await manager.revokeAll("the credentials changed", timeoutSignal(10_000));
+    const r = await manager.revokeAll("the credentials changed", stop.timeoutSignal(10_000));
     if (r.revoked > 0) log(logLine`revoked ${outside(r.revoked)} session(s) before changing the credentials`);
     if (r.failed > 0)
       log(logLine`${outside(r.failed)} session(s) could not be revoked before changing the credentials`);
@@ -913,14 +917,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   async function nextStart(c: Connection | null, stopLimit: Deadline | undefined): Promise<NextStart> {
     if (!c?.vault) return NOTHING_FOR_NEXT_START;
-    const readLimit = limitOf(STOP_READ_MS, "stop read");
-    const notRead = timeout(logLine`settings not read in time`);
+    const readLimit = limitOf(STOP_READ_MS, "stop read", stopLimit);
     // A read that throws at once counts as one that fails.
     const reading = new Promise<Awaited<ReturnType<typeof settingsHandle.read>>>((resolve) =>
       resolve(settingsHandle.read()),
     );
     const state = await stop
-      .wait(stopLimit ? stop.wait(reading, stopLimit, notRead) : reading, readLimit, notRead)
+      .wait(reading, readLimit, timeout(logLine`settings not read in time`))
       .catch(() => null)
       .finally(() => {
         readLimit.release();

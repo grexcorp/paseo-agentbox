@@ -123,8 +123,8 @@ The same holds for the proxy CA and its record: a CA file its record does not de
 The stop returns within its time whatever an outside call on its path does, as far as a source check of the stop path's
 functions reaches: in `nextStart`, `stopping` and the stop function `stopPlugin` (`server/plugin.ts`), every await and
 every returned call goes through the lifetime's bounded wait (`stop.wait`) under the stop's deadline (in `nextStart`,
-the read's own share, inside which a wait under the stop's deadline ends the read sooner when the turn begins before
-the stop's time is up), passes the stop's deadline or signal or calls another of these functions; an
+the read's own share, made with the stop's deadline so that it also ends when the turn begins before the stop's time
+is up), passes the stop's deadline or signal or calls another of these functions; an
 `await using` declaration, whose disposal nothing bounds, fails the check.
 The check names each expression that holds the signal there and the one binding of each name it goes through (an
 assignment to one, also through a type assertion or `!`, fails it), and fails when one of these functions binds a name
