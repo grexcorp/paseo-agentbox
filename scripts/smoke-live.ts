@@ -1,6 +1,10 @@
 /**
  * Live smoke test against a real Infisical and Agent Vault proxy: login, service list, a session
  * with one whole bundle, a request through the proxy, the host conflict check and revocation.
+ * Also, each without risk to the test identity: the shape of the own-session list (with the run's
+ * session in it), the limits of a session's `ttl`, `label` and `metadata` on both sides, the refusal of
+ * `scope=all` for a member, a second revoke of a revoked session, and the `404` of Infisical's own
+ * host at `/_agent-vault/ca`. No step retries a login or loops over many requests.
  *
  *   SMOKE_PROXY_URL=https://proxy.example.com:17324 npm run smoke:live
  *
@@ -33,7 +37,10 @@ import { expandPath, readCredentialFiles, readSecretFile } from "../server/crede
 import { proxyWithToken } from "../server/env";
 import { InfisicalClient, InfisicalError, type CreatedSession } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
+import { timeoutSignal } from "../server/lifetime";
+import { SESSION_LABEL_MAX } from "../server/sessions";
 import { messageOf } from "../shared/one-line";
+import { withoutTrailing } from "../shared/outside-text";
 
 const env = process.env;
 const dir = env.SMOKE_CREDENTIALS_DIR || "~/.config/paseo-agent-vault";
@@ -43,6 +50,9 @@ const deniedUrl = env.SMOKE_DENIED_URL || "https://example.com/";
 const proxyCaFile = env.SMOKE_PROXY_CA_FILE ? expandPath(env.SMOKE_PROXY_CA_FILE) : "";
 const runId = randomUUID();
 const metadata = { app: "paseo-smoke", "paseo-smoke-run": runId };
+const infisicalBase = withoutTrailing(infisicalUrl, "/");
+/** The access token the client sent last, for the requests the client has no method for. */
+let bearer = "";
 
 let failures = 0;
 const secrets: string[] = [];
@@ -66,6 +76,78 @@ function fail(step: string, detail: string): void {
 
 function skip(step: string, why: string): void {
   console.log(`skip  ${step}: ${why}`);
+}
+
+/** The client's fetch, noting the access token it sends (and taking it into `scrub`). */
+const notingFetch: typeof fetch = (input, init) => {
+  const auth = new Headers(init?.headers).get("authorization");
+  if (auth?.startsWith("Bearer ")) {
+    bearer = auth.slice("Bearer ".length);
+    if (!secrets.includes(bearer)) secrets.push(bearer);
+  }
+  return fetch(input, init);
+};
+
+interface RawAnswer {
+  status: number;
+  /** The parsed JSON body; null when it is not JSON. */
+  body: unknown;
+}
+
+/** One request to Infisical with the client's access token, its answer unread by the client. */
+async function raw(method: string, path: string): Promise<RawAnswer> {
+  const response = await fetch(infisicalBase + path, {
+    method,
+    headers: { accept: "application/json", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+    redirect: "error",
+    signal: timeoutSignal(20_000),
+  });
+  const text = await response.text();
+  let body: unknown = null;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not JSON.
+  }
+  return { status: response.status, body };
+}
+
+/**
+ * Whether `status` refuses the request itself: a 4xx, but not one that says nothing about it (an access token
+ * Infisical rejects, a route it does not have, a rate limit).
+ */
+const NOT_A_REFUSAL = [401, 404, 429];
+
+function refusal(status: number): boolean {
+  return status >= 400 && status < 500 && !NOT_A_REFUSAL.includes(status);
+}
+
+/** What a refusal is, for a report line. */
+const REFUSAL = `a refusal (a 4xx other than ${NOT_A_REFUSAL.join(", ")})`;
+
+/** The status and Infisical's `error` and `message` of an answer, for a report line. */
+function described(answer: RawAnswer): string {
+  const body = (answer.body ?? {}) as { error?: unknown; message?: unknown };
+  const parts = [`HTTP ${answer.status}`];
+  if (typeof body.error === "string") parts.push(body.error);
+  if (typeof body.message === "string") parts.push(body.message.slice(0, 200));
+  else if (Array.isArray(body.message)) parts.push(JSON.stringify(body.message).slice(0, 200));
+  return parts.join(", ");
+}
+
+/**
+ * What is wrong with the answer of the own-session list, null when nothing: an object with `sessions` (an array)
+ * and `totalCount` (a number), the session `id` among the sessions. The client reads a wrong shape as an empty
+ * list, which would let the cleanup check pass for nothing.
+ */
+function sessionListProblem(body: unknown, id: string): string | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return "the answer is not a JSON object";
+  const { sessions, totalCount } = body as { sessions?: unknown; totalCount?: unknown };
+  if (!Array.isArray(sessions)) return "`sessions` is missing or not an array";
+  if (typeof totalCount !== "number") return "`totalCount` is missing or not a number";
+  const listed = sessions.some((s) => !!s && typeof s === "object" && (s as { id?: unknown }).id === id);
+  if (!listed) return `the session of this run is not among the ${sessions.length} listed`;
+  return null;
 }
 
 interface ProxyAnswer {
@@ -169,6 +251,7 @@ async function main(): Promise<void> {
   const client = new InfisicalClient({
     baseUrl: infisicalUrl,
     projectId,
+    fetch: notingFetch,
     readCredentials: async () => {
       const pair = await readCredentialFiles({ clientIdFile, clientSecretFile });
       secrets.push(pair.secret);
@@ -211,6 +294,20 @@ async function main(): Promise<void> {
     }
   }
 
+  // 3a. Infisical's own host is not the proxy: the setup tells a wrong proxy address by this 404.
+  try {
+    const response = await fetch(`${infisicalBase}/_agent-vault/ca`, {
+      headers: { accept: "application/json" },
+      redirect: "manual",
+      signal: timeoutSignal(20_000),
+    });
+    await response.body?.cancel();
+    if (response.status === 404) pass("CA at Infisical", `${hostOf(infisicalUrl)} answers 404`);
+    else fail("CA at Infisical", `expected 404 from ${hostOf(infisicalUrl)}, got HTTP ${response.status}`);
+  } catch (error) {
+    fail("CA at Infisical", messageOf(error));
+  }
+
   const created: CreatedSession[] = [];
   let brokeredUrl: string | null = null;
   try {
@@ -242,6 +339,19 @@ async function main(): Promise<void> {
     } catch (error) {
       fail("session", messageOf(error));
       return;
+    }
+
+    // 4a. The own-session list in its raw shape, with this session in it
+    try {
+      const query = new URLSearchParams({ projectId, scope: "mine", status: "active" });
+      for (const [key, value] of Object.entries(metadata)) query.append("metadata", `${key}=${value}`);
+      const answer = await raw("GET", `/api/v1/agent-vault/sessions?${query}`);
+      const problem =
+        answer.status >= 200 && answer.status < 300 ? sessionListProblem(answer.body, session.id) : described(answer);
+      if (problem) fail("session list", problem);
+      else pass("session list", "{sessions, totalCount} with this run's session");
+    } catch (error) {
+      fail("session list", messageOf(error));
     }
 
     // 5. A request through the proxy, and one it must refuse
@@ -301,12 +411,88 @@ async function main(): Promise<void> {
         } else fail("left out", `bundle ${bundle} next to ${conflict.a} still brings ${conflict.b}`);
       }
     }
+
+    // 6a. A member may not list every identity's sessions (Infisical: `scope=all` needs more than Member)
+    try {
+      const answer = await raw(
+        "GET",
+        `/api/v1/agent-vault/sessions?${new URLSearchParams({ projectId, scope: "all" })}`,
+      );
+      if (refusal(answer.status)) pass("scope=all", `refused: ${described(answer)}`);
+      else fail("scope=all", `expected ${REFUSAL}, got ${described(answer)}; is the test identity only a Member?`);
+    } catch (error) {
+      fail("scope=all", messageOf(error));
+    }
+
+    // 6b. The limits of a session, each side once. A session Infisical opens goes into `created`, so it is revoked
+    // below and carries this run's metadata, which the cleanup check looks for. Last in the run, so the one-minute
+    // session is revoked seconds after it opens, well before it runs out.
+    const one = [services[0]!];
+    const extra = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`paseo-smoke-${i + 1}`, "x"]));
+    const limits: Array<{ step: string; accept: boolean; input: Parameters<InfisicalClient["createSession"]>[0] }> = [
+      { step: "ttl 0m", accept: false, input: { services: one, ttl: "0m", label: "paseo smoke test", metadata } },
+      { step: "ttl 1m", accept: true, input: { services: one, ttl: "1m", label: "paseo smoke test", metadata } },
+      {
+        step: `label ${SESSION_LABEL_MAX + 1}`,
+        accept: false,
+        input: { services: one, ttl: "10m", label: "x".repeat(SESSION_LABEL_MAX + 1), metadata },
+      },
+      {
+        step: `label ${SESSION_LABEL_MAX}`,
+        accept: true,
+        input: { services: one, ttl: "10m", label: "x".repeat(SESSION_LABEL_MAX), metadata },
+      },
+      {
+        step: "metadata 21 pairs",
+        accept: false,
+        input: { services: one, ttl: "10m", label: "paseo smoke test", metadata: { ...metadata, ...extra(19) } },
+      },
+      {
+        step: "metadata 20 pairs",
+        accept: true,
+        input: { services: one, ttl: "10m", label: "paseo smoke test", metadata: { ...metadata, ...extra(18) } },
+      },
+      {
+        step: "metadata key with =",
+        accept: false,
+        input: { services: one, ttl: "10m", label: "paseo smoke test", metadata: { ...metadata, "a=b": "x" } },
+      },
+    ];
+    for (const { step, accept, input } of limits) {
+      const name = `limit ${step}`;
+      try {
+        const opened = await client.createSession(input);
+        secrets.push(opened.token);
+        created.push(opened);
+        if (accept) pass(name, "accepted");
+        else fail(name, "Infisical accepted it; the session is revoked below");
+      } catch (error) {
+        const status = error instanceof InfisicalError ? error.status : null;
+        const refused = status !== null && refusal(status);
+        const detail = `HTTP ${status ?? "none"}${error instanceof InfisicalError && error.code ? `, ${error.code}` : ""}: ${messageOf(error)}`;
+        if (refused && !accept) pass(name, `refused, ${detail}`);
+        else fail(name, accept ? `expected it accepted, got ${detail}` : `expected ${REFUSAL}, got ${detail}`);
+      }
+    }
   } finally {
     // 7. Revoke everything this run opened
     const results = await Promise.allSettled(created.map((s) => client.revokeSession(s.id)));
     const failed = results.filter((r) => r.status === "rejected");
     if (failed.length > 0) fail("revoke", (failed[0] as PromiseRejectedResult).reason?.message ?? "failed");
     else if (created.length > 0) pass("revoke", `${created.length} session(s)`);
+    // 7a. Revoking a revoked session again succeeds (Infisical: idempotent)
+    const again = created[0];
+    if (again && failed.length === 0) {
+      try {
+        const answer = await raw("POST", `/api/v1/agent-vault/sessions/${encodeURIComponent(again.id)}/revoke`);
+        const status = (answer.body as { session?: { status?: unknown } } | null)?.session?.status;
+        if (answer.status >= 200 && answer.status < 300 && status === "revoked") pass("revoke again", "status revoked");
+        else
+          fail("revoke again", `expected status revoked, got ${described(answer)}, session status ${String(status)}`);
+      } catch (error) {
+        fail("revoke again", messageOf(error));
+      }
+    } else if (again) skip("revoke again", "the first revoke failed");
     try {
       const left = await client.listOwnActiveSessions(metadata);
       if (left.length > 0) {

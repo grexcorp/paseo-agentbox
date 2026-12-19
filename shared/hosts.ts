@@ -72,12 +72,13 @@ export class HostIndex {
 
   /** The services added that conflict with `candidate`, in the order added (what `conflictsWith` answers). */
   conflicts(candidate: Hosted): HostConflict[] {
-    const keys = hostKeys(candidate.hostPattern);
-    const partners = new Map<number, Held>();
-    for (const key of keys) {
-      for (const held of this.holders.get(key) ?? []) if (held.name !== candidate.name) partners.set(held.at, held);
+    const partners = new Map<number, Shared>();
+    for (const key of hostKeys(candidate.hostPattern)) {
+      for (const held of this.holders.get(key) ?? []) {
+        if (held.name !== candidate.name) sharedKey(partners, held, key);
+      }
     }
-    return [...partners.values()].sort((x, y) => x.at - y.at).map((b) => conflictOf(candidate.name, keys, b));
+    return conflictsOf(candidate.name, partners);
   }
 
   /** The first of `conflicts(candidate)`, or null: each key's list is read up to its first service of another name. */
@@ -96,6 +97,24 @@ function conflictOf(a: string, keys: readonly string[], b: Held): HostConflict {
   return { a, b: b.name, keys: keys.filter((k) => b.keys.has(k)) };
 }
 
+/** A partner met in a walk over a service's keys, with the keys it shares, in the order of that service's keys. */
+type Shared = { held: Held; keys: string[] };
+
+/**
+ * Notes that `held` shares `key`: the walk over a service's keys collects each partner's keys as it meets them, so a
+ * service on many hosts beside many partners costs its keys and the partners met, not its keys once per partner.
+ */
+function sharedKey(partners: Map<number, Shared>, held: Held, key: string): void {
+  const met = partners.get(held.at);
+  if (met) met.keys.push(key);
+  else partners.set(held.at, { held, keys: [key] });
+}
+
+/** The conflicts of `a` with the partners its walk met, in the order they were added. */
+function conflictsOf(a: string, partners: ReadonlyMap<number, Shared>): HostConflict[] {
+  return [...partners.values()].sort((x, y) => x.held.at - y.held.at).map((p) => ({ a, b: p.held.name, keys: p.keys }));
+}
+
 /**
  * Every pair of the given services that cannot share a session, in the order of the first and then the second. Each
  * service is checked only against those that share one of its keys, so a list without conflicts costs one pass.
@@ -112,9 +131,9 @@ export function findConflicts(services: ReadonlyArray<Hosted>): HostConflict[] {
   }
   const conflicts: HostConflict[] = [];
   for (const a of keyed) {
-    const later = new Map<number, Held>();
-    for (const key of a.keys) for (const b of holders.get(key)!) if (b.at > a.at) later.set(b.at, b);
-    for (const b of [...later.values()].sort((x, y) => x.at - y.at)) conflicts.push(conflictOf(a.name, [...a.keys], b));
+    const later = new Map<number, Shared>();
+    for (const key of a.keys) for (const b of holders.get(key)!) if (b.at > a.at) sharedKey(later, b, key);
+    for (const conflict of conflictsOf(a.name, later)) conflicts.push(conflict);
   }
   return conflicts;
 }

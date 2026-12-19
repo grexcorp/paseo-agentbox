@@ -122,11 +122,15 @@ The threads screen (`readThreads`, two projects per thread), the agent instructi
 rule) and the schedule list (`readScheduleList`, one project per row) look a project up in Paseo's project list, which
 has no cap, through a map made once (`firstBy` in `shared/first-by.ts`, the first entry per ID as `find` met
 it), never by a walk per item: with a long list each costs a few passes over it more than with a list of one project,
-not one per item.
+not one per item. The agent instructions decide each rule through one index of the rules (`PairIndex` in
+`shared/switchboard/settings.ts`, by the rule `pairRule` decides with), never by `pairRule` over all rules per rule:
+linear in the rules up to `MAX_LIST`, with each target listed and looked up by its name, or none listed.
 
 **Test:**
 
 - "the threads screen looks each thread's two projects up through one map: the cap of threads against 50,000 projects"
 - "the agent instructions look each rule's target up through one map: the cap of rules against 50,000 projects" and "the
   schedule list looks each row's project up through one map: 10,000 agent schedules against 50,000 projects" in
-  `test/sb-project-lists.test.ts` (`costsOnePassMore` in `test/linear-cost.ts`).
+  `test/sb-project-lists.test.ts` (`costsOnePassMore` in `test/linear-cost.ts`), and "the agent instructions check each
+  rule through one index of the rules, and name each listed target: 50, 160 and 500 rules (MAX_LIST), each to a
+  project Paseo lists or none listed" there (`linearOnLongList`).

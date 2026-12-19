@@ -15,7 +15,7 @@ import { readScheduleList } from "../server/switchboard/schedule-list";
 import { MAX_THREADS, ThreadState } from "../server/switchboard/thread-state";
 import { readThreads } from "../server/switchboard/threads";
 import { MAX_LIST, settingsSchema } from "../shared/switchboard/settings";
-import { costsOnePassMore } from "./linear-cost";
+import { costsOnePassMore, linearOnLongList } from "./linear-cost";
 import { fakeReads } from "./switchboard/fake-reads";
 
 /** Paseo's project list grown to `n` projects; none of them is one a test looks up, so a walk reads to its end. */
@@ -102,6 +102,51 @@ test("the agent instructions look each rule's target up through one map: the cap
     long: () => instructionsFor(values, from, long),
     pass: onePass(long),
   });
+});
+
+/**
+ * The rule list holds at most `MAX_LIST` rules, which the settings' schema holds, so the rules grow up to it and not
+ * past: `n` rules from one project, each to a project of its own that Paseo lists, so each target is looked up by its
+ * name and reached (the `named` lookup runs), and the rules are checked against each other once per rule if a rule's
+ * check walks all rules.
+ */
+const toListed = (n: number) => ({
+  values: settingsSchema.parse({
+    stage2Enabled: true,
+    listenAddress: "127.0.0.1",
+    listenPort: 8787,
+    pairs: Array.from({ length: n }, (_, i) => ({
+      fromProject: "prj_from",
+      toProject: `prj_to_${i}`,
+      provider: "claude",
+      model: "opus",
+    })),
+  }),
+  projects: Array.from(
+    { length: n },
+    (_, i) =>
+      ({
+        projectId: `prj_to_${i}`,
+        projectDisplayName: `To ${i}`,
+        projectRootPath: `/projects/to-${i}`,
+      }) as unknown as PaseoProject,
+  ),
+});
+
+test("the agent instructions check each rule through one index of the rules, and name each listed target: 50, 160 and 500 rules (MAX_LIST), each to a project Paseo lists or none listed", () => {
+  const { values, projects } = toListed(MAX_LIST);
+  assert.equal(instructionsFor(values, "prj_from", projects)?.includes(`To ${MAX_LIST - 1}`), true);
+  // Without the targets listed, the check of the rules is most of the work; with them, each target's name is looked up.
+  linearOnLongList("instructionsFor, no target listed", "rules", [50, 160, MAX_LIST], toListed, ({ values }) =>
+    instructionsFor(values, "prj_from", []),
+  );
+  linearOnLongList(
+    "instructionsFor, each target listed",
+    "rules",
+    [50, 160, MAX_LIST],
+    toListed,
+    ({ values, projects }) => instructionsFor(values, "prj_from", projects),
+  );
 });
 
 test("the schedule list looks each row's project up through one map: 10,000 agent schedules against 50,000 projects", async () => {
