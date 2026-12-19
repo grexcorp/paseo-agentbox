@@ -38,6 +38,7 @@ import { proxyWithToken } from "../server/env";
 import { InfisicalClient, InfisicalError, type CreatedSession } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { timeoutSignal } from "../server/lifetime";
+import { SESSION_LABEL_MAX } from "../server/sessions";
 import { messageOf } from "../shared/one-line";
 import { withoutTrailing } from "../shared/outside-text";
 
@@ -115,9 +116,14 @@ async function raw(method: string, path: string): Promise<RawAnswer> {
  * Whether `status` refuses the request itself: a 4xx, but not one that says nothing about it (an access token
  * Infisical rejects, a route it does not have, a rate limit).
  */
+const NOT_A_REFUSAL = [401, 404, 429];
+
 function refusal(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 401 && status !== 404 && status !== 429;
+  return status >= 400 && status < 500 && !NOT_A_REFUSAL.includes(status);
 }
+
+/** What a refusal is, for a report line. */
+const REFUSAL = `a refusal (a 4xx other than ${NOT_A_REFUSAL.join(", ")})`;
 
 /** The status and Infisical's `error` and `message` of an answer, for a report line. */
 function described(answer: RawAnswer): string {
@@ -413,25 +419,29 @@ async function main(): Promise<void> {
         `/api/v1/agent-vault/sessions?${new URLSearchParams({ projectId, scope: "all" })}`,
       );
       if (refusal(answer.status)) pass("scope=all", `refused: ${described(answer)}`);
-      else
-        fail(
-          "scope=all",
-          `expected a refusal (a 4xx other than 401, 404, 429), got ${described(answer)}; is the test identity only a Member?`,
-        );
+      else fail("scope=all", `expected ${REFUSAL}, got ${described(answer)}; is the test identity only a Member?`);
     } catch (error) {
       fail("scope=all", messageOf(error));
     }
 
     // 6b. The limits of a session, each side once. A session Infisical opens goes into `created`, so it is revoked
     // below and carries this run's metadata, which the cleanup check looks for. Last in the run, so the one-minute
-    // session is revoked before it runs out.
+    // session is revoked seconds after it opens, well before it runs out.
     const one = [services[0]!];
     const extra = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`paseo-smoke-${i + 1}`, "x"]));
     const limits: Array<{ step: string; accept: boolean; input: Parameters<InfisicalClient["createSession"]>[0] }> = [
       { step: "ttl 0m", accept: false, input: { services: one, ttl: "0m", label: "paseo smoke test", metadata } },
       { step: "ttl 1m", accept: true, input: { services: one, ttl: "1m", label: "paseo smoke test", metadata } },
-      { step: "label 129", accept: false, input: { services: one, ttl: "10m", label: "x".repeat(129), metadata } },
-      { step: "label 128", accept: true, input: { services: one, ttl: "10m", label: "x".repeat(128), metadata } },
+      {
+        step: `label ${SESSION_LABEL_MAX + 1}`,
+        accept: false,
+        input: { services: one, ttl: "10m", label: "x".repeat(SESSION_LABEL_MAX + 1), metadata },
+      },
+      {
+        step: `label ${SESSION_LABEL_MAX}`,
+        accept: true,
+        input: { services: one, ttl: "10m", label: "x".repeat(SESSION_LABEL_MAX), metadata },
+      },
       {
         step: "metadata 21 pairs",
         accept: false,
@@ -461,13 +471,7 @@ async function main(): Promise<void> {
         const refused = status !== null && refusal(status);
         const detail = `HTTP ${status ?? "none"}${error instanceof InfisicalError && error.code ? `, ${error.code}` : ""}: ${messageOf(error)}`;
         if (refused && !accept) pass(name, `refused, ${detail}`);
-        else
-          fail(
-            name,
-            accept
-              ? `expected it accepted, got ${detail}`
-              : `expected a refusal (a 4xx other than 401, 404, 429), got ${detail}`,
-          );
+        else fail(name, accept ? `expected it accepted, got ${detail}` : `expected ${REFUSAL}, got ${detail}`);
       }
     }
   } finally {
@@ -488,7 +492,7 @@ async function main(): Promise<void> {
       } catch (error) {
         fail("revoke again", messageOf(error));
       }
-    }
+    } else if (again) skip("revoke again", "the first revoke failed");
     try {
       const left = await client.listOwnActiveSessions(metadata);
       if (left.length > 0) {
