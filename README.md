@@ -4,7 +4,7 @@
 >
 > **Note:** This plugin was developed with the help of AI coding agents, carefully and to the best of my
 > knowledge. It has not had an independent review or security audit. Read the code and the
-> [security notes](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/security.md) before you rely on it.
+> [security notes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md) before you rely on it.
 
 A [Paseo](https://paseo.sh) plugin that gives coding agents short-lived
 [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) sessions,
@@ -19,7 +19,7 @@ the workspace panel and when the plugin stops.
 
 **Per-project separation is a security boundary only when agents run isolated**, in separate containers or as
 separate users. On a shared user every agent can read the others' environment and the plugin's credential files;
-the assignment then keeps projects tidy, nothing more. See [Security](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/security.md).
+the assignment then keeps projects tidy, nothing more. See [Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md).
 
 ## Set up
 
@@ -35,7 +35,7 @@ proxy and access bundles that hold the services you want to hand out.
 4. Under *Projects*, switch on bundles or single services per project. The next agent or terminal started in
    that project gets them.
 
-[Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md) has every click in Infisical and Paseo and what to do when the connection test fails.
+[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md) has every click in Infisical and Paseo and what to do when the connection test fails.
 
 ## Claude accounts
 
@@ -46,14 +46,14 @@ the models your agents use), checked every 10 minutes and also shown in Paseo's 
 account that lasts longest; *Automatic switching* (off by default) moves an agent that stopped at its limit to
 an account with room for its model and lets it go on, and when every account is full, lets it go on once one has room again. The plugin holds no token and keeps only shares, reset times and account names.
 
-[Claude accounts](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/claude-accounts.md) has
+[Claude accounts](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/claude-accounts.md) has
 what the gateway must provide, every error and its next step, and what is not reliable.
 
-![Settings, Overview tab: one tile each for sessions, Claude accounts and automatic switching](https://raw.githubusercontent.com/mygrexit/paseo-infisical-agent-vault/main/assets/screenshot-overview.png)
+![Settings, Overview tab: one tile each for sessions, Claude accounts and automatic switching](https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-overview.png)
 
-![Settings, Claude accounts tab: each account with its 5-hour and weekly limit, one at its limit](https://raw.githubusercontent.com/mygrexit/paseo-infisical-agent-vault/main/assets/screenshot-claude.png)
+![Settings, Claude accounts tab: each account with its 5-hour and weekly limit, one at its limit](https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-claude.png)
 
-![Paseo's usage list with one card per Claude account](https://raw.githubusercontent.com/mygrexit/paseo-infisical-agent-vault/main/assets/screenshot-usage.png)
+![Paseo's usage list with one card per Claude account](https://raw.githubusercontent.com/grexcorp/paseo-agentbox/main/assets/screenshot-usage.png)
 
 ## Boxes
 
@@ -65,7 +65,7 @@ and its memory (4, 6, 8 or 10 GB); either change sets the box up again: its file
 installed inside it are removed. *New Box* makes a box for a folder still to come. Own groups sort the list into
 sections, like folders, that can be folded away; they change only the list, never a box. A program the daemon's
 environment names lists and manages the boxes; without one, the tab is off;
-[Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#box-overview-optional)
+[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#box-overview-optional)
 has the contract.
 
 ## Paseo CLI in box mode
@@ -74,7 +74,7 @@ In box mode the daemon runs as the boxes' user, and Paseo's home folder belongs 
 (`paseo ls`, `paseo send` and the rest) in a terminal of the host, copy the wrapper the plugin ships,
 `box-mode/paseo-cli.sh` with `paseo-cli-ns.sh`, into a folder of your own and link it as `paseo` ahead of Paseo's
 own: it runs the real `paseo` as the boxes' user, with your arguments unchanged.
-[Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#in-your-terminal-in-box-mode)
+[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#in-your-terminal-in-box-mode)
 has the steps.
 
 ## Connections
@@ -100,21 +100,21 @@ its own project when you ask, within limits you set per project in the *Connecti
 by agents are off until you set them up. The plugin does these jobs from the start; *Turn Off* on the *Messages* tab
 gives them up.
 
-[Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md) has
+[Messages and scheduled runs](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/messages.md) has
 each step and what agents can send; before you install, see its
-[Limits](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/limits.md#messages-and-scheduled-runs).
+[Limits](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md#messages-and-scheduled-runs).
 
 ## Documentation
 
-- [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md): installation, Infisical click paths, connection test messages, the box overview and actions
-- [Security](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/security.md): when the per-project separation holds, and how to harden the host identity
-- [Reference](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/reference.md): what the plugin does, settings, the variables a launch gets, the files it
+- [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md): installation, Infisical click paths, connection test messages, the box overview and actions
+- [Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md): when the per-project separation holds, and how to harden the host identity
+- [Reference](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md): what the plugin does, settings, the variables a launch gets, the files it
   keeps, sessions in Infisical
-- [Claude accounts](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/claude-accounts.md): the
+- [Claude accounts](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/claude-accounts.md): the
   gateway it needs, the usage checks, automatic switching and their limits
-- [Messages and scheduled runs](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/messages.md):
+- [Messages and scheduled runs](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/messages.md):
   the three jobs, their tabs, what agents can send
-- [Limits](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/limits.md): what Infisical, Paseo and
+- [Limits](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md): what Infisical, Paseo and
   the host do not allow, and what the plugin cannot do
 - [CHANGELOG](CHANGELOG.md) and [CONTRIBUTING](CONTRIBUTING.md)
 

@@ -1,11 +1,11 @@
-# Upstream watch: the shared standard
+# Upstream watch: the standard
 
-The same text is in `mygrexit/paseo-switchboard` and `mygrexit/paseo-infisical-agent-vault`. Change it in both
-repositories at once, or not at all.
+The standard for the upstream watch of `grexcorp/paseo-agentbox`. It was shared with Switchboard's repository, which
+no longer exists; this text is now the only copy.
 
 **Purpose.** The watch says reliably when a new upstream release (Paseo, and for Agent Vault also Infisical)
-breaks the plugin, changes something the plugin uses, or changes a security premise. Both watches deliver their
-results in the same form; each stays in its own repository and checks only its own plugin's surface. It does not
+breaks the plugin, changes something the plugin uses, or changes a security premise. The watch stays in this
+repository and checks only this plugin's surface. It does not
 try to cover every edge case, and it spends few tokens: scripts fetch, build and filter; the model reads only
 what they print and the hunks around their hits.
 
@@ -14,7 +14,7 @@ what they print and the hunks around their hits.
 - `.claude/skills/upstream-watch/` with `SKILL.md` (frontmatter `disable-model-invocation: true`) and
   `collect.sh`; a repository may add one script for the build. `SKILL.md` lists the plugin's surface and its
   security premises; a run does not derive them anew.
-- **Monthly:** `/upstream-watch`, from the last checked release per upstream. Schedule, the same for both (set up
+- **Monthly:** `/upstream-watch`, from the last checked release per upstream. Schedule (set up
   by the owner in the Paseo app): cron `0 9 1 * *` in the owner's time zone, the project as working directory,
   provider `claude`, model `sonnet`, mode `bypassPermissions`, prompt `/upstream-watch`, archive on finish off.
 - **By hand:** `/upstream-watch update`, before raising the Paseo version; it checks from the version in

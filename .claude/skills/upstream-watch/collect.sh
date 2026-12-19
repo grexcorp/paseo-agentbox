@@ -19,7 +19,7 @@
 # bare clones, copy/, compiler/ and run/. It never writes state.json; the skill does that at the end of a run.
 #
 # Network: github.com, api.github.com (unauthenticated) and registry.npmjs.org, directly, not through
-# the Agent Vault proxy (its GitHub service does not allow repositories outside mygrexit).
+# the Agent Vault proxy (its GitHub service allows only repositories of grexcorp).
 set -u
 mode=${1:-monthly}
 
