@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Box mode: the host user's `paseo` in a terminal runs through a wrapper the plugin ships, `box-mode/paseo-cli.sh`,
+  as the boxes' user, since `PASEO_HOME` belongs to that user; arguments reach `paseo` unchanged (invariant BM5).
+  Setup, "In your terminal, in box mode", has the steps.
 - Boxes: before each run the plugin checks the box command. A program another user owns, or that group or others
   may write (the file or a folder above it), is not started: the tab says *No box overview on this host*, an action
   fails, and the daemon log names the path and why. The rule: invariant B26.
