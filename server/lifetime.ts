@@ -85,6 +85,8 @@ export type Owned = Omit<Lifetime, "own" | "stopWithin" | "begin" | "end" | "hos
 export class Lifetime extends PluginStop implements Owners {
   /** The steps registered for each phase after `begin`, in the order they were registered. */
   private readonly steps = new Map<(typeof STOP_PHASES)[number], Array<(deadline: Deadline) => unknown>>();
+  /** The stop's deadline and the phases it has started so far (`stopWithin`); none until it runs. */
+  private stopping: { deadline: Deadline; started: Set<(typeof STOP_PHASES)[number]> } | null = null;
   /** The `begin` steps not yet run. */
   private readonly closing: Array<() => void> = [];
 
@@ -102,7 +104,8 @@ export class Lifetime extends PluginStop implements Owners {
    * Registers an owner: work that must end with the plugin (a store's writes, a part that closes, the runs of a
    * program), with the phase of the stop its `step` runs in. Answers the lifetime as the owner uses it: a part is handed
    * `Owners` alone, so it reaches the clock, its deadlines and the stop's state only by registering. A `begin` step
-   * registered once the stop has begun runs at once; a step of a phase the stop has already started is not waited for.
+   * registered once the stop has begun runs at once, and so does a step of a phase the stop has already started (with
+   * the stop's deadline), which is not waited for.
    */
   own<P extends StopPhase>(phase: P, step: StopStep<P>): Owned {
     if (phase === "begin") {
@@ -111,9 +114,10 @@ export class Lifetime extends PluginStop implements Owners {
       else this.closing.push(close);
     } else {
       const later = phase as (typeof STOP_PHASES)[number];
-      const steps = this.steps.get(later) ?? [];
-      steps.push(step as (deadline: Deadline) => unknown);
-      this.steps.set(later, steps);
+      const run = step as (deadline: Deadline) => unknown;
+      const stopping = this.stopping;
+      if (stopping?.started.has(later)) void dropped(() => run(stopping.deadline));
+      else this.steps.set(later, [...(this.steps.get(later) ?? []), run]);
     }
     return this;
   }
@@ -130,9 +134,11 @@ export class Lifetime extends PluginStop implements Owners {
    * passed. Every step is started, also once the deadline has passed, so each owner closes; it is just not waited for.
    */
   async stopWithin(deadline: Deadline): Promise<void> {
+    const stopping = (this.stopping = { deadline, started: new Set<(typeof STOP_PHASES)[number]>() });
     try {
       this.begin();
       for (const phase of STOP_PHASES) {
+        stopping.started.add(phase);
         const running = (this.steps.get(phase) ?? []).map((step) => dropped(() => step(deadline)));
         await deadline.wait(Promise.all(running), { resolve: undefined });
       }
