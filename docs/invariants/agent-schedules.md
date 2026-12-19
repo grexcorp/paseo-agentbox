@@ -95,8 +95,8 @@ line carries IDs, the prompt's length, codes and fixed words, one per request.
 
 **Test:**
 
-- "blocker: a prompt starting with - or holding shell syntax arrives as exactly one argument, the last, after --, and
-  nothing runs it"
+- "blocker: a prompt starting with - or holding shell syntax arrives as exactly one argument, the last, after --"
+  (that no shell runs it: PC2 in [paseo-cli.md](paseo-cli.md), on a started program)
 - "blocker: prompt text reaches no argument but the last, also when the name is left out"
 - "one log line per request: time, sender agent and project, the schedule, prompt length and code; never the prompt"
 - "GET /schedules answers 200 with the sender project's agent schedules: ID, name, cron, time zone, next run and expiry,
