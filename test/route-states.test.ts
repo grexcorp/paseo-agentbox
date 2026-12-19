@@ -9,9 +9,10 @@ import { checklist, messagesTile, routeStates, type MessagesReads } from "../cli
 import { notesIndex, notesOf, routeState, type RouteServices } from "../client/sb-routes";
 import type { Known } from "../client/known";
 import { settingsSchema as vaultSchema } from "../shared/settings";
-import { pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
+import { pairNotesRpc, type PairNotes, type ThreadRow } from "../shared/switchboard/rpc";
 import { fitsAsProvider } from "../shared/paseo-values";
 import {
+  AGENT_SCHEDULE_DEFAULTS,
   PairIndex,
   pairRule,
   sameProjectAllowed,
@@ -30,6 +31,13 @@ import { propertyOptions } from "./property";
  * tenfold; and the rules alone, each incomplete, so each route's rule is looked for twice (whether it allows its route,
  * and whether it is one of two), growing twentyfold: a rule's own work is large enough that at tenfold a walk over the
  * rules per rule stays within twice the bound.
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): the rules and the server's notes each grow in their own case,
+ * and with them the projects that allow agent schedules and, in the tile, the threads. Shared keys: half the rules are
+ * from one project. Duplicates: every tenth rule is the one before it again, and the server's notes hold each rule's
+ * entry twice. The hit at the end or missing: the notes on rules the document does not hold come first, and in the
+ * Connections model half the routes' projects are listed and half are not. Chains: each other rule goes from a project
+ * to the next, but no lookup follows them, as a route's state reads only its own rule and notes.
  */
 const NOTES_SIZES = [5_000, 50_000];
 const RULES_SIZES = [1_000, 20_000];
@@ -37,9 +45,10 @@ const RULES_SIZES = [1_000, 20_000];
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 /**
- * A messages document of `rules` rules, each from one project to the next, past `MAX_LIST` too (the document is parsed
- * with one, then given them all): every route working, or with `incomplete` each rule without its model, so none
- * allows its route.
+ * A messages document of `rules` rules past `MAX_LIST` too (the document is parsed with one, then given them all): each
+ * from `p0` or from the project before it to the next, every tenth the rule before it again (so neither of the two
+ * allows its route), the others working, or with `incomplete` each rule without its model, so none allows its route;
+ * and each rule's project allowing agent schedules.
  */
 function messages(incomplete: boolean, rules: number): Settings {
   const doc = messagesSchema.parse({
@@ -51,11 +60,18 @@ function messages(incomplete: boolean, rules: number): Settings {
     pairs: [{ fromProject: "p0", toProject: "p1", provider: "claude", model: incomplete ? "" : "fable", mode: "plan" }],
   });
   const [rule] = doc.pairs;
-  return { ...doc, pairs: range(rules).map((i) => ({ ...rule!, fromProject: `p${i}`, toProject: `p${i + 1}` })) };
+  const pair = (i: number) => ({ ...rule!, fromProject: i % 2 === 0 ? "p0" : `p${i}`, toProject: `p${i + 1}` });
+  return {
+    ...doc,
+    pairs: range(rules).map((i) => pair(i % 10 === 9 ? i - 1 : i)),
+    agentSchedules: Object.fromEntries(
+      range(rules).map((i) => [`p${i}`, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true }]),
+    ),
+  };
 }
 
 /**
- * The server's notes, `n` entries at least: first on rules the document does not hold, then one on each rule of
+ * The server's notes, `n` entries at least: first on rules the document does not hold, then two on each rule of
  * `values`, none with a note, so every route works and a walk reads the whole list per route.
  */
 const notesFor = (values: Settings, n = 0): PairNotes =>
@@ -65,7 +81,7 @@ const notesFor = (values: Settings, n = 0): PairNotes =>
         rule: { fromProject: `q${i}`, toProject: `q${i + 1}`, provider: "claude", model: "fable", mode: "plan" },
         notes: [],
       })),
-      ...values.pairs.map(({ fromProject, toProject, provider, model, mode }) => ({
+      ...[...values.pairs, ...values.pairs].map(({ fromProject, toProject, provider, model, mode }) => ({
         rule: { fromProject, toProject, provider, model, mode },
         notes: [],
       })),
@@ -94,17 +110,39 @@ function messagesInputs(values: Settings, notes = 0): { values: Settings; reads:
 }
 
 /**
- * The Connections tab's inputs for `values` on the example host: the routes' projects are not among its projects, so
- * the model's work on its projects does not hide the work on the routes; each route still has its state.
+ * The Connections tab's inputs for `values` on a host that lists the first half of the routes' projects, with no
+ * services or account, so the model's work on its projects does not hide the work on the routes; each route has its
+ * state, the others' as routes to or from a project Paseo does not list.
  */
 function connectionsInputs(values: Settings, notes = 0) {
+  const projects = range(values.pairs.length / 2).map((i) => ({
+    id: `p${i}`,
+    rootPath: `/srv/projects/p${i}`,
+    title: `p${i}`,
+  }));
   return inputs({
+    projects,
     vault: read(VAULT),
     messages: read(values),
     notes: read(notesFor(values, notes)),
     listener: read(LISTENING),
   });
 }
+
+/** `n` threads, open and done, between the rules' projects. */
+const threads = (n: number): ThreadRow[] =>
+  range(n).map((i) => ({
+    agentId: `agent-${i}`,
+    title: null,
+    fromProject: { id: `p${i}`, name: null },
+    toProject: { id: `p${i + 1}`, name: null },
+    fromAgent: `agent-${i}`,
+    created: "2026-12-01T00:00:00.000Z",
+    repliesLeft: 3,
+    done: i % 2 === 0,
+    state: i % 2 === 0 ? "done" : "waiting",
+    origin: "open",
+  }));
 
 /** The two loads of each surface (`NOTES_SIZES`, `RULES_SIZES`) in linear time. */
 function linearInBoth<T>(name: string, make: (values: Settings, notes: number) => T, work: (made: T) => unknown): void {
@@ -127,8 +165,16 @@ test("MT7: the checklist is made in linear time with the server's notes far past
 });
 
 test("MT7: the overview's messages tile is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
+  // The tile reaches its threads and its agent schedules in both loads.
+  for (const incomplete of [false, true]) {
+    const { values, reads } = messagesInputs(messages(incomplete, 100), 1000);
+    assert.match(
+      messagesTile(values, { ...reads, threads: read(threads(100)) }).line,
+      / · 50 open threads · schedules set by agents in 100 projects$/,
+    );
+  }
   linearInBoth("messagesTile", messagesInputs, ({ values, reads }) =>
-    messagesTile(values, { ...reads, threads: read([]) }),
+    messagesTile(values, { ...reads, threads: read(threads(values.pairs.length)) }),
   );
 });
 

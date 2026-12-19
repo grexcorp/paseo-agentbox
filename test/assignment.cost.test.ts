@@ -37,19 +37,30 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 const name = (prefix: string, i: number) => `${prefix}-${String(i).padStart(5, "0")}`;
 
 /**
- * `n` services named `prefix-…`, all in `bundle`, the service `i` on the host `host(i)` (several entries when it
- * gives a list).
+ * `n` services named `prefix-…`, all in `bundle`, which each lists twice, the service `i` on the host `host(i)`
+ * (several entries when it gives a list). Every tenth has the name of the one before, as the catalog lets a name come
+ * twice and the views take the first of a name.
+ *
+ * Input shapes of this file's cost tests (docs/classes/more-than-linear-work.md): the catalog at `MAX_CATALOG`, the
+ * bound `listServices` holds, and past it where no cap holds (a service's hosts, the projects); the lists of entries
+ * at `MAX_ENTRIES`, the projects past `MAX_PROJECTS`. The hit at the end: a switch and a hint take the last member of
+ * their bundle. Shared keys: bundles on the same hosts, pairs and a whole bundle on one host, and one service on every
+ * host. Duplicates: names and bundles twice, from this helper (the chain's members keep names of their own, so the
+ * chain runs whole). Chains: a whole bundle whose members clash in a chain.
  */
 const services = (n: number, prefix: string, bundle: string, host: (i: number) => string): CatalogService[] =>
   range(n).map((i) => ({
-    name: name(prefix, i),
+    name: name(prefix, i % 10 === 9 ? i - 1 : i),
     type: "http",
     description: null,
     hostPattern: host(i),
     allowedMethods: null,
     allowedPathPrefixes: null,
-    bundles: [bundle],
+    bundles: [bundle, bundle],
   }));
+/** The name of the last service `catalog` lists in `bundle`. */
+const lastIn = (catalog: readonly CatalogService[], bundle: string) =>
+  catalog.findLast((s) => s.bundles.includes(bundle))!.name;
 
 /** One bundle of `n` services, none sharing a host. */
 const apart = (n: number) => services(n, "s", "all", (i) => `h${i}.example`);
@@ -81,17 +92,18 @@ test("A9: the conflict check of a catalog at MAX_CATALOG is made in a fixed budg
 });
 
 test("A9: the switches on a catalog at MAX_CATALOG are made in a fixed budget: on, off with every other member waiting, and taking a left-out one", () => {
+  // Each switch takes the last member of its bundle, so a lookup that stops at its first hit walks the whole bundle.
   underOnLongList("switching off a member of a bundle left out whole", "services", SIZES, rivals, (catalog) =>
-    setSingleService(both, name("b", 0), false, catalog),
+    setSingleService(both, lastIn(catalog, "second"), false, catalog),
   );
   underOnLongList("switching off a member of the bundle that takes every host", "services", SIZES, rivals, (catalog) =>
-    setSingleService(both, name("a", 0), false, catalog),
+    setSingleService(both, lastIn(catalog, "first"), false, catalog),
   );
   underOnLongList("whether a left-out member can be switched on", "services", SIZES, rivals, (catalog) =>
-    switchOnClash(both, name("b", 0), catalog),
+    switchOnClash(both, lastIn(catalog, "second"), catalog),
   );
   underOnLongList("taking a left-out member", "services", SIZES, rivals, (catalog) =>
-    preferService(both, name("b", 0), catalog),
+    preferService(both, lastIn(catalog, "second"), catalog),
   );
 });
 

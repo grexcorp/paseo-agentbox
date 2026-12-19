@@ -316,6 +316,111 @@ test("lifetime: once its stop has begun, every Paseo change and notification is 
   await paseo.workspaces.ref("ws-a").refresh();
 });
 
+test("lifetime: the stop runs its phases in order, each once every owner of the one before has ended, and then is over", async () => {
+  const { clock } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  const seen: string[] = [];
+  const gates = new Map<string, () => void>();
+  /** A step that notes when it starts and ends only once the test opens its gate. */
+  const step = (name: string) => () => {
+    seen.push(name);
+    return new Promise<void>((resolve) => gates.set(name, resolve));
+  };
+  // Registered out of the order they run in: the phase decides, not the order of registration.
+  lifetime.own("report", () => void seen.push("report"));
+  lifetime.own("write", step("write a"));
+  lifetime.own("revoke", step("revoke"));
+  lifetime.own("read", step("read"));
+  lifetime.own("write", step("write b"));
+  lifetime.own("begin", () => void seen.push("begin"));
+  let over = false;
+  const stopped = lifetime.stopWithin(lifetime.deadline(1_800)).then(() => (over = true));
+  await looked();
+  assert.deepEqual(seen, ["begin", "read"]);
+  assert.equal(lifetime.begun, true);
+  gates.get("read")!();
+  await looked();
+  assert.deepEqual(seen, ["begin", "read", "revoke"]);
+  gates.get("revoke")!();
+  await looked();
+  assert.deepEqual(seen, ["begin", "read", "revoke", "write a", "write b"], "the owners of a phase run side by side");
+  gates.get("write a")!();
+  await looked();
+  assert.deepEqual(seen.at(-1), "write b", "the stop waits for every owner of the phase");
+  gates.get("write b")!();
+  await stopped;
+  assert.deepEqual(seen, ["begin", "read", "revoke", "write a", "write b", "report"]);
+  assert.equal(over, true);
+  await assert.rejects(
+    lifetime.land(() => Promise.resolve()),
+    PluginStoppedError,
+    "the stop is over once it returned",
+  );
+});
+
+test("lifetime: an owner that hangs is cut at the stop's deadline, and the later phases still run, as does one whose step fails", async () => {
+  const { clock, advance } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  const seen: string[] = [];
+  lifetime.own("read", () => {
+    throw new Error("fails at once");
+  });
+  lifetime.own("read", () => Promise.reject(new Error("fails later")));
+  lifetime.own("revoke", () => (seen.push("revoke"), never()));
+  lifetime.own("write", (deadline) => void seen.push(`write, passed: ${deadline.passed}`));
+  lifetime.own("report", () => void seen.push("report"));
+  let over = false;
+  const stopped = lifetime.stopWithin(lifetime.deadline(1_800)).then(() => (over = true));
+  await looked();
+  assert.deepEqual(seen, ["revoke"], "failing owners do not hold the stop");
+  advance(1_799);
+  await looked();
+  assert.equal(over, false, "a hanging owner holds the stop until its deadline");
+  advance(1);
+  await stopped;
+  assert.deepEqual(seen, ["revoke", "write, passed: true", "report"], "the later phases still run, past the deadline");
+});
+
+test("lifetime: an owner's begin step runs as the stop begins, at once for one that registers after it began, and only once", () => {
+  const lifetime = new Lifetime({ clock: manualClock().clock });
+  const seen: string[] = [];
+  lifetime.own("begin", () => void seen.push("first"));
+  assert.equal(seen.length, 0, "not before the stop begins");
+  lifetime.begin();
+  lifetime.begin();
+  assert.deepEqual(seen, ["first"]);
+  lifetime.own("begin", () => void seen.push("late"));
+  assert.deepEqual(seen, ["first", "late"]);
+});
+
+test("lifetime: a step registered once the stop has started its phase runs at once and is not waited for", async () => {
+  const lifetime = new Lifetime({ clock: manualClock().clock });
+  const seen: string[] = [];
+  lifetime.own("revoke", () => {
+    lifetime.own("read", () => void seen.push("late read"));
+    lifetime.own("revoke", () => (seen.push("late revoke"), never()));
+    lifetime.own("write", () => void seen.push("write"));
+  });
+  await lifetime.stopWithin(lifetime.deadline(1_800));
+  lifetime.own("report", () => void seen.push("after the stop"));
+  assert.deepEqual(seen, ["late read", "late revoke", "write", "after the stop"]);
+});
+
+test("lifetime: a begin step that throws keeps no other owner from closing and the stop from running its phases", async () => {
+  const lifetime = new Lifetime({ clock: manualClock().clock });
+  const seen: string[] = [];
+  lifetime.own("begin", () => {
+    throw new Error("fails as the stop begins");
+  });
+  lifetime.own("begin", () => void seen.push("closed"));
+  lifetime.own("revoke", () => void seen.push("revoke"));
+  await lifetime.stopWithin(lifetime.deadline(1_800));
+  assert.deepEqual(seen, ["closed", "revoke"]);
+  lifetime.own("begin", () => {
+    throw new Error("fails once the stop has begun");
+  });
+});
+
 test("lifetime: a hook handler's bound is measured on the lifetime's clock, the one its deadline ends it on", async () => {
   const { clock, advance } = manualClock();
   const lines: string[] = [];

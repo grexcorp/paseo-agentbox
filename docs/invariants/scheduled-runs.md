@@ -169,9 +169,9 @@ tried every start position in a run of spaces.
 
 - "a run's first answer is read no further than ANSWER_MAX code units, never splitting a character" in
   `test/sb-core.test.ts`
-- "firstLine, isSilent and reportLine take linear time on an answer of up to 1e6 spaces between two words" and
-  "firstLine keeps the whitespace inside a line and trims it around, also on a long line" in `test/sb-answer.test.ts`;
-  the helpers in OT1.
+- "firstLine, isSilent and reportLine take linear time on an answer of up to 1e6 spaces between two words, alone and
+  before the first word" and "firstLine keeps the whitespace inside a line and trims it around, also on a long line" in
+  `test/sb-answer.test.ts`; the helpers in OT1.
 
 ### SR10
 

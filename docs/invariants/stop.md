@@ -1,6 +1,6 @@
 # Stop
 
-Code: `server/stop.ts`, `server/data-dir.ts`, `server/credential-store.ts`, `server/plugin.ts`
+Code: `server/stop.ts`, `server/lifetime.ts`, `server/data-dir.ts`, `server/credential-store.ts`, `server/plugin.ts`
 
 In `test/stop.test.ts`. The plugin does not rely on Paseo to stop calling it, nor to drop what the plugin
 calls after its stop. One stop object (`PluginStop`) has two moments: the stop *begins* when Paseo asks the
@@ -10,9 +10,9 @@ usage source, settings listeners, notifications, and Paseo's API as handlers get
 `PASEO_CALLS`. Paseo's CLI, the one way to Paseo's schedules, is started only by `PaseoCli` (`server/paseo-cli.ts`),
 which gets the same stop. Every file the plugin writes or deletes goes through `DataFolder`. P1 calls every RPC and every
 hook the plugin registered, P1 and P3 every Paseo call the plugin can make, and P1 and P3 every write `DataFolder`
-offers, so one added later is covered without a change to the tests. P5's check of the waits on the stop path reads the source
-instead: it covers the stop path's functions named in the test, so a function added to the stop path is covered
-only once it is named there.
+offers, so one added later is covered without a change to the tests. The stop itself is `Lifetime.stopWithin`: every
+owner of work that must end with the plugin registers with the lifetime where it is created (`Lifetime.own`), so one
+added later is waited for without a change to the stop (P5).
 
 ### P1
 
@@ -120,16 +120,22 @@ The same holds for the proxy CA and its record: a CA file its record does not de
 
 ### P5
 
-The stop returns within its time whatever an outside call on its path does, as far as a source check of the stop path's
-functions reaches: in `nextStart`, `stopping` and the stop function `stopPlugin` (`server/plugin.ts`), every await and
-every returned call goes through the lifetime's bounded wait (`stop.wait`) under the stop's deadline (in `nextStart`,
-the read's own share, made with the stop's deadline so that it also ends when the turn begins before the stop's time
-is up), passes the stop's deadline or signal or calls another of these functions; an
-`await using` declaration, whose disposal nothing bounds, fails the check.
-The check names each expression that holds the signal there and the one binding of each name it goes through (an
-assignment to one, also through a type assertion or `!`, fails it), and fails when one of these functions binds a name
-it reads (`stop`, `timeoutSignal`, `limitOf` or one of these functions) itself; the functions
-these call are not part of it, and keep to the stop's time only as far as they keep to the signal they get.
+The stop returns within its time whatever an outside call on its path does. The stop is `Lifetime.stopWithin`
+(`server/lifetime.ts`), and the plugin's stop function (`stopPlugin` in `server/plugin.ts`) only makes the stop's
+deadline (`STOP_BUDGET_MS`) and calls it. Each owner registers where it is created (`Lifetime.own`), with a phase and its
+step: at `begin` the box command and the Paseo CLI runner kill their runs, the plugin ends its upkeep timer and its
+settings subscription; then, in the order of `STOP_PHASES`, `read` (the sessions' turn under the host lock reads the
+settings the stop decides with), `revoke` (the rest of that turn: every session and the checks for leftovers),
+`write` (the proxy CA and the untrusted store wait for the calls under way, then for the writes they handed in; the
+Claude accounts and the Switchboard part close) and `report` (what the stop revoked, or what may stay active).
+The stop waits for each phase only through the stop's deadline, so no owner holds it past its time (only `PluginStop.end`, see *Narrowed*); a step's error is
+dropped, and every step is started also once the time is up, so each owner closes.
+The owners the plugin builds (the proxy CA store, the untrusted store, the Claude accounts, the Switchboard part, the
+box command and the Paseo CLI runner) take `Owners`, which offers nothing but `own`, so each reaches the clock and the
+stop's state only by registering. The type does not keep a new part from taking the whole `Lifetime` instead: the
+session manager does (the plugin registers the sessions' steps for it), and stage 2 of the Switchboard part takes a
+part of it and closes within the part's own step; a part that does so and holds work past a call is left to review.
+A step registered once the stop has started its phase runs at once, with the stop's deadline, and is not waited for.
 The read of the settings the stop decides with takes at most a small share of that time (`STOP_READ_MS`, from when it
 begins), and the stop's time ends it too; the revocations run in the stop's remaining time, or in a time of their own
 once it is up: a read that does not answer in its share or before the stop's time is up, fails or throws counts as
@@ -146,8 +152,8 @@ says that what the stop could not look for, named as the connection in use at th
 (the next start's check still looks when it uses the same connection).
 A turn that launches held up past the stop's time still decides from its own read, within its own small share, as its
 revocations get a time of their own: a client the saved settings replaced is retired then.
-*Narrowed:* the stop function's last step, `PluginStop.end`, waits for the writes under way without a deadline (each a
-few file operations, see P3); it is the source check's one named exception, `stop.end()`.
+*Narrowed:* the stop's last step, `PluginStop.end`, waits for the writes under way without a deadline (each a few file
+operations, see P3).
 
 **Test:**
 
@@ -166,18 +172,12 @@ few file operations, see P3); it is the source check's one named exception, `sto
   also when a launch ends just after"
 - "P5: a stop a launch holds up past its time says what may stay active, naming the connection in use"
 - "P5: a stop's turn that launches hold up past its time still reads the settings and retires a client they replaced"
-- "P5: no await or returned call in the stop path's functions waits without the stop's deadline, except stop.end()",
-  with the check's own tests "P5: the stop path's source check finds a signal variable that does not hold the stop's
-  signal"
-- "P5: the stop path's source check finds a promise a stop-path function returns without the stop's deadline"
-- "P5: the stop path's source check takes only its own functions for stop-path functions"
-- "P5: the stop path's source check finds a helper or a stop-path function that a stop-path function binds itself"
-- "P5: the stop path's source check reads a parameter list with a call in it to its end"
-- "P5: the stop path's source check reads code after a string with // in it"
-- "P5: the stop path's source check finds a parameter of a method, accessor or constructor that shadows the stop's
-  signal"
-- "P5: the stop path's source check counts an await using as a wait without a deadline"
-- "P5: the stop path's source check finds the stop's deadline assigned through a type assertion or a non-null assertion"
+- "lifetime: the stop runs its phases in order, each once every owner of the one before has ended, and then is over",
+  "lifetime: an owner that hangs is cut at the stop's deadline, and the later phases still run, as does one whose step
+  fails", "lifetime: an owner's begin step runs as the stop begins, at once for one that registers after it began, and
+  only once", "lifetime: a begin step that throws keeps no other owner from closing and the stop from running its
+  phases", "lifetime: a step registered once the stop has started its phase runs at once and is not waited for" in
+  `test/lifetime.test.ts`
 
 Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
 agent reload that Paseo is still carrying out when the stop begins or returns may take effect afterwards; the
