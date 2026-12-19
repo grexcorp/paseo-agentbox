@@ -1453,13 +1453,13 @@ const removedInputs = ({ projects: n, rules, records }: { projects: number; rule
 };
 
 /*
- * Input shapes of the removed projects' lines (docs/classes/more-than-linear-work.md): Paseo's projects, the rules and
- * the records by project each grow in their own case, the others short (`REMOVED_SHORT`), and then all three together,
- * as a removed project looks up its rules and their projects' titles; the rules and the records go a hundred times past the
- * caps the schema holds. The hit at the end or missing: the removed projects are in no list, the rules name the last
- * listed projects. Shared keys: every rule is of one removed project, so its bucket of rules to and from it holds them
- * all. Duplicates: each removed project of the records is in both records by project, and past the projects the rules
- * name them again. Chains do not apply: a rule refers to projects, not to another rule.
+ * Input shapes of the removed projects' lines (docs/classes/more-than-linear-work.md): Paseo's projects, the rules
+ * and the records by project each grow in their own case, the others short (`REMOVED_SHORT`), and then all three
+ * together, as a removed project looks up its rules and their projects' titles; the rules and the records go a
+ * hundred times past the caps the schema holds. The hit at the end or missing: the removed projects are in no list,
+ * the rules name the last listed projects. Shared keys: every rule is of one removed project, so its bucket of rules
+ * to and from it holds them all. Duplicates: each removed project of the records is in both records by project, and
+ * past the projects the rules name them again. Chains do not apply: a rule refers to projects, not to another rule.
  */
 const REMOVED_SHORT = { projects: 10, rules: 2, records: 1 };
 const REMOVED_CASES: ReadonlyArray<{
@@ -1502,17 +1502,18 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
 
 /*
  * Input shapes of the N17 test (docs/classes/more-than-linear-work.md). The agent's options and the default agent:
- * Paseo's providers, a provider's models and its modes each grow in their own case, a hundredfold to 100000, as none of them
- * has a cap; the hit at the end, the provider, model and mode asked for are the last listed, the default model last, and plan
- * mode last or missing; duplicates, each provider, model and mode is listed twice (`manyLists`); shared keys and chains
- * do not apply, they have no bucket and no reference. The map's least width reads the count of the accounts and of the
- * services and walks the routes once: the routes grow a hundred times past their cap, which the model does not hold
- * itself, and the projects, of which it reads nothing, grow a hundredfold up to their cap; the accounts stay at their cap (`MAX_ACCOUNTS`, in
- * `bigModel`), the schema's bound for the class (docs/classes/more-than-linear-work.md); it has no lookup, so the hit's
- * place, shared keys, duplicates and chains do not apply. The tab's projects: Paseo's projects grow a hundredfold;
- * shared keys, half of them in one folder group and one name group; the hit at the end, the groups come in the reverse
- * order of the projects; duplicates and chains do not apply, as Paseo lists a project once per grouping and no project
- * refers to another.
+ * Paseo's providers, a provider's models and its modes each grow in their own case, a hundredfold to 100000, as none
+ * of them has a cap; the hit at the end, the provider, model and mode asked for are the last listed, the default
+ * model last, and plan mode last or missing; duplicates, each provider, model and mode is listed twice
+ * (`manyLists`); shared keys and chains do not apply, they have no bucket and no reference. The map's least width
+ * reads the count of the accounts and of the services and walks the routes once: the routes grow a hundred times
+ * past their cap, which the model does not hold itself, and the projects, of which it reads nothing, grow a
+ * hundredfold up to their cap; the accounts stay at their cap (`MAX_ACCOUNTS`, in `bigModel`), the schema's bound
+ * for the class (docs/classes/more-than-linear-work.md); it has no lookup, so the hit's place, shared keys,
+ * duplicates and chains do not apply. The tab's projects: Paseo's projects grow a hundredfold; shared keys, half of
+ * them in one folder group and one name group; the hit at the end, the groups come in the reverse order of the
+ * projects; duplicates and chains do not apply, as Paseo lists a project once per grouping and no project refers to
+ * another.
  */
 const PICK_SIZES = [1000, 100_000];
 const TAB_PROJECTS_SIZES = [1000, 10_000, 100_000];
