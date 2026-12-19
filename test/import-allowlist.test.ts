@@ -1092,6 +1092,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ConnectionTestResult",
       "ProjectStatus",
       "ProxyCaStatus",
+      "StarterLine",
       "boxActionRpc",
       "catalogRpc",
       "credentialsRpc",

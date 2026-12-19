@@ -214,6 +214,11 @@ export function dialogShown<D extends { kind: string }>(dialog: D | null, clear:
 export interface BoxesView {
   /** Instead of box data, when the host has no box overview. */
   note: string | null;
+  /**
+   * The line about the hardened starter, with the danger tone when nothing starts; null without a starter or before
+   * the first answer.
+   */
+  starter: { text: string; hint: string; tone: "neutral" | "danger" } | null;
   /** "3 running · 2 stopped"; null without box data. */
   counts: string | null;
   /** When the list was read, in the reader's time. */
@@ -508,8 +513,11 @@ export function boxesView(
     return nth === 1 ? boxKey(name)! : `${boxKey(name)!}/${nth}`;
   };
   /** The sections of the rows, and what the groups offer. */
-  const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice">): BoxesView => ({
+  const starter = answer.state === "read" ? answer.value.starter : null;
+  const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice" | "starter">): BoxesView => ({
     ...view,
+    starter:
+      starter === null ? null : { ...BOX_TEXTS.starter[starter], tone: starter === "refused" ? "danger" : "neutral" },
     sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
     groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
     groupsNotice:

@@ -326,6 +326,11 @@ function TopLine({
         ) : null}
         {view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}
       </SummaryLine>
+      {view.starter !== null ? (
+        <AttentionCard theme={theme} lines="strong" tone={view.starter.tone}>
+          <SettingsRow label={view.starter.text} hint={view.starter.hint} />
+        </AttentionCard>
+      ) : null}
       {view.note !== null ? (
         <SettingsSection title={BOX_TEXTS.tab}>
           <AttentionCard theme={theme} lines="strong" tone="neutral">

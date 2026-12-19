@@ -437,7 +437,9 @@ group or others", "is not a regular file", "is not an absolute PATH entry", `can
 cannot be checked on this system". No path and no reason reaches an answer. The started program gets the path as
 written, or for a bare name as found on the `PATH`, as its argv[0], so a program behind a link sees the name it was
 started by (a script's interpreter is handed the checked file instead, by the system). Paseo's CLI goes through the
-same check by its bare name (PC8).
+same check by its bare name (PC8). An answer to start also says whether every part the check judged (the file, each
+folder and link on its way, each folder of the `PATH`) belongs to root; the hardened starter is called hardened by
+that answer only (LW4).
 
 **Test:**
 
@@ -449,7 +451,9 @@ same check by its bare name (PC8).
   absolute path) is started only when every folder of the PATH it gets is safe",
   "B26: for any owners and modes along /x/y/box, the program starts exactly when every part is safe, else the first
   unsafe part from the top is named", "B26: for any PATH, the match is started exactly when no entry of it is
-  empty, relative or unsafe, else the first such entry is named", "B26: the refusals are the documented fixed words" (`test/program-check.test.ts`, over
+  empty, relative or unsafe, else the first such entry is named", "B26: the answer says whether every part it judged
+  belongs to root: the file, its folders, a link on the way and every PATH folder", "B26: the refusals are the
+  documented fixed words" (`test/program-check.test.ts`, over
   a file system in memory)
 - "B26: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why
   once; once repaired the next read lists" (`test/box-source.test.ts`)

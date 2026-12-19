@@ -216,6 +216,39 @@ once. A finished job shows for 10 minutes, or until the next job for that box; a
 kept, the oldest go first. The daemon log gets one line per
 finished job, with the action, the box and how it went.
 
+## Hardened starter (optional)
+
+On a host that puts every agent into a box with a starter of its own, name that starter in the daemon's
+environment, never in the plugin's settings (see [Security](security.md#hardened-starter)):
+
+```ini
+[Service]
+Environment=AGENT_VAULT_BOX_STARTER=/usr/local/bin/box-enter
+```
+
+The value is an absolute path. With it, the plugin starts every agent (each open, also to read the history), every
+terminal (also the scripts and services of `paseo.json`, which Paseo starts as terminals, and a terminal without a
+command, where Paseo starts the daemon's shell) and every worktree setup and teardown command of `paseo.json` as:
+
+```text
+<AGENT_VAULT_BOX_STARTER> --wrap -- <command> <args>...
+```
+
+That is the whole contract. The starter gets no variable names and no project from the plugin: it keeps its own list
+of variables and takes the project from the working folder (`PASEO_AGENT_CWD`, or the working directory). Paseo
+starts it without a shell and hands it the daemon's whole environment, so its own list of variables is a must. The
+command after `--` may be the starter itself (when Paseo's provider command is the starter too); the plugin does not
+refuse that. The box command (`AGENT_VAULT_BOX_COMMAND`) is independent of it: either, both or neither may be set.
+
+Before each start the starter goes through the same check as every program the plugin starts (invariant B26), with
+the daemon's `PATH`. When the check refuses it, nothing starts: Paseo shows *Agent Vault: the box starter set up on
+this computer did not pass the check, so nothing starts. The daemon log says why.* and the daemon log has the line
+`<hook>: box starter refused, nothing starts: <path> <reason>`. The *Boxes* tab says *Hardened* only when the starter,
+every folder on its way and every folder of the daemon's `PATH` belong to root; otherwise it shows the Stage 1
+boundary (the starter passed the check, but something on its way belongs to the daemon's user). A provider that
+cannot start behind a wrap fails the open in Paseo itself. In box mode the daemon gets a clean environment, so the
+variable does not reach it there and nothing is wrapped.
+
 ## Paseo CLI
 
 Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them (the

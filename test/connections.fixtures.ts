@@ -44,7 +44,16 @@ export const box = (name: string, state = "running"): Box => ({
 /** A box list as read: the answer of the boxes call. */
 export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResult> => ({
   state: "read",
-  value: { available: true, boxes, skipped: 0, profiles: null, checkedAt: iso(CHECKED), jobs: [], ...patch },
+  value: {
+    available: true,
+    boxes,
+    skipped: 0,
+    profiles: null,
+    checkedAt: iso(CHECKED),
+    jobs: [],
+    starter: null,
+    ...patch,
+  },
 });
 
 const PROJECTS: TabProject[] = [

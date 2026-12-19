@@ -316,6 +316,12 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`) (premise `last-run-at-run-end`: `packages/server/src/server/schedule/service.ts`), can a run still end without an agent,
   and does a deleted run agent still leave `lastRunAt` as it was? A change of any, or a run's agent in `ls`, is a
   question for the list's last run and that limit.
+- **Paseo, the launch wrap** (`server/launch-wrap.ts`, S5's hardened starter): the three launch hooks
+  (`agent.open.before`, `terminal.create.before`, `command.run.before`) take a `wrap` (`PluginLaunchWrap`) and Paseo
+  starts `[...wrap, command, ...args]` without a shell, the first element an absolute path; a later hook that returns
+  another wrap fails the operation ("cannot change a wrap an earlier hook selected"); a provider whose snapshot entry
+  has no `launchWrap: true` fails the open (`LaunchWrapUnsupportedError`), so a wrapped start never runs unwrapped. A
+  change to any of these is a question for the wrap's closed failure and the contract in docs/setup.md.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo
   does not know is no longer refused; Paseo drops the field and writes a warning to its log (launch fields such
   as `env` in the wrong hook are still refused), so a misspelt field fails silently. A plugin marked `required`

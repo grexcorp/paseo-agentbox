@@ -193,8 +193,14 @@ export const deleteCredentialsRpc = defineRpc({
  * Standard, read with the list; null when there is no list or the profile list failed (also when
  * the box command knows no profiles), so the app offers no profile or memory change then. `jobs`
  * are the box actions under way and those that ended in the last 10 minutes (one per box, the
- * latest), read after the list.
+ * latest), read after the list. `starter` is the line the tab shows for the hardened starter
+ * (`AGENT_VAULT_BOX_STARTER`, server/launch-wrap.ts): `hardened` when every part the program check judged belongs to
+ * root, `boundary` when the starter passed the check but a part belongs to the daemon's user, `refused` when the check
+ * refused it and nothing starts; null without a starter.
  */
+export const STARTER_LINES = ["hardened", "boundary", "refused"] as const;
+export type StarterLine = (typeof STARTER_LINES)[number];
+
 export const boxesRpc = defineRpc({
   name: "agent-vault.boxes",
   input: z.object({}),
@@ -206,6 +212,7 @@ export const boxesRpc = defineRpc({
     profiles: cappedArray(boxProfileSchema, MAX_PROFILES).nullable(),
     checkedAt: z.string(),
     jobs: z.array(boxJobSchema),
+    starter: z.enum(STARTER_LINES).nullable(),
   }),
 });
 export type BoxesResult = z.output<typeof boxesRpc.output>;

@@ -50,6 +50,7 @@ import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-acc
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
+import { LaunchWrap, starterLine } from "./launch-wrap";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
@@ -238,6 +239,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
   const boxes = new BoxSource({ command: boxCommand, log, now });
   const boxActions = new BoxActions({ command: boxCommand, log, now });
+  // The hardened starter, from the daemon's environment only; decides the wrap of every start of the launch hooks.
+  const launchWrap = new LaunchWrap({ daemonEnv, log });
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(host, {
     lifetime: stop,
@@ -645,7 +648,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.addHook(
     "agent.open.before",
     async ({ request }, { paseo }) => {
-      if (request.purpose === "history") return undefined;
+      // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
+      const wrap = launchWrap.named ? await launchWrap.wrapFor("agent.open.before") : undefined;
+      const wrapped = wrap ? { wrap } : {};
+      if (request.purpose === "history") return wrap ? { ...request, ...wrapped } : undefined;
       // The Claude account and the session are decided side by side; neither waits for the other.
       const [account, granted] = await Promise.all([
         claude.accountForOpen(paseo, request).catch((error: unknown) => {
@@ -656,9 +662,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       ]);
       if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
       else manager.untrackAgent(request.agentId);
-      if (!granted && !account) return undefined;
+      if (!granted && !account) return wrap ? { ...request, ...wrapped } : undefined;
       const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
-      return { ...request, env };
+      return { ...request, env, ...wrapped };
     },
     { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS) },
   );
@@ -668,10 +674,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     "terminal.create.before",
     async ({ request }, { paseo }) => {
       claude.seen(paseo);
+      // A terminal without a command too: Paseo starts the daemon's shell behind the wrap.
+      const wrap = launchWrap.named ? await launchWrap.wrapFor("terminal.create.before") : undefined;
+      const wrapped = wrap ? { wrap } : {};
       const granted = await grant(paseo, request.workspaceId, request.env);
-      if (!granted) return undefined;
+      if (!granted) return wrap ? { ...request, ...wrapped } : undefined;
       manager.trackTerminal(granted.projectId, granted.session.id);
-      return { ...request, env: granted.env };
+      return { ...request, env: granted.env, ...wrapped };
     },
     { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget },
   );
@@ -679,9 +688,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     "command.run.before",
     async ({ request }, { paseo }) => {
       claude.seen(paseo);
+      // A worktree's setup and teardown from `paseo.json`: Paseo starts the command's shell behind the wrap.
+      const wrap = launchWrap.named ? await launchWrap.wrapFor("command.run.before") : undefined;
+      const wrapped = wrap ? { wrap } : {};
       const granted = await grant(paseo, request.workspaceId, request.env);
-      if (!granted) return undefined;
-      return { ...request, env: granted.env };
+      if (!granted) return wrap ? { ...request, ...wrapped } : undefined;
+      return { ...request, env: granted.env, ...wrapped };
     },
     { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget },
   );
@@ -843,8 +855,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Never an error: without a box list the answer says it is not available, and the log says why.
   // The jobs are read after the list, so an action that ended shows with the list it left.
   host.handle(boxesRpc, async () => {
-    const list = await boxes.read();
-    return { ...list, jobs: boxActions.list() };
+    const [list, mode] = await Promise.all([boxes.read(), launchWrap.mode()]);
+    return { ...list, jobs: boxActions.list(), starter: starterLine(mode) };
   });
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the argv

@@ -1,6 +1,7 @@
 import { NO_BOX, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
+import type { StarterLine } from "../shared/rpc";
 import { asWritten } from "./ui-texts";
 
 /*
@@ -28,6 +29,24 @@ export const BOX_TEXTS = {
   loading: "Reading the box list",
   noOverview: "No box overview on this host",
   noOverviewHint: "The daemon has no box command set, or it did not answer; the daemon log says which.",
+  /**
+   * The line about the hardened starter (`AGENT_VAULT_BOX_STARTER`), by `BoxesResult.starter`: what the boxes protect
+   * on this computer in plain words first, the reason behind it as the hint.
+   */
+  starter: {
+    hardened: {
+      text: "Hardened: agents start through this computer's box starter",
+      hint: "The starter and every folder on its way belong to the system (root), so nothing running as Paseo can change it.",
+    },
+    boundary: {
+      text: "Stage 1: agents start in boxes, but this computer is not hardened",
+      hint: "The box starter, this plugin and Paseo belong to the same user, so a program running as that user could change them. Keys stay in the Agent Vault proxy either way.",
+    },
+    refused: {
+      text: "Agents can't start: the box starter didn't pass the check",
+      hint: "Nothing starts until whoever set up this computer fixes it. The daemon log says why.",
+    },
+  } satisfies Record<StarterLine, { text: string; hint: string }>,
   noBoxes: "No boxes yet",
   counts: (running: number, stopped: number, broken: number) =>
     [`${running} running`, `${stopped} stopped`, ...(broken > 0 ? [`${broken} not working`] : [])].join(" · "),
