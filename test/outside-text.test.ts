@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { boundText, trimAscii, withoutTrailing } from "../shared/outside-text";
-import { underOnLongText } from "./linear-cost";
+import { linearOnLongText } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 /** Text of the characters the helpers tell apart: ASCII whitespace, other whitespace, slashes, a surrogate pair. */
@@ -52,14 +52,14 @@ test("boundText keeps text up to its bound as it is, and cuts longer text to its
   );
 });
 
-test("the helpers are linear: up to 1e6 characters of what each takes, between two words, under 100 ms each", () => {
-  underOnLongText("trimAscii", (n) => ` x${" ".repeat(n)}y `, trimAscii);
-  underOnLongText(
+test("the helpers are linear: up to 1e6 characters of what each takes, between two words", () => {
+  linearOnLongText("trimAscii", (n) => ` x${" ".repeat(n)}y `, trimAscii);
+  linearOnLongText(
     "withoutTrailing",
     (n) => `x${"/".repeat(n)}y/`,
     (t) => withoutTrailing(t, "/"),
   );
-  underOnLongText(
+  linearOnLongText(
     "boundText",
     (n) => "x".repeat(n),
     (t) => boundText(t, 64 * 1024),

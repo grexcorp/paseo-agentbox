@@ -40,17 +40,17 @@ and services counts unknown (null) while their settings are not ready.
 A document still loading reads as loading; an error, values that do not match or no values read as not readable.
 How each project gets its account is worded from the accounts' cards made once per model (`claudeProjectViews` in
 `client/boxes-view.ts`, the Boxes tab's `claudeProjectView` for many projects), and its account is found by name in a
-map made once, never by a walk over the accounts per project, so the model at the schema's limits (1000 projects with
-50 services each, none shared, and an account of their own out of 20, each with a token date) stays within a fixed
-budget.
+map made once, never by a walk over the accounts per project, so the model's work grows linearly with its lists: from
+5000 to 50000 projects, and on 20 projects from 50 to 2000 services each, past their caps, none shared, each project
+with an account of its own out of 20 and a token date.
 
 **Test:**
 
 - "N1: the model has every project of the host once, sorted by title, and counts what it lists", plus "the model while a
   settings document loads or cannot be read: unknown, never none" and "a settings document as Paseo hands it: loading
   while it loads; an error, values that do not match or no values cannot be read"
-- "N1: the model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services each,
-  none shared, and an account of their own out of 20, each with a token date"
+- "N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown
+  past their caps, none shared, each project with an account of its own out of 20, each with a token date"
 
 ### N2
 
@@ -89,9 +89,9 @@ With a search, every list shows exactly the projects the search finds (as [the
 reference](../reference.md#the-connections-tab) describes it), and an empty list says why, in one sentence or in a notice.
 By Claude accounts and by services the projects of each account's and each entry's section are found through one index
 (`projectIndex` in `client/connections-model.ts`, N10), made of the projects the search finds, never by a walk over the
-projects per account or entry (*No account* and *No services* are one pass over them each), so the list at the schema's
-limits (1000 projects with 50 services each, none shared, and 500 routes) stays within a fixed budget in each of its
-four orders.
+projects per account or entry (*No account* and *No services* are one pass over them each), so the list's work grows
+linearly with the projects in each of its four orders: from 100 to 1000 projects with 50 services each, none shared,
+and from 1000 to 10000 without services, each with five routes past their cap.
 
 **Test:**
 
@@ -100,8 +100,9 @@ four orders.
 - "N4: with a search, every list shows exactly the projects whose title holds it, ignoring case and spaces around it"
 - "N4: by Claude accounts and by services every section holds exactly the projects a walk over the projects finds for
   it, in the list's order, for any host and search"
-- "N4: the list of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50 services
-  each, none shared, in each of its four orders, with and without a search, and with every row opened"
+- "N4: the list of a model is made in linear time: 100 and 1000 projects with 50 services each, none shared, and 1000
+  and 10000 without services, with five routes per project grown past their cap, in each of its four orders, with and
+  without a search, and with every row opened"
 
 ### N5
 
@@ -307,8 +308,9 @@ and only the selected node says it is selected; a selection whose item has gone 
 An account's or a service's count is the number of its lines, and its card lists those projects.
 The projects of each account and service are found through one index made once per view, for each kind of key in one
 pass over the projects and their entries, never by a walk over the projects per node (`projectIndex` in
-`client/connections-model.ts`, which the list's sections by account and by service read too, N4), so the view at the
-schema's limits (1000 projects with 50 services each, none shared) stays within a fixed budget.
+`client/connections-model.ts`, which the list's sections by account and by service read too, N4), so the view's work
+grows linearly with the projects: 20, 300 and 1000 projects with 50 services each, none shared, and with five routes per
+project past their cap.
 A project's card is the list's More (`moreView`); a column's note on a settings document that cannot be read is the
 list's notice of it (`noticesOf`), and an account card's active and unused words the list's (`accountFacts`).
 
@@ -319,8 +321,8 @@ list's notice of it (`noticesOf`), and an account card's active and unused words
 - "N10: the counts on the nodes and the cards are the lines they have"
 - "N10: the map's projects per node come from one index: the map with it is exactly the map with a walk over the
   projects per node, for any model and selection"
-- "N10: the map's view of a model at the schema's limits is made in a fixed budget: 100, 300 and 1000 projects with 50
-  services each, none shared, with and without a selection"
+- "N10: the map's view of a model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared,
+  and with five routes per project grown past their cap, with and without a selection"
 - plus the examples "a project selected: its account and services lit, its own lines strong, the rest dimmed, and below
   the list's More of it"
 - "an account selected: its projects and their services lit, with their lines; below its name, count, projects and the
@@ -349,7 +351,8 @@ lanes sorted across and found by binary search, exactly as many as counting pair
 the lines run again only when the lines, the placed nodes or the screen's density changed (it makes the map anew on
 every drawing), not on every drawing: the cache compares the whole of that input, every field of every line and node, by
 one structural compare of plain data, `sameData` (`shared/same-data.ts`), linear in its size, never by a list of fields;
-at the schema's limits (1000 projects with 50 services each, none shared) that stays within a fixed budget.
+the crossings and the lines grow linearly with the projects: 20, 300 and 1000 projects with 50 services each, and with
+five routes per project past their cap.
 A line is drawn as bars across and down and a rounded corner where it turns, 1.5 px faint and 2.5 px strong; on any
 screen density every bar and corner lies on whole device pixels at one stroke width and joins the next flush.
 The strong ones are drawn last; tested in every Paseo theme on the card colour: faint lines at least 1.15:1 and weaker
@@ -386,8 +389,7 @@ and what it relates to ("Claude account Work: 2 projects", "Service github: 5 pr
   dimmed nodes still readable"
 - "N11: the crossings counted by sorted lanes are exactly those counted pair by pair, for any lines, rows and lanes,
   ties too"
-- "N11: the lines of a map at the schema's limits are worked out in a fixed budget: crossings and routes at 20, 300 and
-  1000 projects with 50 services each"
+- "N11: the lines of a map are worked out in linear time: crossings and routes at 20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap"
 - "N11: a drawing again with the same data does not work the lines out again, though the screen makes the map anew on
   every drawing"
 - "N11: the lines are worked out once per change of what they read: MapLines keeps its routesOnce across drawings and
@@ -466,7 +468,7 @@ odd rows (routes out above where the account's line arrives, routes in below it,
 row, never by trying orders) and a lane of its own left of the projects, the shortest nearest them; a project's node is
 as tall as its ports need (`projectNodeHeight`), a route within it a mark on its node, and a project with a route that
 does not work the Needs a look mark, said by its label; a route's line is in its state's colour (`routeLineColor`).
-A project with 40 routes out is laid out in the budget of one with 4.
+A project's ports are laid out in work that grows linearly with its routes: one with 40 routes out against one with 4.
 
 **Test:**
 
@@ -497,8 +499,8 @@ A project with 40 routes out is laid out in the budget of one with 4.
   projects it shows, with its ports, its lane and its state", "N13: route lines on screen: each leaves its sender's left
   edge and reaches its receiver's, on odd rows a port apart from where the account's line arrives, on a lane of its own
   between the accounts' lanes and the projects, the shortest nearest them", "N13: a project with 40 routes out lays out
-  its ports in a fixed small budget, as one with 4 does" (4 and 40 routes, 15 ms each, the view and the lines), "the
-  gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a
+  its ports in linear time, against one with 4" (the view and the lines, `linearOnLongList` in `test/linear-cost.ts`),
+  "the gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a
   margin between them", "a project's node is as tall as its ports need (projectNodeHeight of the map's ports), the
   others keep their least height; a route within a project shows by its mark in its state's colour", "a project with a
   route that does not work: its map node has the Needs a look mark, and its label says so; none without such a route"
