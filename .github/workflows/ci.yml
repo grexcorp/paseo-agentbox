@@ -25,7 +25,12 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm run setup
-      - run: npm run check
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --half=others
+      - run: npm test -- --half=costs
+      - run: npm run smoke
 
   # The build again, without node_modules, as the daemon builds the installed package (it has no dependencies):
   # an import that only a devDependency resolves fails here and not first on the host.
