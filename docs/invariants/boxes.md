@@ -448,8 +448,9 @@ same check by its bare name (PC8).
   once; once repaired the next read lists" (`test/box-source.test.ts`)
 - "B26: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs
   its path and why once; once repaired it runs" (`test/box-actions.test.ts`)
-- "B26: a stop that begins while the program check runs starts nothing: the box command", "B26: a cancel while the
-  program check runs ends the run with nothing started" (`test/child-run.test.ts`)
+- "B26: a stop that begins while the program check runs starts nothing: the box command", "B26: a stop that begins
+  while the program check runs starts nothing: Paseo's CLI", "B26: a cancel while the program check runs ends the run
+  with nothing started" (`test/child-run.test.ts`)
 - "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
   PATH, as its argv[0]: the box command's form and Paseo's CLI's" (`test/child-run.test.ts`)
 

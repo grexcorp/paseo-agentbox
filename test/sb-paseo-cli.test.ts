@@ -44,7 +44,7 @@ function host(behavior = "echo") {
   const dir = mkdtempSync(join(tmpdir(), "av-paseo-cli-"));
   const bin = join(dir, "bin");
   const home = join(dir, "home");
-  mkdirSync(bin);
+  mkdirSync(bin, { mode: 0o755 });
   mkdirSync(home);
   paseoFixture(bin);
   writeFileSync(join(home, "behavior"), behavior);
@@ -439,7 +439,7 @@ test("PC8: a paseo in a folder group may write, or behind a folder on the PATH g
   for (const withPaseo of [false, true]) {
     const { dir, home, env } = host("echo");
     const early = join(dir, "early");
-    mkdirSync(early);
+    mkdirSync(early, { mode: 0o755 });
     if (withPaseo) paseoFixture(early);
     chmodSync(early, 0o777);
     layouts.push({
@@ -483,7 +483,7 @@ test("PC8: an empty or relative PATH entry before paseo is refused, and nothing 
 test("PC8: a paseo found nowhere on the PATH is no refusal: it cannot start (ENOENT), and nothing is logged", async () => {
   const { dir, home, env } = host("echo");
   const empty = join(dir, "empty");
-  mkdirSync(empty);
+  mkdirSync(empty, { mode: 0o755 });
   for (const PATH of [empty, `${empty}:/nonexistent`]) {
     const missing = await checkedRun({ ...env, PATH }, home);
     assert.deepEqual(missing.result, { ok: false, why: { kind: "not-started", code: "ENOENT" } }, PATH);

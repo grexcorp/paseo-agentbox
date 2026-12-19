@@ -72,7 +72,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
     const dir = runDir();
     const bin = join(dir, "bin");
     const home = join(dir, "home");
-    mkdirSync(bin);
+    mkdirSync(bin, { mode: 0o755 });
     mkdirSync(home);
     paseoFixture(bin);
     writeFileSync(join(home, "behavior"), "echo");
@@ -157,7 +157,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
     {
       const dir = runDir();
       const bin = join(dir, "bin");
-      mkdirSync(bin);
+      mkdirSync(bin, { mode: 0o755 });
       const pidFile = join(dir, "helper.pid");
       programWithHelper(join(bin, "paseo"), pidFile);
       try {
@@ -266,7 +266,7 @@ test("B26: a cancel while the program check runs ends the run with nothing start
 test("B26: a stop that begins while the program check runs starts nothing: Paseo's CLI", async () => {
   const dir = runDir();
   const bin = join(dir, "bin");
-  mkdirSync(bin);
+  mkdirSync(bin, { mode: 0o755 });
   paseoFixture(bin);
   writeFileSync(join(dir, "behavior"), "echo");
   const env = { PATH: `${bin}:${NODE_PATH}`, HOME: dir, PASEO_HOME: dir };
@@ -290,11 +290,13 @@ test("B26: a stop that begins while the program check runs starts nothing: Paseo
 test("B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the PATH, as its argv[0]: the box command's form and Paseo's CLI's", async () => {
   const dir = runDir();
   const bin = join(dir, "bin");
-  mkdirSync(bin);
-  // A link to Node: a program that reads its own argv[0]. A script's interpreter gets the script's path instead, from
-  // the system, whatever argv[0] is.
+  mkdirSync(bin, { mode: 0o755 });
+  // A link to the shell, which names its argv[0] as `$0` with `-c` and its started file in /proc (it lies in root's
+  // folders on every host, where Node may not). A script's interpreter gets the script's path instead, from the
+  // system, whatever argv[0] is.
+  const shell = realpathSync("/bin/sh");
   const link = join(bin, "paseo");
-  symlinkSync(process.execPath, link);
+  symlinkSync(shell, link);
   const lifetime = new Lifetime();
   for (const [form, program, PATH] of [
     ["the box command's form, an absolute path", link, "/usr/bin:/bin"],
@@ -302,7 +304,7 @@ test("B26, PC8: a program behind a symlink starts as the checked file and gets t
   ] as const) {
     const end = await runInGroup({
       program,
-      argv: ["-e", "process.stdout.write(JSON.stringify([process.argv0, process.execPath]))"],
+      argv: ["-c", 'printf "%s\\n%s" "$0" "$(readlink /proc/$$/exe)"'],
       daemonEnv: { PATH },
       allowedEnv: ["PATH"],
       stderr: false,
@@ -311,12 +313,8 @@ test("B26, PC8: a program behind a symlink starts as the checked file and gets t
       whenOver: "fail",
       killGroup: "always",
     }).result;
-    assert.equal(end.kind === "exit" && end.code, 0, form);
-    assert.deepEqual(
-      JSON.parse(end.kind === "exit" ? end.stdout : "null"),
-      [link, realpathSync(process.execPath)],
-      form,
-    );
+    assert.equal(end.kind === "exit" && end.code, 0, `${form}: ${JSON.stringify(end)}`);
+    assert.deepEqual(end.kind === "exit" ? end.stdout.split("\n") : null, [link, shell], form);
   }
 });
 
@@ -345,7 +343,7 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
     const { clock, advance } = manualClock();
     const lifetime = new Lifetime({ clock });
     const dir = runDir();
-    mkdirSync(join(dir, "bin"));
+    mkdirSync(join(dir, "bin"), { mode: 0o755 });
     const program = join(dir, "bin", "paseo");
     const pidFile = join(dir, "pid");
     programThatHangs(program, pidFile);

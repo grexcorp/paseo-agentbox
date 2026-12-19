@@ -1244,7 +1244,7 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   // The stand-in program as `paseo` on the PATH, answering as Paseo: the plugin's own runner starts a real program.
   const dir = mkdtempSync(join(tmpdir(), "av-cli-"));
   const bin = join(dir, "bin");
-  mkdirSync(bin);
+  mkdirSync(bin, { mode: 0o755 });
   paseoFixture(bin);
   writeFileSync(join(dir, "behavior"), "paseo");
   const starts = () => readFileSync(join(dir, "runs"), "utf8").split("\n").length - 1;

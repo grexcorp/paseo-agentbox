@@ -43,7 +43,7 @@ function real(behaviour: Behaviour): Adapter {
   const dir = mkdtempSync(join(tmpdir(), "av-cli-contract-"));
   const bin = join(dir, "bin");
   const home = join(dir, "home");
-  mkdirSync(bin);
+  mkdirSync(bin, { mode: 0o755 });
   mkdirSync(home);
   paseoFixture(bin);
   writeFileSync(join(home, "behavior"), behaviour === "flood" ? "big-stdout" : behaviour);
