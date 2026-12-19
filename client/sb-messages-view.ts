@@ -34,6 +34,7 @@ import {
 import { openThread } from "./sb-threads-view";
 import {
   listenerFit,
+  listenerTrouble,
   ROUTE_TEXTS,
   routeRules,
   routes,
@@ -358,9 +359,9 @@ export function routeStates(values: Settings, reads: MessagesReads): RouteState[
  * document gives the job here (the listener's own read then says what is received), else still read or not known.
  */
 function phaseFor(values: Settings, status: Known<JobRead>): PhaseKey {
-  const { key } = phaseView(values, status);
+  const { key, settingsWritable } = phaseView(values, status);
   if (key !== "reading" && key !== "failed") return key;
-  return values.activeIn !== "not-here" ? "done" : key;
+  return settingsWritable ? "done" : key;
 }
 
 /** A checklist item that waits for where the job is, while that is still read or can't be read. */
@@ -380,13 +381,13 @@ function listenerItem(values: Settings, listener: Known<ListenerStatus>): Pick<C
   const fit = listenerFit(values, status, true);
   if (fit === "matches") return { state: "done", hint: null };
   if (fit === "moving") return { state: "checking", hint: null };
-  if (status.state !== "not-listening") return { state: "todo", hint: L.other };
+  const trouble = listenerTrouble(status);
   const hint =
-    status.reason === "missing"
+    trouble === "missing"
       ? L.missing
-      : status.reason === "address" || status.reason === "port"
+      : trouble === "refused"
         ? L.refused
-        : status.reason === "bind-failed"
+        : trouble === "bind-failed"
           ? L.bindFailed
           : L.other;
   return { state: "todo", hint };
@@ -581,8 +582,7 @@ export function messagesTile(
     values.listenAddress !== null &&
     values.listenPort !== null &&
     reads.listener.state === "read" &&
-    reads.listener.value.state === "not-listening" &&
-    reads.listener.value.reason !== "missing";
+    (listenerTrouble(reads.listener.value) ?? "missing") !== "missing";
   if (stopped) return tile("danger", "Problem", T.notReceived);
   // Routes that exist and do not work are no step left: they need a look.
   const todo = items.filter(

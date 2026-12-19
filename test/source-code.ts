@@ -374,3 +374,18 @@ export function returnedJsx(fn: ts.FunctionLikeDeclaration): Jsx[] {
     ts.isReturnStatement(n) && own(n) && n.expression !== undefined ? [jsx(n.expression)] : [],
   );
 }
+
+/** The named function a node stands in. */
+export function holderOf(node: ts.Node): string {
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    if (ts.isFunctionDeclaration(at) && at.name !== undefined) return at.name.text;
+    if (
+      ts.isVariableDeclaration(at) &&
+      ts.isIdentifier(at.name) &&
+      at.initializer !== undefined &&
+      (ts.isArrowFunction(at.initializer) || ts.isFunctionExpression(at.initializer))
+    )
+      return at.name.text;
+  }
+  return "(top)";
+}

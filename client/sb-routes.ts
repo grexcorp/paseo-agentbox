@@ -44,6 +44,31 @@ export function listenerFit(
   return listener.reason === "bind-failed" && bindRetried(listener.code) ? "retrying" : "settled";
 }
 
+/**
+ * Why a listener read does not receive, as the checklist and the Messages tile tell it: its port or address missing,
+ * refused (the address or the port), a failed bind, or another reason; null unless it is not listening.
+ */
+export type ListenerTrouble = "missing" | "refused" | "bind-failed" | "other";
+
+export function listenerTrouble(listener: ListenerStatus): ListenerTrouble | null {
+  if (listener.state !== "not-listening") return null;
+  switch (listener.reason) {
+    case "missing":
+    case "bind-failed":
+      return listener.reason;
+    case "address":
+    case "port":
+      return "refused";
+    default:
+      return "other";
+  }
+}
+
+/** The fixed line the part gives for the listener (`listenerStatusRpc`), as the Messages tab shows it. */
+export function listenerLine(listener: ListenerStatus): string {
+  return listener.text;
+}
+
 /** Why a route does not work, besides the notes the server found on its rule. */
 export const ROUTE_TEXTS = {
   off: PHASE_TEXTS.messagesOff,

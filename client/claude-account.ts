@@ -1,6 +1,15 @@
-import { failedCheck, hasRoom, stateFor, type AccountState } from "../shared/claude-model";
+import {
+  failedCheck,
+  hasRoom,
+  modelState,
+  recommend,
+  stateFor,
+  type AccountState,
+  type Reading,
+  type Recommendation,
+} from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
-import { gatewayUrlProblem, type ClaudeSettings } from "../shared/claude-settings";
+import { gatewayUrlProblem, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { checkErrorText, limitNotice, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
@@ -32,6 +41,10 @@ export interface AccountJudgement {
   reason: { text: string; tone: "warning" | "danger" } | null;
   /** Below 70 percent of both limits and lasting until their resets at the recent pace, by the checks alone. */
   room: boolean;
+  /** The account's latest check, whose numbers the card shows; null while it has none. */
+  latest: Reading | null;
+  /** The models at a limit of their own while the account is not, by name, with when each is free again. */
+  limitedModels: Array<{ model: string; until: number }>;
 }
 
 /** Whether accounts are checked at all: a gateway address is set and usable. */
@@ -79,6 +92,30 @@ export function accountJudge(
   return (name) => {
     const state = stateFor(histories, name, now);
     const standing = standingOf(state, gateway);
-    return { state, standing, pill: PILLS[standing], reason: reasonOf(state, gateway, now), room: hasRoom(state) };
+    const checks = status?.models[name] ?? {};
+    // The general state once per account, not once per model: the models and the checks have no cap.
+    const limitedModels =
+      state.kind === "limited"
+        ? []
+        : Object.keys(checks)
+            .sort()
+            .flatMap((model) => {
+              const own = modelState(state, checks[model] ?? [], now);
+              return own.kind === "limited" ? [{ model, until: own.until }] : [];
+            });
+    return {
+      state,
+      standing,
+      pill: PILLS[standing],
+      reason: reasonOf(state, gateway, now),
+      room: hasRoom(state),
+      latest: histories[name]?.at(-1) ?? null,
+      limitedModels,
+    };
   };
+}
+
+/** The account new agents had best get now, by the shared model's recommendation over the accounts' checks. */
+export function recommendation(accounts: readonly ClaudeAccount[], status: ClaudeStatus, now: number): Recommendation {
+  return recommend(accounts, status.histories, now);
 }

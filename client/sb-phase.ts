@@ -1,5 +1,11 @@
 import type { Changed } from "../shared/settings";
-import type { MessagesChange, Refusal, Settings } from "../shared/switchboard/settings";
+import {
+  NOT_HERE,
+  type MessagesChange,
+  type NotHere,
+  type Refusal,
+  type Settings,
+} from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import type { Known } from "./known";
 import type { JobRead } from "./sb-job-reads";
@@ -27,12 +33,20 @@ export type PhaseKey = Phase | "reading" | "failed";
  * Whether the job is this plugin's: unless the document gives it up (*Turn Off*), also where it does not set it yet
  * (the document as Paseo creates it, MT6). What `phaseView` says whether the document's writes are taken by
  * (`settingsWritable`, which Connections goes by). Not exported, so no surface hangs a sentence of its own on its
- * `false` (MT1). With `phaseOf` the only reader of `activeIn` on the client but for the listed
- * reads (test/sb-messages-view.test.ts). While another program holds the listen port the job is not done here yet;
+ * `false` (MT1). With `phaseOf` the only reader of `activeIn` on the client (the import allowlist's raw fields, L12).
+ * While another program holds the listen port the job is not done here yet;
  * the listener's state says so then.
  */
 function jobHere(values: Pick<Settings, "activeIn">): boolean {
   return values.activeIn !== "not-here";
+}
+
+/**
+ * The guard of a write the client makes of the document itself (`saveDraft`), as the part's writes have theirs (MT6):
+ * `NOT_HERE` while the document does not give the job here, which `phaseWorded` words by the phase; else null.
+ */
+export function notHereRefusal(values: Pick<Settings, "activeIn">): NotHere | null {
+  return jobHere(values) ? null : NOT_HERE;
 }
 
 /**

@@ -29,6 +29,7 @@ import { SETTINGS_TABS, useNav } from "./nav";
 import { useMessagesReads } from "./sb-messages-reads";
 import { phaseView, phaseWorded, type PhaseView } from "./sb-phase";
 import { loaded, type Known } from "./known";
+import { listenerLine } from "./sb-routes";
 import { threadsCard, THREADS_TEXTS } from "./sb-threads-view";
 import {
   advancedView,
@@ -534,7 +535,7 @@ function Advanced({
                 label={MESSAGES_TEXTS.listenerStatus}
                 hint={
                   listener.state === "read"
-                    ? listener.value.text
+                    ? listenerLine(listener.value)
                     : listener.state === "reading"
                       ? MESSAGES_TEXTS.tile.checking
                       : MESSAGES_TEXTS.listenerUnread

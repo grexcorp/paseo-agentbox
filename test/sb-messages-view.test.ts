@@ -80,7 +80,7 @@ import {
   type Settings,
 } from "../shared/switchboard/settings";
 import { CLIENT, clientProgram, declaredAt, resolved } from "./client-program";
-import { functionIn, initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
+import { functionIn, holderOf, initializers, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 import { connectionsModel } from "../client/connections-model";
 import { settingsSchema as vaultSchema } from "../shared/settings";
@@ -1551,21 +1551,6 @@ function jobField(declaration: ts.Declaration): string | null {
   return null;
 }
 
-/** The named function a node stands in. */
-function holderOf(node: ts.Node): string {
-  for (let at = node.parent; at !== undefined; at = at.parent) {
-    if (ts.isFunctionDeclaration(at) && at.name !== undefined) return at.name.text;
-    if (
-      ts.isVariableDeclaration(at) &&
-      ts.isIdentifier(at.name) &&
-      at.initializer !== undefined &&
-      (ts.isArrowFunction(at.initializer) || ts.isFunctionExpression(at.initializer))
-    )
-      return at.name.text;
-  }
-  return "(top)";
-}
-
 /** Every read in `file` of a field that says where the job is, followed by its symbol (under any name, destructured or indexed), as `file:function: field`. */
 function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
   const checker = program.getTypeChecker();
@@ -1586,51 +1571,6 @@ function jobReads(program: ts.Program, file: ts.SourceFile): string[] {
   }
   return [...new Set(found)];
 }
-
-/**
- * The reads of where the job is outside client/sb-phase.ts, each for a reason that is no text or lock of a phase (how
- * often the listener is read again goes by `phaseView`, like its query key in client/sb-route-reads.ts; the status's
- * pace is `statusPollMs` in sb-phase.ts): the one place the part's answer becomes a `Known` (`jobKnown`, which says
- * `unread` is not readable and decides nothing else); the writes' own guards on the document as saved (`jobAssigned`, MT6); and
- * the checklist, which while the status is unread says what the document alone says.
- */
-const JOB_READS_ALLOWED = [
-  "sb-job-reads.ts:jobKnown: state",
-  "sb-messages-edits.ts:saveDraft: activeIn",
-  "sb-messages-view.ts:phaseFor: activeIn",
-];
-
-test("MT1: the check of where the job is read finds a read of the job's status or the document's activeIn, however it is written, and nothing else", () => {
-  const head =
-    'import type { z } from "zod";\nimport type { JobStatus, listenerStatusRpc } from "../shared/switchboard/rpc";\nimport type { Settings } from "../shared/switchboard/settings";\nimport type { Known } from "./known";\n';
-  const cases: [string, number][] = [
-    ['declare const s: JobStatus;\nexport const t = s.state === "active" ? "a" : "b";', 1],
-    ["declare const s: JobStatus | undefined;\nexport const t = s?.state;", 1],
-    ["declare const s: JobStatus;\nexport const { state: found } = s;", 1],
-    ['declare const s: JobStatus;\nexport const t = s["state"];', 1],
-    ['declare const k: Known<JobStatus>;\nexport const t = k.state === "read" ? k.value.state : null;', 1],
-    ['declare const v: Settings;\nexport const t = v.activeIn === "agent-vault";', 1],
-    // Look-alikes: another object's fields of the same names, the listener's state, a read's own state.
-    ['const x = { state: "a", activeIn: "x" };\nexport const t = [x.state, x.activeIn];', 0],
-    ["declare const l: z.output<typeof listenerStatusRpc.output>;\nexport const t = l.state;", 0],
-    ["declare const k: Known<JobStatus>;\nexport const t = k.state;", 0],
-  ];
-  const files = cases.map(([body], i) => [join(CLIENT, `job-case-${i}.ts`), head + body] as const);
-  const program = clientProgram(new Map(files));
-  assert.deepEqual(
-    files.map(([path]) => jobReads(program, program.getSourceFile(path)!).length),
-    cases.map(([, n]) => n),
-  );
-});
-
-test("MT1: no client file but sb-phase.ts reads where the job is (the job's state, the document's activeIn) to decide a text or a lock; the listed reads remain", () => {
-  const program = clientProgram();
-  const files = program
-    .getSourceFiles()
-    .filter((f) => f.fileName.startsWith(CLIENT + "/") && !f.fileName.endsWith("/sb-phase.ts"));
-  assert.ok(files.length > 20, String(files.length));
-  assert.deepEqual(files.flatMap((file) => jobReads(program, file)).sort(), JOB_READS_ALLOWED);
-});
 
 // ---- the source check: a sentence about Switchboard only in its tables ------------------------------------------------
 
@@ -1792,10 +1732,7 @@ function phaseUses(
  * export, so no surface hangs a sentence of its own on its `false`), on the client as it is or with `files` read
  * instead (the mutations). The problems found; none when it holds.
  */
-function jobHomeProblems(
-  files: ReadonlyMap<string, string> = new Map(),
-  allowed: readonly string[] = JOB_READS_ALLOWED,
-): string[] {
+function jobHomeProblems(files: ReadonlyMap<string, string> = new Map()): string[] {
   const program = clientProgram(files);
   const client = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
   const name = (f: ts.SourceFile) => f.fileName.slice(CLIENT.length + 1);
@@ -1803,7 +1740,6 @@ function jobHomeProblems(
   // No Connections file reads where the job is itself, and none is allowed to.
   for (const file of client.filter((f) => isConnectionsFile(name(f))))
     problems.push(...jobReads(program, file).map((r) => `reads itself: ${r}`));
-  problems.push(...allowed.filter((r) => isConnectionsFile(r.slice(0, r.indexOf(":")))).map((r) => `allowed: ${r}`));
   // jobHere is not exported, and used in its own home only.
   const phase = client.find((f) => name(f) === "sb-phase.ts")!;
   const checker = program.getTypeChecker();
@@ -1830,7 +1766,12 @@ test("where the job is on the Connections tab: no Connections file reads activeI
   const client = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
   // jobHere is used inside sb-phase.ts alone.
   const calls = client.flatMap((f) => phaseUses(program, f, "sb-phase.ts:jobHere"));
-  assert.deepEqual(calls.sort(), ["sb-phase.ts:phaseOf", "sb-phase.ts:phaseView", "sb-phase.ts:statusPollMs"]);
+  assert.deepEqual(calls.sort(), [
+    "sb-phase.ts:notHereRefusal",
+    "sb-phase.ts:phaseOf",
+    "sb-phase.ts:phaseView",
+    "sb-phase.ts:statusPollMs",
+  ]);
   // The Connections files go by phaseView, through the model, the sheet's view, the listener's read and the route module.
   const views = client
     .filter((f) => isConnectionsFile(f.fileName.slice(CLIENT.length + 1)))
@@ -1922,9 +1863,6 @@ test("the check of where the job is on the Connections tab fails on each planted
     "exported: jobHere",
   ];
   for (const problem of expected) assert.ok(problems.includes(problem), `${problem}\n${problems.join("\n")}`);
-  // A read of where the job is allowed for a Connections file.
-  const allowed = jobHomeProblems(new Map(), [...JOB_READS_ALLOWED, "connections-model.ts:connectionsModel: activeIn"]);
-  assert.deepEqual(allowed, ["allowed: connections-model.ts:connectionsModel: activeIn"]);
 });
 
 // ---- Check Again: everything ------------------------------------------------------------------------------------------

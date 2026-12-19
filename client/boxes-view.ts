@@ -31,7 +31,17 @@ import { count } from "./count";
 import type { ButtonKind } from "./colors";
 import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
 import type { Known } from "./known";
-import { boxLine, boxStates, underWay, type BoxesRead, type BoxLine } from "./box-state";
+import {
+  boxLine,
+  boxListState,
+  boxRuns,
+  boxStateFact,
+  boxStates,
+  jobEnded,
+  underWayNames,
+  type BoxesRead,
+  type BoxLine,
+} from "./box-state";
 
 /*
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
@@ -90,8 +100,7 @@ export const POLL_MS = 60_000;
 export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   if (tab.pending.size > 0) return POLL_FAST_MS;
   if (answer.state !== "read") return POLL_MS;
-  const { jobs, checkedAt } = answer.value;
-  return jobs.some((job) => underWay(job, checkedAt)) ? POLL_FAST_MS : POLL_MS;
+  return underWayNames(answer.value).length > 0 ? POLL_FAST_MS : POLL_MS;
 }
 
 export interface RowNotice {
@@ -273,13 +282,13 @@ function activityOf(name: string, read: BoxesRead, tab: TabState, atProject: boo
   if (job) {
     const key = `job:${name}:${job.startedAt}`;
     const verb = BOX_TEXTS.verbs[job.action];
-    if (job.state === "inUse")
-      notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)), details: null });
-    if (job.state === "refused")
+    const ended = jobEnded(job);
+    if (ended === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)), details: null });
+    if (ended === "refused")
       notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: null });
-    if (job.state === "failed")
+    if (ended === "failed")
       notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
-    if (job.state === "done" && job.action === "new" && !atProject) {
+    if (ended === "done" && job.action === "new" && !atProject) {
       notices.push({ key, tone: "success", text: BOX_TEXTS.ready(called(name)), details: null });
     }
   }
@@ -350,8 +359,8 @@ function boxRow(
     });
     const safe = safePreview(box.preview);
     if (safe !== null) facts.push({ label: BOX_TEXTS.facts.preview, value: safe });
-    facts.push({ label: BOX_TEXTS.facts.state, value: box.state });
-    const running = box.state === "running";
+    facts.push({ label: BOX_TEXTS.facts.state, value: boxStateFact(box) });
+    const running = boxRuns(box);
     if (busy === null && running) preview = safe;
     const next = request({ action: running ? "stop" : "start", name });
     if (next !== null)
@@ -384,8 +393,8 @@ function boxRow(
 
 function countsOf(boxes: readonly Box[]): string {
   if (boxes.length === 0) return BOX_TEXTS.noBoxes;
-  const running = boxes.filter((b) => b.state === "running").length;
-  const broken = boxes.filter((b) => b.state === "dead").length;
+  const running = boxes.filter(boxRuns).length;
+  const broken = boxes.filter((b) => boxLine(b, null)?.dot === "bad").length;
   return BOX_TEXTS.counts(running, boxes.length - running - broken, broken);
 }
 
@@ -476,7 +485,8 @@ export function boxesView(
   groups: GroupsState = NO_GROUPS_STATE,
 ): BoxesView {
   // A name the box list has twice is no row's key: the project is ambiguous, the boxes get none.
-  const twice = answer.state !== "read" || !answer.value.available ? new Set<string>() : namesTwice(answer.value.boxes);
+  const twice =
+    answer.state === "read" && boxListState(answer) === "read" ? namesTwice(answer.value.boxes) : new Set<string>();
   const keys = projectKeys(projects, twice);
   const saved = groups.saved.state === "read" ? groups.saved.value : null;
   const groupOf = saved === null ? null : groupsOf(saved);
@@ -571,7 +581,7 @@ export function boxesView(
   );
   // A name only a job, a request sent or a refusal knows (a box being made, or one that could not be).
   const shown = new Set([...rows, ...others].map((r) => r.name).filter((n) => n !== null));
-  const known = [...list.jobs.map((j) => j.name), ...tab.pending.keys(), ...tab.refusals.keys()];
+  const known = [...read.jobs.keys(), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
     const activity = activityOf(name, read, tab, false);
@@ -589,7 +599,7 @@ export function boxesView(
   return finish({
     note: null,
     counts: countsOf(list.boxes),
-    updated: updatedOf(list.checkedAt, now),
+    updated: updatedOf(read.checkedAt, now),
     skipped: list.skipped === 0 ? null : BOX_TEXTS.skipped(list.skipped),
     canCreate: true,
     projects: rows,
@@ -602,9 +612,8 @@ export function boxesView(
 function takenNames(answer: Known<BoxesResult>, tab: TabState): Set<string> {
   const taken = new Set<string>(tab.pending.keys());
   if (answer.state === "read") {
-    const { boxes, jobs, checkedAt } = answer.value;
-    for (const box of boxes) taken.add(box.name);
-    for (const job of jobs) if (underWay(job, checkedAt)) taken.add(job.name);
+    for (const box of answer.value.boxes) taken.add(box.name);
+    for (const name of underWayNames(answer.value)) taken.add(name);
   }
   return taken;
 }
