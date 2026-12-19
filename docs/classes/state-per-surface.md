@@ -10,6 +10,8 @@ One table keyed by the job's phase (`fresh`, `starting`, `keys-refused`, `done`)
 `client/sb-phase.ts`: other tabs' sentence and jump, the Overview's tiles, the Messages tab's switch hint, Advanced's
 notice and token form, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
 its list and map, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
+A box's dot and word come from one module, `boxStates` in `client/box-state.ts`, which the Boxes tab's rows and the
+Connections model (its list and map) both take; the Connections model does not build the Boxes tab's view model.
 A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
 caller word it, by the phase (`phaseWorded`).
 The server's boundary guesses no cause: the refusals of `token.set` and of an agent schedule's delete and the
@@ -40,6 +42,8 @@ name it; another where the write refuses but the button says nothing.
   sheet), the job card, the listener's line and every refused write, in every phase", "MT1: a text names
   Switchboard only in the listed tables of the app, the shared messages code and the part's texts; a server refusal or a
   Connections file never does" (`test/sb-messages-view.test.ts`)
+- "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
+  word, also while the list loads or can't be read" (`test/box-state.test.ts`)
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
   a rule without a project as none" (`test/sb-messages-view.test.ts`)
 - "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"

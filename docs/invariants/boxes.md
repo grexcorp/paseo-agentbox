@@ -9,7 +9,8 @@ programs in `test/fixtures/box-*.mjs`, one behavior each (`box-profiles.mjs` rea
 `profiles --json` from a file); the argv builder, the actions, their jobs and the
 `agent-vault.boxes.action` RPC in `test/box-actions.test.ts`, against `test/fixtures/box-act.mjs`, which
 behaves by the box name it gets; what the *Boxes* tab shows and may send (`client/boxes-view.ts`) in
-`test/boxes.view.test.ts`.
+`test/boxes.view.test.ts`; a box's one state, its dot and word for the Boxes and Connections tabs
+(`client/box-state.ts`), in `test/box-state.test.ts`.
 
 ### B1
 
