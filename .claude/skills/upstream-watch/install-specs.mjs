@@ -1,8 +1,9 @@
 // The packages collect.sh installs into its throwaway copy, one name@version per line: the newest
-// @getpaseo/plugin, and each peer the SDK pins to one exact version that the plugin names too (zod), at the
-// SDK's version. Without the peer, npm refuses the install (ERESOLVE) as soon as the SDK pins another version
-// than the plugin. A peer with a range is left to the plugin's own version; when that is outside the range,
-// the install fails and the watch reports `RED install`.
+// @getpaseo/plugin, every other @getpaseo package the plugin names (the daemon and client of the box mode tests) at
+// the same version (test/paseo-version.test.ts keeps them on the SDK's one version), and each peer the SDK pins to
+// one exact version that the plugin names too (zod), at the SDK's version. Without the peer, npm refuses the install
+// (ERESOLVE) as soon as the SDK pins another version than the plugin. A peer with a range is left to the plugin's own
+// version; when that is outside the range, the install fails and the watch reports `RED install`.
 //
 // Usage: node install-specs.mjs <newest version> <the copy's package.json> <peers.json>
 // peers.json holds `npm view @getpaseo/plugin@<newest> peerDependencies --json` (empty when it has none).
@@ -26,9 +27,10 @@ const own = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.
 const text = readFileSync(peersFile, "utf8").trim();
 const peers = text ? JSON.parse(text) : {};
 
-const specs = [`@getpaseo/plugin@${latest}`];
+const paseo = [...own].filter((name) => name.startsWith("@getpaseo/") && name !== "@getpaseo/plugin").sort();
+const specs = [`@getpaseo/plugin@${latest}`, ...paseo.map((name) => `${name}@${latest}`)];
 for (const [name, version] of Object.entries(peers)) {
-  if (name !== "@getpaseo/plugin" && own.has(name) && typeof version === "string" && PLAIN_VERSION.test(version)) {
+  if (!name.startsWith("@getpaseo/") && own.has(name) && typeof version === "string" && PLAIN_VERSION.test(version)) {
     specs.push(`${name}@${version}`);
   }
 }

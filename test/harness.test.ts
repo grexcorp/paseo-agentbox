@@ -34,7 +34,7 @@ const FIXED_WAITS: Readonly<Record<string, number>> = {
   "proxy-ca.test.ts": 5,
   "session-model.ts": 14,
   "session.model.test.ts": 2,
-  "stop.test.ts": 43,
+  "stop.test.ts": 42,
 };
 
 /** The sleep helpers the tests write, by name; `setTimeout` is a timer too. A helper under another name is not seen. */
