@@ -1,7 +1,7 @@
 // The manual clock of the tests: a `Clock` (`server/time.ts`) that moves only when the test advances it, so a test
 // waits for no real time and a timer it never passes never fires. It lives here, not beside the real one, as only
 // tests use it and the package ships no test code. `test/time.test.ts` runs the adapters' contract against it.
-import { REAL_CLOCK, type Clock } from "../server/time";
+import type { Clock } from "../server/time";
 
 /** Where a manual clock starts unless told: 0 on the monotonic time, the start of 2026 on the wall clock. */
 const START = { now: 0, wall: Date.parse("2026-01-01T00:00:00.000Z") };
@@ -82,13 +82,4 @@ export async function stopOnManualClock(stop: () => Promise<void>, advance: (ms:
   const stopped = stop();
   advance(60_000);
   await stopped;
-}
-
-/**
- * The real clock with a wall clock the test sets: `wall()` reads `at()` (epoch ms), while the monotonic time and the
- * timers stay real. For a test that moves the wall time alone (a session's expiry, a cache's age) and lets every time
- * limit pass as on the real clock.
- */
-export function wallClockAt(at: () => number): Clock {
-  return { now: () => REAL_CLOCK.now(), wall: () => new Date(at()), timer: (ms, fire) => REAL_CLOCK.timer(ms, fire) };
 }

@@ -16,7 +16,7 @@ only for the call that started it.
 A test that would wait only for time to pass (an upkeep round, a retry, a time limit) runs the plugin on the manual
 clock instead (`manualClock` in `test/manual-clock.ts`, handed in as `PluginDeps.time`, the plugin's one time
 dependency) and advances it; a test that moves only the wall time (an expiry, a cache's age) and lets every time limit
-pass as on the real clock hands in `wallClockAt`. An advance fires every timer due by its end in one go, so a test
+pass as on the real clock hands in `wallAt` (`test/switchboard/harness.ts`). An advance fires every timer due by its end in one go, so a test
 advances to the moment the step it waits for runs, not past the time limit of the work that step starts (a check for
 leftovers started by the upkeep at its retry, whose own limit is 20 s), and gives everything the code waits on free
 before it advances or awaits next. A time limit of one start, the stop or the stop's read that a test ends by hand,

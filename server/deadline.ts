@@ -48,7 +48,8 @@ export class Deadline {
   private readonly unlisten: () => void = NOTHING;
 
   private constructor(
-    ms: number,
+    /** The time it was started with, in ms (`Infinity` for one that runs out only by its signal): what a run knows its limit by. */
+    readonly ms: number,
     private readonly clock: Clock,
     ends?: AbortSignal,
   ) {
