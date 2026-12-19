@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { posix } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, posix } from "node:path";
 import fc from "fast-check";
 import {
   checkProgram,
@@ -134,10 +135,20 @@ test("B25: without the daemon's user ID every program is refused", async () => {
   );
 });
 
-test("B25: a symlink is checked along the path as written and along the file it points to", async () => {
+test("B25: a symlink is checked along the path as written and along the file it points to, and the file it points to is started", async () => {
   const base: Tree = { "/opt": dir(), "/srv": dir(), "/srv/real": file() };
-  assert.deepEqual(await check({ ...base, "/opt/box": link("/srv/real") }, "/opt/box"), started("/opt/box"));
-  assert.deepEqual(await check({ ...base, "/opt/box": link("../srv/real", 0) }, "/opt/box"), started("/opt/box"));
+  // The resolved path is started, the one checked: no link is followed again between the check and the start.
+  assert.deepEqual(await check({ ...base, "/opt/box": link("/srv/real") }, "/opt/box"), started("/srv/real"));
+  assert.deepEqual(await check({ ...base, "/opt/box": link("../srv/real", 0) }, "/opt/box"), started("/srv/real"));
+  // A folder of the path as written that is a link in someone else's hands, even in root's sticky folder.
+  assert.deepEqual(
+    await check({ ...base, "/tmp": dir(0, 0o1777), "/tmp/l": link("/srv", OTHER) }, "/tmp/l/real"),
+    refused("/tmp/l", REFUSAL.otherUser),
+  );
+  assert.deepEqual(
+    await check({ ...base, "/tmp": dir(0, 0o1777), "/tmp/l": link("/srv") }, "/tmp/l/real"),
+    started("/srv/real"),
+  );
   // The link itself in someone else's hands, or in a folder others may write.
   assert.deepEqual(
     await check({ ...base, "/opt/box": link("/srv/real", OTHER) }, "/opt/box"),
@@ -266,13 +277,15 @@ test("B25: for any PATH, the match is started exactly when no entry before it is
 });
 
 test("B25: the refusals are the documented fixed words", () => {
-  assert.deepEqual(REFUSAL, {
-    otherUser: "belongs to another user",
-    writable: "is writable by group or others",
-    notRegular: "is not a regular file",
-    notAbsoluteEntry: "is not an absolute PATH entry",
-    ownerUnknown: "owner cannot be checked on this system",
-  });
+  // B25's page in docs/invariants/ lists the reasons, each in quotes, as the one place the docs give them.
+  const folder = join(import.meta.dirname, "..", "docs", "invariants");
+  const pages = readdirSync(folder).map((name) => readFileSync(join(folder, name), "utf8"));
+  const doc = pages.find((page) => page.includes("\n### B25\n")) ?? "";
+  const b25 = doc.slice(doc.indexOf("### B25"), doc.indexOf("**Test:**", doc.indexOf("### B25")));
+  const listed = [...b25.replace(/\s+/g, " ").matchAll(/"([^"]+)"|`(cannot be checked \(<code>\))`/g)].map(
+    (m) => m[1] ?? m[2],
+  );
+  assert.deepEqual([...listed].sort(), [...Object.values(REFUSAL), "cannot be checked (<code>)"].sort());
   assert.equal(cannotBeChecked("EACCES"), "cannot be checked (EACCES)");
   // A code that is no plain word never reaches the log as it is.
   assert.equal(cannotBeChecked("a\nb"), "cannot be checked (unknown)");

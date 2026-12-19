@@ -399,18 +399,19 @@ not tested.
 ### B25
 
 Before each start of a program, `server/child-run.ts` asks `server/program-check.ts`, the one module that judges a
-program's rights, and starts only the absolute path it answers; no runner checks on its own. The rule: the daemon's
+program's rights, and starts only the absolute path it answers: the file the program resolves to, so the start
+follows no link again; no runner checks on its own. The rule: the daemon's
 user ID is `process.getuid()`, and without one every program is refused. The file and every folder above it, along
-the path as written (each folder followed if it is a symlink; a symlink in the last part not followed, its owner
-counts) and along the path after resolving symlinks, belong to root or the daemon's user ID and are not writable by
+the path as written (a folder that is a symlink belongs to root or the daemon's user ID too and is judged by the
+folder it points to; a symlink in the last part is not followed, its owner counts) and along the path after resolving symlinks, belong to root or the daemon's user ID and are not writable by
 group or others; a folder others may write passes only with the sticky bit and owned by root. The file is a regular
 file. For a bare name, the module looks it up on the `PATH` it is given like execvp (the first entry with an
 executable regular file of that name); every `PATH` folder searched before the match passes the folder rule, and an
 empty or relative entry before it is refused. A stat call that fails is a refusal with its error code; a program
 that is not there is no refusal but ends as one that cannot start (`ENOENT`). A refused program never starts; a
 cancel or the plugin's stop while the check runs ends the run with nothing started. The box command's list then
-gives no list and one log line `box command: <path> <reason>`; an action fails as *could not start* with its one
-job line naming the path and the reason. The reasons are fixed words: "belongs to another user", "is writable by
+gives no list and one log line `box command: <path> <reason>`; an action fails as *could not start* with the one
+log line `box action: <path> <reason>`. The reasons are fixed words: "belongs to another user", "is writable by
 group or others", "is not a regular file", "is not an absolute PATH entry", `cannot be checked (<code>)`, "owner
 cannot be checked on this system". No path and no reason reaches an answer.
 
@@ -419,7 +420,7 @@ cannot be checked on this system". No path and no reason reaches an answer.
 - "B25: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is
   started at its path", "B25: another owner, a part group or others may write, or no regular file is refused, naming
   the part", "B25: without the daemon's user ID every program is refused", "B25: a symlink is checked along the path
-  as written and along the file it points to", "B25: a program that is not there is no refusal but a program that
+  as written and along the file it points to, and the file it points to is started", "B25: a program that is not there is no refusal but a program that
   cannot start", "B25: a bare name is looked up on PATH like execvp, and every folder searched before it is checked",
   "B25: for any owners and modes along /x/y/box, the program starts exactly when every part is safe, else the first
   unsafe part from the top is named", "B25: for any PATH, the match is started exactly when no entry before it is

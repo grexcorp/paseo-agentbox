@@ -4,7 +4,7 @@
 
 - Boxes: before each run the plugin checks the box command. A program another user owns, or that group or others
   may write (the file or a folder above it), is not started: the tab says *No box overview on this host*, an action
-  fails, and the daemon log names the path and why. See [Setup](docs/setup.md#box-overview-optional).
+  fails, and the daemon log names the path and why. The rule: invariant B25.
 - Messages: the instructions agents get name every answer of the listener, `503` (not ready yet, try again later)
   included, and call a `413` "too large" rather than a bad body.
 - Some parts that open and close, and the *Connections* map's highlight, move softly (a quarter of a second); which places

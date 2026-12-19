@@ -601,7 +601,7 @@ test("B25: an action of a box command whose file or folder is unsafe fails as co
       [["failed", "could not start"]],
       layout.what,
     );
-    assert.deepEqual(logs, [`box action: stop web-shop: failed (${layout.refusal})`], layout.what);
+    assert.deepEqual(logs, [`box action: ${layout.refusal}`], layout.what);
     // box-act.mjs notes each start of an action in `dir`.
     assert.deepEqual(runs(dir), [], layout.what);
     // Neither the path nor the reason nor anything the program prints in the jobs.

@@ -8,7 +8,8 @@ import { isAbsolute, posix } from "node:path";
  * belong to root or the daemon's user and are not writable by group or others; a folder others may write counts only
  * with the sticky bit and owned by root (such as /tmp). It holds along the path as written (a symlink in the last part
  * not followed: its owner counts, its mode means nothing) and along the path after resolving symlinks, the file
- * included, which has to be a regular file. For a bare name, the plugin looks it up on PATH itself like execvp (the
+ * included, which has to be a regular file; a symlink among the folders as written has to belong to root or the
+ * daemon's user too. The answer is the resolved path, the one checked, so the start follows no link again. For a bare name, the plugin looks it up on PATH itself like execvp (the
  * first entry with an executable regular file of that name), and every PATH folder searched before the match is
  * checked as a folder; an empty or relative entry before it is refused. Anything a stat call refuses is a refusal
  * with its error code; only a program that is not there is no refusal, it cannot start as before.
@@ -63,6 +64,7 @@ export interface FileFacts {
 type Verdict = { ok: true } | { ok: false; check: ProgramCheck };
 
 const OK: Verdict = { ok: true };
+const refused = (path: string, reason: string): ProgramCheck => ({ ok: false, kind: "refused", path, reason });
 const refuse = (path: string, reason: string): Verdict => ({
   ok: false,
   check: { ok: false, kind: "refused", path, reason },
@@ -70,6 +72,10 @@ const refuse = (path: string, reason: string): Verdict => ({
 const notFound = (code: string): Verdict => ({ ok: false, check: { ok: false, kind: "notFound", code } });
 /** A code that says the part is not there (or a part above it is no folder): nothing there to start. */
 const absent = (code: string) => code === "ENOENT" || code === "ENOTDIR";
+
+/** A part a stat call failed on: not there (a program that cannot start), else a refusal with the code. */
+const partFailed = (path: string, code: string): ProgramCheck =>
+  absent(code) ? { ok: false, kind: "notFound", code } : refused(path, cannotBeChecked(code));
 
 /** Whether `uid` may own a part: root or the daemon's user. */
 const ownerOk = (owner: number, uid: number) => owner === 0 || owner === uid;
@@ -97,8 +103,9 @@ function prefixes(path: string): string[] {
 }
 
 /**
- * Every folder in `folders` (top-down), each followed if it is a symlink, by the folder rule. A folder that is not
- * there ends the walk as `missing` gives it: no folder below it can be there either.
+ * Every folder in `folders` (top-down) by the folder rule; one that is a symlink has to belong to root or the
+ * daemon's user too (whoever owns a link can point it elsewhere), and is judged by the folder it points to. A folder
+ * that is not there ends the walk as `missing` gives it: no folder below it can be there either.
  */
 async function checkFolders(
   folders: readonly string[],
@@ -107,7 +114,10 @@ async function checkFolders(
   missing: (code: string) => Verdict,
 ) {
   for (const folder of folders) {
-    const part = await facts.stat(folder);
+    const own = await facts.lstat(folder);
+    if (!own.ok) return absent(own.code) ? missing(own.code) : refuse(folder, cannotBeChecked(own.code));
+    if (own.type === "symlink" && !ownerOk(own.uid, uid)) return refuse(folder, REFUSAL.otherUser);
+    const part = own.type === "symlink" ? await facts.stat(folder) : own;
     if (!part.ok) return absent(part.code) ? missing(part.code) : refuse(folder, cannotBeChecked(part.code));
     if (part.type !== "directory") return missing("ENOTDIR");
     const verdict = judgeFolder(folder, part, uid);
@@ -128,39 +138,41 @@ async function checkSearchedFolder(folder: string, uid: number, facts: FileFacts
   return checkFolders(prefixes(real.path), uid, facts, () => OK);
 }
 
-/** The program at the absolute `path`: its folders and its last part as written, then every part resolved. */
-async function checkFile(path: string, uid: number, facts: FileFacts): Promise<Verdict> {
-  const written = prefixes(path);
-  const folders = await checkFolders(written.slice(0, -1), uid, facts, notFound);
-  if (!folders.ok) return folders;
+/**
+ * The program at the absolute `path`: its folders and its last part as written, then every part resolved. Answers
+ * the resolved path, the one checked, so the start follows no link again (a link between two links on the way is
+ * never looked at, and need not be).
+ */
+async function checkFile(path: string, uid: number, facts: FileFacts): Promise<ProgramCheck> {
+  const folders = await checkFolders(prefixes(path).slice(0, -1), uid, facts, notFound);
+  if (!folders.ok) return folders.check;
   const last = await facts.lstat(path);
-  if (!last.ok) return absent(last.code) ? notFound(last.code) : refuse(path, cannotBeChecked(last.code));
+  if (!last.ok) return partFailed(path, last.code);
   // A symlink's own mode means nothing; who owns it can still replace it in a sticky folder.
-  if (last.type === "symlink" && !ownerOk(last.uid, uid)) return refuse(path, REFUSAL.otherUser);
+  if (last.type === "symlink" && !ownerOk(last.uid, uid)) return refused(path, REFUSAL.otherUser);
   const real = await facts.realpath(path);
-  if (!real.ok) return absent(real.code) ? notFound(real.code) : refuse(path, cannotBeChecked(real.code));
-  const resolved = prefixes(real.path);
-  const realFolders = await checkFolders(resolved.slice(0, -1), uid, facts, notFound);
-  if (!realFolders.ok) return realFolders;
-  const file = await facts.stat(real.path);
-  if (!file.ok) return absent(file.code) ? notFound(file.code) : refuse(real.path, cannotBeChecked(file.code));
-  return judgeFile(real.path, file, uid);
+  if (!real.ok) return partFailed(path, real.code);
+  const realFolders = await checkFolders(prefixes(real.path).slice(0, -1), uid, facts, notFound);
+  if (!realFolders.ok) return realFolders.check;
+  const file = await facts.lstat(real.path);
+  if (!file.ok) return partFailed(real.path, file.code);
+  const judged = judgeFile(real.path, file, uid);
+  return judged.ok ? { ok: true, path: real.path } : judged.check;
 }
 
 /** Whether `name` names a program on PATH: no folder, not empty. */
 const bareName = (name: string) => name !== "" && !name.includes("/") && name !== "." && name !== "..";
 
 /**
- * Decides whether `request.program` may be started, and which absolute path to start (for a bare name the one the
- * lookup found, never the name). Never throws: a failing fact reader is a refusal or a program that is not there.
+ * Decides whether `request.program` may be started, and which absolute path to start: the file it resolves to (for a
+ * bare name, the one the lookup found resolves to; never the name). Never throws: a failing fact reader is a refusal or a program that is not there.
  */
 export async function checkProgram(request: ProgramRequest, facts: FileFacts = diskFacts): Promise<ProgramCheck> {
   const { program, uid } = request;
   if (uid === undefined || !Number.isSafeInteger(uid) || uid < 0)
     return { ok: false, kind: "refused", path: program, reason: REFUSAL.ownerUnknown };
   if (isAbsolute(program)) {
-    const verdict = await checkFile(program, uid, facts);
-    return verdict.ok ? { ok: true, path: program } : verdict.check;
+    return checkFile(program, uid, facts);
   }
   if (!bareName(program) || request.pathValue === undefined) return { ok: false, kind: "notFound", code: "ENOENT" };
   for (const entry of request.pathValue.split(":")) {
@@ -168,8 +180,7 @@ export async function checkProgram(request: ProgramRequest, facts: FileFacts = d
     const candidate = posix.join(entry, program);
     const found = await facts.stat(candidate);
     if (found.ok && found.type === "file" && (await facts.executable(candidate))) {
-      const verdict = await checkFile(candidate, uid, facts);
-      return verdict.ok ? { ok: true, path: candidate } : verdict.check;
+      return checkFile(candidate, uid, facts);
     }
     const verdict = await checkSearchedFolder(entry, uid, facts);
     if (!verdict.ok) return verdict.check;

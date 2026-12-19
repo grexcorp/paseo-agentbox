@@ -98,9 +98,12 @@ export class BoxActions {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
       log(
-        detail
-          ? logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)} (${detail})`
-          : logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)}`,
+        // A refused program (B25): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.
+        !result.ok && result.kind === "refused"
+          ? logLine`box action: ${result.reason}`
+          : detail
+            ? logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)} (${detail})`
+            : logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)}`,
       );
       // Moved to the end, so the finished jobs stay in the order they ended.
       this.jobs.delete(plan.name);
