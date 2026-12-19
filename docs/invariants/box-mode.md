@@ -29,7 +29,7 @@ afterwards: the files stay the box's.
 
 **Test:**
 
-- "box mode: the explorer lists a box project", "box mode: the explorer reads a 0600 file the box wrote", "box mode:
+- "box mode: the explorer lists a box project, without the link out of it", "box mode: the explorer reads a 0600 file the box wrote", "box mode:
   the explorer reads a link that stays in the project" in `test/box-mode/files.test.ts`
 - "box mode: a save with the current revision is written, a stale one is refused" in `test/box-mode/files.test.ts`
 - "box mode: the explorer creates a file, and the box writes it and the saved file afterwards" in

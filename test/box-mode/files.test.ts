@@ -180,11 +180,11 @@ function c(): Client {
   return client;
 }
 
-test("box mode: the explorer lists a box project", async () => {
+test("box mode: the explorer lists a box project, without the link out of it", async () => {
   const listing = await c().listDirectory(project, ".");
   const names = listing.entries.map((entry) => entry.name).sort();
-  for (const name of ["link-in", "link-out", "race", "secret.txt", "sub"])
-    assert.ok(names.includes(name), names.join());
+  // Paseo leaves out an entry whose real path is outside the project (`buildEntryPayload`), box mode or not.
+  assert.deepEqual(names, ["link-in", "race", "secret.txt", "sub"]);
 });
 
 test("box mode: the explorer reads a 0600 file the box wrote", async () => {
