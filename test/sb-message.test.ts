@@ -423,8 +423,9 @@ test("a thread record write that completes after its time limit leaves no thread
   const LIMIT_MS = 200;
   const manual = manualClock({ wall: Date.parse(NOW) });
   const { host, message } = await ready(t, {}, { limits: { paseoCallMs: LIMIT_MS } }, { time: manual.clock });
-  /** Set once the record write reached Paseo; `complete` lets Paseo apply it. */
+  /** Set once the record write reached Paseo, and once its removal did; `complete` lets Paseo apply the write. */
   let writing = false;
+  let removing = false;
   let complete: () => void = () => undefined;
   let tail: Promise<unknown> = Promise.resolve();
   const inOrder = <T>(change: () => Promise<T>): Promise<T> => {
@@ -438,23 +439,27 @@ test("a thread record write that completes after its time limit leaves no thread
     if (!id.startsWith("created-")) return handle;
     const { setMetadata, archive } = handle;
     // Paseo applies the record write only after the plugin's time limit; every later change waits for it.
-    handle.setMetadata = (patch) =>
-      inOrder(async () => {
+    handle.setMetadata = (patch) => {
+      if (patch["switchboard/thread"] === null) removing = true;
+      return inOrder(async () => {
         if (patch["switchboard/thread"] !== null) {
           writing = true;
           await new Promise<void>((resolve) => (complete = resolve));
         }
         return setMetadata(patch);
       });
+    };
     handle.archive = () => inOrder(() => archive());
     return handle;
   };
   const replied = message({ to: "Beta", text: "please check the invoice" });
   await until(() => writing, "the record write reached Paseo");
   manual.advance(LIMIT_MS);
+  // The discard removes the record before it answers; Paseo applies the removal only after the late write.
+  await until(() => removing, "the discard asked to remove the record");
+  complete();
   const reply = await replied;
   assert.equal(reply.status, 404, "the record write ran over its time limit: refused");
-  complete();
   await waitFor(() => host.agents.get("created-1")!.archivedAt != null, "the message agent archived");
   assert.equal(
     host.agents.get("created-1")!.metadata["switchboard/thread"],
