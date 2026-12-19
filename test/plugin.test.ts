@@ -244,6 +244,23 @@ test("block mode refuses the launch with a clear message", async () => {
   await stop();
 });
 
+test("block mode refuses the launch with an error's code or class, never its message", async () => {
+  const { h, stop } = start({ onFailure: "block", defaultServices: ["test-b"] });
+  const ref = h.paseo.workspaces.ref;
+  (h.paseo.workspaces as any).ref = (id: string) => ({
+    ...ref(id),
+    refresh: async () => {
+      throw new Error("open /home/someone/secret-token-x7: denied");
+    },
+  });
+  await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), (error: Error) => {
+    assert.equal(error.message, "Agent Vault: error (Error)");
+    return true;
+  });
+  (h.paseo.workspaces as any).ref = ref;
+  await stop();
+});
+
 test("slow Infisical: hook gives up after its budget, later starts reuse the late session", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] }, { hookBudgetMs: 300 });
   await settle();

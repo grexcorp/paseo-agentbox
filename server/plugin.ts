@@ -599,10 +599,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (built.warning) manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
     } catch (error) {
-      const message = messageOf(error);
       if (projectId) manager.recordError(projectId, errorText(error));
       log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
-      if (entry?.settings.onFailure === "block") throw new Error(`Agent Vault: ${message}`);
+      if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agent Vault: ${errorText(error)}`);
       return null;
     } finally {
       limit.clear();
