@@ -16,6 +16,8 @@ interface Run {
   /** The arguments setpriv was called with, one per line; undefined when it was not called. */
   setpriv: string[] | undefined;
   gitRan: boolean;
+  /** GIT_ALLOW_PROTOCOL as setpriv got it ("unset" when it was not set). */
+  allowProtocol: string | undefined;
 }
 
 /**
@@ -26,11 +28,13 @@ function run(args: string[], { landlock = true, env = {} as Record<string, strin
   const dir = mkdtempSync(join(tmpdir(), "pn02-wrapper-"));
   const setprivArgs = join(dir, "setpriv-args");
   const gitMarker = join(dir, "git-ran");
+  const allowProtocol = join(dir, "allow-protocol");
   const setpriv = join(dir, "setpriv");
   const git = join(dir, "git");
   writeFileSync(
     setpriv,
     `#!/bin/sh\nprintf '%s\\n' "$@" > '${setprivArgs}'\n` +
+      `printf '%s' "\${GIT_ALLOW_PROTOCOL-unset}" > '${allowProtocol}'\n` +
       (landlock
         ? `while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n`
         : `echo 'setpriv: landlock_create_ruleset failed: Function not implemented' >&2; exit 1\n`),
@@ -55,11 +59,14 @@ function run(args: string[], { landlock = true, env = {} as Record<string, strin
     stderr: r.stderr,
     setpriv: existsSync(setprivArgs) ? readFileSync(setprivArgs, "utf8").split("\n").slice(0, -1) : undefined,
     gitRan: existsSync(gitMarker),
+    allowProtocol: existsSync(allowProtocol) ? readFileSync(allowProtocol, "utf8") : undefined,
   };
 }
 
-test("git wrapper: git runs only under setpriv, with execute and write fixed by the starter and hooks off", () => {
-  const r = run(["-c", "core.quotepath=false", "status", "--porcelain"]);
+test("git wrapper: git runs only under setpriv, with execute and write fixed by the starter, hooks off and no transport", () => {
+  const r = run(["-c", "core.quotepath=false", "status", "--porcelain"], { env: { GIT_ALLOW_PROTOCOL: "git:https" } });
+  // Empty: git allows no transport at all, whatever the repository's config says (protocol.<name>.allow).
+  assert.equal(r.allowProtocol, "");
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.gitRan, true);
   assert.ok(r.setpriv);
@@ -86,8 +93,6 @@ test("git wrapper: git runs only under setpriv, with execute and write fixed by 
     git,
     "-c",
     "core.hooksPath=/dev/null",
-    "-c",
-    "protocol.allow=never",
     "-c",
     "core.quotepath=false",
     "status",
