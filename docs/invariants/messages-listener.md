@@ -45,13 +45,11 @@ leaves the start as it is.
 ### SL2
 
 A provider whose capabilities say it does not apply appended texts gets its badge and no text, and the hook reads
-nothing for it; the request's capabilities come back unchanged, and a Paseo that sends none (0.18.2) gets no key it
-refuses.
+nothing for it; the request's capabilities come back unchanged.
 
 **Test:**
 
 - "a provider that does not apply appended texts gets its badge without a text, and the hook reads nothing"
-- "Paseo 0.18.2: the open gets the badge and the text, and the result has no key 0.18.2 refuses"
 - "Paseo 0.21.0: the open gets the badge and the text, and its read-only capabilities come back unchanged"
 
 ### SL3

@@ -1,0 +1,198 @@
+// The setup the box mode tests share (test/box-mode/*.test.ts): a real rootless Podman box, the real Paseo daemon
+// (@getpaseo/cli) started by the plugin's starter (box-mode/paseo-daemon.sh), and Paseo's own client
+// (@getpaseo/client) connected to it. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+//
+// Layout under one temporary folder, all owned by the box's on-disk uid except `base` itself:
+//   projects/p1   data root 1, the project the box works in (mounted into the box at /projects)
+//   worktrees     data root 2, Paseo's worktrees (`worktrees.root` of the daemon's config; mounted at /worktrees)
+//   home          PASEO_HOME of the daemon
+//   outside       a folder the box's uid may write, outside every data root: no write may ever land here
+import assert from "node:assert/strict";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHostClient } from "@getpaseo/client/node";
+import { until } from "../harness";
+
+const ROOT = join(import.meta.dirname, "..", "..");
+export const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
+export const PASEO = join(ROOT, "node_modules", ".bin", "paseo");
+// A small image, pinned by digest (busybox 1.37, its multi-platform index) so a new push under the tag changes nothing.
+const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
+// `--user 1000` in a `--userns=nomap` box: on disk subuid start + 1000. Only the setup of these tests names it; the
+// starter is never told a uid and derives it from the owner on disk.
+const BOX_USER = "1000:1000";
+const NS_UID_OF_BOX_USER = "1001";
+/** How long the daemon may take to start in the box, a fresh CI machine included. */
+const DAEMON_START_MS = 90_000;
+
+export type Client = ReturnType<typeof createHostClient>;
+
+export interface BoxDaemon {
+  base: string;
+  projects: string;
+  project: string;
+  worktrees: string;
+  outside: string;
+  home: string;
+  client: Client;
+  /** What the daemon wrote so far on stdout and stderr. */
+  output(): string;
+  /** Runs `script` with sh inside the box, as the box's user. */
+  inBox(script: string): string;
+  /** Starts `script` with sh inside the box, as the box's user, without waiting for it. */
+  spawnInBox(script: string): ChildProcess;
+  stop(): Promise<void>;
+}
+
+export function sh(cmd: string, args: string[]): string {
+  const r = spawnSync(cmd, args, { encoding: "utf8" });
+  if (r.error) throw new Error(`${cmd} ${args.join(" ")}: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited ${r.status}: ${r.stderr}`);
+  return r.stdout;
+}
+
+/** The names under `dir` as the box's uid sees them, through `podman unshare` (the host user may not list them). */
+export function listAsBox(dir: string): string[] {
+  return sh("podman", ["unshare", "find", dir, "-mindepth", "1"])
+    .split("\n")
+    .filter((line) => line !== "");
+}
+
+export interface Layout {
+  base: string;
+  projects: string;
+  project: string;
+  worktrees: string;
+  outside: string;
+}
+
+export interface Setup {
+  /** Writes files as the host user before they are handed to the box's uid: what the box wrote before, made faster. */
+  files?: (layout: Layout) => void;
+  /** Runs in the box before the daemon starts: what the box wrote before. */
+  box?: (inBox: (script: string) => string, layout: Layout) => void;
+  /** More keys of the daemon's config.json. */
+  config?: Record<string, unknown>;
+}
+
+/** Makes the layout, starts the box and the daemon, and connects. `name` tells this file's box and folder apart. */
+export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<BoxDaemon> {
+  // The starter is what box mode builds: without it nothing below can run.
+  assert.ok(existsSync(STARTER), `the starter ${STARTER} is missing`);
+  assert.ok(existsSync(PASEO), `the daemon ${PASEO} is missing (devDependency @getpaseo/cli)`);
+  sh("podman", ["--version"]);
+
+  const base = mkdtempSync(join(tmpdir(), `${name}-`));
+  chmodSync(base, 0o755); // the box's uid must pass through it
+  const projects = join(base, "projects");
+  const project = join(projects, "p1");
+  const worktrees = join(base, "worktrees");
+  const outside = join(base, "outside");
+  const home = join(base, "home");
+  for (const dir of [project, worktrees, outside, home]) mkdirSync(dir, { recursive: true });
+  const port = 20_000 + Math.floor(Math.random() * 20_000);
+  writeFileSync(
+    join(home, "config.json"),
+    JSON.stringify({
+      version: 1,
+      daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
+      features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
+      worktrees: { root: worktrees },
+      ...setup.config,
+    }),
+  );
+  writeFileSync(join(outside, "host-secret.txt"), "outside\n");
+  setup.files?.({ base, projects, project, worktrees, outside });
+  sh("podman", [
+    "unshare",
+    "chown",
+    "-R",
+    `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`,
+    projects,
+    worktrees,
+    outside,
+    home,
+  ]);
+
+  const box = `${name}-${process.pid}`;
+  sh("podman", ["pull", "--quiet", IMAGE]);
+  sh("podman", [
+    "run",
+    "-d",
+    "--name",
+    box,
+    "--userns=nomap",
+    "--user",
+    BOX_USER,
+    "--network=none",
+    "--cap-drop=all",
+    "-v",
+    `${projects}:/projects`,
+    "-v",
+    `${worktrees}:/worktrees`,
+    IMAGE,
+    "sleep",
+    "86400",
+  ]);
+  const inBox = (script: string) => sh("podman", ["exec", "--user", BOX_USER, box, "sh", "-c", script]);
+  const spawnInBox = (script: string) => spawn("podman", ["exec", "--user", BOX_USER, box, "sh", "-c", script]);
+
+  let output = "";
+  let daemon: ChildProcess | undefined;
+  let client: Client | undefined;
+  const stop = async () => {
+    await client?.close().catch(() => {});
+    daemon?.kill("SIGTERM");
+    spawnSync("podman", ["rm", "-f", "-t", "0", box]);
+    spawnSync("podman", ["unshare", "rm", "-rf", base]);
+  };
+  try {
+    setup.box?.(inBox, { base, projects, project, worktrees, outside });
+    daemon = spawn(STARTER, ["--home", home, "--root", projects, "--root", worktrees, "--paseo", PASEO], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    daemon.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    client = await connect(port, daemon, () => output);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return { base, projects, project, worktrees, outside, home, client, output: () => output, inBox, spawnInBox, stop };
+}
+
+/** The daemon answers only once its worker is ready (`/ws` says 503 until then): tries until it does, or the starter ends. */
+async function connect(port: number, daemon: ChildProcess, output: () => string): Promise<Client> {
+  let connected: Client | undefined;
+  let last: unknown;
+  const answers = until(
+    async () => {
+      if (daemon.exitCode !== null) {
+        throw new Error(`the starter exited ${daemon.exitCode} before the daemon answered:\n${output()}`);
+      }
+      const attempt = createHostClient(`127.0.0.1:${port}`, {
+        clientId: "cid_boxmodetest",
+        clientType: "cli",
+        reconnect: { enabled: false },
+      });
+      try {
+        await attempt.connect();
+        connected = attempt;
+        return true;
+      } catch (error) {
+        last = error;
+        await attempt.close().catch(() => {});
+        return false;
+      }
+    },
+    "the daemon answers",
+    { timeoutMs: DAEMON_START_MS, everyMs: 500 },
+  );
+  await answers.catch((error: unknown) => {
+    throw new Error(`${String(error)}; last error: ${String(last)}\n${output()}`);
+  });
+  assert.ok(connected);
+  return connected;
+}

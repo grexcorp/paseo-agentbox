@@ -50,7 +50,7 @@ import { AttentionCard, StatusPill, type Tone } from "./visuals";
 import { SoftPart } from "./soft";
 import { messageOf } from "../shared/one-line";
 
-const GUIDE = "https://github.com/mygrexit/paseo-infisical-agent-vault#set-up";
+const GUIDE = "https://github.com/grexcorp/paseo-agentbox#set-up";
 
 const FIELD_LABELS: Record<Field, string> = {
   infisicalUrl: "Infisical URL",

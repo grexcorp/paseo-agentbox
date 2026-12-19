@@ -23,6 +23,7 @@ import {
   waitAsLongAgain,
   boundChecked,
 } from "./harness";
+import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { wallAt } from "./switchboard/harness";
 import { shippedSources } from "./sources";
@@ -55,9 +56,9 @@ beforeEach(() => {
 
 function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
   const h = createHarness({ infisicalUrl: mock.url, ...settings });
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
-  h.workspaces.set("ws-a2", { id: "ws-a2", projectId: "prj-a", projectDisplayName: "Alpha" });
-  h.workspaces.set("ws-b", { id: "ws-b", projectId: "prj-b", projectDisplayName: "Beta" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+  h.workspaces.set("ws-a2", workspace("ws-a2", "prj-a", "Alpha"));
+  h.workspaces.set("ws-b", workspace("ws-b", "prj-b", "Beta"));
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
@@ -182,7 +183,7 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
     }),
     undefined,
   );
-  h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
   await h.runHook("workspace.create.after", {
     workspace: {
       id: "ws-fork",
@@ -194,7 +195,9 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
       metadata: {},
     },
   });
-  assert.deepEqual(h.metadataWrites, [{ id: "ws-fork", patch: { "agent-vault.untrusted": true } }]);
+  assert.deepEqual(h.ops("workspace.setMetadata"), [
+    { op: "workspace.setMetadata", id: "ws-fork", arg: { "agent-vault.untrusted": true } },
+  ]);
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   assert.equal(mock.sessions.length, 0);
   await stop();
@@ -203,12 +206,7 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
 test("untrusted marker survives a plugin restart through workspace metadata", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle();
-  h.workspaces.set("ws-fork", {
-    id: "ws-fork",
-    projectId: "prj-a",
-    projectDisplayName: "Alpha",
-    metadata: { "agent-vault.untrusted": true },
-  });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha", { metadata: { "agent-vault.untrusted": true } }));
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   await stop();
 });
@@ -1355,7 +1353,7 @@ test("review: a service granted again joins the next session", async () => {
 
 test("review: project names are cleaned before they reach Infisical", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
-  h.workspaces.set("ws-emoji", { id: "ws-emoji", projectId: "prj-e", projectDisplayName: "👩‍💻\tTools " });
+  h.workspaces.set("ws-emoji", workspace("ws-emoji", "prj-e", "👩‍💻\tTools "));
   await settle();
   await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-emoji" }) });
   const s = nth(mock.sessions, 0);
@@ -1381,7 +1379,7 @@ test("review: Git goes through the proxy only for hosts in the session", async (
 test("review: an untrusted workspace can be allowed from the panel", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle();
-  h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
   await h.runHook("workspace.create.after", {
     workspace: {
       id: "ws-fork",
@@ -1395,7 +1393,7 @@ test("review: an untrusted workspace can be allowed from the panel", async () =>
   });
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   await h.rpc("agent-vault.trust", { workspaceId: "ws-fork" });
-  assert.equal(h.workspaces.get("ws-fork")!.metadata!["agent-vault.untrusted"], null);
+  assert.deepEqual(nth(h.ops("workspace.setMetadata"), -1).arg, { "agent-vault.untrusted": null });
   const out = await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) });
   assert.ok(out.env.AGENT_VAULT_PROXY);
   await stop();
@@ -1488,7 +1486,7 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
       throw new Error("no metadata");
     },
   });
-  first.h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
+  first.h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
   await first.h.runHook("workspace.create.after", {
     workspace: {
       id: "ws-fork",
@@ -1732,7 +1730,7 @@ test("review 2: an unreadable list of untrusted workspaces blocks sessions until
   assert.equal(mock.activeSessions().length, 0);
   writeFileSync(file, '["ws-fork"]\n');
   assert.ok(await h.runHook("agent.open.before", { request: openRequest() }), "readable again");
-  h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   const status = await h.rpc("agent-vault.status", { projectId: "prj-a", workspaceId: "ws-fork" });
   assert.equal(status.untrusted, true, "the panel learns of the block");
@@ -1741,7 +1739,7 @@ test("review 2: an unreadable list of untrusted workspaces blocks sessions until
 
 test("review 2: a change during the first settings read is not undone by that read", async () => {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   replaceSettingsRead(h, async (real) => {
     const s = await real();
     await settle(100);
@@ -1807,7 +1805,7 @@ test("review 2: a long echoed secret does not leak in part", async () => {
 
 test("review 3: waiting for the first settings load counts toward the start's time limit", async () => {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   // On the plugin's clock, the first settings read and the workspace lookup take 300 ms each; the limit is 400 ms.
   const { clock, advance, dueIn } = manualClock();
   const after = (ms: number) => new Promise<void>((resolve) => clock.timer(ms, resolve));
@@ -1856,7 +1854,7 @@ test("review 3: a start that runs out of time during its workspace lookup does n
     { defaultServices: ["test-b"], sessionTtlHours: 24 },
     { time: wallAt(() => new Date(now)), hookBudgetMs: 200 },
   );
-  h.workspaces.set("ws-slow", { id: "ws-slow", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-slow", workspace("ws-slow", "prj-a", "Alpha"));
   const ref = h.paseo.workspaces.ref;
   (h.paseo.workspaces as any).ref = (id: string) => {
     const r = ref(id);
@@ -2405,12 +2403,7 @@ test("review 4: restart needed gives the reason of the session the agent uses, n
 
 test("review 4: status reports a workspace blocked by its metadata alone as untrusted", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-b"] } });
-  h.workspaces.set("ws-a", {
-    id: "ws-a",
-    projectId: "prj-a",
-    projectDisplayName: "Alpha",
-    metadata: { "agent-vault.untrusted": true },
-  });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { metadata: { "agent-vault.untrusted": true } }));
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
   const status = await h.rpc("agent-vault.status", { projectId: "prj-a", workspaceId: "ws-a" });
   assert.equal(status.untrusted, true);

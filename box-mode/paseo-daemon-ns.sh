@@ -1,9 +1,10 @@
 #!/bin/sh
 # The second half of the box mode starter, called only by paseo-daemon.sh: it runs as root of the user's rootless user
 # namespace (`podman unshare`), in a private mount namespace of its own. It mounts each data root again on itself with
-# `nosymfollow`, so no link the box made leads the daemon's reads and writes out of it, derives the box's uid from the
-# owner of the data roots on disk (as `podman unshare` maps it, never written down), and starts the daemon as that uid
-# with no new privileges and a clean environment.
+# `nosymfollow` and `noexec`, so no link the box made leads the daemon's reads and writes out of it and no program
+# the box wrote runs in the daemon's view, derives the box's uid from the owner of the data roots on disk (as
+# `podman unshare` maps it, never written down), fixes what the git wrapper (bin/git) may run, and starts the daemon as
+# that uid with no new privileges, a clean environment and the wrapper first in its PATH.
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo> --node <node>
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
@@ -20,7 +21,8 @@ mountinfo_path() {
 }
 
 # The data root $1 as the daemon will see it: an absolute path to a folder with no link in it, mounted again on
-# itself with nosymfollow.
+# itself with nosymfollow and noexec. noexec also keeps the loader, which git may run, from mapping a program file the
+# box wrote (docs/security.md, "Box mode: Paseo's own Git").
 mount_root() {
   root=$1
   case "$root" in
@@ -35,12 +37,16 @@ mount_root() {
     refuse "Box mode: the data root $root is not a folder reached without links; nothing was started."
   fi
   mount --bind "$root" "$root" || refuse "Box mode could not mount the data root $root; nothing was started."
-  mount -o remount,bind,nosymfollow "$root" || true
-  # The last line for this mount point is the mount just made; its own options must hold nosymfollow.
+  mount -o remount,bind,nosymfollow,noexec "$root" || true
+  # The last line for this mount point is the mount just made; its own options must hold nosymfollow and noexec.
   options=$(MOUNT_POINT=$(mountinfo_path "$root") awk '$5 == ENVIRON["MOUNT_POINT"] { options = $6 } END { print options }' /proc/self/mountinfo)
   case ",$options," in
     *,nosymfollow,*) ;;
     *) refuse "Box mode needs nosymfollow mounts (Linux 5.10 or later); nothing was started." ;;
+  esac
+  case ",$options," in
+    *,noexec,*) ;;
+    *) refuse "Box mode could not mount the data root $root with noexec; nothing was started." ;;
   esac
 }
 
@@ -100,8 +106,40 @@ case "$paseo" in
   *) refuse "Box mode: paseo $paseo is not an absolute path; nothing was started." ;;
 esac
 
-# CONTAINER_HOST comes with the Podman socket, an own HOME for the box's uid with the user unit, noexec on the data
-# roots with the git wrapper: each in its own step of box mode.
+# The git wrapper (bin/git) goes first in the daemon's PATH. What it lets Landlock execute is fixed here, once: the
+# real git as /usr/local/bin, /usr/bin or /bin has it, git's own copy in its exec path, and the loader git names.
+here=$(dirname "$(readlink -f "$0")")
+setpriv=$(command -v setpriv) || refuse "Box mode needs setpriv in PATH; nothing was started."
+setpriv=$(readlink -f -- "$setpriv")
+git=$(PATH=/usr/local/bin:/usr/bin:/bin command -v git) || refuse "Box mode needs git in /usr/local/bin, /usr/bin or /bin; nothing was started."
+git=$(readlink -f -- "$git")
+exec_path=$(/usr/bin/env -i "$git" --exec-path) || refuse "Box mode could not ask git for its exec path; nothing was started."
+self=$(readlink -e -- "$exec_path/git") || refuse "Box mode found no git in git's exec path $exec_path; nothing was started."
+version=$("$git" --version) || refuse "Box mode could not ask git for its version; nothing was started."
+major=$(printf '%s\n' "$version" | sed -n 's/^git version \([0-9]*\)\.\([0-9]*\).*$/\1/p')
+minor=$(printf '%s\n' "$version" | sed -n 's/^git version \([0-9]*\)\.\([0-9]*\).*$/\2/p')
+# Paseo's background fetch, which the wrapper answers, has the form of Git 2.41 and later; older, it fails each round.
+if [ -z "$major" ] || [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 41 ]; }; then
+  refuse "Box mode needs git 2.41 or later ($version); nothing was started."
+fi
+# The loader a program names, links resolved; empty for a program linked statically.
+loader_of() {
+  named=$("$node" "$here/elf-interpreter.mjs" "$1") || refuse "Box mode could not read which loader $1 needs; nothing was started."
+  [ -z "$named" ] || readlink -e -- "$named" || refuse "Box mode found no loader for $1; nothing was started."
+}
+# In $(…) a refusal ends only the subshell: its exit code 78 is passed on.
+loader=$(loader_of "$git") || exit 78
+self_loader=$(loader_of "$self") || exit 78
+[ "$self_loader" = "$loader" ] ||
+  refuse "Box mode: git and its copy in $exec_path need different loaders; nothing was started."
+# A wrapper the box's uid cannot run would be skipped in the PATH lookup, and the git after it run without a sandbox.
+setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$here/bin/git" ||
+  refuse "Box mode: the box's user cannot run the git wrapper $here/bin/git; nothing was started."
+
+# CONTAINER_HOST comes with the Podman socket, an own HOME for the box's uid with the user unit: each in its own step
+# of box mode.
 exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs \
-  /usr/bin/env -i PATH="$(dirname "$node"):/usr/bin:/bin" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh \
+  /usr/bin/env -i PATH="$here/bin:$(dirname "$node"):/usr/bin:/bin" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh \
+  BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
+  BOX_MODE_GIT_ROOTS="$roots" \
   "$paseo" daemon run --home "$home"

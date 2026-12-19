@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts the Paseo daemon in box mode, as the host user (from the user unit). It checks the kernel features box mode
 # needs, then enters the user's own rootless user namespace (`podman unshare`) and a private mount namespace, where
-# paseo-daemon-ns.sh mounts each data root with `nosymfollow` and starts the daemon as the box's uid.
+# paseo-daemon-ns.sh mounts each data root with `nosymfollow` and `noexec` and starts the daemon as the box's uid.
 # docs/limits.md, "Box mode: what the kernel must offer", lists the features and the sentence each missing one prints.
 #
 # Usage: paseo-daemon.sh --home <PASEO_HOME> --root <data root> [--root <data root> ...] --paseo <paseo program>
@@ -62,6 +62,11 @@ case ",$lsm," in
   *,landlock,*) ;;
   *) refuse "Box mode needs Landlock in the kernel (not in /sys/kernel/security/lsm); nothing was started." ;;
 esac
+
+# Landlock ABI 2 (Linux 5.19): the git wrapper (bin/git) handles `refer`, without which git cannot rename a file into
+# another folder (`branch -m` fails). setpriv fails to set up a ruleset the kernel does not know.
+setpriv --landlock-access fs:refer true >/dev/null 2>&1 ||
+  refuse "Box mode needs Landlock ABI 2 or later (Linux 5.19); nothing was started."
 
 userns=$(cat "$sys/proc/sys/user/max_user_namespaces" 2>/dev/null) || userns=0
 case "$userns" in

@@ -8,6 +8,7 @@ import { anySignal, Lifetime } from "../server/lifetime";
 import { boundPassedText, BOUND_SLACK_MS, PluginStoppedError, type PaseoCalls } from "../server/stop";
 import { statusRpc } from "../shared/rpc";
 import { createHarness } from "./harness";
+import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 
 const settled = async <T>(promise: Promise<T>) =>
@@ -299,7 +300,7 @@ test("lifetime: a task set further out than a timer can count waits the longest 
 
 test("lifetime: once its stop has begun, every Paseo change and notification is refused, while reads still answer", async () => {
   const h = createHarness({});
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   const lifetime = new Lifetime({ clock: manualClock().clock });
   const host = lifetime.host(h.server);
   let paseo!: PaseoCalls;

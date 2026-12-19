@@ -10,6 +10,7 @@ import { hostKeys } from "../shared/hosts";
 import { assignedServices, type Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import { createHarness, must, nth, openRequest, replaceSettingsRead, boundChecked } from "./harness";
+import { workspace } from "./fake-host";
 import { messageOf } from "../shared/one-line";
 
 /*
@@ -425,7 +426,7 @@ export class World {
     this.untrustedSpans.set("wsU0", [{ from: 0, to: null }]);
     for (const [id, projectId] of Object.entries(WORKSPACES)) {
       if (CREATED_WS.includes(id)) continue;
-      this.h.workspaces.set(id, { id, projectId, projectDisplayName: projectId.toUpperCase() });
+      this.h.workspaces.set(id, workspace(id, projectId, projectId.toUpperCase()));
     }
     // At a stop marked `readShort`, the settings read passes a gate, so its share of the stop's
     // time can run out first.
@@ -847,7 +848,7 @@ export class World {
       }
       case "untrusted": {
         const projectId = must(WORKSPACES, e.ws);
-        this.h.workspaces.set(e.ws, { id: e.ws, projectId, projectDisplayName: projectId.toUpperCase() });
+        this.h.workspaces.set(e.ws, workspace(e.ws, projectId, projectId.toUpperCase()));
         const spans = this.untrustedSpans.get(e.ws) ?? [];
         if (!spans.some((s) => s.to === null)) spans.push({ from: this.tick(), to: null });
         this.untrustedSpans.set(e.ws, spans);

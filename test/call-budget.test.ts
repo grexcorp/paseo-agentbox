@@ -28,6 +28,7 @@ import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
 import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
 import { createHarness, openRequest, until, boundChecked, checkPastBound } from "./harness";
+import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { nodesIn } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
@@ -157,7 +158,7 @@ function start(t: TestContext, options: Options = {}) {
       ...options.claude,
     },
   );
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   const state = { hang: false };
   const hangs = () => state.hang;
   h.paseo.agents = hanging(h.paseo.agents, hangs);
@@ -931,8 +932,8 @@ test("RB3: a check of one Claude account answers within the request budget while
   const { h, clock } = run;
   const agents = ["ag1", "ag2", "ag3", "ag4"];
   agents.forEach((id, i) => {
-    h.workspaces.set(`ws${i + 1}`, { id: `ws${i + 1}`, projectId: `p${i + 1}`, projectDisplayName: `P${i + 1}` });
-    h.agentModels.set(id, MODEL);
+    h.workspaces.set(`ws${i + 1}`, workspace(`ws${i + 1}`, `p${i + 1}`, `P${i + 1}`));
+    h.agent(id).model = MODEL;
   });
   // Every account full: the four agents wait, each on its own account.
   await h.rpc("agent-vault.claude.check", {});

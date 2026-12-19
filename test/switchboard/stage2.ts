@@ -11,6 +11,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { listenerStatusRpc } from "../../shared/switchboard/rpc";
+import { CAPABILITIES } from "../fake-host";
 import { until } from "../harness";
 import {
   createHost,
@@ -279,7 +280,7 @@ export function badgeOf(host: Host, agentId: string): string {
 
 export const sha256 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
-/** An `agent.open.before` request as Paseo 0.18.2 sends it. */
+/** An `agent.open.before` request as Paseo sends it. */
 export function openRequest(agentId: string, over: Record<string, unknown> = {}): Record<string, any> {
   return {
     agentId,
@@ -295,6 +296,7 @@ export function openRequest(agentId: string, over: Record<string, unknown> = {})
     tools: [],
     env: { PATH: "/usr/bin" },
     mcpServers: [],
+    capabilities: CAPABILITIES,
     ...over,
   };
 }

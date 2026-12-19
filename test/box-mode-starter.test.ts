@@ -15,12 +15,15 @@ const REFUSED = 78;
 interface Machine {
   setprivVersion: string;
   lsm: string | undefined;
+  /** Landlock ABI 2 or later (`refer`): an older kernel makes setpriv fail to set up a ruleset that handles it. */
+  landlockRefer: boolean;
   userNamespaces: boolean;
 }
 
 const GOOD: Machine = {
   setprivVersion: "2.41.5",
   lsm: "lockdown,capability,landlock,yama,apparmor",
+  landlockRefer: true,
   userNamespaces: true,
 };
 
@@ -36,7 +39,10 @@ function start(machine: Machine): { status: number | null; stderr: string; podma
   if (machine.lsm !== undefined) writeFileSync(join(sys, "sys/kernel/security/lsm"), machine.lsm);
   writeFileSync(join(sys, "proc/sys/user/max_user_namespaces"), machine.userNamespaces ? "63000\n" : "0\n");
   const marker = join(dir, "podman-called");
-  writeFileSync(join(bin, "setpriv"), `#!/bin/sh\necho "setpriv from util-linux ${machine.setprivVersion}"\n`);
+  const refer = machine.landlockRefer
+    ? ""
+    : `case "$*" in *refer*) echo 'setpriv: landlock_create_ruleset failed: Invalid argument' >&2; exit 1 ;; esac\n`;
+  writeFileSync(join(bin, "setpriv"), `#!/bin/sh\n${refer}echo "setpriv from util-linux ${machine.setprivVersion}"\n`);
   writeFileSync(join(bin, "podman"), `#!/bin/sh\ntouch '${marker}'\n`);
   chmodSync(join(bin, "setpriv"), 0o755);
   chmodSync(join(bin, "podman"), 0o755);
@@ -78,6 +84,13 @@ test("starter: an unreadable list of security modules refuses the start, nothing
     r.stderr,
     /^Box mode needs Landlock in the kernel \(not in \/sys\/kernel\/security\/lsm\); nothing was started\.$/m,
   );
+  assert.equal(r.podmanCalled, false);
+});
+
+test("starter: a kernel with Landlock older than ABI 2 refuses the start with its sentence, nothing started", () => {
+  const r = start({ ...GOOD, landlockRefer: false });
+  assert.equal(r.status, REFUSED);
+  assert.match(r.stderr, /^Box mode needs Landlock ABI 2 or later \(Linux 5\.19\); nothing was started\.$/m);
   assert.equal(r.podmanCalled, false);
 });
 

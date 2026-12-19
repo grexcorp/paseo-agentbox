@@ -27,8 +27,11 @@ are left to CI: on every pull request it runs each part of `npm run check` in on
 of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode` runs it on every pull request, on
 `ubuntu-26.04`, and so can a host with rootless Podman and the kernel features in docs/limits.md ("Box mode: what the
-kernel must offer"). The stress job runs the whole suite
-three times, each round with a new seed, on each push to `main` and every night, not on pull requests: a red round
+kernel must offer"). `main` takes pull requests only through GitHub's merge queue, which squashes each into one
+commit: the queue runs the same jobs as the pull request again on the result (the `merge_group` event; each of them is a
+required check of the ruleset), and only when they pass does the commit land on `main`. The stress job runs the whole suite
+three times, each round with a new seed, on each push to `main` and every night, not on pull requests or in the
+merge queue: a red round
 there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
 backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. So every random test
 (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
