@@ -11,21 +11,27 @@ import { DataFolder } from "../server/data-dir";
 import { instructionsFor } from "../server/switchboard/instructions";
 import { THREAD_KEY, newMark, sealThread } from "../server/switchboard/keys";
 import type { PaseoProject, Reads } from "../server/switchboard/reads";
+import { RUN_RECORD_KEY } from "../server/switchboard/run-decision";
 import { readScheduleList } from "../server/switchboard/schedule-list";
+import { RECENT_RUNS } from "../shared/switchboard/rpc";
 import { MAX_THREADS, ThreadState } from "../server/switchboard/thread-state";
 import { readThreads } from "../server/switchboard/threads";
 import { MAX_LIST, settingsSchema } from "../shared/switchboard/settings";
 import { costsOnePassMore, linearOnLongList } from "./linear-cost";
 import { fakeReads } from "./switchboard/fake-reads";
 
-/** Paseo's project list grown to `n` projects; none of them is one a test looks up, so a walk reads to its end. */
+/**
+ * Paseo's project list grown to `n` projects; none of them is one a test looks up but the last, so a walk reads to its
+ * end. Every tenth has the ID of the one before (the lookups keep the first of an ID), and every second shares one
+ * display name, so a lookup by name meets a bucket of half the list.
+ */
 const listed = (n: number): PaseoProject[] =>
   Array.from(
     { length: n },
     (_, i) =>
       ({
-        projectId: `prj_listed_${i}`,
-        projectDisplayName: `Listed ${i}`,
+        projectId: `prj_listed_${i % 10 === 9 ? i - 1 : i}`,
+        projectDisplayName: i % 2 === 0 ? "Listed" : `Listed ${i}`,
         projectRootPath: `/projects/listed-${i}`,
       }) as unknown as PaseoProject,
   );
@@ -37,6 +43,15 @@ const NOW = new Date("2026-12-04T08:30:00.000Z");
 /** One pass over the long list, as the map the reads make: each project by its ID once. */
 const onePass = (projects: readonly PaseoProject[]) => () => new Map(projects.map((p) => [p.projectId, p])).size;
 
+/*
+ * Input shapes of the threads screen's and the agent instructions' tests (docs/classes/more-than-linear-work.md):
+ * Paseo's projects grow (`listed`); the threads and the rules stand at their caps, which the server and the schema
+ * hold. The hit at the end or missing: half the threads are from the last ID listed, the rest and every rule's
+ * target from projects no list holds. Shared keys: half the threads from one project, every rule from one project, and
+ * half of Paseo's projects under one name. Duplicates: every tenth project's ID twice (`listed`). Chains do not apply:
+ * a thread and a rule refer to projects, not to another thread or rule.
+ */
+
 test("the threads screen looks each thread's two projects up through one map: the cap of threads against 50,000 projects", async () => {
   const data = new DataFolder(join(mkdtempSync(join(tmpdir(), "av-sb-lists-")), "data"), { land: (write) => write() });
   const threads = await ThreadState.open(data);
@@ -45,7 +60,7 @@ test("the threads screen looks each thread's two projects up through one map: th
     const fields = {
       v: 1 as const,
       fromAgent: "origin",
-      fromProject: `prj_from_${i}`,
+      fromProject: i % 2 === 0 ? `prj_listed_${LONG - 2}` : `prj_from_${i}`,
       toProject: `prj_to_${i}`,
       created: NOW.toISOString(),
       replies: 0,
@@ -67,7 +82,9 @@ test("the threads screen looks each thread's two projects up through one map: th
       agent: async () => ({ state: "unknown" }),
     });
   const [short, long] = [listed(1), listed(LONG)];
-  assert.equal((await readThreads(reads(long), SECRET, threads, NOW)).length, MAX_THREADS);
+  const read = await readThreads(reads(long), SECRET, threads, NOW);
+  assert.equal(read.length, MAX_THREADS);
+  assert.equal(read.filter((row) => row.fromProject.name === "Listed").length, MAX_THREADS / 2);
   await costsOnePassMore("readThreads", {
     short: () => readThreads(reads(short), SECRET, threads, NOW),
     long: () => readThreads(reads(long), SECRET, threads, NOW),
@@ -149,7 +166,15 @@ test("the agent instructions check each rule through one index of the rules, and
   );
 });
 
-test("the schedule list looks each row's project up through one map: 10,000 agent schedules against 50,000 projects", async () => {
+/*
+ * Input shapes of the schedule list's test (docs/classes/more-than-linear-work.md): Paseo's projects and its agents
+ * (the runs) each grow in their own case against 10,000 schedules, about the most Paseo's list holds. The hit at the
+ * end or missing: the rows' projects are none Paseo lists, and the runs of one bucket are those of the last schedule.
+ * Shared keys: half of the runs are of that one schedule (its bucket keeps the newest few, the loop reads them all),
+ * the others each of a schedule of its own. Duplicates: each run's schedule ID is on a run before it too. Chains do
+ * not apply: a run refers to its schedule, not to another run.
+ */
+test("the schedule list looks each row's project up through one map: 10,000 agent schedules against 50,000 projects, and its runs in one pass: 50,000 runs", async () => {
   // About what Paseo's schedule list holds at the CLI's output limit (1 MiB) with rows of about 100 bytes.
   const rows = new Map(
     Array.from({ length: 10_000 }, (_, i) => {
@@ -170,18 +195,42 @@ test("the schedule list looks each row's project up through one map: 10,000 agen
       ] as const;
     }),
   );
-  const reads = (projects: PaseoProject[]): Reads =>
+  // `n` runs, newest first: the first half of the last schedule, the rest each of a schedule in turn, every second
+  // one done with nothing to report.
+  const ids = [...rows.keys()];
+  const runs = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      agent: {
+        id: `run-${i}`,
+        labels: { "paseo.schedule-id": i < n / 2 ? ids.at(-1)! : ids[i % ids.length]! },
+        createdAt: new Date(NOW.getTime() - (i + 1) * 1000).toISOString(),
+        metadata: i % 2 === 0 ? { [RUN_RECORD_KEY]: { outcome: "archived", at: NOW.toISOString() } } : {},
+        status: "idle",
+        archivedAt: null,
+        title: null,
+      },
+      project: null,
+    }));
+  const reads = (projects: PaseoProject[], agents = runs(LONG)): Reads =>
     fakeReads({
       scheduleList: async () => ({ ok: true, rows }),
-      recentAgents: async () => ({ ok: true, value: [] }),
+      recentAgents: async () => ({ ok: true, value: agents as never }),
       projects: async () => ({ ok: true, value: projects }),
     });
   const [short, long] = [listed(1), listed(LONG)];
   const read = await readScheduleList(reads(long), SECRET, NOW);
   assert.equal(read.schedules.filter((s) => s.agent && s.project !== null).length, rows.size);
+  assert.equal(read.schedules.at(-1)!.recent.length, RECENT_RUNS);
+  assert.notEqual(read.schedules.at(-1)!.lastSilentAt, null);
   await costsOnePassMore("readScheduleList", {
     short: () => readScheduleList(reads(short), SECRET, NOW),
     long: () => readScheduleList(reads(long), SECRET, NOW),
     pass: onePass(long),
+  });
+  const [oneRun, longRuns] = [runs(1), runs(LONG)];
+  await costsOnePassMore("readScheduleList, runs", {
+    short: () => readScheduleList(reads(short, oneRun), SECRET, NOW),
+    long: () => readScheduleList(reads(short, longRuns), SECRET, NOW),
+    pass: () => new Map(longRuns.map((r) => [r.agent.labels["paseo.schedule-id"], r])).size,
   });
 });
