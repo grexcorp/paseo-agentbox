@@ -57,5 +57,5 @@ The screen and the Messages tab's card are linear in the threads Paseo lists, bu
 **Test:**
 
 - "TH4: the screen and the Messages tab's card are made in linear time: 1000 and 10000 threads Paseo lists, in every
-  state and no order, with as many of the document's schedules and routes grown past their cap" (`underOnLongList` in
+  state and no order, with as many of the document's schedules and routes grown past their cap" (`linearOnLongList` in
   `test/linear-cost.ts`)

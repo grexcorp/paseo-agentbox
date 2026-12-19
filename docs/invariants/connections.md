@@ -40,9 +40,9 @@ and services counts unknown (null) while their settings are not ready.
 A document still loading reads as loading; an error, values that do not match or no values read as not readable.
 How each project gets its account is worded from the accounts' cards made once per model (`claudeProjectViews` in
 `client/boxes-view.ts`, the Boxes tab's `claudeProjectView` for many projects), and its account is found by name in a
-map made once, never by a walk over the accounts per project, so the model at the schema's limits (1000 projects with
-50 services each, none shared, and an account of their own out of 20, each with a token date) stays within a fixed
-budget.
+map made once, never by a walk over the accounts per project, so the model's work grows linearly with its lists: from
+5000 to 50000 projects, and on 20 projects from 50 to 2000 services each, past their caps, none shared, each project
+with an account of its own out of 20 and a token date.
 
 **Test:**
 
@@ -89,9 +89,9 @@ With a search, every list shows exactly the projects the search finds (as [the
 reference](../reference.md#the-connections-tab) describes it), and an empty list says why, in one sentence or in a notice.
 By Claude accounts and by services the projects of each account's and each entry's section are found through one index
 (`projectIndex` in `client/connections-model.ts`, N10), made of the projects the search finds, never by a walk over the
-projects per account or entry (*No account* and *No services* are one pass over them each), so the list at the schema's
-limits (1000 projects with 50 services each, none shared, and 500 routes) stays within a fixed budget in each of its
-four orders.
+projects per account or entry (*No account* and *No services* are one pass over them each), so the list's work grows
+linearly with the projects in each of its four orders: from 100 to 1000 projects with 50 services each, none shared,
+and from 1000 to 10000 without services, each with five routes past their cap.
 
 **Test:**
 
@@ -308,8 +308,9 @@ and only the selected node says it is selected; a selection whose item has gone 
 An account's or a service's count is the number of its lines, and its card lists those projects.
 The projects of each account and service are found through one index made once per view, for each kind of key in one
 pass over the projects and their entries, never by a walk over the projects per node (`projectIndex` in
-`client/connections-model.ts`, which the list's sections by account and by service read too, N4), so the view at the
-schema's limits (1000 projects with 50 services each, none shared) stays within a fixed budget.
+`client/connections-model.ts`, which the list's sections by account and by service read too, N4), so the view's work
+grows linearly with the projects: 20, 300 and 1000 projects with 50 services each, none shared, and with five routes per
+project past their cap.
 A project's card is the list's More (`moreView`); a column's note on a settings document that cannot be read is the
 list's notice of it (`noticesOf`), and an account card's active and unused words the list's (`accountFacts`).
 
@@ -350,7 +351,8 @@ lanes sorted across and found by binary search, exactly as many as counting pair
 the lines run again only when the lines, the placed nodes or the screen's density changed (it makes the map anew on
 every drawing), not on every drawing: the cache compares the whole of that input, every field of every line and node, by
 one structural compare of plain data, `sameData` (`shared/same-data.ts`), linear in its size, never by a list of fields;
-at the schema's limits (1000 projects with 50 services each, none shared) that stays within a fixed budget.
+the crossings and the lines grow linearly with the projects: 20, 300 and 1000 projects with 50 services each, and with
+five routes per project past their cap.
 A line is drawn as bars across and down and a rounded corner where it turns, 1.5 px faint and 2.5 px strong; on any
 screen density every bar and corner lies on whole device pixels at one stroke width and joins the next flush.
 The strong ones are drawn last; tested in every Paseo theme on the card colour: faint lines at least 1.15:1 and weaker
@@ -466,7 +468,7 @@ odd rows (routes out above where the account's line arrives, routes in below it,
 row, never by trying orders) and a lane of its own left of the projects, the shortest nearest them; a project's node is
 as tall as its ports need (`projectNodeHeight`), a route within it a mark on its node, and a project with a route that
 does not work the Needs a look mark, said by its label; a route's line is in its state's colour (`routeLineColor`).
-A project with 40 routes out is laid out in the budget of one with 4.
+A project's ports are laid out in work that grows linearly with its routes: one with 40 routes out against one with 4.
 
 **Test:**
 
@@ -497,11 +499,11 @@ A project with 40 routes out is laid out in the budget of one with 4.
   projects it shows, with its ports, its lane and its state", "N13: route lines on screen: each leaves its sender's left
   edge and reaches its receiver's, on odd rows a port apart from where the account's line arrives, on a lane of its own
   between the accounts' lanes and the projects, the shortest nearest them", "N13: a project with 40 routes out lays out
-  its ports in linear time, against one with 4" (4 and 40 routes, 15 ms each, the view and the lines), "the gaps with
-  routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a margin between
-  them", "a project's node is as tall as its ports need (projectNodeHeight of the map's ports), the others keep their
-  least height; a route within a project shows by its mark in its state's colour", "a project with a route that does not
-  work: its map node has the Needs a look mark, and its label says so; none without such a route"
+  its ports in linear time, against one with 4" (the view and the lines, `linearOnLongList` in `test/linear-cost.ts`),
+  "the gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a
+  margin between them", "a project's node is as tall as its ports need (projectNodeHeight of the map's ports), the
+  others keep their least height; a route within a project shows by its mark in its state's colour", "a project with a
+  route that does not work: its map node has the Needs a look mark, and its label says so; none without such a route"
 - in `test/look.test.ts`: "L5: on a phone a More line, a tile and the Claude account head put the pill at the left,
   under the text and before the action, never at the right end"
 

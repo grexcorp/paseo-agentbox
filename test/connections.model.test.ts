@@ -184,8 +184,9 @@ test("N1: the model has every project of the host once, sorted by title, and cou
  * over a project's services or every service per service does. A project's work is a few microseconds, a step of a
  * walk a nanosecond: only past thousands of projects does a walk per project outgrow it, and a service's work is large
  * enough that at tenfold a walk over every service per service stays within twice the bound, so the services grow
- * fortyfold. The accounts stay at their cap (`MAX_ACCOUNTS`) until B42: the cards of the accounts count each account's
- * projects by a walk over every project's account.
+ * fortyfold. The accounts stay at their cap (`MAX_ACCOUNTS`), the schema's bound for the class
+ * (`docs/classes/more-than-linear-work.md`), which the work's walks over the accounts rely on: the cards of the
+ * accounts count each account's projects by a walk over every project's account.
  */
 const MODEL_SIZES = [5000, 50_000];
 const SERVICES_SIZES = [MAX_ENTRIES, 40 * MAX_ENTRIES];
