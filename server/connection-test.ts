@@ -8,6 +8,7 @@ import { InfisicalClient, InfisicalError } from "./infisical";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { fetchProxyCa, type FetchedCa } from "./proxy-ca";
 import { errorText, RpcError } from "./stop";
+import { wallMs } from "./time";
 
 export const TEST_STEPS = [
   ["settings", "Required settings"],
@@ -42,7 +43,7 @@ export interface ConnectionTestDeps {
   onCa?: (proxyUrl: string, ca: FetchedCa) => void | Promise<void>;
   /** Reads the client ID and secret the settings name, as the plugin's logins do. */
   readCredentials: (settings: Settings) => Promise<CredentialPair>;
-  /** The wall clock, for the time the result names (`ranAt`); `Date.now` by default. */
+  /** The wall clock, for the time the result names (`ranAt`); the real wall clock (`wallMs`) by default. */
   now?: () => number;
   /** The plugin's lifetime, whose clock times the total and the steps. */
   lifetime: Pick<Lifetime, "deadline">;
@@ -60,7 +61,7 @@ class StepFailure extends Error {}
  * only the revoke of a test session fetched in time runs after it, with its own fixed time.
  */
 export async function runConnectionTest(settings: Settings, deps: ConnectionTestDeps): Promise<ConnectionTestAnswer> {
-  const now = deps.now ?? Date.now;
+  const now = deps.now ?? wallMs;
   const total = deps.totalBudgetMs ?? CONNECTION_TEST_MS;
   const deadline = deps.lifetime.deadline(total);
   const stepTimeout = deps.stepTimeoutMs ?? TEST_STEP_MS;
