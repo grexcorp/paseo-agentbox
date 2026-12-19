@@ -2,16 +2,16 @@
 // An agent lists and deletes the schedules Switchboard created for its own project: spec #1
 // "Stage 3: schedules created by agents" (endpoints, guard rails, deleting); tickets #10 and #115:
 // the agent schedules are those Paseo's list shows with a mark that verifies for the project.
-// Real HTTP requests to 127.0.0.1, and a fake `paseo` first on the PATH the part hands to its CLI
+// Real HTTP requests to 127.0.0.1, and the in-process fake `paseo` as the part's CLI
 // runner. The fake's `ls` rows carry each schedule's prompt, so a prompt passed on would show.
-// Tests whose time limits must not depend on how fast a process starts use the in-process fake instead.
+// Tests that time each call by hand use `inProcess()` instead.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { jobStatusRpc } from "../shared/switchboard/rpc";
-import { inProcessPaseo, installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
+import { inProcessPaseo, fakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
 import { createHost, wallAt } from "./switchboard/harness";
 import { until } from "./harness";
 import { NOW, addAgent, badgeOf, send, start } from "./switchboard/stage2";
@@ -219,18 +219,9 @@ test("fail closed: when Paseo's list cannot be read, GET /schedules gets the ide
   ];
   for (const [what, answer, detail] of cases) {
     await t.test(what, async (t) => {
-      // A short CLI time limit only where a call is to meet it; there the create before it runs in
-      // the test process, so it does not depend on how fast a process starts.
-      const hang = answer.kind === "hang" ? inProcess() : null;
-      const { host, create, list, cli, port } = await ready(
-        t,
-        {},
-        hang ? { limits: { cliMs: 400 } } : {},
-        hang ? { runner: hang.runner } : {},
-      );
+      const { host, create, list, cli, port } = await ready(t, {}, { limits: { cliMs: 400 } });
       assert.equal((await create()).status, 202);
-      if (hang) hang.plan.ls = "hang";
-      else cli.answer("ls", answer);
+      cli.answer("ls", answer);
       const reply = await list();
       assert.equal(reply.status, 404, what);
       assert.equal(reply.body, (await identityRefusal(port)).body);
@@ -344,17 +335,9 @@ test("when Paseo's delete fails or answers in another shape, the answer is 404",
   ];
   for (const [what, answer, detail] of cases) {
     await t.test(what, async (t) => {
-      // As above: the short limit only for the call that hangs, the calls before it in the test process.
-      const hang = answer.kind === "hang" ? inProcess() : null;
-      const { host, create, remove, cli, port } = await ready(
-        t,
-        {},
-        hang ? { limits: { cliMs: 400 } } : {},
-        hang ? { runner: hang.runner } : {},
-      );
+      const { host, create, remove, cli, port } = await ready(t, {}, { limits: { cliMs: 400 } });
       assert.equal((await create()).status, 202);
-      if (hang) hang.plan.delete = "hang";
-      else cli.answer("delete", answer);
+      cli.answer("delete", answer);
       const reply = await remove("a0000001");
       assert.equal(reply.status, 404);
       assert.equal(reply.body, (await identityRefusal(port)).body);
@@ -736,14 +719,14 @@ test("when Paseo's list cannot be read, the settings screen lists nothing and sa
 
 test("with the private folder refused, the RPCs list nothing, delete nothing and say so", async (t) => {
   const host = createHost();
-  const cli = installFakePaseo(host.dir);
+  const cli = fakePaseo(() => NOW);
   await start(
     t,
     {},
     {},
     {
       host,
-      env: { PASEO_HOME: host.dir, PATH: cli.path },
+      runner: cli.runner,
       seed: (data) => {
         mkdirSync(data, { mode: 0o700 });
         symlinkSync(join(data, "nowhere"), join(data, "switchboard"));

@@ -12,9 +12,8 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { schedulesRpc } from "../shared/switchboard/rpc";
 import { createHost, type FakeAgent, type PartOptions } from "./switchboard/harness";
-import { installFakePaseo } from "./switchboard/fake-paseo";
-import { addAgent, start } from "./switchboard/stage2";
-import { DEFAULT_LIMITS } from "../server/switchboard/limits";
+import { fakePaseo } from "./switchboard/fake-paseo";
+import { NOW, addAgent, start } from "./switchboard/stage2";
 import { ALPHA, BETA, DAY, PROMPT, callsOf, inProcess, ready, type ReadyOptions } from "./switchboard/stage3";
 import { addRun, runRecord, turnAfter } from "./switchboard/runs";
 
@@ -207,21 +206,11 @@ for (const [what, answer] of [
   ["prints JSON that is not a list", { kind: "exit", code: 0, stdout: JSON.stringify({ schedules: [] }) }],
 ] as const) {
   test(`when \`ls\` ${what}, the list counts as not read, within the RPC's one time limit, and the failure is logged`, async (t) => {
-    // A short RPC limit only for the ls that never answers, which runs in the test process; every other case runs
-    // the executable fake under the RPC's own limit, which a program's start on a loaded machine does not reach.
-    const hang = answer.kind === "hang" ? inProcess() : null;
-    const rpcMs = hang ? 300 : DEFAULT_LIMITS.rpcMs;
-    const { host, cli, read } = await begin(
-      t,
-      { limits: { cliMs: 60_000, rpcMs } },
-      hang ? { runner: hang.runner } : {},
-    );
-    if (hang) hang.plan.ls = "hang";
-    else {
-      cli.add({ id: A });
-      cli.answer("ls", answer);
-    }
-    const lsCalls = () => (hang ? hang.paseo.calls.filter((c) => c.argv[1] === "ls") : callsOf(cli, "ls")).length;
+    const rpcMs = 300;
+    const { host, cli, read } = await begin(t, { limits: { cliMs: 60_000, rpcMs } });
+    cli.add({ id: A });
+    cli.answer("ls", answer);
+    const lsCalls = () => callsOf(cli, "ls").length;
     const lsBefore = lsCalls();
     const started = Date.now();
     assert.deepEqual(await read(), { listed: false, runsRead: true, schedules: [] });
@@ -252,14 +241,14 @@ test("a slow agent list and an `ls` that never answers together stay within the 
 
 test("A-N6: with the private folder refused, the list still answers, with no schedule told as an agent's, and one with a mark not told as the owner's either", async (t) => {
   const host = createHost();
-  const cli = installFakePaseo(host.dir);
+  const cli = fakePaseo(() => NOW);
   await start(
     t,
     {},
     {},
     {
       host,
-      env: { PASEO_HOME: host.dir, PATH: cli.path },
+      runner: cli.runner,
       seed: (data) => {
         mkdirSync(data, { mode: 0o700 });
         symlinkSync(join(data, "nowhere"), join(data, "switchboard"));

@@ -9,7 +9,7 @@
 // status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as
 // `createPlugin` does: through a `Lifetime` and its `host`, with a data folder and the one runner of Paseo's CLI.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { TestContext } from "node:test";
@@ -22,8 +22,8 @@ import { Lifetime } from "../../server/lifetime";
 import { REAL_CLOCK, type Clock } from "../../server/time";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
 import { SwitchboardKeys, type KeyCheck } from "../../server/switchboard/keys";
-import type { Limits } from "../../server/switchboard/limits";
-import { PROCESS_START_MS, boundChecked } from "../harness";
+import { boundChecked } from "../harness";
+import { fakePaseo } from "./fake-paseo";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Handler = (payload: any, context: any) => Promise<any> | any;
@@ -938,7 +938,10 @@ export interface PartOptions {
   settings?: unknown;
   /** The daemon's environment; by default only `PASEO_HOME`, the host's folder. */
   env?: NodeJS.ProcessEnv;
-  /** Takes the place of the real runner of Paseo's CLI (`runInGroup`) (see `test/switchboard/fake-paseo.ts`). */
+  /**
+   * The runner of Paseo's CLI: by default a new in-process fake (`fakePaseo` in `test/switchboard/fake-paseo.ts`),
+   * answering as Paseo with no schedules; `runInGroup` only for a test about a started program.
+   */
   runner?: GroupRunner;
   /** Any other of the part's deps. */
   deps?: Partial<Omit<SwitchboardDeps, "data" | "stop" | "cli">>;
@@ -951,58 +954,6 @@ export interface PartOptions {
   seed?: (dataDir: string) => void;
   /** The fake host to start on, as a new plugin process on the same host and data; a new one by default. */
   host?: Host;
-}
-
-/**
- * For each of the part's limits, whether it bounds a call of Paseo's CLI. Every limit has its answer here, so a limit
- * added to `Limits` fails the typecheck until it says whether a real `paseo` program's start may run into it.
- */
-const BOUNDS_A_CLI_CALL: Readonly<Record<keyof Limits, boolean>> = {
-  // The listener's own: a client's request, not a call of the CLI.
-  headersTimeoutMs: false,
-  requestTimeoutMs: false,
-  checkIntervalMs: false,
-  keepAliveTimeoutMs: false,
-  // Stage 1's schedule list runs under it.
-  paseoCallMs: true,
-  // An agent's create is a call of Paseo's API, never of its CLI.
-  paseoCreateMs: false,
-  // One call.
-  cliMs: true,
-  // A size, not a time.
-  cliMaxBufferBytes: false,
-  // All calls of an RPC.
-  rpcMs: true,
-  // Stage 1's list, within the turn handler's time.
-  turnAfterMs: true,
-  // The CLI time of the reads `agent.open.before` makes for the agent instructions.
-  instructionsMs: true,
-  // How often the part tries the port again.
-  portRetryMs: false,
-};
-
-/** The part's limits that bound a call of Paseo's CLI, from `BOUNDS_A_CLI_CALL`. */
-export const CLI_BOUNDS: readonly (keyof Limits)[] = (Object.keys(BOUNDS_A_CLI_CALL) as (keyof Limits)[]).filter(
-  (name) => BOUNDS_A_CLI_CALL[name],
-);
-
-/**
- * Throws when the part would start a real `paseo` program under a limit of `CLI_BOUNDS` below `PROCESS_START_MS`, as
- * calls not meant to meet it would: a test that needs a shorter limit runs the in-process fake (`runner`).
- */
-function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessEnv): void {
-  if (options.runner) return;
-  const program = (env.PATH ?? "").split(":").some((dir) => dir !== "" && existsSync(join(dir, "paseo")));
-  if (!program) return;
-  const limits: Partial<Limits> = options.deps?.limits ?? {};
-  for (const name of CLI_BOUNDS) {
-    const ms = limits[name];
-    if (ms !== undefined && ms < PROCESS_START_MS) {
-      throw new Error(
-        `a ${name} of ${ms} ms with a real paseo program: below ${PROCESS_START_MS} ms only with the in-process fake (runner)`,
-      );
-    }
-  }
 }
 
 /**
@@ -1043,12 +994,13 @@ export async function startPart(t: TestContext, options: PartOptions = {}): Prom
 export async function openPart(options: PartOptions = {}): Promise<StartedPart> {
   const host = options.host ?? createHost();
   if (options.settings !== undefined) await host.setSettings(options.settings);
-  const stop = new Lifetime({ clock: options.time ?? REAL_CLOCK, log: boundChecked((line) => host.logs.push(line)) });
+  const clock = options.time ?? REAL_CLOCK;
+  const stop = new Lifetime({ clock, log: boundChecked((line) => host.logs.push(line)) });
   options.seed?.(join(host.dir, "data"));
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };
-  refuseShortLimitsForPrograms(options, env);
-  const cli = new PaseoCli({ lifetime: stop, env, ...(options.runner ? { runner: options.runner } : {}) });
+  const runner = options.runner ?? fakePaseo(() => clock.wall().toISOString()).runner;
+  const cli = new PaseoCli({ lifetime: stop, env, runner });
   const part = createSwitchboard(stop.host(host.server), {
     data,
     stop,

@@ -1,18 +1,16 @@
 // Ported from Switchboard's `test/schedules.test.ts`; the issue, ticket and spec numbers below are Switchboard's.
 // An agent creates a schedule in its own project: spec #1 "Stage 3: schedules created by agents",
 // "Settings document" (`agentSchedules`) and "Testing Decisions"; ticket #9. Real HTTP requests to
-// 127.0.0.1, and a fake `paseo` executable first on the PATH the part hands to its CLI runner.
+// 127.0.0.1, and the in-process fake `paseo` as the part's CLI runner.
 // Codes, defaults, arguments and texts come from the spec.
-// A test with a short CLI time limit uses the in-process fake: an executable's start can take longer than that limit
-// on a loaded machine.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { CLI_LIMITS } from "../server/paseo-cli";
+import { runInGroup } from "../server/child-run";
 import type { RequestContext } from "../server/switchboard/request-decision";
 import { tellOwnerOfSchedule } from "../server/switchboard/writes";
-import { createHost, type PartOptions } from "./switchboard/harness";
+import { createHost } from "./switchboard/harness";
 import { inProcessPaseo, type FakePaseo } from "./switchboard/fake-paseo";
 import { archivedAgents, turnAfter } from "./switchboard/runs";
 import { NOW, addAgent, badgeOf, send, start, waitFor } from "./switchboard/stage2";
@@ -778,19 +776,11 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
       const host = createHost();
       const empty = join(host.dir, "empty-bin");
       mkdirSync(empty);
-      // A short CLI time limit only for the create that hangs; there the ls before it runs in the test process,
-      // so it does not depend on how fast a process starts. Every other case runs the executable fake.
-      const hang = answer !== "no-paseo" && answer.kind === "hang" ? inProcess() : null;
-      const cliMs = hang ? CLI_MS : CLI_LIMITS.cliMs;
-      const deps: PartOptions["deps"] = { limits: { cliMs } };
-      const env = answer === "no-paseo" ? { env: { PASEO_HOME: host.dir, PATH: empty } } : {};
-      const { create, cli, port } = await ready(t, {}, deps, {
-        host,
-        ...env,
-        ...(hang ? { runner: hang.runner } : {}),
-      });
-      if (hang) hang.plan.create = "hang";
-      else if (answer !== "no-paseo") cli.answer("create", answer);
+      const cliMs = CLI_MS;
+      // No paseo on the PATH is about a program's start: the real runner, with no program to start.
+      const noPaseo = answer === "no-paseo" ? { env: { PASEO_HOME: host.dir, PATH: empty }, runner: runInGroup } : {};
+      const { create, cli, port } = await ready(t, {}, { limits: { cliMs } }, { host, ...noPaseo });
+      if (answer !== "no-paseo") cli.answer("create", answer);
       const started = Date.now();
       const reply = await create();
       assert.equal(reply.status, 404, what);
@@ -820,23 +810,18 @@ test("after a CLI that never answered, the listener serves the next request norm
 test("a create that fails after Paseo made the schedule: 404, nothing is looked for or deleted, and the schedule counts toward the cap", async (t) => {
   for (const then of ["hang", "not-json", "no-id", "exit"] as const) {
     await t.test(then, async (t) => {
-      // A short CLI time limit only for the create that hangs; there the ls before it runs in the test process,
-      // so it does not depend on how fast a process starts. Every other case runs the executable fake.
-      const hang = then === "hang" ? inProcess() : null;
-      const cliMs = hang ? CLI_MS : CLI_LIMITS.cliMs;
+      const cliMs = CLI_MS;
       const { host, create, list, cli, port, time } = await ready(
         t,
         { agentSchedules: alphaWith({ cap: 1 }) },
         { limits: { cliMs } },
-        hang ? { runner: hang.runner } : {},
       );
-      if (hang) hang.plan.create = "made-then-hang";
-      else cli.answer("create", { kind: "created-then", then });
+      cli.answer("create", { kind: "created-then", then });
       const answer = await create();
       assert.equal(answer.status, 404);
       assert.equal(answer.body, (await identityRefusal(port)).body);
       assert.deepEqual(
-        (hang ? hang.paseo.calls : cli.calls()).map((c) => c.argv[1]),
+        cli.calls().map((c) => c.argv[1]),
         ["ls", "create"],
       );
       assert.deepEqual(host.notifications, []);
@@ -846,8 +831,7 @@ test("a create that fails after Paseo made the schedule: 404, nothing is looked 
         `log line: ${line}`,
       );
       time.advance(2 * cliMs + 200);
-      if (hang) hang.plan.create = "paseo";
-      else cli.answer("create", { kind: "paseo" });
+      cli.answer("create", { kind: "paseo" });
       assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 429, "Paseo's list shows it");
       assert.deepEqual(
         JSON.parse((await list()).body).schedules.map((s: { id: string }) => s.id),

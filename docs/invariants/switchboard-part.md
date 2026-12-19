@@ -5,9 +5,10 @@ Code: `server/switchboard/index.ts`, `server/switchboard/reads.ts`
 The seam of the Switchboard part and the read layer every stage uses. `createPlugin` starts the part through
 the plugin's `PluginHost`, data folder and one `PaseoCli`. Tests in `test/sb-core.test.ts` and
 `test/sb-rules.test.ts`; the part's own tests start it through `test/switchboard/harness.ts` (Switchboard's fake
-Paseo host, whose behaviours `test/sb-fake-host.test.ts` pins) and fake the CLI with
-`test/switchboard/fake-paseo.ts` (pinned in `test/sb-fake-paseo.test.ts`), either on the PATH the runner hands
-on or through its `runner` option, held to the real runner by `test/sb-cli-contract.test.ts`.
+Paseo host, whose behaviours `test/sb-fake-host.test.ts` pins). `openPart` and `startPart` open the part with the
+in-process fake of the CLI (`fakePaseo` in `test/switchboard/fake-paseo.ts`, pinned in `test/sb-fake-paseo.test.ts`)
+unless the test names another runner (`PartOptions.runner`), so no call starts a program and a time limit needs no
+rule of its own; the fake is held to the real runner by `test/sb-cli-contract.test.ts`.
 
 ### SC1
 
