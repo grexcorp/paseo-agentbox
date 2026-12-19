@@ -3,7 +3,7 @@
 // schedules set by agents. It only tells the agent how to use the listener; every request is still decided
 // on its own, so a text that is out of date (pairs changed since the agent opened) costs a 404 at most.
 import type { Instructions } from "../../shared/switchboard/rpc";
-import { agentUrl, pairRule, stage3Rules, type Settings } from "../../shared/switchboard/settings";
+import { agentUrl, PairIndex, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { PaseoProject, Reads } from "./reads";
 import { messageTargets, PASEO_FIELDS } from "./targets";
 import { instructionsText, oneLine } from "./texts";
@@ -30,7 +30,9 @@ export function instructionsAnswer(
   if (!values.stage2Enabled) return { told: "none", why: "messages-off" };
   const url = agentUrl(values);
   if (url === null) return { told: "none", why: "no-address" };
-  const allowed = values.pairs.filter((rule) => pairRule(values, rule.fromProject, rule.toProject) === rule);
+  // Each rule decided through one index of the rules: `pairRule` per rule would walk all rules per rule.
+  const rules = new PairIndex(values);
+  const allowed = values.pairs.filter((rule) => rules.pairRule(rule.fromProject, rule.toProject) === rule);
   // One target per rule, so looked up through maps made once: Paseo's project list has no cap.
   const reachable = messageTargets(projects, PASEO_FIELDS);
   const into = allowed.some((rule) => rule.toProject === projectId);

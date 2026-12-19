@@ -176,12 +176,13 @@ export function expandEntries<T extends Listed>(
 
 /**
  * A chosen service on a host key in a run of `Expansion`: when it was chosen (its step, -1 for a single entry, those
- * chosen in the order of their names), its name and its keys.
+ * chosen in the order of their names), its name and its keys, as a set: a service on many hosts holds many keys, and
+ * each member that clashes with it asks which of its own keys it holds.
  */
 interface Holder {
   seq: number;
   name: string;
-  keys: readonly string[];
+  keys: ReadonlySet<string>;
 }
 
 /** Whether `a` was chosen before `b`. */
@@ -273,7 +274,7 @@ export class Expansion<T extends Listed = CatalogService> {
     this.chosen.push(service.name);
     push(this.chosenAt, service.name, seq);
     this.hosts.add(service);
-    const keys = hostKeys(service.hostPattern);
+    const keys = new Set(hostKeys(service.hostPattern));
     for (const key of keys) push(this.holders, key, { seq, name: service.name, keys });
   }
 
@@ -310,7 +311,7 @@ export class Expansion<T extends Listed = CatalogService> {
       // Every service the run chose before comes before those of this bundle, so its first clash is the run's, if any.
       const first = rerun.firstClash(member.name, keys, at);
       const clash = first
-        ? { b: first.name, keys: keys.filter((k) => first.keys.includes(k)) }
+        ? { b: first.name, keys: keys.filter((k) => first.keys.has(k)) }
         : hosts.firstConflict(member);
       if (clash) out.push({ service: member.name, bundle, with: clash.b, keys: clash.keys });
       else {
@@ -367,7 +368,7 @@ export class Expansion<T extends Listed = CatalogService> {
         at.splice(at.indexOf(seq), 1);
         if (once(`-name ${name}`)) enqueue(steps.skippedOfName.get(name), seq);
       }
-      const holder: Holder = { seq, name, keys };
+      const holder: Holder = { seq, name, keys: new Set(keys) };
       for (const key of keys) {
         let list = keyHolders.get(key);
         if (!list) keyHolders.set(key, (list = [...(this.holders.get(key) ?? [])]));
@@ -529,12 +530,28 @@ export function bundleState(
 export const NOT_GRANTED = "Not granted any more";
 
 /**
+ * The summaries made on each index, by their list: the project rows share one index, and every project that follows
+ * the defaults (or has the same list) has the same summary, which a run per row would work out once per project.
+ */
+const summaries = new WeakMap<CatalogIndex, Map<string, string>>();
+
+/**
  * A one-line summary that also shows single services, so a collapsed view never reads as
- * "nothing assigned" when some services are.
+ * "nothing assigned" when some services are. Made once per list on an index: a list of summaries that passes the
+ * catalog's index (made once for the list) costs one run per different list, not one per row.
  */
 export function describeAssignment(entries: readonly string[], catalog: Catalog): string {
   if (entries.length === 0) return "No services";
   const index = catalogIndex(catalog);
+  let made = summaries.get(index);
+  if (!made) summaries.set(index, (made = new Map()));
+  const key = JSON.stringify(entries);
+  let summary = made.get(key);
+  if (summary === undefined) made.set(key, (summary = summaryOf(entries, index)));
+  return summary;
+}
+
+function summaryOf(entries: readonly string[], index: CatalogIndex): string {
   const { services, dropped, leftOut } = expandEntries(entries, index);
   // Only the groups the list touches, in the order of `bundleGroups`: its whole bundles and those of its services.
   const listed = new Set(entries);

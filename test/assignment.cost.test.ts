@@ -14,10 +14,10 @@ import {
   setSingleService,
   switchOnClash,
 } from "../shared/assignment";
-import { findConflicts } from "../shared/hosts";
+import { conflictsWith, findConflicts } from "../shared/hosts";
 import { MAX_CATALOG, type CatalogService } from "../shared/rpc";
 import { assignedServices, MAX_ENTRIES, MAX_PROJECTS, settingsSchema } from "../shared/settings";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList, underOnLongList } from "./linear-cost";
 
 /** Catalog sizes up to the cap, each with its budget in milliseconds: tight at the first, so cubic work fails there. */
 const SIZES: ReadonlyArray<[number, number]> = [
@@ -341,5 +341,57 @@ test("A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose whole 
     CHAIN_FOLDED_AT_CAP,
     folded,
     (c) => pickerView(c, [bundleEntry("a"), ...range(heads).map((j) => name("r", j))]),
+  );
+});
+
+/**
+ * A service's host list has no cap (the catalog's `hostPattern` is a text without a limit), so these sizes grow past
+ * `MAX_CATALOG`, which the conflict check and the picker do not hold themselves: the shape where the keys are shared,
+ * one service on all `n` hosts and `n` others each on one of them, so a walk over the wide service's keys per partner
+ * costs `n` times `n`.
+ */
+const HOST_SIZES = [500, 1500, 5000];
+
+/** Service `x-00000` (no bundle) on `n` hosts, and `n` services of bundle `b`, each on one of those hosts. */
+const wide = (n: number): CatalogService[] => [
+  ...services(1, "x", "", () =>
+    range(n)
+      .map((i) => `h${i}.example`)
+      .join(", "),
+  ).map((s) => ({ ...s, bundles: [] })),
+  ...services(n, "m", "b", (i) => `h${i}.example`),
+];
+
+test("A9: the conflicts of one service on every host of a list with each other service on one of them are found in linear time: 500, 1500 and 5000 hosts and services", () => {
+  linearOnLongList("findConflicts, one service on every host", "hosts", HOST_SIZES, wide, findConflicts);
+  linearOnLongList("conflictsWith, a service on every host against the others", "hosts", HOST_SIZES, wide, (c) =>
+    conflictsWith(c[0]!, c.slice(1)),
+  );
+});
+
+test("A11: the Agent Vault tab's picker for a single service on every host beside a bundle whose members are each on one of them is made in linear time: 500, 1500 and 5000 hosts and members", () => {
+  linearOnLongList("the picker, a single service on every host of a bundle", "hosts", HOST_SIZES, wide, (c) =>
+    pickerView(c, [name("x", 0)]),
+  );
+});
+
+/**
+ * The Agent Vault document for `n` projects, every one following the defaults, which are the whole of the one bundle of
+ * a catalog of `n / 10` services (at 10,000 projects, `MAX_CATALOG`): so each row's summary is the same run of that
+ * bundle. Both lists grow, as a run per row costs projects times members.
+ */
+const followingOneBundle = (n: number) => {
+  const catalog = services(n / 10, "s", "all", (i) => `h${i}.example`);
+  const values = settingsSchema.parse({ defaultServices: [bundleEntry("all")] });
+  return { values, ids: range(n).map((p) => `p${p}`), catalog };
+};
+
+test("A11: the Agent Vault tab's project rows are made in linear time when every project follows defaults of one whole bundle: 1000, 3000 and 10000 projects with the bundle at a tenth of them", () => {
+  linearOnLongList(
+    "the rows, all following one whole bundle",
+    "projects",
+    [1000, 3000, 10_000],
+    followingOneBundle,
+    rows,
   );
 });
