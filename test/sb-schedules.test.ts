@@ -901,7 +901,8 @@ test("a push that fails or is rate limited does not undo the schedule: still 202
   for (const result of ["throw", "rate_limited"] as const) {
     await t.test(result, async (t) => {
       const { host, create, cli } = await ready(t);
-      host.notify.result = result;
+      if (result === "throw") host.fail["notifications.send"] = true;
+      else host.notify.result = result;
       assert.equal((await create()).status, 202);
       assert.equal(cli.schedules().length, 1);
       assert.ok(host.logs.some((l) => l.includes("schedule a0000001") && l.includes("push")));

@@ -78,12 +78,12 @@ const archives = (host: Host) => host.ops("agent.archive").map((c) => c.id);
 
 test("a send that settles after the time limit: the agent is archived again once it settled, and that is logged", async (t) => {
   const { host, message } = await ready(t);
-  host.late.send = true;
+  host.late["agent.send"] = true;
   assert.equal((await message()).status, 404);
   assert.deepEqual(archives(host), ["created-1"]);
   const before = host.logs.length;
 
-  host.releaseSends();
+  host.release("agent.send");
   await waitFor(() => archives(host).length === 2, "the archive after the late send");
   assert.deepEqual(archives(host), ["created-1", "created-1"]);
   await waitFor(() => host.logs.length > before, "the log line");
@@ -96,30 +96,30 @@ test("a send that settles after the time limit: the agent is archived again once
 
 test("if the archive after a late send fails, that is logged with a fixed word and the next message is served", async (t) => {
   const { host, message } = await ready(t);
-  host.late.send = true;
+  host.late["agent.send"] = true;
   assert.equal((await message()).status, 404);
   const before = host.logs.length;
-  host.fail.archiveAgent = true;
-  host.releaseSends();
+  host.fail["agent.archive"] = true;
+  host.release("agent.send");
   await waitFor(() => host.logs.length > before, "the log line");
   const lines = host.logs.slice(before);
   assert.equal(lines.length, 1, lines.join("\n"));
   assert.match(lines[0]!, /created-1 .*after the time limit and could not be archived again: error/);
-  assert.ok(!lines[0]!.includes("agent archive failed"), lines[0]);
+  assert.ok(!lines[0]!.includes("agent.archive failed"), lines[0]);
 
-  host.fail.archiveAgent = false;
-  host.late.send = false;
+  host.fail["agent.archive"] = false;
+  host.late["agent.send"] = false;
   assert.equal((await message()).status, 202);
 });
 
 test("an agent create that completes after its time limit: the agent is archived once it appears, and that is logged", async (t) => {
   const { host, message } = await ready(t, { limits: { paseoCallMs: LIMIT_MS, paseoCreateMs: LIMIT_MS } });
-  host.late.create = true;
+  host.late["agents.create"] = true;
   assert.equal((await message()).status, 404);
   assert.deepEqual(archives(host), [], "no agent yet");
   const before = host.logs.length;
 
-  host.releaseCreates();
+  host.release("agents.create");
   await waitFor(() => archives(host).length === 1, "the archive after the late create");
   assert.deepEqual(archives(host), ["created-1"]);
   assert.ok(host.agents.get("created-1")!.archivedAt, "the agent is archived");
@@ -156,11 +156,11 @@ test("once the stop has begun, an agent created for a message is not archived, a
 
 test("once the stop has begun, an agent create that completes after its time limit is not archived, and that is logged", async (t) => {
   const { host, part, message } = await ready(t, { limits: { paseoCallMs: LIMIT_MS, paseoCreateMs: LIMIT_MS } });
-  host.late.create = true;
+  host.late["agents.create"] = true;
   assert.equal((await message()).status, 404);
   part.stop.begin();
   const before = host.logs.length;
-  host.releaseCreates();
+  host.release("agents.create");
   // The listener's own line about closing comes too; this one is about the agent.
   const about = () => host.logs.slice(before).filter((line) => line.includes("created-1"));
   await waitFor(() => about().length > 0, "the log line");
@@ -233,14 +233,14 @@ const DISCARDS: Array<{
 }> = [
   {
     how: "its send fails",
-    arrange: (host) => (host.fail.send = true),
+    arrange: (host) => (host.fail["agent.send"] = true),
     settle: async () => undefined,
   },
   {
     how: "its send settles after the time limit",
-    arrange: (host) => (host.late.send = true),
+    arrange: (host) => (host.late["agent.send"] = true),
     settle: async (host) => {
-      host.releaseSends();
+      host.release("agent.send");
       await waitFor(() => archives(host).length === 2, "the archive after the late send");
     },
   },
@@ -273,8 +273,8 @@ for (const discard of DISCARDS) {
     // Paseo may open the agent again (what a queued send into an archived agent does is not
     // known): only the missing record keeps it from replying.
     host.agents.get("created-1")!.archivedAt = null;
-    host.fail.send = false;
-    host.late.send = false;
+    host.fail["agent.send"] = false;
+    host.late["agent.send"] = false;
 
     assert.equal((await reply("created-1")).status, 404);
     assert.deepEqual(
@@ -287,7 +287,7 @@ for (const discard of DISCARDS) {
 
 test("if removing the record fails, the agent is still archived and the log says the record was not removed", async (t) => {
   const { host, message } = await ready(t);
-  host.fail.send = true;
+  host.fail["agent.send"] = true;
   // The first metadata write (the record) succeeds, every later one (its removal) fails.
   const ref = host.paseo.agents.ref;
   host.paseo.agents.ref = (id: string) => {
@@ -296,7 +296,7 @@ test("if removing the record fails, the agent is still archived and the log says
       ...inner,
       setMetadata: async (patch: Parameters<typeof inner.setMetadata>[0]) => {
         await inner.setMetadata(patch);
-        host.fail.setMetadata = new Error("Paseo said ACME-ERR");
+        host.fail["agent.setMetadata"] = new Error("Paseo said ACME-ERR");
       },
     };
   };
@@ -313,7 +313,7 @@ test("if removing the record fails, the agent is still archived and the log says
 
 test("the record is removed before the agent is archived", async (t) => {
   const { host, message } = await ready(t);
-  host.fail.send = true;
+  host.fail["agent.send"] = true;
   assert.equal((await message()).status, 404);
   const steps = host.calls
     .filter((c) => c.id === "created-1" && (c.op === "agent.archive" || c.op === "agent.setMetadata"))

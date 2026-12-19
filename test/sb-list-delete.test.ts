@@ -592,7 +592,7 @@ test("a schedule whose mark names a project neither Paseo lists nor the settings
 test("neither of the settings screen's RPCs reads Paseo's project list: while it cannot be read, the page lists and deletes", async (t) => {
   const { host, create, cli } = await ready(t, { agentSchedules: alphaWith({ cap: 5 }) });
   for (let i = 0; i < 2; i++) assert.equal((await create()).status, 202);
-  host.fail.listProjects = true;
+  host.fail["projects.list"] = true;
   const before = host.ops("projects.list").length;
   const listed = await host.rpc(LIST_RPC, {});
   assert.deepEqual(
@@ -612,7 +612,7 @@ test("neither of the settings screen's RPCs reads Paseo's project list: while it
 test("when the settings cannot be read, the settings screen's list and delete both fail, without a CLI delete", async (t) => {
   const { host, create, cli } = await ready(t);
   assert.equal((await create()).status, 202);
-  host.fail.settingsRead = true;
+  host.fail["settings.read"] = true;
   await assert.rejects(
     host.rpc(LIST_RPC, {}),
     (error: Error) => error.message === "The settings could not be read; see the plugin log",

@@ -1,9 +1,13 @@
-// The fake host's behaviours that blocker tests rely on, each against the Paseo 0.18.2 source its doc
-// comment in `test/switchboard/harness.ts` names (ported from Switchboard). A fake that drifts from Paseo
-// lets a bug of the part pass every test (Switchboard's #82), so these pin the fake itself.
+// The fake host's behaviours that tests rely on, each against the Paseo source its comment in test/fake-host.ts
+// names. A fake that drifts from Paseo lets a bug of the plugin pass every test (Switchboard's #82), so these pin the
+// fake itself, and the Paseo it follows.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { answer, createHost, prompt, type FakeAgent, type Host } from "./switchboard/harness";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { PluginNotificationSendInput } from "@getpaseo/plugin/server";
+import { PASEO_VERSION, answer, createHost, prompt, type FakeAgent, type Host } from "./fake-host";
+import { ROOT } from "./sources";
 
 function host(_t: TestContext): Host {
   const h = createHost();
@@ -35,6 +39,13 @@ function agent(h: Host, id: string, over: Partial<FakeAgent> = {}): FakeAgent {
   h.agents.set(id, a);
   return a;
 }
+
+test("the fake follows the Paseo of the SDK the plugin builds against", () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+    devDependencies: Record<string, string>;
+  };
+  assert.equal(PASEO_VERSION, pkg.devDependencies["@getpaseo/plugin"]);
+});
 
 test("an archived agent stays readable: refresh shows it archived, and its timeline can be read", async (t) => {
   const h = host(t);
@@ -142,8 +153,8 @@ test("the agent list leaves out agents without a placement", async (t) => {
   assert.deepEqual(ids(await h.paseo.agents.list(EVERYTHING)), ["agent-1"]);
 });
 
-// `agent.open.before` results, checked as Paseo checks them (`checkOpenResult` in the harness): a request
-// without `capabilities` is 0.18.2's, one with them 0.21.0's.
+// `agent.open.before` results, checked as Paseo checks them (`checkOpenResult` in the fake): a request a test gives
+// without `capabilities` is checked stricter than Paseo.
 const OPEN = {
   agentId: "agent-1",
   workspaceId: "ws-1",
@@ -161,15 +172,11 @@ const OPEN = {
 };
 const CAPS = { tools: false, disabledTools: [], appendSystemPrompt: true, mcpServers: false };
 
-function hook(h: Host, change: (request: Record<string, any>) => Record<string, any>) {
-  // The fake takes any handler; the cast leaves Paseo's handler type to the plugin's own code.
-  (h.server as unknown as { addHook: (name: string, handler: (payload: any) => unknown) => void }).addHook(
-    "agent.open.before",
-    ({ request }: { request: Record<string, any> }) => change(request),
-  );
+function hook(h: Host, change: (request: Record<string, any>) => any) {
+  h.server.addHook("agent.open.before", async ({ request }) => change(request));
 }
 
-test("Paseo 0.18.2: an open result with a key Paseo does not know, or a changed target, fails the open", async (t) => {
+test("an open result with a key Paseo does not know, or a changed target, fails the open", async (t) => {
   const h = host(t);
   hook(h, (request) => ({ ...request, extra: 1 }));
   await assert.rejects(h.open(OPEN), /unknown keys: extra/);
@@ -178,7 +185,7 @@ test("Paseo 0.18.2: an open result with a key Paseo does not know, or a changed 
   await assert.rejects(other.open(OPEN), /can only change env/);
 });
 
-test("Paseo 0.21.2: an agent whose open fails at its create is never registered, and the create fails", async (t) => {
+test("an agent whose open fails at its create is never registered, and the create fails", async (t) => {
   // createAgentSession (dist/server/server/agent/agent-manager.js:1407-1458) runs the open hooks in
   // buildLaunchContext and registers the agent (registerSession) only after them.
   const h = host(t);
@@ -194,7 +201,7 @@ test("Paseo 0.21.2: an agent whose open fails at its create is never registered,
   assert.equal(await h.paseo.agents.ref("created-1").refresh(), null);
 });
 
-test("Paseo 0.21.0: unknown keys are dropped, capabilities are frozen, kept when left out, and may not change", async (t) => {
+test("with capabilities, unknown keys are dropped, capabilities are frozen, kept when left out, and may not change", async (t) => {
   const h = host(t);
   let frozen = false;
   hook(h, (request) => {
@@ -216,11 +223,11 @@ test("Paseo 0.21.0: unknown keys are dropped, capabilities are frozen, kept when
   await assert.rejects(changed.open({ ...OPEN, capabilities: CAPS }), /can only change env/);
 });
 
-test("Paseo 0.21.0 suppresses only a send that opens an agent; any other send is sent", async (t) => {
+test("Paseo suppresses only a send that opens an agent; any other send is sent", async (t) => {
   const h = host(t);
   h.notify.result = "suppressed";
-  const send = (input: Record<string, unknown>) =>
-    (h.server as any).notifications.send({ title: "T", body: "B", ...input });
+  const send = (input: Omit<PluginNotificationSendInput, "title" | "body">) =>
+    h.server.notifications.send({ title: "T", body: "B", ...input });
   assert.deepEqual(await send({ open: { type: "agent", agentId: "agent-1" } }), {
     status: "suppressed",
     reason: "focused",

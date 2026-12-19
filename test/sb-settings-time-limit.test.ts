@@ -34,7 +34,7 @@ async function changeWhileReadHangs(
 ): Promise<{ lines: string[]; tookMs: number }> {
   const from = host.logs.length;
   const started = Date.now();
-  host.hang.settingsRead = true;
+  host.late["settings.read"] = true;
   void host.setSettings(settings);
   await waitFor(async () => (await badge(host)) === undefined, "no badge");
   await waitFor(async () => !(await listening(port)), "the listener to close");
@@ -48,27 +48,27 @@ test("a settings read over the time limit switches stage 2 off: no badge, the li
   assert.equal(lines.length, 1, `one log line, got ${JSON.stringify(lines)}`);
   assert.ok(lines[0]?.includes("stage 2 is off"), lines[0]);
   assert.ok(!/no answer from Paseo|within \d+ ms/.test(lines[0] ?? ""), `error message in the log: ${lines[0]}`);
-  host.releaseSettingsReads();
+  host.release("settings.read");
 });
 
 test("after a settings read over the time limit, the next settings change with a working read switches stage 2 back on", async (t) => {
   const port = await freePort();
   const host = await startOn(t, port);
   await changeWhileReadHangs(host, port, on(port));
-  host.hang.settingsRead = false;
+  host.late["settings.read"] = false;
   const next = await freePort();
   void host.setSettings(on(next));
   await waitFor(() => listening(next), "the listener on the new port");
   assert.notEqual(await badge(host), undefined);
-  host.releaseSettingsReads();
+  host.release("settings.read");
 });
 
 test("a settings read that settles late, after the time limit, with stage 2 on does not switch stage 2 back on", async (t) => {
   const port = await freePort();
   const host = await startOn(t, port);
   const { tookMs } = await changeWhileReadHangs(host, port, on(port));
-  host.hang.settingsRead = false;
-  host.releaseSettingsReads();
+  host.late["settings.read"] = false;
+  host.release("settings.read");
   // As long again as the switch off took: a late result that counted would have switched stage 2 on by then.
   await waitAsLongAgain(tookMs, { atLeastMs: LIMIT_MS * 3 });
   assert.equal(await badge(host), undefined);
@@ -78,15 +78,15 @@ test("a settings read that settles late, after the time limit, with stage 2 on d
 test("a settings change stored while a read hangs is applied once that read is abandoned", async (t) => {
   const port = await freePort();
   const host = await startOn(t, port);
-  host.hang.settingsRead = true;
+  host.late["settings.read"] = true;
   void host.setSettings({ stage2Enabled: false });
   // The read starts within the change's microtasks; only then does the next read work again.
   await new Promise((resolve) => setImmediate(resolve));
-  host.hang.settingsRead = false;
+  host.late["settings.read"] = false;
   const next = await freePort();
   void host.setSettings(on(next));
   await waitFor(() => listening(next), "the listener on the new port");
   assert.notEqual(await badge(host), undefined);
   assert.equal(await listening(port), false);
-  host.releaseSettingsReads();
+  host.release("settings.read");
 });

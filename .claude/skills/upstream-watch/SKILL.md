@@ -69,7 +69,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.providers.snapshot` (the calls in
   `PASEO_CALLS`, `server/stop.ts`; the Switchboard part's reads and their results in `server/switchboard/reads.ts`:
   the agent list's paging, sorting and filters, a timeline page's `hasOlder`, `turnId` and `error`, a placement's
-  `projectKey`, the project list's root path, the provider snapshot's models and modes); the stop and its time
+  `projectKey`, the project list's root path, the provider snapshot's models and modes). What of these calls and
+  of the server context the tests mirror (the open result's checks, an ID's trimming and resolution, the agent list's
+  pages and filters, where a created agent lands) stands once in the tests' fake host, `test/fake-host.ts`, with the
+  Paseo it follows (`PASEO_VERSION`, the SDK version in `package.json`), pinned in `test/sb-fake-host.test.ts`: an
+  SDK update or a changed call is compared there; the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections tab's jumps),
   and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). Two limits
@@ -132,6 +136,14 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   reaches only worktree setup and teardown; the first `agent.open.before` wrap by plugin id stays, and a failed open
   tells no plugin. A new hook or setting that reaches one of them, or a new thing run on the host without a hook, is a
   finding.
+- **Paseo, the file explorer in box mode** (`box-mode/`, docs/limits.md "Box mode: what the kernel must offer", as of
+  0.21.6) (premise `explorer-realpath-then-path`: `packages/server/src/server/file-explorer/service.ts`,
+  `packages/server/src/server/path-utils.ts`, `packages/server/src/server/session/files/workspace-files-session.ts`):
+  the explorer checks a path with `realpath` against the project and then reads or writes the path, and a save
+  writes a temporary file beside the target and replaces it with `rename` (the mode stays). Between the check and the
+  write a box can swap a folder for a link, so box mode closes that by the kernel: the data roots are mounted with
+  `nosymfollow`. A save that no longer goes through a path inside the project, or an explorer that follows links
+  itself (`readlink` and join), is a finding: `nosymfollow` does not stop a link Paseo resolves by hand.
 - **Paseo, Connections tab** (`client/connections-*.ts*`, `client/settings-store.ts`): the tab reads the
   documents and lists of the other tabs and writes one setting only, the List or Map choice, as the key
   `connectionsView` of the device-scope document through `useDeviceSetting` (one key on the stored document;
@@ -326,7 +338,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `trimOptionalName`, `normalizePrompt`, `agentId: null` (a run without an agent), `ScheduleTargetGoneError`,
   `targetGone`, `assertNewAgentCwdDirectory`, `createScheduleRunWorkspace`, `recordRunWorkspace`, `schedule.runs`,
   `handleDeleteAgentRequest` and `agentStorage.remove` (a deleted run agent). For the labels a client sets:
-  `RESERVED_AGENT_LABEL`, `isReservedAgentLabel`, `OWNER_POLICY` and `assertMutableLabels`.
+  `RESERVED_AGENT_LABEL`, `isReservedAgentLabel`, `OWNER_POLICY` and `assertMutableLabels`. For the file explorer in
+  box mode: `realpath`, `assertWithinWorkspace`, `resolveScopedPath` and `temporaryPath`.
 - **Claude gateway and Anthropic** (not watched by the script; check by hand when a check starts failing): the
   `anthropic-ratelimit-unified-*` headers (each window's `-utilization`, `-reset` and `-status`; further windows
   such as `7d_oi` that only a request for their model shows), `anthropic-beta: oauth-2025-04-20`, the model

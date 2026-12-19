@@ -356,7 +356,7 @@ test("a Paseo error on the reply's send that repeats the reply text never puts t
   const { host, thread, reply } = await ready(t);
   const holder = await thread();
   const text = "The invoice number is 2026-0815 and it is paid";
-  host.fail.send = new Error(`could not queue: ${text}`);
+  host.fail["agent.send"] = new Error(`could not queue: ${text}`);
   const before = host.logs.length;
   assert.equal((await reply(holder, { text })).status, 404);
   const lines = host.logs.slice(before).join("\n");
@@ -369,20 +369,20 @@ test("the count comes before the send: a failed record write sends nothing, a fa
   const { host, thread, reply, refusal } = await ready(t, {}, { limits: { paseoCallMs: 100 } });
   const expected = await refusal();
   const holder = await thread();
-  host.fail.setMetadata = true;
+  host.fail["agent.setMetadata"] = true;
   const unrecorded = await reply(holder);
-  host.fail.setMetadata = false;
+  host.fail["agent.setMetadata"] = false;
   assert.equal(unrecorded.status, 404);
   assert.equal(unrecorded.body, expected.body);
   assert.deepEqual(sendsInto(host, "agent-1"), [], "nothing sent without the count");
   assert.equal(recordOf(host, holder).replies, 0);
   // A send that fails, and one that never answers: each counted, answered 404.
-  host.fail.send = true;
+  host.fail["agent.send"] = true;
   assert.equal((await reply(holder)).status, 404);
-  host.fail.send = false;
-  host.hang.send = true;
+  host.fail["agent.send"] = false;
+  host.hang["agent.send"] = true;
   assert.equal((await reply(holder)).status, 404);
-  host.hang.send = false;
+  host.hang["agent.send"] = false;
   assert.equal(recordOf(host, holder).replies, 2);
   // Three more replies, then the thread is used up: never more than 5 sends.
   for (let n = 3; n <= 5; n++) assert.equal((await reply(holder)).status, 202, `reply ${n}`);

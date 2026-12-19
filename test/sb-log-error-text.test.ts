@@ -173,10 +173,10 @@ const RPC_FAILURES: Array<{ rpc: string; breaks: string; fail(host: Host): void;
     rpc: agentSchedulesRpc.name,
     breaks: "the settings read",
     fail: (host) => {
-      host.fail.settingsRead = true;
+      host.fail["settings.read"] = true;
     },
     // The fake's fixed message; it must not appear either.
-    message: "settings read failed",
+    message: "settings.read failed",
   },
 ];
 

@@ -303,7 +303,7 @@ test("the first turn is read as one whole turn from the tail, for the decision a
   await host.fire("agent.turn.after", turnAfter(run));
   const read = { direction: "tail", limit: 1, wholeTurns: true, projection: "projected" };
   assert.deepEqual(
-    host.ops("agent.timeline").map((c) => c.arg),
+    host.ops("agentTimeline.refetch").map((c) => c.arg),
     [read, read],
   );
 });
@@ -434,7 +434,7 @@ test("workspace protection: archived agents and agents elsewhere do not keep the
 test("workspace protection: when the agents cannot be listed, the workspace stays (fail closed)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  host.fail.listAgents = true;
+  host.fail["agents.list"] = true;
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.deepEqual(archivedWorkspaces(host), []);
@@ -575,7 +575,7 @@ test("the run record is written before any action", async (t) => {
 test("when the run record cannot be written, nothing happens (fail closed)", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  host.fail.setMetadata = true;
+  host.fail["agent.setMetadata"] = true;
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(archivedWorkspaces(host), []);
@@ -588,7 +588,7 @@ test("when the run record cannot be written, nothing happens (fail closed)", asy
 test("a failed archive after the run record is logged and not retried", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  host.fail.archiveAgent = true;
+  host.fail["agent.archive"] = true;
   await host.fire("agent.turn.after", turnAfter(run));
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
@@ -603,7 +603,7 @@ test("a failed archive after the run record is logged and not retried", async (t
 test("a failed workspace archive is logged", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  host.fail.archiveWorkspace = true;
+  host.fail["workspace.archive"] = true;
   await host.fire("agent.turn.after", turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"]);
   assert.ok(
@@ -615,7 +615,7 @@ test("a failed workspace archive is logged", async (t) => {
 test("when Paseo cannot be reached for the agent, nothing happens and the hook does not throw", async (t) => {
   const host = await start(t);
   const run = addRun(host);
-  host.fail.refresh = true;
+  host.fail["agent.refresh"] = true;
   await host.fire("agent.turn.after", turnAfter(run));
   assertUntouched(host);
 });
