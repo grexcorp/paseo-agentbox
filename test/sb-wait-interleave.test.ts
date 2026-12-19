@@ -223,9 +223,9 @@ const ROUTES: Record<Route, RouteFlow> = {
     run: message,
     works: ({ answer }, ops) => {
       assert.equal(answer?.status, 202, answer?.body);
-      assert.ok(ops.includes("agent.create") && ops.includes("agent.send"), ops.join(", "));
+      assert.ok(ops.includes("agents.create") && ops.includes("agent.send"), ops.join(", "));
     },
-    forbidden: (call) => call.op === "agent.create" || call.op === "agent.send" || recordWrite(call),
+    forbidden: (call) => call.op === "agents.create" || call.op === "agent.send" || recordWrite(call),
     givesOut: nothingGivenOut,
     rule: PAIR_REMOVED,
     // A write into the agent the message created reads that agent after the sender.

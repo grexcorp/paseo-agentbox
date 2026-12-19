@@ -109,6 +109,9 @@ The runner logs nothing; only a run that succeeds hands its parsed JSON to the c
 Only `server/paseo-cli.ts` (besides the box command's runner) uses `server/child-run.ts`, where every program starts
 (held by LG3's check of the shipped code), names the program (`PASEO_PROGRAM`) and makes the argv type, with one cast;
 no setting reaches the program or its arguments.
+In tests a real `paseo` program (`test/fixtures/paseo-cli.mjs`) starts only in the runner's own tests and those about
+a started program; the Switchboard part's harness runs the CLI on the in-process fake
+([switchboard-part.md](switchboard-part.md)).
 Cases it closed: the two runners' allowlist filters, output caps and group kills had drifted apart.
 
 **Test:**

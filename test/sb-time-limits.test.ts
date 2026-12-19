@@ -49,13 +49,13 @@ function runLines(host: Host): string[] {
 test("a refresh that never settles: nothing happens, and the next event for the run is handled", async (t) => {
   const host = await startLimited(t);
   const run = addRun(host, { says: "silent" });
-  host.hang.refresh = true;
+  host.hang["agent.refresh"] = true;
   await fireSettles(host, turnAfter(run));
   assert.equal(host.ops("agent.setMetadata").length, 0);
   assert.deepEqual(archivedAgents(host), []);
   runLines(host);
 
-  host.hang.refresh = false;
+  host.hang["agent.refresh"] = false;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
@@ -65,13 +65,13 @@ test("a refresh that never settles: nothing happens, and the next event for the 
 test("a settings read that never settles: nothing happens, and the next event for the run is handled", async (t) => {
   const host = await startLimited(t);
   const run = addRun(host, { says: "silent" });
-  host.hang.settingsRead = true;
+  host.hang["settings.read"] = true;
   await fireSettles(host, turnAfter(run));
   assert.equal(host.ops("agent.setMetadata").length, 0);
   assert.deepEqual(archivedAgents(host), []);
   runLines(host);
 
-  host.hang.settingsRead = false;
+  host.hang["settings.read"] = false;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
@@ -80,7 +80,7 @@ test("a settings read that never settles: nothing happens, and the next event fo
 test("a timeline read that never settles is row 4: marked skipped, nothing else, and the next event finds the run record", async (t) => {
   const host = await startLimited(t);
   const run = addRun(host, { says: "silent" });
-  host.hang.timeline = true;
+  host.hang["agentTimeline.refetch"] = true;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "skipped", at: NOW });
   assert.deepEqual(archivedAgents(host), []);
@@ -89,7 +89,7 @@ test("a timeline read that never settles is row 4: marked skipped, nothing else,
   assert.equal(lines.length, 1, host.logs.join("\n"));
   assert.match(lines[0]!, /skipped \(timeline-unreadable\)/);
 
-  host.hang.timeline = false;
+  host.hang["agentTimeline.refetch"] = false;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
   assert.equal(host.ops("agent.setMetadata").length, 1);
@@ -98,7 +98,7 @@ test("a timeline read that never settles is row 4: marked skipped, nothing else,
 test("a run record write that never settles: nothing else happens, and the next event for the run is handled", async (t) => {
   const host = await startLimited(t);
   const run = addRun(host, { says: "silent" });
-  host.hang.setMetadata = true;
+  host.hang["agent.setMetadata"] = true;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(archivedAgents(host), []);
   assert.deepEqual(archivedWorkspaces(host), []);
@@ -106,7 +106,7 @@ test("a run record write that never settles: nothing else happens, and the next 
   assert.equal(lines.length, 1, host.logs.join("\n"));
   assert.match(lines[0]!, /run record/);
 
-  host.hang.setMetadata = false;
+  host.hang["agent.setMetadata"] = false;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
@@ -115,7 +115,7 @@ test("a run record write that never settles: nothing else happens, and the next 
 test("an agent archive that never settles is logged once and not retried; the next event finds the run record", async (t) => {
   const host = await startLimited(t);
   const run = addRun(host, { says: "silent" });
-  host.hang.archiveAgent = true;
+  host.hang["agent.archive"] = true;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedWorkspaces(host), []);
@@ -123,7 +123,7 @@ test("an agent archive that never settles is logged once and not retried; the ne
   assert.equal(lines.length, 1, host.logs.join("\n"));
   assert.match(lines[0]!, /archive failed and is not retried/);
 
-  host.hang.archiveAgent = false;
+  host.hang["agent.archive"] = false;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(archivedAgents(host), ["run-1"], "one archive call, no retry");
   assert.equal(runLines(host).length, 1);
@@ -132,7 +132,7 @@ test("an agent archive that never settles is logged once and not retried; the ne
 test("an agent list that never settles: the run is archived, its workspace kept, and the next event finds the run record", async (t) => {
   const host = await startLimited(t);
   const run = addRun(host, { says: "silent" });
-  host.hang.listAgents = true;
+  host.hang["agents.list"] = true;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
@@ -141,7 +141,7 @@ test("an agent list that never settles: the run is archived, its workspace kept,
   assert.equal(lines.length, 1, host.logs.join("\n"));
   assert.match(lines[0]!, /workspace ws-run-1 kept, its agents could not be listed/);
 
-  host.hang.listAgents = false;
+  host.hang["agents.list"] = false;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(archivedWorkspaces(host), [], "not retried");
   assert.equal(runLines(host).length, 1);
@@ -150,7 +150,7 @@ test("an agent list that never settles: the run is archived, its workspace kept,
 test("a workspace archive that never settles is logged once and not retried; the next event finds the run record", async (t) => {
   const host = await startLimited(t);
   const run = addRun(host, { says: "silent" });
-  host.hang.archiveWorkspace = true;
+  host.hang["workspace.archive"] = true;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "archived", at: NOW });
   assert.deepEqual(archivedAgents(host), ["run-1"]);
@@ -158,7 +158,7 @@ test("a workspace archive that never settles is logged once and not retried; the
   assert.equal(lines.length, 1, host.logs.join("\n"));
   assert.match(lines[0]!, /workspace ws-run-1 archive failed/);
 
-  host.hang.archiveWorkspace = false;
+  host.hang["workspace.archive"] = false;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"], "one archive call, no retry");
   assert.equal(runLines(host).length, 1);
@@ -167,7 +167,7 @@ test("a workspace archive that never settles is logged once and not retried; the
 test("a push that never settles is logged once without answer text and not retried; the next event finds the run record", async (t) => {
   const host = await startLimited(t);
   const run = addRun(host, { says: "3 deadline reply\nACME contract expires on Friday" });
-  host.hang.notify = true;
+  host.hang["notifications.send"] = true;
   await fireSettles(host, turnAfter(run));
   assert.deepEqual(runRecord(host), { outcome: "reported", at: NOW });
   assert.deepEqual(archivedAgents(host), []);
@@ -176,7 +176,7 @@ test("a push that never settles is logged once without answer text and not retri
   assert.match(lines[0]!, /reported; push failed, not retried/);
   assert.ok(!host.logs.some((l) => /ACME|deadline/i.test(l)), host.logs.join("\n"));
 
-  host.hang.notify = false;
+  host.hang["notifications.send"] = false;
   await fireSettles(host, turnAfter(run));
   assert.equal(host.ops("notifications.send").length, 1, "one push, no retry");
   assert.equal(runLines(host).length, 1);
@@ -187,31 +187,31 @@ const FAILURES: Array<{ call: string; says: string; message: string; arrange(hos
     call: "refresh",
     says: "silent",
     message: "Paseo said ACME-ERR",
-    arrange: (h) => (h.fail.refresh = new Error("Paseo said ACME-ERR")),
+    arrange: (h) => (h.fail["agent.refresh"] = new Error("Paseo said ACME-ERR")),
   },
   {
     call: "run record write",
     says: "silent",
     message: "Paseo said ACME-ERR",
-    arrange: (h) => (h.fail.setMetadata = new Error("Paseo said ACME-ERR")),
+    arrange: (h) => (h.fail["agent.setMetadata"] = new Error("Paseo said ACME-ERR")),
   },
   {
     call: "agent archive",
     says: "silent",
-    message: "agent archive failed",
-    arrange: (h) => (h.fail.archiveAgent = true),
+    message: "agent.archive failed",
+    arrange: (h) => (h.fail["agent.archive"] = true),
   },
   {
     call: "workspace archive",
     says: "silent",
-    message: "workspace archive failed",
-    arrange: (h) => (h.fail.archiveWorkspace = true),
+    message: "workspace.archive failed",
+    arrange: (h) => (h.fail["workspace.archive"] = true),
   },
   {
     call: "push",
     says: "Found two new items.",
-    message: "notification service unavailable",
-    arrange: (h) => (h.notify.result = "throw"),
+    message: "notifications.send failed",
+    arrange: (h) => (h.fail["notifications.send"] = true),
   },
 ];
 
@@ -231,11 +231,11 @@ for (const failure of FAILURES) {
 test("the schedule list with an agent list that never settles answers within the limit without runs, and the next call reads them", async (t) => {
   const host = await startLimited(t);
   addRun(host, { scheduleId: "sched-9" });
-  host.hang.listAgents = true;
+  host.hang["agents.list"] = true;
   const result = await settles(host.rpc("agent-vault.sb.schedules", {}), "the schedules RPC");
   assert.ok("value" in result);
   assert.equal((result.value as { runsRead: boolean }).runsRead, false);
-  host.hang.listAgents = false;
+  host.hang["agents.list"] = false;
   assert.equal(((await host.rpc("agent-vault.sb.schedules", {})) as { runsRead: boolean }).runsRead, true);
 });
 
@@ -244,7 +244,7 @@ test("the schedule list over many pages, each just inside the limit for one call
   const host = await start(t, undefined, { limits: { paseoCallMs: 150, rpcMs: RPC_MS } });
   // The fake lists two agents per page: ten runs make five pages of 120 ms each, 600 ms in all.
   for (let i = 0; i < 10; i++) addRun(host, { id: `run-${i}`, scheduleId: `sched-${i}` });
-  host.slowMs.listAgents = 120;
+  host.slowMs["agents.list"] = 120;
   const started = Date.now();
   const answer = (await host.rpc("agent-vault.sb.schedules", {})) as { runsRead: boolean };
   const took = Date.now() - started;
@@ -258,7 +258,7 @@ test("the turn handler ends within its own time limit, even when every Paseo cal
   const TURN_MS = 150;
   const host = await start(t, undefined, { limits: { paseoCallMs: 5_000, turnAfterMs: TURN_MS } });
   const run = addRun(host, { says: "silent" });
-  host.hang.refresh = true;
+  host.hang["agent.refresh"] = true;
   const started = Date.now();
   await fireSettles(host, turnAfter(run));
   const took = Date.now() - started;

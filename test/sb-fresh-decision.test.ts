@@ -116,7 +116,7 @@ test("a silent run whose timeline Paseo rebuilds after its archive: its workspac
       await host.fire("agent.turn.after", turnAfter(run));
       assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"], host.logs.join("\n"));
       assert.equal(
-        host.ops("agent.timeline").length,
+        host.ops("agentTimeline.refetch").length,
         2,
         "the timeline is read before the run record and before the run's archive only",
       );
@@ -191,7 +191,7 @@ test("a replying agent archived while its reply waits in its project's queue: th
   const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
   const holder = JSON.parse(opened!.body).thread as string;
   // The first reply holds Beta's queue in its send.
-  host.hang.send = true;
+  host.hang["agent.send"] = true;
   const first = post({ text: "first reply, held in its send" }, "/reply", holder);
   await waitFor(() => host.ops("agent.send").some((c) => c.id === "agent-1"), "first reply send");
   const looked = host.ops("agent.refresh").filter((c) => c.id === holder).length;
@@ -201,7 +201,7 @@ test("a replying agent archived while its reply waits in its project's queue: th
     "second reply identified",
   );
   host.agents.get(holder)!.archivedAt = "2026-12-05T10:00:01.000Z";
-  host.hang.send = false;
+  host.hang["agent.send"] = false;
   await first;
   const answer = await second;
   assert.equal(answer?.status, 404);

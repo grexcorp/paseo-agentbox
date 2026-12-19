@@ -44,7 +44,8 @@ async function ready(t: TestContext) {
   };
   const message = (body: Record<string, unknown>) =>
     send(port, { headers, body: JSON.stringify({ to: "Beta", text: "Please check.", ...body }) });
-  const creates = () => host.ops("agent.create").map((c) => c.arg as { title: string; labels: Record<string, string> });
+  const creates = () =>
+    host.ops("agents.create").map((c) => c.arg as { title: string; labels: Record<string, string> });
   const prompts = () => host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
   return { host, message, creates, prompts };
 }

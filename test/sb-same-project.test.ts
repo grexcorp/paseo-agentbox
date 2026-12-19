@@ -65,7 +65,7 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}) {
   return { host, message, reply, refusal, settle };
 }
 
-const created = (host: Host) => host.ops("agent.create").map((c) => c.arg as Record<string, any>);
+const created = (host: Host) => host.ops("agents.create").map((c) => c.arg as Record<string, any>);
 const sendsInto = (host: Host, agentId: string) => host.ops("agent.send").filter((c) => c.id === agentId);
 
 test("settings: allowSameProject is an empty map by default, so the switch is off for every project", async (t) => {

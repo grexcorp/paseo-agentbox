@@ -112,9 +112,9 @@ test("the message agent's state: working while running or starting, error, done,
 test("the origin agent's state: archived, gone when Paseo no longer knows it, unknown when its read fails", async (t) => {
   const { host, thread, threads } = await ready(t);
   await thread();
-  host.fail.refresh = true;
+  host.fail["agent.refresh"] = true;
   assert.equal((await threads())[0]!.origin, "unknown");
-  host.fail.refresh = false;
+  host.fail["agent.refresh"] = false;
   host.agents.get("agent-1")!.archivedAt = "2026-12-05T11:00:00.000Z";
   assert.equal((await threads())[0]!.origin, "archived");
   host.agents.delete("agent-1");
@@ -204,7 +204,7 @@ test("the list is read page by page only down to agents created before the 7 day
 test("a list that fails fails the overview with a fixed text", async (t) => {
   const { host, thread } = await ready(t);
   await thread();
-  host.fail.listAgents = true;
+  host.fail["agents.list"] = true;
   await assert.rejects(host.rpc(threadsRpc.name, {}), /The agents could not be listed/);
 });
 

@@ -1,15 +1,8 @@
-// A fake `paseo` executable for the Switchboard part's tests (ported from Switchboard), placed first on
-// the PATH the part's `PaseoCli` hands to its runs. It records each call's argument list and environment
-// and answers as told: Paseo's `--json` output for `schedule create`, `schedule ls` and `schedule delete`,
-// a failure with Paseo's error shape, output that is no JSON, output over any sane buffer, or no answer
-// at all. The real runner (`runInGroup`) starts it. It keeps Paseo's schedules in `schedules.json`: `create` adds
-// one, `delete` removes one, `ls` prints them all. Unlike Paseo's `ls`, every row also carries the
-// schedule's prompt, so a prompt passed on to an agent would show, and errors are printed on one line,
-// not pretty-printed. `inProcessPaseo` below is the same fake inside the test process, put in through
-// `PaseoCli`'s `runner` option.
-// Every file the fake and its host side rewrite is written to a temporary file in the same folder and
-// renamed over the target, so no reader, in a test or in another call of the fake, sees half a file.
-// `calls.jsonl` is appended to; `calls()` reads only the lines that ended.
+// The fake `paseo` CLI for the Switchboard part's tests, inside the test process: `inProcessPaseo` takes the place of
+// the real runner (`runInGroup`) in `PaseoCli`, in the same form, and keeps Paseo's schedules in memory, answering
+// as test/switchboard/paseo-schedules.ts says. `fakePaseo` steers it with a plan per subcommand and is what the
+// part's harness opens the part with when a test names no runner, so no test starts a program for Paseo's
+// behaviour. test/sb-cli-contract.test.ts holds the in-process fake to the real runner.
 //
 // What blocker tests rely on, as in Paseo 0.18.2 (CLI = `packages/cli/src/commands/schedule/`,
 // daemon = `packages/server/src/server/`):
@@ -22,169 +15,87 @@
 //   creation order (CLI ls.ts:18-24; daemon session/schedule/schedule-session.ts:97-110,
 //   schedule/store.ts:142-171).
 // - A create the CLI gave up on: the daemon carries it out all the same; nothing cancels it when the
-//   CLI goes away (schedule-session.ts:67-95). `late` and `inProcessPaseo` stand in for that.
+//   CLI goes away (schedule-session.ts:67-95). `carryOut` and `created-then` stand in for that.
 // - A delete answers `{ id, status: "deleted" }`, for an unknown ID too (CLI delete.ts:30-41; daemon
 //   schedule/store.ts:257 removes the file with `force`).
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { GroupRunEnd, GroupRunner } from "../../server/child-run";
-import { carryOutAsPaseo, paseoFailure, type PaseoOutput, type PaseoSchedules } from "./paseo-schedules";
+import { allowedVariables, type GroupRunEnd, type GroupRunner } from "../../server/child-run";
+import {
+  carryOutAsPaseo,
+  paseoFailure,
+  type KeptSchedule,
+  type PaseoOutput,
+  type PaseoSchedules,
+} from "./paseo-schedules";
 
-/** How the fake answers one subcommand. */
+/** How `fakePaseo` answers one subcommand, chosen when the call begins. */
 export type CliAnswer =
   /**
-   * As Paseo: `create` adds a schedule and prints its row with a new ID, `ls` prints every row,
-   * `delete` removes the schedule (an unknown ID too) and prints `{ id, status: "deleted" }`. With
-   * `delayMs`, the answer comes that much later, from the schedules as they were when the call began.
+   * As Paseo: `create` adds a schedule and prints its row with a new ID, `ls` prints every row, `delete` removes the
+   * schedule (an unknown ID too) and prints `{ id, status: "deleted" }`.
    */
-  | { kind: "paseo"; delayMs?: number }
-  /** Prints `stdout` and `stderr` as given and exits with `code`. */
+  | { kind: "paseo" }
+  /** Prints `stdout` and `stderr` as given and exits with `code`, without effect. */
   | { kind: "exit"; code: number; stdout?: string; stderr?: string }
   /** Never answers and never exits by itself. */
   | { kind: "hang" }
-  /** Prints `bytes` bytes of output and exits 0. */
+  /** Prints `bytes` bytes of output and exits 0, without effect. */
   | { kind: "flood"; bytes: number }
   /** `create` only: adds the schedule as Paseo would, then fails as `then` says (exit 0 for "not-json" and "no-id"). */
-  | { kind: "created-then"; then: "hang" | "not-json" | "no-id" | "exit" }
-  /**
-   * `create` only: never answers, and Paseo makes the schedule only later: it appears in the list
-   * right after the next `ls` has printed, as when the daemon finishes a create the CLI gave up on.
-   */
-  | { kind: "late" };
+  | { kind: "created-then"; then: "hang" | "not-json" | "no-id" | "exit" };
 
-/**
- * One schedule as the fake keeps it: the fields of Paseo's `ScheduleRow` that `ls` prints (plus the
- * prompt, which Paseo's `ls` leaves out), and the working directory its runs start in.
- */
-export interface ScheduleRow {
-  id: string;
-  name: string | null;
-  cadence: string;
-  target: string;
-  status: "active" | "paused" | "completed";
-  nextRunAt: string | null;
-  lastRunAt: string | null;
-  prompt: string;
-  /** The working directory; neither `ls` nor the plugin reads it, tests tell a schedule's project by it. */
-  cwd: string;
-}
+/** One schedule as the fake keeps it. */
+export type ScheduleRow = KeptSchedule;
 
+/** One call as the program would have got it: its arguments and its environment. */
 export interface CliCall {
   argv: string[];
   env: Record<string, string>;
 }
 
-const SCRIPT = String.raw`
-const fs = require("node:fs");
-const path = require("node:path");
-const dir = __dirname;
-const argv = process.argv.slice(2);
-function put(file, text) {
-  const temporary = file + "." + process.pid + ".tmp";
-  fs.writeFileSync(temporary, text);
-  fs.renameSync(temporary, file);
-}
-fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ argv, env: process.env }) + "\n");
-const plan = JSON.parse(fs.readFileSync(path.join(dir, "plan.json"), "utf8"));
-const store = path.join(dir, "schedules.json");
-const schedules = JSON.parse(fs.readFileSync(store, "utf8"));
-const sub = argv[0] === "schedule" ? argv[1] : "other";
-const lateFile = path.join(dir, "late.json");
-const LS_FIELDS = ["id", "name", "cadence", "target", "status", "nextRunAt", "lastRunAt", "prompt"];
-const pick = (s) => Object.fromEntries(LS_FIELDS.map((k) => [k, s[k]]));
-const answer = plan[sub] || { kind: "exit", code: 1, stderr: JSON.stringify({ error: { code: "UNKNOWN", message: "unknown command" } }) };
-function value(flag) {
-  const end = argv.indexOf("--");
-  const i = argv.indexOf(flag);
-  return i >= 0 && (end < 0 || i < end) ? argv[i + 1] : undefined;
-}
-if (answer.kind === "hang") {
-  setInterval(() => {}, 1 << 30);
-} else if (answer.kind === "flood") {
-  process.stdout.write("x".repeat(answer.bytes), () => process.exit(0));
-} else if (answer.kind === "exit") {
-  process.stderr.write(answer.stderr || "");
-  process.stdout.write(answer.stdout || "", () => process.exit(answer.code));
-} else if (sub === "create") {
-  const then = answer.kind === "created-then" ? answer.then : null;
-  const counter = path.join(dir, "counter");
-  const n = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, "utf8")) : 0) + 1;
-  put(counter, String(n));
-  const id = (0xa0000000 + n).toString(16);
-  const tz = value("--timezone");
-  const row = {
-    id,
-    name: (value("--name") || "").trim() || null,
-    cadence: "cron:" + value("--cron") + (tz ? " (" + tz + ")" : ""),
-    target: "new-agent:" + value("--provider"),
-    status: "active",
-    nextRunAt: "2026-12-06T09:00:00.000Z",
-    lastRunAt: null,
-  };
-  const kept = { ...row, prompt: argv[argv.length - 1].trim(), cwd: value("--cwd") };
-  if (answer.kind === "late") put(lateFile, JSON.stringify(kept));
-  else put(store, JSON.stringify([...schedules, kept]));
-  if (then === "hang" || answer.kind === "late") setInterval(() => {}, 1 << 30);
-  else if (then === "not-json") process.stdout.write("Created schedule " + id + "\n");
-  else if (then === "no-id") process.stdout.write(JSON.stringify({ ...row, id: undefined }) + "\n");
-  else if (then === "exit") process.stderr.write(JSON.stringify({ error: { code: "SCHEDULE_CREATE_FAILED", message: "x" } }), () => process.exit(1));
-  else process.stdout.write(JSON.stringify(row, null, 2) + "\n");
-} else if (sub === "ls") {
-  const shown = argv.includes("--all") ? schedules : schedules.filter((s) => s.target.startsWith("new-agent:"));
-  const out = JSON.stringify(shown.map(pick), null, 2) + "\n";
-  setTimeout(() => process.stdout.write(out, () => {
-    // A create the CLI gave up on lands now, after this list was printed.
-    if (!fs.existsSync(lateFile)) return;
-    const late = JSON.parse(fs.readFileSync(lateFile, "utf8"));
-    fs.rmSync(lateFile);
-    put(store, JSON.stringify([...JSON.parse(fs.readFileSync(store, "utf8")), late]));
-  }), answer.delayMs || 0);
-} else if (sub === "delete") {
-  put(store, JSON.stringify(schedules.filter((s) => s.id !== argv[2])));
-  process.stdout.write(JSON.stringify({ id: argv[2], status: "deleted" }) + "\n");
-} else {
-  process.stderr.write(JSON.stringify({ error: { code: "UNKNOWN", message: "unknown command" } }));
-  process.exit(1);
-}
-`;
+type Sub = "create" | "ls" | "delete";
 
-/** Writes `text` to `file` through a temporary file renamed over it, as the fake's script does. */
-function put(file: string, text: string): void {
-  const temporary = `${file}.${process.pid}.tmp`;
-  writeFileSync(temporary, text);
-  renameSync(temporary, file);
-}
-
-/** Puts a fake `paseo` into `<dir>/bin` and returns how to steer and read it. */
-export function installFakePaseo(dir: string) {
-  const bin = join(dir, "bin");
-  mkdirSync(bin, { recursive: true });
-  const executable = join(bin, "paseo");
-  writeFileSync(executable, `#!${process.execPath}\n${SCRIPT}`);
-  chmodSync(executable, 0o755);
-  const planFile = join(bin, "plan.json");
-  const callsFile = join(bin, "calls.jsonl");
-  const storeFile = join(bin, "schedules.json");
-  const plan: Record<string, CliAnswer> = {
-    create: { kind: "paseo" },
-    ls: { kind: "paseo" },
-    delete: { kind: "paseo" },
-  };
-  put(planFile, JSON.stringify(plan));
-  put(storeFile, "[]");
-  const schedules = (): ScheduleRow[] => JSON.parse(readFileSync(storeFile, "utf8")) as ScheduleRow[];
-  const keep = (rows: ScheduleRow[]) => put(storeFile, JSON.stringify(rows));
+/**
+ * The fake `paseo` with a plan per subcommand, answering as Paseo until a test changes it with `answer`; its `runner`
+ * goes into `PaseoCli`. A call carries out its effect when it begins and answers then (an `ls` prints the schedules
+ * as they were at its start); `now` is the CLI's start time a schedule's expiry counts from.
+ */
+export function fakePaseo(now: () => string) {
+  const plan: Record<Sub, CliAnswer> = { create: { kind: "paseo" }, ls: { kind: "paseo" }, delete: { kind: "paseo" } };
+  const hang = () => new Promise<void>(() => undefined);
+  const paseo = inProcessPaseo({
+    now,
+    begin: async (call) => {
+      const sub = call.argv[0] === "schedule" ? (call.argv[1] as Sub) : null;
+      const answer: CliAnswer = (sub !== null && plan[sub]) || { kind: "paseo" };
+      if (answer.kind === "hang") return hang();
+      if (answer.kind === "exit") {
+        call.answer = { code: answer.code, stdout: answer.stdout ?? "", stderr: answer.stderr ?? "" };
+        return;
+      }
+      if (answer.kind === "flood") {
+        call.answer = { code: 0, stdout: "x".repeat(answer.bytes), stderr: "" };
+        return;
+      }
+      const made = paseo.carryOut(call);
+      call.answer = made;
+      if (answer.kind !== "created-then") return;
+      if (answer.then === "hang") return hang();
+      const { id, ...row } = JSON.parse(made.stdout) as { id: string };
+      if (answer.then === "not-json") call.answer = { code: 0, stdout: `Created schedule ${id}\n`, stderr: "" };
+      else if (answer.then === "no-id") call.answer = { code: 0, stdout: `${JSON.stringify(row)}\n`, stderr: "" };
+      else call.answer = paseoFailure("SCHEDULE_CREATE_FAILED");
+    },
+  });
+  const find = (id: string) => paseo.schedules.findIndex((s) => s.id === id);
   return {
-    bin,
-    /** The PATH with the fake first. */
-    path: `${bin}:${process.env.PATH ?? ""}`,
-    /** How the fake answers `schedule <sub>` from now on. */
-    answer(sub: "create" | "ls" | "delete", answer: CliAnswer) {
+    /** The runner to hand to `PaseoCli` (`runner` option, or `PartOptions.runner`). */
+    runner: paseo.runner,
+    /** How the fake answers `schedule <sub>` from the next call on. */
+    answer(sub: Sub, answer: CliAnswer) {
       plan[sub] = answer;
-      put(planFile, JSON.stringify(plan));
     },
     /** Paseo's schedules as the fake keeps them, with their prompts. */
-    schedules,
+    schedules: (): ScheduleRow[] => [...paseo.schedules],
     /** Adds a schedule to Paseo's, as the owner would in the app; returns its row. */
     add(row: Partial<ScheduleRow> & { id: string }): ScheduleRow {
       const full: ScheduleRow = {
@@ -196,34 +107,29 @@ export function installFakePaseo(dir: string) {
         lastRunAt: null,
         prompt: "The owner's own prompt, never for agents",
         cwd: "/projects/alpha",
+        expiresAt: null,
         ...row,
       };
-      keep([...schedules(), full]);
+      paseo.schedules.push(full);
       return full;
     },
     /** Changes a schedule as Paseo would, for example to `status: "completed"`. */
     change(id: string, over: Partial<ScheduleRow>) {
-      keep(schedules().map((s) => (s.id === id ? { ...s, ...over } : s)));
+      const i = find(id);
+      if (i >= 0) paseo.schedules[i] = { ...paseo.schedules[i]!, ...over };
     },
     /** Removes a schedule behind the plugin's back, as a delete in the app would. */
     remove(id: string) {
-      keep(schedules().filter((s) => s.id !== id));
+      const i = find(id);
+      if (i >= 0) paseo.schedules.splice(i, 1);
     },
     /** Every call so far, in order. */
-    calls(): CliCall[] {
-      if (!existsSync(callsFile)) return [];
-      // The piece after the last line feed is a call still being appended, or nothing.
-      return readFileSync(callsFile, "utf8")
-        .split("\n")
-        .slice(0, -1)
-        .map((line) => JSON.parse(line) as CliCall);
-    },
+    calls: (): CliCall[] => paseo.calls.map(({ argv, env }) => ({ argv, env })),
   };
 }
 
-export type FakePaseo = ReturnType<typeof installFakePaseo>;
+export type FakePaseo = ReturnType<typeof fakePaseo>;
 
-/** How the in-process fake answers one call, chosen when the call begins. */
 export type InProcessAnswer =
   /** As Paseo, like `{ kind: "paseo" }` above. */
   | "paseo"
@@ -236,11 +142,15 @@ export type InProcessAnswer =
   /** Exits 0 and prints text that is no JSON, without effect. */
   | "not-json"
   /** Prints more than the run reads of the output (its `maxBytes`), without effect. */
-  | "flood";
+  | "flood"
+  /** Prints this output as given and exits with its code; Paseo's effect, if any, was carried out before. */
+  | PaseoOutput;
 
 /** One `paseo` call of the in-process fake. */
 export interface InProcessCall {
   argv: string[];
+  /** The environment the program would have got: the allowed variables the daemon has set. */
+  env: Record<string, string>;
   answer: InProcessAnswer;
   /** The part's time limit for the call, from the run's deadline. */
   timeoutMs: number;
@@ -268,6 +178,10 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
   /** Paseo carries the call out once; its output and exit code. */
   function carryOut(call: InProcessCall): PaseoOutput {
     const sub = call.argv[0] === "schedule" ? call.argv[1] : "other";
+    if (typeof call.answer === "object") {
+      call.done = true;
+      return call.answer;
+    }
     if (call.done || call.answer === "exit") {
       call.done = true;
       return paseoFailure("SCHEDULE_FAILED");
@@ -284,6 +198,7 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
   const runner: GroupRunner = (spec) => {
     const call: InProcessCall = {
       argv: [...spec.argv],
+      env: allowedVariables(spec.daemonEnv, spec.allowedEnv),
       answer: "paseo",
       // The limit the runner started the call's deadline with.
       timeoutMs: spec.deadline.ms,
