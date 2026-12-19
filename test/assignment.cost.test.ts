@@ -239,19 +239,19 @@ const ownInPairs = (n: number) => eachItsOwn(n).map((s, i) => ({ ...s, hostPatte
 const pairsInAll = (n: number) => ownInPairs(n).map((s) => ({ ...s, bundles: [...s.bundles, "all"] }));
 
 test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 1000 and 30000 services, each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host, and 3000 and 100000 services for a whole bundle in pairs on one host whose services each have a bundle of their own", () => {
-  linearOnLongList(
-    "the picker, bundle all beside a bundle of its own per service",
-    "services",
-    CATALOGS,
-    ownAndAll,
-    (c) => pickerView(c, [bundleEntry("all")]),
-  );
   // A card per service and half the services left out: a walk of the reached or the left-out ones per card.
   linearOnLongList(
     "the picker, bundle all in pairs on one host, each service also its own bundle",
     "services",
     LONG_CATALOGS,
     pairsInAll,
+    (c) => pickerView(c, [bundleEntry("all")]),
+  );
+  linearOnLongList(
+    "the picker, bundle all beside a bundle of its own per service",
+    "services",
+    CATALOGS,
+    ownAndAll,
     (c) => pickerView(c, [bundleEntry("all")]),
   );
   linearOnLongList(
