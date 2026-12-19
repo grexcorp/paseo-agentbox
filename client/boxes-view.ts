@@ -12,7 +12,6 @@ import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../
 import type { BoxProfile } from "../shared/box-profiles";
 import {
   BOX_NAME_PATTERN,
-  boxesForProjects,
   boxNameOf,
   MEMORY_SIZES,
   PROFILE_NAME_PATTERN,
@@ -32,6 +31,7 @@ import { count } from "./count";
 import type { ButtonKind } from "./colors";
 import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
 import type { Known } from "./known";
+import { boxLine, boxStates, underWay, type BoxesRead, type BoxLine } from "./box-state";
 
 /*
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
@@ -87,20 +87,12 @@ export function refusalOf(result: BoxActionAnswer | Error, id: number): CallRefu
 export const POLL_FAST_MS = 2_000;
 export const POLL_MS = 60_000;
 
-/** Whether a job still counts as under way: it runs, or it ended after the list in the same answer was read. */
-function underWay(job: BoxJob, checkedAt: string): boolean {
-  if (job.state === "running" || job.endedAt === null) return true;
-  return Date.parse(job.endedAt) >= Date.parse(checkedAt);
-}
-
 export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   if (tab.pending.size > 0) return POLL_FAST_MS;
   if (answer.state !== "read") return POLL_MS;
   const { jobs, checkedAt } = answer.value;
   return jobs.some((job) => underWay(job, checkedAt)) ? POLL_FAST_MS : POLL_MS;
 }
-
-export type Dot = "on" | "off" | "bad" | "busy";
 
 export interface RowNotice {
   /** For closing it with ✕. */
@@ -162,8 +154,8 @@ export interface BoxRow {
   title: string;
   /** The box name the row acts on; null when there is none to act on. */
   name: string | null;
-  /** The state line with its dot; null without a box. */
-  state: { word: string; dot: Dot } | null;
+  /** The state line with its dot (`boxLine`); null without a box and with nothing under way. */
+  state: BoxLine | null;
   hint: string | null;
   /** An https address to open, only while the box reads as running; else null. */
   preview: string | null;
@@ -273,7 +265,7 @@ function jobsByName(jobs: readonly BoxJob[]): Map<string, BoxJob> {
 
 function activityOf(
   name: string,
-  answer: BoxesResult,
+  read: BoxesRead,
   jobs: ReadonlyMap<string, BoxJob>,
   tab: TabState,
   atProject: boolean,
@@ -288,10 +280,9 @@ function activityOf(
       details: refusal.details,
     });
   }
+  const busy = read.busy(name);
+  if (busy !== null) return { busy, notices: [] };
   const job = jobs.get(name);
-  const pending = tab.pending.get(name) ?? null;
-  if (job && underWay(job, answer.checkedAt)) return { busy: job.action, notices: [] };
-  if (pending !== null) return { busy: pending, notices: [] };
   if (job) {
     const key = `job:${name}:${job.startedAt}`;
     const verb = BOX_TEXTS.verbs[job.action];
@@ -347,7 +338,7 @@ function choicesOf(box: Box, profiles: readonly BoxProfile[], disabled: boolean)
 /** Where a row goes in the groups: its key, and More's Move button. */
 type Place = Pick<BoxRow, "group" | "move">;
 
-/** A row for the box name `name`, with its box from the list or none. */
+/** A row for the box name `name`, with its box from the list or none, and its hint (`boxStates`'s at a project). */
 function boxRow(
   base: Place & { key: string; projectId: string | null; title: string; rootPath: string | null; hint: string | null },
   name: string,
@@ -360,7 +351,7 @@ function boxRow(
   const facts: MoreView["facts"] = [];
   if (base.rootPath !== null) facts.push({ label: BOX_TEXTS.facts.folder, value: base.rootPath });
   facts.push({ label: BOX_TEXTS.facts.name, value: name });
-  let state: BoxRow["state"] = null;
+  const state = boxLine(box, busy);
   let main: MainButton | null = null;
   let preview: string | null = null;
   let more: MoreView = { ...NO_MORE, facts };
@@ -374,11 +365,6 @@ function boxRow(
     if (safe !== null) facts.push({ label: BOX_TEXTS.facts.preview, value: safe });
     facts.push({ label: BOX_TEXTS.facts.state, value: box.state });
     const running = box.state === "running";
-    state = running
-      ? { word: BOX_TEXTS.running, dot: "on" }
-      : box.state === "dead"
-        ? { word: BOX_TEXTS.broken, dot: "bad" }
-        : { word: BOX_TEXTS.stopped, dot: "off" };
     if (busy === null && running) preview = safe;
     const next = request({ action: running ? "stop" : "start", name });
     if (next !== null)
@@ -402,14 +388,11 @@ function boxRow(
     const create = request({ action: "new", name });
     if (create !== null) main = { label: BOX_TEXTS.create, kind: "primary", request: create };
   }
-  let hint = box || base.projectId === null ? base.hint : BOX_TEXTS.noBox;
   if (busy !== null) {
-    state = { word: BOX_TEXTS.underWay[busy], dot: "busy" };
     main = { label: titleCase(BOX_TEXTS.underWay[busy]), kind: "default", request: null };
     preview = null;
-    if (!box) hint = null;
   }
-  return { ...base, name: actionable ? name : null, state, hint, preview, main, notices: activity.notices, more };
+  return { ...base, name: actionable ? name : null, state, preview, main, notices: activity.notices, more };
 }
 
 function countsOf(boxes: readonly Box[]): string {
@@ -539,7 +522,8 @@ export function boxesView(
           ? { text: BOX_TEXTS.groupsUnread, reload: BOX_TEXTS.readGroupsAgain }
           : null,
   });
-  if (answer.state !== "read" || !answer.value.available) {
+  const states = boxStates(projects, answer, tab.pending);
+  if (answer.state !== "read" || states.state !== "read") {
     return finish({
       note: answer.state === "reading" ? null : BOX_TEXTS.noOverview,
       counts: null,
@@ -564,28 +548,26 @@ export function boxesView(
     });
   }
   const list = answer.value;
-  const overview = boxesForProjects(projects, list.boxes);
+  const read = states.value;
   const jobs = jobsByName(list.jobs);
-  const rows = overview.projects.map(({ id, match }, index): BoxRow => {
-    const { title, rootPath } = projects[index]!;
-    const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: null };
-    if (match.kind === "box")
-      return boxRow(base, match.box.name, match.box, activityOf(match.box.name, list, jobs, tab, true), list.profiles);
-    const name = boxNameOf(rootPath);
-    if (match.kind === "none" && name !== null)
-      return boxRow(base, name, null, activityOf(name, list, jobs, tab, true), null);
+  const rows = read.projects.map((one, index): BoxRow => {
+    const { id, title, rootPath } = projects[index]!;
+    const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: one.hint };
+    if (one.name !== null) {
+      const profiles = one.box === null ? null : list.profiles;
+      return boxRow(base, one.name, one.box, activityOf(one.name, read, jobs, tab, true), profiles);
+    }
     return {
       ...base,
       name: null,
       state: null,
-      hint: match.kind === "ambiguous" ? BOX_TEXTS.ambiguous : BOX_TEXTS.noName,
       preview: null,
       main: null,
       notices: [],
       more: { ...NO_MORE, facts: [{ label: BOX_TEXTS.facts.folder, value: rootPath }] },
     };
   });
-  const others = overview.unmatched.map((box) =>
+  const others = read.others.map((box) =>
     boxRow(
       {
         key: boxRowKey(box.name),
@@ -597,7 +579,7 @@ export function boxesView(
       },
       box.name,
       box,
-      activityOf(box.name, list, jobs, tab, false),
+      activityOf(box.name, read, jobs, tab, false),
       list.profiles,
     ),
   );
@@ -606,7 +588,7 @@ export function boxesView(
   const known = [...list.jobs.map((j) => j.name), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, list, jobs, tab, false);
+    const activity = activityOf(name, read, jobs, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(
       boxRow(

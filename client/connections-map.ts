@@ -1,5 +1,5 @@
 import { sameData } from "../shared/same-data";
-import type { Dot } from "./boxes-view";
+import type { Dot } from "./box-state";
 import type { Tone } from "./colors";
 import { MAP, mapGaps, mapWidth } from "./connections-layout";
 import {
