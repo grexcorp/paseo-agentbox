@@ -16,7 +16,7 @@ import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { claudeSettingsSchema, MAX_ACCOUNTS, type ClaudeSettings } from "../shared/claude-settings";
 import { MAX_PROJECTS } from "../shared/settings";
 import { MOVED_AT_MOST, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
-import { underOnLongList } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
@@ -307,24 +307,21 @@ test("the tab says how often an agent is moved at most by the pause the move dec
 });
 
 /**
- * The sizes of the tab's lists, each with its budget in milliseconds: n checks and n models checked per account, n
- * agents, switches and waiting agents. Linear work took 70, 260 and 700 ms; a walk over the general checks per model
- * checked took 5 seconds at the first.
+ * The sizes of the tab's lists: n checks and n models checked per account, n agents, switches and waiting agents.
+ * They start at 100, where linear work takes a few milliseconds, so that a walk over the general checks per model
+ * checked (seconds at 1000) is stopped at its deadline at 1000 rather than timed for minutes at 10000.
  */
-const TAB_SIZES: ReadonlyArray<[number, number]> = [
-  [1_000, 200],
-  [3_000, 600],
-  [10_000, 1_800],
-];
+const TAB_SIZES = [100, 1_000, 10_000];
 
-/** The sizes of the switch log and the waiting agents, a line for each, with budgets as `TAB_SIZES`: linear work took 7, 23 and 62 ms. */
-const LINE_SIZES: ReadonlyArray<[number, number]> = [
-  [1_000, 30],
-  [3_000, 80],
-  [10_000, 250],
-];
+/** The sizes of the switch log and the waiting agents, a line for each: linear work took 7, 23 and 62 ms. */
+const LINE_SIZES = [1_000, 3_000, 10_000];
 
-/** The accounts at their cap, each its own project's account up to the cap of projects, the gateway set. */
+/**
+ * The accounts at their cap, each its own project's account up to the cap of projects, the gateway set. The accounts
+ * do not grow with the other lists: they stay at `MAX_ACCOUNTS`, the schema's bound for the class
+ * (`docs/classes/more-than-linear-work.md`), which the tab's walks over the accounts rely on (a card counts its
+ * agents and projects by a walk over all of them, a line finds its accounts' labels by a walk over the accounts).
+ */
 function fullSettings(): ClaudeSettings {
   const accounts = Array.from({ length: MAX_ACCOUNTS }, (_, i) => ({
     name: `account${i}`,
@@ -390,10 +387,10 @@ function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
   });
 }
 
-test("C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and projects at their caps", () => {
+test("C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in linear time: 100, 1000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and projects at their caps", () => {
   const values = fullSettings();
   const names = values.accounts.map((a) => a.name);
-  underOnLongList(
+  linearOnLongList(
     "the Claude tab",
     `each of checks, models, agents, switches and waiting agents, with ${MAX_ACCOUNTS} accounts`,
     TAB_SIZES,
@@ -407,10 +404,10 @@ test("C13: the Claude tab's cards, recommendation, account choices and overview 
   );
 });
 
-test("C13: the switch log's and the waiting agents' lines at the schema's limits are made in a fixed budget: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their cap", () => {
+test("C13: the switch log's and the waiting agents' lines at the schema's limits are made in linear time: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their cap", () => {
   const values = fullSettings();
   const names = values.accounts.map((a) => a.name);
-  underOnLongList(
+  linearOnLongList(
     "the Claude tab's lines",
     `switches and waiting agents, with ${MAX_ACCOUNTS} accounts`,
     LINE_SIZES,

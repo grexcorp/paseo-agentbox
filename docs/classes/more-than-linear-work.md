@@ -106,10 +106,10 @@ entry to another):
 - the cost tests of C10 (`test/claude.model.test.ts`) and B6 (`test/boxes.test.ts`), each on text growing to a million
   characters (`linearOnLongText` in `test/linear-cost.ts`)
 - C13 in `test/claude.view.test.ts`: "C13: the Claude tab's cards, recommendation, account choices and overview tiles
-  at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 checks, models checked, agents, switches and
+  at the schema's limits are made in linear time: 100, 1000 and 10000 checks, models checked, agents, switches and
   waiting agents, with the accounts and projects at their caps" and "C13: the switch log's and the waiting agents'
-  lines at the schema's limits are made in a fixed budget: a line for each of 1000, 3000 and 10000 switches and
-  waiting agents, with the accounts at their cap" (`underOnLongList` in `test/linear-cost.ts`), with "C13: clock and
+  lines at the schema's limits are made in linear time: a line for each of 1000, 3000 and 10000 switches and
+  waiting agents, with the accounts at their cap" (`linearOnLongList` in `test/linear-cost.ts`), with "C13: clock and
   dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's
   zone as it is now, and for a time no date holds"
 - B10 in `test/boxes.view.test.ts`: "B10: the view of the projects at the schema's limits is made in a fixed budget:
