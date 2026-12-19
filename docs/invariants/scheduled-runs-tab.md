@@ -111,7 +111,7 @@ document's schedules per schedule; so their work is linear in Paseo's list, whic
 
 **Test:**
 
-- "RT7: the tab and its tile at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 schedules Paseo
-  lists, with the document's schedules at their cap" (`underOnLongList` in `test/linear-cost.ts`)
+- "RT7: the tab and its tile are made in linear time: 1000 and 10000 schedules Paseo lists, with as many of the
+  document's schedules grown past their cap" (`linearOnLongList` in `test/linear-cost.ts`)
 - "RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the
   first of an ID, and no push entry for a blank one"

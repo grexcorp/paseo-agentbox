@@ -15,7 +15,7 @@ import {
   STANDARD_MEMORY,
   type Box,
 } from "../shared/boxes";
-import { underOnLongText } from "./linear-cost";
+import { linearOnLongText } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 /*
@@ -489,9 +489,9 @@ test("B6: examples of folder names", () => {
 
 // docs/classes/more-than-linear-work.md: a project's folder comes from Paseo, so its trailing slashes are dropped at a
 // cost linear in it.
-test("B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes under 100 ms", () => {
-  underOnLongText("boxNameOf", (n) => `/srv/web${"/".repeat(n)}x`, boxNameOf);
-  underOnLongText("boxNameOf at the end", (n) => `/srv/web${"/".repeat(n)}`, boxNameOf);
+test("B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes", () => {
+  linearOnLongText("boxNameOf", (n) => `/srv/web${"/".repeat(n)}x`, boxNameOf);
+  linearOnLongText("boxNameOf at the end", (n) => `/srv/web${"/".repeat(n)}`, boxNameOf);
   assert.equal(boxNameOf(`/srv/web${"/".repeat(1_000)}`), "web");
 });
 
