@@ -12,6 +12,7 @@ import {
   type Host,
   type PacedCall,
   type PartOptions,
+  wallAt,
 } from "./harness";
 
 export const NOW = "2026-12-04T08:30:00.000Z";
@@ -32,7 +33,8 @@ export function active(settings: unknown): unknown {
 
 const partOptions = (settings: unknown, deps: PartOptions["deps"]): PartOptions => ({
   settings: active(settings),
-  deps: { now: () => new Date(NOW), ...deps },
+  time: wallAt(() => new Date(NOW)),
+  deps,
 });
 
 /** The part on a fake host with `settings` (made active, see `active`), stopped when the test ends. */

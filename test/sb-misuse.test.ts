@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import { connect } from "node:net";
-import type { FakeProject } from "./switchboard/harness";
+import { wallAt, type FakeProject } from "./switchboard/harness";
 import { waitAsLongAgain } from "./harness";
 import {
   NOW,
@@ -55,7 +55,7 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
     pairs: [A_TO_B, B_TO_A],
     ...over,
   };
-  const started = await start(t, initial, { now: time.now, ...deps });
+  const started = await start(t, initial, deps, { time: wallAt(time.now) });
   const { host } = started;
   const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
@@ -174,7 +174,7 @@ test("a restart resets the window", async (t) => {
   assert.equal((await first.allowed()).status, 429);
   await first.stop();
   const settings = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: first.port, pairs: [A_TO_B] };
-  const { host } = await start(t, settings, { now: first.time.now }, { host: first.host });
+  const { host } = await start(t, settings, {}, { host: first.host, time: wallAt(first.time.now) });
   await host.setSettings(settings);
   await host.rpc(tokenStatusRpc.name, {});
   assert.equal((await first.allowed()).status, 202);
