@@ -13,10 +13,11 @@ what the client already has: Paseo's project list, the box list through the Boxe
 `client/box-list.ts`, one key and one pace for both tabs), the three settings documents of this plugin (Agent Vault,
 Claude accounts, messages), each as its values, still loading, or not readable, and the two reads of a route's state
 with the Messages tab's keys (`usePairNotes`, `useListenerStatus` in `client/sb-route-reads.ts`, their one home), read
-as often as the box list. A route's state is worded in one place for both tabs (`routeState`, `ROUTE_TEXTS`,
-`ROUTE_WORDS` in `client/sb-routes.ts`); a project's box, its dot and word, comes from the box module
-(`boxStates` in `client/box-state.ts`), as the Boxes tab's rows do (N3, in `test/box-state.test.ts`); where the job
-is, and every sentence and pill about it, comes from the one table (`phaseView` in `client/sb-phase.ts`) alone, given
+as often as the box list. A route's state is decided and worded in one place for both tabs, the route module (`routes`,
+`ROUTE_TEXTS`, `ROUTE_WORDS` in `client/sb-routes.ts`), which takes every input itself; a project's box, its dot and
+word, comes from the box module (`boxStates` in `client/box-state.ts`), as the Boxes tab's rows do (N3, in
+`test/box-state.test.ts`); where the job is, and every sentence and pill about it, comes from the one table
+(`phaseView` in `client/sb-phase.ts`) alone, given
 the part's status (`job.status`), which the tab reads with the other tabs' key (`useJobStatus` in
 `client/sb-job-reads.ts`) and never reads a field of (MT6). The model
 (`client/connections-model.ts`) holds the projects sorted by title, the accounts in the settings' order and the
@@ -450,7 +451,7 @@ fails) holds for the page and is said once in a toast.
 ### N13
 
 Routes: the model has every route of the messages document once (two rules for one pair are one route, which does not
-work), each with its state from the one wording shared with the Messages tab (`routeState` of its first rule,
+work), each with its state from the route module shared with the Messages tab (`routes`, by its first rule,
 `client/sb-routes.ts`, Not working with the server's note where a message does not reach its receiving project, such as
 one whose name Paseo lists for another project too (MT2), which needs the Agent Vault document as each tab read it, so
 both check a project's messages service alike: the Messages checklist and tile count a route as working exactly when
@@ -485,8 +486,8 @@ A project's ports are laid out in work that grows linearly with its routes: 500 
 **Test:**
 
 - In `test/connections.model.test.ts`: "routes: each route of the messages document once, by its projects' titles, with
-  its state; a removed project by its ID, a doubled rule once", "a route's state is the Messages tab's (routeState) for
-  its first rule, with the project that lacks the messages service", "routes while the messages document loads or cannot
+  its state; a removed project by its ID, a doubled rule once", "a route's state is the route module's for its first
+  rule, with the project that lacks the messages service by its title", "routes while the messages document loads or cannot
   be read: unknown, never none", "N1 for routes: every route once, exactly the distinct pairs of projects the rules
   name, each in its projects' lists"
 - in `test/connections.list.test.ts`: "routes: a fourth tile counts them and marks that one needs a look; each row says
@@ -518,6 +519,9 @@ A project's ports are laid out in work that grows linearly with its routes: 500 
   map's ports), the others keep their least height; a route within a project shows by its mark in its state's colour",
   "a project with a route that does not work: its map node has the Needs a look mark, and its label says so; none
   without such a route"
+- in `test/route-module.test.ts`: "one state per route on every surface: for any document, job status, listener, notes
+  and Agent Vault document, the Messages checklist and tile, the Connections tiles, list, More, map and sheet show each
+  route with the route module's word and tone and count the same routes"
 - in `test/look.test.ts`: "L5: on a phone a More line, a tile and the Claude account head put the pill at the left,
   under the text and before the action, never at the right end"
 

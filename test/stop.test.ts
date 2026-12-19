@@ -47,6 +47,7 @@ import {
   type PluginApi,
   type SettingsState,
 } from "./harness";
+import { manualClock } from "./manual-clock";
 import { installFakePaseo } from "./switchboard/fake-paseo";
 import { messageOf } from "../shared/one-line";
 
@@ -124,21 +125,23 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
   h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
   const logs: string[] = [];
   const probes: string[] = [];
+  // The plugin's clock moves only when a test advances it: the upkeep and every later task wait for that, and the
+  // stop for its owners unless its time limit is ended by hand (`handLimit`, `stopAtOnce`).
+  const clock = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: { AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: boxDir },
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
-    every: () => () => undefined,
-    later: () => () => undefined,
+    time: clock.clock,
     claudeProbe: async (url) => {
       probes.push(url);
       return { status: 200, headers: {} };
     },
     ...extra,
   });
-  return { h, stop, logs, probes, boxDir };
+  return { h, stop, logs, probes, boxDir, clock };
 }
 
 const untrustedFork = {

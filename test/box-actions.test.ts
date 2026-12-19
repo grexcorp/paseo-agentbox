@@ -21,6 +21,7 @@ import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import { createHarness, until, waitAsLongAgain, boundChecked, alive } from "./harness";
+import { manualClock } from "./manual-clock";
 import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
 import { Lifetime } from "../server/lifetime";
@@ -821,12 +822,14 @@ test("B20: a flood of actions for new names keeps at most 50 finished jobs", asy
 function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
   const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
   const logs: string[] = [];
+  // On a manual clock that never moves: the upkeep never runs, and the stop waits for its owners (the box runs it
+  // kills) with no time limit, so an RPC under way at the stop ends by the stop, not by its budget.
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv,
     log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
-    every: () => () => undefined,
+    time: manualClock().clock,
   });
   return { h, stop, logs };
 }

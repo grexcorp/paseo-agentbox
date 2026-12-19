@@ -49,6 +49,9 @@ unchecked for 30 minutes or within 7 days of its token's end.
 - "C4: the recommendation never picks an account that is flagged, full, failing, unchecked or about to lose its token"
 - "C4: a flagged account is never switched to; with no account left, nothing moves and the notice says which is free
   first"
+- "one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is
+  recommended whose pill says At limit or Problem, over random checks and checks with a model"
+  (`test/claude-account.test.ts`)
 
 ### C5
 
@@ -316,9 +319,9 @@ in the reader's zone as it is now, and as the locale's own formatting tells it, 
 **Test:**
 
 - "C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in
-  a fixed budget: 1000, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts
-  and projects at their caps" and "C13: the switch log's and the waiting agents' lines at the schema's limits are made
-  in a fixed budget: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their
-  cap" (`underOnLongList` in `test/linear-cost.ts`)
+  linear time: 100, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and
+  projects at their caps" and "C13: the switch log's and the waiting agents' lines at the schema's limits are made
+  in linear time: a line for each of 1000, 3000 and 10000 switches and waiting agents, with the accounts at their
+  cap" (`linearOnLongList` in `test/linear-cost.ts`)
 - "C13: clock and dayClock, without making a format per call, say what the locale's own formatting of each time says,
   in the reader's zone as it is now, and for a time no date holds" (`test/claude.view.test.ts`)

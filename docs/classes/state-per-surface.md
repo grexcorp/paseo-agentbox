@@ -10,6 +10,11 @@ One table keyed by the job's phase (`fresh`, `starting`, `keys-refused`, `done`)
 `client/sb-phase.ts`: other tabs' sentence and jump, the Overview's tiles, the Messages tab's switch hint, Advanced's
 notice and token form, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
 its list and map, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
+A route's state has one module, the route module (`routes` in `client/sb-routes.ts`): it takes every input of a route
+itself (the messages document, where the job is, the listener, the notes on the rules, the Agent Vault document) and
+gives each route with its state, word and tone; the Messages tab and the Connections model hand it the inputs as they
+read them and show its answer, and the single-route rule behind it is not exported, so no tab calls it with inputs of
+its own.
 A box's dot and word come from one module, `boxStates` in `client/box-state.ts`, which the Boxes tab's rows and the
 Connections model (its list and map) both take; the Connections model does not build the Boxes tab's view model.
 A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
@@ -32,6 +37,12 @@ says why it can't before it is pressed by trying its write (`addSingleService`) 
 by a code the sheet words once for the button and its toast (`addServiceWorded`).
 A property test fails where the request path refuses a route's target but the route has no note, or the instructions
 name it; another where the write refuses but the button says nothing.
+A Claude account's standing (Not checked, Problem, At limit, Running low, Has room) comes from one module,
+`accountJudge` in `client/claude-account.ts`, by `stateFor` of the shared model, the rule the recommendation and the
+switch judge by: the accounts tab's card, the overview's tile and Boxes show its pill and its reason (the card's
+notice), none decides on its own.
+A property test over random checks fails where a surface shows an account otherwise, or an account is recommended
+whose pill says At limit or Problem.
 
 **Covered by:**
 
@@ -46,12 +57,18 @@ name it; another where the write refuses but the button says nothing.
   word, also while the list loads or can't be read" (`test/box-state.test.ts`)
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
   a rule without a project as none" (`test/sb-messages-view.test.ts`)
+- "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the
+  Messages checklist and tile, the Connections tiles, list, More, map and sheet show each route with the route module's
+  word and tone and count the same routes" (`test/route-module.test.ts`)
 - "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
   (`test/sb-job.test.ts`)
 - "MT1, A-N1: a delete refused while another program holds the listen port names no
   Switchboard, and deletes nothing" (`test/sb-list-delete.test.ts`)
 - "SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches
   it, none; the instructions name a target only where a message reaches it" (`test/sb-message-targets.test.ts`)
+- "one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is
+  recommended whose pill says At limit or Problem, over random checks and checks with a model"
+  (`test/claude-account.test.ts`)
 - "N14: Add the Service before it is pressed says what its write does on the document as read: why it can't wherever
   the write refuses, in the words of its toast and never with a host, and where it says nothing the write adds the
   service" (`test/connections.sheet.test.ts`)
