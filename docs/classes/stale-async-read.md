@@ -50,8 +50,9 @@ goes through one seam (`step`), so a test changes things after each of them (C12
 The waiting record is written only by compare and set, `ClaudeStore.replaceWaiting`: a wait is replaced or taken off
 only while the record there is the one the writer's decision saw (`wait`, `leave`), or, for a message or an archive,
 the one there now (`endWait`, which waits for the store's first read of its file, as a close's or an archive's taking
-off of a move does); a second source check keeps every other write of it out (C12), and a waiting agent leaves the
-list only once it was told, or its going on failed while the decision held (C7, P2).
+off of a move does); the lint rule `invariant/c12-waiting`
+([lint-rules/c12-waiting.mjs](../../lint-rules/c12-waiting.mjs)) keeps every other write of it out (C12), and a
+waiting agent leaves the list only once it was told, or its going on failed while the decision held (C7, P2).
 Every rule about time in stages 2 and 3 is decided on the decision's own time, one read of the part's clock right
 after its last read (`clock` in `server/switchboard/request-decision.ts`), which the decision hands to its write.
 
@@ -66,8 +67,8 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
 - SX1 (the request model, `test/sb-decided-before-write.test.ts`, "turned off while paseo schedule create runs: the
   schedule stays, the owner's push is not sent" in `test/sb-fresh-decision.test.ts`), SL1 ("turned off while the
   instructions are read: the agent's start is left as it is, without a badge" in `test/sb-instructions.test.ts`)
-- C12 (`test/claude.plugin.test.ts`; its source check and the store's compare in `test/claude.model.test.ts`, the
-  lint rule `invariant/c12-decision`),
+- C12 (`test/claude.plugin.test.ts`; the store's compare in `test/claude.model.test.ts`, the lint rules
+  `invariant/c12-decision` and `invariant/c12-waiting`),
   with C7 and C10 for automatic switching turned off during a resume's check and for the account a resumed agent opens
   on, C7 and P2 (`test/stop.test.ts`) for a wait written while the agent is told to go on and for a message that fails
   or answers after the stop is over

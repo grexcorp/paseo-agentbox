@@ -1,4 +1,4 @@
-import { timeoutSignal } from "./signal";
+import { timeoutSignal } from "./lifetime";
 import type { CatalogService } from "../shared/rpc";
 import { SharedRead } from "./shared-read";
 import type { LogText } from "./log-text";

@@ -6,7 +6,7 @@ import type { ProxyCaAnswer } from "../shared/rpc";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
-import { timeoutSignal } from "./signal";
+import { timeoutSignal } from "./lifetime";
 import { errorText, RpcError } from "./stop";
 
 /** The proxy's CA as `GET <proxy>/_agent-vault/ca` hands it out, checked and described. */
