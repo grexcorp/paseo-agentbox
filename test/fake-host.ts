@@ -2,9 +2,10 @@
 // calls hooks and RPC handlers get. It follows the Paseo of `PASEO_VERSION`, the SDK version the plugin builds
 // against; test/sb-fake-host.test.ts pins what of it the tests rely on. Where a behaviour mirrors Paseo, its comment
 // names the Paseo source it was read from (paths under `packages/server/src/server/` unless said otherwise; the
-// version in the comment is the one it was read in). Every call is recorded in `calls`, every send Paseo would
-// deliver other than through its queue in `violations`, and every call (`Call`: a call in `PASEO_CALLS`, a settings
-// read, a notification) has the same switches: `fail`, `hang`, `late` (until `release`), `slowMs` and `paced`.
+// version in the comment is the one it was read in). Every Paseo call and notification is recorded in `calls` (a
+// settings read is not), every send Paseo would deliver other than through its queue in `violations`, and every call
+// (`Call`: a call in `PASEO_CALLS`, a settings read, a notification) has the same switches: `fail`, `hang`, `late`
+// (until `release`), `slowMs` and `paced`.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,18 +33,22 @@ export type PacedCall = { op: string; id?: string; arg?: unknown };
 /** A call the fake makes, by its `Call`. */
 type HostCall = PacedCall & { op: Call };
 
-/** The fake's side of `PaseoCalls`: every call there, with Paseo's parameters; the answers are the fake's. */
+/**
+ * The fake's side of `PaseoCalls`: every group and call there, with Paseo's parameters; the answers are the fake's, so
+ * an SDK change of a call's parameters fails the typecheck here, one of its answer's shape does not.
+ */
 type Answers<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => unknown ? (...args: A) => Promise<unknown> : T[K];
 };
 type AgentRef = ReturnType<PaseoCalls["agents"]["ref"]>;
 type FakeCalls = {
-  agents: Answers<Omit<PaseoCalls["agents"], "ref">> & {
-    ref(id: string): Answers<Omit<AgentRef, "timeline">> & { timeline: Answers<AgentRef["timeline"]> };
-  };
-  workspaces: { ref(id: string): Answers<ReturnType<PaseoCalls["workspaces"]["ref"]>> };
-  projects: Answers<PaseoCalls["projects"]>;
-  providers: Answers<PaseoCalls["providers"]>;
+  [G in keyof PaseoCalls]: G extends "agents"
+    ? Answers<Omit<PaseoCalls["agents"], "ref">> & {
+        ref(id: string): Answers<Omit<AgentRef, "timeline">> & { timeline: Answers<AgentRef["timeline"]> };
+      }
+    : G extends "workspaces"
+      ? { ref(id: string): Answers<ReturnType<PaseoCalls["workspaces"]["ref"]>> }
+      : Answers<PaseoCalls[G]>;
 };
 
 export type TimelineItem =

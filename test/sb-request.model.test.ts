@@ -157,7 +157,7 @@ test(
       world.run({ t: "message", from: 0, to: "Beta", body: "ok" }, 0);
       for (;;) {
         for (let i = 0; i < 50; i++) await turns();
-        const created = world.story.some((line) => /^agent\.create for request #\d+: answers$/.test(line));
+        const created = world.story.some((line) => /^agents\.create for request #\d+: answers$/.test(line));
         if (created && s!.count() > 0) break;
         assert.ok(s!.count() > 0, `nothing waits once the agent is created:\n${world.story.join("\n")}`);
         await s!.waitNext(1);
