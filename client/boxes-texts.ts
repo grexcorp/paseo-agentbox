@@ -148,6 +148,8 @@ export const BOX_TEXTS = {
   removeWhat: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
   removeData: "Also delete files and chats",
   removeDataHint: "This can't be undone. Anything not pushed is lost.",
+  removeTypeName: (name: string) => `Type ${quoted(name)} to delete its files and chats.`,
+  removeTypeNameLabel: "Box name to confirm",
   removeConfirm: "Delete Box",
   removeAllConfirm: "Delete Box, Files and Chats",
 
