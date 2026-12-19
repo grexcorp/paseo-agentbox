@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import type { CheckAnswer } from "../shared/claude-model";
 import { createHarness, openRequest, boundChecked } from "./harness";
+import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { answer, createHost, openPart, prompt, wallAt } from "./switchboard/harness";
 import { jobStatusRpc } from "../shared/switchboard/rpc";
@@ -190,7 +191,7 @@ function plugin(t: TestContext, probe: (url: string) => Promise<CheckAnswer>) {
       activeAccount: "a",
     },
   );
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   h.setMessages({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
   const logs: string[] = [];
   // On a clock that moves only at the stop: the upkeep and every later task never run.
@@ -247,7 +248,8 @@ test("the Claude accounts' agent.turn.after still runs when stage 1's work throw
   const handlers = turnAfterHandlers(h);
   assert.equal(handlers.length, 2, "the Claude accounts' handler and stage 1's");
   const before = probes.length;
-  // This harness's agent snapshot has no labels, so stage 1's decision throws on it.
+  // Paseo's snapshot of the agent fails with a TypeError, so stage 1's work throws.
+  h.fail["agent.refresh"] = new TypeError("no snapshot");
   await strictChain([...handlers].reverse(), failedRun);
   assert.ok(
     logs.some((l) => l === "switchboard: stage 1 stopped for agent run-1: error (TypeError)"),
@@ -294,6 +296,9 @@ test("stage 1 still runs when the Claude accounts' work fails, with the Claude a
     logs.some((l) => l.includes("could not handle the failed turn of agent run-1")),
     logs.join("\n"),
   );
-  assert.ok(h.changes.includes("agent.setMetadata run-1"), "stage 1 wrote the run record");
+  assert.ok(
+    h.ops("agent.setMetadata").some((call) => call.id === "run-1"),
+    "stage 1 wrote the run record",
+  );
   assert.ok(logs.includes("switchboard: run run-1 of schedule sched-1: skipped (outcome-failed)"), logs.join("\n"));
 });

@@ -12,6 +12,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { createHarness, openRequest, until, boundChecked } from "./harness";
+import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 
@@ -48,7 +49,7 @@ const MESSAGES = {
 /** The vault with a session for every project, the part doing the job; stopped after the test. */
 function start(t: TestContext, settings: Record<string, unknown> = {}) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: ALPHA, projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", ALPHA, "Alpha"));
   // The harness lists no project; here Paseo lists both.
   (h.paseo.projects as { list: () => Promise<unknown> }).list = async () => ({
     requestId: "r",

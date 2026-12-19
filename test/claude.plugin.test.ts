@@ -17,6 +17,7 @@ import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked } from "./harness";
+import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { nodesIn, parseSource } from "./source-code";
 
@@ -161,14 +162,9 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
       ...claude,
     },
   );
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
-  h.workspaces.set("ws-b", { id: "ws-b", projectId: "prj-b", projectDisplayName: "Beta" });
-  h.workspaces.set("ws-u", {
-    id: "ws-u",
-    projectId: "prj-a",
-    projectDisplayName: "Alpha",
-    metadata: { [UNTRUSTED_KEY]: true },
-  });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+  h.workspaces.set("ws-b", workspace("ws-b", "prj-b", "Beta"));
+  h.workspaces.set("ws-u", workspace("ws-u", "prj-a", "Alpha", { metadata: { [UNTRUSTED_KEY]: true } }));
   // Counts the plugin's reads of the Claude accounts settings, so a test knows when a change was read.
   let settingsReads = 0;
   const register = h.server.registerSettings.bind(h.server);
@@ -369,7 +365,7 @@ test("C2: an agent that cannot be opened again or told to go on is listed as not
   await h.rpc("agent-vault.claude.check", {});
   await h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.answers.a = usage(1, 0.7, 429);
-  h.failingAgents.add("agent-1");
+  h.fail["agent.reload"] = h.fail["agent.send"] = true;
   await h.runHook("agent.turn.after", failedTurn());
   await moveRecorded(h);
   const status = await h.rpc("agent-vault.claude.status", {});
@@ -399,7 +395,7 @@ test("with automatic switching off, a failed turn at the limit only tells which 
 
 test("a notification Paseo does not show because its agent is open on screen counts as delivered: no failure logged, not sent again", async () => {
   const { h, stop, logs } = start();
-  h.answerNotifications({ status: "suppressed", reason: "focused" });
+  h.notify.result = "suppressed";
   await h.rpc("agent-vault.claude.check", {});
   await h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.answers.a = usage(1, 0.7, 429);
@@ -564,6 +560,8 @@ test("C7: an agent left waiting with every account full goes on once an account 
   await first.stop();
 
   const second = start({ autoSwitch: true }, { dataDir: first.dataDir });
+  // Paseo still has the agent: only the plugin restarted.
+  second.h.agent("agent-1");
   gateway.answers.b = usage(0.1, 0.9);
   await second.h.rpc("agent-vault.claude.check", { account: "b" });
   await settle(100);
@@ -696,7 +694,7 @@ test("C7: waiting agents stay put while automatic switching is off, and one that
   await settle(100);
   assert.deepEqual(h.reloaded, []);
   // Switched on again, it goes on with the account that has room by now, or says it could not.
-  h.failingAgents.add("agent-1");
+  h.fail["agent.reload"] = h.fail["agent.send"] = true;
   h.setClaudeSettings({ autoSwitch: true });
   const told = () => h.notifications.some((n) => /could not go on/.test(n.title));
   // Nothing but the settings change sets it off, so the test waits for it, a busy machine included.
@@ -785,8 +783,8 @@ test("C10: an agent opens on an account with room for its model, though the gene
   const { h, stop } = start({ autoSwitch: true });
   gateway.answers.a = usage(0.15, 0.54);
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
-  h.agentModels.set("agent-1", FABLE);
-  h.agentModels.set("agent-2", "claude-opus-5-5");
+  h.agent("agent-1").model = FABLE;
+  h.agent("agent-2").model = "claude-opus-5-5";
   await h.rpc("agent-vault.claude.check", {});
   const fable = await h.runHook("agent.open.before", { request: claudeOpen() });
   assert.equal(fable.env.CLAUDE_GATEWAY_ACCOUNT, "b");
@@ -798,7 +796,7 @@ test("C10: an agent opens on an account with room for its model, though the gene
 
 test("C10: a turn that fails at a model's own limit moves the agent, though the general check finds room", async () => {
   const { h, stop } = start({ autoSwitch: true });
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.rpc("agent-vault.claude.check", {});
   const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
@@ -817,7 +815,7 @@ test("C10: a turn that fails at a model's own limit moves the agent, though the 
 
 test("C10: checks with a model only for models agents use now; the general check stays the small one", async () => {
   const { h, stop } = start({ autoSwitch: true });
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.seen = [];
   await h.rpc("agent-vault.claude.check", {});
@@ -875,7 +873,7 @@ test("a failed check with an agent's model names the account and the model, each
         }),
     },
   );
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.runHook("agent.open.before", { request: claudeOpen() });
   await stop();
   assert.ok(
@@ -886,7 +884,7 @@ test("a failed check with an agent's model names the account and the model, each
 
 test("C10: the usage card shows further windows, and a model at its own limit", async () => {
   const { h, stop } = start({ autoSwitch: true });
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   gateway.answers.a = { ...usage(0.15, 0.54) };
   gateway.answers.a.headers = {
     ...gateway.answers.a.headers,
@@ -926,7 +924,7 @@ test("C7: an agent waiting at its model's own limit stays waiting after a restar
   gateway.answers.b = usage(1, 0.9, 429);
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
   const first = start({ autoSwitch: true });
-  first.h.agentModels.set("agent-1", FABLE);
+  first.h.agent("agent-1").model = FABLE;
   await first.h.rpc("agent-vault.claude.check", {});
   const opened = await first.h.runHook("agent.open.before", { request: claudeOpen() });
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
@@ -938,7 +936,7 @@ test("C7: an agent waiting at its model's own limit stays waiting after a restar
   await first.stop();
 
   const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir });
-  second.h.agentModels.set("agent-1", FABLE);
+  second.h.agent("agent-1").model = FABLE;
   gateway.seen = [];
   // Checks every account now, and returns once the waiting agents have been judged.
   await second.h.rpc("agent-vault.claude.check", {});
@@ -960,7 +958,7 @@ test("C7: an agent waiting at its model's own limit stays waiting after a restar
 
 test("C11: after a restart, a move made at a model's own limit ends once a round's check with that model finds room on the account left", async () => {
   const first = start({ autoSwitch: true });
-  first.h.agentModels.set("agent-1", FABLE);
+  first.h.agent("agent-1").model = FABLE;
   await first.h.rpc("agent-vault.claude.check", {});
   await first.h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
@@ -973,7 +971,7 @@ test("C11: after a restart, a move made at a model's own limit ends once a round
   await first.stop();
 
   const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir });
-  second.h.agentModels.set("agent-1", FABLE);
+  second.h.agent("agent-1").model = FABLE;
   await until(
     async () => !(await second.h.rpc("agent-vault.claude.status", {})).checking,
     "the round at start has ended",
@@ -998,11 +996,11 @@ test("C10: a turn that fails at a model's own limit, the model known only then, 
   gateway.modelAnswers[`b ${FABLE}`] = modelRefused();
   const { h, stop } = start({ autoSwitch: true });
   // At the open Paseo names an alias, which names no model to check with.
-  h.agentModels.set("agent-1", "opus");
+  h.agent("agent-1").model = "opus";
   await h.rpc("agent-vault.claude.check", {});
   const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   gateway.seen = [];
   await h.runHook("agent.turn.after", failedTurn());
   assert.ok(modelsAsked().includes(`b ${FABLE}`), "the account it could move to is checked with its model");
@@ -1018,7 +1016,7 @@ test("C10: a turn that fails at a model's own limit, the model known only then, 
 
 test("C8: a turn that fails at a model's own limit moves the agent to an account whose limit for that model ended since its check, once a check with the model finds room", async () => {
   const { h, stop, clock } = start({ autoSwitch: true });
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   // b refuses the agent's model at its open, until a reset five minutes later.
   const refused = modelRefused();
   refused.headers = {
@@ -1054,7 +1052,7 @@ test("C8: a failed check with a waiting agent's model leaves its model's limit s
   gateway.answers.a = usage(0.15, 0.54);
   gateway.answers.b = usage(1, 0.9, 429);
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.rpc("agent-vault.claude.check", {});
   await h.runHook("agent.open.before", { request: claudeOpen() });
   await h.runHook("agent.turn.after", failedTurn());
@@ -1081,7 +1079,7 @@ test("C8: a run of failed checks with a waiting agent's model, longer than the c
   gateway.answers.a = usage(0.15, 0.54);
   gateway.answers.b = usage(1, 0.9, 429);
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.rpc("agent-vault.claude.check", {});
   await h.runHook("agent.open.before", { request: claudeOpen() });
   await h.runHook("agent.turn.after", failedTurn());
@@ -1185,7 +1183,7 @@ test("C7: a waiting agent goes on with an account only once a check with its mod
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
   gateway.modelAnswers[`b ${FABLE}`] = { status: 529, headers: { "request-id": "req_0123456789" } };
   const { h, stop } = start({ autoSwitch: true });
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.rpc("agent-vault.claude.check", {});
   const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
@@ -1207,7 +1205,7 @@ test("C7: a waiting agent goes on with an account only once a check with its mod
 
 test("C11: a move off an account at its 5-hour limit and its model's own holds until the model's reset, not the 5-hour one; the agent is not moved again", async () => {
   const { h, stop, clock } = start({ autoSwitch: true });
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.rpc("agent-vault.claude.check", {});
   const opened = await h.runHook("agent.open.before", { request: claudeOpen() });
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
@@ -1269,7 +1267,7 @@ test("C7: automatic switching turned off while a waiting agent's account is chec
   /** The plugin's wall clock, which the answers of the gateway reset from. */
   const wall = () => run.clock.clock.wall().getTime();
   gateway.answers = { a: usage(0.4, 0.6, 200, wall()), b: usage(0.2, 0.3, 200, wall()) };
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.rpc("agent-vault.claude.check", {});
   await h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.answers.a = usage(1, 0.7, 429, wall());
@@ -1306,7 +1304,7 @@ test("C10: a waiting agent goes on with the account its log names, also when it 
   gateway.answers.b = usage(1, 0.9, 429);
   gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
   const first = start({ autoSwitch: true });
-  first.h.agentModels.set("agent-1", FABLE);
+  first.h.agent("agent-1").model = FABLE;
   await first.h.rpc("agent-vault.claude.check", {});
   const opened = await first.h.runHook("agent.open.before", { request: claudeOpen() });
   assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "a");
@@ -1424,7 +1422,7 @@ const FLOWS: Flow[] = [
     own: (step) => /^(turn|go on): /.test(step),
     agentChangeStops: true,
     setup: async ({ h }) => {
-      h.agentModels.set("agent-1", FABLE);
+      h.agent("agent-1").model = FABLE;
       await h.rpc("agent-vault.claude.check", {});
       await h.runHook("agent.open.before", { request: claudeOpen() });
       // The turn that fails is one Paseo started, as every turn: the agent has a turn before the decision.
@@ -1444,7 +1442,7 @@ const FLOWS: Flow[] = [
     own: (step) => /^(turn|go on): /.test(step),
     agentChangeStops: true,
     setup: async ({ h }) => {
-      h.agentModels.set("agent-1", FABLE);
+      h.agent("agent-1").model = FABLE;
       await h.rpc("agent-vault.claude.check", {});
       await h.runHook("agent.open.before", { request: claudeOpen() });
       await h.runHook("agent.turn.before", { agent: hookAgent(), turnId: "turn-1" });
@@ -1465,7 +1463,7 @@ const FLOWS: Flow[] = [
     own: (step) => /^(resume|go on): /.test(step),
     agentChangeStops: true,
     setup: async ({ h }) => {
-      h.agentModels.set("agent-1", FABLE);
+      h.agent("agent-1").model = FABLE;
       gateway.answers.a = usage(0.15, 0.54);
       gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
       gateway.answers.b = usage(1, 0.9, 429);
@@ -1477,7 +1475,7 @@ const FLOWS: Flow[] = [
       assert.ok(recordOf(join(h.dir, "data"), "agent-1").waiting, "agent-1 waits");
       gateway.answers.b = usage(0.01, 0.3);
       gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.3);
-      if (fails) h.failingAgents.add("agent-1");
+      if (fails) h.fail["agent.reload"] = h.fail["agent.send"] = true;
     },
     act: async ({ h }, pass) => {
       // A quarter of an hour on, Paseo's usage card checks b again: b's limit has ended, and the resume checks it
@@ -1496,7 +1494,7 @@ const FLOWS: Flow[] = [
     own: (step) => /^open: /.test(step),
     agentChangeStops: false,
     setup: async ({ h }) => {
-      h.agentModels.set("agent-2", FABLE);
+      h.agent("agent-2").model = FABLE;
       gateway.answers.a = usage(1, 0.7, 429);
       await h.rpc("agent-vault.claude.check", {});
     },
@@ -2063,7 +2061,7 @@ test("RB2: an open whose account decision has passed its bound starts no lookup 
     },
   );
   const { h } = run;
-  h.agentModels.set("agent-1", FABLE);
+  h.agent("agent-1").model = FABLE;
   await h.rpc("agent-vault.claude.check", {});
   const lookups: string[] = [];
   const ref = h.paseo.agents.ref;

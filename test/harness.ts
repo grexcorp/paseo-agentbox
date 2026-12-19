@@ -1,21 +1,15 @@
 import assert from "node:assert/strict";
 import { after, afterEach } from "node:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PluginNotificationSendResult, PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
+import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
-import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
-import {
-  settingsDefinition as messagesDefinition,
-  settingsSchema as messagesSchema,
-} from "../shared/switchboard/settings";
+import { claudeSettingsDefinition, claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { BOUND_PASSED } from "../server/stop";
+import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
-
-type Handler = (payload: any, context: any) => Promise<any>;
 
 /** The lines a plugin's stop logged in this test that say a hook handler ran past its own bound (`boundChecked`). */
 const pastBound: string[] = [];
@@ -55,26 +49,41 @@ export function must<T>(record: Readonly<Record<string, T>>, key: string): T {
   return value;
 }
 
-export interface FakeWorkspace {
-  id: string;
-  projectId: string;
-  projectDisplayName: string;
-  metadata?: Record<string, unknown>;
+/** The agent `id` on `host`, made from `from` (an open request or a hook's agent) when there is none yet. */
+function agentOn(host: Host, id: string, from: Record<string, any> = {}): FakeAgent {
+  let agent = host.agents.get(id);
+  if (!agent) {
+    agent = {
+      id,
+      ...(typeof from.workspaceId === "string" && from.workspaceId !== "" ? { workspaceId: from.workspaceId } : {}),
+      cwd: from.cwd ?? "/projects/a",
+      provider: from.provider ?? "claude",
+      title: from.title ?? null,
+      labels: { ...(from.labels ?? {}) },
+      metadata: structuredClone(from.metadata ?? {}),
+      archivedAt: null,
+      pendingPermissions: [],
+      background: from.background === true,
+      timeline: [],
+    };
+    host.agents.set(id, agent);
+  }
+  return agent;
 }
 
-/** A stand-in for Paseo's plugin server context and SDK, enough to drive the plugin. */
+/**
+ * The plugin harness: the one fake Paseo host (`createHost`) with the Vault part's settings, its credential files in
+ * `dir`, and the helpers the plugin's tests drive it with.
+ */
 export function createHarness(initial: Partial<Settings>, claudeInitial: Partial<ClaudeSettings> = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "av-test-"));
+  const host = createHost();
+  const dir = host.dir;
   writeFileSync(join(dir, "client-id"), CLIENT_ID + "\n", { mode: 0o600 });
   writeFileSync(join(dir, "client-secret"), CLIENT_SECRET + "\n", { mode: 0o600 });
-
-  const hooks = new Map<string, Handler[]>();
-  const rpcs = new Map<string, Handler>();
-  const listeners = new Set<(state: any) => void>();
-  let revision = 1;
-  let state: any = {
-    status: "ready",
-    values: settingsSchema.parse({
+  const vault = settingsDefinition.id;
+  const claude = claudeSettingsDefinition.id;
+  void host.setSettings(
+    settingsSchema.parse({
       projectId: PROJECT_ID,
       clientIdFile: join(dir, "client-id"),
       clientSecretFile: join(dir, "client-secret"),
@@ -82,211 +91,63 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       caFile: "/etc/agent-vault/ca.pem",
       ...initial,
     }),
-    revision: String(revision),
-  };
-
-  const claudeListeners = new Set<(state: any) => void>();
-  let claudeRevision = 1;
-  let claudeState: any = { status: "ready", values: claudeSettingsSchema.parse(claudeInitial), revision: "1" };
-  /** The Switchboard part's messages document; Switchboard's defaults until a test sets it. */
-  let messagesState: any = { status: "ready", values: messagesSchema.parse({}), revision: "1" };
-  const notifications: Array<{ title: string; body: string; key?: string; open?: unknown }> = [];
-  /** Paseo's answer to a notification; `sent` unless a test sets another. */
-  let notificationAnswer: PluginNotificationSendResult | null = null;
-  const sent: Array<{ id: string; text: string }> = [];
-  /** Agents whose reload or send fails. */
-  const failingAgents = new Set<string>();
-  /** The model each agent runs with, as Paseo's snapshot of the agent reports it; none when not set. */
-  const agentModels = new Map<string, string | null>();
-  let usageSource: any = null;
-
-  const workspaces = new Map<string, FakeWorkspace>();
-  const reloaded: string[] = [];
-  const metadataWrites: Array<{ id: string; patch: Record<string, unknown> }> = [];
-  /** The other changes made to Paseo (agents created, archived or given metadata, workspaces archived), by call. */
-  const changes: string[] = [];
-  const paseo = {
-    workspaces: {
-      ref: (id: string) => ({
-        refresh: async () => {
-          const ws = workspaces.get(id);
-          return ws ? { ...ws, metadata: ws.metadata ?? {} } : null;
-        },
-        setMetadata: async (patch: Record<string, unknown>) => {
-          metadataWrites.push({ id, patch });
-          const ws = workspaces.get(id);
-          if (ws) ws.metadata = { ...(ws.metadata ?? {}), ...patch };
-        },
-        archive: async () => {
-          changes.push(`workspace.archive ${id}`);
-          return { requestId: "r", workspaceId: id, archivedAt: "2026-12-04T09:00:00.000Z", error: null };
-        },
-      }),
-    },
-    projects: {
-      list: async () => ({ requestId: "r", projects: [] }),
-    },
-    providers: {
-      snapshot: async () => ({ requestId: "r", entries: [] }),
-    },
-    agents: {
-      list: async () => ({
-        requestId: "r",
-        entries: [],
-        pageInfo: { nextCursor: null, prevCursor: null, hasMore: false },
-      }),
-      create: async () => {
-        changes.push("agents.create");
-        return paseo.agents.ref("created-1");
-      },
-      ref: (id: string) => ({
-        id,
-        timeline: {
-          refetch: async () => ({
-            requestId: "r",
-            agentId: id,
-            entries: [],
-            hasOlder: false,
-            hasNewer: false,
-            error: null,
-          }),
-        },
-        setMetadata: async () => {
-          changes.push(`agent.setMetadata ${id}`);
-        },
-        archive: async () => {
-          changes.push(`agent.archive ${id}`);
-          return { archivedAt: "2026-12-04T09:00:00.000Z" };
-        },
-        refresh: async () => ({ agent: { id, model: agentModels.get(id) ?? null }, project: null }),
-        reload: async () => {
-          if (failingAgents.has(id)) throw new Error(`agent ${id} could not be reloaded`);
-          reloaded.push(id);
-          return null;
-        },
-        send: async (text: string) => {
-          if (failingAgents.has(id)) throw new Error(`agent ${id} did not take the message`);
-          sent.push({ id, text });
-        },
-      }),
-    },
-  };
-
-  const server = {
-    registerSettings: (definition: { id: string }) =>
-      definition.id === "claude-accounts"
-        ? {
-            read: async () => claudeState,
-            subscribe: (listener: (s: any) => void) => {
-              claudeListeners.add(listener);
-              return () => claudeListeners.delete(listener);
-            },
-          }
-        : definition.id === messagesDefinition.id
-          ? { read: async () => messagesState, subscribe: () => () => undefined }
-          : {
-              read: async () => state,
-              subscribe: (listener: (s: any) => void) => {
-                listeners.add(listener);
-                return () => listeners.delete(listener);
-              },
-            },
-    notifications: {
-      send: async (input: { title: string; body: string; key?: string; open?: unknown }) => {
-        notifications.push(input);
-        return notificationAnswer ?? { status: "sent", notificationId: String(notifications.length) };
-      },
-    },
-    registerUsageSource: (source: any) => {
-      usageSource = source;
-    },
-    addHook: (name: string, handler: Handler) => {
-      const list = hooks.get(name) ?? [];
-      list.push(handler);
-      hooks.set(name, list);
-      return () => {
-        const i = list.indexOf(handler);
-        if (i >= 0) list.splice(i, 1);
-      };
-    },
-    handle: (contract: { name: string }, handler: Handler) => {
-      rpcs.set(contract.name, handler);
-    },
-  } as unknown as PluginServerContext;
+    vault,
+  );
+  void host.setSettings(claudeSettingsSchema.parse(claudeInitial), claude);
 
   return {
-    dir,
-    server,
-    paseo,
-    workspaces,
-    reloaded,
-    sent,
-    changes,
-    failingAgents,
-    agentModels,
-    notifications,
-    /** Paseo answers every later notification with `answer` (`suppressed` when the agent named in `open` is on screen). */
-    answerNotifications(answer: PluginNotificationSendResult) {
-      notificationAnswer = answer;
+    ...host,
+    /** The agent `id` in Paseo, made when there is none yet (as `runHook` makes the agent a hook names). */
+    agent: (id: string) => agentOn(host, id),
+    /** The agents Paseo was asked to reload, in order. */
+    get reloaded() {
+      return host.ops("agent.reload").map((call) => call.id);
     },
-    usageSource: () => usageSource,
-    metadataWrites,
-    claudeSettings: () => claudeState.values as ClaudeSettings,
-    setClaudeSettings(patch: Partial<ClaudeSettings>) {
-      claudeRevision++;
-      claudeState = {
-        status: "ready",
-        values: claudeSettingsSchema.parse({ ...claudeState.values, ...patch }),
-        revision: String(claudeRevision),
-      };
-      for (const l of claudeListeners) l(claudeState);
+    /** The texts Paseo was asked to send, with their agent, in order. */
+    get sent() {
+      return host.ops("agent.send").map((call) => ({ id: call.id, text: (call.arg as { text: string }).text }));
     },
-    /** Stores the messages document (raw, checked with its schema as Paseo does); no subscriber is told. */
-    setMessages(values: unknown) {
-      const parsed = messagesSchema.safeParse(values);
-      messagesState = parsed.success
-        ? { status: "ready", values: parsed.data, revision: String(Number(messagesState.revision) + 1) }
-        : { status: "invalid", error: "invalid settings", revision: String(Number(messagesState.revision) + 1) };
-    },
-    settings: () => state.values as Settings,
-    setSettings(patch: Partial<Settings>) {
-      revision++;
-      state = {
-        status: "ready",
-        values: settingsSchema.parse({ ...state.values, ...patch }),
-        revision: String(revision),
-      };
-      for (const l of listeners) l(state);
-    },
-    hookCount: (name: string) => hooks.get(name)?.length ?? 0,
+    /** The usage source the plugin registered last, if any. */
+    usageSource: () => host.usageSources.at(-1) as any,
+    settings: () => settingsSchema.parse(host.stored(vault)),
     /**
-     * Every hook handler registered now, by hook name: kept to call later as Paseo would call one it
-     * dispatched before the plugin took it away.
+     * Changes the plugin's settings by `patch`, as the settings screen would, and tells their subscribers (each called
+     * before this returns, as the setters below).
      */
-    hookHandlers: (): Array<[string, (payload: any) => Promise<any>]> =>
-      [...hooks].flatMap(([name, list]) =>
-        list.map((handler): [string, (payload: any) => Promise<any>] => [
-          name,
-          (payload) => handler(payload, { paseo, signal: new AbortController().signal }),
-        ]),
-      ),
+    setSettings(patch: Partial<Settings>): void {
+      void host.setSettings(settingsSchema.parse({ ...settingsSchema.parse(host.stored(vault)), ...patch }), vault);
+    },
+    claudeSettings: () => claudeSettingsSchema.parse(host.stored(claude)),
+    setClaudeSettings(patch: Partial<ClaudeSettings>): void {
+      const values = claudeSettingsSchema.parse({ ...claudeSettingsSchema.parse(host.stored(claude)), ...patch });
+      void host.setSettings(values, claude);
+    },
+    /** Calls RPC `name` with `input` as given, without Paseo's check against its contract (`Host.rpc`). */
+    rpc: (name: string, input: unknown) => host.rpc(name, input, false),
+    /** Stores the Switchboard part's messages document (raw, checked with its schema as Paseo does). */
+    setMessages(values: unknown): void {
+      void host.setSettings(values);
+    },
+    /**
+     * Fires hook `name` as Paseo does, with the agent it names in Paseo, and resolves once every handler finished: to
+     * the request the handlers changed (each `agent.open.before` result checked as Paseo checks it), or undefined when
+     * none returned one or the hook has no request.
+     */
     async runHook(name: string, payload: any): Promise<any> {
+      const named = payload?.request ?? payload?.agent;
+      const id = named?.agentId ?? named?.id;
+      if (typeof id === "string") agentOn(host, id, named);
+      if (name === "agent.open.before") return host.open(payload.request, true);
       let result: any = undefined;
-      for (const handler of hooks.get(name) ?? []) {
-        const out = await handler(payload, { paseo, signal: new AbortController().signal });
+      for (const [hook, handler] of host.hookHandlers()) {
+        if (hook !== name) continue;
+        const out = await handler(payload);
         if (out !== undefined && payload.request) {
           payload = { ...payload, request: out };
           result = out;
         }
       }
       return result;
-    },
-    /** The names of every RPC the plugin registered, in the order it registered them. */
-    rpcNames: () => [...rpcs.keys()],
-    async rpc(name: string, input: any): Promise<any> {
-      const handler = rpcs.get(name);
-      if (!handler) throw new Error(`no rpc ${name}`);
-      return handler(input, { paseo });
     },
   };
 }
@@ -412,6 +273,7 @@ export function waitAsLongAgain(
 
 export function openRequest(over: Record<string, unknown> = {}) {
   return {
+    capabilities: CAPABILITIES,
     agentId: "agent-1",
     workspaceId: "ws-a",
     provider: "codex",
