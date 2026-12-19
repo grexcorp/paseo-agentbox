@@ -182,14 +182,14 @@ entry to another):
   the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
 - MT8 in `test/sb-messages-view.test.ts`: "MT8: the reading again of the listener takes only the document's single
   fields it reads, no list, and answers as for the whole document"
-- N14 in `test/connections.sheet.test.ts`: "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000
-  and 10000 projects, and 100, 1000 and 10000 models or providers, with the cap of routes out and of approvals" and
-  "N14: the lines of the removed projects at the schema's limits are made in a fixed budget: 1000, 3000 and 10000
-  projects, with the cap of rules each from a removed project and the records by project full of removed ones"
-  (`underOnLongList` in `test/linear-cost.ts`), with "N14: the sheet's ticks, routes, agents and labels, and the
+- N14 in `test/connections.sheet.test.ts`: "N14: the sheet is made in linear time: 1000 and 10000 projects, 100, 1000
+  and 10000 models or providers, and the routes out, the approvals, the records by project and the catalog grown ten
+  times past their caps" and "N14: the lines of the removed projects are made in linear time: 1000 and 10000 projects,
+  and the rules each from a removed project and the records by project full of removed ones grown ten times past their
+  caps" (`linearOnLongList` in `test/linear-cost.ts`), with "N14: the sheet's ticks, routes, agents and labels, and the
   removed projects' lines, are what a walk over the projects, the rules and Paseo's lists finds, the first where one
   comes twice, in their order"
 - N17 in `test/connections.sheet.test.ts`: "N17: the agent's options, a provider's default agent, the map's least width
-  and the tab's projects are made in a fixed budget: 100, 1000 and 10000 providers, models or modes, 100, 300 and
-  1000 projects with the cap of services and routes, and 1000, 10000 and 100000 of Paseo's projects"
-  (`underOnLongList` in `test/linear-cost.ts`)
+  and the tab's projects are made in linear time: 100, 1000 and 10000 providers, models or modes, 100 and 1000
+  projects with the cap of services and routes, and the routes grown ten times past their cap, and 1000, 10000 and
+  100000 of Paseo's projects" (`linearOnLongList` in `test/linear-cost.ts`)

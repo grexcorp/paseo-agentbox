@@ -582,10 +582,11 @@ Names and fixed words only (N2).
 - "a limit typed into its field is kept only as a whole number within its range"
 - "N2 for the sheet: no address, port, token or folder path of any document or read reaches what the sheet shows, for
   any project of any host"
-- "N14: the sheet at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects, and 100, 1000 and
-  10000 models or providers, with the cap of routes out and of approvals" and "N14: the lines of the removed projects
-  at the schema's limits are made in a fixed budget: 1000, 3000 and 10000 projects, with the cap of rules each from a
-  removed project and the records by project full of removed ones" (`underOnLongList` in `test/linear-cost.ts`)
+- "N14: the sheet is made in linear time: 1000 and 10000 projects, 100, 1000 and 10000 models or providers, and the
+  routes out, the approvals, the records by project and the catalog grown ten times past their caps" and "N14: the
+  lines of the removed projects are made in linear time: 1000 and 10000 projects, and the rules each from a removed
+  project and the records by project full of removed ones grown ten times past their caps" (`linearOnLongList` in
+  `test/linear-cost.ts`)
 - "N14: the sheet's ticks, routes, agents and labels, and the removed projects' lines, are what a walk over the
   projects, the rules and Paseo's lists finds, the first where one comes twice, in their order"
 
@@ -659,10 +660,10 @@ once, never a walk per item.
 
 **Test:**
 
-- "N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in a
-  fixed budget: 100, 1000 and 10000 providers, models or modes, 100, 300 and 1000 projects with the cap of services
-  and routes, and 1000, 10000 and 100000 of Paseo's projects" (`test/connections.sheet.test.ts`, `underOnLongList` in
-  `test/linear-cost.ts`)
+- "N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in
+  linear time: 100, 1000 and 10000 providers, models or modes, 100 and 1000 projects with the cap of services and
+  routes, and the routes grown ten times past their cap, and 1000, 10000 and 100000 of Paseo's projects"
+  (`test/connections.sheet.test.ts`, `linearOnLongList` in `test/linear-cost.ts`)
 
 The screen (`client/connections-screen.tsx`) has no automated test beyond source checks: N7, N8, N13 (the route reads
 and their pace, one line per kind of row, the route pill's slot and its place on a phone, the tiles two by two on a
