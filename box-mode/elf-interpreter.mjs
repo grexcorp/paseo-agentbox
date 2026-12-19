@@ -31,10 +31,9 @@ for (let i = 0; i < phnum; i++) {
   const offset = word(header + (wide ? 0x08 : 0x04));
   const size = word(header + (wide ? 0x20 : 0x10));
   if (offset + size > elf.length) fail(`${path} has a cut interpreter name`);
-  const name = elf
-    .subarray(offset, offset + size)
-    .toString("utf8")
-    .replace(/\0+$/, "");
+  const field = elf.subarray(offset, offset + size);
+  const end = field.indexOf(0);
+  const name = field.subarray(0, end === -1 ? field.length : end).toString("utf8");
   if (!name.startsWith("/") || name.includes("\n")) fail(`${path} names no absolute interpreter`);
   process.stdout.write(`${name}\n`);
   break;
