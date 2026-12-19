@@ -93,7 +93,8 @@ const check = (tree: Tree, program: string, uid: number = ME, pathValue?: string
   checkProgram({ program, uid, ...(pathValue === undefined ? {} : { pathValue }) }, memoryFacts(tree));
 
 const refused = (path: string, reason: string): ProgramCheck => ({ ok: false, kind: "refused", path, reason });
-const started = (path: string): ProgramCheck => ({ ok: true, path });
+/** Started at `path`, with `found` (the path as written or as found on PATH, by default `path`) as its argv[0]. */
+const started = (path: string, found = path): ProgramCheck => ({ ok: true, path, found });
 
 test("B26: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is started at its path", async () => {
   assert.deepEqual(await check(optTree(), "/opt/box"), started("/opt/box"));
@@ -138,8 +139,14 @@ test("B26: without the daemon's user ID every program is refused", async () => {
 test("B26: a symlink is checked along the path as written and along the file it points to, and the file it points to is started", async () => {
   const base: Tree = { "/opt": dir(), "/srv": dir(), "/srv/real": file() };
   // The resolved path is started, the one checked: no link is followed again between the check and the start.
-  assert.deepEqual(await check({ ...base, "/opt/box": link("/srv/real") }, "/opt/box"), started("/srv/real"));
-  assert.deepEqual(await check({ ...base, "/opt/box": link("../srv/real", 0) }, "/opt/box"), started("/srv/real"));
+  assert.deepEqual(
+    await check({ ...base, "/opt/box": link("/srv/real") }, "/opt/box"),
+    started("/srv/real", "/opt/box"),
+  );
+  assert.deepEqual(
+    await check({ ...base, "/opt/box": link("../srv/real", 0) }, "/opt/box"),
+    started("/srv/real", "/opt/box"),
+  );
   // A folder of the path as written that is a link in someone else's hands, even in root's sticky folder.
   assert.deepEqual(
     await check({ ...base, "/tmp": dir(0, 0o1777), "/tmp/l": link("/srv", OTHER) }, "/tmp/l/real"),
@@ -147,7 +154,7 @@ test("B26: a symlink is checked along the path as written and along the file it 
   );
   assert.deepEqual(
     await check({ ...base, "/tmp": dir(0, 0o1777), "/tmp/l": link("/srv") }, "/tmp/l/real"),
-    started("/srv/real"),
+    started("/srv/real", "/tmp/l/real"),
   );
   // The link itself in someone else's hands, or in a folder others may write.
   assert.deepEqual(

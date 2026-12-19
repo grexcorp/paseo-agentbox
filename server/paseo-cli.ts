@@ -1,10 +1,12 @@
 import { isAbsolute } from "node:path";
 import { allowedVariables, runInGroup, type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "./child-run";
 import type { Owned, Owners } from "./lifetime";
+import { logLine, outside, type LogText } from "./log-text";
 
 /*
  * Paseo's CLI, the only way a plugin reaches Paseo's schedules, and the one place that starts it.
- * The program is `paseo` as the daemon's PATH finds it; no setting names another. It runs without a
+ * The program is `paseo` as the daemon's PATH finds it; no setting names another. The plugin looks it up itself and
+ * starts the file it found and checked (server/program-check.ts, PC8), never the name. It runs without a
  * shell, in `/`, with only the variables `paseoCliEnv` keeps, in a process group of its own, with an
  * argv only the three builders below make. A run ends by its time limit whatever the program does.
  * However a run ends, its whole group is killed, also what the program started and left running.
@@ -162,6 +164,8 @@ export interface PaseoCliOptions {
   env: NodeJS.ProcessEnv;
   /** Replaces `runInGroup`, in tests: the in-process fake (`test/switchboard/fake-paseo.ts`). */
   runner?: GroupRunner;
+  /** Where the one line of a refused program goes, with the path and why (PC8); the plugin hands its log sink. */
+  log?: (line: LogText) => void;
 }
 
 /** The one place that runs Paseo's CLI. */
@@ -221,7 +225,13 @@ export class PaseoCli {
       };
       const end = () => finish({ ok: false, why: { kind: "stopped" } });
       this.running.add(end);
-      void run.result.then((runEnd) => finish(outcome(runEnd, limits)));
+      void run.result.then((runEnd) => {
+        // A refused program (PC8): one line with the path and why, in the check's form `<runner>: <path> <reason>`;
+        // the result holds only a fixed code.
+        if (!done && runEnd.kind === "refused")
+          this.options.log?.(logLine`paseo cli: ${outside(runEnd.path)} ${outside(runEnd.reason)}`);
+        finish(outcome(runEnd, limits));
+      });
       // The limit holds also for a runner that never answers. It is the run's deadline, the one the real runner ends
       // at too: no timer of its own.
       void this.lifetime.wait(over, deadline, { resolve: "late" as const }).then((late) => {

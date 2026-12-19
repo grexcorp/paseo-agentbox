@@ -60,7 +60,7 @@ import {
   type SettingsState,
 } from "./harness";
 import { workspace, type PacedCall } from "./fake-host";
-import { boxFixture } from "./box-fixtures";
+import { boxFixture, paseoFixture } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
 
@@ -515,14 +515,14 @@ test("P2: a credential change whose turn comes after the stop's revocations chan
   // The form stores the credentials only while no files are set by hand.
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
-  const saving = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" });
-  await stop();
-  const answer = await saving.then(
+  // The answer is taken at once: the change may be refused while the stop runs, before the stop returns.
+  const answer = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
     () => "saved",
     (error: unknown) => messageOf(error),
   );
+  await stop();
   await settle(300);
-  assert.equal(answer, STOPPED);
+  assert.equal(await answer, STOPPED);
   assert.ok(!Object.keys(files(h.dir)).some((path) => path.includes("credentials")), "no credential file written");
 });
 
@@ -571,17 +571,17 @@ test("P2: allowing a workspace still under way when the stop ran out of time lea
       await ref(id).setMetadata(patch);
     },
   });
-  const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" });
+  // The answer is taken at once: the allowing may be refused while the stop runs, before the stop returns.
+  const answer = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" }).then(
+    () => "allowed",
+    (error: unknown) => messageOf(error),
+  );
   await settle(10);
   await stop();
   const atStop = files(h.dir);
   release();
-  const answer = await trusting.then(
-    () => "allowed",
-    (error: unknown) => messageOf(error),
-  );
   await settle(300);
-  assert.equal(answer, STOPPED);
+  assert.equal(await answer, STOPPED);
   assert.deepEqual(files(h.dir), atStop, "the record of untrusted workspaces is as it was at the stop");
   assert.equal(readFileSync(join(h.dir, "data", "untrusted.json"), "utf8"), '["ws-fork"]\n');
 });
@@ -808,18 +808,21 @@ test("P3: a failed turn handled across the stop moves no agent after it", async 
   answers.a = usage(1, 0.7, 429);
   await h.rpc("agent-vault.claude.check", { account: "a" });
   // Paseo is slow to describe the agent, so the failed turn is handled across the stop.
+  let refreshing!: () => void;
+  const asked = new Promise<void>((resolve) => (refreshing = resolve));
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
   const ref = h.paseo.agents.ref;
   h.paseo.agents.ref = (id: string) => ({
     ...ref(id),
     refresh: async () => {
+      refreshing();
       await released;
       return ref(id).refresh();
     },
   });
   const handling = h.runHook("agent.turn.after", anyHook);
-  await settle(20);
+  await asked;
   await stop();
   const atStop = {
     files: files(h.dir),
@@ -1269,8 +1272,8 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   // The stand-in program as `paseo` on the PATH, answering as Paseo: the plugin's own runner starts a real program.
   const dir = mkdtempSync(join(tmpdir(), "av-cli-"));
   const bin = join(dir, "bin");
-  mkdirSync(bin);
-  symlinkSync(join(FIXTURES, "paseo-cli.mjs"), join(bin, "paseo"));
+  mkdirSync(bin, { mode: 0o755 });
+  paseoFixture(bin);
   writeFileSync(join(dir, "behavior"), "paseo");
   const starts = () => readFileSync(join(dir, "runs"), "utf8").split("\n").length - 1;
   // The runner the plugin hands the Switchboard part, the only one that reaches Paseo's schedules.

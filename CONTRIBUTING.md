@@ -9,6 +9,7 @@ npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures
+npm run test:box-mode # the real daemon in box mode against a real rootless Podman box (test/box-mode/); CI's job box-mode, not npm test
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check), as CI's check job runs them
@@ -22,7 +23,10 @@ them from their code, with no list to keep. It prints one line per file, pass or
 with their message, so its output needs no filter. It runs under the lock of `scripts/locked.sh` and may first wait
 for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
-are left to CI: it runs `npm run check` and the build check on every pull request. The stress job runs the whole suite
+are left to CI: it runs `npm run check` and the build check on every pull request. `npm run test:box-mode` does not run in the
+agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode` runs it on every pull request, on
+`ubuntu-26.04`, and so can a host with rootless Podman and the kernel features in docs/limits.md ("Box mode: what the
+kernel must offer"). The stress job runs the whole suite
 three times, each round with a new seed, on each push to `main` and every night, not on pull requests: a red round
 there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
 backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. So every random test

@@ -21,10 +21,10 @@ const forever = () => setInterval(() => undefined, 60_000);
 
 switch (behavior) {
   case "echo":
-    // What it was started with, and an answer as `schedule delete` gives it.
+    // What it was started with (`program`: the file the system ran), and an answer as `schedule delete` gives it.
     writeFileSync(
       join(home, "seen.json"),
-      JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }),
+      JSON.stringify({ program: process.argv[1], argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }),
     );
     process.stdout.write(JSON.stringify({ id: "a0000001", status: "deleted" }));
     break;

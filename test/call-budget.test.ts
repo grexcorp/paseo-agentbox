@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
@@ -26,7 +26,7 @@ import type { CheckAnswer } from "../shared/claude-model";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
-import { boxFixture } from "./box-fixtures";
+import { boxFixture, paseoFixture } from "./box-fixtures";
 import { createHarness, openRequest, until, boundChecked, checkPastBound } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -67,7 +67,6 @@ function assertLaunchRefusal(name: string, error: Error | undefined) {
   assert.match(sentence, /start it again/, `${shown}: says what to do`);
 }
 
-const FIXTURES = join(import.meta.dirname, "fixtures");
 const HOUR = 3_600_000;
 const MODEL = "claude-fable-5-2";
 
@@ -184,7 +183,7 @@ function start(t: TestContext, options: Options = {}) {
   };
   // Paseo's CLI: the fixture, told to hang.
   const bin = mkdtempSync(join(tmpdir(), "av-cli-"));
-  symlinkSync(join(FIXTURES, "paseo-cli.mjs"), join(bin, "paseo"));
+  paseoFixture(bin);
   const paseoHome = join(bin, "home");
   mkdirSync(paseoHome);
   writeFileSync(join(paseoHome, "behavior"), "hang");
