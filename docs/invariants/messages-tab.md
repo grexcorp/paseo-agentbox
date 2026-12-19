@@ -28,9 +28,10 @@ What every surface shows and allows comes from one table keyed by the phase (`fr
 `done`) plus `reading` and `failed` (`phaseView` in `client/sb-phase.ts`): other tabs' one sentence and its jump, the
 Overview tiles' line and pill, the sentence above locked controls, the token form's lock and whether the document's
 controls can be used.
-No client file but `client/sb-phase.ts` reads the status's `state` or the document's `activeIn`, but for listed reads,
-each with what it decides (the writes' own guards, the checklist's hints while the status is unread); in
-`client/sb-phase.ts` only `phaseOf` and `jobHere` read `activeIn` (`phaseView` goes by `jobHere`,
+No client file but `client/sb-phase.ts` reads the status's `state` or the document's `activeIn`, but `jobKnown` in
+`client/sb-job-reads.ts`, which turns the part's answer into a `Known` (the raw fields of the import allowlist, L12);
+the client's own write guard (`notHereRefusal`) and the checklist while the status is unread go by `client/sb-phase.ts`;
+in `client/sb-phase.ts` only `phaseOf` and `jobHere` read `activeIn` (`phaseView` goes by `jobHere`,
 which the module does not export), and the Connections tab, which reads no field of the status, goes by `phaseView`
 alone, as does the listener's query key (N13).
 The table also holds Connections' pieces (`routes`: every route's pill; `connections`: the one sentence above its list
@@ -64,10 +65,9 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   Messages tab is the way on, the token writable only once done, no plugin's pill while unread"
 - "the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked
   with the phase's one sentence"
-- "MT1: the check of where the job is read finds a read of the job's status or the document's activeIn, however it
-  is written, and nothing else"
-- "MT1: no client file but sb-phase.ts reads where the job is (the job's state, the document's activeIn) to
-  decide a text or a lock; the listed reads remain"
+- In `test/import-allowlist.test.ts`: "L12: a route's, a Claude account's and a box's raw status is read only in the
+  thing's state module", "L12: a home of a raw field that is one function lets that function read it and refuses every
+  other in its file"
 - "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it
   is read again"
 - "MT1: no surface speaks of Switchboard: Connections (list, map, pills, sheet), the job card, the listener's line

@@ -311,7 +311,7 @@ test("MT7: a rule's notes from one map are exactly those the walk over the serve
           const first = walked.state === "read" ? walked.value[0] : undefined;
           assert.deepEqual(
             got[i],
-            first === undefined ? before : { tone: "warning", word: "Not working", reason: first },
+            first === undefined ? before : { tone: "warning", word: "Not working", key: "not-working", reason: first },
             key,
           );
         });

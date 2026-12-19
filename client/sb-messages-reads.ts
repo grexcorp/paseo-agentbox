@@ -19,26 +19,26 @@ import { useVaultSettings } from "./settings-store";
  */
 
 /** Every read of the Messages tab and of the Overview's Messages tile, and how to read them all again. */
-export function useMessagesReads(values: Settings | null, revision: string | null) {
+export function useMessagesReads(document: Known<Settings>, revision: string | null) {
   const queryClient = useQueryClient();
   const getToken = useRpc(tokenStatusRpc);
   const getThreads = useRpc(threadsRpc);
   const getCatalog = useRpc(catalogRpc);
-  const status = useJobStatus(values, revision);
+  const status = useJobStatus(document, revision);
   // The listener follows what the part last applied: read again while what was read differs from what the document
   // asks for (`listenerFit`), since the part applies a change a moment after it is saved.
-  const listener = useListenerStatus(values, known(status), (data, answers) =>
-    values === null ? false : listenerPollMs(values, known(status), data, answers),
+  const listener = useListenerStatus(document, status, (data, answers) =>
+    document.state === "read" ? listenerPollMs(document.value, status, data, answers) : false,
   );
   const token = useQuery({ queryKey: SB_TOKEN_KEY, queryFn: () => getToken({}) });
-  const notes = usePairNotes(values);
+  const notes = usePairNotes(document);
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
   const services = known(catalog);
   // The Agent Vault document every connected app gets (no request): whether a route's projects have the messages service.
   const vault = useVaultSettings();
   const reads: MessagesReads & { threads: Known<readonly ThreadRow[]> } = {
-    status: known(status),
+    status,
     listener: known(listener),
     token: known(token),
     notes: notesRead(notes),

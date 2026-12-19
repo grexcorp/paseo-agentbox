@@ -1,3 +1,4 @@
+import type { JobRead } from "./sb-job-reads";
 import { REPLY_LIMIT, THREAD_DAYS, THREAD_STATES, type JobStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
 import { clock } from "./clock";
@@ -187,7 +188,7 @@ export interface ThreadsInput {
   /** The messages document as saved now (`loaded`). */
   document: Known<Settings>;
   /** Where the job is (the status RPC), for the phase's sentence. */
-  status: Known<JobStatus>;
+  status: Known<JobRead>;
   /** The threads as read (`threadsRead`). */
   read: Known<readonly ThreadRow[]>;
   /** When the threads shown were read (the query's `dataUpdatedAt`); said only while they are read. */
@@ -214,7 +215,7 @@ export interface ThreadsView {
 }
 
 /** The screen's one sentence: where the job is while it is not here, then whether messages are on. */
-function noteOf(document: Known<Settings>, status: Known<JobStatus>): ThreadsView["note"] {
+function noteOf(document: Known<Settings>, status: Known<JobRead>): ThreadsView["note"] {
   if (document.state !== "read") return document.state === "reading" ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
   const values = document.value;
   const note = phaseView(values, status).note;

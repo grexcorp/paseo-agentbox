@@ -4,16 +4,11 @@
 // run or paused or finished; the questions about silent, about Archive on finish and about a failed run; waiting for a
 // first run; the enabled IDs Paseo's list does not show; the summary line and the setup guide. And the writes, applied
 // to the messages document as saved by then: safe on any document, and refused while the job is turned off.
+import type { JobRead } from "../client/sb-job-reads";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import {
-  RUNS_BACK_DAYS,
-  SCHEDULE_PUSH_KIND,
-  SCHEDULE_AGENT,
-  type ScheduleListRow,
-  type JobStatus,
-} from "../shared/switchboard/rpc";
+import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
   enabledSchedule,
@@ -73,7 +68,7 @@ const VALUES: Settings = {
 };
 const OFF: Settings = { ...VALUES, schedules: [] };
 /** The job's status with the job here, Switchboard found and copied from. */
-const ACTIVE: JobStatus = { state: "active" };
+const ACTIVE: JobRead = { state: "active" };
 /** `ROW` with the results of its newest runs `recent`, newest first, the newest started at `ROW.lastRun.at`. */
 const runs = (...recent: ScheduleListRow["recent"]): ScheduleListRow => ({ ...ROW, recent });
 const FIVE_REPORTS = runs("report", "report", "report", "report", "report");
@@ -646,7 +641,7 @@ test("RT2: while the job is turned off the tab shows what it reads, says so in o
 
 test("RT2: the tab's one sentence is the phase's, as in every tab: off where it was turned off, and starting says the Messages tab tells what it waits for", () => {
   const off: Settings = { ...VALUES, activeIn: "not-here" };
-  const phase = (values: Settings, value: JobStatus) =>
+  const phase = (values: Settings, value: JobRead) =>
     runsView(input({ values, status: { state: "read", value } })).phase;
   assert.deepEqual(phase(off, { ...ACTIVE, state: "inactive" }), "This job is off. Turn it on in the Messages tab.");
   // Turned on, while another program still holds the port: the tab can be used, and says what it waits for.

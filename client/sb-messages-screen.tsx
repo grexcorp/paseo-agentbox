@@ -28,7 +28,8 @@ import { useDialogWrite } from "./dialog-write";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useMessagesReads } from "./sb-messages-reads";
 import { phaseView, phaseWorded, type PhaseView } from "./sb-phase";
-import type { Known } from "./known";
+import { loaded, type Known } from "./known";
+import { listenerLine } from "./sb-routes";
 import { threadsCard, THREADS_TEXTS } from "./sb-threads-view";
 import {
   advancedView,
@@ -97,9 +98,9 @@ function Messages({ theme }: PluginSurfaceProps) {
   const nav = useNav();
   const [writing, setWriting] = useState(false);
   const running = useRef(false);
-  const values = settings.status === "ready" ? (settings.values ?? null) : null;
+  const document = loaded(settings);
   const { reads, refresh, refreshStatus, refreshToken } = useMessagesReads(
-    values,
+    document,
     settings.status === "ready" ? (settings.revision ?? null) : null,
   );
   const update = useSettingsUpdater<Settings>(settings);
@@ -121,8 +122,8 @@ function Messages({ theme }: PluginSurfaceProps) {
       </Words>
     </View>
   );
-  if (settings.status === "loading") return <Loading />;
-  if (values === null) {
+  if (document.state === "reading") return <Loading />;
+  if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
       <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
@@ -136,6 +137,7 @@ function Messages({ theme }: PluginSurfaceProps) {
       </View>
     );
   }
+  const values = document.value;
 
   /**
    * Runs one write at a time: every control that writes is locked meanwhile, and a write asked for while one runs is
@@ -533,7 +535,7 @@ function Advanced({
                 label={MESSAGES_TEXTS.listenerStatus}
                 hint={
                   listener.state === "read"
-                    ? listener.value.text
+                    ? listenerLine(listener.value)
                     : listener.state === "reading"
                       ? MESSAGES_TEXTS.tile.checking
                       : MESSAGES_TEXTS.listenerUnread
