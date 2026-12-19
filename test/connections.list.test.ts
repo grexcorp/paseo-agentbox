@@ -33,7 +33,7 @@ import {
   JOB_ACTIVE,
   withRoutes,
 } from "./connections.fixtures";
-import { linearOnLongList, type Sizes } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { sourcesIn } from "./sources";
 import {
   childrenOf,
@@ -514,8 +514,8 @@ test("N4: by Claude accounts and by services every section holds exactly the pro
  * no lookup that stops. Duplicates and chains do not apply: the model holds each project, service and route once, and
  * a route refers to projects, not to another route.
  */
-const LIST_SIZES: Sizes = { at: [100, MAX_PROJECTS], ceilingMs: 2_000 };
-const ROUTES_SIZES: Sizes = { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 1_000 };
+const LIST_SIZES = [100, MAX_PROJECTS];
+const ROUTES_SIZES = [MAX_PROJECTS, 10 * MAX_PROJECTS];
 
 test("N4: the list of a model is made in linear time: 100 and 1000 projects with 50 services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap, in each of its four orders, with and without a search, and with every row opened", () => {
   const host = (n: number) => {
@@ -525,7 +525,7 @@ test("N4: the list of a model is made in linear time: 100 and 1000 projects with
   linearOnLongList(
     "connectionsView",
     `projects with ${MAX_ENTRIES} services each and five routes each`,
-    LIST_SIZES,
+    { at: LIST_SIZES, ceilingMs: 2000 },
     host,
     ({ model, opened }) => {
       for (const pivot of ["projects", "accounts", "services", "routes"] as const)
@@ -538,7 +538,7 @@ test("N4: the list of a model is made in linear time: 100 and 1000 projects with
   linearOnLongList(
     "connectionsView",
     "projects without services and five routes each",
-    ROUTES_SIZES,
+    { at: ROUTES_SIZES, ceilingMs: 600 },
     (n) => {
       const model = bigModel(n);
       return withRoutes({ ...model, projects: model.projects.map((p) => ({ ...p, entries: [] })) }, 5 * n, MAX_LIST);

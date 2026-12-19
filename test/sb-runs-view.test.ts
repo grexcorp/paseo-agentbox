@@ -37,7 +37,7 @@ import {
   waitingView,
   type RunsInput,
 } from "../client/sb-runs-view";
-import { linearOnLongList, type Sizes } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const ZONE = "Etc/GMT-1";
@@ -899,7 +899,7 @@ test("RT1: every write is safe on any document: refused, it gives the same docum
  * as there are schedules for schedules not listed, which the write drops. Shared keys and chains do not apply: the
  * schedules are looked up by their own ID, and none refers to another.
  */
-const RUNS_SIZES: Sizes = { at: [1_000, 10_000], ceilingMs: 5_000 };
+const RUNS_SIZES = [1_000, 10_000];
 
 test("RT7: the tab, its tile and the Hide Question's write are made in linear time: 1000 and 10000 schedules Paseo lists, with as many of the document's schedules and answers grown past their cap", () => {
   const half = (n: number, item: (i: number) => [string, unknown]) => Array.from({ length: n / 2 }, (_, i) => item(i));
@@ -932,7 +932,7 @@ test("RT7: the tab, its tile and the Hide Question's write are made in linear ti
   });
   const status = { state: "read" as const, value: ACTIVE };
   // The write runs to its end at each size: it keeps the listed answers and drops the others.
-  for (const n of RUNS_SIZES.at) {
+  for (const n of RUNS_SIZES) {
     const { values, list: l } = list(n);
     const written = confirmSilent(
       values,
@@ -943,16 +943,22 @@ test("RT7: the tab, its tile and the Hide Question's write are made in linear ti
     assert.equal(written.problem, null);
     assert.equal(Object.keys(written.values.silentConfirmed).length, Math.min(n / 2, MAX_LIST - 1) + 1);
   }
-  linearOnLongList("runsView, runsTile and confirmSilent", "schedules", RUNS_SIZES, list, ({ values, list: l }) => {
-    runsView(input({ values, list: l }));
-    runsTile(values, { state: "read", value: l }, status, NOW);
-    confirmSilent(
-      values,
-      "sched-1",
-      FIVE_REPORTS.lastRun!.at,
-      l.schedules.map((row) => row.id),
-    );
-  });
+  linearOnLongList(
+    "runsView, runsTile and confirmSilent",
+    "schedules",
+    { at: RUNS_SIZES, ceilingMs: 3000 },
+    list,
+    ({ values, list: l }) => {
+      runsView(input({ values, list: l }));
+      runsTile(values, { state: "read", value: l }, status, NOW);
+      confirmSilent(
+        values,
+        "sched-1",
+        FIVE_REPORTS.lastRun!.at,
+        l.schedules.map((row) => row.id),
+      );
+    },
+  );
 });
 
 test("RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the first of an ID, and no push entry for a blank one", () => {

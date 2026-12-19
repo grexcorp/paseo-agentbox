@@ -20,7 +20,7 @@ import {
   type Settings,
 } from "../shared/switchboard/settings";
 import { inputs, LISTENING, read, JOB_ACTIVE } from "./connections.fixtures";
-import { linearOnLongList, type Sizes } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 /**
@@ -38,8 +38,8 @@ import { propertyOptions } from "./property";
  * Connections model half the routes' projects are listed and half are not. Chains: each other rule goes from a project
  * to the next, but no lookup follows them, as a route's state reads only its own rule and notes.
  */
-const NOTES_SIZES: Sizes = { at: [5_000, 50_000], ceilingMs: 2_000 };
-const RULES_SIZES: Sizes = { at: [1_000, 20_000], ceilingMs: 2_000 };
+const NOTES_SIZES = [5_000, 50_000];
+const RULES_SIZES = [1_000, 20_000];
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
@@ -143,24 +143,42 @@ const threads = (n: number): ThreadRow[] =>
     origin: "open",
   }));
 
-/** The two loads of each surface (`NOTES_SIZES`, `RULES_SIZES`) in linear time. */
-function linearInBoth<T>(name: string, make: (values: Settings, notes: number) => T, work: (made: T) => unknown): void {
+/**
+ * The two loads of each surface (`NOTES_SIZES`, `RULES_SIZES`) in linear time, each within its ceiling at the largest
+ * size (`ceilingMs`, `working` for the notes, `incomplete` for the rules).
+ */
+function linearInBoth<T>(
+  name: string,
+  ceilingMs: { working: number; incomplete: number },
+  make: (values: Settings, notes: number) => T,
+  work: (made: T) => unknown,
+): void {
   linearOnLongList(
     `${name}, every route working`,
     "notes from the server and a tenth as many rules",
-    NOTES_SIZES,
+    { at: NOTES_SIZES, ceilingMs: ceilingMs.working },
     (n) => make(messages(false, n / 10), n),
     work,
   );
-  linearOnLongList(`${name}, every rule incomplete`, "rules", RULES_SIZES, (n) => make(messages(true, n), 0), work);
+  linearOnLongList(
+    `${name}, every rule incomplete`,
+    "rules",
+    { at: RULES_SIZES, ceilingMs: ceilingMs.incomplete },
+    (n) => make(messages(true, n), 0),
+    work,
+  );
 }
 
 test("MT7: routeStates is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
-  linearInBoth("routeStates", messagesInputs, ({ values, reads }) => routeStates(values, reads));
+  linearInBoth("routeStates", { working: 800, incomplete: 700 }, messagesInputs, ({ values, reads }) =>
+    routeStates(values, reads),
+  );
 });
 
 test("MT7: the checklist is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
-  linearInBoth("checklist", messagesInputs, ({ values, reads }) => checklist(values, reads));
+  linearInBoth("checklist", { working: 2000, incomplete: 2000 }, messagesInputs, ({ values, reads }) =>
+    checklist(values, reads),
+  );
 });
 
 test("MT7: the overview's messages tile is made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
@@ -172,13 +190,13 @@ test("MT7: the overview's messages tile is made in linear time with the server's
       / · 50 open threads · schedules set by agents in 100 projects$/,
     );
   }
-  linearInBoth("messagesTile", messagesInputs, ({ values, reads }) =>
+  linearInBoth("messagesTile", { working: 2000, incomplete: 2000 }, messagesInputs, ({ values, reads }) =>
     messagesTile(values, { ...reads, threads: read(threads(values.pairs.length)) }),
   );
 });
 
 test("MT7: the Connections model's routes are made in linear time with the server's notes far past the rules, and with the rules grown past MAX_LIST, each incomplete", () => {
-  linearInBoth("connectionsModel", connectionsInputs, connectionsModel);
+  linearInBoth("connectionsModel", { working: 700, incomplete: 2000 }, connectionsInputs, connectionsModel);
 });
 
 // ---- The maps decide as the walk did ---------------------------------------------------------------------------

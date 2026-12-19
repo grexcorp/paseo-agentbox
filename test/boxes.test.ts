@@ -493,8 +493,8 @@ test("B6: examples of folder names", () => {
 // a run of slashes before a last name, and one at the end with nothing after it, so the trailing run is found last.
 // Shared keys, duplicates and chains do not apply: the folder is one text with no lookup.
 test("B6: a folder from Paseo is read at a cost linear in it: up to 1e6 slashes", () => {
-  linearOnLongText("boxNameOf", (n) => `/srv/web${"/".repeat(n)}x`, boxNameOf);
-  linearOnLongText("boxNameOf at the end", (n) => `/srv/web${"/".repeat(n)}`, boxNameOf);
+  linearOnLongText("boxNameOf", (n) => `/srv/web${"/".repeat(n)}x`, boxNameOf, 200);
+  linearOnLongText("boxNameOf at the end", (n) => `/srv/web${"/".repeat(n)}`, boxNameOf, 50);
   assert.equal(boxNameOf(`/srv/web${"/".repeat(1_000)}`), "web");
 });
 

@@ -631,11 +631,13 @@ test("C10: a model name from Paseo is read at a cost linear in it: up to 1e6 bra
     "modelOfAgent on brackets",
     (n) => `${FABLE}${"[".repeat(n)}`,
     (model) => modelOfAgent({ model }),
+    10,
   );
   linearOnLongText(
     "modelOfAgent on a long suffix",
     (n) => `${FABLE}[${"x".repeat(n)}`,
     (model) => modelOfAgent({ model }),
+    10,
   );
   assert.equal(
     modelOfAgent({ model: `${FABLE}[${"x".repeat(1_000)}]` }),

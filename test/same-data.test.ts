@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { sameData } from "../shared/same-data";
-import { linearOnLongList, type Sizes } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 
 const PAIRS: ReadonlyArray<readonly [unknown, unknown]> = [
   [null, null],
@@ -161,7 +161,7 @@ test("sameData: a Map is compared by its entries, not by itself", () => {
  * 4.8 s: so the sizes start at 1000, where such a walk is still quick, and it fails at 10,000 rather than running for
  * minutes at 100,000.
  */
-const SIZES: Sizes = { at: [1000, 10_000, 100_000], ceilingMs: 2_000 };
+const SIZES = [1000, 10_000, 100_000];
 
 /*
  * Input shapes of the sameData cost test (docs/classes/more-than-linear-work.md). Every list grows: the list and the
@@ -187,5 +187,7 @@ test("sameData: its work is linear in the size of the data: two equal lists and 
     );
     return [{ edges, nodes, ratio: 2 }, structuredClone({ edges, nodes, ratio: 2 })] as const;
   };
-  linearOnLongList("sameData", "entries in each list", SIZES, data, ([a, b]) => assert.ok(sameData(a, b)));
+  linearOnLongList("sameData", "entries in each list", { at: SIZES, ceilingMs: 2000 }, data, ([a, b]) =>
+    assert.ok(sameData(a, b)),
+  );
 });

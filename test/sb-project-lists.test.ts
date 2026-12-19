@@ -17,7 +17,7 @@ import { RECENT_RUNS } from "../shared/switchboard/rpc";
 import { MAX_THREADS, ThreadState } from "../server/switchboard/thread-state";
 import { readThreads } from "../server/switchboard/threads";
 import { MAX_LIST, settingsSchema } from "../shared/switchboard/settings";
-import { costsOnePassMore, linearOnLongList, type Sizes } from "./linear-cost";
+import { costsOnePassMore, linearOnLongList } from "./linear-cost";
 import { fakeReads } from "./switchboard/fake-reads";
 
 /**

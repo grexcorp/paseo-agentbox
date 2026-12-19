@@ -38,23 +38,23 @@ service in `connectionsView` read; N10, N4).
 Every view over lists from outside stands in a cost test (`linearOnLongList` in `test/linear-cost.ts`); a new view
 comes with its cost test.
 A cost test makes the view at two or more sizes of its lists, the largest at least ten times the smallest and past the
-schema's cap where the view does not hold that cap itself (a list without a cap far past any real host), and fails
-when its time grows more than `(N/n) ** 1.5` from the smallest size `n` to a size `N`: at ten times the items linear
-work takes about 10 times as long, n log n about 13 and quadratic about 100, and the bound, about 32, lies between
-linear and quadratic by the same factor. Each time is the work per run, after the garbage is collected and one run
-untimed (V8 drops a loop's compiled code at a full collection, so the first run after one is slow), repeated until the
-timed stretch reaches the precision (`PRECISION_MS`, at least 40 ms); the smallest size is timed again after each larger
-one and counts at its best, and a size over its bound is timed again, up to three times. A time is the clock's while
-the thread holds its core, never more than its CPU time and the CPU clock's grain, so the time a busy neighbour holds
-the core is not counted. A larger size is stopped at a deadline of work, about twice its bound, so code slower than
-quadratic fails in seconds; a stop counts only once the thread's CPU time reached the deadline, else the run starts
-again, the garbage collected and one run untimed first. Growth does not see a constant factor (a walk over a capped
-list per item stays linear in the long list), so the largest size is also held to a fixed ceiling, about ten times the
-time the work takes there (`ceilingMs` of its `Sizes`). Two checks keep a budget per size instead (`underOnLongList`,
-`overBudget`): B10, where a walk per row with a cheap step stays within the growth bound against a row's work of some
-microseconds, and the regex check of OT2 (`costProblems`), which timed by growth would take minutes. The Switchboard
-part's views that read one long list against a capped one compare the work with one pass over the long list
-(`costsOnePassMore`, SN8).
+schema's cap where the view does not hold that cap itself (a list without a cap far past any real host), and fails when
+its time grows more than `(N/n) ** 1.5` from the smallest size `n` to a size `N`: at ten times the items linear work
+takes about 10 times as long, n log n about 13 and quadratic about 100, and the bound, about 32, lies between linear and
+quadratic by the same factor. Each time is the work per run, after the garbage is collected and one run untimed (V8
+drops a loop's compiled code at a full collection, so the first run after one is slow), repeated until the timed stretch
+reaches the precision (`PRECISION_MS`, at least 40 ms); the smallest size is timed again after each larger one and
+counts at its best, and a size over its bound is timed again, up to three times. A time is the clock's while the thread
+holds its core, never more than its CPU time and the CPU clock's grain, so the time a busy neighbour holds the core is
+not counted. A larger size is stopped at a deadline of work, about twice its bound, so code slower than quadratic fails
+in seconds; a stop counts only once the thread's CPU time reached the deadline, else the run starts again, the garbage
+collected and one run untimed first. Growth does not see a constant factor (a walk over a capped list per item stays
+linear in the long list), so the largest size is also held to a fixed ceiling, set for each check: ten times the time
+its work took there when it was set, rounded up to one significant digit, at least 10 ms (`ceilingMs` of its `Sizes`).
+Two checks keep a budget per size instead (`underOnLongList`, `overBudget`): B10, where a walk per row with a cheap step
+stays within the growth bound against a row's work of some microseconds, and the regex check of OT2 (`costProblems`),
+which timed by growth would take minutes. The Switchboard part's views that read one long list against a capped one
+compare the work with one pass over the long list (`costsOnePassMore`, SN8).
 A cost test runs with no other test file beside it: `npm test` runs every
 file that imports `test/linear-cost.ts` alone, after the others (`scripts/test-run.mjs`), as a neighbour that builds a
 whole TypeScript program slows the work it times even in CPU time (shared cache and memory).

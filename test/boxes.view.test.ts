@@ -61,7 +61,7 @@ import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, 
 import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { sourcesIn } from "./sources";
-import { linearOnLongList, underOnLongList, type Sizes } from "./linear-cost";
+import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -1991,7 +1991,7 @@ test("B10: the view of the projects at the schema's limits is made within a budg
  * looked for is the last option, or one no option holds. Shared keys, duplicates and chains do not apply: each
  * option is a profile of its own name, offered once (`choicesOf` drops a name twice), and none refers to another.
  */
-const CHANGE_SIZES: Sizes = { at: [MAX_PROFILES, 10_000, 100_000], ceilingMs: 50 };
+const CHANGE_SIZES = [MAX_PROFILES, 10_000, 100_000];
 
 test("the change dialog finds the value chosen in its select's options in one pass, at the cap of profiles and far past it", () => {
   const shop = (n: number) => {
@@ -1999,7 +1999,7 @@ test("the change dialog finds the value chosen in its select's options in one pa
     return row(boxesView(PROJECTS, answer([box("web-shop")], { profiles }), NOW), "Web shop");
   };
   assert.equal(shop(MAX_PROFILES).more.choices?.profile.options.length, MAX_PROFILES + 1);
-  linearOnLongList("changeDialog", "profiles", CHANGE_SIZES, shop, (r) => {
+  linearOnLongList("changeDialog", "profiles", { at: CHANGE_SIZES, ceilingMs: 40 }, shop, (r) => {
     const last = r.more.choices!.profile.options.at(-1)!.value;
     assert.notEqual(changeDialog(r, "profile", last), null);
     assert.equal(changeDialog(r, "profile", "not-offered"), null);
@@ -2014,10 +2014,10 @@ test("the change dialog finds the value chosen in its select's options in one pa
  * walk of the general checks per model checked took 2.9 s at 1000 and only 1.6 times its bound at 3000 timed from
  * 1000; timed from 100 it is stopped at its deadline at 3000.
  */
-const CLAUDE_SIZES: Sizes = { at: [100, 3000, 10_000], ceilingMs: 5_000 };
+const CLAUDE_SIZES = [100, 3000, 10_000];
 
 /** A project's Agent Vault lists, which no schema caps, far past the Agent Vault's own: under 1, 4 and 50 ms. */
-const SERVICES_SIZES: Sizes = { at: [1000, 10_000, 100_000], ceilingMs: 500 };
+const SERVICES_SIZES = [1000, 10_000, 100_000];
 
 /**
  * Five New Box checks (one per keystroke): about 4 and 30 ms. Tenfold in one step: a walk per name over the names
@@ -2032,7 +2032,7 @@ const SERVICES_SIZES: Sizes = { at: [1000, 10_000, 100_000], ceilingMs: 500 };
  * names looked for are the last of their list, used by no list at all, or shared by two projects (half the projects
  * share one folder); duplicates and chains do not apply beyond that shared folder: no entry refers to another.
  */
-const NEW_BOX_SIZES: Sizes = { at: [1000, 10_000], ceilingMs: 500 };
+const NEW_BOX_SIZES = [1000, 10_000];
 
 test("B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and 100000 services; 1000 and 10000 projects, boxes, jobs and names sent", () => {
   const pad = (i: number) => String(i).padStart(6, "0");
@@ -2094,16 +2094,22 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
       waiting: range(n).map((i) => ({ agentId: `agent-${i}`, projectName: null, from: "acct1", since: NOW - i })),
     };
   };
-  linearOnLongList("claudeProjectView", "checks, models and agents", CLAUDE_SIZES, status, (s) => {
-    claudeProjectView(settings, s, "p1", NOW);
-    claudeProjectView(settings, s, "p-without-own", NOW);
-  });
+  linearOnLongList(
+    "claudeProjectView",
+    "checks, models and agents",
+    { at: CLAUDE_SIZES, ceilingMs: 5000 },
+    status,
+    (s) => {
+      claudeProjectView(settings, s, "p1", NOW);
+      claudeProjectView(settings, s, "p-without-own", NOW);
+    },
+  );
 
   const entries = (n: number) => range(n).map((i) => (i % 2 === 0 ? `bundle:group-${pad(i)}` : `service-${pad(i)}`));
   linearOnLongList(
     "vaultView",
     "services",
-    SERVICES_SIZES,
+    { at: SERVICES_SIZES, ceilingMs: 400 },
     (n) => projectStatus({ assigned: entries(n), usable: entries(n), dropped: entries(n) }),
     (s) => vaultView(s, null),
   );
@@ -2121,12 +2127,18 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
     ),
     tab: tab({ pending: new Map(range(n).map((i) => [`sent-${pad(i)}`, "new" as const])) }),
   });
-  linearOnLongList("newBoxCheck", "projects, boxes, jobs and names sent", NEW_BOX_SIZES, lists, (l) => {
-    // Each keystroke checks anew: a free name, one used by two projects, a box's, a job's and a sent one.
-    const last = pad(l.projects.length - 1);
-    for (const value of ["new-000002", "new-000000", `box-${last}`, `job-${last}`, `sent-${last}`])
-      newBoxCheck(value, l.projects, l.answer, l.tab);
-  });
+  linearOnLongList(
+    "newBoxCheck",
+    "projects, boxes, jobs and names sent",
+    { at: NEW_BOX_SIZES, ceilingMs: 300 },
+    lists,
+    (l) => {
+      // Each keystroke checks anew: a free name, one used by two projects, a box's, a job's and a sent one.
+      const last = pad(l.projects.length - 1);
+      for (const value of ["new-000002", "new-000000", `box-${last}`, `job-${last}`, `sent-${last}`])
+        newBoxCheck(value, l.projects, l.answer, l.tab);
+    },
+  );
 });
 
 test("G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names its group", () => {

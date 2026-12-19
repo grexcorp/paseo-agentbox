@@ -299,9 +299,10 @@ export function overGrowth<T>(
 }
 
 /**
- * The sizes a cost test times its work at (`at`, for `overGrowth`), and the ceiling of its time at the largest
- * (`ceilingMs`, milliseconds of work): ten times the time the slowest work on them took there when it was set, rounded
- * up, and at least 10 ms, so a slower machine does not fail it, while work that walks a capped list per item does.
+ * The sizes a cost check times its work at (`at`, for `overGrowth`), and the ceiling of that work's time at the largest
+ * (`ceilingMs`, milliseconds of work), set for each check: ten times the time its work took there when it was set,
+ * rounded up to one significant digit, and at least 10 ms, so a slower machine does not fail it, while work that walks
+ * a capped list per item does.
  */
 export type Sizes = { readonly at: readonly number[]; readonly ceilingMs: number };
 
@@ -331,11 +332,19 @@ export function linearOnLongList<T>(
  * The text sizes `linearOnLongText` reads at, up to a million characters: a pass over a million characters takes a few
  * milliseconds.
  */
-const TEXT_SIZES: Sizes = { at: [10_000, 100_000, 1_000_000], ceilingMs: 1000 };
+const TEXT_SIZES = [10_000, 100_000, 1_000_000];
 
-/** Asserts that `read` on `text(n)` grows no more than linear work does up to a million characters. */
-export function linearOnLongText(name: string, text: (n: number) => string, read: (text: string) => unknown): void {
-  linearOnLongList(name, "characters", TEXT_SIZES, text, read);
+/**
+ * Asserts that `read` on `text(n)` grows no more than linear work does up to a million characters, and stays within
+ * `ceilingMs` at a million (`Sizes`).
+ */
+export function linearOnLongText(
+  name: string,
+  text: (n: number) => string,
+  read: (text: string) => unknown,
+  ceilingMs: number,
+): void {
+  linearOnLongList(name, "characters", { at: TEXT_SIZES, ceilingMs }, text, read);
 }
 
 /** The milliseconds of work one run of `run` does, its promise awaited, as `msPerRun` times it. */

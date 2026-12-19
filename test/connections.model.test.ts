@@ -12,7 +12,7 @@ import { MAX_ENTRIES } from "../shared/settings";
 import { routes } from "../client/sb-routes";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
-import { linearOnLongList, type Sizes } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 import {
   answer,
   anyHost,
@@ -190,21 +190,21 @@ test("N1: the model has every project of the host once, sorted by title, and cou
  * twice (`assignedServices` keeps one). The hit's place does not apply: the model looks up a project's account and box
  * in maps and walks every list once, with no lookup that stops. Chains do not apply: no entry refers to another.
  */
-const MODEL_SIZES: Sizes = { at: [5000, 50_000], ceilingMs: 10_000 };
-const SERVICES_SIZES: Sizes = { at: [MAX_ENTRIES, 40 * MAX_ENTRIES], ceilingMs: 500 };
+const MODEL_SIZES = [5000, 50_000];
+const SERVICES_SIZES = [MAX_ENTRIES, 40 * MAX_ENTRIES];
 
 test("N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown past their caps, every second one shared by all, each list given twice, each project with an account of its own out of 20, each with a token date", () => {
   linearOnLongList(
     "connectionsModel",
     `projects with a service each and ${MAX_ACCOUNTS} accounts`,
-    MODEL_SIZES,
+    { at: MODEL_SIZES, ceilingMs: 8000 },
     (n) => bigInputs(n, MAX_ACCOUNTS, 1),
     connectionsModel,
   );
   linearOnLongList(
     "connectionsModel",
     "services each of 20 projects",
-    SERVICES_SIZES,
+    { at: SERVICES_SIZES, ceilingMs: 300 },
     (n) => bigInputs(20, MAX_ACCOUNTS, n),
     connectionsModel,
   );

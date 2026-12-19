@@ -1329,7 +1329,7 @@ function manySheet(shape: SheetShape): SheetInputs[] {
  * a nanosecond or two against microseconds of the sheet's work per entry, grows clearly past the bound; from 300, so the
  * smallest size runs often enough in its timing to be compiled at its best even when the largest fails at once.
  */
-const JOINED_SIZES: Sizes = { at: [300, 30_000], ceilingMs: 5_000 };
+const JOINED_SIZES = [300, 30_000];
 
 /**
  * The cost cases of the sheet, each from `SHEET_SHORT` with some lists grown to `n`: each list alone, then the lists a
@@ -1346,13 +1346,13 @@ const SHEET_CASES: ReadonlyArray<{
 }> = [
   {
     unit: "projects with as many agent schedules",
-    sizes: { at: [1000, 10_000], ceilingMs: 500 },
+    sizes: { at: [1000, 10_000], ceilingMs: 400 },
     shape: (projects) => ({ projects }),
   },
-  { unit: "providers", sizes: { at: [1000, 10_000], ceilingMs: 500 }, shape: (providers) => ({ providers }) },
+  { unit: "providers", sizes: { at: [1000, 10_000], ceilingMs: 200 }, shape: (providers) => ({ providers }) },
   {
     unit: "models and modes of one provider",
-    sizes: { at: [1000, 10_000], ceilingMs: 500 },
+    sizes: { at: [1000, 10_000], ceilingMs: 90 },
     shape: (models) => ({ models }),
   },
   { unit: "routes out", sizes: { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 200 }, shape: (out) => ({ out }) },
@@ -1363,32 +1363,32 @@ const SHEET_CASES: ReadonlyArray<{
   },
   {
     unit: "projects in each record by project",
-    sizes: { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 500 },
+    sizes: { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 200 },
     shape: (records) => ({ records }),
   },
   {
     unit: "services in the catalog",
-    sizes: { at: [MAX_CATALOG, 10 * MAX_CATALOG], ceilingMs: 500 },
+    sizes: { at: [MAX_CATALOG, 10 * MAX_CATALOG], ceilingMs: 200 },
     shape: (catalog) => ({ catalog }),
   },
   {
     unit: "projects, with twice as many routes out, half to projects Paseo does not list",
-    sizes: JOINED_SIZES,
+    sizes: { at: JOINED_SIZES, ceilingMs: 3000 },
     shape: (n) => ({ projects: n, out: 2 * n }),
   },
   {
     unit: "providers, each the agent of a route out and of an approval",
-    sizes: JOINED_SIZES,
+    sizes: { at: JOINED_SIZES, ceilingMs: 3000 },
     shape: (n) => ({ providers: n, out: n, approvals: n, spread: "providers" }),
   },
   {
     unit: "models of one provider, each the agent of a route out and of an approval",
-    sizes: JOINED_SIZES,
+    sizes: { at: JOINED_SIZES, ceilingMs: 2000 },
     shape: (n) => ({ models: n, out: n, approvals: n, spread: "models" }),
   },
   {
     unit: "projects, with as many in each record by project",
-    sizes: JOINED_SIZES,
+    sizes: { at: JOINED_SIZES, ceilingMs: 2000 },
     shape: (n) => ({ projects: n, records: n }),
   },
 ];
@@ -1465,20 +1465,20 @@ const REMOVED_CASES: ReadonlyArray<{
   sizes: Sizes;
   shape: (n: number) => Partial<typeof REMOVED_SHORT>;
 }> = [
-  { unit: "projects", sizes: { at: [1000, 10_000], ceilingMs: 500 }, shape: (projects) => ({ projects }) },
+  { unit: "projects", sizes: { at: [1000, 10_000], ceilingMs: 60 }, shape: (projects) => ({ projects }) },
   {
     unit: "rules of one removed project",
-    sizes: { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 200 },
+    sizes: { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 20 },
     shape: (rules) => ({ rules }),
   },
   {
     unit: "removed projects in each record by project",
-    sizes: { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 500 },
+    sizes: { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 300 },
     shape: (records) => ({ records }),
   },
   {
     unit: "projects, with as many rules of one removed project and removed projects in each record by project",
-    sizes: JOINED_SIZES,
+    sizes: { at: JOINED_SIZES, ceilingMs: 2000 },
     shape: (n) => ({ projects: n, rules: n, records: n }),
   },
 ];
@@ -1512,8 +1512,8 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
  * order of the projects; duplicates and chains do not apply, as Paseo lists a project once per grouping and no project
  * refers to another.
  */
-const PICK_SIZES: Sizes = { at: [1000, 10_000], ceilingMs: 500 };
-const TAB_PROJECTS_SIZES: Sizes = { at: [1000, 10_000, 100_000], ceilingMs: 2_000 };
+const PICK_SIZES = [1000, 10_000];
+const TAB_PROJECTS_SIZES = [1000, 10_000, 100_000];
 
 test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 1000 and 10000 providers, models or modes, 100 and 1000 projects with the cap of services and routes, and the routes grown ten times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
   // The provider and the model asked for are the last Paseo lists, so a walk finds them last.
@@ -1537,8 +1537,12 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
     ["models of one provider", byModels],
     ["modes of one provider", byModes],
   ] as const) {
-    linearOnLongList("agentOptions", unit, PICK_SIZES, make, ({ lists, agent }) => agentOptions(lists, agent));
-    linearOnLongList("defaultAgent", unit, PICK_SIZES, make, ({ lists, agent }) => defaultAgent(lists, agent.provider));
+    linearOnLongList("agentOptions", unit, { at: PICK_SIZES, ceilingMs: 90 }, make, ({ lists, agent }) =>
+      agentOptions(lists, agent),
+    );
+    linearOnLongList("defaultAgent", unit, { at: PICK_SIZES, ceilingMs: 10 }, make, ({ lists, agent }) =>
+      defaultAgent(lists, agent.provider),
+    );
   }
   const scale = typeScale(undefined);
   linearOnLongList(
@@ -1553,7 +1557,7 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
   linearOnLongList(
     "mapLeast",
     `routes between ${MAX_PROJECTS} projects with ${MAX_ENTRIES} services each`,
-    { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 200 },
+    { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 10 },
     (n) => withRoutes(routesModel, n),
     (m) => mapLeast(m, scale),
   );
@@ -1578,8 +1582,12 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
       names: groups("Shared", (i) => `Project ${pad(i)}`),
     };
   };
-  linearOnLongList("tabProjectsOf", "of Paseo's projects", TAB_PROJECTS_SIZES, tab, ({ refs, folders, names }) =>
-    tabProjectsOf(refs, folders, names),
+  linearOnLongList(
+    "tabProjectsOf",
+    "of Paseo's projects",
+    { at: TAB_PROJECTS_SIZES, ceilingMs: 2000 },
+    tab,
+    ({ refs, folders, names }) => tabProjectsOf(refs, folders, names),
   );
 });
 

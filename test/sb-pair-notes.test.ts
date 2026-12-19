@@ -7,7 +7,7 @@ import { pairNotes } from "../server/switchboard/pair-notes";
 import { pairNotesRpc, type Lists } from "../shared/switchboard/rpc";
 import { MAX_LIST, type PairRule } from "../shared/switchboard/settings";
 import { createHost, startPart, type Host } from "./switchboard/harness";
-import { linearOnLongList, type Sizes } from "./linear-cost";
+import { linearOnLongList } from "./linear-cost";
 
 const ALPHA = "prj_aaaaaaaaaaaaaaaa";
 const BETA = "prj_bbbbbbbbbbbbbbbb";
@@ -179,7 +179,7 @@ test("checking the rules reads Paseo's lists only: no settings write, no agent c
  * the cap of rules (`MAX_LIST`, which the settings' schema holds, not `pairNotes`) to two hundred times past it, so a
  * walk over one list per rule grows faster than linear.
  */
-const PAIR_NOTES_SIZES: Sizes = { at: [2 * MAX_LIST, 200 * MAX_LIST], ceilingMs: 5_000 };
+const PAIR_NOTES_SIZES = [2 * MAX_LIST, 200 * MAX_LIST];
 
 /** `n` rules against `n` projects, each listed twice, and `n` models of the first of `n / 10` providers. */
 function pairNotesInputs(n: number): { rules: PairRule[]; lists: Lists } {
@@ -216,7 +216,7 @@ function pairNotesInputs(n: number): { rules: PairRule[]; lists: Lists } {
  * Chains do not apply: no rule or list entry refers to another.
  */
 test("SN7: checking the rules is linear in the rules and Paseo's lists: 1000 and 100000 rules, as many projects, each listed twice, and as many models", () => {
-  const { rules, lists } = pairNotesInputs(PAIR_NOTES_SIZES.at[0]!);
+  const { rules, lists } = pairNotesInputs(PAIR_NOTES_SIZES[0]!);
   const notes = pairNotes(rules, lists);
   assert.equal(notes.length, rules.length);
   assert.deepEqual(
@@ -227,7 +227,11 @@ test("SN7: checking the rules is linear in the rules and Paseo's lists: 1000 and
     notes[1]!.notes.map((n) => n.kind),
     ["from-unlisted", "to-unlisted", "provider-not-offered"],
   );
-  linearOnLongList("pairNotes", "rules, projects and models", PAIR_NOTES_SIZES, pairNotesInputs, (l) =>
-    pairNotes(l.rules, l.lists),
+  linearOnLongList(
+    "pairNotes",
+    "rules, projects and models",
+    { at: PAIR_NOTES_SIZES, ceilingMs: 4000 },
+    pairNotesInputs,
+    (l) => pairNotes(l.rules, l.lists),
   );
 });

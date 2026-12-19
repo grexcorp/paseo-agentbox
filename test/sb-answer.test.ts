@@ -20,12 +20,12 @@ test("firstLine, isSilent and reportLine take linear time on an answer of up to 
   ] as const;
   for (const space of [" ", "\t", "\r", "\v", "\f"]) {
     for (const [name, read] of readers) {
-      linearOnLongText(`${name} with ${JSON.stringify(space)}`, (n) => "x" + space.repeat(n) + "y", read);
+      linearOnLongText(`${name} with ${JSON.stringify(space)}`, (n) => "x" + space.repeat(n) + "y", read, 600);
     }
   }
   for (const [name, read] of readers) {
-    linearOnLongText(`${name}, whitespace only`, (n) => " \t\r\v\f".repeat(n / 5), read);
-    linearOnLongText(`${name}, blank lines before the first word`, (n) => `${" \t\n".repeat(n / 3)}x`, read);
+    linearOnLongText(`${name}, whitespace only`, (n) => " \t\r\v\f".repeat(n / 5), read, 200);
+    linearOnLongText(`${name}, blank lines before the first word`, (n) => `${" \t\n".repeat(n / 3)}x`, read, 300);
   }
 });
 
