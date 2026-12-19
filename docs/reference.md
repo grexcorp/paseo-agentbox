@@ -249,7 +249,8 @@ says why. *More* (*Less* while open) opens the details in place, one fact per li
 version, preview address, the state as the program reported it, the project's Agent Vault services, and its Claude
 account with its mark, how the project gets it and its pill), and *Set Up Again…* and *Delete Box…*, each behind a
 dialog. The shared box is never offered for deletion. The delete dialog's option
-*Also delete files and chats* is the only way to `rm NAME --data`. *New Box…* checks the name while it is typed,
+*Also delete files and chats* is the only way to `rm NAME --data`; with it on, *Delete Box, Files and Chats* stays
+disabled until the box name is typed exactly (case counts, no spaces trimmed). *New Box…* checks the name while it is typed,
 with the same pattern as the daemon, refuses `none` and names already listed, and says which project will use
 the box.
 

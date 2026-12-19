@@ -896,7 +896,7 @@ function requestsOf(
     if (r.more.remove && r.name !== null) {
       for (const data of [false, true]) {
         const d = deleteDialog(r.name, data, data ? r.name : "");
-        assert.ok(d?.request, `Delete offered for ${r.name} without a dialog`);
+        assert.ok(d?.request, `Delete offered for ${r.name} without a dialog or its request`);
         out.push({ request: d.request, from: data ? "delete with data" : "delete" });
       }
     }
