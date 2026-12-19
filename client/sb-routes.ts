@@ -4,7 +4,8 @@ import { assignedServices, type Settings as VaultSettings } from "../shared/sett
 import { bindRetried, type listenerStatusRpc, type PairNotes } from "../shared/switchboard/rpc";
 import { PairIndex, sameProjectAllowed, type PairRule, type Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
-import { PHASE_TEXTS, type Known, type PhaseRoute } from "./sb-phase";
+import { PHASE_TEXTS, type PhaseRoute } from "./sb-phase";
+import type { Known } from "./known";
 
 /*
  * A route's state, in one place for every tab that shows a route: the Messages tab counts them, the Connections tab

@@ -3,7 +3,8 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { listenerStatusRpc, pairNotesRpc, type PairNotes, type JobStatus } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
 import { SB_LISTENER_KEY, SB_PAIR_NOTES_KEY } from "./keys";
-import { phaseView, type Known } from "./sb-phase";
+import { phaseView } from "./sb-phase";
+import type { Known } from "./known";
 import type { ListenerStatus } from "./sb-routes";
 
 /*

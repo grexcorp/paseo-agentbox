@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import { boxesRpc, type BoxesResult } from "../shared/rpc";
-import { NO_TAB_STATE, pollMs, type BoxesAnswer, type TabState } from "./boxes-view";
+import { NO_TAB_STATE, pollMs, type TabState } from "./boxes-view";
+import { latest } from "./sb-route-reads";
 import { BOXES_KEY } from "./keys";
 
 /**
@@ -12,13 +13,14 @@ import { BOXES_KEY } from "./keys";
  */
 export function useBoxList(tab?: { readonly current: TabState }) {
   const getBoxes = useRpc(boxesRpc);
-  const paceOf = (data: BoxesResult | undefined) => pollMs(data ?? "loading", tab?.current ?? NO_TAB_STATE);
+  const paceOf = (data: BoxesResult | undefined) =>
+    pollMs(data === undefined ? { state: "reading" } : { state: "read", value: data }, tab?.current ?? NO_TAB_STATE);
   const query = useQuery({
     queryKey: BOXES_KEY,
     queryFn: () => getBoxes({}),
     refetchInterval: (q) => paceOf(q.state.data),
   });
-  const answer: BoxesAnswer = query.isPending ? "loading" : query.isError ? "failed" : query.data;
+  const answer = latest(query);
   /** How often the list is read now, for a read that goes with it (the Connections tab's route reads). */
   const pace = paceOf(query.data);
   return { query, answer, pace };

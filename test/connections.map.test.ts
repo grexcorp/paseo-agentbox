@@ -44,6 +44,7 @@ import {
   pair,
   params,
   read,
+  valueOf,
   ROUTES,
   stringsIn,
   withRoutes,
@@ -241,8 +242,8 @@ test("a selection whose item has gone clears: nothing dimmed, nothing strong, no
   for (const [patch, gone] of [
     [{}, { kind: "project", key: "p-gone" }],
     [{}, { kind: "service", key: "sentry" }],
-    [{ claude: "unreadable" }, { kind: "account", key: "work" }],
-    [{ vault: "loading" }, { kind: "service", key: "github" }],
+    [{ claude: { state: "failed" } }, { kind: "account", key: "work" }],
+    [{ vault: { state: "reading" } }, { kind: "service", key: "github" }],
   ] as [Partial<Inputs>, Selection][]) {
     const v = map(patch, gone);
     assert.equal(v.selection, null);
@@ -257,7 +258,7 @@ test("a selection whose item has gone clears: nothing dimmed, nothing strong, no
 });
 
 test("Claude account settings still loading or not readable: the column says so, with the list's sentence and jump; never no account", () => {
-  const loading = map({ claude: "loading" });
+  const loading = map({ claude: { state: "reading" } });
   assert.deepEqual(column(loading, "accounts").nodes, []);
   assert.deepEqual(column(loading, "accounts").note, { text: "Checking…", hint: null, jump: null });
   assert.deepEqual(
@@ -268,7 +269,7 @@ test("Claude account settings still loading or not readable: the column says so,
     column(loading, "projects").nodes.find((n) => n.key === "p-billing")!.accessibilityLabel,
     "billing-api: 1 service, Stopped",
   );
-  const unreadable = map({ claude: "unreadable" });
+  const unreadable = map({ claude: { state: "failed" } });
   assert.deepEqual(column(unreadable, "accounts").note, {
     text: "The Claude account settings can't be read.",
     hint: "The Claude accounts tab says what is wrong.",
@@ -277,7 +278,7 @@ test("Claude account settings still loading or not readable: the column says so,
   // The sentence stands in the column, not again above the map.
   assert.deepEqual(unreadable.notices, []);
   // No account listed is a fact: the list's sentence, with the jump to add one.
-  const none = map({ claude: claudeSettingsSchema.parse({}) });
+  const none = map({ claude: read(claudeSettingsSchema.parse({})) });
   assert.deepEqual(column(none, "accounts").note, {
     text: "No Claude accounts are listed yet.",
     hint: null,
@@ -290,7 +291,7 @@ test("Claude account settings still loading or not readable: the column says so,
 });
 
 test("Agent Vault settings still loading or not readable: the column says so, with the list's sentence and jump; never no services", () => {
-  const loading = map({ vault: "loading" });
+  const loading = map({ vault: { state: "reading" } });
   assert.deepEqual(column(loading, "services").note, { text: "Checking…", hint: null, jump: null });
   assert.deepEqual(
     loading.edges.filter((e) => e.kind === "service"),
@@ -300,19 +301,19 @@ test("Agent Vault settings still loading or not readable: the column says so, wi
     column(loading, "projects").nodes.find((n) => n.key === "p-notes")!.accessibilityLabel,
     "research-notes: personal, Not working",
   );
-  assert.deepEqual(column(map({ vault: "unreadable" }), "services").note, {
+  assert.deepEqual(column(map({ vault: { state: "failed" } }), "services").note, {
     text: "The Agent Vault settings can't be read.",
     hint: "The Agent Vault tab says what is wrong.",
     jump: { label: "Open in Agent Vault", tab: "vault" },
   });
   const unused = map({
-    vault: { ...(inputs().vault as Exclude<Inputs["vault"], string>), defaultServices: [], assignments: {} },
+    vault: read({ ...valueOf(inputs().vault), defaultServices: [], assignments: {} }),
   });
   assert.deepEqual(column(unused, "services").note, { text: "No services", hint: null, jump: null });
 });
 
 test("the box dots: none without a box overview or when the list could not be read, said once above the map; kept free while loading", () => {
-  for (const boxes of ["failed", answer([], { available: false })] as Inputs["boxes"][]) {
+  for (const boxes of [{ state: "failed" }, answer([], { available: false })] as Inputs["boxes"][]) {
     const v = map({ boxes });
     assert.equal(v.dots, false);
     assert.equal(v.legend.box, null);
@@ -326,7 +327,7 @@ test("the box dots: none without a box overview or when the list could not be re
       "web-shop: Work, 3 services",
     );
   }
-  const loading = map({ boxes: "loading" });
+  const loading = map({ boxes: { state: "reading" } });
   assert.deepEqual([loading.dots, loading.legend.box, loading.notices], [true, "Box running", []]);
   for (const n of column(loading, "projects").nodes) assert.equal(n.dot, null);
 });
@@ -502,10 +503,10 @@ test("N9 on the map: while a document loads or cannot be read, nothing says ther
       for (const sel of selections(m)) {
         const all = new Set(stringsIn(mapView(m, sel)));
         const words = [...all].join("\n");
-        if (typeof given.claude === "string")
+        if (given.claude.state !== "read")
           for (const none of ["No Claude accounts are listed yet.", "No account"])
             assert.ok(!words.includes(none), none);
-        if (typeof given.vault === "string")
+        if (given.vault.state !== "read")
           for (const none of ["No services", "None"]) assert.ok(!all.has(none) && !words.includes("No services"), none);
       }
     }),
@@ -1805,7 +1806,7 @@ test("routes on the map: a line from project to project for each route between t
     connectionsModel(
       inputs({
         ...ROUTES,
-        messages: { ...(ROUTES.messages as Exclude<Inputs["messages"], string>), stage2Enabled: false },
+        messages: read({ ...valueOf(ROUTES.messages), stage2Enabled: false }),
       }),
     ),
     null,
@@ -1818,11 +1819,14 @@ test("routes on the map: a line from project to project for each route between t
 });
 
 test("a project with a route that does not work: its map node has the Needs a look mark, and its label says so; none without such a route", () => {
-  const values = ROUTES.messages as Exclude<Inputs["messages"], string>;
+  const values = valueOf(ROUTES.messages);
   // billing-api's doubled rule, blog's route without the messages service, web-shop's route to a removed project.
   const v = mapView(
     connectionsModel(
-      inputs({ ...ROUTES, messages: { ...values, pairs: values.pairs.filter((r) => r.fromProject !== "p-billing") } }),
+      inputs({
+        ...ROUTES,
+        messages: read({ ...values, pairs: values.pairs.filter((r) => r.fromProject !== "p-billing") }),
+      }),
     ),
     null,
   );
@@ -1838,7 +1842,10 @@ test("a project with a route that does not work: its map node has the Needs a lo
   // Accounts and services have none; messages off: no route needs a look.
   for (const c of ["accounts", "services"] as const)
     for (const n of column(v, c).nodes) assert.equal(n.look, false, n.id);
-  const off = mapView(connectionsModel(inputs({ ...ROUTES, messages: { ...values, stage2Enabled: false } })), null);
+  const off = mapView(
+    connectionsModel(inputs({ ...ROUTES, messages: read({ ...values, stage2Enabled: false }) })),
+    null,
+  );
   for (const n of column(off, "projects").nodes)
     assert.deepEqual([n.look, n.accessibilityLabel.includes("needs a look")], [false, false], n.id);
   // On screen the mark stands on the node, read as its words by the node's label (the mark itself is hidden then).
@@ -1912,9 +1919,12 @@ test("N13: route lines on screen: each leaves its sender's left edge and reaches
   // and by where each node's middle falls on the ports' rows, yet as long in rows, so either lane may be the nearer.
   const six = ["a", "b", "c", "d", "e", "f"].map((t) => ({ id: `p-${t}`, rootPath: `/srv/${t}`, title: t }));
   const pairs = [pair("p-b", "p-e"), pair("p-f", "p-c")];
-  const messages = { ...(ROUTES.messages as Exclude<Inputs["messages"], string>), pairs };
+  const messages = { ...valueOf(ROUTES.messages), pairs };
   assert.equal(
-    check(mapView(connectionsModel(inputs({ ...ROUTES, projects: six, messages, notes: read([]) })), null), 2),
+    check(
+      mapView(connectionsModel(inputs({ ...ROUTES, projects: six, messages: read(messages), notes: read([]) })), null),
+      2,
+    ),
     2,
   );
   fc.assert(
@@ -1940,7 +1950,7 @@ test("N8: the map's least width comes from the counts alone: the same counts wit
       accounts: [0, 1, 2].map((i) => ({ name: `a${i}`, label: name(i + 4) })),
       activeAccount: "a0",
     });
-    return connectionsModel(inputs({ ...ROUTES, projects, claude }));
+    return connectionsModel(inputs({ ...ROUTES, projects, claude: read(claude) }));
   };
   const [short, long] = [named(4), named(60)];
   assert.ok(long.projects.every((p) => p.title.length === 60) && short.projects.every((p) => p.title.length === 4));

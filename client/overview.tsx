@@ -11,6 +11,7 @@ import { useClaudeStatus } from "./claude-screen";
 import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY } from "./keys";
 import { useMessagesReads } from "./sb-messages-reads";
 import { known } from "./sb-route-reads";
+import { loaded } from "./known";
 import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
 import { SETTINGS_TABS, useNav, type TabId } from "./nav";
 import { useDeviceSetting } from "./settings-store";
@@ -62,7 +63,8 @@ function Intro({ theme }: Pick<PluginSurfaceProps, "theme">) {
 function useSbTiles(): { tiles: SbTile[]; refresh(): void } {
   const queryClient = useQueryClient();
   const settings = useSettings(messagesDefinition);
-  const values = settings.status === "ready" ? (settings.values ?? null) : null;
+  const messagesDocument = loaded(settings);
+  const values = messagesDocument.state === "read" ? messagesDocument.value : null;
   const fetchSchedules = useRpc(schedulesRpc);
   const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");
   const list = useQuery({
@@ -76,9 +78,12 @@ function useSbTiles(): { tiles: SbTile[]; refresh(): void } {
     messages.refresh();
     void queryClient.invalidateQueries({ queryKey: SB_SCHEDULES_KEY });
   };
-  if (values === null) return { tiles: unreadTiles(settings.status === "loading"), refresh };
+  if (messagesDocument.state !== "read") return { tiles: unreadTiles(messagesDocument.state), refresh };
   return {
-    tiles: [runsTile(values, known(list), messages.reads.status, new Date()), messagesTile(values, messages.reads)],
+    tiles: [
+      runsTile(messagesDocument.value, known(list), messages.reads.status, new Date()),
+      messagesTile(messagesDocument.value, messages.reads),
+    ],
     refresh,
   };
 }

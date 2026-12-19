@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type fc from "fast-check";
-import { createPlugin, type TimeLimit, type TimeLimitPurpose } from "../server/plugin";
+import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient, toCatalogService } from "../server/infisical";
 import { buildEnv } from "../server/env";
 import { expandEntries } from "../shared/assignment";
@@ -482,7 +482,7 @@ export class World {
    * A time limit that passes only when the pacer opens its gate, for launches and stops marked
    * short and for the settings read of a stop marked `readShort`.
    */
-  private timeLimit(purpose: TimeLimitPurpose): TimeLimit {
+  private timeLimit(purpose: TimeLimitPurpose): AbortSignal {
     const controller = new AbortController();
     const launch = purpose === "start" ? this.launching : null;
     if (purpose === "start") this.launching = null;
@@ -500,7 +500,7 @@ export class World {
         controller.abort();
       });
     }
-    return { signal: controller.signal, clear: () => undefined };
+    return controller.signal;
   }
 
   /** Moves the clock and runs the plugin's upkeep, as its timer would. */

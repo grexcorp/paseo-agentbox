@@ -374,11 +374,11 @@ test("P2: an RPC under way when the stop begins ends before the stop does", asyn
 
 /** A stop that runs out of time at once: it waits for nothing, so only the work itself can refuse. */
 const stopAtOnce: Parameters<typeof createPlugin>[1] = {
-  timeLimit: (ms, purpose) => {
-    const controller = new AbortController();
-    if (purpose === "stop") controller.abort();
-    const timer = setTimeout(() => controller.abort(), ms);
-    return { signal: controller.signal, clear: () => clearTimeout(timer) };
+  timeLimit: (_ms, purpose) => {
+    if (purpose !== "stop") return undefined;
+    const ended = new AbortController();
+    ended.abort();
+    return ended.signal;
   },
 };
 
@@ -581,16 +581,11 @@ test("P2: recording an untrusted workspace under way when the stop begins ends b
   );
 });
 
-/** Time limits the test ends by hand with `end`, one for each of `purposes`; the others pass on a timer. */
+/** Time limits the test ends by hand with `end`, one for each of `purposes`; the others pass at their time. */
 function handLimit(...purposes: TimeLimitPurpose[]) {
   const byHand = new Map(purposes.map((purpose) => [purpose, new AbortController()]));
-  const timeLimit: NonNullable<Parameters<typeof createPlugin>[1]>["timeLimit"] = (ms, purpose) => {
-    const controller = byHand.get(purpose);
-    if (controller) return { signal: controller.signal, clear: () => undefined };
-    const own = new AbortController();
-    const timer = setTimeout(() => own.abort(), ms);
-    return { signal: own.signal, clear: () => clearTimeout(timer) };
-  };
+  const timeLimit: NonNullable<Parameters<typeof createPlugin>[1]>["timeLimit"] = (_ms, purpose) =>
+    byHand.get(purpose)?.signal;
   const end = (purpose: TimeLimitPurpose) => {
     const controller = byHand.get(purpose);
     assert.ok(controller, `the time limit of "${purpose}" is not ended by hand`);
@@ -1799,8 +1794,8 @@ test("P5: a stop's turn that launches hold up past its time still reads the sett
 /** Where a wait on the stop path may wait, in one function of the stop path. */
 interface StopPathFunction {
   /**
-   * The expressions that hold the stop's signal, or one derived from it: one that ends no later than
-   * the stop's time, or the time of its own a stop's turn gets once the stop's time is up.
+   * The expressions that hold the stop's deadline or signal, or one derived from it: one that ends no later than
+   * the stop's time (or the read's share of it), or the time of its own a stop's turn gets once the stop's time is up.
    */
   signals: readonly string[];
   /**
@@ -1819,20 +1814,19 @@ interface StopPathFunction {
  */
 const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
   nextStart: {
-    // The read's share of the stop's time, or the stop's time when it ends first.
-    signals: ["deadline.signal"],
+    // The read's share of the stop's time, which the stop's time ends too when it ends first.
+    signals: ["readLimit"],
     bindings: {
-      signal: "signal: AbortSignal | undefined",
-      readLimit: 'const readLimit = timeLimit(STOP_READ_MS, "stop read")',
-      deadline: "const deadline = anySignal([signal, readLimit.signal])",
+      stopLimit: "stopLimit: Deadline | undefined",
+      readLimit: 'const readLimit = limitOf(STOP_READ_MS, "stop read", stopLimit)',
     },
     exceptions: [],
   },
   stopping: {
-    signals: ["limit.signal", "signal"],
+    signals: ["limit", "signal"],
     bindings: {
-      limit: 'const limit = timeLimit(STOP_BUDGET_MS, "stop")',
-      signal: "const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal",
+      limit: 'const limit = limitOf(STOP_BUDGET_MS, "stop")',
+      signal: "const signal = limit.passed ? stop.timeoutSignal(STOP_BUDGET_MS) : limit.signal(Infinity)",
     },
     exceptions: [],
   },
@@ -1842,17 +1836,11 @@ const STOP_PATH: Readonly<Record<string, StopPathFunction>> = {
 };
 
 /**
- * The names the check takes by name: the helpers that bound a wait or make the stop's signal, and the
- * stop path's functions. A stop-path function that binds one of them itself fails the check, as the
+ * The names the check takes by name: the lifetime whose `wait` bounds a wait (`stop`), the helpers that make the
+ * stop's deadline or signal, and the stop path's functions. A stop-path function that binds one of them itself fails the check, as the
  * check could not tell what it calls.
  */
-const OWN_NAMES: readonly string[] = [
-  "untilAborted",
-  "timeoutSignal",
-  "anySignal",
-  "timeLimit",
-  ...Object.keys(STOP_PATH),
-];
+const OWN_NAMES: readonly string[] = ["stop", "timeoutSignal", "limitOf", ...Object.keys(STOP_PATH)];
 
 /** The first function `name` of `source`, read by the compiler: a function declaration or a named function expression. */
 function stopPathFunction(source: string, name: string): ts.FunctionDeclaration | ts.FunctionExpression {
@@ -2017,7 +2005,7 @@ function isDottedName(node: ts.Expression): boolean {
 }
 
 /**
- * Ends by the stop's deadline, failing closed: `untilAborted(work, <the stop's signal>, …)`, which may
+ * Ends by the stop's deadline, failing closed: `stop.wait(work, <the stop's deadline>, …)`, which may
  * go on with `.catch(() => null)` or `.catch(() => undefined)` and `.finally(() => { … })` that
  * waits for nothing; a call that passes the stop's signal as an argument; `Promise.all` or
  * `Promise.allSettled` of a list whose every item is bounded; a function on the stop path, which
@@ -2040,9 +2028,10 @@ function bounded(expression: ts.Expression, at: StopPathFunction): boolean {
     call = call.expression.expression;
   }
   if (!ts.isCallExpression(call) || call.questionDotToken || !isDottedName(call.expression)) return false;
-  const callee = call.expression.getText();
+  // Without the line breaks a formatter puts into a chain (`stop\n  .wait`).
+  const callee = call.expression.getText().replace(/\s+/g, "");
   const args = call.arguments.map((arg) => oneLine(arg.getText()));
-  if (callee === "untilAborted") return at.signals.includes(args[1] ?? "") && steps.every(waitsForNothingMore);
+  if (callee === "stop.wait") return at.signals.includes(args[1] ?? "") && steps.every(waitsForNothingMore);
   if (steps.length > 0) return false;
   if (callee === "Promise.all" || callee === "Promise.allSettled") {
     const [list] = call.arguments;
@@ -2091,14 +2080,14 @@ test("P5: no await or returned call in the stop path's functions waits without t
     'Promise.all([manager.revokeAll("x", signal), claude.stop()])',
     'Promise.allSettled([manager.revokeAll("x", signal), claude.stop()])',
     // Shapes the counter-check found passing: a list that goes on after it, the signal in a callback.
-    'Promise.all([written, claude.stop(), untilAborted(stop.idle(), limit.signal, "timeout")]).catch(() => undefined)',
+    "Promise.all([written, claude.stop(), stop.wait(stop.idle(), limit, late)]).catch(() => undefined)",
     "settingsHandle.read().then((s) => keep(s, signal))",
     // Another signal than the stop's, or more waiting after the deadline.
-    "slow(limit.signal.aborted)",
-    'untilAborted(slow(), timeoutSignal(60_000), "t")',
-    'untilAborted(slow(), limit.signal, "t").then(() => slower())',
-    'untilAborted(slow(), limit.signal, "t").catch(() => slower())',
-    'untilAborted(slow(), limit.signal, "t").finally(() => slower())',
+    "slow(limit.passed)",
+    "stop.wait(slow(), stop.deadline(60_000), late)",
+    "stop.wait(slow(), limit, late).then(() => slower())",
+    "stop.wait(slow(), limit, late).catch(() => slower())",
+    "stop.wait(slow(), limit, late).finally(() => slower())",
     "revoking",
     // The stop function's exception holds only there.
     "stop.end()",
@@ -2106,9 +2095,9 @@ test("P5: no await or returned call in the stop path's functions waits without t
   for (const expression of bad)
     assert.equal(bounded(expressionOf(expression), stopping), false, `the check finds: ${expression}`);
   const good = [
-    'untilAborted(Promise.all([written, claude.stop()]), limit.signal, "timeout").catch(() => undefined)',
+    "stop.wait(Promise.all([written, claude.stop()]), limit, late).catch(() => undefined)",
     'Promise.allSettled([manager.revokeAll("x", signal), leftovers.finish(signal, next)])',
-    "nextStart(connection, limit.signal.aborted ? undefined : limit.signal)",
+    "nextStart(connection, limit.passed ? undefined : limit)",
   ];
   for (const expression of good)
     assert.equal(bounded(expressionOf(expression), stopping), true, `the check lets pass: ${expression}`);
@@ -2140,7 +2129,7 @@ function unbounded(source: string, name: string, at: StopPathFunction): string[]
 test("P5: the stop path's source check finds a signal variable that does not hold the stop's signal", () => {
   const source = [
     "async function stopping() {",
-    '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+    '  const limit = limitOf(STOP_BUDGET_MS, "stop");',
     "  const signal = timeoutSignal(60_000);",
     '  await manager.revokeAll("the plugin stopped", signal);',
     "}",
@@ -2150,6 +2139,21 @@ test("P5: the stop path's source check finds a signal variable that does not hol
       problem.startsWith("stopping binds signal as const signal = timeoutSignal(60_000)"),
     ),
     "a `signal` of its own is not the stop's",
+  );
+});
+
+test("P5: the stop path's source check finds a read of the settings whose limit the stop's deadline does not end", () => {
+  const source = [
+    "async function nextStart(c, stopLimit: Deadline | undefined) {",
+    '  const readLimit = limitOf(STOP_READ_MS, "stop read");',
+    "  return stop.wait(settingsHandle.read(), readLimit, late);",
+    "}",
+  ].join("\n");
+  assert.ok(
+    unbounded(source, "nextStart", STOP_PATH.nextStart!).some((problem) =>
+      problem.startsWith('nextStart binds readLimit as const readLimit = limitOf(STOP_READ_MS, "stop read")'),
+    ),
+    "a read limit of its own alone is not the stop's",
   );
 });
 
@@ -2180,10 +2184,10 @@ test("P5: the stop path's source check finds a helper or a stop-path function th
     for (const form of forms(name)) {
       const source = [
         "async function stopping() {",
-        '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
-        "  const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;",
+        '  const limit = limitOf(STOP_BUDGET_MS, "stop");',
+        "  const signal = limit.passed ? stop.timeoutSignal(STOP_BUDGET_MS) : limit.signal(Infinity);",
         `  ${form}`,
-        '  await untilAborted(slow(), limit.signal, "t");',
+        "  await stop.wait(slow(), limit, late);",
         "}",
       ].join("\n");
       assert.ok(
@@ -2205,25 +2209,25 @@ test("P5: the stop path's source check finds a helper or a stop-path function th
 test("P5: the stop path's source check reads a parameter list with a call in it to its end", () => {
   const forms = [
     // The shape of the callback the stop's turn runs in `stopping`.
-    "const revoking = lock.exclusive(async (x = f(), { untilAborted } = fakes) => {",
-    "const revoking = lock.exclusive(async function (x = f(), untilAborted) {",
-    "const revoking = lock.exclusive(async (x = f()): Promise<void> => { try { g(); } catch ({ e = f(), untilAborted }) {",
+    "const revoking = lock.exclusive(async (x = f(), { stop } = fakes) => {",
+    "const revoking = lock.exclusive(async function (x = f(), stop) {",
+    "const revoking = lock.exclusive(async (x = f()): Promise<void> => { try { g(); } catch ({ e = f(), stop }) {",
   ];
   for (const form of forms) {
     const closing = form.includes("catch") ? "} });" : "});";
     const source = [
       "async function stopping() {",
-      '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
-      "  const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal;",
+      '  const limit = limitOf(STOP_BUDGET_MS, "stop");',
+      "  const signal = limit.passed ? stop.timeoutSignal(STOP_BUDGET_MS) : limit.signal(Infinity);",
       `  ${form}`,
-      '    await untilAborted(settingsHandle.read(), limit.signal, "t");',
+      "    await stop.wait(settingsHandle.read(), limit, late);",
       `  ${closing}`,
-      '  await untilAborted(revoking, limit.signal, "timeout").catch(() => null);',
+      "  await stop.wait(revoking, limit, late).catch(() => null);",
       "}",
     ].join("\n");
     assert.deepEqual(
       unbounded(source, "stopping", STOP_PATH.stopping!),
-      ["stopping binds untilAborted itself"],
+      ["stopping binds stop itself"],
       `the check finds: ${form}`,
     );
   }
@@ -2262,7 +2266,7 @@ test("a notification Paseo does not show because its agent is open on screen is 
 });
 
 test("P5: the stop path's source check finds a parameter of a method, accessor or constructor that shadows the stop's signal", () => {
-  const own = "const signal = limit.signal.aborted ? timeoutSignal(STOP_BUDGET_MS) : limit.signal";
+  const own = "const signal = limit.passed ? stop.timeoutSignal(STOP_BUDGET_MS) : limit.signal(Infinity)";
   // Each form, and the parameter list the check should name for it.
   const forms: Array<[string, string]> = [
     ["const helper = { run(signal) { return settingsHandle.read(signal); } };", "signal"],
@@ -2289,10 +2293,10 @@ test("P5: the stop path's source check finds a parameter of a method, accessor o
   for (const [form, list] of forms) {
     const source = [
       "async function stopping() {",
-      '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+      '  const limit = limitOf(STOP_BUDGET_MS, "stop");',
       `  ${own};`,
       `  ${form}`,
-      '  await untilAborted(slow(), limit.signal, "t");',
+      "  await stop.wait(slow(), limit, late);",
       "}",
     ].join("\n");
     assert.deepEqual(
@@ -2304,13 +2308,13 @@ test("P5: the stop path's source check finds a parameter of a method, accessor o
   // Brackets before a block that are no parameters bind nothing.
   const source = [
     "async function stopping() {",
-    '  const limit = timeLimit(STOP_BUDGET_MS, "stop");',
+    '  const limit = limitOf(STOP_BUDGET_MS, "stop");',
     `  ${own};`,
     "  if (signal.aborted) { log(signal); } else if (signal) { log(1); }",
     "  for (const x of [signal]) { log(x); }",
     "  while (signal) { break; }",
     "  switch (signal) { default: }",
-    '  await untilAborted(slow(), signal, "t");',
+    "  await stop.wait(slow(), signal, late);",
     "}",
   ].join("\n");
   assert.deepEqual(unbounded(source, "stopping", STOP_PATH.stopping!), []);
@@ -2334,25 +2338,24 @@ test("P5: the stop path's source check counts an await using as a wait without a
   assert.deepEqual(unbounded(plain, "stopPlugin", STOP_PATH.stopPlugin!), []);
 });
 
-test("P5: the stop path's source check finds the stop's signal assigned through a type assertion or a non-null assertion", () => {
+test("P5: the stop path's source check finds the stop's deadline assigned through a type assertion or a non-null assertion", () => {
   for (const line of [
-    "signal! = timeoutSignal(60_000);",
-    "(signal as AbortSignal | undefined) = timeoutSignal(60_000);",
-    "(<AbortSignal>signal) = timeoutSignal(60_000);",
-    "(signal satisfies AbortSignal | undefined) = timeoutSignal(60_000);",
-    "[signal!] = [timeoutSignal(60_000)];",
-    "({ s: signal as AbortSignal } = { s: timeoutSignal(60_000) });",
+    "readLimit! = stop.deadline(60_000);",
+    "(readLimit as Deadline) = stop.deadline(60_000);",
+    "(<Deadline>readLimit) = stop.deadline(60_000);",
+    "(readLimit satisfies Deadline) = stop.deadline(60_000);",
+    "[readLimit!] = [stop.deadline(60_000)];",
+    "({ s: readLimit as Deadline } = { s: stop.deadline(60_000) });",
   ]) {
     const source = [
-      "async function nextStart(connection, signal: AbortSignal | undefined) {",
+      "async function nextStart(connection, stopLimit: Deadline | undefined) {",
+      '  const readLimit = limitOf(STOP_READ_MS, "stop read", stopLimit);',
       `  ${line}`,
-      '  const readLimit = timeLimit(STOP_READ_MS, "stop read");',
-      "  const deadline = anySignal([signal, readLimit.signal]);",
-      '  return untilAborted(settingsHandle.read(), deadline.signal, "t");',
+      "  return stop.wait(settingsHandle.read(), readLimit, late);",
       "}",
     ].join("\n");
     assert.ok(
-      unbounded(source, "nextStart", STOP_PATH.nextStart!).includes("nextStart assigns signal elsewhere"),
+      unbounded(source, "nextStart", STOP_PATH.nextStart!).includes("nextStart assigns readLimit elsewhere"),
       line,
     );
   }

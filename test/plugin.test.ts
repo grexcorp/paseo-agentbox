@@ -23,7 +23,7 @@ import {
   waitAsLongAgain,
   boundChecked,
 } from "./harness";
-import { manualClock } from "./manual-clock";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { shippedSources } from "./sources";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import ts from "typescript";
@@ -1828,10 +1828,11 @@ test("review 3: waiting for the first settings load counts toward the start's ti
     dataDir: join(h.dir, "data"),
     hookBudgetMs: 400,
     timeLimit: (ms: number, purpose: string) => {
+      if (purpose !== "start") return undefined;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), ms);
-      if (purpose === "start") startLimits.push(controller.signal);
-      return { signal: controller.signal, clear: () => clearTimeout(timer) };
+      setTimeout(() => controller.abort(), ms);
+      startLimits.push(controller.signal);
+      return controller.signal;
     },
   });
   const t0 = Date.now();
@@ -1985,11 +1986,7 @@ test("review 3: a stop that runs out of time says so", async () => {
     { defaultServices: ["test-b"] },
     {
       // The stop has 200 ms here instead of 1.8 s.
-      timeLimit: (ms: number, purpose: string) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), purpose === "stop" ? 200 : ms);
-        return { signal: controller.signal, clear: () => clearTimeout(timer) };
-      },
+      timeLimit: (_ms: number, purpose: string) => (purpose === "stop" ? timeoutSignal(200) : undefined),
     },
   );
   await settle();
@@ -2168,11 +2165,7 @@ test("review 3: a stop held up past its time still revokes once the starts under
   const { h, stop } = start(
     { defaultServices: ["test-b"] },
     {
-      timeLimit: (ms: number, purpose: string) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), purpose === "stop" ? 200 : ms);
-        return { signal: controller.signal, clear: () => clearTimeout(timer) };
-      },
+      timeLimit: (_ms: number, purpose: string) => (purpose === "stop" ? timeoutSignal(200) : undefined),
     },
   );
   await settle();
@@ -2425,7 +2418,7 @@ test("review 4: status reports a workspace blocked by its metadata alone as untr
 test("the plugin runs on the time it is given: a hook handler that hands its work on answers at its bound when that time has passed", async (t) => {
   const { clock, advance } = manualClock();
   const { h, stop, logs } = start({ projectId: "" }, { time: clock });
-  t.after(stop);
+  t.after(() => stopOnManualClock(stop, advance));
   const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
   const workspaces = h.paseo.workspaces;
   // Paseo's metadata write never answers: only the handler's bound, on the time given, ends its wait.

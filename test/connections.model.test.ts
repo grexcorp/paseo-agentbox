@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { boxesView, NO_TAB_STATE, type TabProject } from "../client/boxes-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { connectionsModel, loaded, type ConnectionsModel } from "../client/connections-model";
+import { connectionsModel, type ConnectionsModel } from "../client/connections-model";
 import type { BoxJob } from "../shared/box-actions";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
 import { MAX_ENTRIES } from "../shared/settings";
@@ -25,6 +25,7 @@ import {
   pair,
   params,
   read,
+  valueOf,
   ROUTES,
   stringsIn,
 } from "./connections.fixtures";
@@ -77,15 +78,15 @@ test("the model: each project sorted by title, with its box, its account and how
 });
 
 test("the model's box while the list loads, without a box overview, when the call failed, and as the Boxes tab words a job or a folder", () => {
-  for (const p of connectionsModel(inputs({ boxes: "loading" })).projects)
+  for (const p of connectionsModel(inputs({ boxes: { state: "reading" } })).projects)
     assert.deepEqual(p.box, { word: "Checking…", dot: null });
   // No box overview on the host is a fact; a list that could not be read is not, and is told apart.
   const none = connectionsModel(inputs({ boxes: answer([], { available: false }) }));
-  const failed = connectionsModel(inputs({ boxes: "failed" }));
+  const failed = connectionsModel(inputs({ boxes: { state: "failed" } }));
   assert.deepEqual([none.boxes, failed.boxes], ["none", "failed"]);
   for (const p of [...none.projects, ...failed.projects]) assert.equal(p.box, null);
-  assert.equal(connectionsModel(inputs()).boxes, "ready");
-  assert.equal(connectionsModel(inputs({ boxes: "loading" })).boxes, "loading");
+  assert.equal(connectionsModel(inputs()).boxes, "read");
+  assert.equal(connectionsModel(inputs({ boxes: { state: "reading" } })).boxes, "reading");
   const projects: TabProject[] = [
     ...inputs().projects,
     { id: "p-odd", rootPath: "/srv/My_Project", title: "odd" },
@@ -103,39 +104,32 @@ test("the model's box while the list loads, without a box overview, when the cal
       endedAt: null,
     },
   ];
-  const m = connectionsModel(inputs({ projects, boxes: answer(BOXES.boxes, { jobs }) }));
+  const m = connectionsModel(inputs({ projects, boxes: answer(valueOf(BOXES).boxes, { jobs }) }));
   assert.deepEqual(project(m, "web-shop").box, { word: "Stopping…", dot: "busy" });
   assert.deepEqual(project(m, "odd").box, { word: BOX_TEXTS.noName, dot: null });
   assert.deepEqual(project(m, "api a").box, { word: BOX_TEXTS.ambiguous, dot: null });
 });
 
 test("the model without Claude accounts listed: none, and each project says so", () => {
-  const m = connectionsModel(inputs({ claude: claudeSettingsSchema.parse({}) }));
-  assert.equal(m.claude, "ready");
+  const m = connectionsModel(inputs({ claude: read(claudeSettingsSchema.parse({})) }));
+  assert.equal(m.claude, "read");
   assert.deepEqual([m.accounts, m.counts.accounts], [[], 0]);
   for (const p of m.projects) assert.deepEqual([p.account, p.how], [null, "No Claude accounts are listed yet."]);
 });
 
 test("the model while a settings document loads or cannot be read: unknown, never none", () => {
-  for (const known of ["loading", "unreadable"] as const) {
-    const claude = connectionsModel(inputs({ claude: known }));
-    assert.equal(claude.claude, known);
+  for (const state of ["reading", "failed"] as const) {
+    const claude = connectionsModel(inputs({ claude: { state } }));
+    assert.equal(claude.claude, state);
     assert.deepEqual([claude.accounts, claude.counts.accounts], [[], null]);
-    const how = known === "loading" ? "Checking…" : "Can't be read right now";
+    const how = state === "reading" ? "Checking…" : "Can't be read right now";
     for (const p of claude.projects) assert.deepEqual([p.account, p.how], [null, how]);
-    const vault = connectionsModel(inputs({ vault: known }));
-    assert.equal(vault.vault, known);
+    const vault = connectionsModel(inputs({ vault: { state } }));
+    assert.equal(vault.vault, state);
     assert.deepEqual([vault.entries, vault.counts.services], [null, null]);
     for (const p of vault.projects) assert.equal(p.entries, null);
   }
-  assert.deepEqual([connectionsModel(inputs()).claude, connectionsModel(inputs()).vault], ["ready", "ready"]);
-});
-
-test("a settings document as Paseo hands it: loading while it loads; an error, values that do not match or no values cannot be read", () => {
-  const values = { a: 1 };
-  assert.equal(loaded({ status: "ready", values }), values);
-  assert.equal(loaded({ status: "loading" }), "loading");
-  for (const status of ["error", "invalid", "ready"]) assert.equal(loaded({ status }), "unreadable", status);
+  assert.deepEqual([connectionsModel(inputs()).claude, connectionsModel(inputs()).vault], ["read", "read"]);
 });
 
 test("N1: the model has every project of the host once, sorted by title, and counts what it lists", () => {
@@ -150,7 +144,7 @@ test("N1: the model has every project of the host once, sorted by title, and cou
       );
       assert.deepEqual(m.counts, {
         projects: m.projects.length,
-        accounts: m.claude === "ready" ? m.accounts.length : null,
+        accounts: m.claude === "read" ? m.accounts.length : null,
         services: m.entries?.length ?? null,
         routes: m.routes?.length ?? null,
       });
@@ -162,7 +156,9 @@ test("N1: the model has every project of the host once, sorted by title, and cou
       for (const p of m.projects) {
         if (p.account !== null) assert.ok(m.accounts.includes(p.account));
         const expected =
-          typeof given.vault === "string" ? null : (given.vault.assignments[p.id] ?? given.vault.defaultServices);
+          given.vault.state !== "read"
+            ? null
+            : (given.vault.value.assignments[p.id] ?? given.vault.value.defaultServices);
         assert.deepEqual(
           p.entries?.map((e) => e.entry).sort() ?? null,
           expected === null ? null : [...new Set(expected)].sort(),
@@ -170,7 +166,7 @@ test("N1: the model has every project of the host once, sorted by title, and cou
       }
       assert.deepEqual(
         m.accounts.map((a) => [a.name, a.slot]),
-        (typeof given.claude === "string" ? [] : given.claude.accounts).map((a, i) => [a.name, i]),
+        (given.claude.state === "read" ? given.claude.value.accounts : []).map((a, i) => [a.name, i]),
       );
     }),
     params,
@@ -241,10 +237,10 @@ test("N3: a project's box word and dot are those of its row in the Boxes tab", (
     fc.property(anyHost, ({ inputs: given }) => {
       const m = connectionsModel(given);
       const rows = boxesView(given.projects, given.boxes, given.now, NO_TAB_STATE).projects;
-      const overview = typeof given.boxes !== "string" && given.boxes.available;
+      const overview = given.boxes.state === "read" && given.boxes.value.available;
       for (const p of m.projects) {
         const there = rows.find((r) => r.projectId === p.id)!;
-        if (given.boxes === "loading") assert.deepEqual(p.box, { word: BOX_TEXTS.checking, dot: null });
+        if (given.boxes.state === "reading") assert.deepEqual(p.box, { word: BOX_TEXTS.checking, dot: null });
         else if (!overview) assert.equal(p.box, null);
         else assert.deepEqual(p.box, there.state ?? { word: there.hint, dot: null });
       }
@@ -261,7 +257,7 @@ const routesOf = (m: ConnectionsModel) =>
 
 test("routes: each route of the messages document once, by its projects' titles, with its state; a removed project by its ID, a doubled rule once", () => {
   const m = connectionsModel(inputs(ROUTES));
-  assert.equal(m.messages, "ready");
+  assert.equal(m.messages, "read");
   assert.deepEqual(routesOf(m), [
     [
       "p-billing>p-notes",
@@ -313,11 +309,11 @@ test("routes: each route of the messages document once, by its projects' titles,
 test("a route's state is the Messages tab's (routeState) for its first rule, with the project that lacks the messages service", () => {
   const given = inputs(ROUTES);
   const m = connectionsModel(given);
-  const values = given.messages as Exclude<typeof given.messages, string>;
+  const values = valueOf(given.messages);
   for (const route of m.routes!) {
     const rule = values.pairs.find((r) => r.fromProject === route.from.id && r.toProject === route.to.id)!;
     const services = read({
-      vault: given.vault as Exclude<typeof given.vault, string>,
+      vault: valueOf(given.vault),
       nameOf: (id: string) => given.projects.find((p) => p.id === id)?.title ?? id,
     });
     assert.deepEqual(
@@ -328,9 +324,9 @@ test("a route's state is the Messages tab's (routeState) for its first rule, wit
   }
   // Off, the job not here (the phase's pill: Off where it was turned off), the listener not read yet or not readable:
   // every route says so.
-  const off = connectionsModel(inputs({ ...ROUTES, messages: { ...values, stage2Enabled: false } }));
+  const off = connectionsModel(inputs({ ...ROUTES, messages: read({ ...values, stage2Enabled: false }) }));
   assert.deepEqual(new Set(off.routes!.map((r) => r.state.word)), new Set(["Off"]));
-  const turnedOff = connectionsModel(inputs({ ...ROUTES, messages: { ...values, activeIn: "not-here" } }));
+  const turnedOff = connectionsModel(inputs({ ...ROUTES, messages: read({ ...values, activeIn: "not-here" }) }));
   assert.deepEqual(new Set(turnedOff.routes!.map((r) => r.state.word)), new Set(["Off"]));
   const reading = connectionsModel(inputs({ ...ROUTES, listener: { state: "reading" } }));
   assert.equal(reading.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Checking");
@@ -344,24 +340,26 @@ test("a route's state is the Messages tab's (routeState) for its first rule, wit
   const stale = connectionsModel(inputs({ ...ROUTES, listener: read({ state: "off", text: "Off" }) }));
   assert.equal(stale.routes!.find((r) => r.key === "p-shop>p-notes")!.state.word, "Checking");
   // Without a messages service named no project is said to lack it, whether the Agent Vault settings are known or not.
-  for (const vault of [ROUTES.vault!, "loading" as const, "unreadable" as const]) {
-    const unnamed = connectionsModel(inputs({ ...ROUTES, vault, messages: { ...values, messagesService: null } }));
+  for (const vault of [ROUTES.vault!, { state: "reading" } as const, { state: "failed" } as const]) {
+    const unnamed = connectionsModel(
+      inputs({ ...ROUTES, vault, messages: read({ ...values, messagesService: null }) }),
+    );
     assert.equal(unnamed.routes!.find((r) => r.key === "p-blog>p-shop")!.state.word, "Working", JSON.stringify(vault));
   }
   // With one named, while the Agent Vault settings load or cannot be read, a route is Checking or Unknown, never Working.
-  for (const [vault, word] of [
-    ["loading", "Checking"],
-    ["unreadable", "Unknown"],
+  for (const [state, word] of [
+    ["reading", "Checking"],
+    ["failed", "Unknown"],
   ] as const) {
-    const unknown = connectionsModel(inputs({ ...ROUTES, vault }));
+    const unknown = connectionsModel(inputs({ ...ROUTES, vault: { state } }));
     for (const key of ["p-shop>p-notes", "p-blog>p-shop"])
-      assert.equal(unknown.routes!.find((r) => r.key === key)!.state.word, word, `${vault} ${key}`);
+      assert.equal(unknown.routes!.find((r) => r.key === key)!.state.word, word, `${state} ${key}`);
   }
   // A project with a bundle may have the service through it: it is not said to lack it.
   const bundled = connectionsModel(
     inputs({
       ...ROUTES,
-      vault: { ...(ROUTES.vault as Exclude<typeof given.vault, string>), defaultServices: ["bundle:team"] },
+      vault: read({ ...valueOf(ROUTES.vault), defaultServices: ["bundle:team"] }),
     }),
   );
   assert.equal(bundled.routes!.find((r) => r.key === "p-blog>p-shop")!.state.word, "Working");
@@ -385,14 +383,14 @@ test("a route's state is the Messages tab's (routeState) for its first rule, wit
 });
 
 test("routes while the messages document loads or cannot be read: unknown, never none", () => {
-  for (const known of ["loading", "unreadable"] as const) {
-    const m = connectionsModel(inputs({ ...ROUTES, messages: known }));
-    assert.deepEqual([m.messages, m.routes, m.counts.routes], [known, null, null]);
+  for (const state of ["reading", "failed"] as const) {
+    const m = connectionsModel(inputs({ ...ROUTES, messages: { state } }));
+    assert.deepEqual([m.messages, m.routes, m.counts.routes], [state, null, null]);
     for (const p of m.projects) assert.equal(p.routes, null);
   }
   // A rule with no project at one end is no route: there is nothing to show it by.
   const blank = connectionsModel(
-    inputs({ messages: messagesSchema.parse({ pairs: [pair("", "p-shop"), pair("p-shop", "")] }) }),
+    inputs({ messages: read(messagesSchema.parse({ pairs: [pair("", "p-shop"), pair("p-shop", "")] })) }),
   );
   assert.deepEqual(blank.routes, []);
 });
@@ -401,9 +399,9 @@ test("N1 for routes: every route once, exactly the distinct pairs of projects th
   fc.assert(
     fc.property(anyHost, ({ inputs: given }) => {
       const m = connectionsModel(given);
-      if (typeof given.messages === "string") return assert.equal(m.routes, null);
+      if (given.messages.state !== "read") return assert.equal(m.routes, null);
       const pairs = new Set(
-        given.messages.pairs
+        given.messages.value.pairs
           .filter((r) => r.fromProject !== "" && r.toProject !== "")
           .map((r) => `${r.fromProject}>${r.toProject}`),
       );
