@@ -1,10 +1,10 @@
 #!/bin/sh
 # The second half of the box mode starter, called only by paseo-daemon.sh: it runs as root of the user's rootless user
 # namespace (`podman unshare`), in a private mount namespace of its own. It mounts each data root again on itself with
-# `nosymfollow`, so no link the box made leads the daemon's reads and writes out of it, derives the box's uid from the
-# owner of the data roots on disk (as `podman unshare` maps it, never written down), fixes what the git wrapper
-# (bin/git) may run, and starts the daemon as that uid with no new privileges, a clean environment and the wrapper
-# first in its PATH.
+# `nosymfollow` and `noexec`, so no link the box made leads the daemon's reads and writes out of it and no program
+# the box wrote runs in the daemon's view, derives the box's uid from the owner of the data roots on disk (as
+# `podman unshare` maps it, never written down), fixes what the git wrapper (bin/git) may run, and starts the daemon as
+# that uid with no new privileges, a clean environment and the wrapper first in its PATH.
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo> --node <node>
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.

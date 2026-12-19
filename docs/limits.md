@@ -103,7 +103,7 @@ The launch wrap itself:
 ## Box mode: what the kernel must offer
 
 The box mode starter (`box-mode/paseo-daemon.sh`) runs the daemon as the box's uid in the user's rootless user
-namespace, with each data root mounted again with `nosymfollow`. It needs, and checks before it starts anything:
+namespace, with each data root mounted again with `nosymfollow` and `noexec`. It needs, and checks before it starts anything:
 
 - User namespaces: `user.max_user_namespaces` above 0 (`/proc/sys/user/max_user_namespaces`). Without them: "Box mode
   needs user namespaces (user.max_user_namespaces is 0); nothing was started."

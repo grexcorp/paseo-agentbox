@@ -3,7 +3,7 @@
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
-with each data root (projects, worktrees) mounted again on itself with `nosymfollow`
+with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
 (docs/limits.md, its section on what the kernel must offer for box mode).
 Every `git` the daemon starts runs through the git wrapper under Landlock (docs/security.md, its section on Paseo's
 own Git in box mode).

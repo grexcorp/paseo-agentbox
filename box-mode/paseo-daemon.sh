@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts the Paseo daemon in box mode, as the host user (from the user unit). It checks the kernel features box mode
 # needs, then enters the user's own rootless user namespace (`podman unshare`) and a private mount namespace, where
-# paseo-daemon-ns.sh mounts each data root with `nosymfollow` and starts the daemon as the box's uid.
+# paseo-daemon-ns.sh mounts each data root with `nosymfollow` and `noexec` and starts the daemon as the box's uid.
 # docs/limits.md, "Box mode: what the kernel must offer", lists the features and the sentence each missing one prints.
 #
 # Usage: paseo-daemon.sh --home <PASEO_HOME> --root <data root> [--root <data root> ...] --paseo <paseo program>
