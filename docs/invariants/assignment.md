@@ -131,8 +131,12 @@ index of their hosts made once per list (`HostIndex` in `shared/hosts.ts`), neve
 pair per member, and `setSingleService` expands the list once for all the members it waits on.
 `findConflicts` checks each service only against those that share one of its keys, so a list without conflicts costs
 one pass; the Agent Vault tab's picker asks one `HostIndex` of the chosen services per drawing.
+A service's host list has no cap, so the keys two services share are collected in the walk over the keys that finds
+the partner (`findConflicts`, `HostIndex.conflicts`), never by going over a service's keys once per partner: a service
+on many hosts beside many services each on one of them costs its keys and the partners, not their product.
 On a catalog at `MAX_CATALOG` (invariant A10) each stays within a fixed budget that the walk over every pair fails at
-a quarter of it.
+a quarter of it, and the conflicts of a service on every host of a list with each other service on one of them grow
+linearly with the hosts and services, past `MAX_CATALOG`.
 
 **Test:**
 
@@ -142,6 +146,8 @@ a quarter of it.
   and taking a left-out one" (`test/assignment.cost.test.ts`)
 - "A9: the conflicts of a list at MAX_CATALOG are found in a fixed budget when there are none, and when each two share
   a host" (`test/assignment.cost.test.ts`)
+- "A9: the conflicts of one service on every host of a list with each other service on one of them are found in linear
+  time: 500, 1500 and 5000 hosts and services" (`test/assignment.cost.test.ts`, `linearOnLongList`)
 - the behavior of each is that of A1 to A8, unchanged: their tests in `test/assignment.properties.test.ts`, and in
   `test/units.test.ts`: "conflicts only on identical host:port keys" and "bundles: expand, describe, whole and single
   switches"
@@ -180,12 +186,18 @@ most `MAX_ENTRIES` - 1 such cards beside its bundle), and at most `MAX_PREFER_RO
 What they show is that of the walk: the first service of a name where a name comes twice, a service in two bundles in
 both groups, the services without a bundle last, the bundles sorted by name; the previews and hints are what a run of
 each changed list finds.
+A row's summary is made once per list on the index (`describeAssignment`), so the rows that follow the defaults, or
+share a list, cost one run of it together, not one each. A chosen service holds its keys as a set in the run, so a
+member that clashes with a service on many hosts finds the keys they share in its own keys, not in the other's.
 On a catalog at `MAX_CATALOG` (invariant A10) the rows of 1000, 3000 and 10000 projects, the bundle count and the
 picker stay within a fixed budget that the walk per entry, bundle or row fails at the first size, the picker also on
 bundles that share hosts, where a run of the list per card or per hint fails it, with one bundle or 49 that leave out
 nearly every service, where a hint for each left-out service fails it, and on a whole bundle whose members clash in a
 chain, where the ten hint runs and 49 folded cards' previews each run the chain (the budgets there are larger, as the
 bound above allows, and the walk per card and per service still fails them).
+The rows of projects that all follow defaults of one whole bundle grow linearly with the projects and the bundle
+together, and the picker of a single service on every host beside a bundle whose members are each on one of them
+grows linearly with the hosts and members, past `MAX_CATALOG`.
 
 **Test:**
 
@@ -205,6 +217,10 @@ bound above allows, and the walk per card and per service still fails them).
 - "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose whole bundle is a chain of clashes is made in a
   fixed budget: ten hints each running the chain, and 49 single services each folding into a bundle of its own while
   its head clashes with the start of the chain" (`test/assignment.cost.test.ts`)
+- "A11: the Agent Vault tab's picker for a single service on every host beside a bundle whose members are each on one
+  of them is made in linear time: 500, 1500 and 5000 hosts and members" and "A11: the Agent Vault tab's project rows
+  are made in linear time when every project follows defaults of one whole bundle: 1000, 3000 and 10000 projects with
+  the bundle at a tenth of them" (`test/assignment.cost.test.ts`, `linearOnLongList`)
 - "A11: the picker's previews, worked out from one run of the list, and its hints are exactly what a run of each
   changed list finds: for any catalog whose members clash in chains, and any list, entries twice included"
   (`test/assignment.properties.test.ts`)
