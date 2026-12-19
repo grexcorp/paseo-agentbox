@@ -5,7 +5,11 @@
 A launch's work on project state runs only under `held(lease, …)` in `server/sessions.ts`, which forks the launch's
 lease first: once the lease has ended (the launch ran out of time), the work stops there, before it decides or changes
 anything.
-Work that may outlive the launch (a fetch, a renewal) takes a lease of its own before it marks anything.
+The launch's lease ends by itself once the signal it was asked with aborts (`HostLock.shared` in
+`server/host-lock.ts`), so no caller has to end it by hand.
+Work that may outlive the launch (a fetch, a renewal) takes a lease of its own before it marks anything; its requests
+to Infisical end at their limit on the lifetime's clock (`SessionManager` takes its limits from `Lifetime`), the same
+clock that ends the rest of the plugin's work.
 Decisions about sessions (hand out, fetch, renew, revoke) are made only under a lease, in the project's turn or with
 the host lock held exclusively.
 Outside these, project state only records and reports: `prune` drops expired sessions, `recordError` keeps the last
@@ -44,7 +48,8 @@ over, requests to Infisical) is under "Not covered" there, with no change planne
 **Covered by:**
 
 - S5-renew (the session model lets launches run out of time at random points)
-- H2 (a released lease cannot be forked)
+- H2 (a lease ends at its deadline; an ended lease cannot be forked)
+- "work that outlives its lease ends on the plugin's time: a session request that never answers is given up 15 s later on the time given" in `test/plugin.test.ts`
 - "review 3: a start that runs out of time during its workspace lookup does not stop renewals" in
   `test/plugin.test.ts`
 - "ci: launches get the CA path only once its record is written, so a restart finds it" and "ci: a stop waits for a CA
