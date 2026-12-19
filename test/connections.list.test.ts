@@ -503,16 +503,23 @@ test("N4: by Claude accounts and by services every section holds exactly the pro
 
 /**
  * Projects with `MAX_ENTRIES` distinct services each and five routes per project, 500 to 5000 (`MAX_LIST`; the list
- * reads the model as given, so the routes grow past their cap with the projects), 40 of them out of the first project;
- * the list is made nine times: in each of its four orders, without and with a search, and by projects with every row
- * opened. With a walk over the projects for each service, 195 ms already at 100 projects and 2 s at 300.
+ * reads the model as given, so the routes grow past their cap with the projects), up to `MAX_LIST` of them out of the
+ * first project; the list is made nine times: in each of its four orders, without and with a search, and by projects
+ * with every row opened. With a walk over the projects for each service, 195 ms already at 100 projects and 2 s at 300.
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): the projects with their services and routes grow, also
+ * without services, so the routes per project show; the accounts stand at their cap. Shared keys: up to `MAX_LIST`
+ * routes out of one project, and each account the account of many projects; services are not shared, the map's and
+ * the model's tests share them. The hit's place does not apply: the sections and the search walk every row once, with
+ * no lookup that stops. Duplicates and chains do not apply: the model holds each project, service and route once, and
+ * a route refers to projects, not to another route.
  */
 const LIST_SIZES = [100, MAX_PROJECTS];
 const ROUTES_SIZES = [MAX_PROJECTS, 10 * MAX_PROJECTS];
 
 test("N4: the list of a model is made in linear time: 100 and 1000 projects with 50 services each, none shared, and 1000 and 10000 without services, with five routes per project grown past their cap, in each of its four orders, with and without a search, and with every row opened", () => {
   const host = (n: number) => {
-    const model = withRoutes(bigModel(n), (n * MAX_LIST) / 100, 40);
+    const model = withRoutes(bigModel(n), (n * MAX_LIST) / 100, MAX_LIST);
     return { model, opened: new Set(model.projects.map((p) => p.id)) };
   };
   linearOnLongList(
@@ -534,7 +541,7 @@ test("N4: the list of a model is made in linear time: 100 and 1000 projects with
     ROUTES_SIZES,
     (n) => {
       const model = bigModel(n);
-      return withRoutes({ ...model, projects: model.projects.map((p) => ({ ...p, entries: [] })) }, 5 * n, 40);
+      return withRoutes({ ...model, projects: model.projects.map((p) => ({ ...p, entries: [] })) }, 5 * n, MAX_LIST);
     },
     (model) => {
       for (const pivot of ["projects", "routes"] as const)

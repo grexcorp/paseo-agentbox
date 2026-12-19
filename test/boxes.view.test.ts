@@ -1861,47 +1861,71 @@ test("without a box overview the groups button stays in the top line, as Move st
 // ---- Cost at the schema's limits ---------------------------------------------------------------
 
 /**
- * The view of `n` projects, each in a folder `box-NNNNN`, with the box list's cap of boxes (one for each of the first
- * projects), its profiles at their cap, 1000 jobs (the answer has no cap of jobs) of names no row has, and the groups
- * document at its caps: `MAX_GROUPS` groups and `MAX_MEMBERSHIPS` rows in them. Paseo's project list has no cap, so
- * the sizes go far past any real host. The budget is in milliseconds for the view made twice, from the box list and
- * while it loads. Measured on a quiet machine at the sizes: about 30, 55 and 80 ms (most of it the boxes' profile and
- * memory choices, bounded by the caps); with a walk per project over the boxes, per row over the groups and per row
- * over the jobs, about 100, 185 and 435 ms, over the budget at each size.
+ * The view of `n` projects, each in a folder `box-NNNNN`, beside a box list and a job list as long as the projects (the
+ * client's schema caps neither; the server keeps the first `MAX_BOXES` boxes), its profiles at their cap, and the
+ * groups document at its caps: `MAX_GROUPS` groups and `MAX_MEMBERSHIPS` rows in them. Paseo's project list has no cap,
+ * so the sizes go far past any real host. The budget is in milliseconds for the view made twice, from the box list and
+ * while it loads. Measured on a quiet machine at the sizes: about 50, 80 and 300 ms, and 820 ms at 30,000; with a walk
+ * per project over the boxes about 1200 ms at the last size, and with a walk per row over the jobs over the budget
+ * from 3000 on.
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): every list grows with `n` (projects, boxes, jobs); the groups
+ * stand at their caps, which the schema holds. The hit is at the end or missing: the boxes are named for every second
+ * project, so half the projects find no box and the boxes past the projects are "Other boxes" rows no project maps to;
+ * each job's name is a box's, the first of a name at the end of the list. Shared keys and duplicates: every tenth
+ * project shares its folder with the one before (`folders`), every tenth box is listed twice (`namesTwice`, the rows
+ * keyed by `boxRowKey`), and every job name comes twice (`jobsByName` keeps the first). Chains do not apply: no entry
+ * refers to another.
  */
 const VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
-  [1000, 60],
-  [3000, 120],
-  [10_000, 250],
+  [1000, 120],
+  [3000, 250],
+  [10_000, 700],
 ];
 
-test("B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with 1000 boxes, 50 profiles, 1000 jobs and the groups at their caps", () => {
+test("B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
   const pad = (i: number) => String(i).padStart(5, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
-  const full = answer(
-    range(MAX_BOXES).map((i) =>
-      box(`box-${pad(i)}`, { state: i % 3 === 0 ? "running" : "exited", profile: `prof-${i % MAX_PROFILES}` }),
-    ),
-    {
-      profiles: range(MAX_PROFILES).map((i) => ({ name: `prof-${i}`, title: `Profile ${i}`, about: "" })),
-      jobs: range(1000).map((i) => job(`job-${pad(i)}`, { action: "start" })),
-    },
-  );
+  const profiles = range(MAX_PROFILES).map((i) => ({ name: `prof-${i}`, title: `Profile ${i}`, about: "" }));
+  const boxes = (n: number) => {
+    const listed = range(n).map((i) =>
+      box(`box-${pad(2 * i)}`, { state: i % 3 === 0 ? "running" : "exited", profile: `prof-${i % MAX_PROFILES}` }),
+    );
+    return [...listed, ...listed.filter((_, i) => i % 10 === 0).map((b) => ({ ...b, state: "exited" }))];
+  };
+  const jobs = (n: number) => {
+    const named = range(n).map((i) => job(`box-${pad(2 * i)}`, { action: "start" }));
+    return [...named.reverse(), ...named.map((j) => ({ ...j, action: "stop" as const }))];
+  };
   const saved = boxGroupsSchema.parse({
     groups: range(MAX_GROUPS).map((i) => ({ id: `g${i}`, name: `Group ${i}` })),
     memberOf: Object.fromEntries(range(MAX_MEMBERSHIPS).map((i) => [`box:box-${pad(i)}`, `g${i % MAX_GROUPS}`])),
   });
   const g = groups(saved);
-  const projects = (n: number) =>
-    range(n).map((i) => ({ id: `p${i}`, rootPath: `/srv/projects/box-${pad(i)}`, title: `Project ${pad(i)}` }));
+  const lists = (n: number) => ({
+    projects: range(n).map((i) => ({
+      id: `p${i}`,
+      rootPath: `/srv/projects/box-${pad(i % 10 === 1 ? i - 1 : i)}`,
+      title: `Project ${pad(i)}`,
+    })),
+    full: answer(boxes(n), { profiles, jobs: jobs(n) }),
+  });
+  // The shapes are there: boxes no project maps to, one of them listed twice.
+  const sample = lists(100);
+  const others = boxesView(sample.projects, sample.full, NOW, NO_TAB_STATE, g).others;
+  assert.ok(others.length >= 50, `${others.length} other boxes`);
+  assert.ok(
+    others.some((r) => r.key.endsWith("/2")),
+    "a name twice",
+  );
   underOnLongList(
     "boxesView",
-    `projects with ${MAX_BOXES} boxes and the groups at their caps`,
+    `projects, as many boxes and jobs, and the groups at their caps`,
     VIEW_BUDGETS,
-    projects,
-    (list) => {
-      boxesView(list, full, NOW, NO_TAB_STATE, g);
-      boxesView(list, READING, NOW, NO_TAB_STATE, g);
+    lists,
+    (l) => {
+      boxesView(l.projects, l.full, NOW, NO_TAB_STATE, g);
+      boxesView(l.projects, READING, NOW, NO_TAB_STATE, g);
     },
   );
 });
@@ -1949,7 +1973,18 @@ const SERVICES_BUDGETS: ReadonlyArray<[number, number]> = [
   [100_000, 300],
 ];
 
-/** Five New Box checks (one per keystroke): about 4, 7 and 30 ms. */
+/**
+ * Five New Box checks (one per keystroke): about 4, 7 and 30 ms.
+ *
+ * Input shapes of the B24 test (docs/classes/more-than-linear-work.md). The Claude card: every list grows with `n`
+ * (checks, models, the checks of one model, agents); the accounts and projects stand at their caps, which the
+ * settings' schema holds; the hit at the end, the model with n checks finds its limit in its last; shared keys, each
+ * account the account of many agents and projects; duplicates and chains do not apply (records hold a key once, no
+ * entry refers to another). The services line: every list grows; it has no lookup, so the hit's place, shared keys,
+ * duplicates and chains do not apply. The New Box check: every list grows (projects, boxes, jobs, names sent); the
+ * names looked for are the last of their list, used by no list at all, or shared by two projects (half the projects
+ * share one folder); duplicates and chains do not apply beyond that shared folder: no entry refers to another.
+ */
 const NEW_BOX_BUDGETS: ReadonlyArray<[number, number]> = [
   [1000, 30],
   [3000, 50],
@@ -1986,9 +2021,11 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
   };
   const status = (n: number): ClaudeStatus => {
     const checks = history(n);
-    const models = Object.fromEntries(
-      range(n).map((i) => [`claude-model-${pad(i)}`, i % 100 === 0 ? [limited] : checks.slice(-1)]),
-    );
+    const models = Object.fromEntries([
+      ...range(n).map((i) => [`claude-model-${pad(i)}`, i % 100 === 0 ? [limited] : checks.slice(-1)]),
+      // One model checked as often as the account, its limit found by the last check.
+      ["claude-model-many-checks", [...checks, limited]],
+    ]);
     return {
       ...usage(Object.fromEntries(accounts.map((a) => [a.name, checks]))),
       models: Object.fromEntries(accounts.map((a) => [a.name, models])),
