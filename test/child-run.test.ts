@@ -1,13 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
 import { runInGroup } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
-import { boxFixture } from "./box-fixtures";
+import { boxFixture, paseoFixture } from "./box-fixtures";
 import { PROCESS_START_MS, until, alive, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 
@@ -18,7 +27,6 @@ import { manualClock } from "./manual-clock";
  * process, where Node reads it from.
  */
 
-const FIXTURES = join(import.meta.dirname, "fixtures");
 /** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
 const NODE_PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
 const runDir = () => mkdtempSync(join(tmpdir(), "av-child-run-"));
@@ -66,7 +74,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
     const home = join(dir, "home");
     mkdirSync(bin);
     mkdirSync(home);
-    symlinkSync(join(FIXTURES, "paseo-cli.mjs"), join(bin, "paseo"));
+    paseoFixture(bin);
     writeFileSync(join(home, "behavior"), "echo");
     const env: NodeJS.ProcessEnv = {
       PATH: `${bin}:${NODE_PATH}`,
@@ -253,6 +261,63 @@ test("B26: a cancel while the program check runs ends the run with nothing start
   assert.deepEqual(await run.result, { kind: "cancelled" });
   await waitAsLongAgain(runMs, { times: 2 });
   assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n", "the cancelled run started nothing");
+});
+
+test("B26: a stop that begins while the program check runs starts nothing: Paseo's CLI", async () => {
+  const dir = runDir();
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  paseoFixture(bin);
+  writeFileSync(join(dir, "behavior"), "echo");
+  const env = { PATH: `${bin}:${NODE_PATH}`, HOME: dir, PASEO_HOME: dir };
+  const starts = () =>
+    existsSync(join(dir, "runs")) ? readFileSync(join(dir, "runs"), "utf8").split("\n").length - 1 : 0;
+  // How long a whole run takes now, its check and its start included: the time a start would have had to note itself.
+  const started = Date.now();
+  const measured = await new PaseoCli({ lifetime: new Lifetime(), env }).run(scheduleListArgv(), CLI_LIMITS);
+  const runMs = Date.now() - started;
+  assert.equal(measured.ok, true, "a run without a stop starts the program");
+  assert.equal(starts(), 1);
+  const stop = new Lifetime();
+  const run = new PaseoCli({ lifetime: stop, env }).run(scheduleListArgv(), CLI_LIMITS);
+  // The check reads the disk asynchronously: it is under way now, and the stop begins before it answers.
+  stop.begin();
+  assert.deepEqual(await run, { ok: false, why: { kind: "stopped" } });
+  await waitAsLongAgain(runMs, { times: 2 });
+  assert.equal(starts(), 1, "the stopped run started nothing");
+});
+
+test("B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the PATH, as its argv[0]: the box command's form and Paseo's CLI's", async () => {
+  const dir = runDir();
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  // A link to Node: a program that reads its own argv[0]. A script's interpreter gets the script's path instead, from
+  // the system, whatever argv[0] is.
+  const link = join(bin, "paseo");
+  symlinkSync(process.execPath, link);
+  const lifetime = new Lifetime();
+  for (const [form, program, PATH] of [
+    ["the box command's form, an absolute path", link, "/usr/bin:/bin"],
+    ["Paseo's CLI's form, a name on the PATH", "paseo", `${bin}:/usr/bin:/bin`],
+  ] as const) {
+    const end = await runInGroup({
+      program,
+      argv: ["-e", "process.stdout.write(JSON.stringify([process.argv0, process.execPath]))"],
+      daemonEnv: { PATH },
+      allowedEnv: ["PATH"],
+      stderr: false,
+      deadline: lifetime.deadline(10_000),
+      maxBytes: 4096,
+      whenOver: "fail",
+      killGroup: "always",
+    }).result;
+    assert.equal(end.kind === "exit" && end.code, 0, form);
+    assert.deepEqual(
+      JSON.parse(end.kind === "exit" ? end.stdout : "null"),
+      [link, realpathSync(process.execPath)],
+      form,
+    );
+  }
 });
 
 /** A program at `path` that notes its pid in `pidFile` and never ends. */

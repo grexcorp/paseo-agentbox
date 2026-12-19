@@ -5,7 +5,7 @@
 // the real runner unnoticed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -19,10 +19,10 @@ import {
   type PaseoArgv,
 } from "../server/paseo-cli";
 import { Lifetime } from "../server/lifetime";
+import { paseoFixture } from "./box-fixtures";
 import { alive, PROCESS_START_MS, until } from "./harness";
 import { inProcessPaseo, type InProcessAnswer } from "./switchboard/fake-paseo";
 
-const FIXTURE = join(import.meta.dirname, "fixtures", "paseo-cli.mjs");
 const NODE_DIR = dirname(process.execPath);
 
 /** What `paseo` does in a case, said once for both adapters. */
@@ -45,7 +45,7 @@ function real(behaviour: Behaviour): Adapter {
   const home = join(dir, "home");
   mkdirSync(bin);
   mkdirSync(home);
-  symlinkSync(FIXTURE, join(bin, "paseo"));
+  paseoFixture(bin);
   writeFileSync(join(home, "behavior"), behaviour === "flood" ? "big-stdout" : behaviour);
   const stop = new Lifetime();
   const env = { PATH: `${bin}:${NODE_DIR}:/usr/bin:/bin`, HOME: dir, PASEO_HOME: home };

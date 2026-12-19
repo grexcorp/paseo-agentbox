@@ -1,12 +1,23 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /*
  * The box command fixtures (test/fixtures/box-*.mjs) as the tests start them: copied once per test process into a
  * fresh folder of its own (mkdtemp makes it 0700, under the temp folder), each 0755. The check before each start
  * (B26, server/program-check.ts) refuses a program in a folder group or others may write; a checkout can lie in one,
- * so the tests start these copies, with rights they know, and never loosen the rule.
+ * so the tests start these copies, with rights they know, and never loosen the rule. The same holds for Paseo's CLI
+ * stand-in (`paseoFixture`).
  */
 
 let folder: string | undefined;
@@ -102,4 +113,17 @@ export function unsafeLayouts(name: string): UnsafeLayout[] {
     });
   }
   return layouts;
+}
+
+/**
+ * Writes `paseo` into `folder` with `mode`: a program that runs test/fixtures/paseo-cli.mjs, the stand-in for Paseo's
+ * CLI, where it lies (it imports a module next to it, so it is not copied). Only this file is started and checked
+ * (B26, PC8); the checkout around the fixture may be a folder group or others may write. Answers its path.
+ */
+export function paseoFixture(folder: string, mode = 0o755): string {
+  const path = join(folder, "paseo");
+  const fixture = pathToFileURL(join(import.meta.dirname, "fixtures", "paseo-cli.mjs")).href;
+  writeFileSync(path, `#!/usr/bin/env node\nimport(${JSON.stringify(fixture)});\n`);
+  chmodSync(path, mode);
+  return path;
 }

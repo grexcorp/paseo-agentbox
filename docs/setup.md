@@ -234,6 +234,15 @@ another program. Each call runs:
 | `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. |
 | `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there and signs in with the local credential the daemon writes there at each start. |
 
+**What rights it needs.** The daemon looks `paseo` up on its `PATH` itself, takes the first file of that name it
+may run, and starts that file by its path. That file and every folder above it (also where a symlink points), and
+every `PATH` folder that comes before it, have to belong to root or the daemon user, and group and others must not
+be able to write them; `/tmp`-like folders (root's, with the sticky bit) count as safe, an empty or relative `PATH`
+entry before it does not. The exact rule is invariant B26. A run whose `paseo` fails is not started: the schedules
+screens say the call failed, and the daemon log names the path and why, such as
+`paseo cli: /home/user/.local/bin is writable by group or others`. After a fix (such as `chmod go-w`), the next run
+works again, without a restart.
+
 Left out on purpose: `PASEO_HOST` (it would send the CLI to another daemon, and next to `PASEO_HOME` the CLI
 refuses to run), `PASEO_PASSWORD` (the local credential is enough for the local daemon, so the password stays in
 the daemon), `PASEO_AGENT_ID` and `PASEO_WORKSPACE_ID` (the CLI would act for an agent or in a workspace), and

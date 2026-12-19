@@ -59,7 +59,7 @@ import {
   type PluginApi,
   type SettingsState,
 } from "./harness";
-import { boxFixture } from "./box-fixtures";
+import { boxFixture, paseoFixture } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
 
@@ -1245,7 +1245,7 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   const dir = mkdtempSync(join(tmpdir(), "av-cli-"));
   const bin = join(dir, "bin");
   mkdirSync(bin);
-  symlinkSync(join(FIXTURES, "paseo-cli.mjs"), join(bin, "paseo"));
+  paseoFixture(bin);
   writeFileSync(join(dir, "behavior"), "paseo");
   const starts = () => readFileSync(join(dir, "runs"), "utf8").split("\n").length - 1;
   // The runner the plugin hands the Switchboard part, the only one that reaches Paseo's schedules.

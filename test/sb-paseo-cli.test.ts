@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import fc from "fast-check";
@@ -19,6 +19,7 @@ import {
 } from "../server/paseo-cli";
 import { type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
+import { paseoFixture } from "./box-fixtures";
 import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
 import ts from "typescript";
 import { initializers, nodesIn, objectOf, parseSource, printed } from "./source-code";
@@ -35,7 +36,6 @@ import { propertyOptions } from "./property";
 
 const params = propertyOptions({ seed: 20261213, numRuns: 400 });
 
-const FIXTURE = join(import.meta.dirname, "fixtures", "paseo-cli.mjs");
 const MARKER = "PASEO-OUTPUT-MARKER-7d2a";
 const NODE_DIR = dirname(process.execPath);
 
@@ -46,7 +46,7 @@ function host(behavior = "echo") {
   const home = join(dir, "home");
   mkdirSync(bin);
   mkdirSync(home);
-  symlinkSync(FIXTURE, join(bin, "paseo"));
+  paseoFixture(bin);
   writeFileSync(join(home, "behavior"), behavior);
   const env: NodeJS.ProcessEnv = { PATH: `${bin}:${NODE_DIR}:/usr/bin:/bin`, HOME: dir, PASEO_HOME: home };
   return { dir, home, env };
@@ -395,6 +395,106 @@ test("PC2: a program that cannot start fails with its error code only", async ()
     ok: false,
     why: { kind: "not-started", code: "ENOENT" },
   });
+});
+
+// --- PC8: the program check --------------------------------------------------------------------------
+
+/** One `paseo schedule ls` through the real runner on `env`: its result, the lines the runner logged, the starts. */
+async function checkedRun(env: NodeJS.ProcessEnv, home: string) {
+  const lines: string[] = [];
+  const runner = new PaseoCli({ lifetime: new Lifetime(), env, log: (line) => void lines.push(line) });
+  const before = runs(home).length;
+  const result = await runner.run(scheduleListArgv(), limits());
+  return { result, lines, started: runs(home).length - before };
+}
+
+const UNSAFE: CliResult = { ok: false, why: { kind: "not-started", code: "UNSAFE" } };
+const ANSWER: CliResult = { ok: true, output: { id: "a0000001", status: "deleted" } };
+/** The file the fixture's last start ran as, as it noted it. */
+const ranAs = (home: string) =>
+  (JSON.parse(readFileSync(join(home, "seen.json"), "utf8")) as { program: string }).program;
+
+test("PC8: a paseo in a folder group may write, or behind a folder on the PATH group or others may write (with or without a paseo in it), is not started: a fixed failure, the path only in the log; once repaired the run starts the path the lookup found", async () => {
+  const layouts: Array<{
+    what: string;
+    env: NodeJS.ProcessEnv;
+    home: string;
+    part: string;
+    found: string;
+    repair(): void;
+  }> = [];
+  {
+    const { dir, home, env } = host("echo");
+    const bin = join(dir, "bin");
+    chmodSync(bin, 0o775);
+    layouts.push({
+      what: "its folder group may write",
+      env,
+      home,
+      part: bin,
+      found: join(bin, "paseo"),
+      repair: () => chmodSync(bin, 0o755),
+    });
+  }
+  for (const withPaseo of [false, true]) {
+    const { dir, home, env } = host("echo");
+    const early = join(dir, "early");
+    mkdirSync(early);
+    if (withPaseo) paseoFixture(early);
+    chmodSync(early, 0o777);
+    layouts.push({
+      what: `a folder others may write earlier on the PATH, ${withPaseo ? "with" : "without"} a paseo in it`,
+      env: { ...env, PATH: `${early}:${env.PATH}` },
+      home,
+      part: early,
+      found: join(withPaseo ? early : join(dir, "bin"), "paseo"),
+      repair: () => chmodSync(early, 0o755),
+    });
+  }
+  for (const { what, env, home, part, found, repair } of layouts) {
+    const refused = await checkedRun(env, home);
+    assert.deepEqual(refused.result, UNSAFE, what);
+    assert.equal(refused.started, 0, `${what}: nothing started`);
+    assert.deepEqual(refused.lines, [`paseo cli: ${part} is writable by group or others`], `${what}: one log line`);
+    assert.ok(!JSON.stringify(refused.result).includes(part), `${what}: no path in the result`);
+    repair();
+    const repaired = await checkedRun(env, home);
+    assert.deepEqual(repaired.result, ANSWER, `${what}: repaired, it runs`);
+    assert.equal(repaired.started, 1, what);
+    assert.deepEqual(repaired.lines, [], `${what}: nothing logged`);
+    assert.equal(ranAs(home), found, `${what}: the file the lookup found is started`);
+  }
+});
+
+test("PC8: an empty or relative PATH entry before paseo is refused, and nothing starts", async () => {
+  for (const [entry, shown] of [
+    ["", ""],
+    ["bin", "bin"],
+    [".", "."],
+  ] as const) {
+    const { home, env } = host("echo");
+    const refused = await checkedRun({ ...env, PATH: `${entry}:${env.PATH}` }, home);
+    assert.deepEqual(refused.result, UNSAFE, JSON.stringify(entry));
+    assert.equal(refused.started, 0, JSON.stringify(entry));
+    assert.deepEqual(refused.lines, [`paseo cli: ${shown} is not an absolute PATH entry`], JSON.stringify(entry));
+  }
+});
+
+test("PC8: a paseo found nowhere on the PATH is no refusal: it cannot start (ENOENT), and nothing is logged", async () => {
+  const { dir, home, env } = host("echo");
+  const empty = join(dir, "empty");
+  mkdirSync(empty);
+  for (const PATH of [empty, `${empty}:/nonexistent`]) {
+    const missing = await checkedRun({ ...env, PATH }, home);
+    assert.deepEqual(missing.result, { ok: false, why: { kind: "not-started", code: "ENOENT" } }, PATH);
+    assert.deepEqual(missing.lines, [], PATH);
+    assert.equal(missing.started, 0, PATH);
+  }
+  const withoutPath = { ...env };
+  delete withoutPath.PATH;
+  const missing = await checkedRun(withoutPath, home);
+  assert.deepEqual(missing.result, { ok: false, why: { kind: "not-started", code: "ENOENT" } }, "no PATH");
+  assert.deepEqual(missing.lines, [], "no PATH");
 });
 
 // --- PC3: the time limit ---------------------------------------------------------------------------

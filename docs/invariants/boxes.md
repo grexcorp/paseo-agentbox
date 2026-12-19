@@ -428,7 +428,10 @@ cancel or the plugin's stop while the check runs ends the run with nothing start
 gives no list and one log line `box command: <path> <reason>`; an action fails as *could not start* with the one
 log line `box action: <path> <reason>`. The reasons are fixed words: "belongs to another user", "is writable by
 group or others", "is not a regular file", "is not an absolute PATH entry", `cannot be checked (<code>)`, "owner
-cannot be checked on this system". No path and no reason reaches an answer.
+cannot be checked on this system". No path and no reason reaches an answer. The started program gets the path as
+written, or for a bare name as found on the `PATH`, as its argv[0], so a program behind a link sees the name it was
+started by (a script's interpreter is handed the checked file instead, by the system). Paseo's CLI goes through the
+same check by its bare name (PC8).
 
 **Test:**
 
@@ -447,7 +450,8 @@ cannot be checked on this system". No path and no reason reaches an answer.
   its path and why once; once repaired it runs" (`test/box-actions.test.ts`)
 - "B26: a stop that begins while the program check runs starts nothing: the box command", "B26: a cancel while the
   program check runs ends the run with nothing started" (`test/child-run.test.ts`)
+- "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
+  PATH, as its argv[0]: the box command's form and Paseo's CLI's" (`test/child-run.test.ts`)
 
-The tests start the box fixtures from copies in a fresh temp folder (`test/box-fixtures.ts`), since a checkout can
-lie in a folder group or others may write. Paseo's CLI, started by its bare name, is looked up by the spawn and not
-checked yet.
+The tests start the box fixtures and the stand-in for Paseo's CLI from copies in a fresh temp folder
+(`test/box-fixtures.ts`), since a checkout can lie in a folder group or others may write.
