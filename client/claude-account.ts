@@ -5,6 +5,7 @@ import {
   recommend,
   stateFor,
   type AccountState,
+  type CheckError,
   type Reading,
   type Recommendation,
 } from "../shared/claude-model";
@@ -41,8 +42,12 @@ export interface AccountJudgement {
   reason: { text: string; tone: "warning" | "danger" } | null;
   /** Below 70 percent of both limits and lasting until their resets at the recent pace, by the checks alone. */
   room: boolean;
-  /** The account's latest check, whose numbers the card shows; null while it has none. */
-  latest: Reading | null;
+  /** When the account was last checked; null while it has no check. */
+  checkedAt: number | null;
+  /** The numbers of the latest check, which the card's meters show; null while it has none with numbers. */
+  numbers: Extract<Reading, { kind: "ok" }> | null;
+  /** Why the latest check found no numbers; null while it found some or there is none. */
+  checkError: CheckError | null;
   /** The models at a limit of their own while the account is not, by name, with when each is free again. */
   limitedModels: Array<{ model: string; until: number }>;
 }
@@ -92,6 +97,7 @@ export function accountJudge(
   return (name) => {
     const state = stateFor(histories, name, now);
     const standing = standingOf(state, gateway);
+    const latest = histories[name]?.at(-1);
     const checks = status?.models[name] ?? {};
     // The general state once per account, not once per model: the models and the checks have no cap.
     const limitedModels =
@@ -109,7 +115,9 @@ export function accountJudge(
       pill: PILLS[standing],
       reason: reasonOf(state, gateway, now),
       room: hasRoom(state),
-      latest: histories[name]?.at(-1) ?? null,
+      checkedAt: latest?.at ?? null,
+      numbers: latest?.kind === "ok" ? latest : null,
+      checkError: latest?.kind === "error" ? latest.error : null,
       limitedModels,
     };
   };

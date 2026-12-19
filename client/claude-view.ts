@@ -1,4 +1,4 @@
-import { tokenExpiry, usedTone, type AccountState, type Reading, type WindowReading } from "../shared/claude-model";
+import { tokenExpiry, usedTone, type AccountState, type WindowReading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { accountLabel, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { checkErrorShort, GOES_ON_BY_ITSELF, tokenText, windowLabel } from "../shared/claude-texts";
@@ -62,8 +62,8 @@ function meter(label: string, reading: WindowReading | null, runsOut: number | n
   return { label, percent, line: `${reset}${pace}`, tone: usedTone(percent) };
 }
 
-function lineOf(state: AccountState, now: number, latest: Reading | null): string {
-  const checked = latest ? `Checked at ${clock(latest.at, now)}` : "Not checked yet";
+function lineOf(state: AccountState, now: number, checkedAt: number | null): string {
+  const checked = checkedAt !== null ? `Checked at ${clock(checkedAt, now)}` : "Not checked yet";
   if (state.kind !== "ok") return checked;
   if (state.lastsUntil === null) return `${checked}. Lasts until its limits reset.`;
   return `${checked}. At this pace it lasts until ${clock(state.lastsUntil, now)}.`;
@@ -73,9 +73,8 @@ function lineOf(state: AccountState, now: number, latest: Reading | null): strin
 export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): AccountView[] {
   const judge = accountJudge(settings, status, now);
   return settings.accounts.map((account, slot) => {
-    const { state, standing, pill, reason: notice, latest, limitedModels } = judge(account.name);
+    const { state, standing, pill, reason: notice, checkedAt, numbers, limitedModels } = judge(account.name);
     const ok = state.kind === "ok" ? state : null;
-    const numbers = latest?.kind === "ok" ? latest : null;
     const meters = [
       meter("5-hour limit", numbers?.fiveHour ?? null, ok?.fiveHourRunsOut ?? null, now),
       meter("Weekly limit", numbers?.week ?? null, ok?.weekRunsOut ?? null, now),
@@ -103,7 +102,7 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
       token: expiry
         ? { text: `Token ${tokenText(expiry.expiresAt, expiry.daysLeft, now)}`, tone: expiry.tone }
         : { text: "Token date not set: add it to see when the token ends", tone: "ok" },
-      line: lineOf(state, now, latest),
+      line: lineOf(state, now, checkedAt),
       behind: (status?.agents ?? []).filter(
         (a) => a.account === account.name && a.expected !== null && a.expected !== a.account,
       ).length,
@@ -204,8 +203,8 @@ export function claudeTiles(settings: ClaudeSettings, status: ClaudeStatus | nul
     const head = active ? `New agents get ${active.title}` : "New agents get no account from the plugin";
     const line = `${head}. ${room} of ${views.length} ${views.length === 1 ? "account has" : "accounts have"} room.`;
     if (problems.length > 0) {
-      const first = accountJudge(settings, status, now)(problems[0]!.name).latest;
-      const what = first?.kind === "error" ? `: ${checkErrorShort(first.error)}` : "";
+      const error = accountJudge(settings, status, now)(problems[0]!.name).checkError;
+      const what = error !== null ? `: ${checkErrorShort(error)}` : "";
       claude = {
         id: "claude",
         title: "Claude accounts",

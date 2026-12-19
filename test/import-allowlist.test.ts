@@ -581,6 +581,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/capped.ts": ["cappedArray", "cappedRecord"],
     "shared/claude-model.ts": [
       "AccountState",
+      "CheckError",
       "Reading",
       "Recommendation",
       "failedCheck",
@@ -1053,7 +1054,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "boxNameOf",
       "safePreview",
     ],
-    "shared/claude-model.ts": ["AccountState", "Reading", "WindowReading", "tokenExpiry", "usedTone"],
+    "shared/claude-model.ts": ["AccountState", "WindowReading", "tokenExpiry", "usedTone"],
     "shared/claude-rpc.ts": ["ClaudeStatus", "SwitchEvent", "claudeCheckRpc", "claudeReopenRpc", "claudeStatusRpc"],
     "shared/claude-settings.ts": [
       "ACCOUNT_ENV",
@@ -1687,11 +1688,12 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
  * not listed (a box's name, the profiles, the switches and waiting agents of the Claude status) is data a surface
  * shows, not a state it could decide differently.
  * - route: where the job is (the job status's `state`, read where the part's answer becomes a `Known`, and the
- *   document's `activeIn`, both decided by client/sb-phase.ts, MT1), the listener's answer and the notes on the rules
+ *   document's `activeIn`, both decided by client/sb-phase.ts, MT1, and the status as read, `JobRead`), the listener's answer and the notes on the rules
  *   (client/sb-routes.ts, read by client/sb-route-reads.ts).
  * - box: whether the list could be read, the jobs and when it was read, a box's state and a job's (client/box-state.ts,
  *   with the box list's store client/box-list.ts).
- * - account: the checks of each account and of each model (client/claude-account.ts).
+ * - account: the checks of each account and of each model, and whether a check found numbers and why not
+ *   (client/claude-account.ts).
  */
 const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly string[]; homes: readonly string[] }> =
   [
@@ -1700,6 +1702,13 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       holder: "jobStatusRpc",
       fields: ["state"],
       homes: ["client/sb-job-reads.ts:jobKnown", "client/sb-phase.ts"],
+    },
+    // The job's status as read, never `unread` (`jobKnown`): decided by the phase table alone.
+    {
+      file: "client/sb-job-reads.ts",
+      holder: "JobRead",
+      fields: ["state"],
+      homes: ["client/sb-job-reads.ts", "client/sb-phase.ts"],
     },
     {
       file: "shared/switchboard/settings.ts",
@@ -1743,15 +1752,34 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       fields: ["histories", "models"],
       homes: ["client/claude-account.ts"],
     },
+    // A check, as the status holds it and as the shared model takes it: whether it found numbers, and why not.
+    {
+      file: "shared/claude-rpc.ts",
+      holder: "readingSchema",
+      fields: ["kind", "error"],
+      homes: ["client/claude-account.ts"],
+    },
+    {
+      file: "shared/claude-model.ts",
+      holder: "Reading",
+      fields: ["kind", "error"],
+      homes: ["client/claude-account.ts"],
+    },
   ];
 
 /** The raw field `declaration` is, with its homes and as `file:holder.field`; or null. */
 function rawFieldOf(declaration: ts.Declaration): { homes: readonly string[]; field: string } | null {
-  if (!ts.isPropertyAssignment(declaration) || !ts.isIdentifier(declaration.name)) return null;
+  if (
+    !(ts.isPropertyAssignment(declaration) || ts.isPropertySignature(declaration)) ||
+    !ts.isIdentifier(declaration.name)
+  )
+    return null;
   const file = relative(ROOT, declaration.getSourceFile().fileName);
   let holder: string | null = null;
   for (let at: ts.Node | undefined = declaration; at !== undefined; at = at.parent)
     if (ts.isVariableDeclaration(at) && ts.isIdentifier(at.name) && ts.isSourceFile(at.parent.parent.parent))
+      holder = at.name.text;
+    else if ((ts.isInterfaceDeclaration(at) || ts.isTypeAliasDeclaration(at)) && ts.isSourceFile(at.parent))
       holder = at.name.text;
   const name = declaration.name.text;
   const entry = RAW_FIELDS.find((e) => e.file === file && e.holder === holder && e.fields.includes(name));
@@ -1822,6 +1850,8 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
     'import type { BoxJob } from "../shared/box-actions";\n' +
     'import type { ClaudeStatus } from "../shared/claude-rpc";\n' +
     'import type { Known } from "./known";\n' +
+    'import type { JobRead } from "./sb-job-reads";\n' +
+    'import type { Reading } from "../shared/claude-model";\n' +
     "type Listener = z.output<typeof listenerStatusRpc.output>;\n";
   const job = "shared/switchboard/rpc.ts:jobStatusRpc.state";
   const listener = "shared/switchboard/rpc.ts:listenerStatusRpc";
@@ -1839,6 +1869,10 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
     [
       'export const t = ({ activeIn }: Settings) => activeIn === "agent-vault";',
       ["shared/switchboard/settings.ts:settingsSchema.activeIn"],
+    ],
+    [
+      'declare const k: Known<JobRead>;\nexport const t = k.state === "read" && k.value.state === "active";',
+      ["client/sb-job-reads.ts:JobRead.state"],
     ],
     // The listener's answer and the notes on the rules.
     ["declare const l: Listener;\nexport const t = [l.state, l.text];", [`${listener}.state`, `${listener}.text`]],
@@ -1866,6 +1900,14 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
     [
       'declare const c: ClaudeStatus;\nexport const t = [c.histories, c["models"]];',
       ["shared/claude-rpc.ts:claudeStatusSchema.histories", "shared/claude-rpc.ts:claudeStatusSchema.models"],
+    ],
+    [
+      'export const t = (r: Reading) => r.kind === "error" && r.error;',
+      ["shared/claude-model.ts:Reading.kind", "shared/claude-model.ts:Reading.error"],
+    ],
+    [
+      "declare const c: ClaudeStatus;\nexport const t = c.histories;\nexport const u = (r: (typeof t)[string][number]) => r.kind;",
+      ["shared/claude-rpc.ts:claudeStatusSchema.histories", "shared/claude-rpc.ts:readingSchema.kind"],
     ],
     // Look-alikes and fields that are no state: another object's fields of the same names, a read's own state, a
     // box's name, the list's boxes and profiles, the Claude status's switches.
