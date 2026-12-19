@@ -80,7 +80,7 @@ const rivals = (n: number) => [
   ...services(n / 2, "b", "second", (i) => `h${i}.example`),
 ];
 const both = [bundleEntry("first"), bundleEntry("second")];
-/** Bundle `b`: `a-00000` on all `n` hosts, first by name, then `n - 1` members each on one of them, all left out by it. */
+/** Bundle `b`: `a-00000` on all `n` hosts, first by name, then `n - 1` members each on one of them, all left out. */
 const leftOutByFirst = (n: number): CatalogService[] => [
   ...services(1, "a", "b", () =>
     range(n)
@@ -183,24 +183,24 @@ const rows = ({ values, ids, catalog }: ReturnType<typeof vault>) => {
 };
 
 /**
- * The project counts of the rows, half of them with a list of their own; the catalog grows with them, a fifth as long,
- * so a walk of it per row or per list is slow.
+ * The project counts of the rows, half of them with a list of their own; the catalog grows with them, as long, so
+ * every list of its own differs from the others and a walk of the catalog per row or per list is slow.
  */
 const PROJECTS = [1000, 10_000];
 
-test("A11: the Agent Vault tab's project rows are made in linear time: 1000 and 10000 projects, half with a list of their own, on a catalog a fifth as long, in 100 bundles and with each service its own bundle", () => {
+test("A11: the Agent Vault tab's project rows are made in linear time: 1000 and 10000 projects, half with a list of their own, on a catalog as long, in 100 bundles and with each service its own bundle", () => {
   linearOnLongList(
     "the rows, catalog in 100 bundles",
     "projects",
     PROJECTS,
-    (n) => vault(in100Bundles(n / 5), n, n / 2),
+    (n) => vault(in100Bundles(n), n, n / 2),
     rows,
   );
   linearOnLongList(
     "the rows, each service its own bundle",
     "projects",
     PROJECTS,
-    (n) => vault(eachItsOwn(n / 5), n, n / 2),
+    (n) => vault(eachItsOwn(n), n, n / 2),
     rows,
   );
 });

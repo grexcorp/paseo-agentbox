@@ -151,7 +151,7 @@ entry to another):
   one byte" in `test/sb-private-file.test.ts`
 - A9 (`test/assignment.cost.test.ts`, `linearOnLongList`) and A10 (`test/infisical-client.test.ts`)
 - A11 in `test/assignment.cost.test.ts`: "A11: the Agent Vault tab's project rows are made in linear time: 1000 and
-  10000 projects, half with a list of their own, on a catalog a fifth as long, in 100 bundles and with each service its
+  10000 projects, half with a list of their own, on a catalog as long, in 100 bundles and with each service its
   own bundle" and "A11: the Agent Vault tab's bundle count and picker are made in linear time: 1000 and 30000 services
   in 100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own" and "A11: the
   Agent Vault tab's picker on a catalog whose bundles share hosts is made in linear time: 1000 and 30000 services, each

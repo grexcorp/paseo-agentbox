@@ -191,7 +191,7 @@ A row's summary is made once per list on the index (`describeAssignment`), so th
 share a list, cost one run of it together, not one each. A chosen service holds its keys as a set in the run, so a
 member that clashes with a service on many hosts finds the keys they share in its own keys, not in the other's.
 The rows of 1000 and 10000 projects, half with a list of their own (past `MAX_PROJECTS`, which the settings' schema
-holds, not the rows), grow linearly with the projects and a catalog a fifth as long, and the bundle count and the picker
+holds, not the rows), grow linearly with the projects and a catalog as long, and the bundle count and the picker
 with the catalog from `MAX_CATALOG` to thirty times it (on a whole bundle in pairs whose services each have a bundle of
 their own from three to a hundred times it), on a chain of clashes from a fifth of it to twice it (the cap holds at the
 read, invariant A10, not in these views), where the walk per entry, bundle or row grows quadratically: the picker also
@@ -206,8 +206,8 @@ grows linearly with the hosts and members, past `MAX_CATALOG`.
 **Test:**
 
 - "A11: the Agent Vault tab's project rows are made in linear time: 1000 and 10000 projects, half with a list of their
-  own, on a catalog a fifth as long, in 100 bundles and with each service its own bundle"
-  (`test/assignment.cost.test.ts`, `linearOnLongList`)
+  own, on a catalog as long, in 100 bundles and with each service its own bundle" (`test/assignment.cost.test.ts`,
+  `linearOnLongList`)
 - "A11: the Agent Vault tab's bundle count and picker are made in linear time: 1000 and 30000 services in
   100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own"
   (`test/assignment.cost.test.ts`, `linearOnLongList`)
