@@ -50,7 +50,7 @@ import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-acc
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
-import { LaunchWrap, starterLine } from "./launch-wrap";
+import { LaunchWrap, starterLine, type StarterMode } from "./launch-wrap";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
@@ -580,9 +580,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     paseo: PaseoCalls,
     workspaceId: string | null,
     incoming: Record<string, string>,
+    sooner?: Deadline,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
-    const limit = limitOf(hookBudget, "start");
+    const limit = limitOf(hookBudget, "start", sooner);
     let projectId: string | null = null;
     // Set once the settings are loaded; decides what a failure does.
     let entry: Connection | null = null;
@@ -645,11 +646,25 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }
   }
 
+  /** While a starter is named, a start that comes once the stop has begun is refused, so none runs unwrapped. */
+  const closedWhenStopped = () => launchWrap.named;
+
+  /**
+   * The wrap of one start of `hook`, the check held to the hook's own bound (`deadline`); without a starter nothing
+   * waits. With one, `grant` ends by the same bound, so the check and the session together stay within it.
+   */
+  async function wrapOf(hook: string, deadline: Deadline) {
+    if (!launchWrap.named) return undefined;
+    return launchWrap.wrapFor(hook, (work) =>
+      stop.wait(work, deadline, { reject: () => new VaultUnavailableError(logLine`the check did not end in time`) }),
+    );
+  }
+
   host.addHook(
     "agent.open.before",
-    async ({ request }, { paseo }) => {
+    async ({ request }, { paseo, deadline }) => {
       // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
-      const wrap = launchWrap.named ? await launchWrap.wrapFor("agent.open.before") : undefined;
+      const wrap = await wrapOf("agent.open.before", deadline);
       const wrapped = wrap ? { wrap } : {};
       if (request.purpose === "history") return wrap ? { ...request, ...wrapped } : undefined;
       // The Claude account and the session are decided side by side; neither waits for the other.
@@ -658,7 +673,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
           return null;
         }),
-        grant(paseo, request.workspaceId, request.env),
+        grant(paseo, request.workspaceId, request.env, launchWrap.named ? deadline : undefined),
       ]);
       if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
       else manager.untrackAgent(request.agentId);
@@ -666,36 +681,36 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
       return { ...request, env, ...wrapped };
     },
-    { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS) },
+    { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS), closedWhenStopped },
   );
   // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
   // on before the next agent hook.
   host.addHook(
     "terminal.create.before",
-    async ({ request }, { paseo }) => {
+    async ({ request }, { paseo, deadline }) => {
       claude.seen(paseo);
       // A terminal without a command too: Paseo starts the daemon's shell behind the wrap.
-      const wrap = launchWrap.named ? await launchWrap.wrapFor("terminal.create.before") : undefined;
+      const wrap = await wrapOf("terminal.create.before", deadline);
       const wrapped = wrap ? { wrap } : {};
-      const granted = await grant(paseo, request.workspaceId, request.env);
+      const granted = await grant(paseo, request.workspaceId, request.env, launchWrap.named ? deadline : undefined);
       if (!granted) return wrap ? { ...request, ...wrapped } : undefined;
       manager.trackTerminal(granted.projectId, granted.session.id);
       return { ...request, env: granted.env, ...wrapped };
     },
-    { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget },
+    { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget, closedWhenStopped },
   );
   host.addHook(
     "command.run.before",
-    async ({ request }, { paseo }) => {
+    async ({ request }, { paseo, deadline }) => {
       claude.seen(paseo);
       // A worktree's setup and teardown from `paseo.json`: Paseo starts the command's shell behind the wrap.
-      const wrap = launchWrap.named ? await launchWrap.wrapFor("command.run.before") : undefined;
+      const wrap = await wrapOf("command.run.before", deadline);
       const wrapped = wrap ? { wrap } : {};
-      const granted = await grant(paseo, request.workspaceId, request.env);
+      const granted = await grant(paseo, request.workspaceId, request.env, launchWrap.named ? deadline : undefined);
       if (!granted) return wrap ? { ...request, ...wrapped } : undefined;
       return { ...request, env: granted.env, ...wrapped };
     },
-    { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget },
+    { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget, closedWhenStopped },
   );
   host.addHook(
     "workspace.create.after",
@@ -855,7 +870,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Never an error: without a box list the answer says it is not available, and the log says why.
   // The jobs are read after the list, so an action that ended shows with the list it left.
   host.handle(boxesRpc, async () => {
-    const [list, mode] = await Promise.all([boxes.read(), launchWrap.mode()]);
+    const [list, mode] = await Promise.all([
+      boxes.read(),
+      launchWrap.mode().catch((): StarterMode => ({ kind: "refused", reason: logLine`the check could not run` })),
+    ]);
     return { ...list, jobs: boxActions.list(), starter: starterLine(mode) };
   });
 

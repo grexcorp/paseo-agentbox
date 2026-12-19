@@ -438,8 +438,8 @@ cannot be checked on this system". No path and no reason reaches an answer. The 
 written, or for a bare name as found on the `PATH`, as its argv[0], so a program behind a link sees the name it was
 started by (a script's interpreter is handed the checked file instead, by the system). Paseo's CLI goes through the
 same check by its bare name (PC8). An answer to start also says whether every part the check judged (the file, each
-folder and link on its way, each folder of the `PATH`) belongs to root; the hardened starter is called hardened by
-that answer only (LW4).
+folder and link on its way, each folder of the `PATH`) belongs to root; the hardened starter's line in the tab takes
+that answer in (LW4).
 
 **Test:**
 

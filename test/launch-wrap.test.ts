@@ -6,17 +6,19 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import {
   BOX_STARTER_VAR,
+  interpreterOf,
   LaunchWrap,
+  type HardenedFacts,
   STARTER_ARGS,
   STARTER_REFUSED,
   starterLine,
   starterMode,
 } from "../server/launch-wrap";
-import { REFUSAL, type ProgramCheck } from "../server/program-check";
+import { REFUSAL, type FileFacts, type PartFacts, type ProgramCheck } from "../server/program-check";
 import { boxesRpc } from "../shared/rpc";
 import { createHarness, openRequest, boundChecked, until } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
-import { workspace } from "./fake-host";
+import { WRAP_HOOKS, workspace } from "./fake-host";
 import { boxFixture, nodeFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -237,48 +239,170 @@ test("LW4: a starter that passed the check with a part of the daemon's user show
 });
 
 const ok = (allRoot: boolean): ProgramCheck => ({ ok: true, path: "/usr/local/bin/box-enter", found: "/x", allRoot });
+/** A daemon that is not root, and a starter that is no script (or whose interpreters are all root's). */
+const PLAIN: HardenedFacts = { daemonRoot: false, interpretersRoot: true };
 
 test("LW4: the host mode from the variable and the check's answer: hardened only when every part is root's", () => {
-  assert.deepEqual(starterMode(undefined, null), { kind: "none" });
-  assert.deepEqual(starterMode("", null), { kind: "none" });
-  assert.deepEqual(starterMode("box-enter", null), {
+  assert.deepEqual(starterMode(undefined, null, PLAIN), { kind: "none" });
+  assert.deepEqual(starterMode("", null, PLAIN), { kind: "none" });
+  assert.deepEqual(starterMode("box-enter", null, PLAIN), {
     kind: "refused",
     reason: `${BOX_STARTER_VAR} is not an absolute path`,
   });
-  assert.deepEqual(starterMode("/x", ok(true)), { kind: "starter", path: "/usr/local/bin/box-enter", hardened: true });
-  assert.deepEqual(starterMode("/x", ok(false)), {
-    kind: "starter",
-    path: "/usr/local/bin/box-enter",
-    hardened: false,
-  });
-  assert.deepEqual(starterMode("/x", { ok: false, kind: "refused", path: "/usr", reason: REFUSAL.writable }), {
+  const starter = (hardened: boolean) => ({ kind: "starter", path: "/usr/local/bin/box-enter", hardened });
+  assert.deepEqual(starterMode("/x", ok(true), PLAIN), starter(true));
+  assert.deepEqual(starterMode("/x", ok(false), PLAIN), starter(false));
+  // A daemon that runs as root could change a part of root; an interpreter not all root's runs as the starter.
+  assert.deepEqual(starterMode("/x", ok(true), { daemonRoot: true, interpretersRoot: true }), starter(false));
+  assert.deepEqual(starterMode("/x", ok(true), { daemonRoot: false, interpretersRoot: false }), starter(false));
+  assert.deepEqual(starterMode("/x", { ok: false, kind: "refused", path: "/usr", reason: REFUSAL.writable }, PLAIN), {
     kind: "refused",
     reason: `/usr ${REFUSAL.writable}`,
   });
-  assert.deepEqual(starterMode("/x", { ok: false, kind: "notFound", code: "ENOENT" }), {
+  assert.deepEqual(starterMode("/x", { ok: false, kind: "notFound", code: "ENOENT" }, PLAIN), {
     kind: "refused",
     reason: "/x cannot start (ENOENT)",
   });
   assert.equal(starterLine({ kind: "none" }), null);
-  assert.equal(starterLine(starterMode("/x", ok(true))), "hardened");
-  assert.equal(starterLine(starterMode("/x", ok(false))), "boundary");
-  assert.equal(starterLine(starterMode("box-enter", null)), "refused");
+  assert.equal(starterLine(starterMode("/x", ok(true), PLAIN)), "hardened");
+  assert.equal(starterLine(starterMode("/x", ok(false), PLAIN)), "boundary");
+  assert.equal(starterLine(starterMode("box-enter", null, PLAIN)), "refused");
 });
 
-test("LW4: for any variable and check answer, the tab says hardened exactly when the check passed with every part root's", () => {
+test("LW4: for any variable, check answer and facts, the tab says hardened exactly when the check passed with every part root's, the interpreters too, and the daemon is not root", () => {
   const check = fc.oneof(
     fc.boolean().map((allRoot) => ok(allRoot)),
     fc.constant<ProgramCheck>({ ok: false, kind: "refused", path: "/usr", reason: REFUSAL.otherUser }),
     fc.constant<ProgramCheck>({ ok: false, kind: "notFound", code: "ENOENT" }),
   );
+  const facts = fc.record({ daemonRoot: fc.boolean(), interpretersRoot: fc.boolean() });
   fc.assert(
-    fc.property(fc.constantFrom(undefined, "", "box-enter", "/usr/local/bin/box-enter"), check, (value, answer) => {
-      const absolute = value !== undefined && value.startsWith("/");
-      const line = starterLine(starterMode(value, absolute ? answer : null));
-      if (value === undefined || value === "") return line === null;
-      if (!absolute || !answer.ok) return line === "refused";
-      return line === (answer.allRoot ? "hardened" : "boundary");
-    }),
+    fc.property(
+      fc.constantFrom(undefined, "", "box-enter", "/usr/local/bin/box-enter"),
+      check,
+      facts,
+      (value, answer, given) => {
+        const absolute = value !== undefined && value.startsWith("/");
+        const line = starterLine(starterMode(value, absolute ? answer : null, given));
+        if (value === undefined || value === "") return line === null;
+        if (!absolute || !answer.ok) return line === "refused";
+        const hardened = answer.allRoot && !given.daemonRoot && given.interpretersRoot;
+        return line === (hardened ? "hardened" : "boundary");
+      },
+    ),
     propertyOptions({ seed: 20261219, numRuns: 200 }),
   );
+});
+
+/** The programs in `rootFacts`' file system; every other path is a folder. */
+const PROGRAMS = new Set(["/usr/local/bin/box-enter", "/bin/sh", "/usr/bin/python3", "/bin/a1", "/bin/a2", "/bin/a3"]);
+for (const n of [4, 5]) PROGRAMS.add(`/bin/a${n}`);
+
+/** A file system in memory where everything is root's (but `owners`) and safe, for the starter and its interpreters. */
+function rootFacts(owners: Record<string, number> = {}): FileFacts {
+  const facts = (path: string): PartFacts => ({
+    ok: true,
+    type: PROGRAMS.has(path) ? "file" : "directory",
+    uid: owners[path] ?? 0,
+    mode: 0o755,
+  });
+  return {
+    stat: async (path) => facts(path),
+    lstat: async (path) => facts(path),
+    realpath: async (path) => ({ ok: true, path }),
+    executable: async () => true,
+  };
+}
+
+test("LW4: a starter that is a script is hardened only when every interpreter its #! line leads to passes the check with every part root's", async () => {
+  const mode = async (heads: Record<string, string>, owners: Record<string, number> = {}, uid = 1000) =>
+    new LaunchWrap({
+      daemonEnv: { [BOX_STARTER_VAR]: "/usr/local/bin/box-enter" },
+      log: () => {},
+      uid,
+      facts: rootFacts(owners),
+      readHead: async (path) => heads[path] ?? "\x7fELF",
+    }).mode();
+  const hardened = async (...args: Parameters<typeof mode>) => {
+    const answer = await mode(...args);
+    assert.equal(answer.kind, "starter");
+    return answer.kind === "starter" && answer.hardened;
+  };
+  assert.equal(await hardened({}), true);
+  assert.equal(await hardened({ "/usr/local/bin/box-enter": "#!/bin/sh\nexec" }), true);
+  assert.equal(await hardened({ "/usr/local/bin/box-enter": "#! /usr/bin/python3 -I\n" }), true);
+  // An interpreter of the daemon's user, a relative one, one that cannot be read, a chain deeper than Linux follows.
+  assert.equal(
+    await hardened({ "/usr/local/bin/box-enter": "#!/usr/bin/python3\n" }, { "/usr/bin/python3": 1000 }),
+    false,
+  );
+  assert.equal(await hardened({ "/usr/local/bin/box-enter": "#!python3\n" }), false);
+  assert.equal(
+    await new LaunchWrap({
+      daemonEnv: { [BOX_STARTER_VAR]: "/usr/local/bin/box-enter" },
+      log: () => {},
+      uid: 1000,
+      facts: rootFacts(),
+      readHead: () => Promise.reject(new Error("EACCES")),
+    })
+      .mode()
+      .then((m) => m.kind === "starter" && m.hardened),
+    false,
+  );
+  const chain = Object.fromEntries(
+    ["/usr/local/bin/box-enter", "/bin/a1", "/bin/a2", "/bin/a3", "/bin/a4", "/bin/a5"].map((path, i, all) => [
+      path,
+      `#!${all[i + 1] ?? "/bin/sh"}\n`,
+    ]),
+  );
+  assert.equal(await hardened(chain), false);
+  // A daemon that runs as root: nothing is hardened, the check passes as before.
+  assert.equal(await hardened({}, {}, 0), false);
+  assert.equal(interpreterOf("#!/usr/bin/env node\n"), "/usr/bin/env");
+  assert.equal(interpreterOf("\x7fELF"), null);
+});
+
+test("LW2: a check that does not end within the hook's bound refuses the start", async () => {
+  const logs: string[] = [];
+  const hanging = new LaunchWrap({
+    daemonEnv: { [BOX_STARTER_VAR]: "/opt/box-enter" },
+    log: (l) => logs.push(l),
+    uid: 1000,
+  });
+  await assert.rejects(
+    hanging.wrapFor("terminal.create.before", () => Promise.reject(new Error("late"))),
+    (error: Error) => error.message === STARTER_REFUSED,
+  );
+  assert.deepEqual(logs, ["terminal.create.before: box starter refused, nothing starts: the check could not run"]);
+});
+
+test("LW2: with a starter, a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {
+  const starter = starterFixture();
+  for (const [env, closed] of [
+    [{ [BOX_STARTER_VAR]: starter.path, PATH }, true],
+    [{ PATH }, false],
+  ] as const) {
+    const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
+    h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+    const { clock, advance } = manualClock();
+    const stop = createPlugin(h.server, {
+      hostId: "testhost-1234",
+      daemonEnv: env,
+      log: boundChecked(() => {}),
+      dataDir: join(h.dir, "data"),
+      time: clock,
+    });
+    // Paseo dispatched these before the plugin took its hooks away: the vault's handler of each hook, the first one
+    // registered (the Switchboard part's runs after it, so the vault's refusal ends the start).
+    const kept = WRAP_HOOKS.map((hook) => h.hookHandlers().find(([name]) => name === hook)!);
+    await stopOnManualClock(stop, advance);
+    for (const [name, handler] of kept) {
+      const request = STARTS.find(([hook]) => hook === name)![1];
+      const answer = handler({ request: structuredClone(request) });
+      if (closed)
+        await assert.rejects(answer, (e: Error) => e.message.startsWith("Agent Vault: the plugin is stopping"), name);
+      else assert.equal(await answer, undefined, name);
+    }
+    t.diagnostic(`${closed ? "starter" : "no starter"}: ${kept.length} handlers`);
+  }
 });

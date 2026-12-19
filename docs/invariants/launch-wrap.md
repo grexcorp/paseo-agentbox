@@ -25,13 +25,19 @@ A starter the program check refuses (invariant B26), a value that is no absolute
 any failure while the wrap is built starts nothing in any of the three hooks: the hook throws the one sentence
 starting "Agent Vault:", the log gets `<hook>: box starter refused, nothing starts: <reason>`, and no session is
 made.
+The check is held to the hook's own bound, and the session's wait ends by the same bound; a check that does not end
+in time is such a failure.
+While a starter is named, a start that comes once the plugin's stop has begun is refused too, never let through
+without its wrap.
 A provider that cannot start behind a wrap fails the open in Paseo.
 
 **Test:**
 
 - "LW2: a starter the check refuses starts nothing in any hook: the one sentence to Paseo, the fixed reason in the
   log, no session", "LW2: an error while the wrap is built refuses the start too", "LW2: a provider that cannot start
-  behind a wrap fails the open in Paseo" (`test/launch-wrap.test.ts`)
+  behind a wrap fails the open in Paseo", "LW2: a check that does not end within the hook's bound refuses the start",
+  "LW2: with a starter, a start that comes once the plugin's stop has begun is refused, never let through unwrapped"
+  (`test/launch-wrap.test.ts`)
 
 ### LW3
 
@@ -46,14 +52,17 @@ no starter line.
 ### LW4
 
 The tab says hardened only when the starter passed the check and every part the check judged belongs to root (the
-answer of invariant B26); a starter that passed with a part of the daemon's user shows the Stage 1 boundary, a refused
-one the refusal in the danger tone.
+answer of invariant B26), every interpreter its `#!` line leads to (and theirs in turn, as deep as Linux follows)
+passes the same check with every part root's, and the daemon does not run as root.
+Otherwise a starter that passed the check shows the Stage 1 boundary; a refused one shows the refusal in the danger
+tone.
 
 **Test:**
 
 - "LW4: a starter that passed the check with a part of the daemon's user shows the Stage 1 boundary, not hardened",
   "LW4: the host mode from the variable and the check's answer: hardened only when every part is root's", "LW4: for
-  any variable and check answer, the tab says hardened exactly when the check passed with every part root's"
-  (`test/launch-wrap.test.ts`)
+  any variable, check answer and facts, the tab says hardened exactly when the check passed with every part root's,
+  the interpreters too, and the daemon is not root", "LW4: a starter that is a script is hardened only when every
+  interpreter its #! line leads to passes the check with every part root's" (`test/launch-wrap.test.ts`)
 - "LW4: the tab's starter line: hardened or the Stage 1 boundary calm, a refused starter in the danger tone, none
   without a starter" (`test/boxes.view.test.ts`)

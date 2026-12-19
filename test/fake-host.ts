@@ -139,7 +139,10 @@ export interface FakeProvider {
   models?: Array<{ id: string; label: string; isDefault?: boolean }>;
   modes?: Array<{ id: string; label: string }>;
   defaultModeId?: string | null;
-  /** Whether the provider starts its harness behind a plugin's wrap; Paseo's built-in providers all do. */
+  /**
+   * Whether the provider starts its harness behind a plugin's wrap: a listed provider without `true` fails a wrapped
+   * open, as in Paseo; a provider the test lists not at all stands for a built-in one, which all do.
+   */
   launchWrap?: boolean;
 }
 
@@ -792,7 +795,7 @@ export function createHost() {
     // Only a provider whose snapshot entry has `launchWrap: true` applies a wrap; any other fails the open (0.21.1
     // `provider-registry.js`, `LaunchWrapUnsupportedError`).
     const provider = providers.find((p) => p.provider === current.provider);
-    if (current.wrap !== undefined && provider?.launchWrap === false) {
+    if (current.wrap !== undefined && provider !== undefined && provider.launchWrap !== true) {
       throw new Error(`LaunchWrapUnsupportedError: provider ${String(current.provider)} cannot start behind a wrap`);
     }
     return changedOnly && !changed ? undefined : current;

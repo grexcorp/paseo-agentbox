@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Boxes: with `AGENT_VAULT_BOX_STARTER` set in the daemon's environment, every agent, terminal and worktree command
+  starts behind that starter as `<starter> --wrap -- <command>`, checked before each start; a starter that fails the
+  check starts nothing. The Boxes tab says *Hardened* only when the starter and everything on its way belong to root,
+  else it shows the Stage 1 boundary (Setup, "Hardened starter"; invariants LW1 to LW4).
 - Box mode: the daemon reaches Podman over the socket of the host user's Podman service, named by the starter's new
   `--podman-socket`. The starter hands the socket to the boxes' user alone (mode 600) and sets `CONTAINER_HOST` for
   the daemon and every program it starts, so a terminal of the app can enter its box. A box command or starter sets

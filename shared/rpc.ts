@@ -186,6 +186,10 @@ export const deleteCredentialsRpc = defineRpc({
   output: z.object({ removed: z.boolean(), unrevoked: z.number().int().nonnegative().default(0) }),
 });
 
+/** The tab's line about the hardened starter (invariant LW4). */
+export const STARTER_LINES = ["hardened", "boundary", "refused"] as const;
+export type StarterLine = (typeof STARTER_LINES)[number];
+
 /**
  * The boxes the box command lists, read anew for each call (calls at the same time share a read
  * that began after they asked). `available` is false when there is no list: no box command set, or
@@ -193,14 +197,9 @@ export const deleteCredentialsRpc = defineRpc({
  * Standard, read with the list; null when there is no list or the profile list failed (also when
  * the box command knows no profiles), so the app offers no profile or memory change then. `jobs`
  * are the box actions under way and those that ended in the last 10 minutes (one per box, the
- * latest), read after the list. `starter` is the line the tab shows for the hardened starter
- * (`AGENT_VAULT_BOX_STARTER`, server/launch-wrap.ts): `hardened` when every part the program check judged belongs to
- * root, `boundary` when the starter passed the check but a part belongs to the daemon's user, `refused` when the check
- * refused it and nothing starts; null without a starter.
+ * latest), read after the list. `starter` is the tab's line for the hardened starter (server/launch-wrap.ts), null
+ * without one.
  */
-export const STARTER_LINES = ["hardened", "boundary", "refused"] as const;
-export type StarterLine = (typeof STARTER_LINES)[number];
-
 export const boxesRpc = defineRpc({
   name: "agent-vault.boxes",
   input: z.object({}),

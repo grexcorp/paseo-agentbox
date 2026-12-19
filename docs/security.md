@@ -85,11 +85,9 @@ markup, and opens a preview only as an `https://` address, checked again right b
 
 `AGENT_VAULT_BOX_STARTER` is read from the daemon's environment only; no setting names a program, a path or an
 argument, so a connected app cannot pick what every start runs behind. The plugin puts the starter in front of every
-start of the three launch hooks (`server/launch-wrap.ts`) and checks it before each start by invariant B26; a starter
-the check refuses, or any failure while the wrap is built, starts nothing (closed). The tab calls the host hardened
-only when every part the check judged belongs to root; when a part belongs to the daemon's user, whoever runs as that
-user (the daemon, this plugin, a program that broke out of a box onto the host) could swap the starter, and the tab
-says so. The plugin is not the only guard: without it, or with it turned off, Paseo starts agents with its own
+start of the three launch hooks (`server/launch-wrap.ts`, invariant LW1) and fails closed (invariant LW2). Where a
+part of the starter's way belongs to the daemon's user, whoever runs as that user (the daemon, this plugin, a program
+that broke out of a box onto the host) could swap the starter; the tab says *Hardened* only by invariant LW4. The plugin is not the only guard: without it, or with it turned off, Paseo starts agents with its own
 provider command, so a hardened host has to make sure on its own that no agent starts outside a box (for example
 with the starter as Paseo's provider command). Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
 what Paseo runs on the host"); the wrap does not reach those.

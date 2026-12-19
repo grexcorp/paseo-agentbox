@@ -36,7 +36,7 @@ export const BOX_TEXTS = {
   starter: {
     hardened: {
       text: "Hardened: agents start through this computer's box starter",
-      hint: "The starter and every folder on its way belong to the system (root), so nothing running as Paseo can change it.",
+      hint: "The starter, every folder on its way and the program it runs with belong to the system (root), and Paseo does not run as root.",
     },
     boundary: {
       text: "Stage 1: agents start in boxes, but this computer is not hardened",
