@@ -22,8 +22,11 @@ an ID a membership still names.
 - "G1: every change on any valid document gives a valid document, and does what it says or nothing"
 - plus the examples "refused changes leave the document as it is"
 - "renames are made as a whole, checked against the names they end with" and "a new group's ID is not used by a group or
-  a membership"; the dialogs check the limits only with the changes' own predicates (`canAddGroup`, `canMoveKey`): "one
-  home for the limits: the dialogs ask canAddGroup and canMoveKey, which say what addGroup and moveKey do"
+  a membership"; the changes' own predicates (`canAddGroup`, `canMoveKey`) say what the changes do: "one home for the
+  limits: the dialogs ask canAddGroup and canMoveKey, which say what addGroup and moveKey do"
+- the dialogs check the limits only with these predicates: the lint rule `invariant/g1-limits`
+  ([lint-rules/g1-limits.mjs](../../lint-rules/g1-limits.mjs)), run by `npm run lint`, reports a limit's name or a
+  `length` compared with `>=` in the dialogs' module
 
 ### G2
 
