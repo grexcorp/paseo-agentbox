@@ -113,10 +113,10 @@ entry to another):
   dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's
   zone as it is now, and for a time no date holds"
 - B10 in `test/boxes.view.test.ts`: "B10: the view of the projects at the schema's limits is made in a fixed budget:
-  1000, 3000 and 10000 projects with 1000 boxes, 50 profiles, 1000 jobs and the groups at their caps", with "G5: every
-  section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names
-  its group" and "B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only
-  job of that name"
+  1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at
+  their caps", with "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's
+  order, and a row's Move names its group" and "B19: a name with several jobs shows the first one the answer lists at
+  its row, as if it were the only job of that name"
 - B24 in `test/boxes.view.test.ts`: "B24: the Boxes tab's Claude card, services line and New Box check at the schema's
   limits are made in a fixed budget: 1000, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects
   with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects, boxes, jobs and names sent"
@@ -141,8 +141,9 @@ entry to another):
   services every section holds exactly the projects a walk over the projects finds for it, in the list's order, for any
   host and search"
 - N1 in `test/connections.model.test.ts`: "N1: the model is made in linear time: 5000 and 50000 projects, and 20
-  projects with 50 and 2000 services each, grown past their caps, none shared, each project with an account of its own
-  out of 20, each with a token date" (`linearOnLongList` in `test/linear-cost.ts`)
+  projects with 50 and 2000 services each, grown past their caps, every second one shared by all, each list given twice,
+  each project with an account of its own out of 20, each with a token date" (`linearOnLongList` in
+  `test/linear-cost.ts`)
 - `test/same-data.test.ts` (each kind of data, and "sameData: its work is linear in the size of the data: two equal
   lists and Maps of 100,000 entries each, twice a map's at the schema's limits", `linearOnLongList`)
 - "readPrivateFile refuses a file that grows past its limit after the size check, and reads no more than the limit and
@@ -168,10 +169,10 @@ entry to another):
   its hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any
   list, entries twice included" and "A11: the picker offers to take a left-out service instead for the first 10 of a
   drawing, in the order of the cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
-- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile are made in linear time: 1000 and 10000 schedules Paseo
-  lists, with as many of the document's schedules grown past their cap" (`linearOnLongList`), with "RT7: the document's
-  schedules looked up through the map made once are exactly those a walk over them finds: the first of an ID, and no
-  push entry for a blank one"
+- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab, its tile and the Hide Question's write are made in linear time:
+  1000 and 10000 schedules Paseo lists, with as many of the document's schedules and answers grown past their cap"
+  (`linearOnLongList`), with "RT7: the document's schedules looked up through the map made once are exactly those a walk
+  over them finds: the first of an ID, and no push entry for a blank one"
 - TH4 in `test/sb-threads-view.test.ts`: "TH4: the screen and the Messages tab's card are made in linear time: 1000 and
   10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes grown past
   their cap" (`linearOnLongList`)

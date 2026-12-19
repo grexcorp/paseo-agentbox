@@ -893,20 +893,37 @@ test("RT1: every write is safe on any document: refused, it gives the same docum
 
 /**
  * The tab and its tile on `n` schedules Paseo lists (its list has no cap, so the sizes go far past any real host), each
- * with five reports, and as many of the document's schedules, none of them listed, grown past their cap (`MAX_LIST`):
- * the views read the document as given, so a walk over the document's schedules per schedule listed grows with the
- * square of `n`.
+ * with five reports, and as many of the document's schedules and its answers about silent, grown past their cap
+ * (`MAX_LIST`): the views read the document as given, so a walk over the document's schedules per schedule listed
+ * grows with the square of `n`. With them the Hide Question's write, which drops the answers for schedules not listed.
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): Paseo's schedules, the document's schedules and its answers
+ * grow together. The hit at the end or missing: the document's first half are schedules Paseo does not list, its
+ * entries of the listed ones come last. Duplicates: the document holds every listed schedule's ID twice (`runsDoc`
+ * keeps the first). The answers: one for every second listed schedule, up to the most the write keeps, and half as many
+ * as there are schedules for schedules not listed, which the write drops. Shared keys and chains do not apply: the
+ * schedules are looked up by their own ID, and none refers to another.
  */
 const RUNS_SIZES = [1_000, 10_000];
 
-test("RT7: the tab and its tile are made in linear time: 1000 and 10000 schedules Paseo lists, with as many of the document's schedules grown past their cap", () => {
+test("RT7: the tab, its tile and the Hide Question's write are made in linear time: 1000 and 10000 schedules Paseo lists, with as many of the document's schedules and answers grown past their cap", () => {
+  const half = (n: number, item: (i: number) => [string, unknown]) => Array.from({ length: n / 2 }, (_, i) => item(i));
   const list = (n: number) => ({
     values: {
       ...VALUES,
-      schedules: Array.from({ length: n }, (_, i) => ({
-        scheduleId: `own-${i}`,
-        push: i % 2 === 0,
-      })),
+      schedules: [
+        ...half(n, (i) => [`own-${i}`, i % 2 === 0]),
+        ...half(n, (i) => [`sched-${i}`, i % 2 === 0]),
+        ...half(n, (i) => [`sched-${i}`, i % 2 !== 0]),
+      ].map(([scheduleId, push]) => ({ scheduleId, push: push as boolean })),
+      silentConfirmed: Object.fromEntries([
+        // As many listed as the write keeps beside the one it adds, so it writes rather than refuses.
+        ...Array.from({ length: Math.min(n / 2, MAX_LIST - 1) }, (_, i) => [
+          `sched-${2 * i}`,
+          FIVE_REPORTS.lastRun!.at,
+        ]),
+        ...half(n, (i) => [`gone-${i}`, FIVE_REPORTS.lastRun!.at]),
+      ]) as Record<string, string>,
     } satisfies Settings,
     list: {
       listed: true,
@@ -919,9 +936,27 @@ test("RT7: the tab and its tile are made in linear time: 1000 and 10000 schedule
     },
   });
   const status = { state: "read" as const, value: ACTIVE };
-  linearOnLongList("runsView and runsTile", "schedules", RUNS_SIZES, list, ({ values, list: l }) => {
+  // The write runs to its end at each size: it keeps the listed answers and drops the others.
+  for (const n of RUNS_SIZES) {
+    const { values, list: l } = list(n);
+    const written = confirmSilent(
+      values,
+      "sched-1",
+      FIVE_REPORTS.lastRun!.at,
+      l.schedules.map((row) => row.id),
+    );
+    assert.equal(written.problem, null);
+    assert.equal(Object.keys(written.values.silentConfirmed).length, Math.min(n / 2, MAX_LIST - 1) + 1);
+  }
+  linearOnLongList("runsView, runsTile and confirmSilent", "schedules", RUNS_SIZES, list, ({ values, list: l }) => {
     runsView(input({ values, list: l }));
     runsTile(values, { state: "read", value: l }, status, NOW);
+    confirmSilent(
+      values,
+      "sched-1",
+      FIVE_REPORTS.lastRun!.at,
+      l.schedules.map((row) => row.id),
+    );
   });
 });
 

@@ -245,12 +245,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
   host.registerSettings(boxGroupsDefinition);
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
-  const proxyCa = new ProxyCaStore(data, deps.fetchCa ?? fetchProxyCa, now, log, () =>
+  const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
     connection && !connection.settings.caFile ? connection.settings.proxyUrl : null,
   );
   const credentials = new CredentialStore(data);
   let credentialGeneration = 0;
-  const untrusted = new UntrustedStore(data);
+  const untrusted = new UntrustedStore(data, stop);
   // The box command comes from the daemon's environment only, never from the settings. Its runs' deadlines are the
   // lifetime's; the stop kills its runs under way and keeps new ones from starting.
   const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
@@ -418,6 +418,82 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   };
 
   /**
+   * The sessions' part of the stop, registered with its three phases. Read: the stop's turn under the host lock,
+   * exclusively, so sessions being fetched now are revoked too and no launch waiting for the lock gets a session
+   * afterwards; it reads the settings the stop decides with (`nextStart`). Should launches hold the lock past the stop's
+   * time, the turn still runs once they end. Revoke: the rest of that turn, every session and the checks for leftovers
+   * still noted. Report: what the stop revoked, or what may stay active once its time ran out first. Paseo sends SIGTERM
+   * 2 s after asking the plugin to stop; the stop's time (`STOP_BUDGET_MS`) is what fits in that.
+   */
+  let atStop: {
+    /** The whole turn: the read, then the revocations; set once the turn is asked for. */
+    turn?: Promise<{ revoked: number; failed: number }>;
+    /** The connection in use when the turn came; until then, `connection`. */
+    last: Connection | null;
+    /**
+     * What the report after the time is up says: the first decision made, by the turn or, when the time was up before
+     * the turn decided, by the report itself (nothing for the next start). A turn that decides after the report acts on
+     * its own decision.
+     */
+    reported: NextStart | null;
+    /** What the turn revoked, once it has, within the stop's time. */
+    revoked: { revoked: number; failed: number } | null;
+  } | null = null;
+  stop.own("read", (limit) => {
+    let decided!: () => void;
+    const decision = new Promise<void>((resolve) => (decided = resolve));
+    const at: NonNullable<typeof atStop> = { last: null, reported: null, revoked: null };
+    atStop = at;
+    const turn = lock.exclusive(async () => {
+      at.last = connection;
+      // The stop's time ends the read too, so the revocations begin before Paseo ends the process; a turn that
+      // launches held up past it reads within the read's own share.
+      const turnDecision = await nextStart(connection, limit.passed ? undefined : limit);
+      at.reported ??= turnDecision;
+      decided();
+      const { next, replaced } = turnDecision;
+      // Picked after the read: the rest of the stop's time, or a time of its own from now once that is up (launches
+      // held the turn up past it, or it ran out during the read) and the process still runs, so the revocations still
+      // get their chance.
+      const signal = limit.passed ? stop.timeoutSignal(STOP_BUDGET_MS) : limit.signal(Infinity);
+      connection = null;
+      // A connection or credential change this stop overtook: as in that change, the old client never logs in again,
+      // as its credential files may hold the next identity by now.
+      if (replaced) at.last?.vault?.api.retire?.();
+      // The checks still noted (a session request without an answer, the start's own) run now too.
+      const [r] = await Promise.all([
+        manager.revokeAll("the plugin stopped", signal),
+        leftovers.finish(signal, next, at.last?.vault ?? null),
+      ]);
+      return r;
+    });
+    at.turn = turn;
+    // The read has ended once the turn decided, or the turn failed.
+    return Promise.race([decision, turn]);
+  });
+  stop.own("revoke", async () => {
+    const at = atStop;
+    if (at?.turn) at.revoked = await at.turn;
+  });
+  stop.own("report", () => {
+    const at = atStop;
+    if (!at) return;
+    if (!at.revoked) {
+      // The report never waits for the settings: the turn's decision if it is made, otherwise nothing for the next
+      // start.
+      const { next } = (at.reported ??= NOTHING_FOR_NEXT_START);
+      log(
+        next
+          ? logLine`the stop ran out of time before every session was revoked; starts under way may still get a session, which the next start's check for leftovers revokes`
+          : logLine`the stop ran out of time before every session was revoked; starts under way may still get a session, which may stay active until it expires`,
+      );
+      leftovers.report(next, (at.last ?? connection)?.vault ?? null);
+    } else if (at.revoked.revoked > 0) {
+      log(logLine`revoked ${outside(at.revoked.revoked)} session(s) on stop`);
+    }
+  });
+
+  /**
    * Settings changes and credential changes, one after another. A settings change reads the
    * document as saved when its turn comes, so no change puts older settings back in place.
    */
@@ -450,6 +526,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // first settings load, or they would reopen those agents without a session.
   const initialLoad: Promise<void> = applySaved();
   const unsubscribe = settingsHandle.subscribe(() => void applySaved());
+  // Not waited for: the stop's revocations do not wait for it.
+  stop.own("begin", () =>
+    Promise.resolve(unsubscribe()).catch((error: unknown) =>
+      log(logLine`could not end the settings subscription: ${failure(error)}`),
+    ),
+  );
 
   /**
    * Whether a workspace gets no sessions, answered the way launches answer it (metadata and the
@@ -901,6 +983,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     void manager.flushRevokeQueue().catch(() => undefined);
     leftovers.tick();
   });
+  stop.own("begin", stopUpkeep);
 
   /**
    * What the stop leaves to the next start, decided once from the settings as saved: `next`, the
@@ -930,80 +1013,21 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return { next: same ? c.vault : null, replaced: !same };
   }
 
-  async function stopping(): Promise<void> {
-    // From now on no RPC or hook starts and no launch decides on a session (see `forLaunches`);
-    // fetches under way end in their project's turn, and changes waiting for the lock still see the
-    // connection they change.
-    stop.begin();
-    stopUpkeep();
-    // Not awaited: the stop's revocations do not wait for it.
-    Promise.resolve(unsubscribe()).catch((error: unknown) =>
-      log(logLine`could not end the settings subscription: ${failure(error)}`),
-    );
-    // Exclusively: sessions being fetched now are revoked too, and no launch waiting for the lock
-    // gets a session afterwards. Paseo sends SIGTERM 2 s after asking the plugin to stop; revoke
-    // what fits in that time. Should launches hold the lock longer, this still runs once they end.
-    const limit = limitOf(STOP_BUDGET_MS, "stop");
-    // What the report after the time is up says: the first decision made, by the stop's turn or,
-    // when the time was up before the turn decided, by the report itself (nothing for the next
-    // start). A turn that decides after the report acts on its own decision.
-    let reported: NextStart | null = null;
-    // The connection in use when the stop's turn came; until then, `connection`.
-    let last: Connection | null = null;
-    const revoking = lock.exclusive(async () => {
-      last = connection;
-      // The stop's time ends the read too, so the revocations begin before Paseo ends the process;
-      // a turn that launches held up past it reads within the read's own share.
-      const turnDecision = await nextStart(connection, limit.passed ? undefined : limit);
-      reported ??= turnDecision;
-      const { next, replaced } = turnDecision;
-      // Picked after the read: the rest of the stop's time, or a time of its own from now once that
-      // is up (launches held the turn up past it, or it ran out during the read) and the process
-      // still runs, so the revocations still get their chance.
-      const signal = limit.passed ? stop.timeoutSignal(STOP_BUDGET_MS) : limit.signal(Infinity);
-      connection = null;
-      // A connection or credential change this stop overtook: as in that change, the old client
-      // never logs in again, as its credential files may hold the next identity by now.
-      if (replaced) last?.vault?.api.retire?.();
-      // The checks still noted (a session request without an answer, the start's own) run now too.
-      const [r] = await Promise.all([
-        manager.revokeAll("the plugin stopped", signal),
-        leftovers.finish(signal, next, last?.vault ?? null),
-      ]);
-      return r;
-    });
-    const r = await stop.wait(revoking, limit, timeout(logLine`timeout`)).catch(() => null);
-    // RPCs and hooks under way end first, then the writes they handed in (the proxy CA, untrusted
-    // workspaces, Claude account checks), so the next start reads them; the Switchboard part closes
-    // meanwhile. What is still under way when the time is up writes nothing and changes nothing in
-    // Paseo once the stop is over.
-    const written = stop.idle().then(() => Promise.all([proxyCa.idle(), untrusted.idle()]));
-    await stop
-      .wait(Promise.all([written, claude.stop(), switchboard.close()]), limit, timeout(logLine`timeout`))
-      .catch(() => undefined);
-    limit.release();
-    if (!r) {
-      // The report never waits for the settings: the turn's decision if it is made, otherwise
-      // nothing for the next start.
-      const { next } = (reported ??= NOTHING_FOR_NEXT_START);
-      log(
-        next
-          ? logLine`the stop ran out of time before every session was revoked; starts under way may still get a session, which the next start's check for leftovers revokes`
-          : logLine`the stop ran out of time before every session was revoked; starts under way may still get a session, which may stay active until it expires`,
-      );
-      leftovers.report(next, (last ?? connection)?.vault ?? null);
-    } else if (r.revoked > 0) {
-      log(logLine`revoked ${outside(r.revoked)} session(s) on stop`);
-    }
-  }
-
-  // The stop function Paseo calls; named so the source check of P5 finds it.
+  /**
+   * The stop function Paseo calls. From the stop's begin no RPC or hook starts and no launch decides on a session (see
+   * `forLaunches`); fetches under way end in their project's turn, and changes waiting for the lock still see the
+   * connection they change. Each owner registered with the lifetime ends in its phase, all within the stop's time: the
+   * sessions' turn reads and revokes, then the RPCs and hooks under way end and the writes they handed in land (the
+   * proxy CA, untrusted workspaces, Claude account checks) so the next start reads them, while the Switchboard part
+   * closes, then the sessions' report. What is still under way when the time is up writes nothing and changes nothing in
+   * Paseo once the stop is over, also when it ran out of time or failed.
+   */
   return async function stopPlugin() {
+    const limit = limitOf(STOP_BUDGET_MS, "stop");
     try {
-      await stopping();
+      await stop.stopWithin(limit);
     } finally {
-      // Also when the stop ran out of time or failed: nothing lands after it returned.
-      await stop.end();
+      limit.release();
     }
   };
 }

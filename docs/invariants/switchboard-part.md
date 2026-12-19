@@ -11,14 +11,15 @@ on or through its `exec` option.
 
 ### SC1
 
-`createPlugin` starts the part once, after the vault's own hooks, with the plugin's stop, data folder and log; its stop
-awaits the part's `close()` within the stop's time and returns only once it ended.
+`createPlugin` starts the part once, after the vault's own hooks, with the plugin's stop, data folder and log; the part
+registers its `close()` with the plugin's lifetime (`Lifetime.own`, the stop's write phase), and the stop waits for it
+within the stop's time and returns only once it ended.
 The part registers the `messages` document and opens its keys, so a first start's secret lands before the stop is over.
 
 **Test:**
 
 - "createPlugin starts the part once, after the vault's hooks, with the plugin's stop, data folder and log"
-- "a stop runs the part's close() and returns only once it has ended"
+- "a stop runs the close step the part registered and returns only once it has ended"
 - "the plugin's part registers the messages document and opens its keys in the plugin's data folder"
 
 ### SC2

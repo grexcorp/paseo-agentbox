@@ -55,7 +55,8 @@ with an account of its own out of 20 and a token date.
   match or no values cannot be read" and the type test "N1: a document's or a read's value is reached only after the
   check that it was read: still read or not readable has none"
 - "N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown
-  past their caps, none shared, each project with an account of its own out of 20, each with a token date"
+  past their caps, every second one shared by all, each list given twice, each project with an account of its own out of
+  20, each with a token date"
 
 ### N2
 
@@ -478,7 +479,8 @@ odd rows (routes out above where the account's line arrives, routes in below it,
 row, never by trying orders) and a lane of its own left of the projects, the shortest nearest them; a project's node is
 as tall as its ports need (`projectNodeHeight`), a route within it a mark on its node, and a project with a route that
 does not work the Needs a look mark, said by its label; a route's line is in its state's colour (`routeLineColor`).
-A project's ports are laid out in work that grows linearly with its routes: one with 40 routes out against one with 4.
+A project's ports are laid out in work that grows linearly with its routes: one with the cap of routes out (`MAX_LIST`)
+against one with a tenth of them.
 
 **Test:**
 
@@ -508,12 +510,13 @@ A project's ports are laid out in work that grows linearly with its routes: one 
 - in `test/connections.map.test.ts`: "routes on the map: a line from project to project for each route between two
   projects it shows, with its ports, its lane and its state", "N13: route lines on screen: each leaves its sender's left
   edge and reaches its receiver's, on odd rows a port apart from where the account's line arrives, on a lane of its own
-  between the accounts' lanes and the projects, the shortest nearest them", "N13: a project with 40 routes out lays out
-  its ports in linear time, against one with 4" (the view and the lines, `linearOnLongList` in `test/linear-cost.ts`),
-  "the gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each a spacing apart, with a
-  margin between them", "a project's node is as tall as its ports need (projectNodeHeight of the map's ports), the
-  others keep their least height; a route within a project shows by its mark in its state's colour", "a project with a
-  route that does not work: its map node has the Needs a look mark, and its label says so; none without such a route"
+  between the accounts' lanes and the projects, the shortest nearest them", "N13: a project with the cap of routes out
+  lays out its ports in linear time, against one with a tenth of them" (the view and the lines, `linearOnLongList` in
+  `test/linear-cost.ts`), "the gaps with routes: the projects' gap holds the accounts' lanes and a lane per route, each
+  a spacing apart, with a margin between them", "a project's node is as tall as its ports need (projectNodeHeight of the
+  map's ports), the others keep their least height; a route within a project shows by its mark in its state's colour",
+  "a project with a route that does not work: its map node has the Needs a look mark, and its label says so; none
+  without such a route"
 - in `test/look.test.ts`: "L5: on a phone a More line, a tile and the Claude account head put the pill at the left,
   under the text and before the action, never at the right end"
 

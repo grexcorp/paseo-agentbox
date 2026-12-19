@@ -52,11 +52,24 @@ test("boundText keeps text up to its bound as it is, and cuts longer text to its
   );
 });
 
-test("the helpers are linear: up to 1e6 characters of what each takes, between two words", () => {
+/*
+ * Input shapes (docs/classes/more-than-linear-work.md): the text grows. The hit at the end or missing: what a helper
+ * takes runs between two words, is the whole text with no word at all, or stands before the first word (blank lines
+ * for `trimAscii`), so a search for the first or last other character runs to the far end. Shared keys, duplicates and
+ * chains do not apply: a text is one list of characters, with no lookup by key and no reference.
+ */
+test("the helpers are linear: up to 1e6 characters of what each takes, between two words, alone and before the first word", () => {
   linearOnLongText("trimAscii", (n) => ` x${" ".repeat(n)}y `, trimAscii);
+  linearOnLongText("trimAscii, whitespace only", (n) => " ".repeat(n), trimAscii);
+  linearOnLongText("trimAscii, blank lines before the first word", (n) => `${" \n".repeat(n / 2)}x`, trimAscii);
   linearOnLongText(
     "withoutTrailing",
     (n) => `x${"/".repeat(n)}y/`,
+    (t) => withoutTrailing(t, "/"),
+  );
+  linearOnLongText(
+    "withoutTrailing, slashes only",
+    (n) => "/".repeat(n),
     (t) => withoutTrailing(t, "/"),
   );
   linearOnLongText(
