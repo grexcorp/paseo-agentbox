@@ -1,4 +1,4 @@
-import { failedCheck, stateFor, usedTone, type AccountState } from "../shared/claude-model";
+import { failedCheck, hasRoom, stateFor, type AccountState } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { gatewayUrlProblem, type ClaudeSettings } from "../shared/claude-settings";
 import { checkErrorText, limitNotice, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
@@ -37,12 +37,6 @@ export interface AccountJudgement {
 /** Whether accounts are checked at all: a gateway address is set and usable. */
 function gatewaySet(settings: ClaudeSettings): boolean {
   return settings.gatewayUrl !== "" && gatewayUrlProblem(settings.gatewayUrl) === null;
-}
-
-function hasRoom(state: AccountState): boolean {
-  if (state.kind !== "ok") return false;
-  const used = Math.max(state.reading.fiveHour?.used ?? 0, state.reading.week?.used ?? 0);
-  return usedTone(used * 100) === "ok" && state.lastsUntil === null;
 }
 
 function standingOf(state: AccountState, gateway: boolean): Standing {

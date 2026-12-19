@@ -107,11 +107,15 @@ test("the account module judges without a model, as the recommendation does: a m
   assert.equal(judged.standing, "room");
 });
 
+// A share in whole percent, evenly: `fc.double` draws mostly small numbers, so "Running low" (from 70 percent) hardly
+// came up, nor one account with room beside one running low.
+const share = fc.integer({ min: 0, max: 99 }).map((percent) => percent / 100);
+
 const check = fc.record({
   minutesAgo: fc.integer({ min: 0, max: 120 }),
   told: fc.constantFrom("room", "room", "full", "error"),
-  fiveHour: fc.double({ min: 0, max: 0.99, noNaN: true }),
-  week: fc.double({ min: 0, max: 0.99, noNaN: true }),
+  fiveHour: share,
+  week: share,
   error: fc.constantFrom(...CHECK_ERRORS),
 });
 type Check = typeof check extends fc.Arbitrary<infer T> ? T : never;
@@ -128,7 +132,7 @@ function readings(checks: readonly Check[]): Reading[] {
 
 const NAMES = ["work", "private", "spare"] as const;
 
-test("one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is recommended whose pill says At limit or Problem, over random checks and checks with a model", () => {
+test("one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is recommended whose pill says At limit or Problem, nor one Running low while another says Has room, over random checks and checks with a model", () => {
   const account = fc.record({
     checks: fc.array(check, { maxLength: 5 }),
     modelChecks: fc.array(check, { maxLength: 3 }),
@@ -182,6 +186,10 @@ test("one standing per Claude account on every tab: the accounts tab's card, the
           if (name === null) continue;
           const pill = judge(name).pill.word;
           assert.ok(pill !== "At limit" && pill !== "Problem", `${name} is recommended while its pill says ${pill}`);
+          const roomy = s.accounts.find((a) => a.autoSelect && judge(a.name).pill.word === "Has room");
+          if (roomy) {
+            assert.equal(pill, "Has room", `${name} is recommended (${pill}) over ${roomy.name}, which has room`);
+          }
         }
       },
     ),

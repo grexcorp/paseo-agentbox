@@ -310,6 +310,16 @@ export function usedTone(usedPct: number): "ok" | "warning" | "danger" {
   return "ok";
 }
 
+/**
+ * Whether an account has room, the one rule for the pill "Has room" and for the recommendation: fresh numbers with
+ * both shares below Paseo's warning (`usedTone`), and no window running out before its reset.
+ */
+export function hasRoom(state: AccountState): boolean {
+  if (state.kind !== "ok") return false;
+  const used = Math.max(state.reading.fiveHour?.used ?? 0, state.reading.week?.used ?? 0);
+  return usedTone(used * 100) === "ok" && state.lastsUntil === null;
+}
+
 /** A token's end: one year after `claude setup-token` made it. Null when the date is not known. */
 export function tokenExpiry(
   tokenCreated: string,
@@ -456,9 +466,10 @@ export type Recommendation =
 /**
  * The account that lasts longest for new agents. Only accounts that may be chosen automatically,
  * whose newest check is fresh and found no error or limit, and whose token is not about to end.
- * Longest means: no window runs out before its reset, else the latest time one runs out; ties go
- * to the lower weekly share, then the lower five-hour share, then the name. With none left: the
- * account at its limit that is free first.
+ * An account with room (`hasRoom`, the pill's rule) comes before every other, so none with room is
+ * passed over. Within each group, longest means: no window runs out before its reset, else the latest
+ * time one runs out; ties go to the lower weekly share, then the lower five-hour share, then the
+ * name. With none left: the account at its limit that is free first.
  */
 export function recommend(
   accounts: readonly ClaudeAccount[],
@@ -468,7 +479,7 @@ export function recommend(
   view: ModelView | null = null,
 ): Recommendation {
   const candidates = accounts.filter((a) => a.autoSelect && !exclude.includes(a.name) && tokenFit(a, now));
-  const scored: { name: string; lastsUntil: number | null; week: number; fiveHour: number }[] = [];
+  const scored: { name: string; room: boolean; lastsUntil: number | null; week: number; fiveHour: number }[] = [];
   let firstFree: { name: string; at: number } | null = null;
   for (const account of candidates) {
     const state = stateFor(histories, account.name, now, view);
@@ -478,6 +489,7 @@ export function recommend(
     if (state.kind !== "ok") continue;
     scored.push({
       name: account.name,
+      room: hasRoom(state),
       lastsUntil: state.lastsUntil,
       week: state.reading.week?.used ?? 0,
       fiveHour: state.reading.fiveHour?.used ?? 0,
@@ -486,6 +498,7 @@ export function recommend(
   const rank = (t: number | null) => (t === null ? Number.POSITIVE_INFINITY : t);
   scored.sort(
     (a, b) =>
+      Number(b.room) - Number(a.room) ||
       rank(b.lastsUntil) - rank(a.lastsUntil) ||
       a.week - b.week ||
       a.fiveHour - b.fiveHour ||

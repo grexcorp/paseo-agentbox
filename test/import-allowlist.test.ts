@@ -577,7 +577,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/box-groups.ts": ["GROUP_ID_PATTERN", "OTHER_SECTION"],
     "shared/boxes.ts": ["Box", "boxNameOf", "boxesForProjects"],
     "shared/capped.ts": ["cappedArray", "cappedRecord"],
-    "shared/claude-model.ts": ["AccountState", "failedCheck", "stateFor", "usedTone"],
+    "shared/claude-model.ts": ["AccountState", "failedCheck", "hasRoom", "stateFor"],
     "shared/claude-rpc.ts": ["ClaudeStatus"],
     "shared/claude-settings.ts": ["ClaudeSettings", "gatewayUrlProblem"],
     "shared/claude-texts.ts": ["NOT_CHECKED", "NO_GATEWAY", "checkErrorText", "limitNotice"],
