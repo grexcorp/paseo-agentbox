@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A stand-in for Paseo's CLI, started as `paseo` from a test's PATH. It notes each start in
 // $PASEO_HOME/runs (its arguments, one line), writes its pid to $PASEO_HOME/pid and behaves as
-// $PASEO_HOME/behavior says (default echo).
+// $PASEO_HOME/behavior says (default echo). With `paseo` it answers as Paseo, through the same
+// test/switchboard/paseo-schedules.ts as the in-process fake, its schedules kept in $PASEO_HOME/paseo.json.
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,6 +28,23 @@ switch (behavior) {
     );
     process.stdout.write(JSON.stringify({ id: "a0000001", status: "deleted" }));
     break;
+  case "paseo": {
+    // Node strips the types of the shared module itself: this program runs outside the test runner.
+    const { carryOutAsPaseo } = await import("../switchboard/paseo-schedules.ts");
+    const file = join(home, "paseo.json");
+    let state = { schedules: [], counter: 0 };
+    try {
+      state = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      // No schedules yet.
+    }
+    const output = carryOutAsPaseo(state, process.argv.slice(2), new Date().toISOString());
+    writeFileSync(file, JSON.stringify(state));
+    process.stderr.write(output.stderr);
+    process.stdout.write(output.stdout);
+    process.exitCode = output.code;
+    break;
+  }
   case "hang":
     process.stdout.write(MARKER);
     process.stderr.write(MARKER);

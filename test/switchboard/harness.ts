@@ -16,7 +16,8 @@ import type { TestContext } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { DataFolder } from "../../server/data-dir";
-import { PaseoCli, type Exec } from "../../server/paseo-cli";
+import type { GroupRunner } from "../../server/child-run";
+import { PaseoCli } from "../../server/paseo-cli";
 import { Lifetime } from "../../server/lifetime";
 import { REAL_CLOCK, type Clock } from "../../server/time";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
@@ -937,8 +938,8 @@ export interface PartOptions {
   settings?: unknown;
   /** The daemon's environment; by default only `PASEO_HOME`, the host's folder. */
   env?: NodeJS.ProcessEnv;
-  /** Takes the place of the real exec of Paseo's CLI (see `test/switchboard/fake-paseo.ts`). */
-  exec?: Exec;
+  /** Takes the place of the real runner of Paseo's CLI (`runInGroup`) (see `test/switchboard/fake-paseo.ts`). */
+  runner?: GroupRunner;
   /** Any other of the part's deps. */
   deps?: Partial<Omit<SwitchboardDeps, "data" | "stop" | "cli">>;
   /**
@@ -987,10 +988,10 @@ export const CLI_BOUNDS: readonly (keyof Limits)[] = (Object.keys(BOUNDS_A_CLI_C
 
 /**
  * Throws when the part would start a real `paseo` program under a limit of `CLI_BOUNDS` below `PROCESS_START_MS`, as
- * calls not meant to meet it would: a test that needs a shorter limit runs the in-process fake (`exec`).
+ * calls not meant to meet it would: a test that needs a shorter limit runs the in-process fake (`runner`).
  */
 function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessEnv): void {
-  if (options.exec) return;
+  if (options.runner) return;
   const program = (env.PATH ?? "").split(":").some((dir) => dir !== "" && existsSync(join(dir, "paseo")));
   if (!program) return;
   const limits: Partial<Limits> = options.deps?.limits ?? {};
@@ -998,7 +999,7 @@ function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessE
     const ms = limits[name];
     if (ms !== undefined && ms < PROCESS_START_MS) {
       throw new Error(
-        `a ${name} of ${ms} ms with a real paseo program: below ${PROCESS_START_MS} ms only with the in-process fake (exec)`,
+        `a ${name} of ${ms} ms with a real paseo program: below ${PROCESS_START_MS} ms only with the in-process fake (runner)`,
       );
     }
   }
@@ -1047,7 +1048,7 @@ export async function openPart(options: PartOptions = {}): Promise<StartedPart> 
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };
   refuseShortLimitsForPrograms(options, env);
-  const cli = new PaseoCli({ lifetime: stop, env, ...(options.exec ? { exec: options.exec } : {}) });
+  const cli = new PaseoCli({ lifetime: stop, env, ...(options.runner ? { runner: options.runner } : {}) });
   const part = createSwitchboard(stop.host(host.server), {
     data,
     stop,

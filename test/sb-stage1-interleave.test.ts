@@ -146,7 +146,7 @@ for (const says of ["silent", "2 deadline"]) {
         now: () => NOW,
         begin: (call) => (call.argv[1] === "ls" ? turnCall({ op: "schedule.ls" }) : Promise.resolve()),
       });
-      const part = await ready(t, { schedules: [] }, {}, { exec: cli.exec });
+      const part = await ready(t, { schedules: [] }, {}, { runner: cli.runner });
       assert.equal((await part.create()).status, 202);
       const id = cli.schedules[0]!.id;
       return { ...part, cli, run: addAlphaRun(part.host, { scheduleId: id, says }) };

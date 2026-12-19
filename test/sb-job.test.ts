@@ -130,7 +130,7 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
       };
       const { host, close } = await openPart({
         settings,
-        exec: fake.exec,
+        runner: fake.runner,
         time: timer.clock,
         deps: { limits: { portRetryMs: RETRY_MS } },
       });

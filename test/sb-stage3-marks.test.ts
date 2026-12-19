@@ -161,7 +161,7 @@ test("a create with an unclear outcome counts toward the cap: in memory before P
     t,
     { agentSchedules: alphaWith({ cap: 1 }) },
     { limits: { cliMs: CLI_MS } },
-    { exec: paseo.exec },
+    { runner: paseo.runner },
   );
   // The CLI gives up; Paseo makes the schedule only after the next `ls` has printed. Its name and
   // prompt are padded: Paseo's CLI trims both (#82, round trip), and the mark still verifies.
@@ -221,7 +221,7 @@ test("the cap counts a create with an unclear outcome at the decision time: one 
     t,
     { agentSchedules: alphaWith({ cap: 1 }) },
     { limits: { cliMs: CLI_MS } },
-    { exec: paseo.exec },
+    { runner: paseo.runner },
   );
   assert.equal((await create()).status, 404, "the unclear create");
   // The next request begins inside the window; its `ls` takes until the window's end.
@@ -247,7 +247,7 @@ test("a create Paseo carries out at any later time counts toward the cap once Pa
     t,
     { agentSchedules: alphaWith({ cap: 1 }) },
     { limits: { cliMs: CLI_MS } },
-    { host, exec: paseo.exec },
+    { host, runner: paseo.runner },
   );
 
   assert.equal((await create()).status, 404, "the create the CLI gave up on");

@@ -84,6 +84,12 @@ export interface GroupRun {
   cancel(): void;
 }
 
+/**
+ * A runner of programs in this form: a spec in, a run out. `runInGroup` is the real one; Paseo's CLI runner takes one
+ * in this form as its seam (`PaseoCliOptions.runner`), where tests put the in-process fake. Never throws.
+ */
+export type GroupRunner = (spec: GroupRunSpec) => GroupRun;
+
 /** Starts `spec.program` as the module's comment says. Never throws: a program that cannot start ends `cannotStart`. */
 export function runInGroup(spec: GroupRunSpec): GroupRun {
   let cancel = () => {};

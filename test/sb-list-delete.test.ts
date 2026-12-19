@@ -122,7 +122,7 @@ async function heldLists(t: TestContext) {
       return new Promise<void>((resolve) => held.push(resolve));
     },
   });
-  const part = await ready(t, { agentSchedules: { ...ALPHA_ON, ...BETA_ON } }, {}, { exec: cli.exec });
+  const part = await ready(t, { agentSchedules: { ...ALPHA_ON, ...BETA_ON } }, {}, { runner: cli.runner });
   addAgent(part.host, "agent-3", { id: ALPHA.projectId, name: ALPHA.name });
   assert.equal((await part.create()).status, 202);
   assert.deepEqual(
@@ -226,7 +226,7 @@ test("fail closed: when Paseo's list cannot be read, GET /schedules gets the ide
         t,
         {},
         hang ? { limits: { cliMs: 400 } } : {},
-        hang ? { exec: hang.exec } : {},
+        hang ? { runner: hang.runner } : {},
       );
       assert.equal((await create()).status, 202);
       if (hang) hang.plan.ls = "hang";
@@ -350,7 +350,7 @@ test("when Paseo's delete fails or answers in another shape, the answer is 404",
         t,
         {},
         hang ? { limits: { cliMs: 400 } } : {},
-        hang ? { exec: hang.exec } : {},
+        hang ? { runner: hang.runner } : {},
       );
       assert.equal((await create()).status, 202);
       if (hang) hang.plan.delete = "hang";
@@ -678,8 +678,8 @@ test("MT1, A-N1: a delete refused while another program holds the listen port na
 // delete waits for the first bind instead of refusing.
 // The in-process fake answers the delete's list at once, so the delete reaches its decision before that bind.
 test("right after a restart, the settings screen's delete waits for the first bind and deletes", async (t) => {
-  const { paseo, exec } = inProcess();
-  const first = await ready(t, {}, {}, { exec });
+  const { paseo, runner } = inProcess();
+  const first = await ready(t, {}, {}, { runner });
   assert.equal((await first.create()).status, 202);
   await first.stop();
   const settings = {
@@ -689,7 +689,7 @@ test("right after a restart, the settings screen's delete waits for the first bi
     rateLimitPerHour: 100,
     agentSchedules: ALPHA_ON,
   };
-  await start(t, settings, {}, { host: first.host, env: first.env, exec, time: wallAt(first.time.now) });
+  await start(t, settings, {}, { host: first.host, env: first.env, runner, time: wallAt(first.time.now) });
   assert.deepEqual(await first.host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
   assert.deepEqual(
     paseo.schedules.map((s) => s.id),
@@ -723,8 +723,8 @@ function assertStoppedWithin(logs: readonly string[], rpc: string, command: "ls"
 test("when Paseo's list cannot be read, the settings screen lists nothing and says so, within its own CLI time limit", async (t) => {
   // A short RPC limit for the ls that hangs; the create before it runs in the test process, so only that ls meets it.
   const RPC_MS = 300;
-  const { plan, exec } = inProcess();
-  const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: RPC_MS } }, { exec });
+  const { plan, runner } = inProcess();
+  const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: RPC_MS } }, { runner });
   assert.equal((await create()).status, 202);
   plan.ls = "hang";
   const started = Date.now();
@@ -800,8 +800,8 @@ test("when Paseo's delete fails from the settings screen, the RPC fails within i
     await t.test(what, async (t) => {
       // The ls before the delete answers at once in the test process: the delete's share of the
       // RPC's limit is all of it but the RPC's own steps, whatever the machine's load.
-      const { paseo, plan, exec } = inProcess();
-      const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: RPC_MS } }, { exec });
+      const { paseo, plan, runner } = inProcess();
+      const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: RPC_MS } }, { runner });
       assert.equal((await create()).status, 202);
       plan.delete = answer;
       const started = Date.now();
@@ -822,8 +822,8 @@ test("when Paseo's delete fails from the settings screen, the RPC fails within i
 });
 
 test("the settings screen's delete: the ls before it and the delete together stay within the RPC's one time limit", async (t) => {
-  const { plan, exec } = inProcess();
-  const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 1500 } }, { exec });
+  const { plan, runner } = inProcess();
+  const { host, create } = await ready(t, {}, { limits: { cliMs: 60_000, rpcMs: 1500 } }, { runner });
   assert.equal((await create()).status, 202);
   // The ls takes at least 900 ms by the clock of the RPC's deadline (`REAL_CLOCK`), however loaded the machine is.
   plan.lsMs = 900;

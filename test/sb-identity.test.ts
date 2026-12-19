@@ -213,7 +213,7 @@ for (const route of ["POST /message", "GET /schedules", "POST /schedules"] as co
       model: "opus",
       mode: "plan",
     };
-    const part = await readyForSchedules(t, { pairs: [pair] }, {}, { exec: cli.exec });
+    const part = await readyForSchedules(t, { pairs: [pair] }, {}, { runner: cli.runner });
     // One schedule, so that a list has something to give out.
     assert.equal((await part.create()).status, 202);
     const writes = () => ({ schedules: cli.schedules.length, agents: part.host.ops("agent.create").length });
