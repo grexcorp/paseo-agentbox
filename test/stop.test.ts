@@ -1,7 +1,16 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -52,7 +61,6 @@ import {
 } from "./harness";
 import { boxFixture } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
-import { installFakePaseo } from "./switchboard/fake-paseo";
 import { messageOf } from "../shared/one-line";
 
 /*
@@ -1233,14 +1241,20 @@ test("P3: once the stop is over, every write to the data folder and every Paseo 
 });
 
 test("P1: once the stop has begun, a schedule create or delete through Paseo's CLI is refused by the plugin's CLI runner (PC5), answering stopped, and Paseo's CLI does not start", async () => {
-  const fake = installFakePaseo(mkdtempSync(join(tmpdir(), "av-cli-")));
+  // The stand-in program as `paseo` on the PATH, answering as Paseo: the plugin's own runner starts a real program.
+  const dir = mkdtempSync(join(tmpdir(), "av-cli-"));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  symlinkSync(join(FIXTURES, "paseo-cli.mjs"), join(bin, "paseo"));
+  writeFileSync(join(dir, "behavior"), "paseo");
+  const starts = () => readFileSync(join(dir, "runs"), "utf8").split("\n").length - 1;
   // The runner the plugin hands the Switchboard part, the only one that reaches Paseo's schedules.
   let cli: PaseoCli | null = null;
   const { h, stop, boxDir } = start({
     daemonEnv: {
       AGENT_VAULT_BOX_COMMAND: boxFixture("box-hang-noted.mjs"),
-      PATH: `${fake.bin}:${PATH}`,
-      PASEO_HOME: fake.bin,
+      PATH: `${bin}:${PATH}`,
+      PASEO_HOME: dir,
       XDG_RUNTIME_DIR: tmpdir(),
     },
     switchboard: (host, deps) => {
@@ -1263,7 +1277,7 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   const remove = scheduleDeleteArgv("a0000001")!;
   // Before the stop, the runner starts Paseo's CLI.
   assert.deepEqual(await runner.run(remove, CLI_LIMITS), { ok: true, output: { id: "a0000001", status: "deleted" } });
-  const calls = fake.calls().length;
+  const calls = starts();
   assert.equal(calls, 1, "Paseo's CLI ran before the stop");
   const stopping = stop();
   assert.equal(h.hookCount("agent.open.before"), 0, "the stop has begun");
@@ -1271,8 +1285,9 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   const asked = [create, remove, scheduleListArgv()].map((argv) => runner.run(argv, CLI_LIMITS));
   await stopping;
   for (const answer of await Promise.all(asked)) assert.deepEqual(answer, { ok: false, why: { kind: "stopped" } });
-  assert.equal(fake.calls().length, calls, "Paseo's CLI did not start once the stop had begun");
-  assert.deepEqual(fake.schedules(), [], "no schedule created");
+  assert.equal(starts(), calls, "Paseo's CLI did not start once the stop had begun");
+  const kept = join(dir, "paseo.json");
+  assert.deepEqual(existsSync(kept) ? JSON.parse(readFileSync(kept, "utf8")).schedules : [], [], "no schedule created");
 });
 
 test("P1: once the stop has begun, the plugin's settings listeners do nothing", async () => {
