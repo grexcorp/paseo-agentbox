@@ -226,16 +226,13 @@ export interface HookShare {
    */
   boundMs: number;
   /**
-   * The clock whose timers end the handler at its own bound, which the stop measures the bound on: `laterClock` of
-   * the `later` a handler hands to `answerWithin`, when that alone ends it. The monotonic one when not named (a
+   * The clock whose timers end the handler at its own bound, which the stop measures the bound on: one with the timers
+   * of the `later` a handler hands to `answerWithin`, when that alone ends it. The lifetime's when not named (a
    * handler whose own time limits run on it, also in part, as an open's launch time limit). So a test whose `later` fires only when the test fires it measures no
    * bound that nothing in the test ends the handler at, and a busy machine cannot make it pass one.
    */
   clock?: Clock;
 }
-
-/** A clock on the monotonic clock's time whose timers are `later`'s: what a handler that ends through `later` keeps its bound on. */
-export const laterClock = (later: Timer): Clock => ({ now: REAL_CLOCK.now, wall: REAL_CLOCK.wall, timer: later });
 
 /**
  * Registers a hook handler, as `PluginServerContext.addHook` does, with its share of the request
