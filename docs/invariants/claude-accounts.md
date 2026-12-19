@@ -42,7 +42,8 @@ provider, a history view or an untrusted workspace.
 ### C4
 
 The recommendation, and with it every automatic choice, never picks an account that is flagged, at its limit, failing,
-unchecked for 30 minutes or within 7 days of its token's end.
+unchecked for 30 minutes or within 7 days of its token's end. Among the rest, it never passes over an account whose
+pill says *Has room* for one *Running low*: one rule decides both (`hasRoom` in `shared/claude-model.ts`).
 
 **Test:**
 
@@ -50,19 +51,24 @@ unchecked for 30 minutes or within 7 days of its token's end.
 - "C4: a flagged account is never switched to; with no account left, nothing moves and the notice says which is free
   first"
 - "one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is
-  recommended whose pill says At limit or Problem, over random checks and checks with a model"
-  (`test/claude-account.test.ts`)
+  recommended whose pill says At limit or Problem, nor one Running low while another says Has room, over random checks
+  and checks with a model" (`test/claude-account.test.ts`)
+- "the recommendation passes over no account with room: one at 70 percent of its five hours runs low, whatever its
+  week"
 
 ### C5
 
 An agent is moved only with automatic switching on, only off an account at its limit, at most once in 30 minutes, and
-never to the account it is on.
+never to the account it is on. It is moved, and a new agent is given an account, in the recommendation's order (C4):
+an account with room before one running low.
 
 **Test:**
 
 - "C5: a switch only with automatic switching on, only off a full account, at most once per cooldown, never to the same
   account"
 - "C5: a failed turn at the limit moves the agent, opens it again and tells it to go on; not again within the cooldown"
+- "a switch passes over no account with room for one running low"
+- "an open passes over no account with room for one running low"
 
 ### C6
 

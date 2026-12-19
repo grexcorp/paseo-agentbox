@@ -11,6 +11,7 @@ import {
 } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
+import { wallMs } from "./time";
 
 /** How long a run may take; then its process group is killed. After a normal end nothing is killed. */
 export const BOX_TIMEOUT_MS = 5_000;
@@ -43,7 +44,7 @@ export class BoxSource {
   private profilesFailure: string | null = null;
 
   constructor(private readonly options: BoxSourceOptions) {
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? wallMs;
   }
 
   /** A fresh list: calls at the same time share a run, never one that began before they asked. */

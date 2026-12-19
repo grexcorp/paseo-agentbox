@@ -3,6 +3,7 @@ import { withoutTrailing } from "../shared/outside-text";
 import { MAX_CATALOG, type CatalogService } from "../shared/rpc";
 import type { CredentialPair } from "./credentials";
 import { Deadline } from "./deadline";
+import { wallMs } from "./time";
 
 /**
  * A small client for the Infisical endpoints this plugin uses. Every call works with the
@@ -81,7 +82,7 @@ export class InfisicalClient {
 
   constructor(private readonly options: InfisicalOptions) {
     this.fetchImpl = options.fetch ?? fetch;
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? wallMs;
     this.base = withoutTrailing(options.baseUrl, "/");
   }
 

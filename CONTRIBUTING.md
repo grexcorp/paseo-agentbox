@@ -191,7 +191,7 @@ one class meet in a line only when they change the same sentence.
 - [request-without-deadline](docs/classes/request-without-deadline.md): a request of Paseo with no deadline for the
   whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `Lifetime` in
   `server/lifetime.ts` with its deadlines (`server/deadline.ts`), and
-  the source checks in `test/call-budget.test.ts` and `test/deadline-source.test.ts`.
+  the source check in `test/call-budget.test.ts` and the lint rule `invariant/raw-time`.
 - [two-services-one-host](docs/classes/two-services-one-host.md): assignment combinations that end in two services on
   one host; enforced by `expandEntries` and `setSingleService` in `shared/assignment.ts`, with the property tests in
   `test/assignment.properties.test.ts`.
