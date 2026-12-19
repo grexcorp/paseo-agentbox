@@ -371,8 +371,9 @@ export function component(name: string, file = "connections-screen.tsx"): string
 }
 
 /**
- * The host the model is made from: `projects` projects, each with `entries` services of its own, none shared, and an
- * account of its own out of `accounts`, each with a token date, the first one active. By default the lists per project
+ * The host the model is made from: `projects` projects, each with a list of `entries` services, every second one
+ * shared by all projects and the others its own, the list given twice, and an account of its own out of `accounts`,
+ * each with a token date, the first one active. By default the lists per project
  * are at their caps (`MAX_ENTRIES`, `MAX_ACCOUNTS`); a cost test grows them past their caps, and the projects past
  * `MAX_PROJECTS`, as the model reads the settings as given: they are parsed empty, then given the lists.
  */
@@ -386,7 +387,10 @@ export function bigInputs(projects: number, accounts = MAX_ACCOUNTS, entries = M
       ...settingsSchema.parse({}),
       defaultServices: Array.from({ length: entries }, (_, s) => `d${s}`),
       assignments: Object.fromEntries(
-        ids.map((id, p) => [id, Array.from({ length: entries }, (_, s) => `s${p * entries + s}`)]),
+        ids.map((id, p) => {
+          const list = Array.from({ length: entries }, (_, s) => (s % 2 === 0 ? `shared${s}` : `s${p * entries + s}`));
+          return [id, [...list, ...list]];
+        }),
       ),
     },
     claude: {

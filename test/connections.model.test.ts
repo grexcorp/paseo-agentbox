@@ -187,11 +187,17 @@ test("N1: the model has every project of the host once, sorted by title, and cou
  * fortyfold. The accounts stay at their cap (`MAX_ACCOUNTS`), the schema's bound for the class
  * (`docs/classes/more-than-linear-work.md`), which the work's walks over the accounts rely on: the cards of the
  * accounts count each account's projects by a walk over every project's account.
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): the projects and the services per project each grow in their
+ * own case. Shared keys: every second service of each list is shared by all projects (the model's list of services
+ * keeps one of each), and each account is the account of many projects. Duplicates: each list names its services
+ * twice (`assignedServices` keeps one). The hit's place does not apply: the model looks up a project's account and box
+ * in maps and walks every list once, with no lookup that stops. Chains do not apply: no entry refers to another.
  */
 const MODEL_SIZES = [5000, 50_000];
 const SERVICES_SIZES = [MAX_ENTRIES, 40 * MAX_ENTRIES];
 
-test("N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown past their caps, none shared, each project with an account of its own out of 20, each with a token date", () => {
+test("N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown past their caps, every second one shared by all, each list given twice, each project with an account of its own out of 20, each with a token date", () => {
   linearOnLongList(
     "connectionsModel",
     `projects with a service each and ${MAX_ACCOUNTS} accounts`,

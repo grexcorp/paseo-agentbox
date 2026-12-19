@@ -50,7 +50,8 @@ with an account of its own out of 20 and a token date.
   settings document loads or cannot be read: unknown, never none" and "a settings document as Paseo hands it: loading
   while it loads; an error, values that do not match or no values cannot be read"
 - "N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown
-  past their caps, none shared, each project with an account of its own out of 20, each with a token date"
+  past their caps, every second one shared by all, each list given twice, each project with an account of its own out of
+  20, each with a token date"
 
 ### N2
 
