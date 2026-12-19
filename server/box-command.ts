@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
-import { Lifetime } from "./lifetime";
+import { Lifetime, type Owned, type Owners } from "./lifetime";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -53,10 +53,11 @@ export type RunResult =
 export interface BoxCommandOptions {
   daemonEnv: NodeJS.ProcessEnv;
   /**
-   * The plugin's lifetime: each run's deadline is one of its own, and once its stop begins, runs under way are killed
-   * and no run starts. A lifetime of its own on the real clock, which never stops, by default.
+   * The plugin's lifetime, where the command registers to kill its runs under way as the stop begins (after which no run
+   * starts); each run's deadline is one of its own. A lifetime of its own on the real clock, which never stops, by
+   * default.
    */
-  lifetime?: Lifetime;
+  lifetime?: Owners;
 }
 
 /**
@@ -73,13 +74,10 @@ export interface BoxCommandOptions {
 export class BoxCommand {
   private readonly running = new Set<() => void>();
   private stopped = false;
-  private readonly lifetime: Lifetime;
+  private readonly lifetime: Owned;
 
   constructor(private readonly options: BoxCommandOptions) {
-    this.lifetime = options.lifetime ?? new Lifetime();
-    const { signal } = this.lifetime;
-    if (signal.aborted) this.stop();
-    else signal.addEventListener("abort", () => this.stop(), { once: true });
+    this.lifetime = (options.lifetime ?? new Lifetime()).own("begin", () => this.stop());
   }
 
   /** The stop has begun: nothing starts any more. */

@@ -53,10 +53,41 @@ export function timerDelay(ms: number): number {
 export type { Late } from "./deadline";
 
 /**
- * The plugin's lifetime: the stop (`PluginStop`: its moments, its refusals and `host`, which gives each hook handler its
- * share and bound) with the clock it runs on, which also times its deadlines, bounded waits and scheduled tasks.
+ * The phases of the stop after it began, in the order it runs them: the reads the stop decides with, then the
+ * revocations, then the writes handed in (and the parts that close), then what only reports. Each phase starts once
+ * every owner of the one before has ended, or the stop's deadline has passed.
  */
-export class Lifetime extends PluginStop {
+export const STOP_PHASES = ["read", "revoke", "write", "report"] as const;
+
+/** A phase of the stop: `begin`, the moment it begins (`PluginStop.begin`), or one of `STOP_PHASES`. */
+export type StopPhase = "begin" | (typeof STOP_PHASES)[number];
+
+/**
+ * What an owner does in its phase. At `begin` it closes (nothing new starts, runs under way are ended) and waits for
+ * nothing; in the later phases it answers once its work has ended, and the stop waits for that until its deadline,
+ * which the step gets. A step's error is dropped: the stop goes on.
+ */
+export type StopStep<P extends StopPhase> = P extends "begin" ? () => void : (deadline: Deadline) => unknown;
+
+/** What a part that must end with the plugin is handed: only the way to register with the stop, see `own`. */
+export interface Owners {
+  own<P extends StopPhase>(phase: P, step: StopStep<P>): Owned;
+}
+
+/** The lifetime as an owner gets it once registered: its clock, its deadlines and waits, its tasks and the stop's state. */
+export type Owned = Omit<Lifetime, "own" | "stopWithin" | "begin" | "end" | "host">;
+
+/**
+ * The plugin's lifetime: the stop (`PluginStop`: its moments, its refusals and `host`, which gives each hook handler its
+ * share and bound) with the clock it runs on, which also times its deadlines, bounded waits and scheduled tasks, and the
+ * owners registered with it, whose steps the stop runs (`stopWithin`).
+ */
+export class Lifetime extends PluginStop implements Owners {
+  /** The steps registered for each phase after `begin`, in the order they were registered. */
+  private readonly steps = new Map<(typeof STOP_PHASES)[number], Array<(deadline: Deadline) => unknown>>();
+  /** The `begin` steps not yet run. */
+  private readonly closing: Array<() => void> = [];
+
   /**
    * `options.clock` is the one clock of the plugin (the real one by default); `options.budgetTimer` times the request
    * budget alone where a test still hands one in (the clock's timer by default); `options.log` gets the line of a hook
@@ -65,6 +96,49 @@ export class Lifetime extends PluginStop {
   constructor(options: { clock?: Clock; budgetTimer?: Timer; log?: (line: LogText) => void } = {}) {
     const clock = options.clock ?? REAL_CLOCK;
     super({ clock, timer: options.budgetTimer ?? clock.timer, log: options.log });
+  }
+
+  /**
+   * Registers an owner: work that must end with the plugin (a store's writes, a part that closes, the runs of a
+   * program), with the phase of the stop its `step` runs in. Answers the lifetime as the owner uses it: a part is handed
+   * `Owners` alone, so it reaches the clock, its deadlines and the stop's state only by registering. A `begin` step
+   * registered once the stop has begun runs at once; a step of a phase the stop has already started is not waited for.
+   */
+  own<P extends StopPhase>(phase: P, step: StopStep<P>): Owned {
+    if (phase === "begin") {
+      const close = step as StopStep<"begin">;
+      if (this.begun) close();
+      else this.closing.push(close);
+    } else {
+      const later = phase as (typeof STOP_PHASES)[number];
+      const steps = this.steps.get(later) ?? [];
+      steps.push(step as (deadline: Deadline) => unknown);
+      this.steps.set(later, steps);
+    }
+    return this;
+  }
+
+  /** The stop has begun: nothing new starts, and every owner's `begin` step runs, in the order they registered. */
+  override begin(): void {
+    super.begin();
+    for (const close of this.closing.splice(0)) close();
+  }
+
+  /**
+   * The plugin's stop: begins it, runs the steps of each phase in `STOP_PHASES` in turn, side by side within a phase,
+   * each phase waited for until `deadline` has passed, then ends it (`end`), also when a step failed or the deadline
+   * passed. Every step is started, also once the deadline has passed, so each owner closes; it is just not waited for.
+   */
+  async stopWithin(deadline: Deadline): Promise<void> {
+    try {
+      this.begin();
+      for (const phase of STOP_PHASES) {
+        const running = (this.steps.get(phase) ?? []).map((step) => dropped(() => step(deadline)));
+        await deadline.wait(Promise.all(running), { resolve: undefined });
+      }
+    } finally {
+      await this.end();
+    }
   }
 
   /** The clock everything under the lifetime runs on. */
@@ -156,3 +230,12 @@ export class Lifetime extends PluginStop {
 }
 
 const NOTHING = () => undefined;
+
+/** What `step` answers, settled: its value or error dropped, a throw at once too. */
+function dropped(step: () => unknown): Promise<void> {
+  try {
+    return Promise.resolve(step()).then(NOTHING, NOTHING);
+  } catch {
+    return Promise.resolve();
+  }
+}

@@ -28,7 +28,9 @@ handed on under a name of its own; JSX is read by `jsx`, `jsxIn`, `childrenOf` (
 children), `objectOf` and `printed` in the same file, an attribute or a style key by its name and a value as the
 compiler prints it, so the order of attributes and keys, spacing and comments do not count; what each check sees is in
 its comment.
-Parsing now: P5's check of the stop path (`test/stop.test.ts`); OT2's check of every regex in the shipped code and the
+P5's check of the stop path is gone: the stop is built so it can only wait through the stop's deadline
+([stop-await-without-deadline](stop-await-without-deadline.md)).
+Parsing now: OT2's check of every regex in the shipped code and the
 scripts (`test/regex-source.test.ts`); N7's import graph and its settings writes, each with the top-level declaration
 it lies in (`test/connections.list.test.ts`); "D4: every save or reset of a settings document in client/ goes through
 updateDocument or resetDocument" and "one home per text: the failed settings save and reset are each written once, in
@@ -112,10 +114,6 @@ all run by `npm run lint`.
 
 **Covered by:**
 
-- "P5: the stop path's source check finds a parameter of a method, accessor or constructor that shadows the stop's
-  signal", "P5: the stop path's source check reads code after a string with // in it", "P5: the stop path's source
-  check counts an await using as a wait without a deadline", "P5: the stop path's source check finds the stop's deadline
-  assigned through a type assertion or a non-null assertion" (`test/stop.test.ts`)
 - "N7: the read-only check fails on a screen that adds a request through another module's hook", "N7: the read-only
   check fails on a settings write anywhere in the tab's graph, not only in its own modules", "the Connections screen's
   layout checks read code, not text: a rule kept only in a comment and replaced fails each"

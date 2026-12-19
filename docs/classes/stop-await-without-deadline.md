@@ -5,15 +5,24 @@ returning
 
 **How it is handled:**
 
-Every await and every returned call in the stop path's functions (`nextStart`, `stopping` and the stop function in
-`server/plugin.ts`) is bounded by the stop's deadline or, in a turn that begins after the stop's time is up, by a time
-of its own (the settings read: its own share): it goes through the lifetime's bounded wait (`stop.wait`) under the
-stop's deadline, passes the stop's deadline or signal or calls another of these functions.
-A source check over these named functions fails on any other, with `stop.end()` as its one named exception; what the
-functions they call do with the signal is not part of it.
-The details, the settings read's share of the stop's time, and what is left as it is:
-invariant P5.
+By structure, with no source check left.
+The stop is `Lifetime.stopWithin` (`server/lifetime.ts`): every owner of work that must end with the plugin registers
+where it is created (`Lifetime.own`) with a phase of the stop and its step, and the stop runs the phases in order
+(`begin`, then `STOP_PHASES`: the read the stop decides with, the revocations, the writes handed in and the parts that
+close, the report), waiting for each phase only through the stop's deadline, so no step can hold the stop past it.
+A part is handed `Owners`, which offers nothing but `own`, so it reaches the clock and the stop's state only by
+registering: an owner that does not register cannot be built.
+The plugin's stop function (`stopPlugin` in `server/plugin.ts`) makes the deadline and calls `stopWithin`; it lists no
+owner.
+Inside a step, the sessions' turn reads the settings within its own share (`STOP_READ_MS`), and a turn that begins after
+the stop's time is up revokes within a time of its own.
+*Narrowed:* the stop's last step, `PluginStop.end`, waits for the writes under way without a deadline (each a few file
+operations, see P3).
+The details and what is left as it is: invariant P5.
 
 **Covered by:**
 
+- "lifetime: the stop runs its phases in order, each once every owner of the one before has ended, and then is over",
+  "lifetime: an owner that hangs is cut at the stop's deadline, and the later phases still run, as does one whose step
+  fails" (`test/lifetime.test.ts`)
 - P5 (`test/stop.test.ts`)

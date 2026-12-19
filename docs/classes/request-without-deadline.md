@@ -7,6 +7,10 @@ nothing checks it keeps)
 
 **How it is handled:**
 
+By structure: every request passes one place that bounds it, every remaining time is one of the plugin's lifetime, and
+work that runs on past its answer is registered with the lifetime and counted by its stop (`Lifetime.own`,
+`StopState.background`); the tests below hold the values and the two source checks that remain (RB4's registration
+check and `test/deadline-source.test.ts`).
 The budget sits at the one place every registration passes, `PluginStop.host` in `server/stop.ts`:
 `PASEO_REQUEST_BUDGET_MS` (25 s, below Paseo's 30 s).
 An RPC or a usage read answers "The plugin did not answer in time" once it has run out; each hook handler is

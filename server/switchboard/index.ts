@@ -1,6 +1,6 @@
 // The Switchboard part, moved into this plugin: scheduled runs (stage 1), messages between projects
 // (stage 2) and schedules set by agents (stage 3). `createPlugin` starts it once, after the vault's own
-// hooks, and awaits its `close()` in the stop. It reaches Paseo only through the plugin's `PluginHost`
+// hooks; the part registers its `close()` with the plugin's lifetime, whose stop runs it. It reaches Paseo only through the plugin's `PluginHost`
 // (and the `PaseoCalls` its handlers get), files only through the plugin's `DataFolder` and Paseo's CLI
 // only through the plugin's one `PaseoCli`. While the messages document turns the job off here (`activeIn`:
 // `jobAssigned`, invariant MT6), the part changes nothing in Paseo and its RPCs still answer reads (the schedule list
@@ -26,7 +26,7 @@ import {
 import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
 import type { Deadline } from "../deadline";
-import type { Lifetime } from "../lifetime";
+import type { Owned, Owners } from "../lifetime";
 import type { LogText } from "../log-text";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost } from "../stop";
@@ -60,10 +60,11 @@ export interface SwitchboardDeps {
   /** The plugin's data folder; the part's keys are in its `switchboard/`. */
   data: DataFolder;
   /**
-   * The plugin's lifetime: its stop, for background work, and its one clock, which every time of the part runs on (its
-   * deadlines, its dates and the next try of a taken port).
+   * The plugin's lifetime, where the part registers to close in the stop's write phase; then its stop, for background
+   * work, and its one clock, which every time of the part runs on (its deadlines, its dates and the next try of a taken
+   * port).
    */
-  stop: Lifetime;
+  stop: Owners;
   /** The one runner of Paseo's CLI. */
   cli: PaseoCli;
   /** The plugin's log; the part hands it only `LogText`, each line built in `texts.ts`. */
@@ -73,7 +74,7 @@ export interface SwitchboardDeps {
 }
 
 export interface Switchboard {
-  /** Ends the part's work; the plugin's stop awaits it. Never rejects. */
+  /** Ends the part's work; the plugin's stop runs it in its write phase (`SwitchboardDeps.stop`). Never rejects. */
   close(): Promise<void>;
 }
 
@@ -96,7 +97,8 @@ interface RpcTime {
 }
 
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
-  const { log, stop } = deps;
+  const { log } = deps;
+  const stop: Owned = deps.stop.own("write", () => close());
   /** The wall clock of the plugin's lifetime, for the part's dates. */
   const now = (): Date => stop.time.wall();
   const limits: Limits = { ...DEFAULT_LIMITS, ...deps.limits };
@@ -444,12 +446,12 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     return { state };
   });
 
-  return {
-    async close() {
-      // A first start writes the secret; it lands before the stop is over, or not at all. The listener closes when
-      // the stop begins; this waits until it has.
-      await Promise.all([keys, threads]);
-      await stage2.close();
-    },
-  };
+  async function close(): Promise<void> {
+    // A first start writes the secret; it lands before the stop is over, or not at all. The listener closes when
+    // the stop begins; this waits until it has.
+    await Promise.all([keys, threads]);
+    await stage2.close();
+  }
+
+  return { close };
 }
