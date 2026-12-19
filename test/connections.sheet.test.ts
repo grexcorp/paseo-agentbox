@@ -1380,17 +1380,18 @@ const SHEET_CASES: ReadonlyArray<{
 const sheets = (inputs: readonly SheetInputs[]) => inputs.map(sheetView);
 
 /*
- * Input shapes of the N14 sheet test (docs/classes/more-than-linear-work.md). Every list grows in its own case
- * (`SHEET_CASES`): Paseo's projects with its agent schedules, its providers, its models with as many modes, the routes
- * out, the approvals, the records by project and the catalog, the others at their caps. The hit at the end or missing:
- * the sheet is of the last project, the routes' agent is the last provider's last model in the last mode, the default
- * model and the plan mode come last, the service to add is the catalog's last, the approvals name models no list holds,
- * the routes past the projects go to projects Paseo does not list, and the second sheet is of a project no list holds.
- * Shared keys: half of the agent schedules are the sheet's project's, and every route out is the same project's.
- * Duplicates: every provider, model and mode is listed twice (`firstBy` keeps the first). Chains do not apply: no entry
- * refers to another.
+ * Input shapes of the N14 sheet test (docs/classes/more-than-linear-work.md). Every list grows in its own case, the
+ * others short (`SHEET_SHORT`): Paseo's projects with its agent schedules, its providers, its models with as many modes,
+ * the routes out, the approvals, the records by project and the catalog; and the lists a lookup joins grow together
+ * (`SHEET_CASES`), as a walk over one list per entry of another is slow only when both are long. The hit at the end or
+ * missing: the sheet is of the last project, the routes' agent is the last provider's last model in the last mode (or
+ * each its own provider or model, the last first), the default model and the plan mode come last, the service to add is
+ * the catalog's last, the approvals name models no list holds, the routes past the projects go to projects Paseo does
+ * not list, and the second sheet is of a project no list holds. Shared keys: half of the agent schedules are the
+ * sheet's project's, and every route out is the same project's. Duplicates: every provider, model and mode is listed
+ * twice (`firstBy` keeps the first). Chains do not apply: no entry refers to another.
  */
-test("N14: the sheet is made in linear time: 1000 and 10000 projects, 100, 1000 and 10000 models or providers, and the routes out, the approvals, the records by project and the catalog grown ten times past their caps", () => {
+test("N14: the sheet is made in linear time: each list alone from 1000 to 10000, Paseo's projects, providers and models, and the routes out, the approvals, the records by project and the catalog from their caps to ten times past them, and the lists a lookup joins together from 1000 to 30000", () => {
   // The shapes reach their branches: Add the Service checked, the schedules listed, the routes' agent found, the
   // default agent the last model in plan mode, and the removed project's sheet.
   const [listedSheet, removedSheet] = sheets(manySheet(SHEET_CAPS));
@@ -1461,7 +1462,7 @@ const REMOVED_CASES: ReadonlyArray<{
   },
 ];
 
-test("N14: the lines of the removed projects are made in linear time: 1000 and 10000 projects, and the rules each from a removed project and the records by project full of removed ones grown ten times past their caps", () => {
+test("N14: the lines of the removed projects are made in linear time: 1000 and 10000 projects, the rules each from a removed project and the records by project full of removed ones from their caps to ten times past them, and all three together from 1000 to 30000", () => {
   const capped = removedInputs({ projects: 1000, rules: MAX_LIST, records: MAX_PROJECTS });
   assert.equal(removedLines(capped.messages, capped.lists, capped.projects).length, 1 + MAX_PROJECTS);
   const past = removedInputs({ projects: 1000, rules: 10 * MAX_LIST, records: 10 * MAX_PROJECTS });
@@ -1493,7 +1494,7 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
 const PICK_SIZES = [1000, 10_000];
 const TAB_PROJECTS_SIZES = [1000, 10_000, 100_000];
 
-test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 100, 1000 and 10000 providers, models or modes, 100 and 1000 projects with the cap of services and routes, and the routes grown ten times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
+test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 1000 and 10000 providers, models or modes, 100 and 1000 projects with the cap of services and routes, and the routes grown ten times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
   // The provider and the model asked for are the last Paseo lists, so a walk finds them last.
   const byProviders = (p: number) => ({
     lists: manyLists([], p, 1),
