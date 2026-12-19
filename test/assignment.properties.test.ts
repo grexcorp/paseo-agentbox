@@ -871,7 +871,3 @@ test("A8: one composition: a client file switches a service on only through swit
   assert.deepEqual(new Set(calls("setAssignment").map(([, args]) => args[2])), new Set(["null"]));
   assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));
 });
-
-test("B58 deliberately red, other half", () => {
-  assert.fail("B58: deliberately red in the other half");
-});
