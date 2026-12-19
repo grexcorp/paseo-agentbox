@@ -249,7 +249,8 @@ one class meet in a line only when they change the same sentence.
 - [partial-layout-input](docs/classes/partial-layout-input.md): a layout decision taken from a fixed or partial input;
   enforced by `columns` in `client/connections-layout.ts`, with N8's parsed check.
 - [unknown-state](docs/classes/unknown-state.md): unknown or unreadable state; enforced by `resolveWorkspace` in
-  `server/plugin.ts`, the `ResetOffer` type of `client/settings-update.ts` (D5), `Read` and `Listed`.
+  `server/plugin.ts`, the `ResetOffer` type of `client/settings-update.ts` (D5), the client's one load type `Known` of
+  `client/known.ts` (N1), `Read` and `Listed`.
 - [unknown-answered-as-settled](docs/classes/unknown-answered-as-settled.md): a state not known yet answered as a
   settled one; enforced by `portFor` and `settled` in `server/switchboard/stage2.ts` (SC6, TK4, SL6, MT2).
 - [state-per-surface](docs/classes/state-per-surface.md): one state shown by several surfaces that disagree; enforced by

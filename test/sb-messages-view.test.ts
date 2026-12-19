@@ -40,7 +40,8 @@ import {
   tokenView,
   type MessagesReads,
 } from "../client/sb-messages-view";
-import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal, type Known } from "../client/sb-phase";
+import { PHASE_TEXTS, phaseView, phaseWorded, statusPollMs, wordedRefusal } from "../client/sb-phase";
+import type { Known } from "../client/known";
 import { updateChanged, updateDocument, type Updatable } from "../client/settings-update";
 import { listenerFit, uncheckedBy, type ListenerStatus, type RouteReads } from "../client/sb-routes";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
@@ -83,7 +84,7 @@ import { functionIn, initializers, jsxIn, nodesIn, parseSource, printed } from "
 import { ROOT, sourcesIn } from "./sources";
 import { connectionsModel } from "../client/connections-model";
 import { settingsSchema as vaultSchema } from "../shared/settings";
-import { inputs as connectionInputs, ROUTES as CONNECTION_ROUTES, stringsIn } from "./connections.fixtures";
+import { inputs as connectionInputs, ROUTES as CONNECTION_ROUTES, stringsIn, valueOf } from "./connections.fixtures";
 import { connectionsView } from "../client/connections-list";
 import { mapView } from "../client/connections-map";
 import { sheetView } from "../client/connections-sheet-view";
@@ -180,7 +181,7 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
         checklist(values, reads({ status })),
         runsTile(values, listOf([ROW]), status, new Date(0)),
         messagesTile(values, { ...reads({ status }), threads: read([]) }),
-        connectionsModel(connectionInputs({ messages: values, jobStatus: status })),
+        connectionsModel(connectionInputs({ messages: read(values), jobStatus: status })),
       ];
       for (const text of stringsIn(shown)) assert.doesNotMatch(text, /Switchboard/, `${values.activeIn} ${state}`);
     }
@@ -235,12 +236,19 @@ test("MT6: on a new host every surface lets the job be changed, also while the p
   assert.deepEqual([there.key, there.settingsWritable, there.locked], ["fresh", false, PHASE_TEXTS.lockedOff]);
   assert.deepEqual(jobCardView(off, read(statusOf({ state: "inactive" }))).actions, ["turn-on"]);
   // Connections: the routes can be changed, not where the job is turned off.
-  assert.equal(connectionsModel(connectionInputs({ messages: FRESH, jobStatus: ALONE })).job?.settingsWritable, true);
   assert.equal(
-    connectionsModel(connectionInputs({ messages: FRESH, jobStatus: { state: "reading" } })).job?.settingsWritable,
+    connectionsModel(connectionInputs({ messages: read(FRESH), jobStatus: ALONE })).job?.settingsWritable,
     true,
   );
-  assert.equal(connectionsModel(connectionInputs({ messages: off, jobStatus: ALONE })).job?.settingsWritable, false);
+  assert.equal(
+    connectionsModel(connectionInputs({ messages: read(FRESH), jobStatus: { state: "reading" } })).job
+      ?.settingsWritable,
+    true,
+  );
+  assert.equal(
+    connectionsModel(connectionInputs({ messages: read(off), jobStatus: ALONE })).job?.settingsWritable,
+    false,
+  );
 });
 
 test("C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it is read again", () => {
@@ -583,8 +591,8 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
   const vaults = fc.oneof(
     fc
       .record({ prj_web: entries, prj_docs: entries })
-      .map((assignments) => vaultSchema.parse({ defaultServices: [], assignments })),
-    fc.constantFrom("loading" as const, "unreadable" as const),
+      .map((assignments) => read(vaultSchema.parse({ defaultServices: [], assignments }))),
+    fc.constantFrom<MessagesReads["vault"]>({ state: "reading" }, { state: "failed" }),
   );
   const checked = { Working: "done", "Not working": "todo", Checking: "checking", Unknown: "unknown" } as const;
   fc.assert(
@@ -601,13 +609,9 @@ test("one state per route in both tabs: the Messages checklist and tile count a 
       (vault, messagesService, listener, notes) => {
         const values: Settings = { ...ON, messagesService };
         const ruleNotes = read([{ rule: RULE, notes: notes.map((text) => ({ kind: "to-unlisted" as const, text })) }]);
-        const vaultRead: MessagesReads["vault"] =
-          vault === "loading" ? { state: "reading" } : vault === "unreadable" ? { state: "failed" } : read(vault);
-        const item = checklist(values, reads({ vault: vaultRead, listener, notes: ruleNotes })).find(
-          (i) => i.step === "routes",
-        )!;
+        const item = checklist(values, reads({ vault, listener, notes: ruleNotes })).find((i) => i.step === "routes")!;
         const shown = connectionsModel(
-          connectionInputs({ projects: PROJECTS, vault, messages: values, listener, notes: ruleNotes }),
+          connectionInputs({ projects: PROJECTS, vault, messages: read(values), listener, notes: ruleNotes }),
         ).routes!;
         assert.equal(shown.length, 1);
         assert.equal(item.state, checked[shown[0]!.state.word as keyof typeof checked], shown[0]!.state.word);
@@ -637,7 +641,13 @@ test("one state per route in both tabs: the checklist and tile count the routes 
     const values: Settings = { ...ON, pairs };
     const notes = read(pairs.map((rule) => ({ rule, notes: [] })));
     const shown = connectionsModel(
-      connectionInputs({ projects: PROJECTS, vault, messages: values, listener: READS.listener, notes }),
+      connectionInputs({
+        projects: PROJECTS,
+        vault: read(vault),
+        messages: read(values),
+        listener: READS.listener,
+        notes,
+      }),
     ).routes!;
     const working = shown.filter((route) => route.state.word === "Working").length;
     const hint =
@@ -1561,8 +1571,8 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
   ];
   for (const { label, values, status } of phaseCases()) {
     const view = phaseView(values, status);
-    const messages = { ...(CONNECTION_ROUTES.messages as Settings), activeIn: values.activeIn };
-    const given = connectionInputs({ ...CONNECTION_ROUTES, messages, jobStatus: status });
+    const messages = { ...valueOf(CONNECTION_ROUTES.messages), activeIn: values.activeIn };
+    const given = connectionInputs({ ...CONNECTION_ROUTES, messages: read(messages), jobStatus: status });
     const model = connectionsModel(given);
     const opened = new Set(model.projects.map((p) => p.id));
     const sheet = sheetView({
@@ -1688,7 +1698,7 @@ const JOB_READS_ALLOWED = ["sb-messages-edits.ts:saveDraft: activeIn", "sb-messa
 
 test("MT1: the check of where the job is read finds a read of the job's status or the document's activeIn, however it is written, and nothing else", () => {
   const head =
-    'import type { z } from "zod";\nimport type { JobStatus, listenerStatusRpc } from "../shared/switchboard/rpc";\nimport type { Settings } from "../shared/switchboard/settings";\nimport type { Known } from "./sb-phase";\n';
+    'import type { z } from "zod";\nimport type { JobStatus, listenerStatusRpc } from "../shared/switchboard/rpc";\nimport type { Settings } from "../shared/switchboard/settings";\nimport type { Known } from "./known";\n';
   const cases: [string, number][] = [
     ['declare const s: JobStatus;\nexport const t = s.state === "active" ? "a" : "b";', 1],
     ["declare const s: JobStatus | undefined;\nexport const t = s?.state;", 1],

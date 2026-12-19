@@ -31,6 +31,7 @@ import { clock } from "./clock";
 import { count } from "./count";
 import type { ButtonKind } from "./colors";
 import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
+import type { Known } from "./known";
 
 /*
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
@@ -40,9 +41,6 @@ import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
  * profile or memory size only from a change dialog, for a choice the row's select offers. Own
  * groups only sort the rows into sections: no request takes anything from them.
  */
-
-/** The answer of the boxes call as the tab has it: still loading, failed, or the answer. */
-export type BoxesAnswer = BoxesResult | "loading" | "failed";
 
 declare const madeHere: unique symbol;
 /** A request for the action call; only this module makes one, and the screen sends nothing else. */
@@ -95,10 +93,11 @@ function underWay(job: BoxJob, checkedAt: string): boolean {
   return Date.parse(job.endedAt) >= Date.parse(checkedAt);
 }
 
-export function pollMs(answer: BoxesAnswer, tab: TabState): number {
+export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   if (tab.pending.size > 0) return POLL_FAST_MS;
-  if (typeof answer === "string") return POLL_MS;
-  return answer.jobs.some((job) => underWay(job, answer.checkedAt)) ? POLL_FAST_MS : POLL_MS;
+  if (answer.state !== "read") return POLL_MS;
+  const { jobs, checkedAt } = answer.value;
+  return jobs.some((job) => underWay(job, checkedAt)) ? POLL_FAST_MS : POLL_MS;
 }
 
 export type Dot = "on" | "off" | "bad" | "busy";
@@ -190,16 +189,16 @@ export interface Section {
 /** The owner's groups as the tab has them, and the sections collapsed on this device. */
 export interface GroupsState {
   /**
-   * The saved document; null while it loads or when it cannot be read but may be cleared; `unread` when its read
-   * failed, so the groups may be fine and are read again, never cleared.
+   * The saved document: not readable when it is invalid (then `clear` holds the offer to clear it) or when its read
+   * failed (the groups may be fine and are read again, never cleared).
    */
-  saved: BoxGroups | "unread" | null;
+  saved: Known<BoxGroups>;
   /** The offer to clear the saved groups (`resetOffered`: only while they are invalid), else null; opaque here. */
   clear: ResetOffer | null;
   collapsed: ReadonlySet<string>;
 }
 
-export const NO_GROUPS_STATE: GroupsState = { saved: null, clear: null, collapsed: new Set() };
+export const NO_GROUPS_STATE: GroupsState = { saved: { state: "reading" }, clear: null, collapsed: new Set() };
 
 /**
  * The dialog the tab keeps open: the Clear Groups dialog only while the offer to clear the groups holds, so once it
@@ -501,15 +500,15 @@ function sectionsOf(
 
 export function boxesView(
   projects: readonly TabProject[],
-  answer: BoxesAnswer,
+  answer: Known<BoxesResult>,
   now: number,
   tab: TabState = NO_TAB_STATE,
   groups: GroupsState = NO_GROUPS_STATE,
 ): BoxesView {
   // A name the box list has twice is no row's key: the project is ambiguous, the boxes get none.
-  const twice = typeof answer === "string" || !answer.available ? new Set<string>() : namesTwice(answer.boxes);
+  const twice = answer.state !== "read" || !answer.value.available ? new Set<string>() : namesTwice(answer.value.boxes);
   const keys = projectKeys(projects, twice);
-  const saved = groups.saved === "unread" ? null : groups.saved;
+  const saved = groups.saved.state === "read" ? groups.saved.value : null;
   const groupOf = saved === null ? null : groupsOf(saved);
   const place = (group: string | null): Place => ({
     group,
@@ -536,13 +535,13 @@ export function boxesView(
     groupsNotice:
       groups.clear !== null
         ? { text: BOX_TEXTS.groupsUnreadable, clear: BOX_TEXTS.clearGroups }
-        : groups.saved === "unread"
+        : groups.saved.state === "failed"
           ? { text: BOX_TEXTS.groupsUnread, reload: BOX_TEXTS.readGroupsAgain }
           : null,
   });
-  if (answer === "loading" || answer === "failed" || !answer.available) {
+  if (answer.state !== "read" || !answer.value.available) {
     return finish({
-      note: answer === "loading" ? null : BOX_TEXTS.noOverview,
+      note: answer.state === "reading" ? null : BOX_TEXTS.noOverview,
       counts: null,
       updated: null,
       skipped: null,
@@ -564,22 +563,17 @@ export function boxesView(
       pollMs: pollMs(answer, tab),
     });
   }
-  const overview = boxesForProjects(projects, answer.boxes);
-  const jobs = jobsByName(answer.jobs);
+  const list = answer.value;
+  const overview = boxesForProjects(projects, list.boxes);
+  const jobs = jobsByName(list.jobs);
   const rows = overview.projects.map(({ id, match }, index): BoxRow => {
     const { title, rootPath } = projects[index]!;
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: null };
     if (match.kind === "box")
-      return boxRow(
-        base,
-        match.box.name,
-        match.box,
-        activityOf(match.box.name, answer, jobs, tab, true),
-        answer.profiles,
-      );
+      return boxRow(base, match.box.name, match.box, activityOf(match.box.name, list, jobs, tab, true), list.profiles);
     const name = boxNameOf(rootPath);
     if (match.kind === "none" && name !== null)
-      return boxRow(base, name, null, activityOf(name, answer, jobs, tab, true), null);
+      return boxRow(base, name, null, activityOf(name, list, jobs, tab, true), null);
     return {
       ...base,
       name: null,
@@ -603,16 +597,16 @@ export function boxesView(
       },
       box.name,
       box,
-      activityOf(box.name, answer, jobs, tab, false),
-      answer.profiles,
+      activityOf(box.name, list, jobs, tab, false),
+      list.profiles,
     ),
   );
   // A name only a job, a request sent or a refusal knows (a box being made, or one that could not be).
   const shown = new Set([...rows, ...others].map((r) => r.name).filter((n) => n !== null));
-  const known = [...answer.jobs.map((j) => j.name), ...tab.pending.keys(), ...tab.refusals.keys()];
+  const known = [...list.jobs.map((j) => j.name), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, answer, jobs, tab, false);
+    const activity = activityOf(name, list, jobs, tab, false);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(
       boxRow(
@@ -626,9 +620,9 @@ export function boxesView(
   }
   return finish({
     note: null,
-    counts: countsOf(answer.boxes),
-    updated: updatedOf(answer.checkedAt, now),
-    skipped: answer.skipped === 0 ? null : BOX_TEXTS.skipped(answer.skipped),
+    counts: countsOf(list.boxes),
+    updated: updatedOf(list.checkedAt, now),
+    skipped: list.skipped === 0 ? null : BOX_TEXTS.skipped(list.skipped),
     canCreate: true,
     projects: rows,
     others,
@@ -637,11 +631,12 @@ export function boxesView(
 }
 
 /** Names the New Box dialog refuses as taken: boxes in the list and names with a job under way or sent. */
-function takenNames(answer: BoxesAnswer, tab: TabState): Set<string> {
+function takenNames(answer: Known<BoxesResult>, tab: TabState): Set<string> {
   const taken = new Set<string>(tab.pending.keys());
-  if (typeof answer !== "string") {
-    for (const box of answer.boxes) taken.add(box.name);
-    for (const job of answer.jobs) if (underWay(job, answer.checkedAt)) taken.add(job.name);
+  if (answer.state === "read") {
+    const { boxes, jobs, checkedAt } = answer.value;
+    for (const box of boxes) taken.add(box.name);
+    for (const job of jobs) if (underWay(job, checkedAt)) taken.add(job.name);
   }
   return taken;
 }
@@ -658,7 +653,7 @@ export interface NameCheck {
 export function newBoxCheck(
   value: string,
   projects: readonly TabProject[],
-  answer: BoxesAnswer,
+  answer: Known<BoxesResult>,
   tab: TabState,
 ): NameCheck {
   if (value === "") return { message: BOX_TEXTS.nameRule, error: false, request: null };

@@ -27,7 +27,8 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { SETTINGS_TABS, useNav } from "./nav";
 import { useMessagesReads } from "./sb-messages-reads";
-import { phaseView, phaseWorded, type Known, type PhaseView } from "./sb-phase";
+import { phaseView, phaseWorded, type PhaseView } from "./sb-phase";
+import type { Known } from "./known";
 import { threadsCard, THREADS_TEXTS } from "./sb-threads-view";
 import {
   advancedView,
