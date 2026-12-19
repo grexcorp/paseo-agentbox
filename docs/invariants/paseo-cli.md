@@ -1,6 +1,6 @@
 # Paseo CLI
 
-Code: `server/paseo-cli.ts`
+Code: `server/paseo-cli.ts`, `server/program-check.ts`
 
 Paseo's CLI, through which the plugin reaches Paseo's schedules (the Switchboard part lists, creates and deletes
 them), starts only in `server/paseo-cli.ts`. Its seam is the process runner, in the form of `runInGroup` in
@@ -31,9 +31,10 @@ A create is refused exactly when one of these does not hold.
 
 ### PC2
 
-A run starts `paseo` as the PATH it hands on finds it, with exactly the builder's argv, no shell (a prompt with shell
-syntax runs nothing), in `/`, with of the daemon's variables only `PATH`, `HOME` and `PASEO_HOME`, those that are set:
-also not one Node adds from the daemon's own environment (`NODE_V8_COVERAGE`, left out by `childEnv` in
+A run starts `paseo` as the PATH it hands on finds it (looked up and checked by the plugin, PC8), with exactly the
+builder's argv, no shell (a prompt with shell syntax runs nothing), in `/`, with of the daemon's variables only
+`PATH`, `HOME` and `PASEO_HOME`, those that are set: also not one Node adds from the daemon's own environment
+(`NODE_V8_COVERAGE`, left out by `childEnv` in
 `server/child-run.ts`); *narrowed* under Node's permission model as B4 is.
 A process runner put in its place gets the same spec as `runInGroup` (the program `paseo`, the argv, only the allowed
 variables of the daemon's environment with their list, the cap and the run's deadline), and its ends are read as the
@@ -98,7 +99,8 @@ run starts, also not on a runner made after the stop began.
 
 Neither output reaches a failure: it holds fixed words, an exit code, a signal name and at most Paseo's error code from
 `{"error":{"code":…}}` in the shape `^[A-Z][A-Z0-9_]{0,63}$`.
-The runner logs nothing; only a run that succeeds hands its parsed JSON to the caller.
+The runner logs nothing but the one line of a refused program (PC8), which names no output; only a run that succeeds
+hands its parsed JSON to the caller.
 
 **Test:**
 
@@ -117,3 +119,27 @@ Cases it closed: the two runners' allowlist filters, output caps and group kills
 **Test:**
 
 - "PC7: one module starts paseo, names the program and makes its argv"
+
+### PC8
+
+Before each run, `paseo` goes through the program check of `server/child-run.ts` by its bare name, by the rule of
+invariant B26, which holds it once: looked up on the `PATH` the CLI gets, with every `PATH` folder
+searched before the match checked, and started as the file the check passed, never by the name, with the path the
+lookup found as its argv[0]. A refused `paseo` starts nothing and fails as `not-started` with the fixed code
+`UNSAFE`; the path and why go only into the one log line `paseo cli: <path> <reason>`, through the runner's `log`,
+which the plugin hands its log sink. A `paseo` found nowhere on the `PATH`, or no `PATH` at all, is no refusal: it
+fails as `not-started` with `ENOENT`, and nothing is logged. A repaired `paseo` runs from the next run on. *Narrowed*:
+the interpreter a script names (`#!/usr/bin/env node` looks `node` up on the whole `PATH` it gets, also after the
+match) and any program `paseo` starts by name are not checked.
+
+**Test:**
+
+- "PC8: a paseo in a folder group may write, or behind a folder on the PATH group or others may write (with or without
+  a paseo in it), is not started: a fixed failure, the path only in the log; once repaired the run starts the path the
+  lookup found"
+- "PC8: an empty or relative PATH entry before paseo is refused, and nothing starts"
+- "PC8: a paseo found nowhere on the PATH is no refusal: it cannot start (ENOENT), and nothing is logged"
+- "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
+  PATH, as its argv[0]: the box command's form and Paseo's CLI's" (`test/child-run.test.ts`)
+
+The tests start the stand-in from a copy in a fresh temp folder (`paseoFixture` in `test/box-fixtures.ts`).
