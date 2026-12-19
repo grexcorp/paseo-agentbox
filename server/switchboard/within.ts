@@ -1,20 +1,25 @@
-// The one time limit for Paseo calls. Paseo has no way to cancel a call: a read is limited in `reads.ts`, a write
-// through `timedWrite` in `writes.ts`, which states what happens when it completes after its limit. Each call runs
-// under the deadline of the turn or RPC it is made in (`server/deadline.ts`): none begins once that has passed.
+// The part's words for a time limit: a deadline's error (`DeadlineError`, `server/deadline.ts`) as the part's own
+// request error. The limits themselves are the lifetime's (`server/lifetime.ts`): every deadline of the part comes from
+// it, on the plugin's one clock, and a Paseo call runs under one through `Deadline.run`. Paseo has no way to cancel a
+// call: a read is limited in `reads.ts`, a write through `timedWrite` in `writes.ts`, which states what happens when it
+// completes after its limit. None begins once the deadline of the turn or RPC it is made in has passed.
 import { DeadlineError, type Deadline } from "../deadline";
+import type { Lifetime } from "../lifetime";
 import { requestError } from "./texts";
+
+/** What the part takes of the plugin's lifetime for its time limits: deadlines on the plugin's one clock. */
+export type PartTime = Pick<Lifetime, "deadline">;
 
 /** The fixed time-limit error for a deadline's error, any other as it is. */
 const asTimeLimit = (error: unknown): unknown =>
   error instanceof DeadlineError ? requestError.timeLimit(error.ms) : error;
 
 /**
- * `call()`, begun only while `deadline` has not passed, raced against the smaller of `ms` and what is left of it: its
- * answer, or a rejection with the fixed time-limit error once that has passed, at once and without the call when the
- * deadline had passed before it.
+ * `limited`, a call raced against a deadline (`Deadline.run`): its answer, or the fixed time-limit error once that
+ * deadline's limit has passed; any other error as it is.
  */
-export function within<T>(deadline: Deadline, ms: number, call: () => Promise<T>): Promise<T> {
-  return deadline.run(ms, call).catch((error: unknown) => {
+export function within<T>(limited: Promise<T>): Promise<T> {
+  return limited.catch((error: unknown) => {
     throw asTimeLimit(error);
   });
 }

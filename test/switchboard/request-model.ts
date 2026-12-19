@@ -64,7 +64,7 @@ import type fc from "fast-check";
 import { requestText } from "../../server/switchboard/texts";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
 import { inProcessPaseo, type InProcessAnswer, type InProcessCall, type InProcessPaseo } from "./fake-paseo";
-import { createHost, openPart, type FakeAgent, type Host, type PacedCall } from "./harness";
+import { createHost, openPart, wallAt, type FakeAgent, type Host, type PacedCall } from "./harness";
 import {
   TOKEN,
   addAgent,
@@ -704,7 +704,8 @@ export class World {
         host: this.host,
         env: { PASEO_HOME: this.host.dir, PATH: "/nonexistent", PASEO_AGENT_ID: "agent-daemon" },
         exec: this.cli.exec,
-        deps: { now: () => new Date(this.clock), limits: LIMITS },
+        time: wallAt(() => new Date(this.clock)),
+        deps: { limits: LIMITS },
       }),
     );
     this.stopPlugin = () => started.then((part) => part.close());

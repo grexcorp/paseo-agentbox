@@ -47,7 +47,9 @@ A program that cannot start fails with its error code.
 ### PC3
 
 A run answers by its time limit whatever the program does, also when something it started keeps its output open after it
-ended.
+ended, and also when an exec put in its place never answers.
+The time limit is one deadline of the plugin's lifetime (`Lifetime.deadline`), the run's only one: the runner waits on
+it, and the real exec hands the same deadline to its run, so both end on its one timer, on the plugin's one clock.
 However a run ends (an answer, an exit, output that is not JSON, the time limit, too much output, the stop), the
 program's whole process group is killed then, so nothing in that group outlives the run, and the run's pipes are
 released.
@@ -60,7 +62,9 @@ reach it; the pipes it holds are released all the same, so its output reaches no
 - "PC3: a program that never ends is killed at the time limit"
 - "PC3: what the program started is killed with its group also when the program ends first: with an answer, an exit,
   output that is not JSON"
-- "after a stop or the time limit the run's pipes are released, also when a setsid helper holds them"
+- "after a stop or the time limit the run's pipes are released, also when a setsid helper holds them",
+  "a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners",
+  "Paseo's CLI runner ends a run whose exec never answers at the run's deadline: its one limit"
   (`test/child-run.test.ts`)
 
 ### PC4

@@ -264,7 +264,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);
   const lock = new HostLock();
-  const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, now, log);
+  const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, stop, now, log);
   const settingsHandle = host.registerSettings(settingsDefinition);
   // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
   host.registerSettings(boxGroupsDefinition);
@@ -275,9 +275,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const credentials = new CredentialStore(data);
   let credentialGeneration = 0;
   const untrusted = new UntrustedStore(data);
-  // The box command comes from the daemon's environment only, never from the settings. The stop's
-  // signal kills its runs under way and keeps new ones from starting.
-  const boxCommand = new BoxCommand({ daemonEnv, signal: stop.signal });
+  // The box command comes from the daemon's environment only, never from the settings. Its runs' deadlines are the
+  // lifetime's; the stop kills its runs under way and keeps new ones from starting.
+  const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
   const boxes = new BoxSource({ command: boxCommand, log, now });
   const boxActions = new BoxActions({ command: boxCommand, log, now });
   const workspaces = new Map<string, WorkspaceInfo>();
@@ -552,10 +552,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       entry = forLaunches();
       if (!entry) return null;
       const work = (async () => {
-        const lease = await lock.shared(limit.signal);
-        // Past the budget the launch gives up and its lease ends, so from then on it changes no
+        // Past the budget the launch gives up and its lease ends with the limit, so from then on it changes no
         // session state (see `SessionManager.acquire`); a fetch it started keeps a lease of its own.
-        limit.signal.addEventListener("abort", () => lease.release(), { once: true });
+        const lease = await lock.shared(limit.signal);
         try {
           const ws = await resolveWorkspace(paseo, workspaceId);
           projectId = ws.projectId;
@@ -694,7 +693,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     data,
     stop,
     cli: new PaseoCli({ stop, env: daemonEnv }),
-    now: () => new Date(now()),
     log,
   });
 

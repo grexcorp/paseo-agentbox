@@ -12,7 +12,15 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { listenerStatusRpc } from "../../shared/switchboard/rpc";
 import { until } from "../harness";
-import { createHost, startPart, type FakeAgent, type Host, type PartOptions, type StartedPart } from "./harness";
+import {
+  createHost,
+  startPart,
+  wallAt,
+  type FakeAgent,
+  type Host,
+  type PartOptions,
+  type StartedPart,
+} from "./harness";
 import { active } from "./runs";
 
 export const NOW = "2026-12-05T10:00:00.000Z";
@@ -50,6 +58,8 @@ export interface StartOptions {
   exec?: PartOptions["exec"];
   /** The daemon's environment the part and its CLI runner get (`PartOptions.env`). */
   env?: PartOptions["env"];
+  /** The part's clock (`PartOptions.time`); the real one standing at `NOW` on the wall by default. */
+  time?: PartOptions["time"];
 }
 
 /**
@@ -71,7 +81,8 @@ export async function start(
   const part = await startPart(t, {
     host,
     settings,
-    deps: { now: () => new Date(NOW), ...deps },
+    time: options.time ?? wallAt(() => new Date(NOW)),
+    deps,
     ...(options.seed ? { seed: options.seed } : {}),
     ...(options.exec ? { exec: options.exec } : {}),
     ...(options.env ? { env: options.env } : {}),

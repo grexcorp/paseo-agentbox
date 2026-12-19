@@ -1,4 +1,4 @@
-import { timeoutSignal } from "./lifetime";
+import type { Lifetime } from "./lifetime";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
 import { LOG_LINE_MAX } from "../shared/one-line";
@@ -132,7 +132,9 @@ export class SessionManager {
     readonly hostId: string,
     /** The connection in use now. */
     private readonly connection: () => Connection | null,
-    private readonly now: () => number = Date.now,
+    /** The plugin's lifetime: fetches and revocations, also those that outlive the launch's lease, end on its clock. */
+    private readonly lifetime: Lifetime,
+    private readonly now: () => number,
     private readonly log: (text: LogText) => void = () => {},
   ) {}
 
@@ -334,7 +336,7 @@ export class SessionManager {
     try {
       created = await api.createSession(
         { services: chosen, ttl: `${settings.sessionTtlHours}h`, label, metadata },
-        timeoutSignal(MINT_TIMEOUT_MS),
+        this.lifetime.timeoutSignal(MINT_TIMEOUT_MS),
       );
     } catch (error) {
       // Infisical refused the request (4xx): no session exists. Otherwise one may, also after a
@@ -508,7 +510,7 @@ export class SessionManager {
       queued.map(async (s) => {
         try {
           if (s.activeUntil === null || s.activeUntil > this.now()) {
-            await s.api.revokeSession(s.id, signal ?? timeoutSignal(MINT_TIMEOUT_MS));
+            await s.api.revokeSession(s.id, signal ?? this.lifetime.timeoutSignal(MINT_TIMEOUT_MS));
           }
           return { id: s.id, failed: false as const };
         } catch (error) {

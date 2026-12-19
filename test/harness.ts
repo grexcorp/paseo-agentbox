@@ -350,6 +350,16 @@ export const UNTIL_TIMEOUT_MS = 15_000;
  */
 export const PROCESS_START_MS = 10_000;
 
+/** Whether the process `pid` still runs. */
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Waits until `holds()` is true, asking every `everyMs`; fails the test with `what` once `timeoutMs`
  * has passed. When to use it: docs/classes/fixed-sleep-tests.md.
