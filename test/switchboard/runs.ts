@@ -161,8 +161,8 @@ export const turnCall = (call: PacedCall): Promise<void> => turnTakes(call);
 
 /**
  * Fires `agent.turn.after` with `event` and hands `each` every call its handlers make, with its index, before the
- * call takes effect: each call the fake host paces (`paced` in `harness.ts`, the settings reads included), each
- * page of the agent list and each call handed in through `turnCall`. The calls of other work of the part meanwhile (stage 2's start, and what `each` sets
+ * call takes effect: each call the fake host paces (`paced` in test/fake-host.ts, the settings reads and each page of
+ * the agent list included) and each call handed in through `turnCall`. The calls of other work of the part meanwhile (stage 2's start, and what `each` sets
  * off) are left out. Resolves to the calls, in order.
  */
 export async function fireTurn(
@@ -177,11 +177,6 @@ export async function fireTurn(
     // Outside the turn: what `each` sets off (the part following a settings change) is not the turn's.
     await inTurn.exit(() => each(call, calls.length - 1));
   };
-  const list = host.paseo.agents.list;
-  host.paseo.agents.list = async (options?: Parameters<typeof list>[0]) => {
-    await seen({ op: "agents.list" });
-    return list(options);
-  };
   host.paced.by = seen;
   turnTakes = seen;
   try {
@@ -189,7 +184,6 @@ export async function fireTurn(
   } finally {
     turnTakes = async () => {};
     host.paced.by = null;
-    host.paseo.agents.list = list;
   }
   return calls;
 }

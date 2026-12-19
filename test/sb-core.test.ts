@@ -594,15 +594,15 @@ test(
     }).on(paseo);
     seedRun(host);
     for (const name of [
-      "refresh",
-      "listAgents",
-      "listProjects",
-      "providers",
-      "timeline",
-      "workspace",
-      "settingsRead",
+      "agent.refresh",
+      "agents.list",
+      "projects.list",
+      "providers.snapshot",
+      "agentTimeline.refetch",
+      "workspace.refresh",
     ] as const)
       host.hang[name] = true;
+    host.late["settings.read"] = true;
 
     const agent = await reads.agent("run-1");
     assert.equal(agent.state, "unread");
@@ -621,6 +621,6 @@ test(
     assert.equal(settings.state, "unread");
     assert.deepEqual(await reads.scheduleList(), { ok: false, why: { kind: "timed-out", ms: 50 } });
     assert.equal(fake.calls[0]?.killed, true, "the CLI call was killed at its time limit");
-    host.releaseSettingsReads();
+    host.release("settings.read");
   },
 );

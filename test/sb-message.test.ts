@@ -86,7 +86,7 @@ async function ready(
 }
 
 const created = (host: { ops(op: string): Array<{ arg?: unknown }> }) =>
-  host.ops("agent.create").map((c) => c.arg as Record<string, any>);
+  host.ops("agents.create").map((c) => c.arg as Record<string, any>);
 /** The texts sent into agents, in order: the framed prompts. */
 const prompts = (host: { ops(op: string): Array<{ arg?: unknown }> }) =>
   host.ops("agent.send").map((c) => (c.arg as { text: string }).text);
@@ -332,8 +332,8 @@ test("the text reaches the new agent only after the placement check and the reco
   const thread = JSON.parse((await message({ to: "Beta", text })).body).thread;
   assert.equal(created(host)[0]!.prompt, undefined, "no prompt in the create call");
   assert.ok(!JSON.stringify(created(host)[0]).includes(text), "the text is nowhere in the create call");
-  const order = host.calls.filter((c) => c.op === "agent.create" || c.id === thread).map((c) => c.op);
-  assert.deepEqual(order, ["agent.create", "agent.refresh", "agent.setMetadata", "agent.refresh", "agent.send"]);
+  const order = host.calls.filter((c) => c.op === "agents.create" || c.id === thread).map((c) => c.op);
+  assert.deepEqual(order, ["agents.create", "agent.refresh", "agent.setMetadata", "agent.refresh", "agent.send"]);
   const sent = host.ops("agent.send");
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.id, thread);
@@ -366,8 +366,8 @@ test("an agent Paseo places outside project B gets no thread record and no text;
 for (const how of ["fails", "does not finish in time"] as const) {
   test(`if sending the text ${how}, the agent is archived, the answer is the same 404, and it is logged`, async (t) => {
     const { host, message, refusal } = await ready(t, {}, { limits: { paseoCallMs: 100 } });
-    if (how === "fails") host.fail.send = true;
-    else host.hang.send = true;
+    if (how === "fails") host.fail["agent.send"] = true;
+    else host.hang["agent.send"] = true;
     const before = host.logs.length;
     const reply = await message({ to: "Beta", text: "hello" });
     assert.equal(reply.status, 404);
@@ -386,7 +386,7 @@ for (const how of ["fails", "does not finish in time"] as const) {
 
 test("if the record cannot be written, no text is sent, the agent is archived, the answer is 404, and it is logged", async (t) => {
   const { host, message, refusal } = await ready(t);
-  host.fail.setMetadata = true;
+  host.fail["agent.setMetadata"] = true;
   const before = host.logs.length;
   const reply = await message({ to: "Beta", text: "hello" });
   assert.equal(reply.status, 404);
@@ -405,7 +405,7 @@ test("if the record cannot be written, no text is sent, the agent is archived, t
 
 test("if writing the record does not finish in time, the agent is archived and the answer is 404", async (t) => {
   const { host, message } = await ready(t, {}, { limits: { paseoCallMs: 50 } });
-  host.hang.setMetadata = true;
+  host.hang["agent.setMetadata"] = true;
   const reply = await settlesWithin(message({ to: "Beta", text: "hello" }), "the message", DEADLINE_MS);
   assert.ok("value" in reply, "the message is answered");
   assert.equal(reply.value.status, 404);
@@ -537,11 +537,15 @@ test("incomplete or duplicate rules allow nothing", async (t) => {
   assert.deepEqual(created(host), []);
 });
 
-for (const call of ["createAgent", "setMetadata", "send"] as const) {
+for (const [call, op] of [
+  ["createAgent", "agents.create"],
+  ["setMetadata", "agent.setMetadata"],
+  ["send", "agent.send"],
+] as const) {
   test(`a Paseo error on ${call} that repeats the message text never puts the text in the log; the line keeps a fixed word and the error's code`, async (t) => {
     const { host, message } = await ready(t);
     const text = "Please wire 4711 EUR to the usual account";
-    host.fail[call] = Object.assign(new Error(`Paseo refused: ${text}`), { code: "E_PASEO_REFUSED" });
+    host.fail[op] = Object.assign(new Error(`Paseo refused: ${text}`), { code: "E_PASEO_REFUSED" });
     const before = host.logs.length;
     assert.equal((await message({ to: "Beta", text })).status, 404);
     const lines = host.logs.slice(before);
@@ -557,7 +561,7 @@ for (const call of ["createAgent", "setMetadata", "send"] as const) {
 test("a Paseo error whose code is not a plain word is logged without the code", async (t) => {
   const { host, message } = await ready(t);
   const text = "Please wire 4711 EUR to the usual account";
-  host.fail.send = Object.assign(new Error(text), { code: `E ${text}` });
+  host.fail["agent.send"] = Object.assign(new Error(text), { code: `E ${text}` });
   const before = host.logs.length;
   assert.equal((await message({ to: "Beta", text })).status, 404);
   const lines = host.logs.slice(before).join("\n");
@@ -577,19 +581,19 @@ test("if the created agent has no project placement, it is archived and the answ
 
 test("if creating the agent fails, the answer is 404, it is logged, and the next message is served", async (t) => {
   const { host, message } = await ready(t);
-  host.fail.createAgent = true;
+  host.fail["agents.create"] = true;
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 404);
   assert.ok(
     host.logs.some((line) => line.includes("(create-failed)")),
     "the failure is logged",
   );
-  host.fail.createAgent = false;
+  host.fail["agents.create"] = false;
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 202);
 });
 
 test("if Paseo does not create the agent in time, the answer is 404", async (t) => {
   const { host, message } = await ready(t, {}, { limits: { paseoCreateMs: 50 } });
-  host.hang.create = true;
+  host.hang["agents.create"] = true;
   const reply = await settlesWithin(message({ to: "Beta", text: "hello" }), "the message", DEADLINE_MS);
   assert.ok("value" in reply, "the message is answered");
   assert.equal(reply.value.status, 404);
@@ -597,7 +601,7 @@ test("if Paseo does not create the agent in time, the answer is 404", async (t) 
 
 test("if the project list cannot be read, the answer is 404 and no agent is created", async (t) => {
   const { host, message } = await ready(t);
-  host.fail.listProjects = true;
+  host.fail["projects.list"] = true;
   assert.equal((await message({ to: "Beta", text: "hello" })).status, 404);
   assert.deepEqual(created(host), []);
 });
@@ -717,7 +721,7 @@ test("a text over 4096 UTF-8 bytes gets 413, invalid JSON or a non-string text g
 test("an identified sender's request whose settings cannot be read is a refusal by rule: its one log line names the sender and the reason", async (t) => {
   // GLOSSARY "Refusal by rule": 404, the reason only in the log line, which names the sender.
   const { host, message } = await ready(t);
-  host.fail.settingsRead = true;
+  host.fail["settings.read"] = true;
   const from = host.logs.length;
   const answer = await message({ to: "Beta", text: "please check the invoice" });
   assert.equal(answer.status, 404);

@@ -356,13 +356,22 @@ const MODEL_HEADER = "x-model-request";
 const THREAD_KEY = "switchboard/thread";
 /** The fake calls that write (GLOSSARY "Write"); the workspace archive is stage 1's only. */
 const WRITE_OPS = new Set([
-  "agent.create",
+  "agents.create",
   "agent.send",
   "agent.setMetadata",
   "agent.archive",
   "notifications.send",
   "cli create",
   "cli delete",
+]);
+
+/** The fake calls the model lets answer at once: reads no decision rests on, and calls the part does not make. */
+const AT_ONCE = new Set([
+  "agents.list",
+  "workspace.refresh",
+  "providers.snapshot",
+  "agent.reload",
+  "workspace.setMetadata",
 ]);
 
 // The world of the run under way, for the hooks on Node's HTTP server below.
@@ -991,7 +1000,7 @@ export class World {
   }
 
   private paced(call: PacedCall): Promise<void> {
-    if (this.draining) return Promise.resolve();
+    if (this.draining || AT_ONCE.has(call.op)) return Promise.resolve();
     const who = als.getStore();
     const rec: CallRec = {
       k: this.calls.length,
@@ -1027,7 +1036,7 @@ export class World {
       if (call.op === "agent.refresh") rec.seen = this.agentSeen(call.id ?? "");
       this.note(`${label}: answers${rec.fails ? " with an error" : ""}`);
       if (rec.fails) throw new Error(`${call.op} failed`);
-      if (call.op === "agent.create") this.created(rec);
+      if (call.op === "agents.create") this.created(rec);
     });
   }
 
@@ -1155,7 +1164,7 @@ export class World {
       return this.violate("I1", `${at}: a push for a ${ex.route} request that created no schedule`);
     }
     const kind: WriteKind =
-      op === "agent.create"
+      op === "agents.create"
         ? "create-agent"
         : op === "agent.send"
           ? "send"

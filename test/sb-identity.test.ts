@@ -216,7 +216,7 @@ for (const route of ["POST /message", "GET /schedules", "POST /schedules"] as co
     const part = await readyForSchedules(t, { pairs: [pair] }, {}, { runner: cli.runner });
     // One schedule, so that a list has something to give out.
     assert.equal((await part.create()).status, 202);
-    const writes = () => ({ schedules: cli.schedules.length, agents: part.host.ops("agent.create").length });
+    const writes = () => ({ schedules: cli.schedules.length, agents: part.host.ops("agents.create").length });
     const before = writes();
     const wrongToken = await send(part.port, {
       headers: { ...part.headers("agent-1"), authorization: "Bearer wrong" },
@@ -256,7 +256,7 @@ test("a wrong token or a wrong badge is refused without asking Paseo about the a
 
 test("when Paseo does not answer the agent lookup in time, the answer is 404", { timeout: 10_000 }, async (t) => {
   const { host, post } = await ready(t, { limits: { paseoCallMs: 50 } });
-  host.hang.refresh = true;
+  host.hang["agent.refresh"] = true;
   const reply = await post();
   assert.equal(reply.status, 404);
   assert.deepEqual(identifiedLines(host), []);
@@ -264,7 +264,7 @@ test("when Paseo does not answer the agent lookup in time, the answer is 404", {
 
 test("a request whose sender lookup fails is refused with a reason word in its one log line", async (t) => {
   const { host, post } = await ready(t);
-  host.fail.refresh = true;
+  host.fail["agent.refresh"] = true;
   const from = host.logs.length;
   const answer = await post();
   assert.equal(answer.status, 404);

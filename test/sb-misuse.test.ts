@@ -90,7 +90,7 @@ test("the seventh request of a sending project within an hour gets 429, and no a
   for (let i = 1; i <= 6; i++) assert.equal((await allowed()).status, 202, `request ${i}`);
   const seventh = await allowed();
   assert.equal(seventh.status, 429);
-  assert.equal(host.ops("agent.create").length, 6);
+  assert.equal(host.ops("agents.create").length, 6);
 });
 
 test("every request that passed the identity checks counts, refused or not", async (t) => {
@@ -184,13 +184,13 @@ test("at the lowest rate limit, 1 per hour, the second request of a project with
   const { host, allowed } = await ready(t, { rateLimitPerHour: 1 });
   assert.equal((await allowed()).status, 202);
   assert.equal((await allowed()).status, 429);
-  assert.equal(host.ops("agent.create").length, 1, "only the first request created an agent");
+  assert.equal(host.ops("agents.create").length, 1, "only the first request created an agent");
 });
 
 // Spec #1 "Stage 2: endpoint": the first check that fails decides, and the rate limit (check 8) comes before
 // the target and the thread record (check 9). Ticket #127.
 const WRITES = new Set([
-  "agent.create",
+  "agents.create",
   "agent.archive",
   "agent.send",
   "agent.setMetadata",
@@ -225,10 +225,10 @@ test("requests from one sending project are handled one at a time; other project
   const { host, allowed } = await ready(t, {}, { limits: { paseoCreateMs: 300 } });
   const creates = () =>
     host
-      .ops("agent.create")
+      .ops("agents.create")
       .map((c) => (c.arg as { labels: Record<string, string> }).labels["switchboard.from-project"]);
   // Alpha's first message hangs in Paseo's create until its time limit.
-  host.hang.create = true;
+  host.hang["agents.create"] = true;
   const identified = (agentId: string) => host.ops("agent.refresh").some((c) => c.id === agentId);
   const first = allowed("agent-1");
   await waitFor(() => identified("agent-1"), "Alpha's first sender read");
@@ -240,7 +240,7 @@ test("requests from one sending project are handled one at a time; other project
   // Twice as long as the first message took from its sender read to its create.
   await waitAsLongAgain(tookMs, { times: 2, atLeastMs: 50 });
   assert.deepEqual(creates(), [ALPHA.projectId], "Alpha's second message waits for the first");
-  host.hang.create = false;
+  host.hang["agents.create"] = false;
   // Beta's message goes through while Alpha's first still hangs.
   assert.equal((await allowed("agent-2")).status, 202);
   assert.deepEqual(creates(), [ALPHA.projectId, BETA.projectId]);
@@ -263,8 +263,8 @@ type Ready = Awaited<ReturnType<typeof ready>>;
 /** Ways Paseo can fail or answer nonsense while a message is decided; each returns its undo. */
 const BREAKAGES: Record<string, (host: Ready["host"]) => () => void> = {
   "the sender lookup rejects": (host) => {
-    host.fail.refresh = true;
-    return () => (host.fail.refresh = false);
+    host.fail["agent.refresh"] = true;
+    return () => (host.fail["agent.refresh"] = false);
   },
   "agents.ref throws synchronously": (host) => {
     const ref = host.paseo.agents.ref;
@@ -280,8 +280,8 @@ const BREAKAGES: Record<string, (host: Ready["host"]) => () => void> = {
     return () => (host.paseo.agents.ref = ref);
   },
   "the settings read rejects": (host) => {
-    host.fail.settingsRead = true;
-    return () => (host.fail.settingsRead = false);
+    host.fail["settings.read"] = true;
+    return () => (host.fail["settings.read"] = false);
   },
   "the project list throws synchronously": (host) => {
     const list = host.paseo.projects.list;
@@ -308,11 +308,11 @@ const BREAKAGES: Record<string, (host: Ready["host"]) => () => void> = {
     return () => (host.paseo.agents.create = create);
   },
   "the record write and the archive both fail": (host) => {
-    host.fail.setMetadata = true;
-    host.fail.archiveAgent = true;
+    host.fail["agent.setMetadata"] = true;
+    host.fail["agent.archive"] = true;
     return () => {
-      host.fail.setMetadata = false;
-      host.fail.archiveAgent = false;
+      host.fail["agent.setMetadata"] = false;
+      host.fail["agent.archive"] = false;
     };
   },
 };
