@@ -334,7 +334,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `trimOptionalName`, `normalizePrompt`, `agentId: null` (a run without an agent), `ScheduleTargetGoneError`,
   `targetGone`, `assertNewAgentCwdDirectory`, `createScheduleRunWorkspace`, `recordRunWorkspace`, `schedule.runs`,
   `handleDeleteAgentRequest` and `agentStorage.remove` (a deleted run agent). For the labels a client sets:
-  `RESERVED_AGENT_LABEL`, `isReservedAgentLabel`, `OWNER_POLICY` and `assertMutableLabels`.
+  `RESERVED_AGENT_LABEL`, `isReservedAgentLabel`, `OWNER_POLICY` and `assertMutableLabels`. For the file explorer in
+  box mode: `realpath`, `assertWithinWorkspace`, `resolveScopedPath` and `temporaryPath`.
 - **Claude gateway and Anthropic** (not watched by the script; check by hand when a check starts failing): the
   `anthropic-ratelimit-unified-*` headers (each window's `-utilization`, `-reset` and `-status`; further windows
   such as `7d_oi` that only a request for their model shows), `anthropic-beta: oauth-2025-04-20`, the model

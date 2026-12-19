@@ -380,3 +380,19 @@ test("a premise's files are read after its key, and collect.sh's diff paths acro
     "c/d.ts",
   ]);
 });
+
+test("the explorer premise (explorer-realpath-then-path): its check by realpath and its save by rename are hits of the watch", () => {
+  // Lines of Paseo 0.21.6 (`packages/server/src/server/file-explorer/service.ts`), moved or changed.
+  const lines = [
+    "  const canonicalRoot = await fs.realpath(workspacePath);",
+    "    const canonicalPath = await fs.realpath(requestedPath);",
+    "    assertWithinWorkspace(canonicalRoot, canonicalPath);",
+    "  const filePath = await resolveScopedPath({ root, relativePath });",
+    '    temporaryHandle = await fs.open(temporaryPath, "wx", currentMode);',
+    "    await fs.rename(temporaryPath, filePath.resolvedPath);",
+  ];
+  assert.deepEqual(
+    lines.flatMap((line) => ["-", "+"].map((sign) => sign + line)).filter((line) => !hit(line)),
+    [],
+  );
+});
