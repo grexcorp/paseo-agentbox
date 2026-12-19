@@ -281,9 +281,18 @@ async function msPerRunAwaited(run: () => unknown): Promise<number> {
 }
 
 /**
+ * How many passes over the long list `costsOnePassMore` allows a work more than with a list of one item. Linear work
+ * makes a few: the agent instructions make a map by ID and one by name with a list per name, about two passes and a
+ * half, up to 2.9 on a busy machine; so twice as many as linear work takes, while a walk per item, a pass of its own
+ * per item, costs some forty passes at the smallest cap of these tests (500 rules), six times the bound.
+ */
+const PASSES = 6;
+
+/**
  * Asserts that `long` (the work with a long list) costs no more than twice `short` (the same work with a list of one
- * item) and twice `pass` (one pass over the long list). A walk of the list per item costs that pass once per item. The
- * three are timed as `overGrowth` times a size, in turn, and at their best of five, so a slowed core slows them alike.
+ * item) and `PASSES` times `pass` (one pass over the long list). A walk of the list per item costs that pass once per
+ * item. The three are timed as `overGrowth` times a size, in turn, and at their best of five, so a slowed core slows
+ * them alike.
  */
 export async function costsOnePassMore(
   name: string,
@@ -299,7 +308,7 @@ export async function costsOnePassMore(
     long = Math.min(long, await msPerRunAwaited(work.long));
     if (long > 10 * (short + pass) + 1000) break;
   }
-  const bound = 2 * short + 2 * pass;
+  const bound = 2 * short + PASSES * pass;
   assert.ok(
     long <= bound,
     `${name}: ${long.toFixed(3)} ms with the long list, over ${bound.toFixed(3)} ms (one item ${short.toFixed(3)} ms, one pass ${pass.toFixed(3)} ms)`,
