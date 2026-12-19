@@ -40,7 +40,7 @@ import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
 import { Deadline, DeadlineError } from "./deadline";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { answerWithin, laterClock, type PaseoCalls, type PluginHost, type StopState } from "./stop";
+import { answerWithin, laterClock, RpcError, type PaseoCalls, type PluginHost, type StopState } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
@@ -1187,7 +1187,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       await ready;
       const { account } = usageInput.parse(input);
       const entry = settings.accounts.find((a) => a.name === account);
-      if (!entry) throw new Error(`Claude account ${account} is no longer listed`);
+      if (!entry) throw new RpcError(logLine`Claude account ${outside(account)} is no longer listed`);
       if (!probeUrl(settings.gatewayUrl, account)) return { status: "error" as const, error: NO_GATEWAY };
       await check(account);
       return usageReport(entry, settings.activeAccount === account, store.history(account), now(), store.modelChecks());
