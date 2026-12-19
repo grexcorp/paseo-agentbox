@@ -148,7 +148,7 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 - "B10: without a box overview on the host: one calm note, no box data at any project"
 - "B10: a project whose folder name is no box name, or is shared by two projects: no button, a plain hint"
 - "B10: boxes no project maps to are listed apart, in the list's order, each once; none is the shared box"
-- "B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with as
+- "B10: the view of the projects at the schema's limits is made within a budget per size: 1000, 3000 and 10000 projects with as
   many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps" (`underOnLongList` in
   `test/linear-cost.ts`)
 

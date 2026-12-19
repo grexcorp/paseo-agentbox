@@ -1935,7 +1935,7 @@ const VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
   [10_000, 700],
 ];
 
-test("B10: the view of the projects at the schema's limits is made in a fixed budget: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
+test("B10: the view of the projects at the schema's limits is made within a budget per size: 1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at their caps", () => {
   const pad = (i: number) => String(i).padStart(5, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   const profiles = range(MAX_PROFILES).map((i) => ({ name: `prof-${i}`, title: `Profile ${i}`, about: "" }));
@@ -1999,7 +1999,7 @@ test("the change dialog finds the value chosen in its select's options in one pa
     return row(boxesView(PROJECTS, answer([box("web-shop")], { profiles }), NOW), "Web shop");
   };
   assert.equal(shop(MAX_PROFILES).more.choices?.profile.options.length, MAX_PROFILES + 1);
-  linearOnLongList("changeDialog", "profiles", CHANGE_SIZES, shop, (r) => {
+  linearOnLongList("changeDialog", "profiles", { at: CHANGE_SIZES, ceilingMs: 40 }, shop, (r) => {
     const last = r.more.choices!.profile.options.at(-1)!.value;
     assert.notEqual(changeDialog(r, "profile", last), null);
     assert.equal(changeDialog(r, "profile", "not-offered"), null);
@@ -2094,16 +2094,22 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
       waiting: range(n).map((i) => ({ agentId: `agent-${i}`, projectName: null, from: "acct1", since: NOW - i })),
     };
   };
-  linearOnLongList("claudeProjectView", "checks, models and agents", CLAUDE_SIZES, status, (s) => {
-    claudeProjectView(settings, s, "p1", NOW);
-    claudeProjectView(settings, s, "p-without-own", NOW);
-  });
+  linearOnLongList(
+    "claudeProjectView",
+    "checks, models and agents",
+    { at: CLAUDE_SIZES, ceilingMs: 5000 },
+    status,
+    (s) => {
+      claudeProjectView(settings, s, "p1", NOW);
+      claudeProjectView(settings, s, "p-without-own", NOW);
+    },
+  );
 
   const entries = (n: number) => range(n).map((i) => (i % 2 === 0 ? `bundle:group-${pad(i)}` : `service-${pad(i)}`));
   linearOnLongList(
     "vaultView",
     "services",
-    SERVICES_SIZES,
+    { at: SERVICES_SIZES, ceilingMs: 400 },
     (n) => projectStatus({ assigned: entries(n), usable: entries(n), dropped: entries(n) }),
     (s) => vaultView(s, null),
   );
@@ -2121,12 +2127,18 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
     ),
     tab: tab({ pending: new Map(range(n).map((i) => [`sent-${pad(i)}`, "new" as const])) }),
   });
-  linearOnLongList("newBoxCheck", "projects, boxes, jobs and names sent", NEW_BOX_SIZES, lists, (l) => {
-    // Each keystroke checks anew: a free name, one used by two projects, a box's, a job's and a sent one.
-    const last = pad(l.projects.length - 1);
-    for (const value of ["new-000002", "new-000000", `box-${last}`, `job-${last}`, `sent-${last}`])
-      newBoxCheck(value, l.projects, l.answer, l.tab);
-  });
+  linearOnLongList(
+    "newBoxCheck",
+    "projects, boxes, jobs and names sent",
+    { at: NEW_BOX_SIZES, ceilingMs: 300 },
+    lists,
+    (l) => {
+      // Each keystroke checks anew: a free name, one used by two projects, a box's, a job's and a sent one.
+      const last = pad(l.projects.length - 1);
+      for (const value of ["new-000002", "new-000000", `box-${last}`, `job-${last}`, `sent-${last}`])
+        newBoxCheck(value, l.projects, l.answer, l.tab);
+    },
+  );
 });
 
 test("G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names its group", () => {

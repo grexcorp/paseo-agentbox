@@ -622,16 +622,22 @@ test("C10: the model an agent is checked with: its model as Paseo reports it, on
 
 // docs/classes/more-than-linear-work.md: the model name comes from Paseo, so its suffix is dropped at a cost linear in
 // it.
+// Input shapes of the C10 cost test (docs/classes/more-than-linear-work.md): a text, no list, so only its runs apply:
+// a run of brackets, the piece the suffix starts with, and one bracket before a long run, so the end is found last.
+// Shared keys, duplicates and chains do not apply: the name is one text with no lookup. A regex for the suffix passes
+// too, rightly: the name is cut at 128 characters before it is read.
 test("C10: a model name from Paseo is read at a cost linear in it: up to 1e6 brackets, or one bracket and 1e6 characters", () => {
   linearOnLongText(
     "modelOfAgent on brackets",
     (n) => `${FABLE}${"[".repeat(n)}`,
     (model) => modelOfAgent({ model }),
+    10,
   );
   linearOnLongText(
     "modelOfAgent on a long suffix",
     (n) => `${FABLE}[${"x".repeat(n)}`,
     (model) => modelOfAgent({ model }),
+    10,
   );
   assert.equal(
     modelOfAgent({ model: `${FABLE}[${"x".repeat(1_000)}]` }),

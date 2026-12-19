@@ -197,14 +197,14 @@ test("N1: the model is made in linear time: 5000 and 50000 projects, and 20 proj
   linearOnLongList(
     "connectionsModel",
     `projects with a service each and ${MAX_ACCOUNTS} accounts`,
-    MODEL_SIZES,
+    { at: MODEL_SIZES, ceilingMs: 8000 },
     (n) => bigInputs(n, MAX_ACCOUNTS, 1),
     connectionsModel,
   );
   linearOnLongList(
     "connectionsModel",
     "services each of 20 projects",
-    SERVICES_SIZES,
+    { at: SERVICES_SIZES, ceilingMs: 300 },
     (n) => bigInputs(20, MAX_ACCOUNTS, n),
     connectionsModel,
   );

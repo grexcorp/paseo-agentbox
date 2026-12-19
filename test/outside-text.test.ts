@@ -59,22 +59,25 @@ test("boundText keeps text up to its bound as it is, and cuts longer text to its
  * chains do not apply: a text is one list of characters, with no lookup by key and no reference.
  */
 test("the helpers are linear: up to 1e6 characters of what each takes, between two words, alone and before the first word", () => {
-  linearOnLongText("trimAscii", (n) => ` x${" ".repeat(n)}y `, trimAscii);
-  linearOnLongText("trimAscii, whitespace only", (n) => " ".repeat(n), trimAscii);
-  linearOnLongText("trimAscii, blank lines before the first word", (n) => `${" \n".repeat(n / 2)}x`, trimAscii);
+  linearOnLongText("trimAscii", (n) => ` x${" ".repeat(n)}y `, trimAscii, 10);
+  linearOnLongText("trimAscii, whitespace only", (n) => " ".repeat(n), trimAscii, 200);
+  linearOnLongText("trimAscii, blank lines before the first word", (n) => `${" \n".repeat(n / 2)}x`, trimAscii, 200);
   linearOnLongText(
     "withoutTrailing",
     (n) => `x${"/".repeat(n)}y/`,
     (t) => withoutTrailing(t, "/"),
+    10,
   );
   linearOnLongText(
     "withoutTrailing, slashes only",
     (n) => "/".repeat(n),
     (t) => withoutTrailing(t, "/"),
+    200,
   );
   linearOnLongText(
     "boundText",
     (n) => "x".repeat(n),
     (t) => boundText(t, 64 * 1024),
+    10,
   );
 });

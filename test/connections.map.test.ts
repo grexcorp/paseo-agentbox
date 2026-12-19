@@ -1268,14 +1268,16 @@ const LINES_SIZES = [20, 300, MAX_PROJECTS];
 
 test("N11: the lines of a map are worked out in linear time: crossings and routes at 20, 300 and 1000 projects with 50 services each, and with five routes per project grown past their cap", () => {
   const unit = `projects with ${MAX_ENTRIES} services each`;
-  linearOnLongList("crossings", unit, LINES_SIZES, bigMap, (m) => crossings(m.lines, m.rects, m.gap, m.lanes));
-  linearOnLongList("routes", unit, LINES_SIZES, bigMap, (m) => routes(m.edges, m.nodes, 2));
+  linearOnLongList("crossings", unit, { at: LINES_SIZES, ceilingMs: 3000 }, bigMap, (m) =>
+    crossings(m.lines, m.rects, m.gap, m.lanes),
+  );
+  linearOnLongList("routes", unit, { at: LINES_SIZES, ceilingMs: 6000 }, bigMap, (m) => routes(m.edges, m.nodes, 2));
   // With routes too, five per project (up to `MAX_LIST` of them out of one project), past their cap from 100 projects
   // on: the map reads the model as given. Laid out as the screen does.
   linearOnLongList(
     "routes with route lines",
     `${unit} and five routes each`,
-    LINES_SIZES,
+    { at: LINES_SIZES, ceilingMs: 9000 },
     (n) => laidOut(mapView(withRoutes(bigModel(n), (n * MAX_LIST) / 100, MAX_LIST), null)),
     (m) => routes(m.edges, m.nodes, 2),
   );
@@ -1307,7 +1309,7 @@ test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 pr
     service: m.entries!.at(-1)?.entry,
     account: m.accounts.at(-1)!.name,
   });
-  linearOnLongList("mapView", unit, MAP_VIEW_SIZES, bigModel, (m) => {
+  linearOnLongList("mapView", unit, { at: MAP_VIEW_SIZES, ceilingMs: 3000 }, bigModel, (m) => {
     mapView(m, null);
     mapView(m, { kind: "service", key: last(m).service! });
     mapView(m, { kind: "account", key: last(m).account });
@@ -1317,7 +1319,7 @@ test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 pr
   linearOnLongList(
     "mapView with routes",
     `${unit} and five routes each`,
-    MAP_VIEW_SIZES,
+    { at: MAP_VIEW_SIZES, ceilingMs: 5000 },
     (n) => withRoutes(bigModel(n), (n * MAX_LIST) / 100, MAX_LIST),
     (m) => {
       mapView(m, null);
@@ -1332,7 +1334,7 @@ test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 pr
   linearOnLongList(
     "mapView with routes",
     "projects without services and five routes each",
-    ROUTE_PLAN_SIZES,
+    { at: ROUTE_PLAN_SIZES, ceilingMs: 4000 },
     (n) => withRoutes(bigModelOf(n), (n * MAX_LIST) / 100, MAX_LIST),
     (m) => {
       mapView(m, null);
@@ -1376,7 +1378,7 @@ test("N13: the ports of a project are laid out in linear time: 500 and 20000 rou
   linearOnLongList(
     "ports",
     "routes out of one project",
-    PORT_SIZES,
+    { at: PORT_SIZES, ceilingMs: 3000 },
     (n) => {
       const given = withRoutes(bigModelOf(n + 1), n, n);
       return { given, sorted: reversedOut(given) };
@@ -1390,7 +1392,7 @@ test("N13: the ports of a project are laid out in linear time: 500 and 20000 rou
   linearOnLongList(
     "route lines",
     "routes out of one project",
-    PORT_LINES_SIZES,
+    { at: PORT_LINES_SIZES, ceilingMs: 60 },
     (n) => laidOut(mapView(withRoutes(bigModelOf(MAX_LIST + 1), n, n), null)),
     ({ edges, nodes }) => routes(edges, nodes, 2),
   );

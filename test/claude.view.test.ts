@@ -394,7 +394,7 @@ test("C13: the Claude tab's cards, recommendation, account choices and overview 
   linearOnLongList(
     "the Claude tab",
     `each of checks, models, agents, switches and waiting agents, with ${MAX_ACCOUNTS} accounts`,
-    TAB_SIZES,
+    { at: TAB_SIZES, ceilingMs: 3000 },
     (n) => longStatus(names, n),
     (s) => {
       // claudeTiles makes the tab's cards (accountViews) too.
@@ -411,7 +411,7 @@ test("C13: the switch log's and the waiting agents' lines at the schema's limits
   linearOnLongList(
     "the Claude tab's lines",
     `switches and waiting agents, with ${MAX_ACCOUNTS} accounts`,
-    LINE_SIZES,
+    { at: LINE_SIZES, ceilingMs: 90 },
     (n) => longStatus(names, n),
     (s) => {
       s.switches.map((event) => switchLine(values, event, NOW));
