@@ -206,7 +206,8 @@ empties the list and the gateway address, which are then set again with the name
 The texts on the page, in the usage cards and in notifications use these words, for readers who are not
 technical. The lint rule `invariant/claude-accounts-words`
 ([lint-rules/claude-accounts-words.mjs](../lint-rules/claude-accounts-words.mjs)), run by `npm run lint`, checks the
-texts of `shared/claude-texts.ts`, `client/claude-account.ts`, `client/claude-view.ts`, `client/claude-screen.tsx` and `client/overview.tsx`.
+texts of `shared/claude-texts.ts`, `client/claude-account.ts`, `client/claude-view.ts`, `client/claude-screen.tsx`
+and `client/overview.tsx`.
 
 | Say | Not |
 |---|---|

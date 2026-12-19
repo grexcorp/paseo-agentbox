@@ -8,6 +8,7 @@ import { accountViews, claudeTiles, recommendationView } from "../client/claude-
 import { CHECK_ERRORS, HOUR, MINUTE, recommend, type CheckError, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
+import { checkErrorText, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
@@ -77,6 +78,21 @@ test("the account module judges an account by its checks: room, running low, at 
   }
 });
 
+test("the account module gives the reason beside the pill: what went wrong, when a limit ends, or that nothing is checked", () => {
+  assert.equal(standingOf({ work: [ok(0.42, 0.61)] }).reason, null, "room needs no reason");
+  assert.deepEqual(standingOf({}).reason, { text: NOT_CHECKED, tone: "warning" });
+  assert.deepEqual(standingOf({ work: [ok(0.1, 0.1)] }, settings({ gatewayUrl: "" })).reason, {
+    text: NO_GATEWAY,
+    tone: "warning",
+  });
+  const limited = standingOf({ work: [ok(1, 0.5)] }).reason!;
+  assert.equal(limited.tone, "danger");
+  assert.match(limited.text, /^Limit reached, free again at /);
+  const problem = standingOf({ work: [failed("token-rejected")] }).reason!;
+  assert.equal(problem.tone, "danger");
+  assert.equal(problem.text, checkErrorText("token-rejected", null));
+});
+
 test("the account module: without a usable gateway address nothing counts as checked, whatever the checks say", () => {
   for (const gatewayUrl of ["", "http://gateway.example.com/no-placeholder"]) {
     const judged = standingOf({ work: [ok(0.1, 0.1)] }, settings({ gatewayUrl }));
@@ -144,9 +160,13 @@ test("one standing per Claude account on every tab: the accounts tab's card, the
           const judged = judge(card.name);
           assert.deepEqual(card.pill, judged.pill, `the card of ${card.name}`);
           assert.equal(card.standing, judged.standing, `the card of ${card.name}`);
+          assert.deepEqual(card.notice, judged.reason, `the card of ${card.name}`);
           const box = claudeProjectView(s, st, `/p/${card.name}`, NOW);
           assert.equal(box?.kind, "account");
-          if (box?.kind === "account") assert.deepEqual(box.pill, judged.pill, `Boxes, the project of ${card.name}`);
+          if (box?.kind === "account") {
+            assert.deepEqual(box.pill, judged.pill, `Boxes, the project of ${card.name}`);
+            assert.deepEqual(box.notice, judged.reason, `Boxes, the project of ${card.name}`);
+          }
         }
         const [tile] = claudeTiles(s, st, NOW);
         const standings = NAMES.map((name) => judge(name).standing);

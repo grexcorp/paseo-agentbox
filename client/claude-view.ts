@@ -1,5 +1,4 @@
 import {
-  failedCheck,
   modelState,
   recommend,
   tokenExpiry,
@@ -10,17 +9,8 @@ import {
 } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { accountLabel, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
-import {
-  checkErrorShort,
-  checkErrorText,
-  GOES_ON_BY_ITSELF,
-  limitNotice,
-  NO_GATEWAY,
-  NOT_CHECKED,
-  tokenText,
-  windowLabel,
-} from "../shared/claude-texts";
-import { accountJudge, gatewaySet, type Standing } from "./claude-account";
+import { checkErrorShort, GOES_ON_BY_ITSELF, tokenText, windowLabel } from "../shared/claude-texts";
+import { accountJudge, type Standing } from "./claude-account";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
 
@@ -90,11 +80,10 @@ function lineOf(state: AccountState, now: number, history: Histories[string] | u
 
 /** One card per listed account, in the list's order. */
 export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): AccountView[] {
-  const gateway = gatewaySet(settings);
   const judge = accountJudge(settings, status, now);
   return settings.accounts.map((account, slot) => {
     const history = status?.histories[account.name] ?? [];
-    const { state, standing, pill } = judge(account.name);
+    const { state, standing, pill, reason: notice } = judge(account.name);
     const ok = state.kind === "ok" ? state : null;
     const latest = history.at(-1);
     const numbers = latest?.kind === "ok" ? latest : null;
@@ -118,15 +107,6 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
               return [`${model}: at its limit here, free again at ${clock(own.until, now)}.${others}`];
             });
     if (state.kind === "limited") for (const m of meters) if (m.percent >= 100) m.tone = "danger";
-    const notice = !gateway
-      ? { text: NO_GATEWAY, tone: "warning" as const }
-      : state.kind === "limited"
-        ? { text: limitNotice(`at ${clock(state.until, now)}`, failedCheck(state)), tone: "danger" as const }
-        : state.kind === "error"
-          ? { text: checkErrorText(state.error, state.status), tone: "danger" as const }
-          : state.kind === "unknown"
-            ? { text: NOT_CHECKED, tone: "warning" as const }
-            : null;
     const expiry = tokenExpiry(account.tokenCreated, now);
     const label = account.label.trim();
     return {
