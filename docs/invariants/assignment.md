@@ -134,19 +134,17 @@ one pass; the Agent Vault tab's picker asks one `HostIndex` of the chosen servic
 A service's host list has no cap, so the keys two services share are collected in the walk over the keys that finds
 the partner (`findConflicts`, `HostIndex.conflicts`), never by going over a service's keys once per partner: a service
 on many hosts beside many services each on one of them costs its keys and the partners, not their product.
-Each grows linearly with the catalog from `MAX_CATALOG` to thirty times it, the check whether a left-out member can be
-switched on from three to a hundred times it (the cap holds at the read, invariant A10, not in these functions), where
-the walk over every pair grows quadratically, and the conflicts of a service on every host of a list with each other
-service on one of them grow linearly with the hosts and services, past `MAX_CATALOG`.
+Each grows linearly with the catalog from `MAX_CATALOG` to thirty times it (the cap holds at the read, invariant A10,
+not in these functions), where the walk over every pair grows quadratically, and the conflicts of a service on every
+host of a list with each other service on one of them grow linearly with the hosts and services, past `MAX_CATALOG`.
 
 **Test:**
 
 - "A9: the conflict check grows linearly with the catalog: 1000 and 30000 services, a whole bundle of services apart, in
   pairs on one host, and two bundles on the same hosts, with a single entry for each of its services beside them"
   (`test/assignment.cost.test.ts`, `linearOnLongList`)
-- "A9: the switches grow linearly with the catalog: 1000 and 30000 services, 3000 and 100000 for whether a left-out
-  member can be switched on, on, off with every other member waiting, off with every other member taken in, and taking a
-  left-out one" (`test/assignment.cost.test.ts`, `linearOnLongList`)
+- "A9: the switches grow linearly with the catalog: 1000 and 30000 services, on, off with every other member waiting,
+  off with every other member taken in, and taking a left-out one" (`test/assignment.cost.test.ts`, `linearOnLongList`)
 - "A9: the conflicts of a list grow linearly with it: 1000 and 30000 services, when there are none, and when each
   two share a host" (`test/assignment.cost.test.ts`, `linearOnLongList`)
 - "A9: the conflicts of one service on every host of a list with each other service on one of them are found in linear

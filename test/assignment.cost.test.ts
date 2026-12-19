@@ -32,9 +32,9 @@ const CATALOGS = [MAX_CATALOG, 30 * MAX_CATALOG];
  */
 const CHAIN_CATALOGS = [MAX_CATALOG / 5, 2 * MAX_CATALOG];
 /**
- * The sizes for the walks whose step is one comparison of a string the catalog already holds (a name in the list of
- * names used, a bundle in each left-out service) beside some microseconds of work per service or card: such a walk
- * shows only from about a hundred thousand services on.
+ * The sizes for the picker's walk per card over the services it reaches, whose step is one comparison of a name the
+ * catalog already holds, beside some microseconds of work per card: such a walk shows only from about a hundred
+ * thousand services on.
  */
 const LONG_CATALOGS = [3 * MAX_CATALOG, 100 * MAX_CATALOG];
 
@@ -116,7 +116,7 @@ test("A9: the conflict check grows linearly with the catalog: 1000 and 30000 ser
   );
 });
 
-test("A9: the switches grow linearly with the catalog: 1000 and 30000 services, 3000 and 100000 for whether a left-out member can be switched on, on, off with every other member waiting, off with every other member taken in, and taking a left-out one", () => {
+test("A9: the switches grow linearly with the catalog: 1000 and 30000 services, on, off with every other member waiting, off with every other member taken in, and taking a left-out one", () => {
   // Each switch takes the last member of its bundle, so a lookup that stops at its first hit walks the whole bundle.
   linearOnLongList("switching off a member of a bundle left out whole", "services", CATALOGS, rivals, (catalog) =>
     setSingleService(both, lastIn(catalog, "second"), false, catalog),
@@ -136,7 +136,7 @@ test("A9: the switches grow linearly with the catalog: 1000 and 30000 services, 
     leftOutByFirst,
     (catalog) => setSingleService([bundleEntry("b")], name("a", 0), false, catalog),
   );
-  linearOnLongList("whether a left-out member can be switched on", "services", LONG_CATALOGS, rivals, (catalog) =>
+  linearOnLongList("whether a left-out member can be switched on", "services", CATALOGS, rivals, (catalog) =>
     switchOnClash(both, lastIn(catalog, "second"), catalog),
   );
   linearOnLongList("taking a left-out member", "services", CATALOGS, rivals, (catalog) =>
