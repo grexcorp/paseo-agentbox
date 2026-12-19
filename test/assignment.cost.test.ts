@@ -47,14 +47,14 @@ const name = (prefix: string, i: number) => `${prefix}-${String(i).padStart(5, "
  * twice and the views take the first of a name.
  *
  * Input shapes of this file's cost tests (docs/classes/more-than-linear-work.md): the catalog grows past `MAX_CATALOG`
- * in every test (`CATALOGS`), as do a service's hosts and the projects, where no cap holds, and the single entries
- * beside a whole bundle in the conflict check. The lists the tab reads stay at `MAX_ENTRIES` entries and `MAX_PROJECTS`
- * lists of their own: the settings' schema holds both caps, and the picker's work is by design the catalog times a
- * factor `MAX_ENTRIES` bounds (one preview per folded card). The accounts are not read here. The hit at the end: a
- * switch and a hint take the last member of their bundle. Shared keys: bundles on the same hosts, pairs and a whole
- * bundle on one host, and one service on every host. Duplicates: names and bundles twice, from this helper (the
- * chain's members keep names of their own, so the chain runs whole). Chains: a whole bundle whose members clash in a
- * chain.
+ * in every test (`CATALOGS`), as do a service's hosts (without a cap), the projects and their lists of their own (past
+ * `MAX_PROJECTS`), and the single entries beside a whole bundle in the conflict check. A list the tab reads stays at
+ * `MAX_ENTRIES` entries: the settings' schema holds that cap, and the picker relies on it by design (one preview per
+ * folded card, and each card looks its bundle up in the list), so a longer list grows its work by the design, not by a
+ * walk. The accounts are not read here. The hit at the end: a switch and a hint take the last member of their bundle.
+ * Shared keys: bundles on the same hosts, pairs and a whole bundle on one host, and one service on every host.
+ * Duplicates: names and bundles twice, from this helper (the chain's members keep names of their own, so the chain runs
+ * whole). Chains: a whole bundle whose members clash in a chain.
  */
 const services = (n: number, prefix: string, bundle: string, host: (i: number) => string): CatalogService[] =>
   range(n).map((i) => ({
@@ -90,7 +90,7 @@ const leftOutByFirst = (n: number): CatalogService[] => [
   ...services(n - 1, "m", "b", (i) => `h${i}.example`),
 ];
 
-test("A9: the conflict check grows linearly with the catalog: 1000 and 30000 services, a whole bundle of services apart, in pairs on one host, and two bundles on the same hosts, with a single entry for each of its services beside them", () => {
+test("A9: the conflict check is made in linear time: 1000 and 30000 services, a whole bundle of services apart, in pairs on one host, and two bundles on the same hosts, with a single entry for each of its services beside them", () => {
   linearOnLongList("a whole bundle, none sharing a host", "services", CATALOGS, apart, (catalog) =>
     expandEntries([bundleEntry("all")], catalog),
   );
@@ -116,7 +116,7 @@ test("A9: the conflict check grows linearly with the catalog: 1000 and 30000 ser
   );
 });
 
-test("A9: the switches grow linearly with the catalog: 1000 and 30000 services, on, off with every other member waiting, off with every other member taken in, and taking a left-out one", () => {
+test("A9: the switches are made in linear time: 1000 and 30000 services, on, off with every other member waiting, off with every other member taken in, and taking a left-out one", () => {
   // Each switch takes the last member of its bundle, so a lookup that stops at its first hit walks the whole bundle.
   linearOnLongList("switching off a member of a bundle left out whole", "services", CATALOGS, rivals, (catalog) =>
     setSingleService(both, lastIn(catalog, "second"), false, catalog),
@@ -144,7 +144,7 @@ test("A9: the switches grow linearly with the catalog: 1000 and 30000 services, 
   );
 });
 
-test("A9: the conflicts of a list grow linearly with it: 1000 and 30000 services, when there are none, and when each two share a host", () => {
+test("A9: the conflicts of a list are found in linear time: 1000 and 30000 services, when there are none, and when each two share a host", () => {
   linearOnLongList("no conflicts", "services", CATALOGS, apart, findConflicts);
   linearOnLongList("each two sharing a host", "services", CATALOGS, pairs, findConflicts);
 });
@@ -159,18 +159,20 @@ const in100Bundles = bundled((n) => n / 100);
 const eachItsOwn = bundled(() => 1);
 
 /**
- * The Agent Vault document for `n` projects on `catalog`: the first `MAX_PROJECTS` with a list of their own (a whole
- * bundle and single services up to `MAX_ENTRIES`, each project other ones), the rest following the defaults (as long).
+ * The Agent Vault document for `n` projects on `catalog`: the first `own` with a list of their own (a whole bundle and
+ * single services up to `MAX_ENTRIES`, each project other ones), the rest following the defaults (as long). The
+ * settings' schema refuses more than `MAX_PROJECTS` lists of their own when it reads a document; the rows take any
+ * document, so their lists of their own grow past it, set after the read.
  */
-const vault = (catalog: readonly CatalogService[], n: number) => {
+const vault = (catalog: readonly CatalogService[], n: number, own = Math.min(n, MAX_PROJECTS)) => {
   const list = (p: number) => [
     bundleEntry(catalog[(p * 7) % catalog.length]!.bundles[0]!),
     ...range(MAX_ENTRIES - 1).map((s) => catalog[(p * MAX_ENTRIES + s * 3) % catalog.length]!.name),
   ];
-  const values = settingsSchema.parse({
-    defaultServices: list(MAX_PROJECTS),
-    assignments: Object.fromEntries(range(Math.min(n, MAX_PROJECTS)).map((p) => [`p${p}`, list(p)])),
-  });
+  const values = {
+    ...settingsSchema.parse({ defaultServices: list(n) }),
+    assignments: Object.fromEntries(range(own).map((p) => [`p${p}`, list(p)])),
+  };
   return { values, ids: range(n).map((p) => `p${p}`), catalog };
 };
 
@@ -180,27 +182,30 @@ const rows = ({ values, ids, catalog }: ReturnType<typeof vault>) => {
   return ids.map((id) => describeAssignment(assignedServices(values, id), index));
 };
 
-/** The project counts of the rows; the catalog grows with them, a fifth as long, so a walk of it per row is slow. */
+/**
+ * The project counts of the rows, half of them with a list of their own; the catalog grows with them, a fifth as long,
+ * so a walk of it per row or per list is slow.
+ */
 const PROJECTS = [1000, 10_000];
 
-test("A11: the Agent Vault tab's project rows grow linearly with the projects and the catalog: 1000 and 10000 projects on a catalog a fifth as long, in 100 bundles and with each service its own bundle", () => {
+test("A11: the Agent Vault tab's project rows are made in linear time: 1000 and 10000 projects, half with a list of their own, on a catalog a fifth as long, in 100 bundles and with each service its own bundle", () => {
   linearOnLongList(
     "the rows, catalog in 100 bundles",
     "projects",
     PROJECTS,
-    (n) => vault(in100Bundles(n / 5), n),
+    (n) => vault(in100Bundles(n / 5), n, n / 2),
     rows,
   );
   linearOnLongList(
     "the rows, each service its own bundle",
     "projects",
     PROJECTS,
-    (n) => vault(eachItsOwn(n / 5), n),
+    (n) => vault(eachItsOwn(n / 5), n, n / 2),
     rows,
   );
 });
 
-test("A11: the Agent Vault tab's bundle count and picker grow linearly with the catalog: 1000 and 30000 services in 100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own", () => {
+test("A11: the Agent Vault tab's bundle count and picker are made in linear time: 1000 and 30000 services in 100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own", () => {
   const count = (catalog: readonly CatalogService[]) => bundleGroups(catalog).filter((g) => g.bundle !== null).length;
   for (const [shape, catalog] of [
     ["in 100 bundles", in100Bundles],
@@ -238,7 +243,7 @@ const ownInPairs = (n: number) => eachItsOwn(n).map((s, i) => ({ ...s, hostPatte
 /** Each service its own bundle and in bundle `all`, each two sharing a host: `all` leaves out every second service. */
 const pairsInAll = (n: number) => ownInPairs(n).map((s) => ({ ...s, bundles: [...s.bundles, "all"] }));
 
-test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 1000 and 30000 services, each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host, and 3000 and 100000 services for a whole bundle in pairs on one host whose services each have a bundle of their own", () => {
+test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts is made in linear time: 1000 and 30000 services, each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole bundles on its host, and 3000 and 100000 services for a whole bundle in pairs on one host whose services each have a bundle of their own", () => {
   // A card per service and half the services left out: a walk of the reached or the left-out ones per card.
   linearOnLongList(
     "the picker, bundle all in pairs on one host, each service also its own bundle",
@@ -325,7 +330,7 @@ const chain = (n: number, first = 0) =>
  * is one run for the reach, one per folded card's preview (at most `MAX_ENTRIES` - 1) and one per hint row (at most
  * `MAX_PREFER_ROWS`), so it grows with the catalog, never one run per member or bundle.
  */
-test("A11: the Agent Vault tab's picker on a catalog whose whole bundle is a chain of clashes grows linearly with it: 200 and 2000 services, ten hints each running the chain, and 49 single services each folding into a bundle of its own while its head clashes with the start of the chain", () => {
+test("A11: the Agent Vault tab's picker on a catalog whose whole bundle is a chain of clashes is made in linear time: 200 and 2000 services, ten hints each running the chain, and 49 single services each folding into a bundle of its own while its head clashes with the start of the chain", () => {
   linearOnLongList("the picker's hints, a whole bundle in a chain of clashes", "services", CHAIN_CATALOGS, chain, (c) =>
     pickerView(c, [bundleEntry("a")]),
   );
