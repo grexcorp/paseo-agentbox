@@ -1,0 +1,82 @@
+#!/bin/sh
+# The git wrapper of box mode: first in the daemon's PATH (paseo-daemon-ns.sh puts it there), so every `git` Paseo
+# starts runs here. It runs the real git under Landlock (setpriv --no-new-privs):
+#   - execute only the real git, git's own copy in its exec path and the dynamic loader: a filter, fsmonitor, hook,
+#     textconv, pager, external diff, `core.sshCommand` or credential helper from the repository's configuration ends
+#     with EACCES ("Permission denied"), and so do ssh and git's remote helpers;
+#   - write, create, remove and rename only below the box's data roots, and write /dev/null: a `.git` file or
+#     `commondir` that points out of the data roots makes git fail instead of writing there.
+# It adds `core.hooksPath=/dev/null` (hooks are skipped, not failed) and `protocol.allow=never` (no fetch or push,
+# also not over git://, which needs no program). Paseo's background fetch (`fetch --dry-run --porcelain`, every
+# 3 minutes) is answered here as "nothing new" without running git, so it never fails in a loop.
+#
+# What it allows comes from the starter, once at the start (never from a setting), in these variables:
+#   BOX_MODE_SETPRIV     setpriv, absolute
+#   BOX_MODE_GIT         the real git, absolute, links resolved
+#   BOX_MODE_GIT_SELF    git's own copy in `git --exec-path` (the git it starts for its own subcommands)
+#   BOX_MODE_GIT_LOADER  the loader git names (empty for a git linked statically)
+#   BOX_MODE_GIT_ROOTS   the data roots, one per line
+# Without them it runs nothing. Without Landlock (ABI 2 or later) setpriv fails, and git does not run either.
+# docs/security.md, "Box mode: Paseo's own Git", says what this closes and what not.
+set -eu
+
+refuse() {
+  printf 'git (box mode): %s\n' "$1" >&2
+  exit 126
+}
+
+setpriv=${BOX_MODE_SETPRIV:-}
+git=${BOX_MODE_GIT:-}
+self=${BOX_MODE_GIT_SELF:-}
+loader=${BOX_MODE_GIT_LOADER:-}
+roots=${BOX_MODE_GIT_ROOTS:-}
+for value in "$setpriv" "$git" "$self" "$roots"; do
+  case "$value" in
+    /*) ;;
+    *) refuse "the starter did not set the sandbox up; nothing was run." ;;
+  esac
+done
+
+# Paseo's background fetch: `-c <config>` pairs, then `fetch --dry-run --porcelain` before the remote. An empty plan
+# is "nothing new": Paseo then changes no ref and asks again in 3 minutes.
+background_fetch() {
+  while [ $# -ge 2 ] && [ "$1" = -c ]; do shift 2; done
+  [ $# -ge 1 ] && [ "$1" = fetch ] || return 1
+  shift
+  dry=
+  porcelain=
+  for arg; do
+    case "$arg" in
+      --dry-run) dry=1 ;;
+      --porcelain) porcelain=1 ;;
+      --) break ;;
+      -*) ;;
+      *) break ;;
+    esac
+  done
+  [ -n "$dry" ] && [ -n "$porcelain" ]
+}
+if background_fetch "$@"; then
+  exit 0
+fi
+
+write=write-file,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer
+set -- "$git" -c core.hooksPath=/dev/null -c protocol.allow=never "$@"
+set -- -- "$@"
+while IFS= read -r root; do
+  case "$root" in
+    '') ;;
+    /*) set -- --landlock-rule "path-beneath:$write:$root" "$@" ;;
+    *) refuse "the starter did not set the sandbox up; nothing was run." ;;
+  esac
+done <<ROOTS
+$roots
+ROOTS
+if [ -n "$loader" ]; then
+  set -- --landlock-rule "path-beneath:execute:$loader" "$@"
+fi
+exec "$setpriv" --no-new-privs --landlock-access "fs:execute,$write" \
+  --landlock-rule path-beneath:execute:"$git" \
+  --landlock-rule path-beneath:execute:"$self" \
+  --landlock-rule path-beneath:write-file:/dev/null \
+  "$@"

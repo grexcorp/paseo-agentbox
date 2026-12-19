@@ -2,8 +2,9 @@
 # The second half of the box mode starter, called only by paseo-daemon.sh: it runs as root of the user's rootless user
 # namespace (`podman unshare`), in a private mount namespace of its own. It mounts each data root again on itself with
 # `nosymfollow`, so no link the box made leads the daemon's reads and writes out of it, derives the box's uid from the
-# owner of the data roots on disk (as `podman unshare` maps it, never written down), and starts the daemon as that uid
-# with no new privileges and a clean environment.
+# owner of the data roots on disk (as `podman unshare` maps it, never written down), fixes what the git wrapper
+# (bin/git) may run, and starts the daemon as that uid with no new privileges, a clean environment and the wrapper
+# first in its PATH.
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo> --node <node>
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
@@ -100,8 +101,28 @@ case "$paseo" in
   *) refuse "Box mode: paseo $paseo is not an absolute path; nothing was started." ;;
 esac
 
+# The git wrapper (bin/git) goes first in the daemon's PATH. What it lets Landlock execute is fixed here, once: the
+# real git as /usr/local/bin, /usr/bin or /bin has it, git's own copy in its exec path, and the loader git names.
+here=$(dirname "$(readlink -f "$0")")
+setpriv=$(command -v setpriv) || refuse "Box mode needs setpriv in PATH; nothing was started."
+setpriv=$(readlink -f -- "$setpriv")
+git=$(PATH=/usr/local/bin:/usr/bin:/bin command -v git) || refuse "Box mode needs git in /usr/local/bin, /usr/bin or /bin; nothing was started."
+git=$(readlink -f -- "$git")
+exec_path=$(/usr/bin/env -i "$git" --exec-path) || refuse "Box mode could not ask git for its exec path; nothing was started."
+self=$(readlink -e -- "$exec_path/git") || refuse "Box mode found no git in git's exec path $exec_path; nothing was started."
+loader=$("$node" "$here/elf-interpreter.mjs" "$git") || refuse "Box mode could not read which loader git needs; nothing was started."
+if [ -n "$loader" ]; then
+  loader=$(readlink -e -- "$loader") || refuse "Box mode found no loader for git; nothing was started."
+fi
+self_loader=$("$node" "$here/elf-interpreter.mjs" "$self") || refuse "Box mode could not read which loader git needs; nothing was started."
+if [ -n "$self_loader" ] && [ "$(readlink -e -- "$self_loader")" != "$loader" ]; then
+  refuse "Box mode: git and its copy in $exec_path need different loaders; nothing was started."
+fi
+
 # CONTAINER_HOST comes with the Podman socket, an own HOME for the box's uid with the user unit, noexec on the data
-# roots with the git wrapper: each in its own step of box mode.
+# roots: each in its own step of box mode.
 exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs \
-  /usr/bin/env -i PATH="$(dirname "$node"):/usr/bin:/bin" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh \
+  /usr/bin/env -i PATH="$here/bin:$(dirname "$node"):/usr/bin:/bin" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh \
+  BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
+  BOX_MODE_GIT_ROOTS="$roots" \
   "$paseo" daemon run --home "$home"
