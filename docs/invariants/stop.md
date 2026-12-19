@@ -170,7 +170,8 @@ operations, see P3).
 - "lifetime: the stop runs its phases in order, each once every owner of the one before has ended, and then is over",
   "lifetime: an owner that hangs is cut at the stop's deadline, and the later phases still run, as does one whose step
   fails", "lifetime: an owner's begin step runs as the stop begins, at once for one that registers after it began, and
-  only once" in `test/lifetime.test.ts`
+  only once", "lifetime: a begin step that throws keeps no other owner from closing and the stop from running its
+  phases" in `test/lifetime.test.ts`
 
 Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
 agent reload that Paseo is still carrying out when the stop begins or returns may take effect afterwards; the

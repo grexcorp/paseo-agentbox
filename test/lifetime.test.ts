@@ -393,6 +393,21 @@ test("lifetime: an owner's begin step runs as the stop begins, at once for one t
   assert.deepEqual(seen, ["first", "late"]);
 });
 
+test("lifetime: a begin step that throws keeps no other owner from closing and the stop from running its phases", async () => {
+  const lifetime = new Lifetime({ clock: manualClock().clock });
+  const seen: string[] = [];
+  lifetime.own("begin", () => {
+    throw new Error("fails as the stop begins");
+  });
+  lifetime.own("begin", () => void seen.push("closed"));
+  lifetime.own("revoke", () => void seen.push("revoke"));
+  await lifetime.stopWithin(lifetime.deadline(1_800));
+  assert.deepEqual(seen, ["closed", "revoke"]);
+  lifetime.own("begin", () => {
+    throw new Error("fails once the stop has begun");
+  });
+});
+
 test("lifetime: a hook handler's bound is measured on the lifetime's clock, the one its deadline ends it on", async () => {
   const { clock, advance } = manualClock();
   const lines: string[] = [];

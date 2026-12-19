@@ -107,7 +107,7 @@ export class Lifetime extends PluginStop implements Owners {
   own<P extends StopPhase>(phase: P, step: StopStep<P>): Owned {
     if (phase === "begin") {
       const close = step as StopStep<"begin">;
-      if (this.begun) close();
+      if (this.begun) void dropped(close);
       else this.closing.push(close);
     } else {
       const later = phase as (typeof STOP_PHASES)[number];
@@ -121,7 +121,7 @@ export class Lifetime extends PluginStop implements Owners {
   /** The stop has begun: nothing new starts, and every owner's `begin` step runs, in the order they registered. */
   override begin(): void {
     super.begin();
-    for (const close of this.closing.splice(0)) close();
+    for (const close of this.closing.splice(0)) void dropped(close);
   }
 
   /**
