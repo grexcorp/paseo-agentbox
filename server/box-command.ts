@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
+import { Lifetime } from "./lifetime";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -29,6 +30,7 @@ export type BoxProgram = { ok: true; path: string } | { ok: false; reason: "unse
 
 /** What a run may take and read. */
 export interface RunLimits {
+  /** The run's time limit: the run's deadline on the plugin's clock starts with it. */
   timeoutMs: number;
   /** The most bytes kept of each output read. */
   maxBytes: number;
@@ -50,8 +52,11 @@ export type RunResult =
 
 export interface BoxCommandOptions {
   daemonEnv: NodeJS.ProcessEnv;
-  /** The plugin's stop: once it aborts, runs under way are killed and no run starts. */
-  signal?: AbortSignal;
+  /**
+   * The plugin's lifetime: each run's deadline is one of its own, and once its stop begins, runs under way are killed
+   * and no run starts. A lifetime of its own on the real clock, which never stops, by default.
+   */
+  lifetime?: Lifetime;
 }
 
 /**
@@ -68,11 +73,13 @@ export interface BoxCommandOptions {
 export class BoxCommand {
   private readonly running = new Set<() => void>();
   private stopped = false;
+  private readonly lifetime: Lifetime;
 
   constructor(private readonly options: BoxCommandOptions) {
-    const { signal } = options;
-    if (signal?.aborted) this.stop();
-    else signal?.addEventListener("abort", () => this.stop(), { once: true });
+    this.lifetime = options.lifetime ?? new Lifetime();
+    const { signal } = this.lifetime;
+    if (signal.aborted) this.stop();
+    else signal.addEventListener("abort", () => this.stop(), { once: true });
   }
 
   /** The stop has begun: nothing starts any more. */
@@ -108,13 +115,14 @@ export class BoxCommand {
     }
     // The run itself, its group and its pipes: server/child-run.ts. The group is killed at the deadline, at the
     // stop, at too much output of a list and at an error of the run, never after a normal end (B23).
+    const deadline = this.lifetime.deadline(limits.timeoutMs);
     const run = runInGroup({
       program: program.path,
       argv,
       daemonEnv: this.options.daemonEnv,
       allowedEnv: ALLOWED_ENV,
       stderr: limits.stderr,
-      timeoutMs: limits.timeoutMs,
+      deadline,
       maxBytes: limits.maxBytes,
       whenOver: limits.whenOver,
       killGroup: "abnormal",
@@ -122,6 +130,7 @@ export class BoxCommand {
     this.running.add(run.cancel);
     return run.result.then((end) => {
       this.running.delete(run.cancel);
+      deadline.release();
       return runResult(end, limits);
     });
   }

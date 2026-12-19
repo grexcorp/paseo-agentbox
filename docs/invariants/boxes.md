@@ -76,11 +76,13 @@ program's `NODE_OPTIONS`, whatever the plugin hands on, so that a Node program r
 A run answers by its deadline whatever the program does, also when something it started keeps its output open after it
 ended; then the program's whole process group is killed.
 This holds for both runs of a read, `ls` and `profiles`.
+The deadline is one of the plugin's lifetime (`Lifetime.deadline`), so it runs on the plugin's one clock.
 
 **Test:**
 
 - "B5: a program left holding the output open cannot hold up the answer, and is killed"
 - "B5: a program that never ends is killed at the deadline"
+- "a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners" (`test/child-run.test.ts`)
 
 ### B6
 

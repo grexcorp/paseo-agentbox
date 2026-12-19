@@ -8,7 +8,8 @@ Built once: `server/child-run.ts` is the only module that starts a program, by o
 a process group of its own, its `env` made by `childEnv` (only the allowed variables, and each name in
 `NODE_IMPLICIT_ENV` set to `undefined` so Node adds none; under Node's permission model Node still adds its flags in
 `NODE_OPTIONS`, B4's narrowing), its `stdio` ignore or pipe.
-`runInGroup` keeps the output up to its cap and ends a run in one `finish`, which clears the timer, kills the group by
+`runInGroup` takes its limit as a deadline of the plugin's lifetime (`Lifetime.deadline`), keeps the output up to its
+cap and ends a run in one `finish`, which stops waiting on the deadline, kills the group by
 the caller's rule (the CLI at every end, PC3; the box command only at one that is not the program's own exit, B23) and
 releases the pipes on every path.
 It hands its callers a run's result and a cancel, never the process.
@@ -26,7 +27,7 @@ succeeded: `readListed` in `server/switchboard/reads.ts` for the list, `createSc
 - "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: the box command", "a child
   gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Paseo's CLI", "after a stop or the
   time limit the run's pipes are released, also when a setsid helper holds them", "server/child-run.ts hands out a
-  run's result and a cancel, nothing that starts a process" (`test/child-run.test.ts`)
+  run's result and a cancel, nothing that starts a process", "a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners" (`test/child-run.test.ts`)
 - B4, B23, PC2, PC3
 - LG3 (`test/plugin.test.ts`)
 - SC5 (`test/sb-rules.test.ts`)

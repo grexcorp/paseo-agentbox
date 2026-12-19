@@ -13,6 +13,7 @@ import { DataFolder } from "../server/data-dir";
 import { logLine } from "../server/log-text";
 import { CLI_LIMITS, PaseoCli } from "../server/paseo-cli";
 import { PluginStop, type PaseoCalls } from "../server/stop";
+import { Lifetime } from "../server/lifetime";
 import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
 import { KeyFolder } from "../server/switchboard/key-folder";
@@ -452,7 +453,7 @@ test("a key folder the part cannot use is logged once, without a path, and chang
   mkdirSync(dir, { recursive: true });
   // A file where the part's folder belongs.
   writeFileSync(join(dir, "switchboard"), "not a folder");
-  const stop = new PluginStop();
+  const stop = new Lifetime();
   const part = createSwitchboard(stop.host(host.server), {
     data: new DataFolder(dir, stop),
     stop,
@@ -496,7 +497,7 @@ test("keys that do not belong together are logged as such, holding neither value
   const before = files();
   for (const start of ["first", "second"]) {
     const logs: string[] = [];
-    const stop = new PluginStop();
+    const stop = new Lifetime();
     const part = createSwitchboard(stop.host(host.server), {
       data: new DataFolder(dir, stop),
       stop,
@@ -534,7 +535,7 @@ async function wrapped(host: Host, stop: PluginStop): Promise<PaseoCalls> {
 // before the protocol or anything else reads it.
 test("a run's first answer is read no further than ANSWER_MAX code units, never splitting a character", async (t: TestContext) => {
   const host = createHost();
-  const stop = new PluginStop();
+  const stop = new Lifetime();
   t.after(() => stop.end());
   const reads = createReads({
     settings: stop.host(host.server).registerSettings(settingsDefinition),
@@ -572,7 +573,7 @@ test(
   { timeout: 20_000 },
   async (t: TestContext) => {
     const host = createHost();
-    const stop = new PluginStop();
+    const stop = new Lifetime();
     t.after(() => stop.end());
     const paseo = await wrapped(host, stop);
     const fake = inProcessPaseo({

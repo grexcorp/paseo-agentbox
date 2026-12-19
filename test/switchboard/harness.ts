@@ -6,7 +6,7 @@
 // archives its agents. Where a blocker test relies on a behaviour, its doc comment names the Paseo 0.18.2
 // source (paths under `packages/server/src/server/` unless said otherwise). Notifications are recorded and
 // answer as `notify.result` says (sent, deduplicated, rate_limited, suppressed from Paseo 0.21.0 on, a
-// status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `PluginStop` and its
+// status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `Lifetime` and its
 // `host`, with a data folder and the one runner of Paseo's CLI.
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync } from "node:fs";
@@ -17,7 +17,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { DataFolder } from "../../server/data-dir";
 import { PaseoCli, type Exec } from "../../server/paseo-cli";
-import { PluginStop } from "../../server/stop";
+import { Lifetime } from "../../server/lifetime";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
 import { SwitchboardKeys, type KeyCheck } from "../../server/switchboard/keys";
 import type { Limits } from "../../server/switchboard/limits";
@@ -1001,8 +1001,8 @@ function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessE
 /** The part started on a fake host, and how to stop it as the plugin's stop does. */
 export interface StartedPart {
   host: Host;
-  /** The plugin's stop the part was started under. */
-  stop: PluginStop;
+  /** The plugin's lifetime (its stop) the part was started under. */
+  stop: Lifetime;
   /** The one runner of Paseo's CLI the part got. */
   cli: PaseoCli;
   /** The part's data folder: `<host folder>/data`. */
@@ -1013,7 +1013,7 @@ export interface StartedPart {
 }
 
 /**
- * Starts the part as `createPlugin` does: a `PluginStop`, its `host` over the fake server, a data folder
+ * Starts the part as `createPlugin` does: a `Lifetime`, its `host` over the fake server, a data folder
  * and a `PaseoCli` under that stop, then `createSwitchboard`. The test stops it when it ends.
  */
 export async function startPart(t: TestContext, options: PartOptions = {}): Promise<StartedPart> {
@@ -1029,7 +1029,7 @@ export async function startPart(t: TestContext, options: PartOptions = {}): Prom
 export async function openPart(options: PartOptions = {}): Promise<StartedPart> {
   const host = options.host ?? createHost();
   if (options.settings !== undefined) await host.setSettings(options.settings);
-  const stop = new PluginStop({ log: boundChecked((line) => host.logs.push(line)) });
+  const stop = new Lifetime({ log: boundChecked((line) => host.logs.push(line)) });
   options.seed?.(join(host.dir, "data"));
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };
