@@ -185,8 +185,9 @@ The listen address, the port and the token's form stand only behind Advanced.
 **Test:**
 
 - "the token form shows only Stored or Not stored, never a token; Store Token or Replace Token"
-- "MT4: the token form never shows or echoes a token: the field hides it, the typed token reaches only setToken, and no
-  text the form shows or says holds it"
+- the lint rule `invariant/mt4-token-form` ([lint-rules/mt4-token-form.mjs](../../lint-rules/mt4-token-form.mjs)): the
+  token form never shows or echoes a token: the field hides it, is given no value, and the typed token reaches only
+  setToken
 
 ### MT5
 

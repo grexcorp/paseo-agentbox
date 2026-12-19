@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
 import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
+import { RpcError } from "../server/stop";
 import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
@@ -765,6 +766,16 @@ test("C9: no clock time is written on the daemon: usage cards and notifications 
   const card = await source.fetch({ account: "a" });
   for (const d of card.details ?? []) assert.doesNotMatch(d.value, /\b\d{1,2}:\d{2}\b/, d.id);
   assert.equal(card.details.find((d: any) => d.id === "limit").value, "Limit reached");
+  await stop();
+});
+
+test("a usage read of an account no longer listed fails with an RpcError naming it", async () => {
+  const { h, stop } = start({ autoSwitch: true });
+  await assert.rejects(h.usageSource().fetch({ account: "z" }), (error: unknown) => {
+    assert.ok(error instanceof RpcError);
+    assert.equal(error.text, "Claude account z is no longer listed");
+    return true;
+  });
   await stop();
 });
 

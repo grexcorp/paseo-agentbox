@@ -1,4 +1,5 @@
-import { anySignal, timeoutSignal } from "./signal";
+import { anySignal, Lifetime, timeoutSignal, timerDelay } from "./lifetime";
+import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -49,16 +50,7 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
-import {
-  answerWithin,
-  laterClock,
-  PluginStop,
-  PluginStoppedError,
-  errorText,
-  RpcError,
-  type PaseoCalls,
-  type Timer,
-} from "./stop";
+import { answerWithin, PluginStoppedError, errorText, RpcError, type PaseoCalls, type Timer } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -91,6 +83,12 @@ export interface PluginDeps {
   /** Replaces the Infisical client, for tests. */
   createApi?: (settings: Settings) => VaultApi & Pick<InfisicalClient, "listServices">;
   hostId?: string;
+  /**
+   * The one clock the plugin runs on (`server/time.ts`): the real one by default, the manual one in tests. Its lifetime
+   * (`server/lifetime.ts`) runs on it, and so do the other times below unless a test still replaces one of them.
+   */
+  time?: Clock;
+  /** The wall clock in epoch ms; that of `time` by default. */
   now?: () => number;
   daemonEnv?: NodeJS.ProcessEnv;
   /** Where the log lines go, each already on one line (see `logSink`); the console by default. */
@@ -106,7 +104,7 @@ export interface PluginDeps {
   timeLimit?: (ms: number, purpose: TimeLimitPurpose) => TimeLimit;
   /** Runs `upkeep` every `ms` and returns what cancels it; replaceable for tests. */
   every?: (ms: number, upkeep: () => void) => () => void;
-  /** Runs `run` once after `ms` and returns what cancels it; replaceable for tests. */
+  /** Runs `run` once after `ms` on `time` and returns what cancels it; replaceable for tests. */
   later?: (ms: number, run: () => void) => () => void;
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
@@ -114,7 +112,7 @@ export interface PluginDeps {
   claudeAwaited?: (step: string) => void | Promise<void>;
   /** Replaces the Switchboard part, for tests. */
   switchboard?: typeof createSwitchboard;
-  /** Runs `fire` once a request's budget of `ms` has passed and returns what cancels it; replaceable for tests. */
+  /** Runs `fire` once a request's budget of `ms` has passed on `time` and returns what cancels it; replaceable for tests. */
   budgetTimer?: Timer;
 }
 
@@ -184,12 +182,12 @@ function budget(ms: number): TimeLimit {
   return { signal: controller.signal, clear: () => clearTimeout(timer) };
 }
 
-function later(ms: number, run: () => void): () => void {
-  // Timers longer than about 24.8 days overflow; a week's reset is within that.
-  const timer = setTimeout(run, Math.min(Math.max(0, ms), 2 ** 31 - 1));
-  timer.unref?.();
-  return () => clearTimeout(timer);
-}
+/** Runs `run` once after `ms` on `clock`'s timer. */
+const laterOn =
+  (clock: Clock): Timer =>
+  (ms, run) =>
+    // Timers longer than about 24.8 days overflow; a week's reset is within that.
+    clock.timer(timerDelay(ms), run);
 
 function every(ms: number, upkeep: () => void): () => void {
   const timer = setInterval(upkeep, ms);
@@ -243,21 +241,25 @@ interface WorkspaceInfo {
 }
 
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
-  const now = deps.now ?? Date.now;
+  const time = deps.time ?? REAL_CLOCK;
+  const now = deps.now ?? (() => time.wall().getTime());
   /** The plugin's own log lines and the `log` of its parts, each built in server/log-text.ts. */
   const log = logSink(deps.log);
   const daemonEnv = deps.daemonEnv ?? process.env;
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
   const timeLimit = deps.timeLimit ?? budget;
-  /** `later` as a clock: the hook handlers that end at their bound through it are measured on it (`HookShare.clock`). */
-  const onLater = laterClock(deps.later ?? later);
+  /**
+   * `time`, with `later`'s timers where a test still replaces `later`: the hook handlers that end at their bound through
+   * `later` are measured on it (`HookShare.clock`), the lifetime's clock unless replaced.
+   */
+  const onLater: Clock = { now: () => time.now(), wall: () => time.wall(), timer: deps.later ?? laterOn(time) };
   /** The settings as applied and the Infisical connection made from them; replaced, never changed. */
   let connection: Connection | null = null;
   /**
-   * The plugin's stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
+   * The plugin's lifetime with its stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
    * source, notifications) and every file is written through `data`, so the stop is enforced there.
    */
-  const stop = new PluginStop({ timer: deps.budgetTimer, log });
+  const stop = new Lifetime({ clock: time, budgetTimer: deps.budgetTimer, log });
   const host = stop.host(server);
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);
@@ -599,10 +601,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (built.warning) manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
     } catch (error) {
-      const message = messageOf(error);
       if (projectId) manager.recordError(projectId, errorText(error));
       log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
-      if (entry?.settings.onFailure === "block") throw new Error(`Agent Vault: ${message}`);
+      if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agent Vault: ${errorText(error)}`);
       return null;
     } finally {
       limit.clear();
@@ -791,6 +792,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         const result = await runConnectionTest(values, {
           hostId: manager.hostId,
           now,
+          clock: time,
           // The CA the test fetched is as good as one fetched in the background.
           onCa: values.caFile ? undefined : (proxyUrl, ca) => proxyCa.store(proxyUrl, ca).catch(() => undefined),
           readCredentials: (settings) => credentials.read(settings),

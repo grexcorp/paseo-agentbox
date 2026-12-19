@@ -96,7 +96,8 @@ never keeps Paseo from calling the next (the Switchboard part's stage 1, with it
 ### RB3
 
 Work longer than a request runs after the answer, counted by the stop (`StopState.background`), or is bounded: a hook
-handler whose work may take longer than its own bound hands it on with `answerWithin` (`server/stop.ts`) and answers
+handler whose work may take longer than its own bound hands it on with `answerWithin` (`server/stop.ts`, on the
+lifetime's clock as `Lifetime.answerWithin`) and answers
 once it has ended or the bound has passed (the Claude accounts' handlers of a message and of a failed turn, the
 workspace's note); a switch after a failed turn opens the agent again and tells it to go on in the background, after the
 hook answered; a check of Claude accounts from the page waits for the waiting agents its checks let go on at most
@@ -135,8 +136,8 @@ workspace's note, each answering at the timer of the bound it declares while its
 part's turn handler; RB3 for `answerWithin`), and measured in every test: `PluginStop.host` starts a deadline over the
 bound when it calls a handler (handed to the handler in its context) and logs one line naming the hook when the handler
 still runs `BOUND_SLACK_MS` (100 ms) after it, measured on the clock whose timers end the handler at its bound
-(`HookShare.clock`: `laterClock` for the handlers that end through `later` alone, so a test whose `later` never fires measures
-no bound nothing ends them at; the monotonic clock for the others), and the test harnesses fail any test whose plugin logs it ("RB2: a hook
+(the lifetime's clock, `PluginDeps.time`; `HookShare.clock` with `later`'s timers for the handlers that end through a
+`later` a test still replaces, so a test whose `later` never fires measures no bound nothing ends them at), and the test harnesses fail any test whose plugin logs it ("RB2: a hook
 handler still running past its own bound is measured: the stop logs one line that names the hook, and none for a
 handler that keeps it"). An await added to a handler without a time limit so fails a test that makes it wait past the
 bound; one that no test makes wait is left to review. A handler still running once the stop is over is measured no
