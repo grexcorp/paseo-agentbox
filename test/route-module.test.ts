@@ -2,6 +2,7 @@
 // every load state of every input, and every surface that shows a route (the Messages checklist and tile, the
 // Connections tiles, list, More, map and sheet) showing for each route the module's word and tone and counting the
 // same routes (docs/classes/state-per-surface.md).
+import type { JobRead } from "../client/sb-job-reads";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
@@ -72,9 +73,9 @@ function stateOf(patch: Partial<RouteInputs> = {}): RouteState {
   assert.equal(all.length, 1);
   return all[0]!.state;
 }
-const checking = (unread: string) => ({ tone: "muted", word: "Checking", reason: null, unread });
-const unknown = (unread: string) => ({ tone: "muted", word: "Unknown", reason: null, unread });
-const notWorking = (reason: string) => ({ tone: "warning", word: "Not working", reason });
+const checking = (unread: string) => ({ tone: "muted", word: "Checking", key: "checking", reason: null, unread });
+const unknown = (unread: string) => ({ tone: "muted", word: "Unknown", key: "unknown", reason: null, unread });
+const notWorking = (reason: string) => ({ tone: "warning", word: "Not working", key: "not-working", reason });
 
 test("the route module gives every route of the document once, keyed FROM>TO by its first rule, a rule without a project none", () => {
   const mail: PairRule = { ...RULE, toProject: "prj_mail" };
@@ -92,10 +93,11 @@ test("the route module gives every route of the document once, keyed FROM>TO by 
 });
 
 test("the route module decides a route from the document: messages on, its one complete rule, messages within a project allowed", () => {
-  assert.deepEqual(stateOf(), { tone: "success", word: "Working", reason: null });
+  assert.deepEqual(stateOf(), { tone: "success", word: "Working", key: "working", reason: null });
   assert.deepEqual(stateOf({ messages: { ...ON, stage2Enabled: false } }), {
     tone: "muted",
     word: "Off",
+    key: "off",
     reason: "Messages are off. Turn them on in the Messages tab.",
   });
   const incomplete = { ...RULE, provider: "" };
@@ -124,6 +126,7 @@ test("the route module with the job status reading, failed and read: while the d
   assert.deepEqual(stateOf({ messages: away, jobStatus: read({ state: "inactive" }) }), {
     tone: "muted",
     word: "Off",
+    key: "off",
     reason: "This job is off.",
   });
   // The job's word comes first, messages on or off.
@@ -131,7 +134,7 @@ test("the route module with the job status reading, failed and read: while the d
     stateOf({ messages: { ...away, stage2Enabled: false }, jobStatus: { state: "failed" } }).word,
     "Unknown",
   );
-  for (const jobStatus of [{ state: "reading" }, { state: "failed" }, read({ state: "active" })] as Known<JobStatus>[])
+  for (const jobStatus of [{ state: "reading" }, { state: "failed" }, read({ state: "active" })] as Known<JobRead>[])
     assert.equal(stateOf({ jobStatus }).word, "Working", jobStatus.state);
 });
 
@@ -221,7 +224,7 @@ const anyDocument = fc
     allowSameProject: Object.fromEntries(within.map((id) => [id, true])),
     pairs,
   }));
-const anyJobStatus = fc.constantFrom<Known<JobStatus>>(
+const anyJobStatus = fc.constantFrom<Known<JobRead>>(
   read({ state: "active" }),
   read({ state: "inactive" }),
   read({ state: "starting" }),

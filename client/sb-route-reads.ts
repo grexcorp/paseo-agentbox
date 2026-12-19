@@ -1,10 +1,11 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
-import { listenerStatusRpc, pairNotesRpc, type PairNotes, type JobStatus } from "../shared/switchboard/rpc";
+import { listenerStatusRpc, pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
 import type { Settings } from "../shared/switchboard/settings";
 import { SB_LISTENER_KEY, SB_PAIR_NOTES_KEY } from "./keys";
 import { phaseView } from "./sb-phase";
 import type { Known } from "./known";
+import type { JobRead } from "./sb-job-reads";
 import type { ListenerStatus } from "./sb-routes";
 
 /*
@@ -52,12 +53,12 @@ export function notesRead(query: UseQueryResult<{ rules: PairNotes }>): Known<Pa
 
 /** The notes on the pair rules, read again when the rules change. */
 export function usePairNotes(
-  values: Settings | null,
+  document: Known<Settings>,
   pace: Pace<{ rules: PairNotes }> = false,
 ): UseQueryResult<{ rules: PairNotes }> {
   const getNotes = useRpc(pairNotesRpc);
   return useQuery({
-    queryKey: [...SB_PAIR_NOTES_KEY, values === null ? null : JSON.stringify(values.pairs)],
+    queryKey: [...SB_PAIR_NOTES_KEY, document.state === "read" ? JSON.stringify(document.value.pairs) : null],
     queryFn: () => getNotes({}),
     placeholderData: (previous) => previous,
     refetchInterval: typeof pace === "function" ? (query) => pace(query.state.data, query.state.dataUpdateCount) : pace,
@@ -72,13 +73,14 @@ export function usePairNotes(
  * an answer from before the part applied it never counts as a second one (MT2).
  */
 export function useListenerStatus(
-  values: Settings | null,
-  jobStatus: Known<JobStatus>,
+  document: Known<Settings>,
+  jobStatus: Known<JobRead>,
   pace: Pace<ListenerStatus> = false,
 ): UseQueryResult<ListenerStatus> {
   const getListener = useRpc(listenerStatusRpc);
+  const values = document.state === "read" ? document.value : undefined;
   const applied =
-    values === null
+    values === undefined
       ? null
       : [phaseView(values, jobStatus).settingsWritable, values.stage2Enabled, values.listenAddress, values.listenPort];
   return useQuery({

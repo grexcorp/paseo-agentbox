@@ -24,7 +24,7 @@ import {
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { boxActionRpc, statusRpc, type BoxesResult } from "../shared/rpc";
-import { useBoxList } from "./box-list";
+import { boxSent, useBoxList } from "./box-list";
 import {
   addCheck,
   clearGroupsDialog,
@@ -126,12 +126,12 @@ function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K
 function Boxes({ theme, host }: PluginSurfaceProps) {
   const queryClient = useQueryClient();
   const act = useRpc(boxActionRpc);
-  const [tab, setTab] = useState<TabState>(NO_TAB_STATE);
+  // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike.
+  const [kept, setTab] = useState<Omit<TabState, "pending">>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
-  const tabNow = useRef(tab);
-  tabNow.current = tab;
   const calls = useRef(0);
-  const { query: boxes, answer } = useBoxList(tabNow);
+  const { query: boxes, answer, pending } = useBoxList(host.id);
+  const tab: TabState = { ...kept, pending };
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const groupSettings = useSettings(boxGroupsDefinition);
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
@@ -165,11 +165,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   async function send(request: TabRequest) {
     const name = request.name;
     const action: BoxAction = request.action;
-    setTab((t) => ({
-      ...t,
-      pending: withEntry(t.pending, name, action),
-      refusals: withEntry<string, CallRefusal>(t.refusals, name, null),
-    }));
+    boxSent(host.id, name, action);
+    setTab((t) => ({ ...t, refusals: withEntry<string, CallRefusal>(t.refusals, name, null) }));
     let result: BoxActionAnswer | Error;
     try {
       result = await act(request);
@@ -179,11 +176,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     const refusal = refusalOf(result, ++calls.current);
     // The job is in the next read; until it is, the row says the action is under way.
     if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
-    setTab((t) => ({
-      ...t,
-      pending: withEntry(t.pending, name, null),
-      refusals: withEntry(t.refusals, name, refusal),
-    }));
+    boxSent(host.id, name, null);
+    setTab((t) => ({ ...t, refusals: withEntry(t.refusals, name, refusal) }));
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };

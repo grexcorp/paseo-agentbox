@@ -334,18 +334,24 @@ The measures of a More line (`MORE_LINE`, `MORE_LABEL`, `moreLabel`, `MORE_GAP`,
 (`markColors`, `ACCOUNT_MARK`) are the building blocks' alone. A screen draws them as `Facts`, `StatusPill`,
 `CountPill`, `ToneIcon` (a state's icon in its pill's colour), `AccountMark` or `AccountPiece`, and takes an account's
 map line as `accountLineColor` and the room of its mark as `accountMarkRoom`.
+The raw status of a route, a Claude account and a box (the fields of the RPC answers and documents its state comes
+from, `RAW_FIELDS`) is read only in that thing's state modules, however the field is read: a member, a literal key, a
+destructured name, and any field for a key that is no literal or a rest element. A home can be one function of a file.
 
 **Test:**
 
 - In `test/import-allowlist.test.ts`: "L12: every client file is in exactly one group of the import allowlist", "L12:
   the import allowlist refuses a client file in no group", "L12: every client file uses only the modules and names its
-  group's allowlist names, and none draws with SVG", "L12: the import allowlist finds a name or module a screen may
-  not use, however it is reached: renamed, by a namespace or its member, re-exported, through another client file, by
-  require or import()", "L12: the import allowlist refuses SVG in every form: react-native-svg imported (for an
-  element too), renamed, required or loaded, an intrinsic svg element", "L12: the import allowlist keeps Animated to
+  group's allowlist names, and none draws with SVG", "L12: the import allowlist finds a name or module a screen may not
+  use, however it is reached: renamed, by a namespace or its member, re-exported, through another client file, by
+  require or import()", "L12: the import allowlist refuses SVG in every form: react-native-svg imported (for an element
+  too), renamed, required or loaded, an intrinsic svg element", "L12: the import allowlist keeps Animated to
   client/soft.tsx, the one home that moves a value (L11): every form of a move or of Easing is refused in a screen and
-  in another building block", "L12: a screen reaches no radius and no card line: the raw radii and the line colours
-  are refused in every form, the edges block passes", "L12: the import allowlist keeps the More line's, the pills' and
-  the account mark's measures to the building blocks, in every form a view sized as a More line took", "L12: the
-  import allowlist gives the More line's measures to client/visuals.tsx alone: another building block that sizes a
-  view as a More line is refused, however it takes the name"
+  in another building block", "L12: a screen reaches no radius and no card line: the raw radii and the line colours are
+  refused in every form, the edges block passes", "L12: the import allowlist keeps the More line's, the pills' and the
+  account mark's measures to the building blocks, in every form a view sized as a More line took", "L12: the import
+  allowlist gives the More line's measures to client/visuals.tsx alone: another building block that sizes a view as a
+  More line is refused, however it takes the name", "L12: a route's, a Claude account's and a box's raw status is read
+  only in the thing's state module", "L12: a client file that reads a route's, a Claude account's or a box's raw status
+  outside the thing's state module is refused, however the field is read; other fields and look-alikes pass", "L12: a
+  home of a raw field that is one function lets that function read it and refuses every other in its file"

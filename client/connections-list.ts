@@ -233,8 +233,7 @@ function messagesNotice(model: ConnectionsModel): { text: string; hint: string }
     return { text: CONNECTION_TEXTS.messagesUnreadable, hint: CONNECTION_TEXTS.saysWhy("messages") };
   if (model.job?.connections) return model.job.connections;
   const states = (model.routes ?? []).map((r) => r.state);
-  if (states.some((s) => s.word === "Off"))
-    return { text: CONNECTION_TEXTS.messagesOff, hint: CONNECTION_TEXTS.turnOn };
+  if (states.some((s) => s.key === "off")) return { text: CONNECTION_TEXTS.messagesOff, hint: CONNECTION_TEXTS.turnOn };
   const unchecked = uncheckedBy(states);
   if (unchecked !== null && unchecked !== "services")
     return { text: CONNECTION_TEXTS.unchecked, hint: CONNECTION_TEXTS.saysWhy("messages") };

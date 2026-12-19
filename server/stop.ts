@@ -45,7 +45,7 @@ export class RpcError extends Error {
  * The text of an error the client may get: an `RpcError` by its text, a `DeadlineError` by its fixed text (it cannot
  * be an `RpcError`: this module imports server/deadline.ts), an error from Infisical as `infisicalFailure` gives it
  * (the text `toError` left, without the secrets of its request); `undefined` for anything else. The one place that
- * decides it, for `errorText` and for what an RPC answers.
+ * decides it, for `errorText` and for what an RPC, a hook handler and a usage read give Paseo (`PluginStop.answered`).
  */
 const shownText = (error: unknown): LogText | undefined => {
   if (error instanceof RpcError) return error.text;
@@ -60,12 +60,21 @@ const shownText = (error: unknown): LogText | undefined => {
  */
 export const errorText = (error: unknown): LogText => shownText(error) ?? failure(error);
 
-/** What an RPC answers when its handler throws an error `shownText` gives no text of; the log line says what failed. */
+/**
+ * What an RPC, a usage read or a hook other than a launch hook gives Paseo when its handler throws an error `shownText`
+ * gives no text of; the log line says what failed.
+ */
 export const RPC_FAILED = logLine`The plugin could not answer; see the plugin log`;
 
 /**
- * The line logged when an RPC's handler throws an error `shownText` gives no text of: its code or class name, never
- * its message.
+ * What a launch hook (`LaunchHook`) refuses the start with when its handler throws an error `shownText` gives no text
+ * of: Paseo shows the user "Plugin agent-vault <hook> failed: " and this text, so it is one plain sentence on the start.
+ */
+export const HOOK_LAUNCH_FAILED = logLine`Agent Vault could not get this start ready and held it back; start it again, and if this happens again, see the plugin log.`;
+
+/**
+ * The line logged when the handler of an RPC, a hook or a usage read throws an error `shownText` gives no text of: its
+ * name, and the error's code or class name, never its message.
  */
 export const rpcFailedText = (name: string, error: unknown): LogText =>
   logLine`${outside(name)} failed: ${failure(error)}`;
@@ -94,10 +103,10 @@ export class PluginLateError extends RpcError {
  * the user "Plugin agent-vault <hook> failed: " and this message, so it says in one plain sentence what
  * happened and what to do. Its one home.
  */
-export class PluginLateLaunchError extends Error {
+export class PluginLateLaunchError extends RpcError {
   constructor() {
     super(
-      "Agent Vault took too long to get this start ready and held it back so it never runs without its secrets; start it again, and if this happens again, check Status in the Agent Vault settings.",
+      logLine`Agent Vault took too long to get this start ready and held it back so it never runs without its secrets; start it again, and if this happens again, check Status in the Agent Vault settings.`,
     );
     this.name = "PluginLateLaunchError";
   }
@@ -231,7 +240,8 @@ export interface HookShare {
  * Registers a hook handler, as `PluginServerContext.addHook` does, with its share of the request
  * budget: once the share has run out, a launch hook (`LaunchHook`) throws `PluginLateLaunchError`, so Paseo
  * fails the launch, and any other hook gives Paseo `undefined` (the request left as it is); either way
- * the handler runs on as work the stop counts. Which a hook does follows from its name alone: no
+ * the handler runs on as work the stop counts. What the handler throws reaches Paseo as an RPC's error does
+ * (`RpcHandle`), with `HOOK_LAUNCH_FAILED` in place of `RPC_FAILED` for a launch hook. Which a hook does follows from its name alone: no
  * registration chooses it. Throws without a share of more than 0 ms, when the shares of one hook's
  * handlers would together pass `PASEO_REQUEST_BUDGET_MS`, and unless the handler's own bound and
  * `HOOK_MARGIN_MS` stay within its share.
@@ -247,6 +257,7 @@ export interface PluginHost {
   handle: RpcHandle;
   addHook: AddHook;
   registerSettings: PluginServerContext["registerSettings"];
+  /** Registers a usage source; what its `discover` or `fetch` throws reaches Paseo as an RPC's error does (`RpcHandle`). */
   registerUsageSource(source: UsageSourceRegistration): void;
   notify(input: PluginNotificationSendInput): Promise<PluginNotificationSendResult | undefined>;
 }
@@ -359,7 +370,7 @@ export class PluginStop implements Landing, StopState {
       handle: (contract, handler) =>
         server.handle(contract, (input, context) =>
           this.run(
-            () => this.answered(contract.name, () => handler(input, { paseo: this.paseo(context.paseo) })),
+            () => this.answered(contract.name, () => handler(input, { paseo: this.paseo(context.paseo) }), RPC_FAILED),
             stopped,
             PASEO_REQUEST_BUDGET_MS,
             late,
@@ -383,18 +394,25 @@ export class PluginStop implements Landing, StopState {
           );
         }
         this.hookShares.set(name, given + budgetMs);
-        const ranOut = Object.hasOwn(LAUNCH_HOOKS, name) ? lateLaunch : nothing;
+        const launch = Object.hasOwn(LAUNCH_HOOKS, name);
+        const ranOut = launch ? lateLaunch : nothing;
+        const failed = launch ? HOOK_LAUNCH_FAILED : RPC_FAILED;
         const { boundMs } = share;
         const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
           this.run(
             () => {
               const deadline = Deadline.start(boundMs, this.clock);
-              return this.measured(
+              return this.answered(
                 name,
-                boundMs,
-                this.clock,
-                deadline,
-                handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal, deadline }),
+                () =>
+                  this.measured(
+                    name,
+                    boundMs,
+                    this.clock,
+                    deadline,
+                    handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal, deadline }),
+                  ),
+                failed,
               );
             },
             nothing,
@@ -416,8 +434,20 @@ export class PluginStop implements Landing, StopState {
       registerUsageSource: (source) =>
         server.registerUsageSource?.({
           ...source,
-          discover: (scope) => this.run(() => source.discover(scope), stopped, PASEO_REQUEST_BUDGET_MS, late),
-          fetch: (input) => this.run(() => source.fetch(input), stopped, PASEO_REQUEST_BUDGET_MS, late),
+          discover: (scope) =>
+            this.run(
+              () => this.answered(`${source.id}.discover`, () => source.discover(scope), RPC_FAILED),
+              stopped,
+              PASEO_REQUEST_BUDGET_MS,
+              late,
+            ),
+          fetch: (input) =>
+            this.run(
+              () => this.answered(`${source.id}.fetch`, () => source.fetch(input), RPC_FAILED),
+              stopped,
+              PASEO_REQUEST_BUDGET_MS,
+              late,
+            ),
         }),
       notify: async (input) => {
         this.refuseOnceBegun();
@@ -510,11 +540,12 @@ export class PluginStop implements Landing, StopState {
   }
 
   /**
-   * What the RPC `name`'s handler `work` answers, or the `RpcError` it fails with; another error `shownText` gives
-   * a text of becomes an `RpcError` of that text, and anything else it throws is logged (`rpcFailedText`) and
-   * becomes `RPC_FAILED`, so the client gets no text a builder of server/log-text.ts did not make.
+   * What `work`, the RPC, hook handler or usage read `name`, answers, or the `RpcError` it fails with; another error
+   * `shownText` gives a text of becomes an `RpcError` of that text, and anything else it throws, also before it
+   * returns, is logged (`rpcFailedText`) and becomes an `RpcError` of `failed`, so Paseo gets no text a builder of
+   * server/log-text.ts did not make.
    */
-  private async answered<T>(name: string, work: () => T | Promise<T>): Promise<T> {
+  private async answered<T>(name: string, work: () => T | Promise<T>, failed: LogText): Promise<T> {
     try {
       return await work();
     } catch (error) {
@@ -522,7 +553,7 @@ export class PluginStop implements Landing, StopState {
       const text = shownText(error);
       if (text !== undefined) throw new RpcError(text);
       this.log(rpcFailedText(name, error));
-      throw new RpcError(RPC_FAILED);
+      throw new RpcError(failed);
     }
   }
 

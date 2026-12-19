@@ -36,6 +36,8 @@ export interface BoxesRead {
   jobs: ReadonlyMap<string, BoxJob>;
   /** The action under way at a box name: its job (`jobs`) while under way, else one this tab sent; null when none is. */
   busy: (name: string) => BoxAction | null;
+  /** When the list was read, as the server wrote it. */
+  checkedAt: string;
 }
 
 /** The actions this tab sent, by box name, that the list does not show yet. */
@@ -44,16 +46,36 @@ export type Pending = ReadonlyMap<string, BoxAction>;
 const NO_PENDING: Pending = new Map();
 
 /** Whether a job is under way as the list read at `checkedAt` sees it: until a read that began after it ended. */
-export function underWay(job: BoxJob, checkedAt: string): boolean {
+function underWay(job: BoxJob, checkedAt: string): boolean {
   if (job.state === "running" || job.endedAt === null) return true;
   return Date.parse(job.endedAt) >= Date.parse(checkedAt);
+}
+
+/** The names with a job under way in the list. */
+export function underWayNames(list: BoxesResult): string[] {
+  return list.jobs.filter((job) => underWay(job, list.checkedAt)).map((job) => job.name);
+}
+
+/** How a job ended, for its notice; null while it runs. */
+export function jobEnded(job: BoxJob): Exclude<BoxJob["state"], "running"> | null {
+  return job.state === "running" ? null : job.state;
+}
+
+/** Whether a box runs, by its own state (an action under way aside): what its main button starts or stops. */
+export function boxRuns(box: Box): boolean {
+  return box.state === "running";
+}
+
+/** A box's own state as the box command wrote it, shown as a fact under More. */
+export function boxStateFact(box: Box): string {
+  return box.state;
 }
 
 /** A box's state line: the action under way, else the box's state; null without a box and with nothing under way. */
 export function boxLine(box: Box | null, busy: BoxAction | null): BoxLine | null {
   if (busy !== null) return { word: BOX_TEXTS.underWay[busy], dot: "busy" };
   if (box === null) return null;
-  if (box.state === "running") return { word: BOX_TEXTS.running, dot: "on" };
+  if (boxRuns(box)) return { word: BOX_TEXTS.running, dot: "on" };
   return box.state === "dead" ? { word: BOX_TEXTS.broken, dot: "bad" } : { word: BOX_TEXTS.stopped, dot: "off" };
 }
 
@@ -94,5 +116,5 @@ export function boxStates(
     const line = boxLine(box, busy(name));
     return line === null ? { name, box, line: null, hint: BOX_TEXTS.noBox } : { name, box, line, hint: null };
   });
-  return { state: "read", value: { projects: states, others: overview.unmatched, jobs: byName, busy } };
+  return { state: "read", value: { projects: states, others: overview.unmatched, jobs: byName, busy, checkedAt } };
 }

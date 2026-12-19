@@ -4,6 +4,7 @@
 // the pill does not say it, and the origin agent unless it is open. And what the port adds: a list read only in part
 // is never shown, the summary line, the screen's one sentence while this plugin does not do the job, the Messages tab's
 // Threads card from the same view model, and the screen's registration.
+import type { JobRead } from "../client/sb-job-reads";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -48,7 +49,7 @@ const NOW = new Date("2026-12-05T13:30:00.000Z");
 const read = <T>(value: T): Known<T> => ({ state: "read", value });
 /** The messages document with the job here and messages on. */
 const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agent-vault", stage2Enabled: true };
-const DONE: JobStatus = { state: "active" };
+const DONE: JobRead = { state: "active" };
 const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
 const listed = (rows: readonly ThreadRow[]): Known<readonly ThreadRow[]> => read(rows);
 const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({
@@ -237,7 +238,7 @@ test("the summary line: the open and finished threads, then when they were read;
 });
 
 test("the screen's one sentence: the job phase's while this plugin does not do the job, messages off once it does, none while on", () => {
-  const statuses: Known<JobStatus>[] = [
+  const statuses: Known<JobRead>[] = [
     { state: "reading" },
     { state: "failed" },
     read({ ...DONE, state: "starting" }),

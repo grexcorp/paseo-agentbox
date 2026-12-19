@@ -64,16 +64,16 @@ function useSbTiles(): { tiles: SbTile[]; refresh(): void } {
   const queryClient = useQueryClient();
   const settings = useSettings(messagesDefinition);
   const messagesDocument = loaded(settings);
-  const values = messagesDocument.state === "read" ? messagesDocument.value : null;
   const fetchSchedules = useRpc(schedulesRpc);
-  const ids = values === null ? "" : values.schedules.map((s) => s.scheduleId).join("\n");
+  const ids =
+    messagesDocument.state === "read" ? messagesDocument.value.schedules.map((s) => s.scheduleId).join("\n") : "";
   const list = useQuery({
     queryKey: [...SB_SCHEDULES_KEY, ids],
     queryFn: () => fetchSchedules({}),
     placeholderData: (previous) => previous,
-    enabled: values !== null,
+    enabled: messagesDocument.state === "read",
   });
-  const messages = useMessagesReads(values, settings.status === "ready" ? (settings.revision ?? null) : null);
+  const messages = useMessagesReads(messagesDocument, settings.status === "ready" ? (settings.revision ?? null) : null);
   const refresh = () => {
     messages.refresh();
     void queryClient.invalidateQueries({ queryKey: SB_SCHEDULES_KEY });
