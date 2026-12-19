@@ -322,7 +322,8 @@ export function inProcessPaseo(hooks: { now(): string; begin(call: InProcessCall
     const call: InProcessCall = {
       argv: [...args],
       answer: "paseo",
-      timeoutMs: options.timeout,
+      // The limit the runner started the call's deadline with.
+      timeoutMs: options.deadline.ms,
       killed: false,
       done: false,
       startedAt: hooks.now(),

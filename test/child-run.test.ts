@@ -73,7 +73,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "s",
     };
-    const result = await new PaseoCli({ stop: new Lifetime(), env }).run(scheduleListArgv(), {
+    const result = await new PaseoCli({ lifetime: new Lifetime(), env }).run(scheduleListArgv(), {
       ...CLI_LIMITS,
       cliMs: 10_000,
     });
@@ -152,7 +152,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       programWithHelper(join(bin, "paseo"), pidFile);
       try {
         const stop = new Lifetime();
-        const cli = new PaseoCli({ stop, env: { PATH: `${bin}:/usr/bin:/bin` } });
+        const cli = new PaseoCli({ lifetime: stop, env: { PATH: `${bin}:/usr/bin:/bin` } });
         const run = cli.run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: limitMs(end) });
         await until(() => existsSync(pidFile), "the helper started");
         if (end === "stop") stop.begin();
@@ -213,7 +213,7 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
         .run(BOX_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })
         .then((r) => (r.ok ? "ok" : r.kind)),
     "Paseo's CLI": (lifetime: Lifetime, program: string) =>
-      new PaseoCli({ stop: lifetime, env: { PATH: `${dirname(program)}:/usr/bin:/bin` } })
+      new PaseoCli({ lifetime, env: { PATH: `${dirname(program)}:/usr/bin:/bin` } })
         .run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: limitMs })
         .then((r) => (r.ok ? "ok" : r.why.kind)),
   };
@@ -244,7 +244,7 @@ test("Paseo's CLI runner ends a run whose exec never answers at the run's deadli
   const lifetime = new Lifetime({ clock });
   let killed = 0;
   const cli = new PaseoCli({
-    stop: lifetime,
+    lifetime,
     env: {},
     exec: () => ({ kill: () => void killed++ }),
   });

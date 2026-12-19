@@ -225,13 +225,6 @@ export interface HookShare {
    * path, a decision with what is known, work handed on) decides before the share runs out.
    */
   boundMs: number;
-  /**
-   * The clock whose timers end the handler at its own bound, which the stop measures the bound on: one with the timers
-   * of the `later` a handler hands to `answerWithin`, when that alone ends it. The lifetime's when not named (a
-   * handler whose own time limits run on it, also in part, as an open's launch time limit). So a test whose `later` fires only when the test fires it measures no
-   * bound that nothing in the test ends the handler at, and a busy machine cannot make it pass one.
-   */
-  clock?: Clock;
 }
 
 /**
@@ -333,21 +326,18 @@ export class PluginStop implements Landing, StopState {
   private readonly hookShares = new Map<string, number>();
   /** What ends the measuring of each hook handler under way (`measured`); the stop's end ends it for all. */
   private readonly measuring = new Set<() => void>();
-  private readonly timer: Timer;
-  /** The clock the stop times on: each hook handler's deadline, and its bound where its registration names no clock. */
+  /** The clock the stop times on: each request's budget, each hook handler's deadline and its own bound. */
   protected readonly clock: Clock;
   private readonly log: (line: LogText) => void;
 
   /**
-   * `options.clock` times each hook handler's deadline and its own bound where its registration names no clock
-   * (`HookShare.clock`), the real clock by default; `options.timer` times the request budget, the timer of
-   * `options.clock` by default, replaceable for tests. `options.log` gets the line of a handler still running past its
+   * `options.clock` times each request's budget, each hook handler's deadline and its own bound, the real clock by
+   * default. `options.log` gets the line of a handler still running past its
    * bound (`boundPassedText`); without one, nothing is logged. The plugin makes its stop as its `Lifetime`
    * (`server/lifetime.ts`), which hands in its clock and its log sink.
    */
-  constructor(options: { timer?: Timer; clock?: Clock; log?: (line: LogText) => void } = {}) {
+  constructor(options: { clock?: Clock; log?: (line: LogText) => void } = {}) {
     this.clock = options.clock ?? REAL_CLOCK;
-    this.timer = options.timer ?? this.clock.timer;
     this.log = options.log ?? (() => undefined);
   }
 
@@ -395,7 +385,6 @@ export class PluginStop implements Landing, StopState {
         this.hookShares.set(name, given + budgetMs);
         const ranOut = Object.hasOwn(LAUNCH_HOOKS, name) ? lateLaunch : nothing;
         const { boundMs } = share;
-        const measuredOn = share.clock ?? this.clock;
         const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
           this.run(
             () => {
@@ -403,7 +392,7 @@ export class PluginStop implements Landing, StopState {
               return this.measured(
                 name,
                 boundMs,
-                measuredOn,
+                this.clock,
                 deadline,
                 handler(payload, { paseo: this.paseo(context.paseo), signal: context.signal, deadline }),
               );
@@ -557,7 +546,7 @@ export class PluginStop implements Landing, StopState {
     track(this.calls, result);
     let cancel = () => {};
     const ranOut = new Promise<T>((resolve, reject) => {
-      cancel = this.timer(budgetMs, () => void late().then(resolve, reject));
+      cancel = this.clock.timer(budgetMs, () => void late().then(resolve, reject));
     });
     return Promise.race([result, ranOut]).finally(() => cancel());
   }

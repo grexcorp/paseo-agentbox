@@ -162,8 +162,6 @@ export interface ExecOptions {
   env: Record<string, string>;
   /** The most bytes read of each stream; more ends the call with the error code `MAX_BUFFER`. */
   maxBuffer: number;
-  /** The run's time limit in ms, as `execFile` takes it: what `deadline` started with, for an exec to know it. */
-  timeout: number;
   /**
    * The run's one limit, a deadline of the plugin's lifetime: the runner ends the run once it has passed, and the real
    * exec hands the same deadline to its run, so both end on its one timer.
@@ -239,7 +237,7 @@ export interface PaseoCliOptions {
    * The plugin's lifetime, where the runner registers to kill the runs under way as the stop begins (after which no run
    * starts); each run's deadline is one of its own.
    */
-  stop: Owners;
+  lifetime: Owners;
   /** The daemon's environment; the CLI gets only `paseoCliEnv` of it. */
   env: NodeJS.ProcessEnv;
   /** Replaces `execInGroup`, in tests. */
@@ -253,7 +251,7 @@ export class PaseoCli {
   private readonly lifetime: Owned;
 
   constructor(private readonly options: PaseoCliOptions) {
-    this.lifetime = options.stop.own("begin", () => this.stopAll());
+    this.lifetime = options.lifetime.own("begin", () => this.stopAll());
   }
 
   /** Kills every run under way, with what it started; no run starts after it. */
@@ -297,7 +295,6 @@ export class PaseoCli {
             cwd: "/",
             env: paseoCliEnv(this.options.env),
             maxBuffer: limits.cliMaxBufferBytes,
-            timeout: limits.cliMs,
             deadline,
           },
           (error, stdout, stderr) => finish(outcome(error, stdout, stderr, limits)),

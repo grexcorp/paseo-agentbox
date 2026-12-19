@@ -1047,7 +1047,7 @@ export async function openPart(options: PartOptions = {}): Promise<StartedPart> 
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };
   refuseShortLimitsForPrograms(options, env);
-  const cli = new PaseoCli({ stop, env, ...(options.exec ? { exec: options.exec } : {}) });
+  const cli = new PaseoCli({ lifetime: stop, env, ...(options.exec ? { exec: options.exec } : {}) });
   const part = createSwitchboard(stop.host(host.server), {
     data,
     stop,

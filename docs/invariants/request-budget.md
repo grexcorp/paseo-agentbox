@@ -87,9 +87,9 @@ never keeps Paseo from calling the next (the Switchboard part's stage 1, with it
 - "RB2: an open whose account decision has passed its bound starts no lookup of the agent's model and no check after it"
   (`test/claude.plugin.test.ts`)
 - "RB2: a hook handler still running past its own bound is measured: the stop logs one line that names the hook, and
-  none for a handler that keeps it", "RB2: a hook handler is measured on the clock its registration names
-  (HookShare.clock), and on the stop's clock otherwise", "RB2: the handler of workspace.create.after, which ends at its
-  bound through `later`, is measured on `later`'s timers, not on real time", "RB2: the Claude accounts' handler of
+  none for a handler that keeps it", "RB2: a hook handler is measured on the stop's clock, not on real time", "RB2: the
+  handler of workspace.create.after, which ends at its bound through `answerWithin`, is measured on the plugin's clock,
+  not on real time", "RB2: the Claude accounts' handler of
   agent.turn.before, which ends at its bound on the plugin's clock, is measured on that clock, not on real time",
   "RB2: a hook handler past its own bound fails the test with the line that names the hook and the bound"
   (`test/call-budget.test.ts`)
@@ -137,8 +137,8 @@ workspace's note, each answering at the timer of the bound it declares while its
 part's turn handler; RB3 for `answerWithin`), and measured in every test: `PluginStop.host` starts a deadline over the
 bound when it calls a handler (handed to the handler in its context) and logs one line naming the hook when the handler
 still runs `BOUND_SLACK_MS` (100 ms) after it, measured on the clock whose timers end the handler at its bound
-(the lifetime's clock, `PluginDeps.time`; `HookShare.clock` with `later`'s timers for the handlers that end through a
-`later` a test still replaces, so a test whose `later` never fires measures no bound nothing ends them at), and the test harnesses fail any test whose plugin logs it ("RB2: a hook
+(the lifetime's clock, `PluginDeps.time`, so a test whose clock never moves measures no bound nothing ends the handler
+at), and the test harnesses fail any test whose plugin logs it ("RB2: a hook
 handler still running past its own bound is measured: the stop logs one line that names the hook, and none for a
 handler that keeps it"). An await added to a handler without a time limit so fails a test that makes it wait past the
 bound; one that no test makes wait is left to review. A handler still running once the stop is over is measured no
