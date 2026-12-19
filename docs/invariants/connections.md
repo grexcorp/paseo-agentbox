@@ -584,9 +584,9 @@ Names and fixed words only (N2).
   any project of any host"
 - "N14: the sheet is made in linear time: each list alone from 1000 to 10000, Paseo's projects, providers and models,
   and the routes out, the approvals, the records by project and the catalog from their caps to ten times past them, and
-  the lists a lookup joins together from 1000 to 30000" and "N14: the lines of the removed projects are made in linear
+  the lists a lookup joins together from 300 to 30000" and "N14: the lines of the removed projects are made in linear
   time: 1000 and 10000 projects, the rules each from a removed project and the records by project full of removed ones
-  from their caps to ten times past them, and all three together from 1000 to 30000" (`linearOnLongList` in
+  from their caps to ten times past them, and all three together from 300 to 30000" (`linearOnLongList` in
   `test/linear-cost.ts`)
 - "N14: the sheet's ticks, routes, agents and labels, and the removed projects' lines, are what a walk over the
   projects, the rules and Paseo's lists finds, the first where one comes twice, in their order"

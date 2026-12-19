@@ -1325,10 +1325,11 @@ function manySheet(shape: SheetShape): SheetInputs[] {
 }
 
 /**
- * The sizes of a case that grows lists together: thirty times, so a walk over one list per entry of another, a step of
- * a nanosecond or two against microseconds of the sheet's work per entry, grows clearly past the bound.
+ * The sizes of a case that grows lists together: a hundredfold, so a walk over one list per entry of another, a step of
+ * a nanosecond or two against microseconds of the sheet's work per entry, grows clearly past the bound; from 300, so the
+ * smallest size runs often enough in its timing to be compiled at its best even when the largest fails at once.
  */
-const JOINED_SIZES = [1000, 30_000];
+const JOINED_SIZES = [300, 30_000];
 
 /**
  * The cost cases of the sheet, each from `SHEET_SHORT` with some lists grown to `n`: each list alone, then the lists a
@@ -1391,7 +1392,7 @@ const sheets = (inputs: readonly SheetInputs[]) => inputs.map(sheetView);
  * the sheet's project's, and every route out is the same project's. Duplicates: every provider, model and mode is
  * listed twice (`firstBy` keeps the first). Chains do not apply: no entry refers to another.
  */
-test("N14: the sheet is made in linear time: each list alone from 1000 to 10000, Paseo's projects, providers and models, and the routes out, the approvals, the records by project and the catalog from their caps to ten times past them, and the lists a lookup joins together from 1000 to 30000", () => {
+test("N14: the sheet is made in linear time: each list alone from 1000 to 10000, Paseo's projects, providers and models, and the routes out, the approvals, the records by project and the catalog from their caps to ten times past them, and the lists a lookup joins together from 300 to 30000", () => {
   // The shapes reach their branches: Add the Service checked, the schedules listed, the routes' agent found, the
   // default agent the last model in plan mode, and the removed project's sheet.
   const [listedSheet, removedSheet] = sheets(manySheet(SHEET_CAPS));
@@ -1462,7 +1463,7 @@ const REMOVED_CASES: ReadonlyArray<{
   },
 ];
 
-test("N14: the lines of the removed projects are made in linear time: 1000 and 10000 projects, the rules each from a removed project and the records by project full of removed ones from their caps to ten times past them, and all three together from 1000 to 30000", () => {
+test("N14: the lines of the removed projects are made in linear time: 1000 and 10000 projects, the rules each from a removed project and the records by project full of removed ones from their caps to ten times past them, and all three together from 300 to 30000", () => {
   const capped = removedInputs({ projects: 1000, rules: MAX_LIST, records: MAX_PROJECTS });
   assert.equal(removedLines(capped.messages, capped.lists, capped.projects).length, 1 + MAX_PROJECTS);
   const past = removedInputs({ projects: 1000, rules: 10 * MAX_LIST, records: 10 * MAX_PROJECTS });
