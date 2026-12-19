@@ -25,10 +25,11 @@ import {
 } from "../../shared/switchboard/rpc";
 import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
-import { Deadline } from "../deadline";
+import type { Deadline } from "../deadline";
+import type { Lifetime } from "../lifetime";
 import type { LogText } from "../log-text";
 import type { PaseoCli } from "../paseo-cli";
-import type { PaseoCalls, PluginHost, StopState } from "../stop";
+import type { PaseoCalls, PluginHost } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
 import { instructionsAnswer } from "./instructions";
 import { KeyFolder } from "./key-folder";
@@ -58,18 +59,17 @@ import {
 export interface SwitchboardDeps {
   /** The plugin's data folder; the part's keys are in its `switchboard/`. */
   data: DataFolder;
-  /** The plugin's stop, for background work. */
-  stop: StopState;
+  /**
+   * The plugin's lifetime: its stop, for background work, and its one clock, which every time of the part runs on (its
+   * deadlines, its dates and the next try of a taken port).
+   */
+  stop: Lifetime;
   /** The one runner of Paseo's CLI. */
   cli: PaseoCli;
-  /** The clock. */
-  now: () => Date;
   /** The plugin's log; the part hands it only `LogText`, each line built in `texts.ts`. */
   log: (line: LogText) => void;
   /** Any of the part's limits (`limits.ts`); replaceable for tests. */
   limits?: Partial<Limits>;
-  /** Runs `run` once after `ms` and returns what cancels it (the next try of a taken port); a timer unless replaced for tests. */
-  later?: (ms: number, run: () => void) => () => void;
 }
 
 export interface Switchboard {
@@ -95,20 +95,14 @@ interface RpcTime {
   applied: () => Promise<void>;
 }
 
-/** A timer that does not keep the process alive. */
-function timer(ms: number, run: () => void): () => void {
-  const handle = setTimeout(run, ms);
-  handle.unref();
-  return () => clearTimeout(handle);
-}
-
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
-  const { now } = deps;
-  const { log } = deps;
+  const { log, stop } = deps;
+  /** The wall clock of the plugin's lifetime, for the part's dates. */
+  const now = (): Date => stop.time.wall();
   const limits: Limits = { ...DEFAULT_LIMITS, ...deps.limits };
   // Paseo serves the document to the settings screens; the part only reads it and follows its changes.
   const document = host.registerSettings(settingsDefinition);
-  const reads = createReads({ settings: document, cli: deps.cli, limits });
+  const reads = createReads({ settings: document, cli: deps.cli, limits, time: stop });
   // The keys, or null when the private folder cannot be used: then messages and agent schedules stay off
   // as long as this start runs, as Switchboard's stages 2 and 3 did without their store (keys that do not
   // belong together stay refused at every start). Stage 1 runs without them, with no agent schedule.
@@ -153,15 +147,20 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   };
 
   // Stage 1 reads Paseo's schedule list under the time limit for one Paseo call, as its other reads.
-  const runTime: ReadTime = { deadline: Deadline.none(), paseoMs: limits.paseoCallMs, cliMs: limits.paseoCallMs };
+  const runTime: ReadTime = {
+    deadline: stop.deadline(Infinity),
+    paseoMs: limits.paseoCallMs,
+    cliMs: limits.paseoCallMs,
+  };
   const stage1 = createStage1({
     reads: (paseo) => reads.on(paseo, runTime),
     secret: () => opened?.secret ?? null,
     active: doesTheJob,
     host,
     now,
+    time: stop,
     paseoCallMs: limits.paseoCallMs,
-    stopped: () => deps.stop.begun,
+    stopped: () => stop.begun,
     log,
   });
 
@@ -175,20 +174,18 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     host,
     assigned,
     active: doesTheJob,
-    later: deps.later ?? timer,
-    stop: deps.stop,
-    now,
+    stop,
     limits,
     log,
   });
 
   /**
    * The reads of one turn's end under the turn handler's one time limit, a deadline started when the handler begins
-   * (`server/deadline.ts`, on the monotonic clock): each read gets what is left of it (no more than its own limit), so
+   * (a deadline of the plugin's lifetime, on its monotonic clock): each read gets what is left of it (no more than its own limit), so
    * the reads together never exceed it, and a read or write begun after it fails closed without a call.
    */
   const turnTime = (): ReadTime => ({
-    deadline: Deadline.start(limits.turnAfterMs),
+    deadline: stop.deadline(limits.turnAfterMs),
     paseoMs: limits.paseoCallMs,
     cliMs: limits.paseoCallMs,
   });
@@ -253,7 +250,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
    * of it (a Paseo call no more than its own limit), so the calls together never exceed it.
    */
   const rpcTime = (paseo: PaseoCalls): RpcTime => {
-    const deadline = Deadline.start(limits.rpcMs);
+    const deadline = stop.deadline(limits.rpcMs);
     return {
       deadline,
       reads: reads.on(paseo, { deadline, paseoMs: limits.paseoCallMs, cliMs: limits.rpcMs }),

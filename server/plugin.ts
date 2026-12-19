@@ -698,7 +698,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     data,
     stop,
     cli: new PaseoCli({ stop, env: daemonEnv }),
-    now: () => new Date(now()),
     log,
   });
 

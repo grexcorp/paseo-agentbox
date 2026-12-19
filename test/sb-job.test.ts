@@ -16,6 +16,8 @@ import {
 } from "../shared/switchboard/rpc";
 import { settingsSchema, switchTo, turnOff, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
+import { manualClock } from "./manual-clock";
+import type { Clock } from "../server/time";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import {
   createHost,
@@ -25,6 +27,7 @@ import {
   type Host,
   type PartOptions,
   type StartedPart,
+  wallAt,
 } from "./switchboard/harness";
 import { propertyOptions } from "./property";
 import { addRun, turnAfter } from "./switchboard/runs";
@@ -33,26 +36,42 @@ import { messageOf } from "../shared/one-line";
 
 const NOW = "2026-12-05T10:00:00.000Z";
 
-/** A retry timer the test runs by hand: `later` as the part gets it, and the runs due. */
-function manualLater() {
-  const due: Array<{ run: () => void }> = [];
-  return {
-    later(_ms: number, run: () => void): () => void {
-      const entry = { run };
-      due.push(entry);
+/** The port retry's time in these tests: no other timer of the part runs this long, so the retries can be told apart. */
+const RETRY_MS = 7_777;
+
+/**
+ * The part's clock, moved by hand (the manual one), and its retries of a taken port: those due, and `runDue`, which
+ * moves the clock on by the retry time so each retry due runs.
+ */
+function retryClock() {
+  const manual = manualClock({ wall: Date.parse(NOW) });
+  const due = new Set<object>();
+  const clock: Clock = {
+    ...manual.clock,
+    timer(ms, fire) {
+      if (ms !== RETRY_MS) return manual.clock.timer(ms, fire);
+      const entry = {};
+      due.add(entry);
+      const cancel = manual.clock.timer(ms, () => {
+        due.delete(entry);
+        fire();
+      });
       return () => {
-        const i = due.indexOf(entry);
-        if (i >= 0) due.splice(i, 1);
+        due.delete(entry);
+        cancel();
       };
     },
+  };
+  return {
+    clock,
     get due(): number {
-      return due.length;
+      return due.size;
     },
-    /** Runs every retry due now. */
+    /** Runs every retry due now; answers how many ran. */
     runDue(): number {
-      const now = due.splice(0);
-      for (const entry of now) entry.run();
-      return now.length;
+      const ran = due.size;
+      manual.advance(RETRY_MS);
+      return ran;
     },
   };
 }
@@ -64,7 +83,7 @@ async function started(
   deps: PartOptions["deps"] = {},
   options: Partial<PartOptions> = {},
 ) {
-  const part = await startPart(t, { host, settings, deps: { now: () => new Date(NOW), ...deps }, ...options });
+  const part = await startPart(t, { host, settings, time: wallAt(() => new Date(NOW)), deps, ...options });
   // The keys are open (or refused) once the token status answers.
   await host.rpc(tokenStatusRpc.name, {});
   return part;
@@ -97,7 +116,7 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
   await fc.assert(
     fc.asyncProperty(fc.array(fc.constantFrom(...EVENTS), { maxLength: 8 }), async (events) => {
       const other = await holdPort();
-      const timer = manualLater();
+      const timer = retryClock();
       const fake = inProcessPaseo({ now: () => NOW, begin: async () => undefined });
       const settings = {
         activeIn: "agent-vault",
@@ -111,7 +130,8 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
       const { host, close } = await openPart({
         settings,
         exec: fake.exec,
-        deps: { now: () => new Date(NOW), later: timer.later },
+        time: timer.clock,
+        deps: { limits: { portRetryMs: RETRY_MS } },
       });
       try {
         await until(() => timer.due > 0, "the first bind found the port taken and a retry is due");
@@ -184,13 +204,14 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
 test("TK4: the waiting part logs the taken port once, not at every retry", async (t) => {
   const other = await holdPort();
   t.after(() => other.close().catch(() => undefined));
-  const timer = manualLater();
+  const timer = retryClock();
   const host = createHost();
   await started(
     t,
     host,
     { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port },
-    { later: timer.later },
+    { limits: { portRetryMs: RETRY_MS } },
+    { time: timer.clock },
   );
   await until(() => timer.due > 0, "a retry is due");
   for (let i = 0; i < 3; i++) {
@@ -208,7 +229,7 @@ for (const held of [true, false]) {
     const other = held ? await holdPort() : null;
     t.after(() => other?.close().catch(() => undefined));
     const port = other?.port ?? (await freePort());
-    const timer = manualLater();
+    const timer = retryClock();
     const host = createHost();
     const settings = {
       activeIn: "agent-vault",
@@ -222,8 +243,9 @@ for (const held of [true, false]) {
       t,
       host,
       settings,
-      { later: timer.later },
+      { limits: { portRetryMs: RETRY_MS } },
       {
+        time: timer.clock,
         seed: (data) => {
           mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
           writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
@@ -297,7 +319,7 @@ test("MT1, A-N4: with keys this start refused, neither the listener's line nor t
 
 test("TK4: with the count of thread replies refused and a listen target set, the part does no job and opens no port; without one stage 1 runs", async (t) => {
   const port = await freePort();
-  const timer = manualLater();
+  const timer = retryClock();
   const host = createHost();
   const settings = {
     activeIn: "agent-vault",
@@ -310,8 +332,9 @@ test("TK4: with the count of thread replies refused and a listen target set, the
     t,
     host,
     settings,
-    { later: timer.later },
+    { limits: { portRetryMs: RETRY_MS } },
     {
+      time: timer.clock,
       seed: (data) => {
         mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
         writeFileSync(join(data, "switchboard", "threads.json"), "not json", { mode: 0o600 });

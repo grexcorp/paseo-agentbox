@@ -63,7 +63,7 @@
 import { modelRef } from "../../shared/paseo-values";
 import { SCHEDULE_PUSH_KIND } from "../../shared/switchboard/rpc";
 import type { Settings } from "../../shared/switchboard/settings";
-import { Deadline } from "../deadline";
+import type { Deadline } from "../deadline";
 import type { LogText } from "../log-text";
 import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } from "../paseo-cli";
 import type { PluginHost, PaseoCalls } from "../stop";
@@ -107,7 +107,7 @@ import {
   type PushResult,
   type WorkspaceResult,
 } from "./texts";
-import { beginWithin, within } from "./within";
+import { beginWithin, within, type PartTime } from "./within";
 
 /**
  * What a write that completes after its time limit leaves to do: a clean-up run with what the call answered, or why
@@ -126,23 +126,23 @@ type LateHandling<T> =
  * a call; a clean-up runs once a call that lost to the limit completes. Detached, so it never rejects: an unhandled
  * rejection would end the daemon's plugin process.
  */
-function timedWrite<T>(open: Deadline, write: () => Promise<T>, ms: number, late: LateHandling<T>): Promise<T> {
+function timedWrite<T>(
+  time: PartTime,
+  open: Deadline,
+  write: () => Promise<T>,
+  ms: number,
+  late: LateHandling<T>,
+): Promise<T> {
   let call: Promise<T>;
   try {
     call = beginWithin(open, write);
   } catch (error) {
     return Promise.reject(error);
   }
-  const result = within(NO_DEADLINE, ms, () => call);
+  const result = within(time.deadline(Infinity).run(ms, () => call));
   if (typeof late === "function") result.catch(() => call.then(late).catch(() => undefined));
   return result;
 }
-
-/**
- * No deadline beyond a call's own limit: for a write once begun, and as the deadline of a write that only undoes what
- * its request did (`discardMessageAgent`, the archive of a late agent), made whatever is left of the request's own.
- */
-const NO_DEADLINE = Deadline.none();
 
 // ---- stage 1 ----
 
@@ -150,6 +150,8 @@ export interface RunWriteDeps extends RunDecisionDeps {
   /** The plugin's way to Paseo, for its notifications. */
   host: Pick<PluginHost, "notify">;
   now: () => Date;
+  /** The plugin's lifetime, for each write's own time limit. */
+  time: PartTime;
   /** Time limit for one Paseo call; a write over it counts as failed. */
   paseoCallMs: number;
   /** Whether the plugin's stop has begun: from then on no write is made. */
@@ -242,6 +244,7 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
   try {
     const record = { [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } };
     await timedWrite(
+      deps.time,
       deps.reads(paseo).deadline,
       () => paseo.agents.ref(event.agent.id).setMetadata(record),
       deps.paseoCallMs,
@@ -282,6 +285,7 @@ export async function pushReport(
   const runId = event.agent.id;
   try {
     const result = await timedWrite(
+      deps.time,
       deps.reads(paseo).deadline,
       () => deps.host.notify({ ...push, key: `switchboard:run:${runId}`, open: { type: "agent", agentId: runId } }),
       deps.paseoCallMs,
@@ -318,6 +322,7 @@ export async function archiveRun(
   if (typeof now === "string") return { kind: "kept", reason: now };
   try {
     await timedWrite(
+      deps.time,
       deps.reads(paseo).deadline,
       () => paseo.agents.ref(event.agent.id).archive(),
       deps.paseoCallMs,
@@ -356,6 +361,7 @@ export async function archiveRunWorkspace(
   const { workspaceId } = workspace;
   try {
     const result = await timedWrite(
+      deps.time,
       deps.reads(paseo).deadline,
       () => paseo.workspaces.ref(workspaceId).archive(),
       deps.paseoCallMs,
@@ -418,6 +424,7 @@ export async function createMessageAgent(
   try {
     const late = (created: unknown) => archiveLate(ctx, idOf(created), requestText.lateAgent);
     const creating = timedWrite(
+      ctx.time,
       ctx.deadline,
       () =>
         ctx.paseo.agents.create({
@@ -451,7 +458,9 @@ async function archiveLate(
   }
   try {
     await timedWrite(
-      NO_DEADLINE,
+      ctx.time,
+      // No deadline but the write's own limit: it only undoes what its request did, whatever is left of the request's.
+      ctx.time.deadline(Infinity),
       () => ctx.paseo.agents.ref(agentId).archive(),
       ctx.limits.paseoCallMs,
       "takes-rights-away",
@@ -476,6 +485,7 @@ export async function writeThreadRecord(ctx: RequestContext, to: unknown, made: 
   });
   try {
     await timedWrite(
+      ctx.time,
       ctx.deadline,
       () => ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }),
       ctx.limits.paseoCallMs,
@@ -511,6 +521,7 @@ export async function sendMessage(
     );
     const late = () => archiveLate(ctx, agentId, requestText.lateSend);
     await timedWrite(
+      ctx.time,
       ctx.deadline,
       () => ctx.paseo.agents.ref(agentId).send(prompt, { activeTurnBehavior: "queue" }),
       ctx.limits.paseoCallMs,
@@ -537,7 +548,9 @@ export async function discardMessageAgent(
   if (recorded) {
     try {
       await timedWrite(
-        NO_DEADLINE,
+        ctx.time,
+        // No deadline but the write's own limit: it only undoes what its request did, whatever is left of the request's.
+        ctx.time.deadline(Infinity),
         () => ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }),
         ctx.limits.paseoCallMs,
         "takes-rights-away",
@@ -550,7 +563,9 @@ export async function discardMessageAgent(
   }
   try {
     await timedWrite(
-      NO_DEADLINE,
+      ctx.time,
+      // No deadline but the write's own limit: it only undoes what its request did, whatever is left of the request's.
+      ctx.time.deadline(Infinity),
       () => ctx.paseo.agents.ref(agentId).archive(),
       ctx.limits.paseoCallMs,
       "takes-rights-away",
@@ -578,6 +593,7 @@ export async function countReply(
   const counted = sealThread(ctx.secret, thread, { ...decided.record, replies: decided.record.replies + 1, ...marked });
   try {
     await timedWrite(
+      ctx.time,
       ctx.deadline,
       () => ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }),
       ctx.limits.paseoCallMs,
@@ -610,6 +626,7 @@ export async function sendReply(
   if (decided.origin.state !== "open") return { ok: true, dropped: decided.origin.state };
   try {
     await timedWrite(
+      ctx.time,
       ctx.deadline,
       () =>
         ctx.paseo.agents
@@ -628,6 +645,8 @@ export async function sendReply(
 }
 
 export interface DoneWriteDeps extends DoneDecisionDeps {
+  /** The plugin's lifetime, for the write's own time limit. */
+  time: PartTime;
   /** Time limit for one Paseo call; a write over it counts as failed. */
   paseoCallMs: number;
 }
@@ -643,6 +662,7 @@ export async function archiveDone(deps: DoneWriteDeps, event: TurnAfter, paseo: 
   if (!decided.archive) return { kind: "kept", decided };
   try {
     await timedWrite(
+      deps.time,
       deps.reads(paseo).deadline,
       () => paseo.agents.ref(event.agent.id).archive(),
       deps.paseoCallMs,
@@ -765,6 +785,7 @@ export async function tellOwnerOfSchedule(ctx: RequestContext, id: string): Prom
     return decided.reason === "plugin-stopped" ? { kind: "stopped" } : { kind: "refused", reason: decided.reason };
   try {
     const result = await timedWrite(
+      ctx.time,
       ctx.deadline,
       () =>
         ctx.host.notify({

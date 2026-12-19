@@ -10,9 +10,9 @@ import type { PluginHookPayload, PluginHookResult, PluginSettings } from "@getpa
 import type { output as ZodOutput } from "zod";
 import { bindRetried, type NotListeningReason, type listenerStatusRpc } from "../../shared/switchboard/rpc";
 import { agentScheduleRules, type Settings, type settingsDefinition } from "../../shared/switchboard/settings";
-import { Deadline } from "../deadline";
 import type { LogText } from "../log-text";
-import type { PaseoCalls, PluginHost, StopState } from "../stop";
+import type { Lifetime } from "../lifetime";
+import type { PaseoCalls, PluginHost } from "../stop";
 import type { CliRunner } from "./agent-schedules";
 import { readInstructions } from "./instructions";
 import { BADGE_VARIABLE, badgeFor, type SwitchboardKeys } from "./keys";
@@ -73,11 +73,11 @@ export interface Stage2Deps {
   assigned(settings: Settings): boolean;
   /** Whether the part does the job under `settings`: not turned off, and the port is the part's (`portFor`). */
   active(settings: Settings): boolean;
-  /** Runs `run` once after `ms` and returns what cancels it: the next try of a taken port. */
-  later(ms: number, run: () => void): () => void;
-  /** The plugin's stop: once it has begun, the listener closes and no move opens it. */
-  stop: StopState;
-  now: () => Date;
+  /**
+   * The plugin's lifetime: its clock, the deadline of the agent instructions' reads, the next try of a taken port
+   * (`later`), and its stop: once that has begun, the listener closes and no move opens it.
+   */
+  stop: Pick<Lifetime, "begun" | "signal" | "time" | "deadline" | "later">;
   limits: Stage2Limits;
   /** The part's log; the lines are built in `texts.ts`. */
   log(line: LogText): void;
@@ -131,7 +131,8 @@ export function createStage2(deps: Stage2Deps) {
     paseo: () => paseo,
     stopped,
     active: deps.active,
-    now: deps.now,
+    now: () => deps.stop.time.wall(),
+    time: deps.stop,
     log,
   });
   const listener = createListener({ limits: deps.limits, handler: handle, stopped, log });
@@ -228,7 +229,7 @@ export function createStage2(deps: Stage2Deps) {
         port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
         // The port is in use: try again, until the server holding it has stopped.
         if (port?.taken === true && !stopped() && closing === null)
-          cancelRetry = deps.later(deps.limits.portRetryMs, () => void applySaved());
+          cancelRetry = deps.stop.later(deps.limits.portRetryMs, () => void applySaved());
       })
       .catch(async (error: unknown) => {
         enabled = false;
@@ -264,7 +265,7 @@ export function createStage2(deps: Stage2Deps) {
     if (anyInstructions && appends && workspaceId !== null && workspaceId !== "") {
       // The reads run at once, each under `instructionsMs`, and share it as one deadline, so together they take no longer.
       const time = {
-        deadline: Deadline.start(deps.limits.instructionsMs),
+        deadline: deps.stop.deadline(deps.limits.instructionsMs),
         paseoMs: deps.limits.instructionsMs,
         cliMs: deps.limits.instructionsMs,
       };
@@ -315,6 +316,7 @@ export function createStage2(deps: Stage2Deps) {
           threads: () => threads,
           stopped,
           active: deps.active,
+          time: deps.stop,
           paseoCallMs: deps.limits.paseoCallMs,
         };
         const line = doneLine(agentId, await archiveDone(done, event, api));

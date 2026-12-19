@@ -6,7 +6,7 @@
 // archives its agents. Where a blocker test relies on a behaviour, its doc comment names the Paseo 0.18.2
 // source (paths under `packages/server/src/server/` unless said otherwise). Notifications are recorded and
 // answer as `notify.result` says (sent, deduplicated, rate_limited, suppressed from Paseo 0.21.0 on, a
-// status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `PluginStop` and its
+// status no Paseo gives yet, as a later one may add, or a thrown error). `startPart` starts the part on it as `createPlugin` does: through a `Lifetime` and its
 // `host`, with a data folder and the one runner of Paseo's CLI.
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync } from "node:fs";
@@ -17,7 +17,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { DataFolder } from "../../server/data-dir";
 import { PaseoCli, type Exec } from "../../server/paseo-cli";
-import { PluginStop } from "../../server/stop";
+import { Lifetime } from "../../server/lifetime";
+import { REAL_CLOCK, type Clock } from "../../server/time";
 import { createSwitchboard, type SwitchboardDeps } from "../../server/switchboard/index";
 import { SwitchboardKeys, type KeyCheck } from "../../server/switchboard/keys";
 import type { Limits } from "../../server/switchboard/limits";
@@ -940,6 +941,8 @@ export interface PartOptions {
   exec?: Exec;
   /** Any other of the part's deps. */
   deps?: Partial<Omit<SwitchboardDeps, "data" | "stop" | "cli">>;
+  /** The clock the plugin's lifetime runs on, and with it the part: the real one by default (`wallAt` for a set wall clock). */
+  time?: Clock;
   /** Fills the data folder (`<host folder>/data`, not made yet) before the start. */
   seed?: (dataDir: string) => void;
   /** The fake host to start on, as a new plugin process on the same host and data; a new one by default. */
@@ -998,11 +1001,16 @@ function refuseShortLimitsForPrograms(options: PartOptions, env: NodeJS.ProcessE
   }
 }
 
+/** The real clock with the wall clock `wall`: time limits run as in production, the part reads its dates from `wall`. */
+export function wallAt(wall: () => Date): Clock {
+  return { now: REAL_CLOCK.now, timer: REAL_CLOCK.timer, wall };
+}
+
 /** The part started on a fake host, and how to stop it as the plugin's stop does. */
 export interface StartedPart {
   host: Host;
-  /** The plugin's stop the part was started under. */
-  stop: PluginStop;
+  /** The plugin's lifetime the part was started under. */
+  stop: Lifetime;
   /** The one runner of Paseo's CLI the part got. */
   cli: PaseoCli;
   /** The part's data folder: `<host folder>/data`. */
@@ -1013,7 +1021,7 @@ export interface StartedPart {
 }
 
 /**
- * Starts the part as `createPlugin` does: a `PluginStop`, its `host` over the fake server, a data folder
+ * Starts the part as `createPlugin` does: a `Lifetime` on the test's clock, its `host` over the fake server, a data folder
  * and a `PaseoCli` under that stop, then `createSwitchboard`. The test stops it when it ends.
  */
 export async function startPart(t: TestContext, options: PartOptions = {}): Promise<StartedPart> {
@@ -1029,7 +1037,7 @@ export async function startPart(t: TestContext, options: PartOptions = {}): Prom
 export async function openPart(options: PartOptions = {}): Promise<StartedPart> {
   const host = options.host ?? createHost();
   if (options.settings !== undefined) await host.setSettings(options.settings);
-  const stop = new PluginStop({ log: boundChecked((line) => host.logs.push(line)) });
+  const stop = new Lifetime({ clock: options.time ?? REAL_CLOCK, log: boundChecked((line) => host.logs.push(line)) });
   options.seed?.(join(host.dir, "data"));
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };
@@ -1039,7 +1047,6 @@ export async function openPart(options: PartOptions = {}): Promise<StartedPart> 
     data,
     stop,
     cli,
-    now: () => new Date(),
     log: (line) => host.logs.push(line),
     ...options.deps,
   });

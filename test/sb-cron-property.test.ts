@@ -401,7 +401,12 @@ test("property: POST /schedules refuses a too-short interval or a cron without a
     "a wall-clock time twice": 0,
   };
   let clock = 0;
-  const { host, cli, settle, create } = await ready(t, {}, { now: () => new Date(clock), limits: { cliMs: CLI_MS } });
+  const { host, cli, settle, create } = await ready(
+    t,
+    {},
+    { limits: { cliMs: CLI_MS } },
+    { wall: () => new Date(clock) },
+  );
   let run = 0;
   await fc.assert(
     fc.asyncProperty(scenario, async (c) => {

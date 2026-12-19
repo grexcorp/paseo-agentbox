@@ -406,7 +406,7 @@ test("the runs are those of the schedule's time zone, including a wall-clock tim
   ];
   for (const [what, body, status] of cases) {
     await t.test(what, async (t) => {
-      const { create, cli } = await ready(t, rules, { now: () => new Date("2026-10-27T10:00:00.000Z") });
+      const { create, cli } = await ready(t, rules, {}, { wall: () => new Date("2026-10-27T10:00:00.000Z") });
       assert.equal((await create(body)).status, status, what);
       if (status === 202)
         assert.deepEqual(unmarked(creates(cli)[0]!.argv), argsFor(body, "864000s", "Switchboard: Daily build check"));

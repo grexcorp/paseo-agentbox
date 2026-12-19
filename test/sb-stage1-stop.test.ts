@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { InProcessCall } from "./switchboard/fake-paseo";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
-import { startPart, type Host } from "./switchboard/harness";
+import { startPart, wallAt, type Host } from "./switchboard/harness";
 import { active, addRun, NOW, turnAfter } from "./switchboard/runs";
 import { addAlphaRun, ready } from "./switchboard/stage3";
 
@@ -129,7 +129,7 @@ const ownerRun =
   (says: string, over: { push?: boolean; placed?: boolean; shared?: boolean } = {}) =>
   async (t: TestContext): Promise<Flow> => {
     const settings = active({ schedules: [{ scheduleId: "sched-1", push: over.push ?? true }] });
-    const { host, stop } = await startPart(t, { settings, deps: { now: () => new Date(NOW) } });
+    const { host, stop } = await startPart(t, { settings, time: wallAt(() => new Date(NOW)) });
     const run = addRun(host, { says, ...(over.placed === false ? { workspaceId: undefined } : {}) });
     if (over.shared === true) addRun(host, { id: "other-1", scheduleId: null, workspaceId: run.workspaceId });
     return { host, begin: () => stop.begin(), fire: () => host.fire("agent.turn.after", turnAfter(run)) };
