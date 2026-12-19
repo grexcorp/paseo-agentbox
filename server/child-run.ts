@@ -1,11 +1,15 @@
 import { spawn } from "node:child_process";
+import { isAbsolute } from "node:path";
 import type { Deadline } from "./deadline";
+import { checkProgram } from "./program-check";
 
 /*
  * The one module that starts a child process, for both runners: the box command's (`server/box-command.ts`) and
  * the one of Paseo's CLI (`server/paseo-cli.ts`). The contract of a run is built here once: the program runs
  * without a shell, in `/`, in a process group of its own, with exactly the allowed variables of the daemon's
- * environment, its input closed and its output read through pipes, each kept up to a limit. A run ends by its
+ * environment, its input closed and its output read through pipes, each kept up to a limit. Before the start,
+ * `server/program-check.ts` decides whether the program may run at all (B25); a program it refuses never starts. A
+ * run ends by its
  * deadline (a `Deadline` of the plugin's `Lifetime`, so on the plugin's one clock) whatever the program does; however
  * it ends, it stops waiting on the deadline and the pipes are released, also when something the program started
  * still holds them. Callers get the run's result and a cancel, never the
@@ -45,7 +49,10 @@ export function childEnv(daemonEnv: NodeJS.ProcessEnv, allowed: readonly string[
 
 /** What a run is started with. */
 export interface GroupRunSpec {
-  /** An absolute path, or a name the PATH among the allowed variables finds. */
+  /**
+   * An absolute path, checked by `server/program-check.ts` before each start, or a name the PATH among the allowed
+   * variables finds (Paseo's CLI; looked up by the spawn, unchecked until it goes through the check too).
+   */
   program: string;
   argv: readonly string[];
   /** The environment the allowed variables are taken from. */
@@ -73,6 +80,8 @@ export type GroupRunEnd =
   | { kind: "exit"; code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }
   /** It could not be started, or Node reported an error of the run; `code` is the error's code. */
   | { kind: "cannotStart"; code: string | undefined }
+  /** `server/program-check.ts` refused the program: nothing started. `path` is the part it names, for the log only. */
+  | { kind: "refused"; path: string; reason: string }
   | { kind: "timeout" }
   | { kind: "tooMuchOutput" }
   | { kind: "cancelled" };
@@ -90,26 +99,15 @@ export interface GroupRun {
  */
 export type GroupRunner = (spec: GroupRunSpec) => GroupRun;
 
-/** Starts `spec.program` as the module's comment says. Never throws: a program that cannot start ends `cannotStart`. */
+/**
+ * Starts `spec.program` as the module's comment says, once the check allowed it. Never throws: a program that is not
+ * there or cannot start ends `cannotStart`, one the check refuses `refused`. A cancel or the deadline during the check
+ * ends the run with nothing started.
+ */
 export function runInGroup(spec: GroupRunSpec): GroupRun {
   let cancel = () => {};
   const result = new Promise<GroupRunEnd>((resolve) => {
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(spec.program, [...spec.argv], {
-        cwd: "/",
-        env: childEnv(spec.daemonEnv, spec.allowedEnv),
-        shell: false,
-        // A process group of its own, so a deadline or a cancel kills the program with what it started in it.
-        detached: true,
-        stdio: ["ignore", "pipe", spec.stderr ? "pipe" : "ignore"],
-        windowsHide: true,
-      });
-    } catch (error) {
-      // Arguments it cannot pass at all, such as one with a NUL byte, throw.
-      resolve({ kind: "cannotStart", code: (error as NodeJS.ErrnoException | null)?.code });
-      return;
-    }
+    let child: ReturnType<typeof spawn> | undefined;
     const stdout = new Capped(spec.maxBytes);
     const stderr = new Capped(spec.maxBytes);
     let done = false;
@@ -119,29 +117,71 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
       if (done) return;
       done = true;
       ended();
-      if (spec.killGroup === "always" || end.kind !== "exit") killGroup(child.pid);
+      if (child && (spec.killGroup === "always" || end.kind !== "exit")) killGroup(child.pid);
       // Released on every path: a helper the program started out of the group's reach may still hold them.
-      child.stdout?.destroy();
-      child.stderr?.destroy();
+      child?.stdout?.destroy();
+      child?.stderr?.destroy();
       resolve(end);
     };
     cancel = () => finish({ kind: "cancelled" });
-    // The deadline holds even when the program has ended but something it started keeps its output open. Its run
-    // rejects only once the deadline has passed (`over` never rejects); the child never keeps the daemon up.
+    // The deadline holds from before the check, and even when the program has ended but something it started keeps
+    // its output open. Its run rejects only once the deadline has passed (`over` never rejects); the child never keeps
+    // the daemon up.
     spec.deadline.run(Infinity, () => over).catch(() => finish({ kind: "timeout" }));
-    child.unref();
-    const read = (into: Capped) => (chunk: Buffer) => {
-      if (into.add(chunk) || spec.whenOver === "cut") return;
-      finish({ kind: "tooMuchOutput" });
+    const start = (program: string) => {
+      try {
+        child = spawn(program, [...spec.argv], {
+          cwd: "/",
+          env: childEnv(spec.daemonEnv, spec.allowedEnv),
+          shell: false,
+          // A process group of its own, so a deadline or a cancel kills the program with what it started in it.
+          detached: true,
+          stdio: ["ignore", "pipe", spec.stderr ? "pipe" : "ignore"],
+          windowsHide: true,
+        });
+      } catch (error) {
+        // Arguments it cannot pass at all, such as one with a NUL byte, throw.
+        finish({ kind: "cannotStart", code: (error as NodeJS.ErrnoException | null)?.code });
+        return;
+      }
+      child.unref();
+      const read = (into: Capped) => (chunk: Buffer) => {
+        if (into.add(chunk) || spec.whenOver === "cut") return;
+        finish({ kind: "tooMuchOutput" });
+      };
+      child.stdout?.on("data", read(stdout));
+      child.stderr?.on("data", read(stderr));
+      child.on("error", (error: NodeJS.ErrnoException) => finish({ kind: "cannotStart", code: error.code }));
+      child.on("close", (code, signal) =>
+        finish({ kind: "exit", code, signal, stdout: stdout.text(), stderr: stderr.text() }),
+      );
     };
-    child.stdout?.on("data", read(stdout));
-    child.stderr?.on("data", read(stderr));
-    child.on("error", (error: NodeJS.ErrnoException) => finish({ kind: "cannotStart", code: error.code }));
-    child.on("close", (code, signal) =>
-      finish({ kind: "exit", code, signal, stdout: stdout.text(), stderr: stderr.text() }),
+    allowed(spec.program).then(
+      (allowance) => {
+        // Cancelled or past the deadline while the check ran: nothing starts.
+        if (done) return;
+        if (allowance.ok) start(allowance.path);
+        else finish(allowance.end);
+      },
+      () => finish({ kind: "cannotStart", code: undefined }),
     );
   });
   return { result, cancel: () => cancel() };
+}
+
+/** The path to start, or how the run ends without a start, as `server/program-check.ts` decides it. */
+async function allowed(program: string): Promise<{ ok: true; path: string } | { ok: false; end: GroupRunEnd }> {
+  // A bare name is Paseo's CLI, which the spawn looks up on PATH until it goes through the check too.
+  if (!isAbsolute(program)) return { ok: true, path: program };
+  const check = await checkProgram({ program, uid: process.getuid?.() });
+  if (check.ok) return check;
+  return {
+    ok: false,
+    end:
+      check.kind === "refused"
+        ? { kind: "refused", path: check.path, reason: check.reason }
+        : { kind: "cannotStart", code: check.code },
+  };
 }
 
 /** Kills the process group `pid` leads, if it is a pid at all; a group without members is gone already. */

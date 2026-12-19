@@ -20,6 +20,7 @@ import {
 import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
+import { boxFixture, unsafeLayouts } from "./box-fixtures";
 import { createHarness, until, waitAsLongAgain, boundChecked, alive } from "./harness";
 import { manualClock } from "./manual-clock";
 import { shippedSources } from "./sources";
@@ -402,7 +403,8 @@ test("the fixed reasons also used as log text are each written once in the sourc
   }
 });
 
-const FIXTURE = join(import.meta.dirname, "fixtures", "box-act.mjs");
+/** A copy in a folder with known rights, as B25's check wants it (test/box-fixtures.ts). */
+const FIXTURE = boxFixture("box-act.mjs");
 /** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
 const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
 const MARKER = "BOX-OUTPUT-MARKER-5c1e";
@@ -584,6 +586,37 @@ test("B14: each outcome gives its kind; neither log nor answer nor job holds the
   assert.deepEqual(missing.logs, ["box action: start web-shop: failed (cannot start (ENOENT))"]);
   for (const text of [JSON.stringify(list), JSON.stringify(missing.actions.list()), ...logs, ...missing.logs]) {
     assert.ok(!text.includes(MARKER) && !text.includes("is in use by"), text);
+  }
+});
+
+test("B25: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs its path and why once; once repaired it runs", async () => {
+  for (const layout of unsafeLayouts("box-act.mjs")) {
+    const dir = runDir();
+    const { actions, logs } = jobsWith(env(dir, layout.program));
+    assert.deepEqual(actions.start({ action: "stop", name: "web-shop" }), { ok: true }, layout.what);
+    await actions.settled();
+    const list = actions.list();
+    assert.deepEqual(
+      list.map((job) => [job.state, job.reason]),
+      [["failed", "could not start"]],
+      layout.what,
+    );
+    assert.deepEqual(logs, [`box action: stop web-shop: failed (${layout.refusal})`], layout.what);
+    // box-act.mjs notes each start of an action in `dir`.
+    assert.deepEqual(runs(dir), [], layout.what);
+    // Neither the path nor the reason nor anything the program prints in the jobs.
+    assert.ok(!JSON.stringify(list).includes(layout.program), layout.what);
+    assert.ok(!JSON.stringify(list).includes("writable") && !JSON.stringify(list).includes("regular"), layout.what);
+    for (const text of [JSON.stringify(list), ...logs]) assert.ok(!text.includes(MARKER), layout.what);
+    layout.repair();
+    assert.deepEqual(actions.start({ action: "stop", name: "web-shop" }), { ok: true }, `${layout.what}: repaired`);
+    await actions.settled();
+    assert.deepEqual(
+      actions.list().map((job) => job.state),
+      ["done"],
+      `${layout.what}: repaired`,
+    );
+    assert.equal(runs(dir).length, 1, `${layout.what}: repaired, it started`);
   }
 });
 

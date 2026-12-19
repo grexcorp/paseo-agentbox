@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
+import { runInGroup } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
-import { PROCESS_START_MS, until, alive } from "./harness";
+import { boxFixture } from "./box-fixtures";
+import { PROCESS_START_MS, until, alive, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 
 /*
@@ -38,7 +40,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
   await withCoverageVar(async (coverage) => {
     const dir = runDir();
     const daemonEnv: NodeJS.ProcessEnv = {
-      AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-echo.mjs"),
+      AGENT_VAULT_BOX_COMMAND: boxFixture("box-echo.mjs"),
       PATH: NODE_PATH,
       XDG_RUNTIME_DIR: dir,
       NODE_V8_COVERAGE: coverage,
@@ -194,6 +196,63 @@ test("server/child-run.ts hands out a run's result and a cancel, nothing that st
   assert.deepEqual(result, { kind: "exit", code: 0, signal: null, stdout: "out", stderr: "err" });
   run.cancel();
   assert.deepEqual(await run.result, result);
+});
+
+test("B25: a stop that begins while the program check runs starts nothing: the box command", async () => {
+  const dir = runDir();
+  const program = join(dir, "box");
+  // Notes each start in `dir`, then lists no box.
+  writeFileSync(program, `#!/bin/sh\necho started >> "${join(dir, "starts")}"\necho '[]'\n`);
+  chmodSync(program, 0o755);
+  const limits = { timeoutMs: 10_000, maxBytes: 1 << 20, whenOver: "fail", stderr: false } as const;
+  // How long a whole run takes now, its check and its start included: the time a start would have had to note itself.
+  const started = Date.now();
+  const measured = await new BoxCommand({
+    daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
+    lifetime: new Lifetime(),
+  }).run(BOX_LIST_ARGV, limits);
+  const runMs = Date.now() - started;
+  assert.equal(measured.ok && measured.code, 0, "a run without a stop starts the program");
+  assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n");
+  const box = new BoxCommand({
+    daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
+    lifetime: new Lifetime(),
+  });
+  const run = box.run(BOX_LIST_ARGV, limits);
+  // The check reads the disk asynchronously: it is under way now, and the stop begins before it answers.
+  box.stop();
+  const result = await run;
+  assert.equal(result.ok ? "ok" : result.kind, "stopped");
+  await waitAsLongAgain(runMs, { times: 2 });
+  assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n", "the stopped run started nothing");
+});
+
+test("B25: a cancel while the program check runs ends the run with nothing started", async () => {
+  const dir = runDir();
+  const program = join(dir, "box");
+  writeFileSync(program, `#!/bin/sh\necho started >> "${join(dir, "starts")}"\n`);
+  chmodSync(program, 0o755);
+  const lifetime = new Lifetime();
+  const spec = (deadline: ReturnType<Lifetime["deadline"]>) => ({
+    program,
+    argv: [],
+    daemonEnv: {},
+    allowedEnv: [],
+    stderr: false,
+    deadline,
+    maxBytes: 1024,
+    whenOver: "fail" as const,
+    killGroup: "abnormal" as const,
+  });
+  const started = Date.now();
+  const whole = runInGroup(spec(lifetime.deadline(10_000)));
+  assert.equal((await whole.result).kind, "exit");
+  const runMs = Date.now() - started;
+  const run = runInGroup(spec(lifetime.deadline(10_000)));
+  run.cancel();
+  assert.deepEqual(await run.result, { kind: "cancelled" });
+  await waitAsLongAgain(runMs, { times: 2 });
+  assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n", "the cancelled run started nothing");
 });
 
 /** A program at `path` that notes its pid in `pidFile` and never ends. */

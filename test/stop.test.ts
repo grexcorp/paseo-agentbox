@@ -47,6 +47,7 @@ import {
   type PluginApi,
   type SettingsState,
 } from "./harness";
+import { boxFixture } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { installFakePaseo } from "./switchboard/fake-paseo";
 import { messageOf } from "../shared/one-line";
@@ -130,7 +131,7 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
   const clock = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: { AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: boxDir },
+    daemonEnv: { AGENT_VAULT_BOX_COMMAND: boxFixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: boxDir },
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -1129,7 +1130,7 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   let cli: PaseoCli | null = null;
   const { h, stop, boxDir } = start({
     daemonEnv: {
-      AGENT_VAULT_BOX_COMMAND: join(FIXTURES, "box-hang-noted.mjs"),
+      AGENT_VAULT_BOX_COMMAND: boxFixture("box-hang-noted.mjs"),
       PATH: `${fake.bin}:${PATH}`,
       PASEO_HOME: fake.bin,
       XDG_RUNTIME_DIR: tmpdir(),

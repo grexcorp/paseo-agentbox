@@ -75,7 +75,8 @@ export class BoxSource {
       command.run(PROFILES_ARGV, limits),
     ]);
     if (!outcome.ok) {
-      log(logLine`box command: ${outside(outcome.reason)}`);
+      // One line, also for a refused program (B25): its profiles run, refused the same way, is not looked at.
+      log(logLine`box command: ${outcome.reason}`);
       return none;
     }
     if (outcome.code !== 0) {

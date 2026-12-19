@@ -2,6 +2,7 @@ import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Owned, Owners } from "./lifetime";
+import { logLine, outside, type LogText } from "./log-text";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -41,14 +42,23 @@ export interface RunLimits {
 }
 
 /** Why a run gave no exit code. */
-export type RunFailure = "unavailable" | "cannotStart" | "timeout" | "signal" | "tooMuchOutput" | "stopped";
+export type RunFailure =
+  | "unavailable"
+  | "cannotStart"
+  /** `server/program-check.ts` refused the program (B25): nothing started. */
+  | "refused"
+  | "timeout"
+  | "signal"
+  | "tooMuchOutput"
+  | "stopped";
 
 /**
  * A run's outcome. The output is for the caller to read, never to pass on; a failure's `reason`
- * is made here, from an exit code, a signal name or an error code, and names no part of the output.
+ * is made here for the log, from an exit code, a signal name, an error code or a refused path and why, and names no
+ * part of the output. It never goes into an answer.
  */
 export type RunResult =
-  { ok: true; code: number; stdout: string; stderr: string } | { ok: false; kind: RunFailure; reason: string };
+  { ok: true; code: number; stdout: string; stderr: string } | { ok: false; kind: RunFailure; reason: LogText };
 
 export interface BoxCommandOptions {
   daemonEnv: NodeJS.ProcessEnv;
@@ -101,13 +111,13 @@ export class BoxCommand {
   /** Runs the program with `argv`; never after the stop, never throws. */
   run(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
     // Checked where the program starts: a run detached from the daemon must not begin once it stops.
-    if (this.stopped) return Promise.resolve({ ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN });
+    if (this.stopped) return Promise.resolve({ ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) });
     const program = this.program();
     if (!program.ok) {
       return Promise.resolve({
         ok: false,
         kind: "unavailable",
-        reason: program.reason === "unset" ? `${BOX_COMMAND_VAR} is not set` : NOT_ABSOLUTE,
+        reason: outside(program.reason === "unset" ? `${BOX_COMMAND_VAR} is not set` : NOT_ABSOLUTE),
       });
     }
     // The run itself, its group and its pipes: server/child-run.ts. The group is killed at the deadline, at the
@@ -137,16 +147,19 @@ export class BoxCommand {
 function runResult(end: GroupRunEnd, limits: RunLimits): RunResult {
   switch (end.kind) {
     case "exit":
-      if (end.signal) return { ok: false, kind: "signal", reason: `ended by ${end.signal}` };
+      if (end.signal) return { ok: false, kind: "signal", reason: logLine`ended by ${outside(end.signal)}` };
       return { ok: true, code: end.code ?? -1, stdout: end.stdout, stderr: end.stderr };
     case "cannotStart":
-      return { ok: false, kind: "cannotStart", reason: `cannot start (${end.code ?? "error"})` };
+      return { ok: false, kind: "cannotStart", reason: logLine`cannot start (${outside(end.code ?? "error")})` };
+    case "refused":
+      // The path from outside, the reason in the check's fixed words: `<path> <reason>`.
+      return { ok: false, kind: "refused", reason: logLine`${outside(end.path)} ${outside(end.reason)}` };
     case "timeout":
-      return { ok: false, kind: "timeout", reason: `timeout after ${limits.timeoutMs} ms` };
+      return { ok: false, kind: "timeout", reason: logLine`timeout after ${outside(limits.timeoutMs)} ms` };
     case "tooMuchOutput":
-      return { ok: false, kind: "tooMuchOutput", reason: tooMuchOutput(limits.maxBytes) };
+      return { ok: false, kind: "tooMuchOutput", reason: outside(tooMuchOutput(limits.maxBytes)) };
     case "cancelled":
-      return { ok: false, kind: "stopped", reason: STOPPED_WITH_PLUGIN };
+      return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
   }
 }
 

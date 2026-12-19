@@ -99,7 +99,7 @@ export class BoxActions {
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
       log(
         detail
-          ? logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)} (${outside(detail)})`
+          ? logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)} (${detail})`
           : logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)}`,
       );
       // Moved to the end, so the finished jobs stay in the order they ended.
@@ -155,6 +155,7 @@ export class BoxActions {
 const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
   cannotStart: "could not start",
+  refused: "could not start",
   timeout: "timed out",
   signal: "ended by a signal",
   tooMuchOutput: "too much output",
@@ -165,7 +166,7 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
  * How a run went, as a job state, a fixed reason and a detail for the log made from the exit code
  * or the runner's reason. The output is only searched for "is in use", never kept or passed on.
  */
-function outcome(result: RunResult): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: string | null } {
+function outcome(result: RunResult): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: LogText | null } {
   if (!result.ok) return { state: "failed", reason: FAILURES[result.kind], detail: result.reason };
   switch (result.code) {
     case 0:
@@ -175,8 +176,8 @@ function outcome(result: RunResult): { state: BoxJob["state"]; reason: BoxJob["r
       return { state: inUse ? "inUse" : "refused", reason: null, detail: null };
     }
     case 2:
-      return { state: "failed", reason: BAD_ARGUMENTS, detail: `${BAD_ARGUMENTS}, exit 2` };
+      return { state: "failed", reason: BAD_ARGUMENTS, detail: logLine`${outside(BAD_ARGUMENTS)}, exit 2` };
     default:
-      return { state: "failed", reason: "unexpected exit code", detail: `exit ${result.code}` };
+      return { state: "failed", reason: "unexpected exit code", detail: logLine`exit ${outside(result.code)}` };
   }
 }

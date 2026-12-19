@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -17,6 +26,8 @@ import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
 import { createHarness, PROCESS_START_MS, until, waitAsLongAgain, boundChecked, alive } from "./harness";
+import { outside } from "../server/log-text";
+import { boxFixture, unsafeLayouts } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
 
@@ -28,8 +39,8 @@ import { Lifetime } from "../server/lifetime";
  * what it saw.
  */
 
-const FIXTURES = join(import.meta.dirname, "fixtures");
-const fixture = (name: string) => join(FIXTURES, name);
+/** A copy of a fixture in a folder with known rights, as B25's check wants it (test/box-fixtures.ts). */
+const fixture = boxFixture;
 /** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
 const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
 const runDir = () => mkdtempSync(join(tmpdir(), "av-box-"));
@@ -164,7 +175,7 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
     ["box-list.mjs", "box command: AGENT_VAULT_BOX_COMMAND is not an absolute path"],
     [join(dir, "missing"), "box command: cannot start (ENOENT)"],
     [notExecutable, "box command: cannot start (EACCES)"],
-    [FIXTURES, "box command: cannot start (EACCES)"],
+    [dir, `box command: ${dir} is not a regular file`],
     [fixture("box-exit.mjs"), "box command: exit 2"],
     [fixture("box-signal.mjs"), "box command: ended by SIGTERM"],
     [fixture("box-hang.mjs"), `box command: timeout after ${HANG_MS} ms`],
@@ -185,6 +196,31 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
     );
     assert.deepEqual(logs, [line], command);
     assert.ok(!JSON.stringify(answer).includes(MARKER));
+  }
+});
+
+test("B25: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why once; once repaired the next read lists", async () => {
+  for (const layout of unsafeLayouts("box-echo.mjs")) {
+    const dir = runDir();
+    const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: layout.program, PATH, XDG_RUNTIME_DIR: dir });
+    const answer = await boxes.read();
+    assert.deepEqual(
+      { ...answer, checkedAt: "" },
+      { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "" },
+      layout.what,
+    );
+    // One line for the read, though its list run and its profiles run were both refused.
+    assert.deepEqual(logs, [`box command: ${layout.refusal}`], layout.what);
+    // box-echo.mjs notes each start in `dir`: nothing started, so nothing it printed can be anywhere.
+    assert.deepEqual(readdirSync(dir), [], layout.what);
+    // Nothing of the path or the reason in the answer.
+    assert.ok(!JSON.stringify(answer).includes(layout.program), layout.what);
+    layout.repair();
+    const repaired = await boxes.read();
+    assert.equal(repaired.available, true, `${layout.what}: repaired`);
+    assert.deepEqual(repaired.boxes, [], `${layout.what}: repaired`);
+    assert.ok(existsSync(join(dir, "seen-ls.json")), `${layout.what}: repaired, it started`);
+    assert.deepEqual(logs, [`box command: ${layout.refusal}`], `${layout.what}: repaired, no new line`);
   }
 });
 
@@ -488,7 +524,7 @@ test("B22: a profiles run that cannot start gives no profiles and one log line; 
   class NoProfiles extends BoxCommand {
     override run(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
       if (argv === PROFILES_ARGV)
-        return Promise.resolve({ ok: false, kind: "cannotStart", reason: "cannot start (ENOENT)" });
+        return Promise.resolve({ ok: false, kind: "cannotStart", reason: outside("cannot start (ENOENT)") });
       return super.run(argv, limits);
     }
   }
