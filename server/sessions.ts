@@ -1,4 +1,4 @@
-import type { Lifetime } from "./lifetime";
+import type { Registration } from "./lifetime";
 import { infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { describeConflict, findConflicts, hostKeys } from "../shared/hosts";
 import { LOG_LINE_MAX } from "../shared/one-line";
@@ -132,8 +132,11 @@ export class SessionManager {
     readonly hostId: string,
     /** The connection in use now. */
     private readonly connection: () => Connection | null,
-    /** The plugin's lifetime: fetches and revocations, also those that outlive the launch's lease, end on its clock. */
-    private readonly lifetime: Lifetime,
+    /**
+     * The sessions' registration with the plugin's lifetime (their stop steps, which the plugin registers): fetches and
+     * revocations, also those that outlive the launch's lease, end on its clock.
+     */
+    private readonly lifetime: Registration,
     private readonly now: () => number,
     private readonly log: (text: LogText) => void = () => {},
   ) {}

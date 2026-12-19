@@ -222,7 +222,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);
   const lock = new HostLock();
-  const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, stop, now, log);
+  // The sessions' stop steps (`stopTurn` and the revoke and report steps below); the manager takes its time from the
+  // registration of the first.
+  const sessions = stop.own("read", (limit) => stopTurn(limit));
+  const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, sessions, now, log);
   const settingsHandle = host.registerSettings(settingsDefinition);
   // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
   host.registerSettings(boxGroupsDefinition);
@@ -230,7 +233,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
     connection && !connection.settings.caFile ? connection.settings.proxyUrl : null,
   );
-  const credentials = new CredentialStore(data);
+  const credentials = new CredentialStore(data, now);
   let credentialGeneration = 0;
   const untrusted = new UntrustedStore(data, stop);
   // The box command comes from the daemon's environment only, never from the settings. Its runs' deadlines are the
@@ -263,6 +266,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         baseUrl: s.infisicalUrl,
         projectId: s.projectId,
         readCredentials: () => credentials.read(s),
+        now,
       }));
 
   /** Fetches the proxy's CA when launches need it and none is stored or the stored one is old. */
@@ -421,7 +425,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     /** What the turn revoked, once it has, within the stop's time. */
     revoked: { revoked: number; failed: number } | null;
   } | null = null;
-  stop.own("read", (limit) => {
+  const stopTurn = (limit: Deadline): Promise<unknown> => {
     let decided!: () => void;
     const decision = new Promise<void>((resolve) => (decided = resolve));
     const at: NonNullable<typeof atStop> = { last: null, reported: null, revoked: null };
@@ -452,7 +456,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     at.turn = turn;
     // The read has ended once the turn decided, or the turn failed.
     return Promise.race([decision, turn]);
-  });
+  };
   stop.own("revoke", async () => {
     const at = atStop;
     if (at?.turn) at.revoked = await at.turn;
@@ -508,8 +512,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // first settings load, or they would reopen those agents without a session.
   const initialLoad: Promise<void> = applySaved();
   const unsubscribe = settingsHandle.subscribe(() => void applySaved());
-  // Not waited for: the stop's revocations do not wait for it.
-  stop.own("begin", () =>
+  // Not waited for: the stop's revocations do not wait for it. The plugin's own hooks hand their work on through this
+  // registration.
+  const settingsPart = stop.own("begin", () =>
     Promise.resolve(unsubscribe()).catch((error: unknown) =>
       log(logLine`could not end the settings subscription: ${failure(error)}`),
     ),
@@ -690,7 +695,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ workspace }, { paseo }) => {
       claude.seen(paseo);
       if ((workspace as { untrusted?: boolean }).untrusted !== true) return;
-      await stop.answerWithin(NOTE_BOUND_MS, async () => {
+      await settingsPart.answerWithin(NOTE_BOUND_MS, async () => {
         // Remember it across restarts in two places; Paseo tells plugins only at creation.
         const [file, metadata] = await Promise.allSettled([
           untrusted.add(workspace.id),
@@ -822,7 +827,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         const values = state.values as Settings;
         const result = await runConnectionTest(values, {
           hostId: manager.hostId,
-          now,
           lifetime: stop,
           // The CA the test fetched is as good as one fetched in the background.
           onCa: values.caFile ? undefined : (proxyUrl, ca) => proxyCa.store(proxyUrl, ca).catch(() => undefined),
@@ -959,13 +963,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   );
 
-  const stopUpkeep = stop.every(deps.pruneIntervalMs ?? 30_000, () => {
+  const upkeep = stop.own("begin", () => stopUpkeep());
+  const stopUpkeep = upkeep.every(deps.pruneIntervalMs ?? 30_000, () => {
     manager.prune();
     refreshCaIfDue(connection?.settings ?? null);
     void manager.flushRevokeQueue().catch(() => undefined);
     leftovers.tick();
   });
-  stop.own("begin", stopUpkeep);
 
   /**
    * What the stop leaves to the next start, decided once from the settings as saved: `next`, the

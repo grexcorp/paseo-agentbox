@@ -6,6 +6,7 @@ import { readCredentialFiles, type CredentialPair } from "./credentials";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside } from "./log-text";
 import { RpcError } from "./stop";
+import { wallMs } from "./time";
 
 /** Printable ASCII without spaces: what Infisical hands out as client ID and secret. */
 const VALUE = /^[\x21-\x7e]+$/;
@@ -27,7 +28,11 @@ export class CredentialStore {
   /** A hash of the pair as stored together, never the values themselves. */
   readonly fingerprintFile: string;
 
-  constructor(private readonly folder: DataFolder) {
+  /** `now`: the wall clock the time a pair was stored is read from (the plugin's, `wallMs` by default). */
+  constructor(
+    private readonly folder: DataFolder,
+    private readonly now: () => number = wallMs,
+  ) {
     this.dir = join(folder.dir, "credentials");
     this.clientIdFile = join(this.dir, "client-id");
     this.clientSecretFile = join(this.dir, "client-secret");
@@ -84,7 +89,7 @@ export class CredentialStore {
     return {
       clientIdFile: this.clientIdFile,
       clientSecretFile: this.clientSecretFile,
-      storedAt: (await this.storedAt()) ?? new Date().toISOString(),
+      storedAt: (await this.storedAt()) ?? new Date(this.now()).toISOString(),
     };
   }
 

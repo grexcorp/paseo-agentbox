@@ -978,7 +978,8 @@ test("RB3: a hook handler that hands its work on answers once its own bound has 
   let finish!: () => void;
   const work = new Promise<void>((resolve) => (finish = resolve));
   let done = false;
-  host.addHook("agent.turn.after", () => stop.answerWithin(1_000, () => work.then(() => void (done = true))), {
+  const owned = stop.own("begin", () => undefined);
+  host.addHook("agent.turn.after", () => owned.answerWithin(1_000, () => work.then(() => void (done = true))), {
     budgetMs: 5_000,
     boundMs: 1_000,
   });

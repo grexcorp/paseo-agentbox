@@ -38,7 +38,7 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
-import type { Owned, Owners } from "./lifetime";
+import type { Registration, Registrar } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { RpcError, type PaseoCalls, type PluginHost } from "./stop";
 
@@ -55,7 +55,7 @@ export interface ClaudeDeps {
    * its clock times every wait, check and bound here, its scheduled checks end with the stop, and once the stop has
    * begun no check, switch or resume starts.
    */
-  lifetime: Owners;
+  lifetime: Registrar;
   log: (message: LogText) => void;
   data: DataFolder;
   /** The workspace's project and trust, or null when it cannot be told. */
@@ -196,7 +196,7 @@ const usageInput = z.object({ account: z.string().regex(ACCOUNT_NAME) }).strict(
  */
 export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const { log } = deps;
-  const lifetime: Owned = deps.lifetime.own("write", () => stop());
+  const lifetime: Registration = deps.lifetime.own("write", () => stop());
   /** The wall clock's time in ms, on the lifetime's clock: readings, limits and notices are dated with it. */
   const now = (): number => lifetime.time.wall().getTime();
   const probe =
@@ -1188,7 +1188,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /**
    * The accounts' step in the stop's write phase (registered with `ClaudeDeps.lifetime`): waits for the work handed in;
    * the plugin's stop has begun by then, which has ended the timed checks and those planned after a reset
-   * (`Lifetime.every`, `Lifetime.later`).
+   * (`Registration.every`, `Registration.later`).
    */
   async function stop(): Promise<void> {
     Promise.resolve(unsubscribe()).catch((error: unknown) =>

@@ -11,7 +11,7 @@ import type { output as ZodOutput } from "zod";
 import { bindRetried, type NotListeningReason, type listenerStatusRpc } from "../../shared/switchboard/rpc";
 import { agentScheduleRules, type Settings, type settingsDefinition } from "../../shared/switchboard/settings";
 import type { LogText } from "../log-text";
-import type { Lifetime } from "../lifetime";
+import type { Registration } from "../lifetime";
 import type { PaseoCalls, PluginHost } from "../stop";
 import type { CliRunner } from "./agent-schedules";
 import { readInstructions } from "./instructions";
@@ -74,10 +74,10 @@ export interface Stage2Deps {
   /** Whether the part does the job under `settings`: not turned off, and the port is the part's (`portFor`). */
   active(settings: Settings): boolean;
   /**
-   * The plugin's lifetime: its clock, the deadline of the agent instructions' reads, the next try of a taken port
-   * (`later`), and its stop: once that has begun, the listener closes and no move opens it.
+   * The part's registration with the plugin's lifetime: its clock, the deadline of the agent instructions' reads, the
+   * next try of a taken port (`later`), and its stop: once that has begun, the listener closes and no move opens it.
    */
-  stop: Pick<Lifetime, "begun" | "signal" | "time" | "deadline" | "later">;
+  stop: Pick<Registration, "begun" | "signal" | "time" | "deadline" | "later">;
   limits: Stage2Limits;
   /** The part's log; the lines are built in `texts.ts`. */
   log(line: LogText): void;
