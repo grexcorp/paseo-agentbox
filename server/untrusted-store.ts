@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DataFolder } from "./data-dir";
+import type { Owned, Owners } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import { errorText, RpcError } from "./stop";
 
@@ -16,8 +17,16 @@ export class UntrustedStore {
   /** Why the record could not be read; null once it was read or found missing. */
   private loadError: LogText | null = logLine`not read yet`;
 
-  constructor(private readonly folder: DataFolder) {
+  /**
+   * `owners`: the plugin's lifetime, where the store registers to have the stop wait, in its write phase, for the
+   * calls under way and then for every write they handed in, so the next start reads them.
+   */
+  constructor(
+    private readonly folder: DataFolder,
+    owners: Owners,
+  ) {
     this.path = join(folder.dir, "untrusted.json");
+    const lifetime: Owned = owners.own("write", () => lifetime.idle().then(() => this.idle()));
   }
 
   /** Reads the record. A record that exists but cannot be read is kept as an error, see `ready`. */

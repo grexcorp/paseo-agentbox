@@ -186,8 +186,8 @@ one class meet in a line only when they change the same sentence.
   overwrites; enforced by the numbered notes of `server/leftovers.ts`, `timedWrite` in `server/switchboard/writes.ts`,
   and SC5's source check.
 - [stop-await-without-deadline](docs/classes/stop-await-without-deadline.md): an await without a deadline in the stop
-  path; enforced by the lifetime's bounded wait (`stop.wait`) under the stop's deadline, and P5's source check
-  (`test/stop.test.ts`).
+  path; enforced by structure: owners register with `Lifetime.own` and the stop (`Lifetime.stopWithin`) waits for each
+  phase only through its deadline; tests in `test/lifetime.test.ts` and P5 (`test/stop.test.ts`).
 - [request-without-deadline](docs/classes/request-without-deadline.md): a request of Paseo with no deadline for the
   whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `Lifetime` in
   `server/lifetime.ts` with its deadlines (`server/deadline.ts`), and
@@ -255,7 +255,8 @@ one class meet in a line only when they change the same sentence.
   settled one; enforced by `portFor` and `settled` in `server/switchboard/stage2.ts` (SC6, TK4, SL6, MT2).
 - [state-per-surface](docs/classes/state-per-surface.md): one state shown by several surfaces that disagree; enforced by
   `phaseView` in `client/sb-phase.ts`, the route module (`routes` in `client/sb-routes.ts`), `boxStates` in
-  `client/box-state.ts`, the `NOT_HERE` code (`phaseWorded`), and parsed source checks (MT1).
+  `client/box-state.ts`, `accountJudge` in `client/claude-account.ts`, the `NOT_HERE` code (`phaseWorded`), and parsed
+  source checks (MT1).
 - [recognised-by-resemblance](docs/classes/recognised-by-resemblance.md): *Recognised by resemblance*: an agent schedule
   told by its look; enforced by the signed mark of `server/switchboard/agent-schedules.ts` and
   `server/switchboard/keys.ts` (SS2, SK1).

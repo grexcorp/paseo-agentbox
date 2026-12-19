@@ -338,7 +338,16 @@ function fullSettings(): ClaudeSettings {
   return settings({ accounts, activeAccount: "account0", projectAccounts, autoSwitch: true });
 }
 
-/** A status with each list the RPC does not cap at `n`: per account n checks over the last hour and n models, one at its own limit. */
+/**
+ * A status with each list the RPC does not cap at `n`: per account n checks over the last hour, n models with one check
+ * each, every second one at its own limit, and one model more with n checks, the last at its limit.
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): every list grows with `n` (checks, models, the checks of one
+ * model, agents, switches, waiting agents); the accounts and projects stand at their caps, which the settings' schema
+ * holds. The hit at the end: the model with n checks finds its limit in its last. Shared keys: each account is the
+ * account of many agents, switches and waiting agents. Duplicates and chains do not apply: the status is records by
+ * account and model, which hold a key once, and no entry refers to another.
+ */
 function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
   const history = Array.from({ length: n }, (_, i) =>
     ok(0.2 + (0.5 * i) / n, 0.3, NOW - HOUR + Math.floor((HOUR * i) / n)),
@@ -350,9 +359,10 @@ function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
     week: null,
     rejected: true,
   };
-  const models = Object.fromEntries(
-    Array.from({ length: n }, (_, i) => [`claude-model-${i}`, [i % 2 === 0 ? atLimit : ok(0.1, 0.1)]]),
-  );
+  const models = Object.fromEntries([
+    ...Array.from({ length: n }, (_, i) => [`claude-model-${i}`, [i % 2 === 0 ? atLimit : ok(0.1, 0.1)]]),
+    ["claude-model-many-checks", [...history, atLimit]],
+  ]);
   const name = (i: number) => accounts[i % accounts.length]!;
   return status(Object.fromEntries(accounts.map((a) => [a, history])), {
     models: Object.fromEntries(accounts.map((a) => [a, models])),

@@ -1,7 +1,7 @@
 // @ts-check
 // The words of the Claude accounts texts (docs/claude-accounts.md, "Words"): the texts on the page, in the usage
 // cards and in notifications say "account", "limit", "check", "share used", "move, switch" and "free again", for
-// readers who are not technical. This rule reports, in the four files that hold those texts, an avoided word in a
+// readers who are not technical. This rule reports, in the five files that hold those texts, an avoided word in a
 // string (double or single quotes), in the text of a template literal (also one with `${...}`) and in the text
 // between JSX tags, in any case. A name in `${...}` or elsewhere in the code (the setting `probe`) is no text and
 // stays as it is; comments are not texts.
@@ -15,7 +15,13 @@ const AVOID = [
 ];
 
 export default {
-  files: ["shared/claude-texts.ts", "client/claude-view.ts", "client/claude-screen.tsx", "client/overview.tsx"],
+  files: [
+    "shared/claude-texts.ts",
+    "client/claude-account.ts",
+    "client/claude-view.ts",
+    "client/claude-screen.tsx",
+    "client/overview.tsx",
+  ],
   selectors: AVOID.flatMap(([say, words]) =>
     [`Literal[value=/${words}/i]`, `TemplateElement[value.raw=/${words}/i]`, `JSXText[value=/${words}/i]`].map(
       (selector) => ({

@@ -23,6 +23,7 @@ import { refusalOf } from "../client/boxes-view";
 import { createHarness, until, waitAsLongAgain, boundChecked, alive } from "./harness";
 import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
+import { Lifetime } from "../server/lifetime";
 
 /*
  * Invariants B11 to B16 and B20 of the box actions: the one argv builder, the one module that starts the box
@@ -426,7 +427,7 @@ function jobsWith(
   options: { timeoutMs?: Partial<Record<BoxAction, number>>; limit?: number; keptMs?: number; now?: () => number } = {},
 ) {
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv });
+  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
   const actions = new BoxActions({ command, log: (m) => logs.push(m), ...options });
   return { actions, command, logs };
 }
@@ -709,7 +710,7 @@ class HeldCommand extends BoxCommand {
   readonly held: Array<(result: RunResult) => void> = [];
 
   constructor() {
-    super({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: "/bin/false" } });
+    super({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: "/bin/false" }, lifetime: new Lifetime() });
   }
 
   override run(): Promise<RunResult> {

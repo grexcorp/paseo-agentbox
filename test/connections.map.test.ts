@@ -31,7 +31,7 @@ import {
 import { connectionsModel, projectIndex, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { MAP_NODE_RADIUS, PROJECT_CARD_RADIUS } from "../client/shapes";
 import { typeScale } from "../client/type-scale";
-import { claudeSettingsSchema } from "../shared/claude-settings";
+import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
 import {
@@ -1209,11 +1209,11 @@ test("N11: the crossings counted by sorted lanes are exactly those counted pair 
 
 /**
  * A map at `projects` projects with `MAX_ENTRIES` services each, none shared (a project's list may name services
- * outside the catalog), and three accounts, laid out as the screen does: pills a node's height and gap apart, the
- * columns the gaps of `mapGaps` apart. With the gap of its services and their lanes as `routes` places them.
+ * outside the catalog), and the accounts at their cap, laid out as the screen does: pills a node's height and gap
+ * apart, the columns the gaps of `mapGaps` apart. With the gap of its services and their lanes as `routes` places them.
  */
 function bigMap(projects: number) {
-  const accounts = 3;
+  const accounts = MAX_ACCOUNTS;
   const services = projects * MAX_ENTRIES;
   const gaps = mapGaps(accounts, services);
   const [width, step] = [MAP.columnMin, MAP.node.minHeight + MAP.nodeGap];
@@ -1257,6 +1257,12 @@ function bigMap(projects: number) {
  * for both orders, and every line's pieces). Measured on a quiet machine at the sizes: crossings about 2, 25 and 130
  * ms, routes about 11, 130 and 550 ms; counted pair by pair, crossings took 128 ms and routes 323 ms already at 20
  * projects, minutes at 300, so pair by pair fails at 300.
+ *
+ * Input shapes of the N11 test (docs/classes/more-than-linear-work.md): the projects with their services and routes
+ * grow; the accounts stand at their cap. Shared keys: many lines on one account's node, up to `MAX_LIST` routes out of
+ * one project, and the lanes of one gap shared by all its lines (the sorted lanes); services are not shared, as a
+ * service's lines cross the same lanes as a project's. The hit's place, duplicates and chains do not apply: the lines
+ * are counted and placed, never looked up, the map holds each node and line once, and no line refers to another.
  */
 const LINES_SIZES = [20, 300, MAX_PROJECTS];
 
@@ -1264,13 +1270,13 @@ test("N11: the lines of a map are worked out in linear time: crossings and route
   const unit = `projects with ${MAX_ENTRIES} services each`;
   linearOnLongList("crossings", unit, LINES_SIZES, bigMap, (m) => crossings(m.lines, m.rects, m.gap, m.lanes));
   linearOnLongList("routes", unit, LINES_SIZES, bigMap, (m) => routes(m.edges, m.nodes, 2));
-  // With routes too, five per project (40 of them out of one project), past their cap (`MAX_LIST`) from 100 projects
+  // With routes too, five per project (up to `MAX_LIST` of them out of one project), past their cap from 100 projects
   // on: the map reads the model as given. Laid out as the screen does.
   linearOnLongList(
     "routes with route lines",
     `${unit} and five routes each`,
     LINES_SIZES,
-    (n) => laidOut(mapView(withRoutes(bigModel(n), (n * MAX_LIST) / 100, 40), null)),
+    (n) => laidOut(mapView(withRoutes(bigModel(n), (n * MAX_LIST) / 100, MAX_LIST), null)),
     (m) => routes(m.edges, m.nodes, 2),
   );
 });
@@ -1280,56 +1286,74 @@ test("N11: the lines of a map are worked out in linear time: crossings and route
  * account selected). Measured on a quiet machine at the sizes: about 19, 70 and 350 ms; with a walk over the projects
  * for each node, 680 ms already at 100 and 4.6 s at 300. The sizes start at 20, where such a walk is still quick: from
  * 100, where it is not, to 300 it grows only by a little more than the bound.
+ *
+ * Input shapes of the N10 test (docs/classes/more-than-linear-work.md): the projects with their services and routes
+ * grow; the accounts stand at their cap. The hit at the end: the project, service and account selected are the last
+ * of their lists. Shared keys: each account the account of many projects, and up to `MAX_LIST` routes out of one
+ * project; services are not shared here, `projectIndex` is checked against a walk with shared ones. Duplicates and
+ * chains do not apply: the model holds each node once, and no node refers to another.
  */
 const MAP_VIEW_SIZES = [20, 300, MAX_PROJECTS];
 
 test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 projects with 50 services each, none shared, and with five routes per project grown past their cap, with and without a selection", () => {
   const unit = `projects with ${MAX_ENTRIES} services each`;
+  // The nodes selected are the last of their lists, so the card's lookup of a service or an account finds it last.
+  const last = (m: ConnectionsModel) => ({
+    project: m.projects.at(-1)!.id,
+    service: m.entries!.at(-1)!.entry,
+    account: m.accounts.at(-1)!.name,
+  });
   linearOnLongList("mapView", unit, MAP_VIEW_SIZES, bigModel, (m) => {
     mapView(m, null);
-    mapView(m, { kind: "service", key: "s0" });
-    mapView(m, { kind: "account", key: "a0" });
+    mapView(m, { kind: "service", key: last(m).service });
+    mapView(m, { kind: "account", key: last(m).account });
   });
-  // With routes too, five per project, past their cap (`MAX_LIST`) from 100 projects on, and a project selected.
+  // With routes too, five per project, past their cap (`MAX_LIST`) from 100 projects on, up to `MAX_LIST` of them out
+  // of the first project, and the last project and the first, with those routes, selected.
   linearOnLongList(
     "mapView with routes",
     `${unit} and five routes each`,
     MAP_VIEW_SIZES,
-    (n) => withRoutes(bigModel(n), (n * MAX_LIST) / 100, 40),
+    (n) => withRoutes(bigModel(n), (n * MAX_LIST) / 100, MAX_LIST),
     (m) => {
       mapView(m, null);
+      mapView(m, { kind: "project", key: last(m).project });
       mapView(m, { kind: "project", key: "p0" });
-      mapView(m, { kind: "account", key: "a0" });
+      mapView(m, { kind: "account", key: last(m).account });
     },
   );
 });
 
 /**
- * A project with 4 routes out and one with 40, on a map of 41 projects: the ports are ordered by the partner's row and
- * the lanes by the route's length, one sort each, never by trying orders (40 routes have 40! orders). Measured on a
- * quiet machine: the view about 0.7 ms for 4 and 0.8 ms for 40, the route lines about 1 ms for 4 and 0.7 ms for 40.
+ * A project with 50 routes out and one with `MAX_LIST`, the most rules there can be, on a map of `MAX_LIST` + 1
+ * projects: the ports are ordered by the partner's row and the lanes by the route's length, one sort each, never by
+ * trying orders (50 routes have 50! orders).
+ *
+ * Input shapes (docs/classes/more-than-linear-work.md): the routes out of one project grow to their cap, all on the
+ * selected project's node (shared keys); the hit's place, duplicates and chains do not apply, as the ports are sorted,
+ * not looked up, and a route refers to projects, not to another route.
  */
-const PORT_SIZES = [4, 40];
+const PORT_SIZES = [MAX_LIST / 10, MAX_LIST];
 
-test("N13: a project with 40 routes out lays out its ports in linear time, against one with 4", () => {
+test("N13: a project with the cap of routes out lays out its ports in linear time, against one with a tenth of them", () => {
   linearOnLongList(
     "ports",
     "routes out of one project",
     PORT_SIZES,
-    (n) => withRoutes(bigModelOf(41), n, n),
+    (n) => withRoutes(bigModelOf(MAX_LIST + 1), n, n),
     (m) => mapView(m, { kind: "project", key: "p0" }),
   );
-  // And the lines of those 40 placed on screen, as `routes` works them out.
+  // And the lines of those routes placed on screen, as `routes` works them out.
   linearOnLongList(
     "route lines",
     "routes out of one project",
     PORT_SIZES,
-    (n) => laidOut(mapView(withRoutes(bigModelOf(41), n, n), null)),
+    (n) => laidOut(mapView(withRoutes(bigModelOf(MAX_LIST + 1), n, n), null)),
     ({ edges, nodes }) => routes(edges, nodes, 2),
   );
 });
 
-/** `bigModel` without its services: projects, three accounts. */
+/** `bigModel` without its services: projects, the accounts at their cap. */
 const bigModelOf = (projects: number): ConnectionsModel => {
   const m = bigModel(projects);
   return {

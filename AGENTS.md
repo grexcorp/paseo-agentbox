@@ -22,7 +22,9 @@ Paseo plugin "Agent Vault for Infisical".
 - Run heavy local commands (a test file, the typecheck, the lint (typed, it loads the whole program), `npm run setup`,
   the build check, `npm run check`) through `scripts/locked.sh`: a lock shared by every session on this repository,
   so two test runs never share the machine.
-  What runs locally: CONTRIBUTING.md.
+  Before a push, only the typecheck, the lint and the test files the change touches run locally
+  (`npm run test:touched`); the full suite runs in CI. Do not wait at the lock for a long local run when CI checks
+  the same state. Details: CONTRIBUTING.md, the paragraph after the commands.
 - The extra files in the root (`paseo-plugin.json`, `index.client.tsx`, `index.server.ts`, `OVERVIEW.md`) stay
   there: Paseo's plugin format wants them there. `CHANGELOG.md` stays there too: each release adds a section to it
   (CONTRIBUTING.md, "Releasing").
@@ -49,6 +51,9 @@ Paseo plugin "Agent Vault for Infisical".
 - Each ticket chat builds its ticket itself, in its own fresh context (the way `/mattpocock-skills:implement` does).
 - Subagents run only for reviews in a fresh context, never to build. They start through the Agent tool; the Workflow
   tool is not used.
+- After building, a ticket chat starts both reviews at once, in parallel and in a fresh context: the built-in
+  `code-review` and `mattpocock-skills:code-review` against the ticket and its spec. Then one round of fixes and one
+  check of the fixes, as [docs/review.md](docs/review.md) says. No second review round.
 - Commit at every green intermediate state.
 - Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh chat continues from it.
 

@@ -17,6 +17,7 @@ import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
 import { createHarness, PROCESS_START_MS, until, waitAsLongAgain, boundChecked, alive } from "./harness";
+import { Lifetime } from "../server/lifetime";
 
 /*
  * Invariants B3, B4, B5, B7, B8, B22 and B23: how the daemon runs the box command. The programs in
@@ -34,7 +35,7 @@ const runDir = () => mkdtempSync(join(tmpdir(), "av-box-"));
 
 function source(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv });
+  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
   const boxes = new BoxSource({ command, log: (m) => logs.push(m), ...(timeoutMs ? { timeoutMs } : {}) });
   return { boxes, command, logs };
 }
@@ -265,6 +266,7 @@ test("B7: box reads asked during a run share the next run, never one that began 
   const boxes = new BoxSource({
     command: new BoxCommand({
       daemonEnv: { AGENT_VAULT_BOX_COMMAND: fixture("box-slow.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+      lifetime: new Lifetime(),
     }),
     log: (m) => logs.push(m),
     now: () => clock++,
@@ -490,7 +492,10 @@ test("B22: a profiles run that cannot start gives no profiles and one log line; 
   const logs: string[] = [];
   const dir = runDir();
   const boxes = new BoxSource({
-    command: new NoProfiles({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir } }),
+    command: new NoProfiles({
+      daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir },
+      lifetime: new Lifetime(),
+    }),
     log: (m) => logs.push(m),
   });
   const answer = await boxes.read();
@@ -534,7 +539,10 @@ test("B8: a stop ends a profiles run under way at once, with what it started", a
   }
   const logs: string[] = [];
   // The profiles run is stopped, not meant to meet a limit: one its start does not reach.
-  const command = new Noting({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir } });
+  const command = new Noting({
+    daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir },
+    lifetime: new Lifetime(),
+  });
   const boxes = new BoxSource({ command, log: (m) => logs.push(m), timeoutMs: 60_000 });
   const reading = boxes.read();
   const pidFile = join(dir, "grandchild-profiles.pid");
