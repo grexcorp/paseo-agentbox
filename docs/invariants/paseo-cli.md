@@ -33,7 +33,8 @@ A create is refused exactly when one of these does not hold.
 
 A run starts `paseo` as the PATH it hands on finds it (looked up and checked by the plugin, PC8), with exactly the
 builder's argv, no shell (a prompt with shell syntax runs nothing), in `/`, with of the daemon's variables only
-`PATH`, `HOME` and `PASEO_HOME`, those that are set: also not one Node adds from the daemon's own environment (`NODE_V8_COVERAGE`, left out by `childEnv` in
+`PATH`, `HOME` and `PASEO_HOME`, those that are set: also not one Node adds from the daemon's own environment
+(`NODE_V8_COVERAGE`, left out by `childEnv` in
 `server/child-run.ts`); *narrowed* under Node's permission model as B4 is.
 A process runner put in its place gets the same spec as `runInGroup` (the program `paseo`, the argv, only the allowed
 variables of the daemon's environment with their list, the cap and the run's deadline), and its ends are read as the
