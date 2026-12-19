@@ -852,7 +852,7 @@ test("after a restart, a run of an agent schedule is still tidied up: its mark v
     t,
     { schedules: [], stage2Enabled: true, agentSchedules: ALPHA_ON },
     {},
-    { host: first.host, env: first.env },
+    { host: first.host, env: first.env, runner: first.cli.runner },
   );
   const run = addAlphaRun(again.host, { scheduleId: "a0000001", says: "silent" });
   await again.host.fire("agent.turn.after", turnAfter(run));
