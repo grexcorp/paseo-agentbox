@@ -10,8 +10,8 @@
   Setup, "In your terminal, in box mode", has the steps.
 - Boxes: before each run the plugin checks the box command. A program another user owns, or that group or others
   may write (the file or a folder above it), is not started: the tab says *No box overview on this host*, an action
-  fails, and the daemon log names the path and why. Every folder of the `PATH` the box command gets is checked too,
-  and an empty or relative entry is refused: a daemon `PATH` with an unsafe folder anywhere starts nothing until the
+  fails, and the daemon log names the path and why. Every folder of the `PATH` the box command gets is checked too
+  (a sticky folder such as `/tmp` refused there), and an empty or relative entry is refused: a daemon `PATH` with an unsafe folder anywhere starts nothing until the
   folder is fixed or taken out. The rule: invariant B26.
 - Schedules: before each call of Paseo's CLI the plugin looks `paseo` up on the daemon's `PATH` itself and checks it
   by the same rule, every folder of the `PATH` it gets included, then starts the file it checked. A `paseo` that fails is

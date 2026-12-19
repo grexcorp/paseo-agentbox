@@ -233,8 +233,12 @@ test("B26: a bare name is looked up on PATH like execvp, and every PATH folder i
   // Found nowhere: no refusal, the program cannot start.
   assert.deepEqual(await check(pathTree, "paseo", ME, "/a"), { ok: false, kind: "notFound", code: "ENOENT" });
   assert.deepEqual(await check(pathTree, "paseo", ME), { ok: false, kind: "notFound", code: "ENOENT" });
-  // A folder of root that others may write, with the sticky bit, may come before the match.
-  assert.deepEqual(await check({ ...pathTree, "/tmp": dir(0, 0o1777) }, "paseo", ME, "/tmp:/b"), started("/b/paseo"));
+  // A PATH folder of root that others may write, with the sticky bit, such as /tmp: anybody may add a `paseo` or a
+  // `node` to it, the sticky bit only keeps others from removing one. A folder above an entry may be one.
+  const sticky: Tree = { ...pathTree, "/tmp": dir(0, 0o1777), "/tmp/mine": dir(ME) };
+  assert.deepEqual(await check(sticky, "paseo", ME, "/tmp:/b"), refused("/tmp", REFUSAL.writable));
+  assert.deepEqual(await check(sticky, "paseo", ME, "/b:/tmp"), refused("/tmp", REFUSAL.writable));
+  assert.deepEqual(await check(sticky, "paseo", ME, "/tmp/mine:/b"), started("/b/paseo"));
 });
 
 test("B26: a box command (an absolute path) is started only when every folder of the PATH it gets is safe", async () => {
@@ -247,6 +251,27 @@ test("B26: a box command (an absolute path) is started only when every folder of
   assert.deepEqual(await check(tree, "/opt/box", ME, "/a:"), refused("", REFUSAL.notAbsoluteEntry));
   // An empty PATH is one empty entry, as execvp reads it.
   assert.deepEqual(await check(tree, "/opt/box", ME, ""), refused("", REFUSAL.notAbsoluteEntry));
+  // A PATH folder that is not there passes only when the nearest folder above it that is there lets nobody else
+  // make it, the sticky bit no exception; a symlink on the way that points nowhere is refused, as whoever may make
+  // its target could fill it.
+  const missing: Tree = {
+    ...tree,
+    "/tmp": dir(0, 0o1777),
+    "/home": dir(),
+    "/home/me": dir(ME),
+    "/home/other": dir(OTHER),
+    "/dangling": link("/home/other/bin", 0),
+    "/tolink": link("/tmp", 0),
+  };
+  assert.deepEqual(await check(missing, "/opt/box", ME, "/home/me/.local/bin"), started("/opt/box"));
+  assert.deepEqual(await check(missing, "/opt/box", ME, "/home/me/a/b"), started("/opt/box"));
+  assert.deepEqual(await check(missing, "/opt/box", ME, "/tmp/x"), refused("/tmp", REFUSAL.writable));
+  assert.deepEqual(await check(missing, "/opt/box", ME, "/tolink/x"), refused("/tmp", REFUSAL.writable));
+  assert.deepEqual(await check(missing, "/opt/box", ME, "/dangling"), refused("/dangling", cannotBeChecked("ENOENT")));
+  assert.deepEqual(
+    await check(missing, "/opt/box", ME, "/dangling/x"),
+    refused("/dangling", cannotBeChecked("ENOENT")),
+  );
   // A PATH folder behind a symlink is judged by the folder it points to, naming the entry.
   const linked = { ...tree, "/l": link("/bad", 0) };
   assert.deepEqual(await check(linked, "/opt/box", ME, "/l"), refused("/l", REFUSAL.writable));

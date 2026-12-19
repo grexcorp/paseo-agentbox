@@ -124,13 +124,13 @@ Cases it closed: the two runners' allowlist filters, output caps and group kills
 
 Before each run, `paseo` goes through the program check of `server/child-run.ts` by its bare name, by the rule of
 invariant B26, which holds it once: looked up on the `PATH` the CLI gets, with every folder of that `PATH` checked
-(after the match too, where `#!/usr/bin/env node` looks for `node`), and started as the file the check passed, never by the name, with the path the
+(after the match too, where `#!/usr/bin/env node` looks for `node`; an entry such as `/tmp`, sticky or not, refused), and started as the file the check passed, never by the name, with the path the
 lookup found as its argv[0]. A refused `paseo` starts nothing and fails as `not-started` with the fixed code
 `UNSAFE`; the path and why go only into the one log line `paseo cli: <path> <reason>`, through the runner's `log`,
 which the plugin hands its log sink. A `paseo` found nowhere on the `PATH`, or no `PATH` at all, is no refusal: it
 fails as `not-started` with `ENOENT`, and nothing is logged. A repaired `paseo` runs from the next run on. *Narrowed*:
-the interpreter file itself is not checked (its folder is, as a `PATH` folder), nor an interpreter named by absolute
-path (`#!/opt/x/node`), a program `paseo` starts by absolute path, or what `node` loads from `paseo`'s package
+the interpreter file itself is not checked (its folder is, as a `PATH` folder, so nobody else can add one there),
+nor an interpreter named by absolute path (`#!/opt/x/node`), a program `paseo` starts by absolute path, or what `node` loads from `paseo`'s package
 folder.
 
 **Test:**

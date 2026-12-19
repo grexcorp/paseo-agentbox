@@ -420,9 +420,12 @@ user ID is `process.getuid()`, and without one every program is refused. The fil
 the path as written (a folder that is a symlink belongs to root or the daemon's user ID too and is judged by the
 folder it points to; a symlink in the last part is not followed, its owner counts) and along the path after resolving symlinks, belong to root or the daemon's user ID and are not writable by
 group or others; a folder others may write passes only with the sticky bit and owned by root. The file is a regular
-file. Every folder of the `PATH` the program gets passes the folder rule first, for an absolute path and a bare name
-alike, as written and after resolving symlinks (a folder that is not there passes when the folders above it do), and
-an empty or relative entry anywhere in it is refused: the program searches the whole `PATH` itself (a script's
+file. Every folder of the `PATH` the program gets is checked first, for an absolute path and a bare name alike: its
+folders as written and after resolving symlinks pass the folder rule, and the entry's folder itself is writable by
+neither group nor others, the sticky bit no exception (it keeps others only from removing a file, not from adding a
+`node`). An entry that is not there passes only when the nearest folder above it that is there meets that stricter
+rule, so nobody else can make it; a symlink on the way that points nowhere is refused with `cannot be checked
+(ENOENT)`. An empty or relative entry anywhere is refused: the program searches the whole `PATH` itself (a script's
 `#!/usr/bin/env node`, a box command that starts `podman`), so what it finds there lies in checked folders. Without a
 `PATH` nothing more is checked. For a bare name, the module then looks it up on that `PATH` like execvp (the first
 entry with an executable regular file of that name). A stat call that fails is a refusal with its error code; a program

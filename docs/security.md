@@ -113,7 +113,9 @@ has to match `^[A-Z][A-Z0-9_]{0,63}$`.
 Before each run the plugin looks `paseo` up on the daemon's `PATH` itself and checks it by the same rule as the box
 command (invariant B26), and every folder of the `PATH` it hands on too, so that nobody can slip a `paseo` of their
 own in through a writable folder early in the `PATH`, nor a `node` (which `paseo` looks up on the whole `PATH`) or
-another program it starts by name through one later. The box command gets the same check of its `PATH`. Only the file
+another program it starts by name through one later. A `PATH` folder others may add files to is refused even with
+the sticky bit (such as `/tmp`), and so is one that is not there yet but that others could make, or a symlink that
+points nowhere. The box command gets the same check of its `PATH`. Only the file
 that passed is started, by its path, never by the name. The check does not reach the interpreter file itself, an
 interpreter or program started by absolute path, or what `node` loads from `paseo`'s package folder. A run whose `paseo` fails
 does not start: it fails with the fixed code `UNSAFE`, like a program that could not start, and only the daemon
