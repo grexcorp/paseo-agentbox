@@ -14,10 +14,9 @@ export class HostLock {
   private readonly waiting: Array<{ exclusive: boolean; grant: () => void }> = [];
 
   /**
-   * Waits for a shared lease that ends once `ends` aborts: the signal of a deadline of the plugin's lifetime
-   * (`Lifetime.deadline`), so the lease ends on the clock everything else ends on, with no timer of its own. When
-   * `ends` aborts first, the request leaves the queue and the promise rejects with `LockWaitAbortedError`; nothing was
-   * held then.
+   * Waits for a shared lease that ends once `ends` aborts (a launch's: its time limit), so the lease has no timer of
+   * its own and ends on whatever clock ends the caller. When `ends` aborts first, the request leaves the queue and the
+   * promise rejects with `LockWaitAbortedError`; nothing was held then.
    */
   shared(ends: AbortSignal): Promise<Lease> {
     if (ends.aborted) return Promise.reject(new LockWaitAbortedError());

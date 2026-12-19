@@ -14,11 +14,11 @@ An exclusive hold waits for every shared lease, forks included, and shared reque
 
 ### H2
 
-Exclusive holds run one after another; a wait whose deadline passes leaves the queue; a lease ends at its deadline
-(the signal of a deadline of the plugin's lifetime, so on the lifetime's clock), and an ended lease cannot be forked.
+Exclusive holds run one after another; a wait whose deadline passes leaves the queue; a lease ends once the signal it
+was asked with aborts (a launch's: its time limit), and an ended lease cannot be forked.
 So a launch that ran out of time and goes on changes no project state without holding the lock. A fork is work that
 outlives the lease and ends in its own turn; a session fetch or revocation under it ends at its limit on the
-lifetime's clock too (`SessionManager` takes its limits from the lifetime).
+lifetime's clock (`SessionManager` takes its limits from the lifetime).
 
 **Test:**
 
