@@ -262,6 +262,10 @@ test("B26: a box command (an absolute path) is started only when every folder of
     "/home/other": dir(OTHER),
     "/dangling": link("/home/other/bin", 0),
     "/tolink": link("/tmp", 0),
+    "/tmp/f": file(OTHER),
+    "/home/other/f": file(OTHER),
+    "/home/me/l": link("/tmp/f"),
+    "/home/me/m": link("/home/other/f"),
   };
   assert.deepEqual(await check(missing, "/opt/box", ME, "/home/me/.local/bin"), started("/opt/box"));
   assert.deepEqual(await check(missing, "/opt/box", ME, "/home/me/a/b"), started("/opt/box"));
@@ -272,6 +276,12 @@ test("B26: a box command (an absolute path) is started only when every folder of
     await check(missing, "/opt/box", ME, "/dangling/x"),
     refused("/dangling", cannotBeChecked("ENOENT")),
   );
+  // A symlink on the way that points to a file: whoever may replace the file with a folder could fill the entry.
+  for (const entry of ["/home/me/l/x", "/home/me/m/x", "/home/me/m"])
+    assert.deepEqual(
+      await check(missing, "/opt/box", ME, entry),
+      refused(entry.slice(0, 10), cannotBeChecked("ENOTDIR")),
+    );
   // A PATH folder behind a symlink is judged by the folder it points to, naming the entry.
   const linked = { ...tree, "/l": link("/bad", 0) };
   assert.deepEqual(await check(linked, "/opt/box", ME, "/l"), refused("/l", REFUSAL.writable));

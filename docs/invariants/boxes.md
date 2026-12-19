@@ -425,7 +425,7 @@ folders as written and after resolving symlinks pass the folder rule, and the en
 neither group nor others, the sticky bit no exception (it keeps others only from removing a file, not from adding a
 `node`). An entry that is not there passes only when the nearest folder above it that is there meets that stricter
 rule, so nobody else can make it; a symlink on the way that points nowhere is refused with `cannot be checked
-(ENOENT)`. An empty or relative entry anywhere is refused: the program searches the whole `PATH` itself (a script's
+(ENOENT)`, one that points to no folder with `cannot be checked (ENOTDIR)`. An empty or relative entry anywhere is refused: the program searches the whole `PATH` itself (a script's
 `#!/usr/bin/env node`, a box command that starts `podman`), so what it finds there lies in checked folders. Without a
 `PATH` nothing more is checked. For a bare name, the module then looks it up on that `PATH` like execvp (the first
 entry with an executable regular file of that name). A stat call that fails is a refusal with its error code; a program

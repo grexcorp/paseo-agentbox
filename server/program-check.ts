@@ -138,8 +138,8 @@ async function checkFolders(
  * by group or others, the sticky bit no exception (it only keeps others from removing one). Its folders as written
  * pass the folder rule (a sticky folder above it is fine), and so does the folder it resolves to with every folder
  * above that. An entry that is not there holds nothing to start as long as nobody else can make it: the nearest folder
- * above it that is there is held to the entry's rule instead. A symlink on the way that points nowhere is refused, as
- * whoever may make its target could fill it.
+ * above it that is there is held to the entry's rule instead. A symlink on the way that points nowhere or to no
+ * folder is refused, as whoever may make or replace its target could fill it.
  */
 async function checkPathEntry(entry: string, uid: number, facts: FileFacts): Promise<Verdict> {
   if (!isAbsolute(entry)) return refuse(entry, REFUSAL.notAbsoluteEntry);
@@ -158,7 +158,11 @@ async function checkPathEntry(entry: string, uid: number, facts: FileFacts): Pro
       if (absent(part.code) && own.type !== "symlink") break;
       return refuse(folder, cannotBeChecked(part.code));
     }
-    if (part.type !== "directory") break;
+    if (part.type !== "directory") {
+      // A symlink to a file: whoever may replace the file with a folder could fill the entry.
+      if (own.type === "symlink") return refuse(folder, cannotBeChecked("ENOTDIR"));
+      break;
+    }
     const verdict = judgeFolder(folder, part, uid);
     if (!verdict.ok) return verdict;
     nearest = folder;

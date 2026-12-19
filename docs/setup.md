@@ -117,8 +117,8 @@ or the daemon user, and group and others must not be able to write them; `/tmp`-
 sticky bit) count as safe above it. Every folder of the `PATH` it gets, where it finds `podman` and the
 interpreter of a `#!/usr/bin/env` script, has to pass too, and there a sticky folder such as `/tmp` does not count as
 safe; a folder that is not there yet passes when nobody else could make it (such as `~/.local/bin`), and an empty or
-relative `PATH` entry or a symlink that points nowhere is refused. The interpreter file itself, and a program started
-by absolute path, are not checked. The exact rule is invariant B26. A program `root:root` with
+relative `PATH` entry or a symlink that points nowhere or to no folder is refused. The interpreter file itself, and a
+program the box command starts by absolute path, are not checked. The exact rule is invariant B26. A program `root:root` with
 mode `0755` in `/usr/local/bin` passes. One that fails is not started: the tab says *No box overview on this host*,
 an action fails, and the daemon log names the path and why, such as
 `box command: /opt/box/bin is writable by group or others`. After a fix (such as `chmod go-w`), the next read
