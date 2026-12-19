@@ -28,5 +28,7 @@ The details and what is left as it is: invariant P5.
 
 - "lifetime: the stop runs its phases in order, each once every owner of the one before has ended, and then is over",
   "lifetime: an owner that hangs is cut at the stop's deadline, and the later phases still run, as does one whose step
-  fails" (`test/lifetime.test.ts`)
+  fails", "lifetime: work that outlives a call starts only from an owner's registration, never from the lifetime
+  itself" (a type test), "lifetime: the stop's write phase begins once every call under way and the work it handed on
+  have ended" (`test/lifetime.test.ts`)
 - P5 (`test/stop.test.ts`)

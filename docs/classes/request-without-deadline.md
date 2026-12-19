@@ -47,11 +47,11 @@ its open's instructions, an open's Claude account decision and the connection te
 time from the lifetime it is handed (`SwitchboardDeps.stop`: its deadlines, each write's own limit, its dates and
 the retry of a taken port), so it has no clock of its own to replace; the lint rule `invariant/raw-time`
 ([lint-rules/raw-time.mjs](../../lint-rules/raw-time.mjs)), run by `npm run lint`, reports `setTimeout`,
-`setInterval` and any read of `performance.now`, `Date.now` or `new Date()` in `server/` or `shared/` outside the real time
-adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the tests' manual
-clock), and `Math.max(<number literal>, …)` of a difference with a clock reading. The plugin takes no
-other time than that clock (`PluginDeps.time` is its only time dependency; the Infisical client and the credential
-store get its wall clock); the rule does not see `setImmediate` (one is left in `server/stop.ts`).
+`setInterval`, `setImmediate` and any read of `performance.now`, `Date.now` or `new Date()` in `server/` or `shared/`
+outside the real time adapter (`REAL_CLOCK` in `server/time.ts`, with `afterTurn` for a turn of the event loop;
+`test/time.test.ts` runs its contract against it and the tests' manual clock), and `Math.max(<number literal>, …)` of
+a difference with a clock reading. The plugin takes no other time than that clock (`PluginDeps.time` is its only time
+dependency; the Infisical client and the credential store get its wall clock).
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line

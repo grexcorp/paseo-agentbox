@@ -14,7 +14,7 @@ import type { Landing } from "./data-dir";
 import { Deadline, DeadlineError, timeRanOut } from "./deadline";
 import { InfisicalError } from "./infisical";
 import { failure, infisicalFailure, logLine, outside, type LogText } from "./log-text";
-import { REAL_CLOCK, type Clock } from "./time";
+import { afterTurn, REAL_CLOCK, type Clock } from "./time";
 
 /**
  * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
@@ -517,10 +517,10 @@ export class PluginStop implements Landing {
     deadline: Deadline,
     running: Promise<T>,
   ): Promise<T> {
-    // Looked at once what was due by then has run (`setImmediate`): a timer that ends the handler at its bound and the
+    // Looked at once what was due by then has run (`afterTurn`): a timer that ends the handler at its bound and the
     // measuring one may fire in one turn of the loop (a clock moved on by a test), and the handler then ends just after.
     const cancel = clock.timer(boundMs + BOUND_SLACK_MS, () =>
-      setImmediate(() => {
+      afterTurn(() => {
         if (!this.measuring.delete(ended)) return;
         const line = boundPassedText(hook, boundMs);
         this.log(line);
