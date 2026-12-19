@@ -112,6 +112,14 @@ seconds while one of its actions runs, and on *Refresh*), the daemon runs, at th
 
 The path in the variable has to be absolute.
 
+**What rights it needs.** The file and every folder above it (also where a symlink points) have to belong to root
+or the daemon user, and group and others must not be able to write them; `/tmp`-like folders (root's, with the
+sticky bit) count as safe. The exact rule is invariant B26. A program `root:root` with
+mode `0755` in `/usr/local/bin` passes. One that fails is not started: the tab says *No box overview on this host*,
+an action fails, and the daemon log names the path and why, such as
+`box command: /opt/box/bin is writable by group or others`. After a fix (such as `chmod go-w`), the next read
+works again, without a restart.
+
 **What it prints.** A JSON array with one object per box:
 
 | Field | Value |

@@ -236,6 +236,9 @@ function outcome(end: GroupRunEnd, limits: CliLimits): CliResult {
   switch (end.kind) {
     case "cannotStart":
       return { ok: false, why: { kind: "not-started", code: errorCode(end.code) } };
+    case "refused":
+      // Refused by server/program-check.ts: nothing started, a fixed code; the path never goes into the result.
+      return { ok: false, why: { kind: "not-started", code: "UNSAFE" } };
     case "timeout":
       return { ok: false, why: { kind: "timed-out", ms: limits.cliMs } };
     case "tooMuchOutput":
