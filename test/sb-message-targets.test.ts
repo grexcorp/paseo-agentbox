@@ -21,7 +21,8 @@ import { settingsSchema as vaultSchema } from "../shared/settings";
 import type { Lists } from "../shared/switchboard/rpc";
 import { settingsSchema, type Settings } from "../shared/switchboard/settings";
 import { inputs, LISTENING, read, JOB_ACTIVE } from "./connections.fixtures";
-import { fakeRequestReads } from "./switchboard/fake-reads";
+import { hostReads, type HostReads } from "./switchboard/host-reads";
+import { addAgent } from "./switchboard/stage2";
 import { propertyOptions } from "./property";
 
 /** A project as Paseo lists it: its ID, the name a message gives, and its root path. */
@@ -71,14 +72,22 @@ const listsOf = (projects: readonly Listed[]): Lists => ({
   providers: PROVIDERS,
 });
 
-/** A request from an agent open in `from`, with only what a message's create decision reads. */
-function requestFrom(from: Listed, projects: readonly Listed[], values: Settings): RequestContext {
-  const reads = fakeRequestReads({
-    projects: async () => ({ ok: true, value: paseoProjects(projects) }),
-    agent: async (id) =>
-      (id === "agent-1" ? { state: "open", project: { id: from.id, name: from.name } } : { state: "unknown" }) as never,
-    settings: async () => ({ state: "ready", values }),
-  });
+/**
+ * A request from an agent open in `from`, with Paseo listing `projects` and the settings `values`, on the fake host of
+ * `onHost` as it is set up anew here.
+ */
+async function requestFrom(
+  { host, request }: HostReads,
+  from: Listed,
+  projects: readonly Listed[],
+  values: Settings,
+): Promise<RequestContext> {
+  host.agents.clear();
+  host.workspaces.clear();
+  host.projects.clear();
+  for (const p of projects) host.projects.set(p.id, { projectId: p.id, name: p.name, rootPath: p.root });
+  addAgent(host, "agent-1", { id: from.id, name: from.name });
+  await host.setSettings(values);
   const fields = {
     sender: { agentId: "agent-1", projectId: from.id, projectName: from.name },
     credentials: () => null,
@@ -87,18 +96,25 @@ function requestFrom(from: Listed, projects: readonly Listed[], values: Settings
     counted: { over: () => false },
     clock: () => new Date("2026-12-16T12:00:00.000Z"),
   };
-  return requestContext(reads, fields as unknown as ContextFields);
+  return requestContext(request, fields as unknown as ContextFields);
 }
 
 /** Whether some target a sender can give (any listed name, the project's ID or its root path) reaches `to` from `from`. */
-async function reached(from: Listed, to: string, projects: readonly Listed[], values: Settings): Promise<boolean> {
+async function reached(
+  onHost: HostReads,
+  from: Listed,
+  to: string,
+  projects: readonly Listed[],
+  values: Settings,
+): Promise<boolean> {
   const tries = new Set([
     ...projects.map((p) => p.name),
     to,
     ...projects.filter((p) => p.id === to).map((p) => p.root),
   ]);
   for (const name of tries) {
-    const decided = await decideMessage(requestFrom(from, projects, values), name, { write: "create-agent" });
+    const request = await requestFrom(onHost, from, projects, values);
+    const decided = await decideMessage(request, name, { write: "create-agent" });
     if (decided.ok && decided.targetProject === to) return true;
   }
   return false;
@@ -110,7 +126,8 @@ const C = (name: string): Listed => ({ id: "prj_c", name, root: `/srv/c/${name}`
 const VAULT = vaultSchema.parse({ defaultServices: ["messages"] });
 const STATUS = { state: "active" as const };
 
-test("SN1, MT2: a route to a project whose name Paseo lists for another project too is not working on any surface, and its sender is told no target", async () => {
+test("SN1, MT2: a route to a project whose name Paseo lists for another project too is not working on any surface, and its sender is told no target", async (t) => {
+  const onHost = await hostReads(t);
   const values = settingsFor(A.id, B.id);
   for (const [third, works] of [
     ["Beta", false],
@@ -118,7 +135,7 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
   ] as const) {
     const projects = [A, B, C(third)];
     assert.equal(
-      await reached(A, B.id, projects, values),
+      await reached(onHost, A, B.id, projects, values),
       works,
       `a message reaches Beta with the third project named ${third}`,
     );
@@ -192,11 +209,12 @@ const anyCase = fc
   )
   .filter(({ from, to }) => from.id !== to);
 
-test("SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches it, none; the instructions name a target only where a message reaches it", async () => {
+test("SN1, MT2, SM3: where the request path refuses a route's target, the route has a note, and where a message reaches it, none; the instructions name a target only where a message reaches it", async (t) => {
+  const onHost = await hostReads(t);
   await fc.assert(
     fc.asyncProperty(anyCase, async ({ projects, from, to }) => {
       const values = settingsFor(from.id, to);
-      const reaches = await reached(from, to, projects, values);
+      const reaches = await reached(onHost, from, to, projects, values);
       const notes = pairNotes(values.pairs, listsOf(projects))[0]!.notes;
       assert.equal(
         notes.length === 0,
