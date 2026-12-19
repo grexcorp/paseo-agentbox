@@ -3,10 +3,12 @@
 # namespace (`podman unshare`), in a private mount namespace of its own. It mounts each data root again on itself with
 # `nosymfollow` and `noexec`, so no link the box made leads the daemon's reads and writes out of it and no program
 # the box wrote runs in the daemon's view, derives the box's uid from the owner of the data roots on disk (as
-# `podman unshare` maps it, never written down), fixes what the git wrapper (bin/git) may run, and starts the daemon as
-# that uid with no new privileges, a clean environment and the wrapper first in its PATH.
+# `podman unshare` maps it, never written down), hands the host user's Podman socket to that uid alone, fixes what the
+# git wrapper (bin/git) may run, and starts the daemon as that uid with no new privileges, a clean environment, the
+# wrapper first in its PATH and `CONTAINER_HOST` naming the socket.
 #
-# Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo> --node <node>
+# Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
+#          --podman-socket <socket> --node <node>
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -52,6 +54,7 @@ mount_root() {
 
 home=
 paseo=
+socket=
 node=
 owner=
 roots=
@@ -61,6 +64,7 @@ while [ $# -gt 0 ]; do
     --home) home=$2 ;;
     --paseo) paseo=$2 ;;
     --node) node=$2 ;;
+    --podman-socket) socket=$2 ;;
     --root)
       mount_root "$2"
       this=$(stat -c %u:%g -- "$2")
@@ -74,8 +78,8 @@ while [ $# -gt 0 ]; do
   esac
   shift 2
 done
-if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$node" ] || [ -z "$owner" ]; then
-  refuse "Box mode needs --home, --paseo, --node and at least one --root; nothing was started."
+if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ -z "$node" ] || [ -z "$owner" ]; then
+  refuse "Box mode needs --home, --paseo, --podman-socket, --node and at least one --root; nothing was started."
 fi
 
 uid=${owner%%:*}
@@ -97,6 +101,56 @@ while IFS= read -r root; do
 done <<ROOTS
 $roots
 ROOTS
+
+# The host user's Podman socket goes to the box's uid alone: mode 600, then owned by that uid (docs/setup.md, "Box mode:
+# Podman over its socket"). Every box runs as that uid on disk, so the socket must lie in no data root, which a box
+# mounts. Its folder must be the host user's (0 here) and closed to group and others, and every folder above it root's
+# (the overflow uid here) or the host user's and closed to group and others unless sticky: so no one else swaps the
+# socket or a folder on its way for a link between these checks and chmod and chown. The socket itself is the host
+# user's, or the box's uid's from an earlier start of the daemon. Every check runs before chmod and chown.
+case "$socket" in
+  *'
+'*) refuse "Box mode: the Podman socket has a line break in its path; nothing was started." ;;
+esac
+if [ ! -S "$socket" ] || [ "$(realpath -e -- "$socket")" != "$socket" ]; then
+  refuse "Box mode: the Podman socket $socket is no socket reached without links; nothing was started."
+fi
+while IFS= read -r root; do
+  [ -n "$root" ] || continue
+  case "$socket" in
+    "${root%/}"/*) refuse "Box mode: the Podman socket $socket lies in the data root $root, which boxes mount; nothing was started." ;;
+  esac
+done <<ROOTS
+$roots
+ROOTS
+folder=$(dirname -- "$socket")
+folder_mode=$(stat -c %a -- "$folder")
+if [ "$(stat -c %u -- "$folder")" != 0 ] || [ $((0$folder_mode & 022)) -ne 0 ]; then
+  refuse "Box mode: the folder of the Podman socket $socket is not the host user's alone to write; nothing was started."
+fi
+above=$folder
+while [ "$above" != / ]; do
+  above=$(dirname -- "$above")
+  read -r above_uid above_mode <<STAT
+$(stat -c '%u %a' -- "$above")
+STAT
+  above_mode=$((0$above_mode))
+  if { [ "$above_uid" != 0 ] && [ "$above_uid" != "$overflow" ]; } ||
+    { [ $((above_mode & 022)) -ne 0 ] && [ $((above_mode & 01000)) -eq 0 ]; }; then
+    refuse "Box mode: the folder $above above the Podman socket $socket is not root's or the host user's alone to write; nothing was started."
+  fi
+done
+socket_uid=$(stat -c %u -- "$socket")
+if [ "$socket_uid" != 0 ] && [ "$socket_uid" != "$uid" ]; then
+  refuse "Box mode: the Podman socket $socket belongs to neither the host user nor the box's user; nothing was started."
+fi
+# A folder on the way the box's uid cannot pass would leave the daemon without Podman: refused now, before the socket
+# changes hands, not at the first terminal.
+setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -x "$1"' sh "$folder" ||
+  refuse "Box mode: the box's user cannot reach the Podman socket $socket; nothing was started."
+chmod 600 -- "$socket"
+chown -h -- "$uid:$gid" "$socket"
+
 case "$node" in
   /*) ;;
   *) refuse "Box mode: node $node is not an absolute path; nothing was started." ;;
@@ -136,10 +190,11 @@ self_loader=$(loader_of "$self") || exit 78
 setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$here/bin/git" ||
   refuse "Box mode: the box's user cannot run the git wrapper $here/bin/git; nothing was started."
 
-# CONTAINER_HOST comes with the Podman socket, an own HOME for the box's uid with the user unit: each in its own step
-# of box mode.
+# CONTAINER_HOST reaches the daemon and every child it starts: their podman talks to the host user's service over the
+# socket (podman runs remote when it is set). An own HOME for the box's uid comes with the user unit, in its own step.
 exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs \
   /usr/bin/env -i PATH="$here/bin:$(dirname "$node"):/usr/bin:/bin" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh \
+  CONTAINER_HOST="unix://$socket" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
   BOX_MODE_GIT_ROOTS="$roots" \
   "$paseo" daemon run --home "$home"

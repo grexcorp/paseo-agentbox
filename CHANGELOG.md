@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Box mode: the daemon reaches Podman over the socket of the host user's Podman service, named by the starter's new
+  `--podman-socket`. The starter hands the socket to the boxes' user alone (mode 600) and sets `CONTAINER_HOST` for
+  the daemon and every program it starts, so a terminal of the app can enter its box. A box command or starter sets
+  `CONTAINER_HOST` itself (invariants BM9 and BM10; Setup, "Box mode: Podman over its socket"; Security, "Box mode:
+  Podman socket").
 - Box mode: the git view works in box projects. Paseo's own `git` runs through a wrapper the plugin ships,
   `box-mode/bin/git`, under Landlock: nothing a box writes into a repository's configuration runs on the host, git
   writes only below the data roots, and fetch and push from the app do not work (agents push from their box). The

@@ -7,6 +7,8 @@
 //   worktrees     data root 2, Paseo's worktrees (`worktrees.root` of the daemon's config; mounted at /worktrees)
 //   home          PASEO_HOME of the daemon
 //   outside       a folder the box's uid may write, outside every data root: no write may ever land here
+//   podman.sock   the socket of the host user's `podman system service`, in `base`, the host user's own folder; the
+//                 starter hands it to the box's uid
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -22,8 +24,10 @@ export const PASEO = join(ROOT, "node_modules", ".bin", "paseo");
 const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
 // `--user 1000` in a `--userns=nomap` box: on disk subuid start + 1000. Only the setup of these tests names it; the
 // starter is never told a uid and derives it from the owner on disk.
-const BOX_USER = "1000:1000";
-const NS_UID_OF_BOX_USER = "1001";
+export const BOX_USER = "1000:1000";
+export const NS_UID_OF_BOX_USER = "1001";
+/** How long the host user's Podman service may take to open its socket. */
+const SOCKET_MS = 30_000;
 /** How long the daemon may take to start in the box, a fresh CI machine included. */
 const DAEMON_START_MS = 90_000;
 
@@ -36,6 +40,10 @@ export interface BoxDaemon {
   worktrees: string;
   outside: string;
   home: string;
+  /** The Podman socket the starter was given. */
+  socket: string;
+  /** The box's container name. */
+  box: string;
   client: Client;
   /** What the daemon wrote so far on stdout and stderr. */
   output(): string;
@@ -139,20 +147,40 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const inBox = (script: string) => sh("podman", ["exec", "--user", BOX_USER, box, "sh", "-c", script]);
   const spawnInBox = (script: string) => spawn("podman", ["exec", "--user", BOX_USER, box, "sh", "-c", script]);
 
+  // The host user's Podman service, as its user unit runs it: on a socket of its own, without an idle timeout.
+  const socket = join(base, "podman.sock");
+  const service = spawn("podman", ["system", "service", "--time=0", `unix://${socket}`], {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let serviceOutput = "";
+  service.stderr?.on("data", (chunk: Buffer) => (serviceOutput += chunk.toString()));
+
   let output = "";
   let daemon: ChildProcess | undefined;
   let client: Client | undefined;
   const stop = async () => {
     await client?.close().catch(() => {});
     daemon?.kill("SIGTERM");
+    service.kill("SIGTERM");
     spawnSync("podman", ["rm", "-f", "-t", "0", box]);
     spawnSync("podman", ["unshare", "rm", "-rf", base]);
   };
   try {
     setup.box?.(inBox, { base, projects, project, worktrees, outside });
-    daemon = spawn(STARTER, ["--home", home, "--root", projects, "--root", worktrees, "--paseo", PASEO], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    await until(
+      () => {
+        if (service.exitCode !== null)
+          throw new Error(`podman system service exited ${service.exitCode}: ${serviceOutput}`);
+        return existsSync(socket);
+      },
+      "the Podman service's socket",
+      { timeoutMs: SOCKET_MS, everyMs: 100 },
+    );
+    daemon = spawn(
+      STARTER,
+      ["--home", home, "--root", projects, "--root", worktrees, "--paseo", PASEO, "--podman-socket", socket],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
     daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     daemon.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     client = await connect(port, daemon, () => output);
@@ -160,7 +188,21 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     await stop();
     throw error;
   }
-  return { base, projects, project, worktrees, outside, home, client, output: () => output, inBox, spawnInBox, stop };
+  return {
+    base,
+    projects,
+    project,
+    worktrees,
+    outside,
+    home,
+    socket,
+    box,
+    client,
+    output: () => output,
+    inBox,
+    spawnInBox,
+    stop,
+  };
 }
 
 /** The daemon answers only once its worker is ready (`/ws` says 503 until then): tries until it does, or the starter ends. */
