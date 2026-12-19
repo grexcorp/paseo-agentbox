@@ -216,6 +216,36 @@ once. A finished job shows for 10 minutes, or until the next job for that box; a
 kept, the oldest go first. The daemon log gets one line per
 finished job, with the action, the box and how it went.
 
+## Hardened starter (optional)
+
+On a host that puts every agent into a box with a starter of its own, name that starter in the daemon's
+environment, never in the plugin's settings (see [Security](security.md#hardened-starter)):
+
+```ini
+[Service]
+Environment=AGENT_VAULT_BOX_STARTER=/usr/local/bin/box-enter
+```
+
+The value is an absolute path. With it, the plugin starts every agent (each open, also to read the history), every
+terminal (also the scripts and services of `paseo.json`, which Paseo starts as terminals, and a terminal without a
+command, where Paseo starts the daemon's shell) and every worktree setup and teardown command of `paseo.json` as:
+
+```text
+<starter> --wrap -- <command> <args>...
+```
+
+`<starter>` is the file the variable names, as the program check resolved it (a symlink's target). That is the whole
+contract. The starter gets no variable names and no project from the plugin: it keeps its own list of variables and
+takes the project from the working folder (`PASEO_AGENT_CWD`, or the working directory). Paseo starts it without a
+shell and hands it the daemon's whole environment, so its own list of variables is a must. The command after `--` may
+be the starter itself (when Paseo's provider command is the starter too). The box command (`AGENT_VAULT_BOX_COMMAND`)
+is independent of it: either, both or neither may be set.
+
+Before each start the starter goes through the program check (invariant B26), with the daemon's `PATH`; a starter it
+refuses starts nothing, and the daemon log says why (invariant LW2). When the *Boxes* tab says *Hardened* and when it
+shows the Stage 1 boundary: invariant LW4. In box mode the daemon gets a clean environment, so the variable does not
+reach it there and nothing is wrapped.
+
 ## Paseo CLI
 
 Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them (the

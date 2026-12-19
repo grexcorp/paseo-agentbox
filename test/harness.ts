@@ -138,6 +138,7 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       const id = named?.agentId ?? named?.id;
       if (typeof id === "string") agentOn(host, id, named);
       if (name === "agent.open.before") return host.open(payload.request, true);
+      if (name === "terminal.create.before" || name === "command.run.before") return host.before(name, payload.request);
       let result: any = undefined;
       for (const [hook, handler] of host.hookHandlers()) {
         if (hook !== name) continue;

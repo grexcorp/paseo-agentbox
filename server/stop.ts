@@ -98,6 +98,14 @@ export class PluginLateError extends RpcError {
   }
 }
 
+/** What a launch hook answers once the stop has begun, when its share says such a start is refused. */
+export class PluginStoppingLaunchError extends RpcError {
+  constructor() {
+    super(logLine`Agent Vault: the plugin is stopping, so this start is held back; start it again.`);
+    this.name = "PluginStoppingLaunchError";
+  }
+}
+
 /**
  * What a launch hook (`LaunchHook`) throws once its share has run out: Paseo then fails the launch and shows
  * the user "Plugin agent-vault <hook> failed: " and this message, so it says in one plain sentence what
@@ -234,6 +242,12 @@ export interface HookShare {
    * path, a decision with what is known, work handed on) decides before the share runs out.
    */
   boundMs: number;
+  /**
+   * For a launch hook: whether a start that comes once the stop has begun is refused (`PluginStoppingLaunchError`)
+   * rather than let through unchanged; asked at that start. The launch wrap sets it while a starter is named, so no
+   * start runs outside its wrap while the plugin stops.
+   */
+  closedWhenStopped?: () => boolean;
 }
 
 /**
@@ -391,6 +405,8 @@ export class PluginStop implements Landing {
         const ranOut = launch ? lateLaunch : nothing;
         const failed = launch ? HOOK_LAUNCH_FAILED : RPC_FAILED;
         const { boundMs } = share;
+        const closed = launch ? share.closedWhenStopped : undefined;
+        const whenStopped = () => (closed?.() ? Promise.reject(new PluginStoppingLaunchError()) : nothing());
         const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
           this.run(
             () => {
@@ -408,7 +424,7 @@ export class PluginStop implements Landing {
                 failed,
               );
             },
-            nothing,
+            whenStopped,
             budgetMs,
             ranOut,
           )) as Parameters<typeof server.addHook<typeof name>>[1]);
