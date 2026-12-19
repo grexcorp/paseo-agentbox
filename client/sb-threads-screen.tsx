@@ -12,6 +12,7 @@ import { SB_THREADS_KEY } from "./keys";
 import { useNav } from "./nav";
 import { useJobStatus } from "./sb-job-reads";
 import { known } from "./sb-route-reads";
+import { loaded } from "./known";
 import {
   THREAD_WORDS,
   threadLegend,
@@ -90,8 +91,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
   const [folded, setFolded] = useState({ open: false, finished: true });
   const quiet = quietTextColor(theme.colors);
   const view = threadsView({
-    values,
-    loading: settings.status === "loading",
+    document: loaded(settings),
     status: known(status),
     read: threadsRead(threads),
     at: threads.dataUpdatedAt,

@@ -184,10 +184,8 @@ export function threadsCard(read: Known<readonly ThreadRow[]>): string {
 }
 
 export interface ThreadsInput {
-  /** The messages document as saved now, or null while it is loaded or can't be read. */
-  values: Settings | null;
-  /** Whether the document is still being loaded. */
-  loading: boolean;
+  /** The messages document as saved now (`loaded`). */
+  document: Known<Settings>;
   /** Where the job is (the status RPC), for the phase's sentence. */
   status: Known<JobStatus>;
   /** The threads as read (`threadsRead`). */
@@ -216,16 +214,17 @@ export interface ThreadsView {
 }
 
 /** The screen's one sentence: where the job is while it is not here, then whether messages are on. */
-function noteOf(values: Settings | null, loading: boolean, status: Known<JobStatus>): ThreadsView["note"] {
-  if (values === null) return loading ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
+function noteOf(document: Known<Settings>, status: Known<JobStatus>): ThreadsView["note"] {
+  if (document.state !== "read") return document.state === "reading" ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
+  const values = document.value;
   const note = phaseView(values, status).note;
   if (note !== null) return note;
   return values.stage2Enabled ? null : PHASE_TEXTS.messagesOff;
 }
 
 /** The threads screen as `input` shows it. It only reads, so it shows the same whoever does the job. */
-export function threadsView({ values, loading, status, read, at, now }: ThreadsInput): ThreadsView {
-  const note = noteOf(values, loading, status);
+export function threadsView({ document, status, read, at, now }: ThreadsInput): ThreadsView {
+  const note = noteOf(document, status);
   if (read.state !== "read") {
     return {
       note,

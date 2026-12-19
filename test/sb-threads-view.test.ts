@@ -52,8 +52,7 @@ const DONE: JobStatus = { state: "active" };
 const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
 const listed = (rows: readonly ThreadRow[]): Known<readonly ThreadRow[]> => read(rows);
 const input = (patch: Partial<ThreadsInput> = {}): ThreadsInput => ({
-  values: ON,
-  loading: false,
+  document: read(ON),
   status: read(DONE),
   read: listed([ROW]),
   at: READ_AT,
@@ -247,24 +246,24 @@ test("the screen's one sentence: the job phase's while this plugin does not do t
   ];
   for (const values of [ON, { ...ON, activeIn: "not-here" as const }, { ...ON, stage2Enabled: false }]) {
     for (const status of statuses) {
-      const note = threadsView(input({ values, status })).note;
+      const note = threadsView(input({ document: read(values), status })).note;
       assert.deepEqual(note, phaseView(values, status).note ?? (values.stage2Enabled ? null : PHASE_TEXTS.messagesOff));
     }
   }
   assert.equal(threadsView(input()).note, null);
   assert.deepEqual(
-    threadsView(input({ values: { ...ON, stage2Enabled: false } })).note,
+    threadsView(input({ document: read({ ...ON, stage2Enabled: false }) })).note,
     "Messages are off. Turn them on in the Messages tab.",
   );
   // Turned off, the phase's sentence, as in every tab; the list still shows what was read.
   const turnedOff = threadsView(
-    input({ values: { ...ON, activeIn: "not-here" }, status: read({ ...DONE, state: "inactive" }) }),
+    input({ document: read({ ...ON, activeIn: "not-here" }), status: read({ ...DONE, state: "inactive" }) }),
   );
   assert.deepEqual(turnedOff.note, PHASE_TEXTS.fresh);
   assert.equal(turnedOff.open.length, 1);
   // The document not read (yet): no claim where the job is.
-  assert.deepEqual(threadsView(input({ values: null, loading: true })).note, PHASE_TEXTS.reading);
-  assert.deepEqual(threadsView(input({ values: null, loading: false })).note, PHASE_TEXTS.unread);
+  assert.deepEqual(threadsView(input({ document: { state: "reading" } })).note, PHASE_TEXTS.reading);
+  assert.deepEqual(threadsView(input({ document: { state: "failed" } })).note, PHASE_TEXTS.unread);
 });
 
 test("the Messages tab's Threads card counts as the screen does, from the same view model, and the Overview's tile counts the same open threads", () => {
@@ -441,7 +440,7 @@ test("TH4: the screen and the Messages tab's card are made in linear time: 1000 
     THREADS_SIZES,
     rows,
     ({ values, list }) => {
-      threadsView(input({ values, read: listed(list) }));
+      threadsView(input({ document: read(values), read: listed(list) }));
       threadsCard(read(list));
     },
   );
