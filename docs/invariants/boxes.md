@@ -82,7 +82,8 @@ The deadline is one of the plugin's lifetime (`Lifetime.deadline`), so it runs o
 
 - "B5: a program left holding the output open cannot hold up the answer, and is killed"
 - "B5: a program that never ends is killed at the deadline"
-- "a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners" (`test/child-run.test.ts`)
+- "a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners"
+  (`test/child-run.test.ts`)
 
 ### B6
 

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
 import { Lifetime } from "../server/lifetime";
-import { PROCESS_START_MS, until } from "./harness";
+import { PROCESS_START_MS, until, alive } from "./harness";
 import { manualClock } from "./manual-clock";
 
 /*
@@ -192,16 +192,6 @@ test("server/child-run.ts hands out a run's result and a cancel, nothing that st
   run.cancel();
   assert.deepEqual(await run.result, result);
 });
-
-/** Whether the process `pid` still runs. */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** A program at `path` that notes its pid in `pidFile` and never ends. */
 function programThatHangs(path: string, pidFile: string): void {

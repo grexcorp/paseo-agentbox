@@ -64,7 +64,8 @@ reach it; the pipes it holds are released all the same, so its output reaches no
   output that is not JSON"
 - "after a stop or the time limit the run's pipes are released, also when a setsid helper holds them",
   "a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners",
-  "Paseo's CLI runner ends a run whose exec never answers at the run's deadline: its one limit" (`test/child-run.test.ts`)
+  "Paseo's CLI runner ends a run whose exec never answers at the run's deadline: its one limit"
+  (`test/child-run.test.ts`)
 
 ### PC4
 

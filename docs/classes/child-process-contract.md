@@ -27,7 +27,8 @@ succeeded: `readListed` in `server/switchboard/reads.ts` for the list, `createSc
 - "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: the box command", "a child
   gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Paseo's CLI", "after a stop or the
   time limit the run's pipes are released, also when a setsid helper holds them", "server/child-run.ts hands out a
-  run's result and a cancel, nothing that starts a process", "a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners" (`test/child-run.test.ts`)
+  run's result and a cancel, nothing that starts a process", "a child that runs past its deadline ends at it, not
+  before, on the lifetime's clock: both runners" (`test/child-run.test.ts`)
 - B4, B23, PC2, PC3
 - LG3 (`test/plugin.test.ts`)
 - SC5 (`test/sb-rules.test.ts`)

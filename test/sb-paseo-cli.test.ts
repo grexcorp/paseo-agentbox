@@ -22,7 +22,7 @@ import {
   type ScheduleCreateInput,
 } from "../server/paseo-cli";
 import { Lifetime } from "../server/lifetime";
-import { PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
+import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
 import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
 
@@ -60,15 +60,6 @@ function runs(home: string): string[][] {
   const lines = readFileSync(file, "utf8").split("\n");
   lines.pop();
   return lines.map((line) => JSON.parse(line) as string[]);
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function cli(env: NodeJS.ProcessEnv, exec?: Exec) {
