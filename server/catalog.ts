@@ -3,6 +3,7 @@ import type { CatalogService } from "../shared/rpc";
 import { SharedRead } from "./shared-read";
 import type { LogText } from "./log-text";
 import { errorText } from "./stop";
+import { wallMs } from "./time";
 
 export interface CatalogSnapshot {
   services: CatalogService[];
@@ -24,7 +25,7 @@ export class Catalog {
 
   constructor(
     private readonly load: (signal?: AbortSignal) => Promise<CatalogService[]>,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = wallMs,
     private readonly timeoutMs = 15_000,
     /** Called after every successful read, with the list as read. */
     private readonly onRead: (services: CatalogService[]) => void = () => {},

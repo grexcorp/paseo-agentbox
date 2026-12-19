@@ -8,6 +8,7 @@ import {
 } from "../shared/box-actions";
 import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
+import { wallMs } from "./time";
 
 /** How long an action may take; then its process group is killed. After a normal end nothing is killed. */
 export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
@@ -62,7 +63,7 @@ export class BoxActions {
   private readonly now: () => number;
 
   constructor(private readonly options: BoxActionsOptions) {
-    this.now = options.now ?? Date.now;
+    this.now = options.now ?? wallMs;
   }
 
   /** Starts the action `input` asks for, or says why not. Never throws, never waits for the program. */

@@ -8,6 +8,7 @@ import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
 import { timeoutSignal, type Owned, type Owners } from "./lifetime";
 import { errorText, RpcError } from "./stop";
+import { wallMs } from "./time";
 
 /** The proxy's CA as `GET <proxy>/_agent-vault/ca` hands it out, checked and described. */
 export interface FetchedCa {
@@ -166,7 +167,7 @@ export class ProxyCaStore {
     private readonly folder: DataFolder,
     owners: Owners,
     private readonly fetchCa: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa> = fetchProxyCa,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = wallMs,
     private readonly log: (text: LogText) => void = () => {},
     /** The proxy URL launches use now; a fetch that ends after a change is dropped. */
     private readonly currentProxy: () => string | null = () => null,

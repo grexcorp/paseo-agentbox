@@ -9,7 +9,8 @@ nothing checks it keeps)
 
 By structure: every request passes one place that bounds it, every remaining time is one of the plugin's lifetime, and
 work that runs on past its answer is registered with the lifetime and counted by its stop (`Lifetime.own`,
-`StopState.background`); the tests below hold the values, with RB4's registration source check and the lint rule `invariant/raw-time`.
+`StopState.background`); the tests below hold the values, with RB4's registration source check and the lint rule
+`invariant/raw-time`.
 The budget sits at the one place every registration passes, `PluginStop.host` in `server/stop.ts`:
 `PASEO_REQUEST_BUDGET_MS` (25 s, below Paseo's 30 s).
 An RPC or a usage read answers "The plugin did not answer in time" once it has run out; each hook handler is
@@ -46,7 +47,7 @@ its open's instructions, an open's Claude account decision and the connection te
 time from the lifetime it is handed (`SwitchboardDeps.stop`: its deadlines, each write's own limit, its dates and
 the retry of a taken port), so it has no clock of its own to replace; the lint rule `invariant/raw-time`
 ([lint-rules/raw-time.mjs](../../lint-rules/raw-time.mjs)), run by `npm run lint`, reports `setTimeout`,
-`setInterval`, a read of `performance.now` or a call `Date.now()` in `server/` or `shared/` outside the real time
+`setInterval` and any read of `performance.now` or `Date.now` in `server/` or `shared/` outside the real time
 adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the tests' manual
 clock), and `Math.max(<number literal>, …)` of a difference with a clock reading. The plugin takes no
 other time than that clock (`PluginDeps.time` is its only time dependency); the rule does not see `new Date()`
