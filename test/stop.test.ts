@@ -785,18 +785,21 @@ test("P3: a failed turn handled across the stop moves no agent after it", async 
   answers.a = usage(1, 0.7, 429);
   await h.rpc("agent-vault.claude.check", { account: "a" });
   // Paseo is slow to describe the agent, so the failed turn is handled across the stop.
+  let refreshing!: () => void;
+  const asked = new Promise<void>((resolve) => (refreshing = resolve));
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
   const ref = h.paseo.agents.ref;
   h.paseo.agents.ref = (id: string) => ({
     ...ref(id),
     refresh: async () => {
+      refreshing();
       await released;
       return ref(id).refresh();
     },
   });
   const handling = h.runHook("agent.turn.after", anyHook);
-  await settle(20);
+  await asked;
   await stop();
   const atStop = {
     files: files(h.dir),
