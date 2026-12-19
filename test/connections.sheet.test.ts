@@ -63,9 +63,9 @@ import type { PaseoProject } from "../server/switchboard/reads";
 
 /*
  * The sheet "Change" of a project (task 16): what it offers and says, from the tab's model and the sheet's own reads.
- * Switchboard's tests `projects` (removed projects, Remove waiting, targets with a root path) and `rule-state` (a rule's
- * state) are ported here and in test/sb-messages-view.test.ts ("a route works only with …"), where the one route state
- * of both tabs is tested.
+ * Switchboard's tests `projects` (removed projects, Remove waiting, targets with a root path) and `rule-state` (a
+ * rule's state) are ported here and in test/sb-messages-view.test.ts ("a route works only with …"), where the one route
+ * state of both tabs is tested.
  */
 
 const T = CONNECTION_TEXTS.sheet;
@@ -1266,9 +1266,9 @@ function manySheet(n: number, out: number, providers: number, models: number): S
 /**
  * Budgets in milliseconds for the two sheets. Paseo's project list and its lists of providers and models have no cap,
  * so the sizes go far past any real host; the routes out are at the cap of rules, the approvals at theirs. Measured on
- * a quiet machine: about 7, 10 and 28 ms by projects, 4, 7 and 15 ms by models, 7, 6 and 13 ms by providers; with a walk
- * over the projects, the routes and the rules per tick and route and over Paseo's lists per route and per provider,
- * about 28, 65 and 151 ms, 19, 44 and 420 ms, and 18, 39 and 898 ms, over the budget at each size.
+ * a quiet machine: about 7, 10 and 28 ms by projects, 4, 7 and 15 ms by models, 7, 6 and 13 ms by providers; with a
+ * walk over the projects, the routes and the rules per tick and route and over Paseo's lists per route and per
+ * provider, about 28, 65 and 151 ms, 19, 44 and 420 ms, and 18, 39 and 898 ms, over the budget at each size.
  */
 const SHEET_BUDGETS = {
   projects: [
@@ -1424,10 +1424,11 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
     lists: manyLists([], 1, m),
     agent: { provider: "prov0", model: `model-${m - 1}`, mode: "plan" },
   });
-  // Modes none of which is plan, so the default agent looks at each.
+  // Modes none of which is plan, each listed twice, so the default agent looks at each.
   const byModes = (m: number) => {
     const lists = manyLists([], 1, 1);
-    lists.providers[0]!.modes = range(m).map((i) => ({ id: `mode-${i}`, label: `Mode ${i}` }));
+    const modes = range(m).map((i) => ({ id: `mode-${i}`, label: `Mode ${i}` }));
+    lists.providers[0]!.modes = [...modes, ...modes];
     return { lists, agent: { provider: "prov0", model: "model-0", mode: `mode-${m - 1}` } };
   };
   for (const [unit, make] of [

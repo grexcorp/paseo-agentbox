@@ -898,10 +898,11 @@ test("RT1: every write is safe on any document: refused, it gives the same docum
  * grows with the square of `n`. With them the Hide Question's write, which drops the answers for schedules not listed.
  *
  * Input shapes (docs/classes/more-than-linear-work.md): Paseo's schedules, the document's schedules and its answers
- * grow together. The hit at the end or missing: the document's first half are schedules Paseo does not list, its entries
- * of the listed ones come last. Duplicates: the document holds every listed schedule's ID twice (`runsDoc` keeps the
- * first). The answers: one for every second listed schedule, up to the most the write keeps, and half as many as
- * there are schedules for schedules not listed, which the write drops. Shared keys and chains do not apply: the schedules are looked up by their own ID, and none refers to another.
+ * grow together. The hit at the end or missing: the document's first half are schedules Paseo does not list, its
+ * entries of the listed ones come last. Duplicates: the document holds every listed schedule's ID twice (`runsDoc`
+ * keeps the first). The answers: one for every second listed schedule, up to the most the write keeps, and half as many
+ * as there are schedules for schedules not listed, which the write drops. Shared keys and chains do not apply: the
+ * schedules are looked up by their own ID, and none refers to another.
  */
 const RUNS_SIZES = [1_000, 10_000];
 

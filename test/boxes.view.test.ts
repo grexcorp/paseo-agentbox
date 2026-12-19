@@ -1864,11 +1864,12 @@ test("without a box overview the groups button stays in the top line, as Move st
 
 /**
  * The view of `n` projects, each in a folder `box-NNNNN`, beside a box list and a job list as long as the projects (the
- * client's schema caps neither; the server keeps the first `MAX_BOXES` boxes), its profiles at their cap, and the groups
- * document at its caps: `MAX_GROUPS` groups and `MAX_MEMBERSHIPS` rows in them. Paseo's project list has no cap, so the
- * sizes go far past any real host. The budget is in milliseconds for the view made twice, from the box list and while
- * it loads. Measured on a quiet machine at the sizes: about 50, 80 and 300 ms, and 820 ms at 30,000; with a walk per
- * row over the jobs, over the budget at the last size.
+ * client's schema caps neither; the server keeps the first `MAX_BOXES` boxes), its profiles at their cap, and the
+ * groups document at its caps: `MAX_GROUPS` groups and `MAX_MEMBERSHIPS` rows in them. Paseo's project list has no cap,
+ * so the sizes go far past any real host. The budget is in milliseconds for the view made twice, from the box list and
+ * while it loads. Measured on a quiet machine at the sizes: about 50, 80 and 300 ms, and 820 ms at 30,000; with a walk
+ * per project over the boxes about 1200 ms at the last size, and with a walk per row over the jobs over the budget
+ * from 3000 on.
  *
  * Input shapes (docs/classes/more-than-linear-work.md): every list grows with `n` (projects, boxes, jobs); the groups
  * stand at their caps, which the schema holds. The hit is at the end or missing: the boxes are named for every second

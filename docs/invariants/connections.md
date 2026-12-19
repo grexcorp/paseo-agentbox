@@ -469,7 +469,8 @@ odd rows (routes out above where the account's line arrives, routes in below it,
 row, never by trying orders) and a lane of its own left of the projects, the shortest nearest them; a project's node is
 as tall as its ports need (`projectNodeHeight`), a route within it a mark on its node, and a project with a route that
 does not work the Needs a look mark, said by its label; a route's line is in its state's colour (`routeLineColor`).
-A project's ports are laid out in work that grows linearly with its routes: one with 40 routes out against one with 4.
+A project's ports are laid out in work that grows linearly with its routes: one with the cap of routes out (`MAX_LIST`)
+against one with a tenth of them.
 
 **Test:**
 

@@ -123,9 +123,10 @@ test("the agent instructions look each rule's target up through one map: the cap
 
 /**
  * The rule list holds at most `MAX_LIST` rules, which the settings' schema holds, so the rules grow up to it and not
- * past: `n` rules from one project, each to a project of its own that Paseo lists, so each target is looked up by its
- * name and reached (the `named` lookup runs), and the rules are checked against each other once per rule if a rule's
- * check walks all rules.
+ * past: `n` rules from one project, each to a project of its own, so each target is looked up by its name (the `named`
+ * lookup runs), and the rules are checked against each other once per rule if a rule's check walks all rules. Paseo
+ * lists the targets with every tenth one's ID on the one before it (so that target is in no list), and every second
+ * under one shared name (a name no project has alone, so it reaches none): the others are named and reached.
  */
 const toListed = (n: number) => ({
   values: settingsSchema.parse({
@@ -143,8 +144,8 @@ const toListed = (n: number) => ({
     { length: n },
     (_, i) =>
       ({
-        projectId: `prj_to_${i}`,
-        projectDisplayName: `To ${i}`,
+        projectId: `prj_to_${i % 10 === 9 ? i - 1 : i}`,
+        projectDisplayName: i % 2 === 0 ? "To" : `To ${i}`,
         projectRootPath: `/projects/to-${i}`,
       }) as unknown as PaseoProject,
   ),
@@ -152,7 +153,9 @@ const toListed = (n: number) => ({
 
 test("the agent instructions check each rule through one index of the rules, and name each listed target: 50, 160 and 500 rules (MAX_LIST), each to a project Paseo lists or none listed", () => {
   const { values, projects } = toListed(MAX_LIST);
-  assert.equal(instructionsFor(values, "prj_from", projects)?.includes(`To ${MAX_LIST - 1}`), true);
+  const told = instructionsFor(values, "prj_from", projects);
+  assert.equal(told?.includes(`To ${MAX_LIST - 3}`), true);
+  assert.equal(told?.includes(`To ${MAX_LIST - 1}`), false);
   // Without the targets listed, the check of the rules is most of the work; with them, each target's name is looked up.
   linearOnLongList("instructionsFor, no target listed", "rules", [50, 160, MAX_LIST], toListed, ({ values }) =>
     instructionsFor(values, "prj_from", []),

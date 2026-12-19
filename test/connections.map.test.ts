@@ -1208,8 +1208,8 @@ test("N11: the crossings counted by sorted lanes are exactly those counted pair 
 
 /**
  * A map at `projects` projects with `MAX_ENTRIES` services each, none shared (a project's list may name services
- * outside the catalog), and the accounts at their cap, laid out as the screen does: pills a node's height and gap apart, the
- * columns the gaps of `mapGaps` apart. With the gap of its services and their lanes as `routes` places them.
+ * outside the catalog), and the accounts at their cap, laid out as the screen does: pills a node's height and gap
+ * apart, the columns the gaps of `mapGaps` apart. With the gap of its services and their lanes as `routes` places them.
  */
 function bigMap(projects: number) {
   const accounts = MAX_ACCOUNTS;
@@ -1326,7 +1326,7 @@ test("N10: the map's view of a model is made in linear time: 20, 300 and 1000 pr
 /**
  * A project with 50 routes out and one with `MAX_LIST`, the most rules there can be, on a map of `MAX_LIST` + 1
  * projects: the ports are ordered by the partner's row and the lanes by the route's length, one sort each, never by
- * trying orders (40 routes have 40! orders).
+ * trying orders (50 routes have 50! orders).
  *
  * Input shapes (docs/classes/more-than-linear-work.md): the routes out of one project grow to their cap, all on the
  * selected project's node (shared keys); the hit's place, duplicates and chains do not apply, as the ports are sorted,
