@@ -128,9 +128,14 @@ settings subscription; then, in the order of `STOP_PHASES`, `read` (the sessions
 settings the stop decides with), `revoke` (the rest of that turn: every session and the checks for leftovers),
 `write` (the proxy CA and the untrusted store wait for the calls under way, then for the writes they handed in; the
 Claude accounts and the Switchboard part close) and `report` (what the stop revoked, or what may stay active).
-The stop waits for each phase only through the stop's deadline, so no owner holds it past its time; a step's error is
+The stop waits for each phase only through the stop's deadline, so no owner holds it past its time (only `PluginStop.end`, see *Narrowed*); a step's error is
 dropped, and every step is started also once the time is up, so each owner closes.
-A part is handed `Owners`, which offers only `own`, so it reaches the clock and the stop's state only by registering.
+The owners the plugin builds (the proxy CA store, the untrusted store, the Claude accounts, the Switchboard part, the
+box command and the Paseo CLI runner) take `Owners`, which offers nothing but `own`, so each reaches the clock and the
+stop's state only by registering. The type does not keep a new part from taking the whole `Lifetime` instead: the
+session manager does (the plugin registers the sessions' steps for it), and stage 2 of the Switchboard part takes a
+part of it and closes within the part's own step; a part that does so and holds work past a call is left to review.
+A step registered once the stop has started its phase runs at once, with the stop's deadline, and is not waited for.
 The read of the settings the stop decides with takes at most a small share of that time (`STOP_READ_MS`, from when it
 begins), and the stop's time ends it too; the revocations run in the stop's remaining time, or in a time of their own
 once it is up: a read that does not answer in its share or before the stop's time is up, fails or throws counts as
@@ -171,7 +176,8 @@ operations, see P3).
   "lifetime: an owner that hangs is cut at the stop's deadline, and the later phases still run, as does one whose step
   fails", "lifetime: an owner's begin step runs as the stop begins, at once for one that registers after it began, and
   only once", "lifetime: a begin step that throws keeps no other owner from closing and the stop from running its
-  phases" in `test/lifetime.test.ts`
+  phases", "lifetime: a step registered once the stop has started its phase runs at once and is not waited for" in
+  `test/lifetime.test.ts`
 
 Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
 agent reload that Paseo is still carrying out when the stop begins or returns may take effect afterwards; the

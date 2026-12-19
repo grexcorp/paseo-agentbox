@@ -10,8 +10,11 @@ The stop is `Lifetime.stopWithin` (`server/lifetime.ts`): every owner of work th
 where it is created (`Lifetime.own`) with a phase of the stop and its step, and the stop runs the phases in order
 (`begin`, then `STOP_PHASES`: the read the stop decides with, the revocations, the writes handed in and the parts that
 close, the report), waiting for each phase only through the stop's deadline, so no step can hold the stop past it.
-A part is handed `Owners`, which offers nothing but `own`, so it reaches the clock and the stop's state only by
-registering: an owner that does not register cannot be built.
+The owners the plugin builds (the proxy CA store, the untrusted store, the Claude accounts, the Switchboard part, the
+box command and the Paseo CLI runner) take `Owners`, which offers nothing but `own`, so each reaches the clock and the
+stop's state only by registering. The type does not keep a new part from taking the whole `Lifetime` instead: the
+session manager does (the plugin registers the sessions' steps for it), and stage 2 of the Switchboard part takes a
+part of it and closes within the part's own step; a part that does so and holds work past a call is left to review.
 The plugin's stop function (`stopPlugin` in `server/plugin.ts`) makes the deadline and calls `stopWithin`; it lists no
 owner.
 Inside a step, the sessions' turn reads the settings within its own share (`STOP_READ_MS`), and a turn that begins after

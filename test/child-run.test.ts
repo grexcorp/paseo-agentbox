@@ -44,7 +44,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "secret-value",
     };
-    const result = await new BoxCommand({ daemonEnv }).run(BOX_LIST_ARGV, {
+    const result = await new BoxCommand({ daemonEnv, lifetime: new Lifetime() }).run(BOX_LIST_ARGV, {
       timeoutMs: 10_000,
       maxBytes: 1 << 20,
       whenOver: "fail",
@@ -120,7 +120,10 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       const pidFile = join(dir, "helper.pid");
       programWithHelper(program, pidFile);
       try {
-        const box = new BoxCommand({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" } });
+        const box = new BoxCommand({
+          daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
+          lifetime: new Lifetime(),
+        });
         const run = box.run(BOX_LIST_ARGV, {
           timeoutMs: limitMs(end),
           maxBytes: 1 << 20,
