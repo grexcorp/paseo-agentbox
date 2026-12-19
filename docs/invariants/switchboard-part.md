@@ -7,7 +7,7 @@ the plugin's `PluginHost`, data folder and one `PaseoCli`. Tests in `test/sb-cor
 `test/sb-rules.test.ts`; the part's own tests start it through `test/switchboard/harness.ts` (Switchboard's fake
 Paseo host, whose behaviours `test/sb-fake-host.test.ts` pins) and fake the CLI with
 `test/switchboard/fake-paseo.ts` (pinned in `test/sb-fake-paseo.test.ts`), either on the PATH the runner hands
-on or through its `exec` option.
+on or through its `runner` option, held to the real runner by `test/sb-cli-contract.test.ts`.
 
 ### SC1
 

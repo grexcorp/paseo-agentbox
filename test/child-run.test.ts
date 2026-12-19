@@ -239,14 +239,14 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
   }
 });
 
-test("Paseo's CLI runner ends a run whose exec never answers at the run's deadline: its one limit", async () => {
+test("Paseo's CLI runner ends a run whose process runner never answers at the run's deadline: its one limit", async () => {
   const { clock, advance, pending } = manualClock();
   const lifetime = new Lifetime({ clock });
   let killed = 0;
   const cli = new PaseoCli({
     lifetime,
     env: {},
-    exec: () => ({ kill: () => void killed++ }),
+    runner: () => ({ result: new Promise(() => undefined), cancel: () => void killed++ }),
   });
   let result: CliResult | undefined;
   const run = cli.run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: 1000 }).then((r) => (result = r));

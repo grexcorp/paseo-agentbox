@@ -54,8 +54,8 @@ export interface StartOptions {
   host?: Host;
   /** Fills the data folder before the start. */
   seed?: PartOptions["seed"];
-  /** Takes the place of the real exec of Paseo's CLI. */
-  exec?: PartOptions["exec"];
+  /** Takes the place of the real runner of Paseo's CLI (`runInGroup`). */
+  runner?: PartOptions["runner"];
   /** The daemon's environment the part and its CLI runner get (`PartOptions.env`). */
   env?: PartOptions["env"];
   /** The part's clock (`PartOptions.time`); the real one standing at `NOW` on the wall by default. */
@@ -84,7 +84,7 @@ export async function start(
     time: options.time ?? wallAt(() => new Date(NOW)),
     deps,
     ...(options.seed ? { seed: options.seed } : {}),
-    ...(options.exec ? { exec: options.exec } : {}),
+    ...(options.runner ? { runner: options.runner } : {}),
     ...(options.env ? { env: options.env } : {}),
   });
   // After hooks run in order: the part's stop (registered by `startPart`) first, so its log lines are in, then the sweep.

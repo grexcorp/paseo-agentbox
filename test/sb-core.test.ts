@@ -309,7 +309,7 @@ async function inactiveStart(
   let seeded: Record<string, Entry> = {};
   const started = await startPart(t, {
     settings,
-    exec: fake.exec,
+    runner: fake.runner,
     seed: (dataDir) => {
       seed(dataDir);
       seeded = entriesIn(dataDir);
@@ -547,7 +547,7 @@ test("a run's first answer is read no further than ANSWER_MAX code units, never 
     cli: new PaseoCli({
       lifetime: stop,
       env: {},
-      exec: inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined }).exec,
+      runner: inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined }).runner,
     }),
     limits: DEFAULT_LIMITS,
     time: stop,
@@ -588,7 +588,7 @@ test(
     });
     const reads = createReads({
       settings: stop.host(host.server).registerSettings(settingsDefinition),
-      cli: new PaseoCli({ lifetime: stop, env: {}, exec: fake.exec }),
+      cli: new PaseoCli({ lifetime: stop, env: {}, runner: fake.runner }),
       limits: { ...DEFAULT_LIMITS, paseoCallMs: 50, cliMs: 50, cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes },
       time: stop,
     }).on(paseo);
