@@ -54,7 +54,11 @@ for an outside review and the rules that decide which findings are fixed before 
 
 `npm run smoke:live` checks the Infisical behavior the plugin relies on against a real Infisical and proxy: login, service list, a session with
 one whole bundle, a request the proxy brokers and one it refuses, the host conflict between two services, and
-revocation. Use a test identity with test bundles; the script revokes every session it opens and never prints
+revocation. It also checks cases that put the test identity at no risk: the shape of the own-session list (with the
+run's session in it, so the cleanup check cannot pass on a wrong shape), both sides of the limits of `ttl`, `label`
+and `metadata`, the refusal of `scope=all` for a member, a second revoke of a revoked session, and the `404` that
+Infisical's own host answers at `/_agent-vault/ca`. Each prints its status and Infisical's error, so a run records
+what Infisical sends. Use a test identity with test bundles; the script revokes every session it opens and never prints
 tokens or secrets.
 
 ```bash
