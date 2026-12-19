@@ -347,8 +347,6 @@ for (const { name, credentialsMs, durations } of [
     const result = await runConnectionTest(TEST_SETTINGS, {
       hostId: "host-a",
       lifetime: new Lifetime({ clock }),
-      // The clock of the steps, as before the deadline module; `ranAt` reads it.
-      now: at,
       readCredentials: async () => {
         advance(credentialsMs);
         return { id: "id", secret: "secret" };

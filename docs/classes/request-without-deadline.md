@@ -9,7 +9,7 @@ nothing checks it keeps)
 
 By structure: every request passes one place that bounds it, every remaining time is one of the plugin's lifetime, and
 work that runs on past its answer is registered with the lifetime and counted by its stop (`Lifetime.own`,
-`StopState.background`); the tests below hold the values, with RB4's registration source check and the lint rule
+`Registration.background`); the tests below hold the values, with RB4's registration source check and the lint rule
 `invariant/raw-time`.
 The budget sits at the one place every registration passes, `PluginStop.host` in `server/stop.ts`:
 `PASEO_REQUEST_BUDGET_MS` (25 s, below Paseo's 30 s).
@@ -21,7 +21,7 @@ carry `env`, named by type), so Paseo fails the launch rather than start it with
 throws when the shares of one hook's handlers together pass the budget, as Paseo calls one plugin's handlers of a hook
 one after another in one request.
 Either way the work runs on, counted by the stop.
-Work longer than a request runs after the answer as background work the stop counts (`StopState.background`: a
+Work longer than a request runs after the answer as background work the stop counts (`Registration.background`: a
 switch's reopening after a failed turn) or waits a bounded time (a check's wait for the resumes its checks let go on;
 opening an agent again and telling it to go on).
 A source check fails on `handle` or `addHook` reached anywhere but on that host.
@@ -47,16 +47,16 @@ its open's instructions, an open's Claude account decision and the connection te
 time from the lifetime it is handed (`SwitchboardDeps.stop`: its deadlines, each write's own limit, its dates and
 the retry of a taken port), so it has no clock of its own to replace; the lint rule `invariant/raw-time`
 ([lint-rules/raw-time.mjs](../../lint-rules/raw-time.mjs)), run by `npm run lint`, reports `setTimeout`,
-`setInterval` and any read of `performance.now` or `Date.now` in `server/` or `shared/` outside the real time
+`setInterval` and any read of `performance.now`, `Date.now` or `new Date()` in `server/` or `shared/` outside the real time
 adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the tests' manual
 clock), and `Math.max(<number literal>, …)` of a difference with a clock reading. The plugin takes no
-other time than that clock (`PluginDeps.time` is its only time dependency); the rule does not see `new Date()`
-(one is left in `server/credential-store.ts`) or `setImmediate`.
+other time than that clock (`PluginDeps.time` is its only time dependency; the Infisical client and the credential
+store get its wall clock); the rule does not see `setImmediate` (one is left in `server/stop.ts`).
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line
 (`boundChecked` in `test/harness.ts`), naming the lines. It is measured on the clock whose timers end the handler at its
-bound: the lifetime's, which its deadline and `Lifetime.answerWithin` end it on, so a test whose clock never moves
+bound: the lifetime's, which its deadline and `Registration.answerWithin` end it on, so a test whose clock never moves
 does not measure the handler against real time.
 
 **Covered by:**

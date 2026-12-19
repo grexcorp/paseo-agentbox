@@ -26,7 +26,7 @@ import {
 import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
 import type { Deadline } from "../deadline";
-import type { Owned, Owners } from "../lifetime";
+import type { Registration, Registrar } from "../lifetime";
 import type { LogText } from "../log-text";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost } from "../stop";
@@ -64,7 +64,7 @@ export interface SwitchboardDeps {
    * work, and its one clock, which every time of the part runs on (its deadlines, its dates and the next try of a taken
    * port).
    */
-  stop: Owners;
+  stop: Registrar;
   /** The one runner of Paseo's CLI. */
   cli: PaseoCli;
   /** The plugin's log; the part hands it only `LogText`, each line built in `texts.ts`. */
@@ -98,7 +98,7 @@ interface RpcTime {
 
 export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Switchboard {
   const { log } = deps;
-  const stop: Owned = deps.stop.own("write", () => close());
+  const stop: Registration = deps.stop.own("write", () => close());
   /** The wall clock of the plugin's lifetime, for the part's dates. */
   const now = (): Date => stop.time.wall();
   const limits: Limits = { ...DEFAULT_LIMITS, ...deps.limits };

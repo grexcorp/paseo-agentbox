@@ -96,9 +96,9 @@ never keeps Paseo from calling the next (the Switchboard part's stage 1, with it
 
 ### RB3
 
-Work longer than a request runs after the answer, counted by the stop (`StopState.background`), or is bounded: a hook
+Work longer than a request runs after the answer, counted by the stop (`Registration.background`), or is bounded: a hook
 handler whose work may take longer than its own bound hands it on with `answerWithin` (`server/stop.ts`, on the
-lifetime's clock as `Lifetime.answerWithin`) and answers
+lifetime's clock as `Registration.answerWithin`) and answers
 once it has ended or the bound has passed (the Claude accounts' handlers of a message and of a failed turn, the
 workspace's note); a switch after a failed turn opens the agent again and tells it to go on in the background, after the
 hook answered; a check of Claude accounts from the page waits for the waiting agents its checks let go on at most

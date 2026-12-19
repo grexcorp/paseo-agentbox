@@ -1,8 +1,8 @@
-// The time adapter: the one module in `server/` and `shared/` that reads `performance.now` or `Date.now` or sets a
-// timer (`setTimeout`, `setInterval`; the lint rule `invariant/raw-time`, `lint-rules/raw-time.mjs`, holds it),
-// behind `Clock`. Code takes a `Clock` and runs on `REAL_CLOCK` unless a test hands in the manual one
+// The time adapter: the one module in `server/` and `shared/` that reads `performance.now`, `Date.now` or `new Date()`
+// or sets a timer (`setTimeout`, `setInterval`; the lint rule `invariant/raw-time`, `lint-rules/raw-time.mjs`, holds
+// it), behind `Clock`. Code takes a `Clock` and runs on `REAL_CLOCK` unless a test hands in the manual one
 // (`test/manual-clock.ts`), which moves only when the test advances it; `test/time.test.ts` runs one contract against
-// both. The rule does not see `new Date()` (one is left in `server/credential-store.ts`).
+// both. The rule does not see `setImmediate` (one is left in `server/stop.ts`).
 
 /** A clock: a monotonic time in ms that never goes back, the wall clock, and a timer on the monotonic time. */
 export interface Clock {

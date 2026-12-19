@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import { allowedVariables, runInGroup, type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "./child-run";
-import type { Owned, Owners } from "./lifetime";
+import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 
 /*
@@ -159,7 +159,7 @@ export interface PaseoCliOptions {
    * The plugin's lifetime, where the runner registers to kill the runs under way as the stop begins (after which no run
    * starts); each run's deadline is one of its own.
    */
-  lifetime: Owners;
+  lifetime: Registrar;
   /** The daemon's environment; the CLI gets only `paseoCliEnv` of it. */
   env: NodeJS.ProcessEnv;
   /** Replaces `runInGroup`, in tests: the in-process fake (`test/switchboard/fake-paseo.ts`). */
@@ -172,7 +172,7 @@ export interface PaseoCliOptions {
 export class PaseoCli {
   private readonly running = new Set<() => void>();
   private stopped = false;
-  private readonly lifetime: Owned;
+  private readonly lifetime: Registration;
 
   constructor(private readonly options: PaseoCliOptions) {
     this.lifetime = options.lifetime.own("begin", () => this.stopAll());

@@ -11,10 +11,11 @@ where it is created (`Lifetime.own`) with a phase of the stop and its step, and 
 (`begin`, then `STOP_PHASES`: the read the stop decides with, the revocations, the writes handed in and the parts that
 close, the report), waiting for each phase only through the stop's deadline, so no step can hold the stop past it.
 The owners the plugin builds (the proxy CA store, the untrusted store, the Claude accounts, the Switchboard part, the
-box command and the Paseo CLI runner) take `Owners`, which offers nothing but `own`, so each reaches the clock and the
-stop's state only by registering. The type does not keep a new part from taking the whole `Lifetime` instead: the
-session manager does (the plugin registers the sessions' steps for it), and stage 2 of the Switchboard part takes a
-part of it and closes within the part's own step; a part that does so and holds work past a call is left to review.
+box command and the Paseo CLI runner) take `Registrar`, which offers nothing but `own`, so each reaches the clock and
+the stop's state only by registering. The type holds it: work past a call (`background`, `answerWithin`, `later`,
+`every`, `signal`) starts only from the `Registration` that `own` answers, never from `Lifetime`, so a part handed the
+whole `Lifetime` cannot start it without registering. The calls under way and the work they handed on are waited for
+in one place, at the start of the stop's write phase.
 The plugin's stop function (`stopPlugin` in `server/plugin.ts`) makes the deadline and calls `stopWithin`; it lists no
 owner.
 Inside a step, the sessions' turn reads the settings within its own share (`STOP_READ_MS`), and a turn that begins after

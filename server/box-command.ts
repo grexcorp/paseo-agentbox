@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
-import type { Owned, Owners } from "./lifetime";
+import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
@@ -66,7 +66,7 @@ export interface BoxCommandOptions {
    * The plugin's lifetime, where the command registers to kill its runs under way as the stop begins (after which no run
    * starts); each run's deadline is one of its own.
    */
-  lifetime: Owners;
+  lifetime: Registrar;
 }
 
 /**
@@ -83,7 +83,7 @@ export interface BoxCommandOptions {
 export class BoxCommand {
   private readonly running = new Set<() => void>();
   private stopped = false;
-  private readonly lifetime: Owned;
+  private readonly lifetime: Registration;
 
   constructor(private readonly options: BoxCommandOptions) {
     this.lifetime = options.lifetime.own("begin", () => this.stop());
