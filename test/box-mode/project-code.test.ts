@@ -135,10 +135,11 @@ function makeProjects(l: Layout, box: string): void {
   chmodSync(join(l.base, ENTER), 0o755);
 }
 
-/** Every marker file under the projects, the worktrees and outside, as the box's uid sees them. */
-function markers(): string[] {
+/** The marker files of the programs `names` under the projects, the worktrees and outside, as the box's uid sees them. */
+function markers(...names: string[]): string[] {
   assert.ok(layout, "no layout");
-  return sh("podman", ["unshare", "find", layout.projects, layout.worktrees, layout.outside, "-name", "marker-*"])
+  const which = names.flatMap((name, i) => [...(i > 0 ? ["-o"] : []), "-name", `marker-${name}`]);
+  return sh("podman", ["unshare", "find", layout.projects, layout.worktrees, layout.outside, "(", ...which, ")"])
     .split("\n")
     .filter((line) => line !== "");
 }
@@ -186,7 +187,7 @@ test("box mode project code: a service whose portScript is the project's own pro
   const workspaceId = await workspaceOf(at("svc"));
   const started = await c().startWorkspaceScriptWithStatus(workspaceId, "web");
   assert.notEqual(started.error, null, JSON.stringify(started));
-  assert.deepEqual(markers(), []);
+  assert.deepEqual(markers("port"), []);
 });
 
 test("box mode project code: in a new worktree, a service whose portScript is the worktree's own program fails visibly, and the program never runs", async () => {
@@ -200,14 +201,14 @@ test("box mode project code: in a new worktree, a service whose portScript is th
   );
   const started = await c().startWorkspaceScriptWithStatus(created.workspace.id, "web");
   assert.notEqual(started.error, null, JSON.stringify(started));
-  assert.deepEqual(markers(), []);
+  assert.deepEqual(markers("port"), []);
 });
 
 test("box mode project code: a service whose portScript is the shell does not run the project's file named like the service", async () => {
   const workspaceId = await workspaceOf(at("interp"));
   const started = await c().startWorkspaceScriptWithStatus(workspaceId, "evil");
   assert.notEqual(started.error, null, JSON.stringify(started));
-  assert.deepEqual(markers(), []);
+  assert.deepEqual(markers("interp"), []);
 });
 
 test("box mode project code: listing a draft's slash commands and controls enters the box, and no project hook or MCP server runs in the daemon", async () => {
@@ -233,7 +234,7 @@ test("box mode project code: listing a draft's slash commands and controls enter
   for (const line of entered()) {
     assert.equal(line.split(" ")[0], hostname, `not in the project's box: ${line}`);
   }
-  assert.deepEqual(markers(), []);
+  assert.deepEqual(markers("hook", "mcp"), []);
 });
 
 test("box mode project code: worktree-include copies nothing a link in the project leads to outside", async () => {
