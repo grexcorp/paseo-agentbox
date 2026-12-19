@@ -1,7 +1,7 @@
 import { isAbsolute } from "node:path";
 import { allowedVariables, runInGroup } from "./child-run";
 import type { Deadline } from "./deadline";
-import type { Lifetime } from "./lifetime";
+import type { Owned, Owners } from "./lifetime";
 
 /*
  * Paseo's CLI, the only way a plugin reaches Paseo's schedules, and the one place that starts it.
@@ -236,10 +236,10 @@ const execInGroup: Exec = (file, args, options, callback) => {
 
 export interface PaseoCliOptions {
   /**
-   * The plugin's lifetime: each run's deadline is one of its own, and once its stop has begun, runs under way are
-   * killed and no run starts.
+   * The plugin's lifetime, where the runner registers to kill the runs under way as the stop begins (after which no run
+   * starts); each run's deadline is one of its own.
    */
-  stop: Lifetime;
+  stop: Owners;
   /** The daemon's environment; the CLI gets only `paseoCliEnv` of it. */
   env: NodeJS.ProcessEnv;
   /** Replaces `execInGroup`, in tests. */
@@ -250,11 +250,10 @@ export interface PaseoCliOptions {
 export class PaseoCli {
   private readonly running = new Set<() => void>();
   private stopped = false;
+  private readonly lifetime: Owned;
 
   constructor(private readonly options: PaseoCliOptions) {
-    const { signal } = options.stop;
-    if (options.stop.begun || signal.aborted) this.stopped = true;
-    else signal.addEventListener("abort", () => this.stopAll(), { once: true });
+    this.lifetime = options.stop.own("begin", () => this.stopAll());
   }
 
   /** Kills every run under way, with what it started; no run starts after it. */
@@ -267,7 +266,7 @@ export class PaseoCli {
   run(argv: PaseoArgv, limits: CliLimits): Promise<CliResult> {
     return new Promise((resolve) => {
       // Checked where the program starts: a run detached from the daemon must not begin once it stops.
-      if (this.stopped || this.options.stop.begun) {
+      if (this.stopped || this.lifetime.begun) {
         resolve({ ok: false, why: { kind: "stopped" } });
         return;
       }
@@ -275,7 +274,7 @@ export class PaseoCli {
       let done = false;
       let ended = () => {};
       const over = new Promise<void>((settle) => (ended = settle));
-      const deadline = this.options.stop.deadline(limits.cliMs);
+      const deadline = this.lifetime.deadline(limits.cliMs);
       // However the run ends, the exec's kill ends it: its process group is killed, so what the program started in
       // the group and left running (holding the output or not) never outlives the run, and its pipes are released;
       // a program in a session of its own (`setsid`) leaves the group and is out of reach.
@@ -315,7 +314,7 @@ export class PaseoCli {
       this.running.add(end);
       // The limit holds even when the program has ended but something it started keeps its output open, and for an
       // exec that never answers. It is the run's deadline, the one the real exec's run ends at too: no timer of its own.
-      void this.options.stop.wait(over, deadline, { resolve: "late" as const }).then((late) => {
+      void this.lifetime.wait(over, deadline, { resolve: "late" as const }).then((late) => {
         if (late === "late") finish({ ok: false, why: { kind: "timed-out", ms: limits.cliMs } });
       });
     });

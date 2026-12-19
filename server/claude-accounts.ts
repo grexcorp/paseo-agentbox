@@ -38,7 +38,7 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
-import type { Lifetime } from "./lifetime";
+import type { Owned, Owners } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { RpcError, type PaseoCalls, type PluginHost } from "./stop";
 
@@ -51,10 +51,11 @@ export interface WorkspaceFacts {
 
 export interface ClaudeDeps {
   /**
-   * The plugin's lifetime: its clock times every wait, check and bound here, its scheduled checks end with the stop,
-   * and once the stop has begun no check, switch or resume starts.
+   * The plugin's lifetime, where the accounts register to wait for the work handed in, in the stop's write phase; then
+   * its clock times every wait, check and bound here, its scheduled checks end with the stop, and once the stop has
+   * begun no check, switch or resume starts.
    */
-  lifetime: Lifetime;
+  lifetime: Owners;
   log: (message: LogText) => void;
   data: DataFolder;
   /** The workspace's project and trust, or null when it cannot be told. */
@@ -194,7 +195,8 @@ const usageInput = z.object({ account: z.string().regex(ACCOUNT_NAME) }).strict(
  * asks `accountForOpen`.
  */
 export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
-  const { lifetime, log } = deps;
+  const { log } = deps;
+  const lifetime: Owned = deps.lifetime.own("write", () => stop());
   /** The wall clock's time in ms, on the lifetime's clock: readings, limits and notices are dated with it. */
   const now = (): number => lifetime.time.wall().getTime();
   const probe =
@@ -509,13 +511,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * `modelOfAgent`); the one noted before when Paseo does not answer in time.
    */
   async function learnModel(paseo: PaseoCalls, agentId: string): Promise<string | null> {
-    const snapshot = await lifetime.wait(
+    const snapshot = await lifetime.within(
+      MODEL_LOOKUP_MS,
       // Started inside the promise, so a Paseo without `refresh` only leaves the model unknown.
       Promise.resolve()
         .then(() => paseo.agents.ref(agentId).refresh())
         .then((result) => result?.agent ?? null)
         .catch(() => null),
-      lifetime.deadline(MODEL_LOOKUP_MS),
       { resolve: null },
     );
     if (!snapshot) return modelFor(agentId);
@@ -568,7 +570,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             refused = true;
             throw error;
           });
-        await step("go on: open again", lifetime.wait(reload, lifetime.deadline(GO_ON_CALL_MS), GO_ON_LATE));
+        await step("go on: open again", lifetime.within(GO_ON_CALL_MS, reload, GO_ON_LATE));
       } finally {
         reopened.end(refused);
       }
@@ -580,7 +582,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       try {
         await step(
           "go on: tell",
-          lifetime.wait(paseo.agents.ref(agentId).send(CONTINUE_PROMPT), lifetime.deadline(GO_ON_CALL_MS), GO_ON_LATE),
+          lifetime.within(GO_ON_CALL_MS, paseo.agents.ref(agentId).send(CONTINUE_PROMPT), GO_ON_LATE),
         );
       } finally {
         telling.delete(agentId);
@@ -792,7 +794,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           "open: checks",
           lifetime.wait(
             () =>
-              lifetime.wait(
+              lifetime.within(
+                OPEN_CHECK_WAIT_MS,
                 Promise.all(
                   fresh.map(([name, maxAge, m]) =>
                     check(name, maxAge, m).catch((error: unknown) =>
@@ -804,7 +807,6 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
                     ),
                   ),
                 ),
-                lifetime.deadline(OPEN_CHECK_WAIT_MS),
                 { resolve: [] },
               ),
             bound,
@@ -1132,7 +1134,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const names = account ? [account] : settings.accounts.map((a) => a.name);
     const models = [null, ...modelsInUse()];
     await Promise.all(names.flatMap((name) => models.map((model) => check(name, 0, model))));
-    await lifetime.wait(resuming, lifetime.deadline(CHECK_WAITS_FOR_RESUMES_MS), { resolve: undefined });
+    await lifetime.within(CHECK_WAITS_FOR_RESUMES_MS, resuming, { resolve: undefined });
     return status();
   });
 
@@ -1184,8 +1186,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   });
 
   /**
-   * Waits for the work handed in; the plugin's stop has begun by then, which has ended the timed checks and those
-   * planned after a reset (`Lifetime.every`, `Lifetime.later`).
+   * The accounts' step in the stop's write phase (registered with `ClaudeDeps.lifetime`): waits for the work handed in;
+   * the plugin's stop has begun by then, which has ended the timed checks and those planned after a reset
+   * (`Lifetime.every`, `Lifetime.later`).
    */
   async function stop(): Promise<void> {
     Promise.resolve(unsubscribe()).catch((error: unknown) =>
@@ -1195,7 +1198,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     await store.idle();
   }
 
-  return { accountForOpen, seen, untrack, forget, stop, idle: () => store.idle(), runRound, status };
+  return { accountForOpen, seen, untrack, forget, idle: () => store.idle(), runRound, status };
 }
 
 export type ClaudeAccounts = ReturnType<typeof createClaudeAccounts>;

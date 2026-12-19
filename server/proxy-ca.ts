@@ -6,7 +6,7 @@ import type { ProxyCaAnswer } from "../shared/rpc";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
 import { SharedRead } from "./shared-read";
-import { timeoutSignal } from "./lifetime";
+import { timeoutSignal, type Owned, type Owners } from "./lifetime";
 import { errorText, RpcError } from "./stop";
 
 /** The proxy's CA as `GET <proxy>/_agent-vault/ca` hands it out, checked and described. */
@@ -158,8 +158,13 @@ export class ProxyCaStore {
   private readonly fetches = new Map<string, SharedRead<void>>();
   private chain: Promise<unknown> = Promise.resolve();
 
+  /**
+   * `owners`: the plugin's lifetime, where the store registers to have the stop wait, in its write phase, for the
+   * calls under way and then for every write they handed in, so the next start reads them.
+   */
   constructor(
     private readonly folder: DataFolder,
+    owners: Owners,
     private readonly fetchCa: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa> = fetchProxyCa,
     private readonly now: () => number = Date.now,
     private readonly log: (text: LogText) => void = () => {},
@@ -168,6 +173,7 @@ export class ProxyCaStore {
   ) {
     this.pemPath = join(folder.dir, "proxy-ca.pem");
     this.statePath = join(folder.dir, "proxy-ca.json");
+    const lifetime: Owned = owners.own("write", () => lifetime.idle().then(() => this.idle()));
   }
 
   /** Reads what an earlier run stored. A missing or damaged record means: fetch again. */

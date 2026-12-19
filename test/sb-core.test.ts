@@ -73,7 +73,11 @@ function plugin(replace?: (h: Harness) => NonNullable<PluginDeps["switchboard"]>
 test("createPlugin starts the part once, after the vault's hooks, with the plugin's stop, data folder and log", async () => {
   const seen: Array<{ hooks: string[]; begun: boolean; dataDir: string }> = [];
   const { stop, logs, dataDir } = plugin((h) => (host, deps) => {
-    seen.push({ hooks: h.hookHandlers().map(([name]) => name), begun: deps.stop.begun, dataDir: deps.data.dir });
+    seen.push({
+      hooks: h.hookHandlers().map(([name]) => name),
+      begun: deps.stop.own("write", () => undefined).begun,
+      dataDir: deps.data.dir,
+    });
     deps.log(logLine`part started`);
     assert.equal(typeof host.addHook, "function");
     return { close: async () => undefined };
@@ -94,17 +98,19 @@ test("createPlugin starts the part once, after the vault's hooks, with the plugi
   assert.ok(logs.includes("part started"), "the part logs through the plugin's log");
 });
 
-test("a stop runs the part's close() and returns only once it has ended", async () => {
+test("a stop runs the close step the part registered and returns only once it has ended", async () => {
   const events: string[] = [];
   let release = () => {};
   const released = new Promise<void>((resolve) => (release = resolve));
-  const { stop } = plugin(() => () => ({
-    close: async () => {
+  const { stop } = plugin(() => (_host, deps) => {
+    const close = async () => {
       events.push("close begins");
       await released;
       events.push("close ends");
-    },
-  }));
+    };
+    deps.stop.own("write", close);
+    return { close };
+  });
   const stopped = stop().then(() => events.push("stop returned"));
   await until(() => events.includes("close begins"), "the part's close begins");
   // close() has begun and not ended, so the stop has not returned.
