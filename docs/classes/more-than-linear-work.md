@@ -149,18 +149,18 @@ entry to another):
   lists and Maps of 100,000 entries each, twice a map's at the schema's limits", `linearOnLongList`)
 - "readPrivateFile refuses a file that grows past its limit after the size check, and reads no more than the limit and
   one byte" in `test/sb-private-file.test.ts`
-- A9 (`test/assignment.cost.test.ts`, `underOnLongList` and `linearOnLongList`) and A10 (`test/infisical-client.test.ts`)
-- A11 in `test/assignment.cost.test.ts`: "A11: the Agent Vault tab's project rows on a catalog at MAX_CATALOG are made
-  in a fixed budget: 1000, 3000 and 10000 projects, with the catalog in 100 bundles and with each service its own
-  bundle" and "A11: the Agent Vault tab's bundle count and picker on a catalog at MAX_CATALOG are made in a fixed
-  budget: in 100 bundles and each service its own bundle, the picker with nothing assigned and with a list of its own"
-  and "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose bundles share hosts is made in a fixed
-  budget: each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single
+- A9 (`test/assignment.cost.test.ts`, `linearOnLongList`) and A10 (`test/infisical-client.test.ts`)
+- A11 in `test/assignment.cost.test.ts`: "A11: the Agent Vault tab's project rows grow linearly with the projects and
+  the catalog: 1000, 3000 and 10000 projects on a catalog a fifth as long, in 100 bundles and with each service its own
+  bundle" and "A11: the Agent Vault tab's bundle count and picker grow linearly with the catalog: 200, 1000 and 2000
+  services in 100 bundles and each its own bundle, the picker with nothing assigned and with a list of its own" and
+  "A11: the Agent Vault tab's picker on a catalog whose bundles share hosts grows linearly with it: 200, 1000 and 2000
+  services, each card's preview, for a whole bundle beside a bundle of its own per service and for a list of 50 single
   services, and the hints to take a left-out service instead, for two whole bundles on the same hosts, a whole bundle
   on one host, and a single service beside a whole bundle on its host, half on each of its two hosts, and 49 whole
-  bundles on its host" and "A11: the Agent Vault tab's picker on a catalog at MAX_CATALOG whose whole bundle is a
-  chain of clashes is made in a fixed budget: ten hints each running the chain, and 49 single services each folding
-  into a bundle of its own while its head clashes with the start of the chain" (`underOnLongList`), and "A11: the Agent
+  bundles on its host" and "A11: the Agent Vault tab's picker on a catalog whose whole bundle is a chain of clashes
+  grows linearly with it: 200, 1000 and 2000 services, ten hints each running the chain, and 49 single services each
+  folding into a bundle of its own while its head clashes with the start of the chain", and "A11: the Agent
   Vault tab's picker for a single service on every host beside a bundle whose members are each on one of them is made
   in linear time: 500, 1500 and 5000 hosts and members" and "A11: the Agent Vault tab's project rows are made in linear
   time when every project follows defaults of one whole bundle: 1000, 3000 and 10000 projects with the bundle at a
