@@ -144,18 +144,17 @@ function deadlineOver(bound: number): number {
  * (`withinDeadline`) stops on the clock, which runs on while the thread waits for a core: a stop counts only once the
  * thread's CPU time reached the deadline less the precision stretch (`PRECISION_MS`, ten grains or more, so a thread
  * that held its core all along reaches it). A stop short of that was the load's, not the work's: `run` starts again,
- * after `beforeRun` (as before the first), with the clock's deadline grown by the share of the core the thread had (the
- * clock's time over its CPU time) and half again, at least doubled, so a quadratic work under load fails by its work,
- * not as a busy machine, and linear work is not stopped for the time it waited. The clock's deadline grows to
- * `MOST_CLOCK_PER_WORK` times the work's at most, where a stop counts whatever the work did. A start again with the
- * clock's deadline grown is allowed more work too: a thread whose core is freed meanwhile may work past `deadlineMs`
- * before it is stopped, so a stop takes longer, but a work that ends is timed as it is.
+ * with the clock's deadline grown by the share of the core the thread had (the clock's time over its CPU time) and
+ * half again, at least doubled, so a quadratic work under load fails by its work, not as a busy machine, and linear
+ * work is not stopped for the time it waited. The clock's deadline grows to `MOST_CLOCK_PER_WORK` times the work's at
+ * most, where a stop counts whatever the work did. A start again with the clock's deadline grown is allowed more work
+ * too: a thread whose core is freed meanwhile may work past `deadlineMs` before it is stopped, so a stop takes longer,
+ * but a work that ends is timed as it is.
  */
-function withinWork<R>(deadlineMs: number, beforeRun: () => void, run: () => R): R | undefined {
+function withinWork<R>(deadlineMs: number, run: () => R): R | undefined {
   if (deadlineMs === Infinity) return run();
   let wallMs = deadlineMs;
-  for (let again = false; ; again = true) {
-    if (again) beforeRun();
+  for (;;) {
     const [wall, cpu] = [performance.now(), threadMs()];
     const result = withinDeadline(wallMs, run);
     if (result !== undefined) return result;
@@ -240,16 +239,16 @@ export function overGrowth<T>(
   const first = list(small);
   /**
    * The best of up to `tries` timings on `made`, stopping at the first within `bound`. On a larger size, the untimed
-   * run and the timed stretch each stop at the bound's deadline of work (`deadlineOver`, `withinWork`, which runs
-   * `beforeTry` before each start again); a stopped try counts as `Infinity`, over any bound, and is tried again as a
-   * time over the bound is. The smallest size runs to its end (`Infinity`).
+   * run and the timed stretch each stop at the bound's deadline of work (`deadlineOver`, `withinWork`); a stopped try
+   * counts as `Infinity`, over any bound, and is tried again as a time over the bound is. The smallest size runs to its
+   * end (`Infinity`).
    */
   const timedAt = (made: T, bound: number, tries = 3, deadline = deadlineOver(bound)): number => {
     let ms = Infinity;
     for (let i = 0; i < tries && ms > bound; i++) {
       beforeTry();
-      if (withinWork(deadline, beforeTry, () => (work(made), true)) === undefined) continue;
-      ms = Math.min(ms, withinWork(deadline, beforeTry, () => msPerRun(() => work(made))) ?? Infinity);
+      if (withinWork(deadline, () => (work(made), true)) === undefined) continue;
+      ms = Math.min(ms, withinWork(deadline, () => msPerRun(() => work(made))) ?? Infinity);
     }
     return ms;
   };
