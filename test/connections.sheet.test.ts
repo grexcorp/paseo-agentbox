@@ -1336,8 +1336,10 @@ const JOINED_SIZES = [300, 30_000];
  * lookup of the sheet joins together (a tick finds its route, a stale route its project, a route or an approval its
  * provider and model, a project of the records its project), as a walk over one list per entry of another grows faster
  * than linear only while both grow. Paseo's projects (with as many agent schedules) and its providers and models have no
- * cap, so they go far past any real host; the routes out, the approvals, the records by project and the catalog go ten
- * times past the caps the schemas hold, as the sheet reads them without holding a cap itself.
+ * cap, so they go far past any real host; the routes out, the approvals, the records by project and the catalog go a
+ * hundred times past the caps the schemas hold, as the sheet reads them without holding a cap itself. Each list alone
+ * grows a hundredfold too, as the joined lists do (`JOINED_SIZES`): at tenfold, a walk over one list per entry with a
+ * cheap step stays within the bound against the sheet's work per entry.
  */
 const SHEET_CASES: ReadonlyArray<{
   unit: string;
@@ -1346,29 +1348,29 @@ const SHEET_CASES: ReadonlyArray<{
 }> = [
   {
     unit: "projects with as many agent schedules",
-    sizes: { at: [1000, 10_000], ceilingMs: 400 },
+    sizes: { at: [1000, 100_000], ceilingMs: 4000 },
     shape: (projects) => ({ projects }),
   },
-  { unit: "providers", sizes: { at: [1000, 10_000], ceilingMs: 200 }, shape: (providers) => ({ providers }) },
+  { unit: "providers", sizes: { at: [1000, 100_000], ceilingMs: 3000 }, shape: (providers) => ({ providers }) },
   {
     unit: "models and modes of one provider",
-    sizes: { at: [1000, 10_000], ceilingMs: 100 },
+    sizes: { at: [1000, 100_000], ceilingMs: 2000 },
     shape: (models) => ({ models }),
   },
-  { unit: "routes out", sizes: { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 200 }, shape: (out) => ({ out }) },
+  { unit: "routes out", sizes: { at: [MAX_LIST, 100 * MAX_LIST], ceilingMs: 2000 }, shape: (out) => ({ out }) },
   {
     unit: "approvals",
-    sizes: { at: [MAX_APPROVED, 10 * MAX_APPROVED], ceilingMs: 10 },
+    sizes: { at: [MAX_APPROVED, 100 * MAX_APPROVED], ceilingMs: 30 },
     shape: (approvals) => ({ approvals }),
   },
   {
     unit: "projects in each record by project",
-    sizes: { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 200 },
+    sizes: { at: [MAX_PROJECTS, 100 * MAX_PROJECTS], ceilingMs: 4000 },
     shape: (records) => ({ records }),
   },
   {
     unit: "services in the catalog",
-    sizes: { at: [MAX_CATALOG, 10 * MAX_CATALOG], ceilingMs: 200 },
+    sizes: { at: [MAX_CATALOG, 100 * MAX_CATALOG], ceilingMs: 3000 },
     shape: (catalog) => ({ catalog }),
   },
   {
@@ -1408,7 +1410,7 @@ const sheets = (inputs: readonly SheetInputs[]) => inputs.map(sheetView);
  * the sheet's project's, and every route out is the same project's. Duplicates: every provider, model and mode is
  * listed twice (`firstBy` keeps the first). Chains do not apply: no entry refers to another.
  */
-test("N14: the sheet is made in linear time: each list alone from 1000 to 10000, Paseo's projects, providers and models, and the routes out, the approvals, the records by project and the catalog from their caps to ten times past them, and the lists a lookup joins together from 300 to 30000", () => {
+test("N14: the sheet is made in linear time: each list alone from 1000 to 100000, Paseo's projects, providers and models, and the routes out, the approvals, the records by project and the catalog from their caps to a hundred times past them, and the lists a lookup joins together from 300 to 30000", () => {
   // The shapes reach their branches: Add the Service checked, the schedules listed, the routes' agent found, the
   // default agent the last model in plan mode, and the removed project's sheet.
   const [listedSheet, removedSheet] = sheets(manySheet(SHEET_CAPS));
@@ -1453,7 +1455,7 @@ const removedInputs = ({ projects: n, rules, records }: { projects: number; rule
 /*
  * Input shapes of the removed projects' lines (docs/classes/more-than-linear-work.md): Paseo's projects, the rules and
  * the records by project each grow in their own case, the others short (`REMOVED_SHORT`), and then all three together,
- * as a removed project looks up its rules and their projects' titles; the rules and the records go ten times past the
+ * as a removed project looks up its rules and their projects' titles; the rules and the records go a hundred times past the
  * caps the schema holds. The hit at the end or missing: the removed projects are in no list, the rules name the last
  * listed projects. Shared keys: every rule is of one removed project, so its bucket of rules to and from it holds them
  * all. Duplicates: each removed project of the records is in both records by project, and past the projects the rules
@@ -1465,15 +1467,15 @@ const REMOVED_CASES: ReadonlyArray<{
   sizes: Sizes;
   shape: (n: number) => Partial<typeof REMOVED_SHORT>;
 }> = [
-  { unit: "projects", sizes: { at: [1000, 10_000], ceilingMs: 60 }, shape: (projects) => ({ projects }) },
+  { unit: "projects", sizes: { at: [1000, 100_000], ceilingMs: 900 }, shape: (projects) => ({ projects }) },
   {
     unit: "rules of one removed project",
-    sizes: { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 20 },
+    sizes: { at: [MAX_LIST, 100 * MAX_LIST], ceilingMs: 300 },
     shape: (rules) => ({ rules }),
   },
   {
     unit: "removed projects in each record by project",
-    sizes: { at: [MAX_PROJECTS, 10 * MAX_PROJECTS], ceilingMs: 300 },
+    sizes: { at: [MAX_PROJECTS, 100 * MAX_PROJECTS], ceilingMs: 4000 },
     shape: (records) => ({ records }),
   },
   {
@@ -1483,7 +1485,7 @@ const REMOVED_CASES: ReadonlyArray<{
   },
 ];
 
-test("N14: the lines of the removed projects are made in linear time: 1000 and 10000 projects, the rules each from a removed project and the records by project full of removed ones from their caps to ten times past them, and all three together from 300 to 30000", () => {
+test("N14: the lines of the removed projects are made in linear time: 1000 and 100000 projects, the rules each from a removed project and the records by project full of removed ones from their caps to a hundred times past them, and all three together from 300 to 30000", () => {
   const capped = removedInputs({ projects: 1000, rules: MAX_LIST, records: MAX_PROJECTS });
   assert.equal(removedLines(capped.messages, capped.lists, capped.projects).length, 1 + MAX_PROJECTS);
   const past = removedInputs({ projects: 1000, rules: 10 * MAX_LIST, records: 10 * MAX_PROJECTS });
@@ -1500,22 +1502,22 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
 
 /*
  * Input shapes of the N17 test (docs/classes/more-than-linear-work.md). The agent's options and the default agent:
- * Paseo's providers, a provider's models and its modes each grow in their own case, tenfold to 10000, as none of them
+ * Paseo's providers, a provider's models and its modes each grow in their own case, a hundredfold to 100000, as none of them
  * has a cap; the hit at the end, the provider, model and mode asked for are the last listed, the default model last, and plan
  * mode last or missing; duplicates, each provider, model and mode is listed twice (`manyLists`); shared keys and chains
  * do not apply, they have no bucket and no reference. The map's least width reads the count of the accounts and of the
- * services and walks the routes once: the routes grow ten times past their cap, which the model does not hold itself,
- * and the projects, of which it reads nothing, grow tenfold; the accounts stay at their cap (`MAX_ACCOUNTS`, in
+ * services and walks the routes once: the routes grow a hundred times past their cap, which the model does not hold
+ * itself, and the projects, of which it reads nothing, grow a hundredfold up to their cap; the accounts stay at their cap (`MAX_ACCOUNTS`, in
  * `bigModel`), the schema's bound for the class (docs/classes/more-than-linear-work.md); it has no lookup, so the hit's
  * place, shared keys, duplicates and chains do not apply. The tab's projects: Paseo's projects grow a hundredfold;
  * shared keys, half of them in one folder group and one name group; the hit at the end, the groups come in the reverse
  * order of the projects; duplicates and chains do not apply, as Paseo lists a project once per grouping and no project
  * refers to another.
  */
-const PICK_SIZES = [1000, 10_000];
+const PICK_SIZES = [1000, 100_000];
 const TAB_PROJECTS_SIZES = [1000, 10_000, 100_000];
 
-test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 1000 and 10000 providers, models or modes, 100 and 1000 projects with the cap of services and routes, and the routes grown ten times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
+test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 1000 and 100000 providers, models or modes, 10 and 1000 projects with the cap of services and routes, and the routes grown a hundred times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
   // The provider and the model asked for are the last Paseo lists, so a walk finds them last.
   const byProviders = (p: number) => ({
     lists: manyLists([], p, 1),
@@ -1532,16 +1534,16 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
     lists.providers[0]!.modes = [...modes, ...modes];
     return { lists, agent: { provider: "prov0", model: "model-0", mode: `mode-${m - 1}` } };
   };
-  // Each list with the ceiling of agentOptions on it (defaultAgent's is 10 ms on each).
+  // Each list with the ceilings of agentOptions and defaultAgent on it.
   for (const [unit, make, ceilingMs] of [
-    ["providers of one model", byProviders, 60],
-    ["models of one provider", byModels, 90],
-    ["modes of one provider", byModes, 50],
+    ["providers of one model", byProviders, [2000, 50]],
+    ["models of one provider", byModels, [2000, 30]],
+    ["modes of one provider", byModes, [600, 40]],
   ] as const) {
-    linearOnLongList("agentOptions", unit, { at: PICK_SIZES, ceilingMs }, make, ({ lists, agent }) =>
+    linearOnLongList("agentOptions", unit, { at: PICK_SIZES, ceilingMs: ceilingMs[0] }, make, ({ lists, agent }) =>
       agentOptions(lists, agent),
     );
-    linearOnLongList("defaultAgent", unit, { at: PICK_SIZES, ceilingMs: 10 }, make, ({ lists, agent }) =>
+    linearOnLongList("defaultAgent", unit, { at: PICK_SIZES, ceilingMs: ceilingMs[1] }, make, ({ lists, agent }) =>
       defaultAgent(lists, agent.provider),
     );
   }
@@ -1549,7 +1551,7 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
   linearOnLongList(
     "mapLeast",
     `projects with ${MAX_ENTRIES} services each and ${MAX_LIST} routes`,
-    { at: [100, MAX_PROJECTS], ceilingMs: 10 },
+    { at: [10, MAX_PROJECTS], ceilingMs: 10 },
     (n) => withRoutes(bigModel(n), MAX_LIST, MAX_LIST),
     (m) => mapLeast(m, scale),
   );
@@ -1558,7 +1560,7 @@ test("N17: the agent's options, a provider's default agent, the map's least widt
   linearOnLongList(
     "mapLeast",
     `routes between ${MAX_PROJECTS} projects with ${MAX_ENTRIES} services each`,
-    { at: [MAX_LIST, 10 * MAX_LIST], ceilingMs: 10 },
+    { at: [MAX_LIST, 100 * MAX_LIST], ceilingMs: 10 },
     (n) => withRoutes(routesModel, n),
     (m) => mapLeast(m, scale),
   );
