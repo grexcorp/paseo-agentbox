@@ -10,6 +10,11 @@ One table keyed by the job's phase (`fresh`, `starting`, `keys-refused`, `done`)
 `client/sb-phase.ts`: other tabs' sentence and jump, the Overview's tiles, the Messages tab's switch hint, Advanced's
 notice and token form, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
 its list and map, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
+A route's state has one module, the route module (`routes` in `client/sb-routes.ts`): it takes every input of a route
+itself (the messages document, where the job is, the listener, the notes on the rules, the Agent Vault document) and
+gives each route with its state, word and tone; the Messages tab and the Connections model hand it the inputs as they
+read them and show its answer, and the single-route rule behind it is not exported, so no tab calls it with inputs of
+its own.
 A box's dot and word come from one module, `boxStates` in `client/box-state.ts`, which the Boxes tab's rows and the
 Connections model (its list and map) both take; the Connections model does not build the Boxes tab's view model.
 A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
@@ -52,6 +57,9 @@ whose pill says At limit or Problem.
   word, also while the list loads or can't be read" (`test/box-state.test.ts`)
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
   a rule without a project as none" (`test/sb-messages-view.test.ts`)
+- "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the
+  Messages checklist and tile, the Connections tiles, list, More, map and sheet show each route with the route module's
+  word and tone and count the same routes" (`test/route-module.test.ts`)
 - "MT1, A-N4: with keys this start refused, neither the listener's line nor the token's refusal names Switchboard"
   (`test/sb-job.test.ts`)
 - "MT1, A-N1: a delete refused while another program holds the listen port names no

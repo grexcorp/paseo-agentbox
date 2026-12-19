@@ -11,7 +11,6 @@ import {
 import {
   agentScheduleRules,
   agentUrl,
-  PairIndex,
   RATE_LIMIT_DEFAULT,
   type PairRule,
   type Settings,
@@ -34,14 +33,12 @@ import {
 import { openThread } from "./sb-threads-view";
 import {
   listenerFit,
-  notesIndex,
   ROUTE_TEXTS,
   routeRules,
-  routeState,
+  routes,
   uncheckedBy,
   type ListenerStatus,
   type RouteRead,
-  type RouteServices,
   type RouteState,
 } from "./sb-routes";
 
@@ -302,7 +299,7 @@ export const JOB_PILL_WORDS: readonly string[] = ["Working", "Off"];
 
 // ---- routes ----------------------------------------------------------------------------------------------------
 
-export { notesOf, routeState, type RouteState } from "./sb-routes";
+export type { RouteState } from "./sb-routes";
 
 // ---- the checklist ---------------------------------------------------------------------------------------------
 
@@ -347,19 +344,12 @@ export const CHECK_JUMPS = ["connections", "vault"] as const satisfies readonly 
 export type CheckJump = (typeof CHECK_JUMPS)[number];
 
 /**
- * The routes' states under `values` and `reads`, as Connections shows them (a project there by its title, here by its
- * ID): one per route (`routeRules`), so both tabs count the same routes.
+ * The routes' states under `values` and `reads`, from the route module with the inputs Connections hands it too (a
+ * project there by its title, here by its ID): one per route (`routeRules`), so both tabs count the same routes.
  */
 export function routeStates(values: Settings, reads: MessagesReads): RouteState[] {
-  const services: Known<RouteServices> =
-    reads.vault.state === "read"
-      ? { state: "read", value: { vault: reads.vault.value, nameOf: (id) => id } }
-      : reads.vault;
-  const pairs = new PairIndex(values);
-  const notesFor = notesIndex(reads.notes);
-  return [...routeRules(values).values()].map((rule) =>
-    routeState(values, rule, { away: null, listener: reads.listener, notes: notesFor(rule), services }, pairs),
-  );
+  const { status: jobStatus, listener, notes, vault } = reads;
+  return routes({ messages: values, jobStatus, listener, notes, vault }).map((route) => route.state);
 }
 
 /**
