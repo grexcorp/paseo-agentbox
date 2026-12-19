@@ -82,13 +82,14 @@ export class Lifetime extends PluginStop {
   }
 
   /**
-   * Waits for `work`, outside work already under way, until `deadline` has passed: its answer or its own error, or
-   * once the deadline has passed (at once when it already has) what `late` says, a rejection or a value. The work is
-   * not cancelled; what it answers after that is dropped.
+   * Waits for `work` until `deadline` has passed: its answer or its own error, or once the deadline has passed (at
+   * once when it already has) what `late` says, a rejection or a value. `work` is outside work already under way, or
+   * what starts it: then it is started only while the deadline has not passed, so work not begun by then is not begun
+   * at all. The work is not cancelled; what it answers after that is dropped.
    */
-  wait<T>(work: Promise<T>, deadline: Deadline, late: { reject: () => unknown }): Promise<T>;
-  wait<T, L>(work: Promise<T>, deadline: Deadline, late: { resolve: L }): Promise<T | L>;
-  wait<T, L>(work: Promise<T>, deadline: Deadline, late: Late<L>): Promise<T | L> {
+  wait<T>(work: Promise<T> | (() => Promise<T>), deadline: Deadline, late: { reject: () => unknown }): Promise<T>;
+  wait<T, L>(work: Promise<T> | (() => Promise<T>), deadline: Deadline, late: { resolve: L }): Promise<T | L>;
+  wait<T, L>(work: Promise<T> | (() => Promise<T>), deadline: Deadline, late: Late<L>): Promise<T | L> {
     return deadline.wait(work, late);
   }
 

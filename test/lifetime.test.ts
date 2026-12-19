@@ -247,6 +247,22 @@ test("lifetime: within waits on work for its time on the lifetime's clock and le
   assert.equal(pending(), 0);
 });
 
+test("lifetime: a bounded wait on work it starts starts it only while its deadline has not passed", async () => {
+  const { clock, advance } = manualClock();
+  const lifetime = new Lifetime({ clock });
+  const deadline = lifetime.deadline(100);
+  let started = 0;
+  const work = () => {
+    started++;
+    return Promise.resolve("answered");
+  };
+  assert.equal(await lifetime.wait(work, deadline, { resolve: "late" }), "answered");
+  advance(100);
+  assert.equal(await lifetime.wait(work, deadline, { resolve: "late" }), "late");
+  await assert.rejects(lifetime.wait(work, deadline, { reject: () => new Error("late") }), /^Error: late$/);
+  assert.equal(started, 1, "not started once the deadline has passed");
+});
+
 test("lifetime: a one-off task runs once at its time, a repeating one at each of its times, each can be cancelled, and both end with the stop", () => {
   const { clock, advance, pending } = manualClock();
   const lifetime = new Lifetime({ clock });

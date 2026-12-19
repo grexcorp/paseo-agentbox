@@ -147,19 +147,21 @@ export class Deadline {
   }
 
   /**
-   * Waits for `work`, outside work already under way, until the deadline has passed: its answer or its own error, or
-   * once the deadline has passed (at once when it already has) what `late` says, a rejection or a value. The work is
-   * not cancelled; what it answers after that is dropped.
+   * Waits for `work` until the deadline has passed: its answer or its own error, or once the deadline has passed (at
+   * once when it already has) what `late` says, a rejection or a value. `work` is outside work already under way, or
+   * what starts it: then it is started only while the deadline has not passed, so work not begun by then is not begun
+   * at all. The work is not cancelled; what it answers after that is dropped.
    */
-  wait<T>(work: Promise<T>, late: { reject: () => unknown }): Promise<T>;
-  wait<T, L>(work: Promise<T>, late: { resolve: L }): Promise<T | L>;
-  wait<T, L>(work: Promise<T>, late: Late<L>): Promise<T | L>;
-  wait<T, L>(work: Promise<T>, late: Late<L>): Promise<T | L> {
-    work.catch(() => undefined);
+  wait<T>(work: Promise<T> | (() => Promise<T>), late: { reject: () => unknown }): Promise<T>;
+  wait<T, L>(work: Promise<T> | (() => Promise<T>), late: { resolve: L }): Promise<T | L>;
+  wait<T, L>(work: Promise<T> | (() => Promise<T>), late: Late<L>): Promise<T | L>;
+  wait<T, L>(work: Promise<T> | (() => Promise<T>), late: Late<L>): Promise<T | L> {
+    const begin = typeof work === "function" ? work : () => work;
+    if (typeof work !== "function") work.catch(() => undefined);
     // The work's own error stays its own, also a `DeadlineError` of a limit of its own.
     let own = false;
     return this.run<T | L>(Infinity, () =>
-      work.catch((error: unknown) => {
+      begin().catch((error: unknown) => {
         own = true;
         throw error;
       }),
