@@ -4,7 +4,8 @@
 // restarts, against the real part. The events, the invariants and the model's assumptions are
 // described in test/switchboard/request-model.ts. A failure prints the seed, the path, the events and
 // what happened. `FC_SEED` and `FC_RUNS` set seed and runs (test/property.ts); runs repeat
-// exactly when this file runs alone (node --import tsx --test test/sb-request.model.test.ts).
+// exactly, alone (node --import tsx --test test/sb-request.model.test.ts) and next to other processes, unless
+// one of them takes the listen port (the story then says so).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -318,6 +319,32 @@ test("request model: every invariant holds over random event sequences", async (
   t.diagnostic(`digest ${digest.digest("hex").slice(0, 16)}`);
   t.diagnostic(`outcomes ${JSON.stringify(Object.fromEntries([...outcomes].sort()))}`);
   assert.ok(outcomes.size > 0);
+});
+
+// Ticket B64: right after a restart the new part reads its keys and thread counters from real files, and only then
+// the settings. The model went quiet while such a file access was still under way, so the scheduler chose from a
+// queue that held the part's `settings.read` or not, by real time: the same inputs told another story in up to a
+// quarter of the runs with a restart. The same inputs and the same scheduler seed must tell the same story.
+test("request model: the same inputs with a restart tell the same story twice", async () => {
+  const withRestart = fc.tuple(eventsArb, faultsArb).filter(([events]) => {
+    const restart = events.findIndex((e) => e.t === "restart");
+    const requests = ["message", "reply", "schedule", "list", "delete"];
+    return restart >= 0 && events.slice(restart + 1).some((e) => requests.includes(e.t));
+  });
+  const inputs = fc.sample(withRestart, { seed: 64, numRuns: 20 });
+  const story = async (events: ModelEvent[], faults: Faults) => {
+    const [s] = fc.sample(fc.scheduler(), { seed: 64, numRuns: 1 });
+    return runModel(s!, events, faults);
+  };
+  for (const [i, [events, faults]] of inputs.entries()) {
+    const first = await story(events, faults);
+    const second = await story(events, faults);
+    assert.equal(
+      second.digest(),
+      first.digest(),
+      `input ${i}, first story:\n${first.story.join("\n")}\nsecond story:\n${second.story.join("\n")}`,
+    );
+  }
 });
 
 /**

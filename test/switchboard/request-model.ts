@@ -1638,13 +1638,20 @@ export class World {
 
   // ---- helpers ----
 
-  /** Resolves once nothing outside the scheduler is under way: no request on the wire, no server opening or closing. */
+  /**
+   * Resolves once nothing outside the scheduler is under way: no request on the wire, no server opening or closing,
+   * no file access of the process.
+   */
   private async quiet(): Promise<void> {
     let last = "";
     let stable = 0;
     for (let i = 0; i < 200_000; i++) {
       await new Promise((resolve) => setImmediate(resolve));
-      const moving = this.netBusy > 0 || this.exchanges.some((e) => !e.settled && (!e.arrived || e.ended || e.closing));
+      // A started part reads its keys and thread counters from real files before it reads the settings; quiet while
+      // such a read is under way, and real time decides whether its `settings.read` waits on the scheduler yet.
+      const files = process.getActiveResourcesInfo().some((r) => r.startsWith("FSReq") || r === "CloseReq");
+      const moving =
+        files || this.netBusy > 0 || this.exchanges.some((e) => !e.settled && (!e.arrived || e.ended || e.closing));
       const now = `${this.calls.length}|${this.host.logs.length}|${this.s.count()}|${this.exchanges.filter((e) => e.settled).length}|${this.pending.size}`;
       if (moving || now !== last) {
         last = now;
