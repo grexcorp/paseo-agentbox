@@ -1,9 +1,9 @@
 // The packages collect.sh installs into its throwaway copy, one name@version per line: the newest
 // @getpaseo/plugin, every other @getpaseo package the plugin names (the daemon and client of the box mode tests) at
 // the same version (test/paseo-version.test.ts keeps them on the SDK's one version), and each peer the SDK pins to
-// one exact version that the plugin names too (zod), at the SDK's version. Without the peer, npm refuses the install (ERESOLVE) as soon as the SDK pins another version
-// than the plugin. A peer with a range is left to the plugin's own version; when that is outside the range,
-// the install fails and the watch reports `RED install`.
+// one exact version that the plugin names too (zod), at the SDK's version. Without the peer, npm refuses the install
+// (ERESOLVE) as soon as the SDK pins another version than the plugin. A peer with a range is left to the plugin's own
+// version; when that is outside the range, the install fails and the watch reports `RED install`.
 //
 // Usage: node install-specs.mjs <newest version> <the copy's package.json> <peers.json>
 // peers.json holds `npm view @getpaseo/plugin@<newest> peerDependencies --json` (empty when it has none).
