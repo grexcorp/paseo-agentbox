@@ -45,7 +45,7 @@ export interface RunLimits {
 export type RunFailure =
   | "unavailable"
   | "cannotStart"
-  /** `server/program-check.ts` refused the program (B25): nothing started. */
+  /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"
   | "timeout"
   | "signal"

@@ -14,7 +14,7 @@ import {
 import { propertyOptions } from "./property";
 
 /*
- * Invariant B25: the rule of server/program-check.ts, over a file system kept in memory, for what a test user cannot
+ * Invariant B26: the rule of server/program-check.ts, over a file system kept in memory, for what a test user cannot
  * make on disk (another owner, root, a sticky folder, a stat error, no user ID). Through the box command's runs on
  * disk: test/box-source.test.ts and test/box-actions.test.ts; a stop during the check: test/child-run.test.ts.
  */
@@ -95,7 +95,7 @@ const check = (tree: Tree, program: string, uid: number = ME, pathValue?: string
 const refused = (path: string, reason: string): ProgramCheck => ({ ok: false, kind: "refused", path, reason });
 const started = (path: string): ProgramCheck => ({ ok: true, path });
 
-test("B25: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is started at its path", async () => {
+test("B26: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is started at its path", async () => {
   assert.deepEqual(await check(optTree(), "/opt/box"), started("/opt/box"));
   assert.deepEqual(await check(optTree({ "/opt/box": file(0) }), "/opt/box"), started("/opt/box"));
   assert.deepEqual(await check(optTree({ "/opt": dir(ME, 0o700) }), "/opt/box"), started("/opt/box"));
@@ -103,7 +103,7 @@ test("B25: a box command owned by the daemon's user or root, in folders of root 
   assert.deepEqual(await check({ "/tmp": dir(0, 0o1777), "/tmp/box": file() }, "/tmp/box"), started("/tmp/box"));
 });
 
-test("B25: another owner, a part group or others may write, or no regular file is refused, naming the part", async () => {
+test("B26: another owner, a part group or others may write, or no regular file is refused, naming the part", async () => {
   const cases: Array<[Tree, ProgramCheck]> = [
     [optTree({ "/opt/box": file(OTHER) }), refused("/opt/box", REFUSAL.otherUser)],
     [optTree({ "/opt": dir(OTHER) }), refused("/opt", REFUSAL.otherUser)],
@@ -122,7 +122,7 @@ test("B25: another owner, a part group or others may write, or no regular file i
   for (const [tree, expected] of cases) assert.deepEqual(await check(tree, "/opt/box"), expected, JSON.stringify(tree));
 });
 
-test("B25: without the daemon's user ID every program is refused", async () => {
+test("B26: without the daemon's user ID every program is refused", async () => {
   const facts = memoryFacts(optTree());
   for (const uid of [undefined, -1, 1.5, Number.NaN])
     assert.deepEqual(
@@ -135,7 +135,7 @@ test("B25: without the daemon's user ID every program is refused", async () => {
   );
 });
 
-test("B25: a symlink is checked along the path as written and along the file it points to, and the file it points to is started", async () => {
+test("B26: a symlink is checked along the path as written and along the file it points to, and the file it points to is started", async () => {
   const base: Tree = { "/opt": dir(), "/srv": dir(), "/srv/real": file() };
   // The resolved path is started, the one checked: no link is followed again between the check and the start.
   assert.deepEqual(await check({ ...base, "/opt/box": link("/srv/real") }, "/opt/box"), started("/srv/real"));
@@ -187,7 +187,7 @@ test("B25: a symlink is checked along the path as written and along the file it 
   );
 });
 
-test("B25: a program that is not there is no refusal but a program that cannot start", async () => {
+test("B26: a program that is not there is no refusal but a program that cannot start", async () => {
   assert.deepEqual(await check(optTree(), "/opt/none"), { ok: false, kind: "notFound", code: "ENOENT" });
   assert.deepEqual(await check(optTree(), "/srv/none"), { ok: false, kind: "notFound", code: "ENOENT" });
   assert.deepEqual(await check(optTree(), "/opt/box/x"), { ok: false, kind: "notFound", code: "ENOTDIR" });
@@ -208,7 +208,7 @@ const pathTree: Tree = {
   "/n/paseo": file(ME, 0o644),
 };
 
-test("B25: a bare name is looked up on PATH like execvp, and every folder searched before it is checked", async () => {
+test("B26: a bare name is looked up on PATH like execvp, and every folder searched before it is checked", async () => {
   assert.deepEqual(await check(pathTree, "paseo", ME, "/a:/b:/c"), started("/b/paseo"));
   // A file that is not executable is passed over, as execvp does; a folder that is not there holds nothing.
   assert.deepEqual(await check(pathTree, "paseo", ME, "/n:/gone:/c"), started("/c/paseo"));
@@ -236,7 +236,7 @@ const partArb = fc.record({
 const folderSafe = ({ uid, mode }: { uid: number; mode: number }) =>
   (uid === 0 || uid === ME) && ((mode & 0o022) === 0 || ((mode & 0o1000) !== 0 && uid === 0));
 
-test("B25: for any owners and modes along /x/y/box, the program starts exactly when every part is safe, else the first unsafe part from the top is named", async () => {
+test("B26: for any owners and modes along /x/y/box, the program starts exactly when every part is safe, else the first unsafe part from the top is named", async () => {
   await fc.assert(
     fc.asyncProperty(partArb, partArb, partArb, async (x, y, box) => {
       const tree: Tree = { "/x": dir(x.uid, x.mode), "/x/y": dir(y.uid, y.mode), "/x/y/box": file(box.uid, box.mode) };
@@ -259,7 +259,7 @@ test("B25: for any owners and modes along /x/y/box, the program starts exactly w
   );
 });
 
-test("B25: for any PATH, the match is started exactly when no entry before it is empty, relative or unsafe", async () => {
+test("B26: for any PATH, the match is started exactly when no entry before it is empty, relative or unsafe", async () => {
   const entries = ["/a", "/b", "/c", "/bad", "/badp", "/n", "/gone", "", "rel"] as const;
   await fc.assert(
     fc.asyncProperty(fc.array(fc.constantFrom(...entries), { maxLength: 6 }), async (list) => {
@@ -276,13 +276,13 @@ test("B25: for any PATH, the match is started exactly when no entry before it is
   );
 });
 
-test("B25: the refusals are the documented fixed words", () => {
-  // B25's page in docs/invariants/ lists the reasons, each in quotes, as the one place the docs give them.
+test("B26: the refusals are the documented fixed words", () => {
+  // B26's page in docs/invariants/ lists the reasons, each in quotes, as the one place the docs give them.
   const folder = join(import.meta.dirname, "..", "docs", "invariants");
   const pages = readdirSync(folder).map((name) => readFileSync(join(folder, name), "utf8"));
-  const doc = pages.find((page) => page.includes("\n### B25\n")) ?? "";
-  const b25 = doc.slice(doc.indexOf("### B25"), doc.indexOf("**Test:**", doc.indexOf("### B25")));
-  const listed = [...b25.replace(/\s+/g, " ").matchAll(/"([^"]+)"|`(cannot be checked \(<code>\))`/g)].map(
+  const doc = pages.find((page) => page.includes("\n### B26\n")) ?? "";
+  const b26 = doc.slice(doc.indexOf("### B26"), doc.indexOf("**Test:**", doc.indexOf("### B26")));
+  const listed = [...b26.replace(/\s+/g, " ").matchAll(/"([^"]+)"|`(cannot be checked \(<code>\))`/g)].map(
     (m) => m[1] ?? m[2],
   );
   assert.deepEqual([...listed].sort(), [...Object.values(REFUSAL), "cannot be checked (<code>)"].sort());

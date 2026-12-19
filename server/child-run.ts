@@ -8,7 +8,7 @@ import { checkProgram } from "./program-check";
  * the one of Paseo's CLI (`server/paseo-cli.ts`). The contract of a run is built here once: the program runs
  * without a shell, in `/`, in a process group of its own, with exactly the allowed variables of the daemon's
  * environment, its input closed and its output read through pipes, each kept up to a limit. Before the start,
- * `server/program-check.ts` decides whether the program may run at all (B25); a program it refuses never starts. A
+ * `server/program-check.ts` decides whether the program may run at all (B26); a program it refuses never starts. A
  * run ends by its
  * deadline (a `Deadline` of the plugin's `Lifetime`, so on the plugin's one clock) whatever the program does; however
  * it ends, it stops waiting on the deadline and the pipes are released, also when something the program started

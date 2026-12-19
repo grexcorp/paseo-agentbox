@@ -198,7 +198,7 @@ test("server/child-run.ts hands out a run's result and a cancel, nothing that st
   assert.deepEqual(await run.result, result);
 });
 
-test("B25: a stop that begins while the program check runs starts nothing: the box command", async () => {
+test("B26: a stop that begins while the program check runs starts nothing: the box command", async () => {
   const dir = runDir();
   const program = join(dir, "box");
   // Notes each start in `dir`, then lists no box.
@@ -227,7 +227,7 @@ test("B25: a stop that begins while the program check runs starts nothing: the b
   assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n", "the stopped run started nothing");
 });
 
-test("B25: a cancel while the program check runs ends the run with nothing started", async () => {
+test("B26: a cancel while the program check runs ends the run with nothing started", async () => {
   const dir = runDir();
   const program = join(dir, "box");
   writeFileSync(program, `#!/bin/sh\necho started >> "${join(dir, "starts")}"\n`);

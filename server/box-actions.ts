@@ -98,7 +98,7 @@ export class BoxActions {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
       log(
-        // A refused program (B25): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.
+        // A refused program (B26): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.
         !result.ok && result.kind === "refused"
           ? logLine`box action: ${result.reason}`
           : detail

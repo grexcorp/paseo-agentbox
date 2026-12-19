@@ -403,7 +403,7 @@ test("the fixed reasons also used as log text are each written once in the sourc
   }
 });
 
-/** A copy in a folder with known rights, as B25's check wants it (test/box-fixtures.ts). */
+/** A copy in a folder with known rights, as B26's check wants it (test/box-fixtures.ts). */
 const FIXTURE = boxFixture("box-act.mjs");
 /** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
 const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
@@ -589,7 +589,7 @@ test("B14: each outcome gives its kind; neither log nor answer nor job holds the
   }
 });
 
-test("B25: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs its path and why once; once repaired it runs", async () => {
+test("B26: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs its path and why once; once repaired it runs", async () => {
   for (const layout of unsafeLayouts("box-act.mjs")) {
     const dir = runDir();
     const { actions, logs } = jobsWith(env(dir, layout.program));

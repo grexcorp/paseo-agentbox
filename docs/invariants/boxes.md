@@ -411,7 +411,7 @@ dialog is kept as the view model made it when the value was chosen), that a sele
 that the screen marks an action as sent until the next read, and that it keeps refusals and closed notices, are
 not tested.
 
-### B25
+### B26
 
 Before each start of a program, `server/child-run.ts` asks `server/program-check.ts`, the one module that judges a
 program's rights, and starts only the absolute path it answers: the file the program resolves to, so the start
@@ -432,20 +432,20 @@ cannot be checked on this system". No path and no reason reaches an answer.
 
 **Test:**
 
-- "B25: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is
-  started at its path", "B25: another owner, a part group or others may write, or no regular file is refused, naming
-  the part", "B25: without the daemon's user ID every program is refused", "B25: a symlink is checked along the path
-  as written and along the file it points to, and the file it points to is started", "B25: a program that is not there is no refusal but a program that
-  cannot start", "B25: a bare name is looked up on PATH like execvp, and every folder searched before it is checked",
-  "B25: for any owners and modes along /x/y/box, the program starts exactly when every part is safe, else the first
-  unsafe part from the top is named", "B25: for any PATH, the match is started exactly when no entry before it is
-  empty, relative or unsafe", "B25: the refusals are the documented fixed words" (`test/program-check.test.ts`, over
+- "B26: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is
+  started at its path", "B26: another owner, a part group or others may write, or no regular file is refused, naming
+  the part", "B26: without the daemon's user ID every program is refused", "B26: a symlink is checked along the path
+  as written and along the file it points to, and the file it points to is started", "B26: a program that is not there is no refusal but a program that
+  cannot start", "B26: a bare name is looked up on PATH like execvp, and every folder searched before it is checked",
+  "B26: for any owners and modes along /x/y/box, the program starts exactly when every part is safe, else the first
+  unsafe part from the top is named", "B26: for any PATH, the match is started exactly when no entry before it is
+  empty, relative or unsafe", "B26: the refusals are the documented fixed words" (`test/program-check.test.ts`, over
   a file system in memory)
-- "B25: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why
+- "B26: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why
   once; once repaired the next read lists" (`test/box-source.test.ts`)
-- "B25: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs
+- "B26: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs
   its path and why once; once repaired it runs" (`test/box-actions.test.ts`)
-- "B25: a stop that begins while the program check runs starts nothing: the box command", "B25: a cancel while the
+- "B26: a stop that begins while the program check runs starts nothing: the box command", "B26: a cancel while the
   program check runs ends the run with nothing started" (`test/child-run.test.ts`)
 
 The tests start the box fixtures from copies in a fresh temp folder (`test/box-fixtures.ts`), since a checkout can

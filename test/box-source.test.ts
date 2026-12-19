@@ -39,7 +39,7 @@ import { Lifetime } from "../server/lifetime";
  * what it saw.
  */
 
-/** A copy of a fixture in a folder with known rights, as B25's check wants it (test/box-fixtures.ts). */
+/** A copy of a fixture in a folder with known rights, as B26's check wants it (test/box-fixtures.ts). */
 const fixture = boxFixture;
 /** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
 const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
@@ -199,7 +199,7 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
   }
 });
 
-test("B25: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why once; once repaired the next read lists", async () => {
+test("B26: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why once; once repaired the next read lists", async () => {
   for (const layout of unsafeLayouts("box-echo.mjs")) {
     const dir = runDir();
     const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: layout.program, PATH, XDG_RUNTIME_DIR: dir });

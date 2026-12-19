@@ -3,7 +3,7 @@ import { access, lstat, realpath, stat } from "node:fs/promises";
 import { isAbsolute, posix } from "node:path";
 
 /*
- * The one module that decides whether the plugin may start a program (invariant B25). `server/child-run.ts` asks it
+ * The one module that decides whether the plugin may start a program (invariant B26). `server/child-run.ts` asks it
  * before each start; nothing else judges a program's rights. The rule: the program file and every folder above it
  * belong to root or the daemon's user and are not writable by group or others; a folder others may write counts only
  * with the sticky bit and owned by root (such as /tmp). It holds along the path as written (a symlink in the last part

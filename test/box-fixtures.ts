@@ -5,13 +5,13 @@ import { join } from "node:path";
 /*
  * The box command fixtures (test/fixtures/box-*.mjs) as the tests start them: copied once per test process into a
  * fresh folder of its own (mkdtemp makes it 0700, under the temp folder), each 0755. The check before each start
- * (B25, server/program-check.ts) refuses a program in a folder group or others may write; a checkout can lie in one,
+ * (B26, server/program-check.ts) refuses a program in a folder group or others may write; a checkout can lie in one,
  * so the tests start these copies, with rights they know, and never loosen the rule.
  */
 
 let folder: string | undefined;
 
-/** The path of a copy of `test/fixtures/<name>`, safe by B25's rule. */
+/** The path of a copy of `test/fixtures/<name>`, safe by B26's rule. */
 export function boxFixture(name: string): string {
   folder ??= mkdtempSync(join(tmpdir(), "av-box-fixtures-"));
   const path = join(folder, name);
@@ -22,7 +22,7 @@ export function boxFixture(name: string): string {
   return path;
 }
 
-/** A box command laid out so that B25's check refuses it, and how to make it safe again. */
+/** A box command laid out so that B26's check refuses it, and how to make it safe again. */
 export interface UnsafeLayout {
   /** What is wrong, for the assert messages. */
   what: string;
@@ -35,7 +35,7 @@ export interface UnsafeLayout {
 }
 
 /**
- * The layouts a test user can make on disk that B25's check refuses, each around a copy of `test/fixtures/<name>` in
+ * The layouts a test user can make on disk that B26's check refuses, each around a copy of `test/fixtures/<name>` in
  * a fresh folder of its own: a file group or others may write, a folder others may write without the sticky bit, a
  * symlink in such a folder, a folder instead of a file.
  */
