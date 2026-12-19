@@ -8,15 +8,24 @@ import { linearOnLongText } from "./linear-cost";
 
 // A long run of spaces in a run's answer: a trim anchored only at the line's end tried every start position in a run of spaces and read to its end
 // from each, so `"x" + 76,000 spaces + "y"` held the daemon about 8 s per reading.
-test("firstLine, isSilent and reportLine take linear time on an answer of up to 1e6 spaces between two words", () => {
+// Input shapes (docs/classes/more-than-linear-work.md): the answer grows. The hit at the end or missing: the spaces run
+// between two words, make the whole answer with no word at all, or stand on blank lines before the first word, so a
+// search for the first word or the line's end runs to the far end. Shared keys, duplicates and chains do not apply: an
+// answer is one text, with no lookup by key and no reference.
+test("firstLine, isSilent and reportLine take linear time on an answer of up to 1e6 spaces between two words, alone and before the first word", () => {
+  const readers = [
+    ["firstLine", firstLine],
+    ["isSilent", isSilent],
+    ["reportLine", reportLine],
+  ] as const;
   for (const space of [" ", "\t", "\r", "\v", "\f"]) {
-    for (const [name, read] of [
-      ["firstLine", firstLine],
-      ["isSilent", isSilent],
-      ["reportLine", reportLine],
-    ] as const) {
+    for (const [name, read] of readers) {
       linearOnLongText(`${name} with ${JSON.stringify(space)}`, (n) => "x" + space.repeat(n) + "y", read);
     }
+  }
+  for (const [name, read] of readers) {
+    linearOnLongText(`${name}, whitespace only`, (n) => " \t\r\v\f".repeat(n / 5), read);
+    linearOnLongText(`${name}, blank lines before the first word`, (n) => `${" \t\n".repeat(n / 3)}x`, read);
   }
 });
 
