@@ -159,3 +159,23 @@ test("box mode podman: a socket in a folder others may write refuses the start, 
   // Refused before chmod and chown: the socket is still the host user's (0 in the namespace), as node made it.
   assert.equal(sh("podman", ["unshare", "stat", "-c", "%u %a", socket]).trim(), "0 755");
 });
+
+test("box mode podman: a socket in a host user's folder inside a data root refuses the start, as every box would get it", async () => {
+  const { home, projects } = d();
+  // The host user's own folder (0 in the namespace, mode 755) in the data root the box mounts at /projects.
+  const folder = join(projects, ".podman");
+  sh("podman", ["unshare", "mkdir", "-m", "755", folder]);
+  const socket = join(folder, "podman.sock");
+  sh(process.execPath, ["-e", "require('net').createServer().listen(process.argv[1], () => process.exit(0))", socket]);
+  const r = spawnSync(STARTER, ["--home", home, "--root", projects, "--paseo", PASEO, "--podman-socket", socket], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.equal(r.status, 78, r.stderr);
+  assert.match(
+    r.stderr,
+    /^Box mode: the Podman socket .*\/\.podman\/podman\.sock lies in the data root .*, which boxes mount; nothing was started\.$/m,
+  );
+  assert.equal(sh("podman", ["unshare", "stat", "-c", "%u %a", socket]).trim(), "0 755");
+  sh("podman", ["unshare", "rm", "-rf", folder]);
+});

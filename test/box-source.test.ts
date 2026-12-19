@@ -64,8 +64,8 @@ test("B4: the box command's environment holds only the allowed variables, and on
       API_KEY: "k",
       HTTPS_PROXY: "http://proxy.example.com:3128",
       HOME: "/var/lib/daemon",
-      // Box mode's starter gives the daemon this; the box command sets it itself (docs/setup.md, "Box mode").
-      CONTAINER_HOST: "unix:///run/user/1000/paseo-podman.sock",
+      // Box mode's starter gives the daemon this; the box command sets it itself (docs/setup.md, "Box mode: Podman over its socket").
+      CONTAINER_HOST: "unix:///home/user/.local/share/paseo-box/podman.sock",
     }),
     {
       PATH: "/usr/bin:/bin",

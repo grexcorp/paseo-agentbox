@@ -9,8 +9,8 @@ with each data root (projects, worktrees) mounted again on itself with `nosymfol
 Every `git` the daemon starts runs through the git wrapper under Landlock (docs/security.md, its section on Paseo's
 own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
-`test/box-mode/files.test.ts`, `test/box-mode/git.test.ts` and `test/box-mode/podman.test.ts` (setup in `test/box-mode/daemon.ts`): they run in CI's
-job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
+`test/box-mode/files.test.ts`, `test/box-mode/git.test.ts` and `test/box-mode/podman.test.ts` (setup in
+`test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
 `test/box-mode-starter.test.ts`; the git wrapper with stand-ins for `setpriv` and git in
 `test/box-mode-git-wrapper.test.ts`. The host user's `paseo` through the wrapper, with stand-ins for `podman`,
@@ -143,14 +143,16 @@ repository's config allows, so it fails.
 ### BM9
 
 The host user's Podman socket is the box's uid's alone: mode 600 and that owner, handed over by the starter at each
-start, so no other user of the namespace opens it. A socket missing, no socket, a link, or in a folder others may
-write refuses the start with one sentence and exit 78, before any chmod or chown. `podman unshare` in the starter
+start, so no other user of the namespace opens it. No box gets it: a socket in a data root refuses the start. A
+socket missing, no socket, a link, in a folder others may write, or below a folder neither root's nor the host user's
+alone, refuses the start with one sentence and exit 78, before any chmod or chown. `podman unshare` in the starter
 never goes to the socket, also with `CONTAINER_HOST` set in the unit.
 
 **Test:**
 
 - "box mode podman: the socket is the box's uid's alone, mode 600, and another user of the namespace cannot open it",
-  "box mode podman: a socket in a folder others may write refuses the start, nothing started" in
+  "box mode podman: a socket in a folder others may write refuses the start, nothing started", "box mode podman: a
+  socket in a host user's folder inside a data root refuses the start, as every box would get it" in
   `test/box-mode/podman.test.ts`
 - "starter: without --podman-socket it refuses the start, nothing started", "starter: a Podman socket that is missing,
   a plain file, a link or a relative path refuses the start, nothing started", "starter: a CONTAINER_HOST of the unit
@@ -168,4 +170,3 @@ stopped box. The box command gets no `CONTAINER_HOST` from the daemon: it sets i
   stopped box is started from a terminal of the app" in `test/box-mode/podman.test.ts`
 - "B4: the box command's environment holds only the allowed variables, and only those set" in
   `test/box-source.test.ts`
-

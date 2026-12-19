@@ -103,9 +103,11 @@ $roots
 ROOTS
 
 # The host user's Podman socket goes to the box's uid alone: mode 600, then owned by that uid (docs/setup.md, "Box mode:
-# Podman over its socket"). Its folder must be the host user's (0 here) and closed to group and others, so no one else
-# swaps the socket for a link between these checks and chmod and chown. The socket itself is the host user's, or the
-# box's uid's from an earlier start of the daemon.
+# Podman over its socket"). Every box runs as that uid on disk, so the socket must lie in no data root, which a box
+# mounts. Its folder must be the host user's (0 here) and closed to group and others, and every folder above it root's
+# (the overflow uid here) or the host user's and closed to group and others unless sticky: so no one else swaps the
+# socket or a folder on its way for a link between these checks and chmod and chown. The socket itself is the host
+# user's, or the box's uid's from an earlier start of the daemon. Every check runs before chmod and chown.
 case "$socket" in
   *'
 '*) refuse "Box mode: the Podman socket has a line break in its path; nothing was started." ;;
@@ -113,20 +115,41 @@ esac
 if [ ! -S "$socket" ] || [ "$(realpath -e -- "$socket")" != "$socket" ]; then
   refuse "Box mode: the Podman socket $socket is no socket reached without links; nothing was started."
 fi
+while IFS= read -r root; do
+  [ -n "$root" ] || continue
+  case "$socket" in
+    "${root%/}"/*) refuse "Box mode: the Podman socket $socket lies in the data root $root, which boxes mount; nothing was started." ;;
+  esac
+done <<ROOTS
+$roots
+ROOTS
 folder=$(dirname -- "$socket")
 folder_mode=$(stat -c %a -- "$folder")
 if [ "$(stat -c %u -- "$folder")" != 0 ] || [ $((0$folder_mode & 022)) -ne 0 ]; then
   refuse "Box mode: the folder of the Podman socket $socket is not the host user's alone to write; nothing was started."
 fi
+above=$folder
+while [ "$above" != / ]; do
+  above=$(dirname -- "$above")
+  read -r above_uid above_mode <<STAT
+$(stat -c '%u %a' -- "$above")
+STAT
+  above_mode=$((0$above_mode))
+  if { [ "$above_uid" != 0 ] && [ "$above_uid" != "$overflow" ]; } ||
+    { [ $((above_mode & 022)) -ne 0 ] && [ $((above_mode & 01000)) -eq 0 ]; }; then
+    refuse "Box mode: the folder $above above the Podman socket $socket is not root's or the host user's alone to write; nothing was started."
+  fi
+done
 socket_uid=$(stat -c %u -- "$socket")
 if [ "$socket_uid" != 0 ] && [ "$socket_uid" != "$uid" ]; then
   refuse "Box mode: the Podman socket $socket belongs to neither the host user nor the box's user; nothing was started."
 fi
+# A folder on the way the box's uid cannot pass would leave the daemon without Podman: refused now, before the socket
+# changes hands, not at the first terminal.
+setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -x "$1"' sh "$folder" ||
+  refuse "Box mode: the box's user cannot reach the Podman socket $socket; nothing was started."
 chmod 600 -- "$socket"
 chown -h -- "$uid:$gid" "$socket"
-# A folder on the way the box's uid cannot pass leaves the daemon without Podman: refused now, not at the first terminal.
-setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -w "$1"' sh "$socket" ||
-  refuse "Box mode: the box's user cannot reach the Podman socket $socket; nothing was started."
 
 case "$node" in
   /*) ;;

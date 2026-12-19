@@ -288,9 +288,13 @@ the API socket of your own Podman service instead, and so does every program it 
 command and a starter.
 
 **The service.** Run `podman system service --time=0 unix://<socket>` as your user, for example as a user unit, and
-start box mode's starter with `--podman-socket <socket>`. The socket's folder must be yours, and group and others
-must not be able to write it (as `/tmp` or a data root would): otherwise the starter refuses. The boxes' user must be
-able to pass every folder above it, as it does for `node` and `paseo`. Do not put it in a folder a box mounts.
+start box mode's starter with `--podman-socket <socket>`. The socket must lie in no data root (every box mounts one
+and runs as the boxes' user). Its folder must be yours, and group and others must not be able to write it; every
+folder above it must be root's or yours, closed to group and others unless sticky (as `/tmp`). The boxes' user must
+be able to pass every folder on the way, as it does for `node` and `paseo`. Podman's own `podman.socket` unit does not
+fit: its socket lies in `$XDG_RUNTIME_DIR` (`/run/user/<uid>`, mode 700), which the boxes' user cannot pass. A
+folder of your own works, such as `~/.local/share/paseo-box/podman.sock` with `~/.local/share/paseo-box` mode 755
+and a home the boxes' user may pass (`chmod o+x ~`).
 
 **What the starter does with it.** At each start, inside your namespace and before the daemon runs, it gives the
 socket mode 600 and hands it to the boxes' user (the same as `chmod 600` and then `podman unshare chown <uid>`), so
@@ -299,8 +303,9 @@ your local `podman` works as before. It sets `CONTAINER_HOST=unix://<socket>` in
 `podman` the daemon starts talks to the service (Podman runs remote when the variable is set). Restart the daemon
 after you restart the service: a new socket is your own again until the starter hands it over.
 
-It prints one sentence, exits 78 and starts nothing when the socket is no absolute path, no socket, a link, or in a
-folder others may write, when it belongs to neither you nor the boxes' user, or when the boxes' user cannot reach it.
+It prints one sentence, exits 78 and starts nothing, and leaves the socket as it is, when the socket is no absolute
+path, no socket, a link, in a data root, in a folder others may write or below one that is neither root's nor yours
+alone, when it belongs to neither you nor the boxes' user, or when the boxes' user cannot reach it.
 
 **The contract for a box command and a starter.** The plugin does not pass `CONTAINER_HOST` on: the box command gets
 only the variables [Box overview](#box-overview-optional) lists. In box mode a box command, and a starter a terminal
