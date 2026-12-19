@@ -107,7 +107,9 @@ each step and what agents can send; before you install, see its
 ## Documentation
 
 - [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md): installation, Infisical click paths, connection test messages, the box overview and actions
-- [Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md): when the per-project separation holds, and how to harden the host identity
+- [Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md): when the per-project separation holds, and what each part may do
+- [Recommended hardening](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/hardening.md): what the plugin
+  does on its own, what is simple to add (the host identity among it), and what a hardened host looks like
 - [Reference](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md): what the plugin does, settings, the variables a launch gets, the files it
   keeps, sessions in Infisical
 - [Claude accounts](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/claude-accounts.md): the

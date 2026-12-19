@@ -10,8 +10,8 @@ This plugin does three jobs (what to keep in mind: [Limits](limits.md#messages-a
   limits you set.
 
 Why: when each project runs apart from the others (its own container or user), Paseo's agent tools are best kept
-closed (`"daemon": { "tools": { "enabled": false } }` in Paseo's `config.json`), as they use one token for all agents
-and know no project boundary. Then an agent can neither ask another project nor schedule a check for itself, and you
+closed ([Recommended hardening](hardening.md#simple-agent-tools-off)), as they use one token for all agents and know
+no project boundary. Then an agent can neither ask another project nor schedule a check for itself, and you
 become the relay. Messages and schedules set by agents give exactly these two back, only where you allow them. Tidying
 up scheduled runs helps either way: Paseo archives either every run of a schedule, so you miss the one that mattered,
 or none, so each run leaves an open agent to archive by hand.
