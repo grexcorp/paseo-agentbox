@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Docs: a new page, Recommended hardening (`docs/hardening.md`), in three steps: what the plugin does on its own,
+  what is simple to add, and what a hardened host looks like. "Harden the host identity" moved there from Security,
+  joined by Paseo's own Git on the host, services from `paseo.json` and Podman's address for the host.
 - Box mode: the host user's `paseo` in a terminal runs through a wrapper the plugin ships, `box-mode/paseo-cli.sh`,
   as the boxes' user, since `PASEO_HOME` belongs to that user; arguments reach `paseo` unchanged (invariant BM5).
   Setup, "In your terminal, in box mode", has the steps.
