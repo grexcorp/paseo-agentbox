@@ -113,10 +113,10 @@ entry to another):
   dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's
   zone as it is now, and for a time no date holds"
 - B10 in `test/boxes.view.test.ts`: "B10: the view of the projects at the schema's limits is made in a fixed budget:
-  1000, 3000 and 10000 projects with 1000 boxes, 50 profiles, 1000 jobs and the groups at their caps", with "G5: every
-  section holds exactly the rows a walk over all rows finds for its group, in the tab's order, and a row's Move names
-  its group" and "B19: a name with several jobs shows the first one the answer lists at its row, as if it were the only
-  job of that name"
+  1000, 3000 and 10000 projects with as many boxes and jobs, names and folders twice, 50 profiles and the groups at
+  their caps", with "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's
+  order, and a row's Move names its group" and "B19: a name with several jobs shows the first one the answer lists at
+  its row, as if it were the only job of that name"
 - B24 in `test/boxes.view.test.ts`: "B24: the Boxes tab's Claude card, services line and New Box check at the schema's
   limits are made in a fixed budget: 1000, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects
   with their own; 1000, 10000 and 100000 services; 1000, 3000 and 10000 projects, boxes, jobs and names sent"
