@@ -49,6 +49,9 @@ unchecked for 30 minutes or within 7 days of its token's end.
 - "C4: the recommendation never picks an account that is flagged, full, failing, unchecked or about to lose its token"
 - "C4: a flagged account is never switched to; with no account left, nothing moves and the notice says which is free
   first"
+- "one standing per Claude account on every tab: the accounts tab's card, the overview's tile, Boxes; and no account is
+  recommended whose pill says At limit or Problem, over random checks and checks with a model"
+  (`test/claude-account.test.ts`)
 
 ### C5
 
