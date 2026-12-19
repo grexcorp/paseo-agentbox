@@ -106,6 +106,15 @@ The CLI's output never reaches a log, an error or an answer: a run hands its par
 with fixed words, an exit code, a signal name and at most Paseo's error code (such as `SCHEDULE_FAILED`), which
 has to match `^[A-Z][A-Z0-9_]{0,63}$`.
 
+Before each run the plugin looks `paseo` up on the daemon's `PATH` itself and checks it by the same rule as the box
+command (invariant B26), and every `PATH` folder searched before it too, so that nobody can slip a `paseo` of their
+own in through a writable folder early in the `PATH`. Only the file that passed is started, by its path, never by the
+name. The check does not reach the `node` that `paseo` runs with, which is looked up on the whole `PATH`, nor any
+program `paseo` starts by name: keep every folder of the daemon's `PATH` safe. A run whose `paseo` fails
+does not start: it fails with the fixed code `UNSAFE`, like a program that could not start, and only the daemon
+log names the path and why (invariant PC8). A `paseo` found nowhere still fails as one that cannot start
+(`ENOENT`). A repaired `paseo` runs again from the next run on, without a restart.
+
 ## Scheduled runs
 
 Stage 1 of the Switchboard part tidies up the runs of Paseo's schedules. It knows a run by the label

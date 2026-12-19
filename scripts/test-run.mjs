@@ -2,7 +2,8 @@
 // test runner. First the files without a cost check, several at once; then the files with one (those that import
 // test/linear-cost.ts), one at a time and with no other file beside them, so a busy neighbour (a file that builds a
 // whole TypeScript program) does not slow the work a cost check times (docs/classes/more-than-linear-work.md). The
-// second run runs also when the first fails, so one run shows every failure.
+// second run runs also when the first fails, so one run shows every failure. A caller may run one of the two alone
+// (`HALVES`): CI runs each in a job of its own.
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,16 +39,25 @@ function run(list, options, capture) {
   return { pass: status === 0, stdout: stdout ?? "" };
 }
 
+/** The two runs by name: `others` (the files without a cost check) and `costs` (those with one). */
+export const HALVES = ["others", "costs"];
+
 /**
- * Runs `files` in the two runs, each with `options`: whether both pass, and the stdout of each when `capture` is set.
+ * Runs `files` in the two runs, each with `options`, or only in those `halves` names: whether all pass, and the
+ * stdout of each when `capture` is set.
  */
-export function runSplit(files, options, capture = false) {
+export function runSplit(files, options, capture = false, halves = HALVES) {
   const costs = files.filter(hasCostCheck);
-  const others = run(
-    files.filter((file) => !costs.includes(file)),
-    options,
-    capture,
-  );
-  const costRun = run(costs, [...options, "--test-concurrency=1"], capture);
-  return { pass: others.pass && costRun.pass, outputs: [others.stdout, costRun.stdout] };
+  const runs = [];
+  if (halves.includes("others")) {
+    runs.push(
+      run(
+        files.filter((file) => !costs.includes(file)),
+        options,
+        capture,
+      ),
+    );
+  }
+  if (halves.includes("costs")) runs.push(run(costs, [...options, "--test-concurrency=1"], capture));
+  return { pass: runs.every((one) => one.pass), outputs: runs.map((one) => one.stdout) };
 }

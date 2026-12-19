@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process";
-import { isAbsolute } from "node:path";
 import type { Deadline } from "./deadline";
 import { checkProgram } from "./program-check";
 
@@ -8,8 +7,9 @@ import { checkProgram } from "./program-check";
  * the one of Paseo's CLI (`server/paseo-cli.ts`). The contract of a run is built here once: the program runs
  * without a shell, in `/`, in a process group of its own, with exactly the allowed variables of the daemon's
  * environment, its input closed and its output read through pipes, each kept up to a limit. Before the start,
- * `server/program-check.ts` decides whether the program may run at all (B26); a program it refuses never starts. A
- * run ends by its
+ * `server/program-check.ts` decides whether the program may run at all (B26); a program it refuses never starts. The
+ * file it checked is started, never a name, with the path as written (or as found on PATH) as its argv[0]. A run ends
+ * by its
  * deadline (a `Deadline` of the plugin's `Lifetime`, so on the plugin's one clock) whatever the program does; however
  * it ends, it stops waiting on the deadline and the pipes are released, also when something the program started
  * still holds them. Callers get the run's result and a cancel, never the
@@ -50,8 +50,8 @@ export function childEnv(daemonEnv: NodeJS.ProcessEnv, allowed: readonly string[
 /** What a run is started with. */
 export interface GroupRunSpec {
   /**
-   * An absolute path, checked by `server/program-check.ts` before each start, or a name the PATH among the allowed
-   * variables finds (Paseo's CLI; looked up by the spawn, unchecked until it goes through the check too).
+   * An absolute path, or a bare name looked up on the PATH among the allowed variables (Paseo's CLI); either way
+   * checked by `server/program-check.ts` before each start, which also does the lookup.
    */
   program: string;
   argv: readonly string[];
@@ -128,9 +128,11 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
     // its output open. Its run rejects only once the deadline has passed (`over` never rejects); the child never keeps
     // the daemon up.
     spec.deadline.run(Infinity, () => over).catch(() => finish({ kind: "timeout" }));
-    const start = (program: string) => {
+    const start = (program: string, argv0: string) => {
       try {
         child = spawn(program, [...spec.argv], {
+          // The checked file starts; the program sees the path it was named by, as a program behind a link expects.
+          argv0,
           cwd: "/",
           env: childEnv(spec.daemonEnv, spec.allowedEnv),
           shell: false,
@@ -156,11 +158,11 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
         finish({ kind: "exit", code, signal, stdout: stdout.text(), stderr: stderr.text() }),
       );
     };
-    allowed(spec.program).then(
+    allowed(spec).then(
       (allowance) => {
         // Cancelled or past the deadline while the check ran: nothing starts.
         if (done) return;
-        if (allowance.ok) start(allowance.path);
+        if (allowance.ok) start(allowance.path, allowance.found);
         else finish(allowance.end);
       },
       () => finish({ kind: "cannotStart", code: undefined }),
@@ -169,11 +171,18 @@ export function runInGroup(spec: GroupRunSpec): GroupRun {
   return { result, cancel: () => cancel() };
 }
 
-/** The path to start, or how the run ends without a start, as `server/program-check.ts` decides it. */
-async function allowed(program: string): Promise<{ ok: true; path: string } | { ok: false; end: GroupRunEnd }> {
-  // A bare name is Paseo's CLI, which the spawn looks up on PATH until it goes through the check too.
-  if (!isAbsolute(program)) return { ok: true, path: program };
-  const check = await checkProgram({ program, uid: process.getuid?.() });
+/**
+ * The path to start and its argv[0], or how the run ends without a start, as `server/program-check.ts` decides it. A
+ * bare name is looked up on the PATH the program gets, so the lookup and the start see the same one.
+ */
+async function allowed(
+  spec: GroupRunSpec,
+): Promise<{ ok: true; path: string; found: string } | { ok: false; end: GroupRunEnd }> {
+  const check = await checkProgram({
+    program: spec.program,
+    pathValue: allowedVariables(spec.daemonEnv, spec.allowedEnv).PATH,
+    uid: process.getuid?.(),
+  });
   if (check.ok) return check;
   return {
     ok: false,

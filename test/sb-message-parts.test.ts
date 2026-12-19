@@ -20,10 +20,11 @@ import type { TurnAfter } from "../server/switchboard/run-decision";
 import { ThreadState } from "../server/switchboard/thread-state";
 import { DataFolder } from "../server/data-dir";
 import { doneText } from "../server/switchboard/texts";
-import type { PaseoCalls } from "../server/stop";
 import { RATE_LIMIT_MAX, settingsSchema, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
-import { fakeReads } from "./switchboard/fake-reads";
+import type { Host } from "./fake-host";
+import { hostReads, type HostReads } from "./switchboard/host-reads";
+import { addAgent } from "./switchboard/stage2";
 import { propertyOptions } from "./property";
 
 // ---------------------------------------------------------------------------------------------
@@ -470,27 +471,44 @@ test("property: the text names the header variables, never a badge, the token or
   );
 });
 
-test("readInstructions reads the settings, the workspace's project and Paseo's projects: null for an invalid document or a workspace without a project, and a read that fails rejects with its error, for the caller's log line", async () => {
+test("readInstructions reads the settings, the workspace's project and Paseo's projects: null for an invalid document or a workspace without a project, and a read that fails rejects with its error, for the caller's log line", async (t) => {
   const values = settings();
-  const good = {
-    settings: async () => ({ state: "ready" as const, values }),
-    workspaceProject: async () => ({ ok: true as const, value: ALPHA.projectId as string | null }),
-    projects: async () => ({ ok: true as const, value: PROJECTS }),
+  /** The reads on a host where ws-alpha is a workspace of Alpha and Paseo lists PROJECTS, changed by `over`. */
+  const readsWith = async (over: (host: Host) => void | Promise<void>) => {
+    const { host, reads } = await hostReads(t);
+    for (const p of PROJECTS) {
+      host.projects.set(p.projectId, {
+        projectId: p.projectId,
+        name: p.projectDisplayName,
+        rootPath: p.projectRootPath,
+      });
+    }
+    host.workspaces.set("ws-alpha", {
+      id: "ws-alpha",
+      projectId: ALPHA.projectId,
+      projectName: ALPHA.projectDisplayName,
+      cwd: ALPHA.projectRootPath,
+      archivedAt: null,
+    });
+    await host.setSettings(values);
+    await over(host);
+    return reads;
   };
-  assert.equal(await readInstructions(fakeReads(good), "ws-alpha"), instructionsFor(values, ALPHA.projectId, PROJECTS));
+  const read = async (over: (host: Host) => void | Promise<void>) =>
+    readInstructions(await readsWith(over), "ws-alpha");
+  assert.equal(await read(() => {}), instructionsFor(values, ALPHA.projectId, PROJECTS));
   const failing = new Error("canary");
   for (const over of [
-    { settings: async () => ({ state: "invalid" as const }) },
-    { workspaceProject: async () => ({ ok: true as const, value: null }) },
+    (host: Host) => host.setSettings({ stage2Enabled: "yes" }),
+    (host: Host) => void host.workspaces.delete("ws-alpha"),
   ]) {
-    assert.equal(await readInstructions(fakeReads({ ...good, ...over }), "ws-alpha"), null);
+    assert.equal(await read(over), null);
   }
-  for (const over of [
-    { settings: async () => ({ state: "unread" as const, error: failing }) },
-    { workspaceProject: async () => ({ ok: false as const, error: failing }) },
-    { projects: async () => ({ ok: false as const, error: failing }) },
-  ]) {
-    await assert.rejects(readInstructions(fakeReads({ ...good, ...over }), "ws-alpha"), failing);
+  for (const call of ["settings.read", "workspace.refresh", "projects.list"] as const) {
+    await assert.rejects(
+      read((host) => void (host.fail[call] = failing)),
+      failing,
+    );
   }
 });
 
@@ -624,46 +642,54 @@ const QUIET = new Set([
   "inactive",
 ]);
 
-const PASEO = {} as PaseoCalls;
-
 /** The part's count of replies with nothing counted yet: every case's record counts as it stands. */
 const NO_COUNTS = ThreadState.open(
   new DataFolder(join(mkdtempSync(join(tmpdir(), "av-sb-done-")), "data"), { land: (write) => write() }),
 );
 
-async function runDone(c: DoneCase): Promise<{ decision: DoneDecision; agentRead: boolean; settingsRead: boolean }> {
+/**
+ * `decideDone` on case `c`, with Paseo as the fake host has it: the message agent in a workspace of the case's place,
+ * its record and status as the case says, and the settings stored or their read failing.
+ */
+async function runDone(
+  c: DoneCase,
+  { host, module, paseo }: HostReads,
+): Promise<{ decision: DoneDecision; agentRead: boolean; settingsRead: boolean }> {
   let stopped = c.stopped === "from-start";
   let agentRead = false;
   let settingsRead = false;
   const unreadError = new Error("canary-unread");
-  const reads = fakeReads({
-    agent: async (id) => {
-      assert.equal(id, AGENT);
+  host.agents.clear();
+  host.workspaces.clear();
+  if (c.agentRead === "archived" || c.agentRead === "open") {
+    const record = RECORDS[c.recordNow];
+    addAgent(host, AGENT, c.place === "none" ? null : { id: c.place === "target" ? TO : FROM, name: "Web-shop" }, {
+      // Paseo keeps metadata as JSON.
+      metadata: record === undefined ? {} : { [THREAD_KEY]: JSON.parse(JSON.stringify(record)) },
+      archivedAt: c.agentRead === "archived" ? "2026-12-04T09:00:00.000Z" : null,
+      running: c.status === "running",
+    });
+  }
+  if (c.settingsState === "invalid") await host.setSettings({ stage2Enabled: "yes" });
+  else await host.setSettings(SETTINGS_VALUES.get(`${c.active}/${c.stage2}/${c.rule}/${c.archiveWhenDone}`)!);
+  host.paced.by = async (call) => {
+    if (call.op === "agent.refresh") {
+      assert.equal(call.id, AGENT);
       agentRead = true;
-      if (c.agentRead === "unread") return { state: "unread", error: unreadError };
-      if (c.agentRead === "unknown") return { state: "unknown" };
-      const record = RECORDS[c.recordNow];
-      return {
-        state: c.agentRead,
-        project: c.place === "none" ? null : { id: c.place === "target" ? TO : FROM, name: "Web-shop" },
-        metadata: record === undefined ? {} : { [THREAD_KEY]: record },
-        agent: { id: AGENT, status: c.status } as never,
-      };
-    },
-    settings: async () => {
+      if (c.agentRead === "unread") throw unreadError;
+    }
+    if (call.op === "settings.read") {
       settingsRead = true;
       if (c.stopped === "during-settings-read") stopped = true;
-      if (c.settingsState === "unread") return { state: "unread", error: unreadError };
-      if (c.settingsState === "invalid") return { state: "invalid" };
-      return { state: "ready", values: SETTINGS_VALUES.get(`${c.active}/${c.stage2}/${c.rule}/${c.archiveWhenDone}`)! };
-    },
-  });
+      if (c.settingsState === "unread") throw unreadError;
+    }
+  };
   const counts = await NO_COUNTS;
   const deps: DoneDecisionDeps = {
     threads: () => counts,
-    reads: (paseo) => {
-      assert.equal(paseo, PASEO, "the reads use the Paseo handle the hook gave");
-      return reads;
+    reads: (handed) => {
+      assert.equal(handed, paseo, "the reads use the Paseo handle the hook gave");
+      return module.on(handed);
     },
     secret: () => (c.secret === "present" ? SECRET : null),
     stopped: () => stopped,
@@ -675,11 +701,12 @@ async function runDone(c: DoneCase): Promise<{ decision: DoneDecision; agentRead
     turnId: "t1",
     outcome: { kind: c.outcome },
   } as unknown as TurnAfter;
-  const decision = await decideDone(deps, event, PASEO);
+  const decision = await decideDone(deps, event, paseo);
   return { decision, agentRead, settingsRead };
 }
 
-test("decideDone on every combination of its inputs: one reason each, the agent read only after the snapshot, the settings last", async () => {
+test("decideDone on every combination of its inputs: one reason each, the agent read only after the snapshot, the settings last", async (t) => {
+  const onHost = await hostReads(t);
   let cases = 0;
   const reasons = new Set<string>();
   for (const c of product({
@@ -699,7 +726,7 @@ test("decideDone on every combination of its inputs: one reason each, the agent 
   })) {
     cases++;
     const expected = expectedDone(c);
-    const { decision, agentRead, settingsRead } = await runDone(c);
+    const { decision, agentRead, settingsRead } = await runDone(c, onHost);
     const label = JSON.stringify(c);
     const got = decision.archive ? "archive" : decision.reason;
     if (got !== expected.reason) assert.fail(`${label}: ${got}, expected ${expected.reason}`);

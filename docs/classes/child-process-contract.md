@@ -29,7 +29,8 @@ succeeded: `readListed` in `server/switchboard/reads.ts` for the list, `createSc
   time limit the run's pipes are released, also when a setsid helper holds them", "server/child-run.ts hands out a
   run's result and a cancel, nothing that starts a process", "a child that runs past its deadline ends at it, not
   before, on the lifetime's clock: both runners" (`test/child-run.test.ts`)
-- B4, B23, B26 (the program check before each start, `server/program-check.ts`), PC2, PC3
+- B4, B23, B26 (the program check before each start, `server/program-check.ts`), PC2, PC3, PC8 (Paseo's CLI through
+  that check)
 - LG3 (`test/plugin.test.ts`)
 - SC5 (`test/sb-rules.test.ts`)
 - PC1, PC6 (`test/sb-paseo-cli.test.ts`)

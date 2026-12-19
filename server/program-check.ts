@@ -38,9 +38,12 @@ export interface ProgramRequest {
   uid: number | undefined;
 }
 
-/** The answer: the absolute path to start, a refusal naming the part and why, or a program that is not there. */
+/**
+ * The answer: the absolute path to start (`path`, the checked file) with the path as written or, for a bare name, as
+ * found on PATH (`found`, the program's argv[0]); a refusal naming the part and why; or a program that is not there.
+ */
 export type ProgramCheck =
-  | { ok: true; path: string }
+  | { ok: true; path: string; found: string }
   | { ok: false; kind: "refused"; path: string; reason: string }
   | { ok: false; kind: "notFound"; code: string };
 
@@ -157,7 +160,7 @@ async function checkFile(path: string, uid: number, facts: FileFacts): Promise<P
   const file = await facts.lstat(real.path);
   if (!file.ok) return partFailed(real.path, file.code);
   const judged = judgeFile(real.path, file, uid);
-  return judged.ok ? { ok: true, path: real.path } : judged.check;
+  return judged.ok ? { ok: true, path: real.path, found: path } : judged.check;
 }
 
 /** Whether `name` names a program on PATH: no folder, not empty. */

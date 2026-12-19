@@ -13,7 +13,7 @@ import { DataFolder } from "../server/data-dir";
 import { logLine } from "../server/log-text";
 import { CLI_LIMITS, PaseoCli } from "../server/paseo-cli";
 import { Lifetime } from "../server/lifetime";
-import { PluginStop, type PaseoCalls } from "../server/stop";
+import { PluginStop } from "../server/stop";
 import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
 import { KeyFolder } from "../server/switchboard/key-folder";
@@ -38,6 +38,7 @@ import { createHarness, until, boundChecked } from "./harness";
 import { manualClock } from "./manual-clock";
 import { allowed, answer, createHost, prompt, startPart, wallAt, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
+import { hostReads, paseoOf } from "./switchboard/host-reads";
 import { freePort } from "./switchboard/stage2";
 import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
 
@@ -525,33 +526,10 @@ test("keys that do not belong together are logged as such, holding neither value
   assert.deepEqual(files(), before, "nothing changed in the private folder");
 });
 
-/** Paseo as the part's handlers get it from the fake host: through `PluginStop.host`. */
-async function wrapped(host: Host, stop: PluginStop): Promise<PaseoCalls> {
-  let paseo!: PaseoCalls;
-  stop.host(host.server).handle(tokenStatusRpc, (_input, context) => {
-    paseo = context.paseo;
-    return { set: false, usable: false };
-  });
-  await host.rpc(tokenStatusRpc.name, {});
-  return paseo;
-}
-
 // docs/classes/more-than-linear-work.md: an agent writes its answer and nothing else bounds it, so the read bounds it
 // before the protocol or anything else reads it.
 test("a run's first answer is read no further than ANSWER_MAX code units, never splitting a character", async (t: TestContext) => {
-  const host = createHost();
-  const stop = new Lifetime();
-  t.after(() => stop.end());
-  const reads = createReads({
-    settings: stop.host(host.server).registerSettings(settingsDefinition),
-    cli: new PaseoCli({
-      lifetime: stop,
-      env: {},
-      runner: inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined }).runner,
-    }),
-    limits: DEFAULT_LIMITS,
-    time: stop,
-  }).on(await wrapped(host, stop));
+  const { host, reads } = await hostReads(t);
   seedRun(host);
   const run = host.agents.get("run-1")!;
   const read = async (text: string) => {
@@ -581,7 +559,7 @@ test(
     const host = createHost();
     const stop = new Lifetime();
     t.after(() => stop.end());
-    const paseo = await wrapped(host, stop);
+    const paseo = await paseoOf(host, stop);
     const fake = inProcessPaseo({
       now: () => new Date().toISOString(),
       begin: () => new Promise<void>(() => undefined),
