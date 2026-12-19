@@ -384,9 +384,9 @@ An account's card reads its general checks once (`accountState`) and per model o
 
 **Test:**
 
-- "B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in a fixed
-  budget: 1000, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000
-  and 100000 services; 1000, 3000 and 10000 projects, boxes, jobs and names sent" (`underOnLongList` in
+- "B24: the Boxes tab's Claude card, services line and New Box check at the schema's limits are made in linear time:
+  100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000, 10000 and
+  100000 services; 1000 and 10000 projects, boxes, jobs and names sent" (`linearOnLongList` in
   `test/linear-cost.ts`)
 
 The tab's screen (`client/boxes-screen.tsx`) has no automated test: that it draws these views, that *Preview*
