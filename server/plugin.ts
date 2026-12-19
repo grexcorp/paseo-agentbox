@@ -1,4 +1,5 @@
-import { anySignal, timeoutSignal } from "./signal";
+import { anySignal, Lifetime, timeoutSignal, timerDelay } from "./lifetime";
+import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -17,7 +18,7 @@ import {
   statusRpc,
   testConnectionRpc,
   trustRpc,
-  type ConnectionTestResult,
+  type ConnectionTestAnswer,
 } from "../shared/rpc";
 import {
   assignedServices,
@@ -49,7 +50,7 @@ import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
 import { PaseoCli } from "./paseo-cli";
-import { answerWithin, laterClock, PluginStop, PluginStoppedError, type PaseoCalls, type Timer } from "./stop";
+import { answerWithin, PluginStoppedError, errorText, RpcError, type PaseoCalls, type Timer } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -82,6 +83,12 @@ export interface PluginDeps {
   /** Replaces the Infisical client, for tests. */
   createApi?: (settings: Settings) => VaultApi & Pick<InfisicalClient, "listServices">;
   hostId?: string;
+  /**
+   * The one clock the plugin runs on (`server/time.ts`): the real one by default, the manual one in tests. Its lifetime
+   * (`server/lifetime.ts`) runs on it, and so do the other times below unless a test still replaces one of them.
+   */
+  time?: Clock;
+  /** The wall clock in epoch ms; that of `time` by default. */
   now?: () => number;
   daemonEnv?: NodeJS.ProcessEnv;
   /** Where the log lines go, each already on one line (see `logSink`); the console by default. */
@@ -97,7 +104,7 @@ export interface PluginDeps {
   timeLimit?: (ms: number, purpose: TimeLimitPurpose) => TimeLimit;
   /** Runs `upkeep` every `ms` and returns what cancels it; replaceable for tests. */
   every?: (ms: number, upkeep: () => void) => () => void;
-  /** Runs `run` once after `ms` and returns what cancels it; replaceable for tests. */
+  /** Runs `run` once after `ms` on `time` and returns what cancels it; replaceable for tests. */
   later?: (ms: number, run: () => void) => () => void;
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
@@ -105,7 +112,7 @@ export interface PluginDeps {
   claudeAwaited?: (step: string) => void | Promise<void>;
   /** Replaces the Switchboard part, for tests. */
   switchboard?: typeof createSwitchboard;
-  /** Runs `fire` once a request's budget of `ms` has passed and returns what cancels it; replaceable for tests. */
+  /** Runs `fire` once a request's budget of `ms` has passed on `time` and returns what cancels it; replaceable for tests. */
   budgetTimer?: Timer;
 }
 
@@ -161,7 +168,7 @@ function connectionProblems(s: Settings): string[] {
   return problems;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms: number, message: LogText): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new VaultUnavailableError(message)), ms);
@@ -175,12 +182,12 @@ function budget(ms: number): TimeLimit {
   return { signal: controller.signal, clear: () => clearTimeout(timer) };
 }
 
-function later(ms: number, run: () => void): () => void {
-  // Timers longer than about 24.8 days overflow; a week's reset is within that.
-  const timer = setTimeout(run, Math.min(Math.max(0, ms), 2 ** 31 - 1));
-  timer.unref?.();
-  return () => clearTimeout(timer);
-}
+/** Runs `run` once after `ms` on `clock`'s timer. */
+const laterOn =
+  (clock: Clock): Timer =>
+  (ms, run) =>
+    // Timers longer than about 24.8 days overflow; a week's reset is within that.
+    clock.timer(timerDelay(ms), run);
 
 function every(ms: number, upkeep: () => void): () => void {
   const timer = setInterval(upkeep, ms);
@@ -189,7 +196,7 @@ function every(ms: number, upkeep: () => void): () => void {
 }
 
 /** `promise`, or a `VaultUnavailableError` with `message` once `signal` aborts. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal, message: string): Promise<T> {
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal, message: LogText): Promise<T> {
   promise.catch(() => undefined);
   if (signal.aborted) return Promise.reject(new VaultUnavailableError(message));
   let onAbort!: () => void;
@@ -234,26 +241,30 @@ interface WorkspaceInfo {
 }
 
 export function createPlugin(server: PluginServerContext, deps: PluginDeps = {}): () => Promise<void> {
-  const now = deps.now ?? Date.now;
+  const time = deps.time ?? REAL_CLOCK;
+  const now = deps.now ?? (() => time.wall().getTime());
   /** The plugin's own log lines and the `log` of its parts, each built in server/log-text.ts. */
   const log = logSink(deps.log);
   const daemonEnv = deps.daemonEnv ?? process.env;
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
   const timeLimit = deps.timeLimit ?? budget;
-  /** `later` as a clock: the hook handlers that end at their bound through it are measured on it (`HookShare.clock`). */
-  const onLater = laterClock(deps.later ?? later);
+  /**
+   * `time`, with `later`'s timers where a test still replaces `later`: the hook handlers that end at their bound through
+   * `later` are measured on it (`HookShare.clock`), the lifetime's clock unless replaced.
+   */
+  const onLater: Clock = { now: () => time.now(), wall: () => time.wall(), timer: deps.later ?? laterOn(time) };
   /** The settings as applied and the Infisical connection made from them; replaced, never changed. */
   let connection: Connection | null = null;
   /**
-   * The plugin's stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
+   * The plugin's lifetime with its stop. Everything goes to Paseo through `host` (RPCs, hooks, settings, the usage
    * source, notifications) and every file is written through `data`, so the stop is enforced there.
    */
-  const stop = new PluginStop({ timer: deps.budgetTimer, log });
+  const stop = new Lifetime({ clock: time, budgetTimer: deps.budgetTimer, log });
   const host = stop.host(server);
   /** The connection launches decide with: none once the plugin is stopping. */
   const forLaunches = (): Connection | null => (stop.begun ? null : connection);
   const lock = new HostLock();
-  const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, now, log);
+  const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, stop, now, log);
   const settingsHandle = host.registerSettings(settingsDefinition);
   // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
   host.registerSettings(boxGroupsDefinition);
@@ -264,9 +275,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const credentials = new CredentialStore(data);
   let credentialGeneration = 0;
   const untrusted = new UntrustedStore(data);
-  // The box command comes from the daemon's environment only, never from the settings. The stop's
-  // signal kills its runs under way and keeps new ones from starting.
-  const boxCommand = new BoxCommand({ daemonEnv, signal: stop.signal });
+  // The box command comes from the daemon's environment only, never from the settings. Its runs' deadlines are the
+  // lifetime's; the stop kills its runs under way and keeps new ones from starting.
+  const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
   const boxes = new BoxSource({ command: boxCommand, log, now });
   const boxActions = new BoxActions({ command: boxCommand, log, now });
   const workspaces = new Map<string, WorkspaceInfo>();
@@ -282,7 +293,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // Answered the way launches answer it; a workspace that cannot be told gets no account.
     workspace: async (paseo, workspaceId) => {
       try {
-        const ws = await withTimeout(resolveWorkspace(paseo, workspaceId), 5_000, "timeout");
+        const ws = await withTimeout(resolveWorkspace(paseo, workspaceId), 5_000, logLine`timeout`);
         return { projectId: ws.projectId, projectName: ws.projectName, untrusted: ws.untrusted };
       } catch {
         return null;
@@ -474,7 +485,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   async function isUntrusted(paseo: PaseoCalls, workspaceId: string): Promise<boolean> {
     try {
-      return (await withTimeout(resolveWorkspace(paseo, workspaceId), 5_000, "timeout")).untrusted;
+      return (await withTimeout(resolveWorkspace(paseo, workspaceId), 5_000, logLine`timeout`)).untrusted;
     } catch {
       return untrusted.ready().then(
         () => untrusted.has(workspaceId),
@@ -490,7 +501,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       return { ...cached, untrusted: cached.untrusted || untrusted.has(workspaceId) };
     }
     const ws = await paseo.workspaces.ref(workspaceId).refresh();
-    if (!ws) throw new VaultUnavailableError(`Workspace ${workspaceId} not found`);
+    if (!ws) throw new VaultUnavailableError(logLine`Workspace ${outside(workspaceId)} not found`);
     const metadata = (ws.metadata ?? {}) as Record<string, unknown>;
     const info: WorkspaceInfo = {
       projectId: ws.projectId,
@@ -540,14 +551,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // Set once the settings are loaded; decides what a failure does.
     let entry: Connection | null = null;
     try {
-      await untilAborted(initialLoad, limit.signal, "settings not loaded").catch(() => undefined);
+      await untilAborted(initialLoad, limit.signal, logLine`settings not loaded`).catch(() => undefined);
       entry = forLaunches();
       if (!entry) return null;
       const work = (async () => {
-        const lease = await lock.shared(limit.signal);
-        // Past the budget the launch gives up and its lease ends, so from then on it changes no
+        // Past the budget the launch gives up and its lease ends with the limit, so from then on it changes no
         // session state (see `SessionManager.acquire`); a fetch it started keeps a lease of its own.
-        limit.signal.addEventListener("abort", () => lease.release(), { once: true });
+        const lease = await lock.shared(limit.signal);
         try {
           const ws = await resolveWorkspace(paseo, workspaceId);
           projectId = ws.projectId;
@@ -561,7 +571,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           const { session, connection: used } = granted;
           const settings = used.settings;
           if (!settings.proxyUrl || proxyUrlProblem(settings.proxyUrl)) {
-            throw new VaultUnavailableError("Set a valid proxy URL in the Agent Vault settings");
+            throw new VaultUnavailableError(logLine`Set a valid proxy URL in the Agent Vault settings`);
           }
           const caFile = await caFileFor(settings);
           return { session, projectId: ws.projectId, settings, caFile };
@@ -572,7 +582,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       const result = await untilAborted(
         work,
         limit.signal,
-        `Agent Vault did not answer within ${Math.round(hookBudget / 1000)} s`,
+        logLine`Agent Vault did not answer within ${outside(Math.round(hookBudget / 1000))} s`,
       );
       if (!result) return null;
       const built = buildEnv(
@@ -590,10 +600,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (built.warning) manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
     } catch (error) {
-      const message = messageOf(error);
-      if (projectId) manager.recordError(projectId, message);
+      if (projectId) manager.recordError(projectId, errorText(error));
       log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
-      if (entry?.settings.onFailure === "block") throw new Error(`Agent Vault: ${message}`);
+      if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agent Vault: ${errorText(error)}`);
       return null;
     } finally {
       limit.clear();
@@ -687,7 +696,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     data,
     stop,
     cli: new PaseoCli({ stop, env: daemonEnv }),
-    now: () => new Date(now()),
     log,
   });
 
@@ -698,7 +706,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         await withTimeout(
           refresh ? vault.catalog.refresh() : vault.catalog.get(60_000),
           hookBudget,
-          "Infisical did not answer within 10 s",
+          logLine`Infisical did not answer within 10 s`,
         );
       } catch {
         // The snapshot carries the error.
@@ -719,7 +727,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   host.handle(statusRpc, async ({ projectId, workspaceId }, { paseo }) => {
     const vault = connection?.vault;
-    if (vault) await withTimeout(vault.catalog.get(60_000), 5_000, "timeout").catch(() => undefined);
+    if (vault) await withTimeout(vault.catalog.get(60_000), 5_000, logLine`timeout`).catch(() => undefined);
     manager.prune();
     return {
       ...manager.status(projectId, connection),
@@ -768,19 +776,21 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   // A second click while a test runs gets the same result, not a second login, unless the settings
   // or the stored credentials changed since that run began.
-  let testRun: { key: string; promise: Promise<ConnectionTestResult> } | null = null;
+  let testRun: { key: string; promise: Promise<ConnectionTestAnswer> } | null = null;
   host.handle(testConnectionRpc, async () => {
     // Read the saved document rather than the applied copy, so a test right after a save checks
     // what was saved.
     const state = await settingsHandle.read();
     const key = JSON.stringify([state.revision, credentialGeneration]);
     if (testRun?.key !== key) {
-      const promise: Promise<ConnectionTestResult> = (async () => {
-        if (state.status !== "ready") throw new Error("The settings document is invalid; fix or reset it first");
+      const promise: Promise<ConnectionTestAnswer> = (async () => {
+        if (state.status !== "ready")
+          throw new RpcError(logLine`The settings document is invalid; fix or reset it first`);
         const values = state.values as Settings;
         const result = await runConnectionTest(values, {
           hostId: manager.hostId,
           now,
+          clock: time,
           // The CA the test fetched is as good as one fetched in the background.
           onCa: values.caFile ? undefined : (proxyUrl, ca) => proxyCa.store(proxyUrl, ca).catch(() => undefined),
           readCredentials: (settings) => credentials.read(settings),
@@ -810,7 +820,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;
-    if (!asked) throw new Error("The settings are not loaded yet");
+    if (!asked) throw new RpcError(logLine`The settings are not loaded yet`);
     if (dismissChange) await proxyCa.dismissChange();
     if (refresh && !asked.caFile && asked.proxyUrl && !proxyUrlProblem(asked.proxyUrl)) {
       await proxyCa.refresh(asked.proxyUrl, { fresh: true }).catch(() => undefined);
@@ -882,8 +892,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     credentialChange(async () => {
       const state = await settingsHandle.read();
       if (state.status === "ready" && credentials.setByHand(state.values as Settings)) {
-        throw new Error(
-          "The credential files are set by hand under Advanced. Clear both paths there to store the credentials here.",
+        throw new RpcError(
+          logLine`The credential files are set by hand under Advanced. Clear both paths there to store the credentials here.`,
         );
       }
       // Refused values change nothing: checked before the old client is set aside.
@@ -941,7 +951,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const reading = new Promise<Awaited<ReturnType<typeof settingsHandle.read>>>((resolve) =>
       resolve(settingsHandle.read()),
     );
-    const state = await untilAborted(reading, deadline.signal, "settings not read in time")
+    const state = await untilAborted(reading, deadline.signal, logLine`settings not read in time`)
       .catch(() => null)
       .finally(() => {
         deadline.release();
@@ -994,15 +1004,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       ]);
       return r;
     });
-    const r = await untilAborted(revoking, limit.signal, "timeout").catch(() => null);
+    const r = await untilAborted(revoking, limit.signal, logLine`timeout`).catch(() => null);
     // RPCs and hooks under way end first, then the writes they handed in (the proxy CA, untrusted
     // workspaces, Claude account checks), so the next start reads them; the Switchboard part closes
     // meanwhile. What is still under way when the time is up writes nothing and changes nothing in
     // Paseo once the stop is over.
     const written = stop.idle().then(() => Promise.all([proxyCa.idle(), untrusted.idle()]));
-    await untilAborted(Promise.all([written, claude.stop(), switchboard.close()]), limit.signal, "timeout").catch(
-      () => undefined,
-    );
+    await untilAborted(
+      Promise.all([written, claude.stop(), switchboard.close()]),
+      limit.signal,
+      logLine`timeout`,
+    ).catch(() => undefined);
     limit.clear();
     if (!r) {
       // The report never waits for the settings: the turn's decision if it is made, otherwise

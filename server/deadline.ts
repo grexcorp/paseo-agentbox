@@ -1,19 +1,24 @@
-// The one home of every remaining time: a deadline started with a time limit, on the monotonic clock, as the timers
-// of a request's share are, so a wall clock set back never lengthens it. Once it has run out it fails closed: no
-// limit is given (`limit` throws), no call starts (`run` rejects without calling), a signal is already aborted. There
-// is no floor: a remaining time is never raised to a least amount after the deadline, as a floor once let fast calls
-// begin, decide and write on after their limit (docs/classes/request-without-deadline.md). The one named exception is
-// `cleanup`, a fixed time for clean-up that must run after the deadline (revoking the connection test's session).
-// It reads its time and sets its timers through a `Clock` (`server/time.ts`), the real one unless a test hands in
-// another; `test/deadline-source.test.ts` keeps every other clock reading out of `server/` and `shared/`.
+// The remaining time of the plugin's lifetime (`Lifetime.deadline` in `server/lifetime.ts`): a deadline started with a
+// time limit, on the monotonic clock, as the timers of a request's share are, so a wall clock set back never lengthens
+// it. Once it has run out it fails closed: no limit is given (`limit` throws), no call starts (`run` rejects without
+// calling), a signal is already aborted. There is no floor: a remaining time is never raised to a least amount after
+// the deadline, as a floor once let fast calls begin, decide and write on after their limit
+// (docs/classes/request-without-deadline.md). The one named exception is `cleanup`, a fixed time for clean-up that must
+// run after the deadline (revoking the connection test's session). It reads its time and sets its timers through a
+// `Clock` (`server/time.ts`), the real one unless a test hands in another; `test/deadline-source.test.ts` keeps every
+// other clock reading out of `server/` and `shared/`.
 import { REAL_CLOCK, type Clock } from "./time";
+import { logLine } from "./log-text";
+
+/** `DeadlineError`'s text, which an answer shows (`errorText` in server/stop.ts). */
+export const TIME_RAN_OUT = logLine`The time limit ran out`;
 
 /** What a deadline answers once it has run out, or once a call's limit under it has passed: a fixed text. */
 export class DeadlineError extends Error {
   /** The limit the call ran under, in ms: 0 when it was not started because the deadline had run out. */
   readonly ms: number;
   constructor(ms: number) {
-    super("The time limit ran out");
+    super(TIME_RAN_OUT);
     this.name = "DeadlineError";
     this.ms = ms;
   }
@@ -50,9 +55,9 @@ export class Deadline {
     return new Deadline(Infinity, clock);
   }
 
-  /** Whether it has run out. */
+  /** Whether it has run out: also at once for an end that is no number (started with `NaN`), so it fails closed. */
   get passed(): boolean {
-    return this.fired || this.clock.now() >= this.end;
+    return this.fired || !(this.clock.now() < this.end);
   }
 
   /** The ms left, 0 once it has run out; never raised to a least amount. */

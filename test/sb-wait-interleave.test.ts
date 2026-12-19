@@ -22,7 +22,7 @@ import { setTokenRpc, jobStatusRpc } from "../shared/switchboard/rpc";
 import { settingsSchema, turnOff, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
-import { createHost, spyKeys, startPart, type Host, type PacedCall } from "./switchboard/harness";
+import { createHost, spyKeys, startPart, wallAt, type Host, type PacedCall } from "./switchboard/harness";
 import { NOW, addAgent, send, type Reply } from "./switchboard/stage2";
 import { ALPHA, BETA, ready } from "./switchboard/stage3";
 
@@ -434,7 +434,7 @@ const KEY_FLOWS: KeyFlow[] = [
 async function readyForKeys(t: TestContext, flow: KeyFlow, seen: (call: PacedCall) => Promise<void>) {
   const host = createHost();
   let doc = settingsSchema.parse(flow.doc);
-  const part = await startPart(t, { host, settings: doc, deps: { now: () => new Date(NOW) } });
+  const part = await startPart(t, { host, settings: doc, time: wallAt(() => new Date(NOW)) });
   await until(async () => (await status(host)) === stateOf(doc), "the job is where the document says");
   let holding = true;
   let release: (() => void) | null = null;

@@ -12,7 +12,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { jobStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo, installFakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
-import { createHost } from "./switchboard/harness";
+import { createHost, wallAt } from "./switchboard/harness";
 import { until } from "./harness";
 import { NOW, addAgent, badgeOf, send, start } from "./switchboard/stage2";
 import {
@@ -689,7 +689,7 @@ test("right after a restart, the settings screen's delete waits for the first bi
     rateLimitPerHour: 100,
     agentSchedules: ALPHA_ON,
   };
-  await start(t, settings, { now: first.time.now }, { host: first.host, env: first.env, exec });
+  await start(t, settings, {}, { host: first.host, env: first.env, exec, time: wallAt(first.time.now) });
   assert.deepEqual(await first.host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
   assert.deepEqual(
     paseo.schedules.map((s) => s.id),

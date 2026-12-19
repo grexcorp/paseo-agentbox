@@ -7,7 +7,7 @@ import { createPlugin, logSink } from "../server/plugin";
 import type { LogText } from "../server/log-text";
 import { LOG_LINE_MAX, LOG_PART_MAX, messageOf } from "../shared/one-line";
 import { settingsDefinition, type Settings } from "../shared/settings";
-import { timeoutSignal } from "../server/signal";
+import { timeoutSignal } from "../server/lifetime";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import {
@@ -18,10 +18,12 @@ import {
   openRequest,
   replaceSettingsRead,
   settle,
+  settlesWithin,
   until,
   waitAsLongAgain,
   boundChecked,
 } from "./harness";
+import { manualClock } from "./manual-clock";
 import { shippedSources } from "./sources";
 import { nodesIn, parseSource, propertyName } from "./source-code";
 import ts from "typescript";
@@ -241,6 +243,23 @@ test("block mode refuses the launch with a clear message", async () => {
     /^Error: Agent Vault: Cannot read the service catalog/,
   );
   mock.failAll = null;
+  await stop();
+});
+
+test("block mode refuses the launch with an error's code or class, never its message", async () => {
+  const { h, stop } = start({ onFailure: "block", defaultServices: ["test-b"] });
+  const ref = h.paseo.workspaces.ref;
+  (h.paseo.workspaces as any).ref = (id: string) => ({
+    ...ref(id),
+    refresh: async () => {
+      throw new Error("open /home/someone/secret-token-x7: denied");
+    },
+  });
+  await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), (error: Error) => {
+    assert.equal(error.message, "Agent Vault: error (Error)");
+    return true;
+  });
+  (h.paseo.workspaces as any).ref = ref;
   await stop();
 });
 
@@ -2401,4 +2420,57 @@ test("review 4: status reports a workspace blocked by its metadata alone as untr
   assert.equal(status.untrusted, true);
   assert.equal((await h.rpc("agent-vault.status", { projectId: "prj-a", workspaceId: "ws-a2" })).untrusted, false);
   await stop();
+});
+
+test("the plugin runs on the time it is given: a hook handler that hands its work on answers at its bound when that time has passed", async (t) => {
+  const { clock, advance } = manualClock();
+  const { h, stop, logs } = start({ projectId: "" }, { time: clock });
+  t.after(stop);
+  const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const workspaces = h.paseo.workspaces;
+  // Paseo's metadata write never answers: only the handler's bound, on the time given, ends its wait.
+  h.paseo.workspaces = {
+    ...workspaces,
+    ref: (id: string) => ({ ...workspaces.ref(id), setMetadata: () => new Promise<never>(() => undefined) }),
+  };
+  let answered = false;
+  const handled = h
+    .runHook("workspace.create.after", { workspace: { id: "ws-a", untrusted: true } })
+    .then(() => (answered = true));
+  advance(2_999);
+  await looked();
+  assert.equal(answered, false, "not before its bound of 3 s has passed on the time given");
+  advance(1);
+  await settlesWithin(handled, "the handler once its bound passed on the time given", 1_000);
+  advance(60_000);
+  await looked();
+  await looked();
+  assert.deepEqual(logs, [], "its bound, measured on the same time, was kept");
+});
+
+test("work that outlives its lease ends on the plugin's time: a session request that never answers is given up 15 s later on the time given", async (t) => {
+  const { clock, advance } = manualClock();
+  const signals: AbortSignal[] = [];
+  const { h, stop } = start(
+    { defaultServices: ["test-b"] },
+    {
+      time: clock,
+      createApi: (s: Settings) =>
+        mockClient(s, () => ({
+          createSession: (_input, signal) => {
+            if (signal) signals.push(signal);
+            return new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(noAnswer())));
+          },
+        })),
+    },
+  );
+  t.after(stop);
+  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  await until(() => signals.length === 1, "the launch asked for a session");
+  const asked = nth(signals, 0);
+  advance(14_999);
+  assert.equal(asked.aborted, false, "still under way before its 15 s on the time given");
+  advance(1);
+  assert.equal(asked.aborted, true, "given up once its 15 s passed on the time given");
+  await settlesWithin(launch, "the launch", 1_000);
 });

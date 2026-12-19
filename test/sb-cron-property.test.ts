@@ -1,6 +1,6 @@
 // Ported from Switchboard's `test/cron-property.test.ts`; the issue numbers and the glossary are Switchboard's. It
 // also decides that the part's `server/switchboard/cron.ts`, which reads a zone's offset from UTC instead of
-// formatting a clock time (test C9), finds exactly the runs this reference finds with the formatted wall clock.
+// formatting a clock time (invariant C9), finds exactly the runs this reference finds with the formatted wall clock.
 // The minimum-interval check on generated schedules (#47, #88): `POST /schedules` is refused for a
 // too-short interval or a cron expression without a first run exactly when the run times found by a
 // plain reference say so, and accepted otherwise. The reference re-states the glossary ("Minimum
@@ -401,7 +401,12 @@ test("property: POST /schedules refuses a too-short interval or a cron without a
     "a wall-clock time twice": 0,
   };
   let clock = 0;
-  const { host, cli, settle, create } = await ready(t, {}, { now: () => new Date(clock), limits: { cliMs: CLI_MS } });
+  const { host, cli, settle, create } = await ready(
+    t,
+    {},
+    { limits: { cliMs: CLI_MS } },
+    { wall: () => new Date(clock) },
+  );
   let run = 0;
   await fc.assert(
     fc.asyncProperty(scenario, async (c) => {

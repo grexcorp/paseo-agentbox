@@ -1,3 +1,6 @@
+import { logLine } from "./log-text";
+import { RpcError } from "./stop";
+
 /**
  * The host-level lock around sessions. Launches hold it shared; changes that must not interleave
  * with them (connection change, credential change, stop) hold it exclusively. An
@@ -11,18 +14,19 @@ export class HostLock {
   private readonly waiting: Array<{ exclusive: boolean; grant: () => void }> = [];
 
   /**
-   * Waits for a shared lease. When `signal` aborts first, the request leaves the queue and the
+   * Waits for a shared lease that ends once `ends` aborts (a launch's: its time limit), so the lease has no timer of
+   * its own and ends on whatever clock ends the caller. When `ends` aborts first, the request leaves the queue and the
    * promise rejects with `LockWaitAbortedError`; nothing was held then.
    */
-  shared(signal?: AbortSignal): Promise<Lease> {
-    if (signal?.aborted) return Promise.reject(new LockWaitAbortedError());
-    if (!this.exclusiveHeld && this.waiting.length === 0) return Promise.resolve(this.grant());
+  shared(ends: AbortSignal): Promise<Lease> {
+    if (ends.aborted) return Promise.reject(new LockWaitAbortedError());
+    if (!this.exclusiveHeld && this.waiting.length === 0) return Promise.resolve(this.grant(ends));
     return new Promise<Lease>((resolve, reject) => {
       const waiter = {
         exclusive: false,
         grant: () => {
-          signal?.removeEventListener("abort", onAbort);
-          resolve(this.grant());
+          ends.removeEventListener("abort", onAbort);
+          resolve(this.grant(ends));
         },
       };
       const onAbort = () => {
@@ -31,7 +35,7 @@ export class HostLock {
         this.pump();
         reject(new LockWaitAbortedError());
       };
-      signal?.addEventListener("abort", onAbort, { once: true });
+      ends.addEventListener("abort", onAbort, { once: true });
       this.waiting.push(waiter);
     });
   }
@@ -50,10 +54,10 @@ export class HostLock {
     }
   }
 
-  /** @internal */
-  grant(): Lease {
+  /** @internal A lease, ending once `ends` aborts when given. */
+  grant(ends?: AbortSignal): Lease {
     this.holders++;
-    return new Lease(this);
+    return new Lease(this, ends);
   }
 
   /** @internal */
@@ -80,13 +84,20 @@ export class HostLock {
   }
 }
 
-/** A shared hold on the host lock. */
+/**
+ * A shared hold on the host lock. One `HostLock.shared` gives ends with the signal it was asked with; a fork is work that outlives the
+ * lease (a session fetch the launch stops waiting for) and ends in its own turn.
+ */
 export class Lease {
   private held = true;
   private readonly lock: HostLock;
+  private readonly ends: AbortSignal | undefined;
+  private readonly end = () => this.release();
 
-  constructor(lock: HostLock) {
+  constructor(lock: HostLock, ends?: AbortSignal) {
     this.lock = lock;
+    this.ends = ends;
+    ends?.addEventListener("abort", this.end, { once: true });
   }
 
   get active(): boolean {
@@ -106,20 +117,21 @@ export class Lease {
   release(): void {
     if (!this.held) return;
     this.held = false;
+    this.ends?.removeEventListener("abort", this.end);
     this.lock.release();
   }
 }
 
-export class LockWaitAbortedError extends Error {
+export class LockWaitAbortedError extends RpcError {
   constructor() {
-    super("Gave up waiting for the host lock");
+    super(logLine`Gave up waiting for the host lock`);
     this.name = "LockWaitAbortedError";
   }
 }
 
-export class LeaseEndedError extends Error {
+export class LeaseEndedError extends RpcError {
   constructor() {
-    super("The start ran out of time");
+    super(logLine`The start ran out of time`);
     this.name = "LeaseEndedError";
   }
 }

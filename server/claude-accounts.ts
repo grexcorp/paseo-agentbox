@@ -40,7 +40,7 @@ import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
 import { Deadline, DeadlineError } from "./deadline";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { answerWithin, laterClock, type PaseoCalls, type PluginHost, type StopState } from "./stop";
+import { answerWithin, laterClock, RpcError, type PaseoCalls, type PluginHost, type StopState } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
@@ -315,8 +315,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   /**
    * Ends whatever wait the agent has, whichever record it is: only for what ends any wait, a message
-   * to the agent and its archive (a source check sees to it). Once the store has read its files, so a
-   * message or an archive right after a start ends the wait the file holds. Whether it waited.
+   * to the agent and its archive (the lint rule invariant/c12-waiting sees to it). Once the store has read
+   * its files, so a message or an archive right after a start ends the wait the file holds. Whether it
+   * waited.
    */
   async function endWait(agentId: string): Promise<boolean> {
     await ready;
@@ -523,8 +524,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   /**
    * `work`, awaited as one step of a decision about an agent: every await of `onTurnFailed`,
-   * `resumeWaiting`, `accountForOpen` and `goOn` goes through here (a source check sees to it), so a
-   * test can change the settings, write to the agent or begin the stop after each (`ClaudeDeps.awaited`).
+   * `resumeWaiting`, `accountForOpen` and `goOn` goes through here (the lint rule invariant/c12-decision
+   * sees to it), so a test can change the settings, write to the agent or begin the stop after each
+   * (`ClaudeDeps.awaited`).
    */
   async function step<T>(name: string, work: Promise<T>): Promise<T> {
     const result = await work;
@@ -1187,7 +1189,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       await ready;
       const { account } = usageInput.parse(input);
       const entry = settings.accounts.find((a) => a.name === account);
-      if (!entry) throw new Error(`Claude account ${account} is no longer listed`);
+      if (!entry) throw new RpcError(logLine`Claude account ${outside(account)} is no longer listed`);
       if (!probeUrl(settings.gatewayUrl, account)) return { status: "error" as const, error: NO_GATEWAY };
       await check(account);
       return usageReport(entry, settings.activeAccount === account, store.history(account), now(), store.modelChecks());

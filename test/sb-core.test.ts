@@ -12,6 +12,7 @@ import { createPlugin, type PluginDeps } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
 import { logLine } from "../server/log-text";
 import { CLI_LIMITS, PaseoCli } from "../server/paseo-cli";
+import { Lifetime } from "../server/lifetime";
 import { PluginStop, type PaseoCalls } from "../server/stop";
 import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
@@ -34,7 +35,7 @@ import {
 } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until, boundChecked } from "./harness";
-import { allowed, answer, createHost, prompt, startPart, type Host } from "./switchboard/harness";
+import { allowed, answer, createHost, prompt, startPart, wallAt, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { freePort } from "./switchboard/stage2";
 import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
@@ -452,12 +453,11 @@ test("a key folder the part cannot use is logged once, without a path, and chang
   mkdirSync(dir, { recursive: true });
   // A file where the part's folder belongs.
   writeFileSync(join(dir, "switchboard"), "not a folder");
-  const stop = new PluginStop();
+  const stop = new Lifetime({ clock: wallAt(() => new Date(NOW)) });
   const part = createSwitchboard(stop.host(host.server), {
     data: new DataFolder(dir, stop),
     stop,
     cli: new PaseoCli({ stop, env: {} }),
-    now: () => new Date(NOW),
     log: (line) => host.logs.push(line),
   });
   t.after(() => stop.end());
@@ -496,12 +496,11 @@ test("keys that do not belong together are logged as such, holding neither value
   const before = files();
   for (const start of ["first", "second"]) {
     const logs: string[] = [];
-    const stop = new PluginStop();
+    const stop = new Lifetime({ clock: wallAt(() => new Date(NOW)) });
     const part = createSwitchboard(stop.host(host.server), {
       data: new DataFolder(dir, stop),
       stop,
       cli: new PaseoCli({ stop, env: {} }),
-      now: () => new Date(NOW),
       log: (line) => logs.push(line),
     });
     await part.close();
@@ -534,7 +533,7 @@ async function wrapped(host: Host, stop: PluginStop): Promise<PaseoCalls> {
 // before the protocol or anything else reads it.
 test("a run's first answer is read no further than ANSWER_MAX code units, never splitting a character", async (t: TestContext) => {
   const host = createHost();
-  const stop = new PluginStop();
+  const stop = new Lifetime();
   t.after(() => stop.end());
   const reads = createReads({
     settings: stop.host(host.server).registerSettings(settingsDefinition),
@@ -544,6 +543,7 @@ test("a run's first answer is read no further than ANSWER_MAX code units, never 
       exec: inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined }).exec,
     }),
     limits: DEFAULT_LIMITS,
+    time: stop,
   }).on(await wrapped(host, stop));
   seedRun(host);
   const run = host.agents.get("run-1")!;
@@ -572,7 +572,7 @@ test(
   { timeout: 20_000 },
   async (t: TestContext) => {
     const host = createHost();
-    const stop = new PluginStop();
+    const stop = new Lifetime();
     t.after(() => stop.end());
     const paseo = await wrapped(host, stop);
     const fake = inProcessPaseo({
@@ -583,6 +583,7 @@ test(
       settings: stop.host(host.server).registerSettings(settingsDefinition),
       cli: new PaseoCli({ stop, env: {}, exec: fake.exec }),
       limits: { ...DEFAULT_LIMITS, paseoCallMs: 50, cliMs: 50, cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes },
+      time: stop,
     }).on(paseo);
     seedRun(host);
     for (const name of [

@@ -30,28 +30,31 @@ a raised constant fails at the start; the Switchboard part's hook handlers take 
 work may take longer hands it on with `answerWithin` and answers within its bound.
 The Switchboard part's RPCs keep to `rpcMs`; an open past its account's bound decides with what it knows, and nothing
 of it runs later.
-Every remaining time lives in one module, `server/deadline.ts`, on the monotonic time of a `Clock` (`server/time.ts`),
-as the share's timers are (a wall clock set back during a turn once let the turn handler's reads run past
+Every remaining time lives in the plugin's lifetime (`Lifetime` in `server/lifetime.ts`, with its deadlines in
+`server/deadline.ts`), on the monotonic time of the one `Clock` the plugin is given (`PluginDeps.time`,
+`server/time.ts`), as the share's timers are (a wall clock set back during a turn once let the turn handler's reads run past
 `turnAfterMs` and its share): a `Deadline` started with its limit gives each call the smaller of its own limit and
 what is left, and once it has run out it fails closed with no floor (no limit is given, no call begins, a signal is
 already aborted; a floor of 1 ms once let fast reads after `turnAfterMs` decide and write on to twice the turn
 handler's bound, and the connection test's 500 ms let it fetch a session after its total); its one exception is
 `cleanup`, a fixed time for the revoke of the connection test's session after the total.
 The Switchboard part's turn handler, its RPCs (their reads, writes, CLI calls and the wait for the settings applies),
-its open's instructions, an open's Claude account decision and the connection test run on it; a source check
+its open's instructions, an open's Claude account decision and the connection test run on it; the part takes every
+time from the lifetime it is handed (`SwitchboardDeps.stop`: its deadlines, each write's own limit, its dates and
+the retry of a taken port), so it has no clock of its own to replace; a source check
 (`test/deadline-source.test.ts`) fails on `performance.now` or a call `Date.now()` in `server/` or `shared/` outside
 the real time adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the
 tests' manual clock), and on `Math.max(<number literal>, …)` of a difference with a clock reading. The remaining raw
-timers (`setTimeout` in `server/plugin.ts`, `server/signal.ts`, `server/child-run.ts` and `server/stop.ts`) and
-`new Date()` move to the adapter in the later Lifetime tickets; the check does not see them yet.
+timers (`setTimeout` and `setInterval` in `server/plugin.ts`) and `new Date()` move to the
+adapter in the later Lifetime tickets; the check does not see them yet.
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line
 (`boundChecked` in `test/harness.ts`), naming the lines. It is measured on the clock whose timers end the handler at its
-bound: a registration whose handler ends through `later` alone (`answerWithin`) names `laterClock(later)` as
-`HookShare.clock`, so a test whose `later` never fires does not measure the handler against real time; a handler that
-ends on the monotonic clock's time limits, also in part (an agent's open: its launch time limit beside the account
-decision timed by `later`), names none.
+bound: the lifetime's, which its deadline and `Lifetime.answerWithin` end it on; a registration whose handler ends
+through a `later` a test still replaces names a clock with `later`'s timers as `HookShare.clock` (`laterClock(later)`
+in the Claude accounts, the vault's `onLater` in `server/plugin.ts`), so a test whose `later` never fires does not
+measure the handler against real time.
 
 **Covered by:**
 
@@ -61,5 +64,5 @@ decision timed by `later`), names none.
   open whose account decision has passed its bound starts no lookup of the agent's model and no check after it"
   (`test/claude.plugin.test.ts`), "connection test: no step begins after the test's total, while each call answers
   within its step's limit" and "connection test with the default limits on a clock the test moves: no step begins
-  after the total (…)" (`test/connection-test.test.ts`), `test/deadline.test.ts`,
+  after the total (…)" (`test/connection-test.test.ts`), `test/lifetime.test.ts`,
   `test/time.test.ts` and `test/deadline-source.test.ts`

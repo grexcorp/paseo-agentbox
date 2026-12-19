@@ -22,8 +22,11 @@ them from their code, with no list to keep. It prints one line per file, pass or
 with their message, so its output needs no filter. It runs under the lock of `scripts/locked.sh` and may first wait
 for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
-are left to CI: it runs the same checks on every pull request, then the whole suite three more times, each round with a
-new seed. So every random test (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
+are left to CI: it runs `npm run check` and the build check on every pull request. The stress job runs the whole suite
+three times, each round with a new seed, on each push to `main` and every night, not on pull requests: a red round
+there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
+backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. So every random test
+(each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
 inputs, and every test that depends on timing is repeated, with no list of files to keep. The seed is drawn from the
 range `propertyOptions` takes (`randomSeed`, in the same module) and named in the log and in a notice of the run as
 `FC_SEED`;
@@ -170,8 +173,8 @@ one class meet in a line only when they change the same sentence.
 - [stale-async-read](docs/classes/stale-async-read.md): state read at one point of an async flow and used at a later
   one; enforced by the immutable connection (`server/connection.ts`), `server/host-lock.ts`, `server/shared-read.ts`,
   `readCredentials` of `server/infisical.ts`, the `Decided` type of `server/claude-accounts.ts`,
-  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, and source checks in `test/sb-rules.test.ts` and
-  `test/claude.model.test.ts`.
+  `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts` and
+  `test/claude.model.test.ts`, and the lint rules `invariant/c12-decision` and `invariant/c12-waiting`.
 - [outlives-lease](docs/classes/outlives-lease.md): work that outlives its lease or starts after the plugin stopped;
   enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, `BoxCommand`, `PaseoCli`, and a source
   check in `test/sb-rules.test.ts`.
@@ -181,7 +184,8 @@ one class meet in a line only when they change the same sentence.
 - [stop-await-without-deadline](docs/classes/stop-await-without-deadline.md): an await without a deadline in the stop
   path; enforced by `untilAborted` with the stop's signal, and P5's source check (`test/stop.test.ts`).
 - [request-without-deadline](docs/classes/request-without-deadline.md): a request of Paseo with no deadline for the
-  whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `server/deadline.ts`, and
+  whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `Lifetime` in
+  `server/lifetime.ts` with its deadlines (`server/deadline.ts`), and
   the source checks in `test/call-budget.test.ts` and `test/deadline-source.test.ts`.
 - [two-services-one-host](docs/classes/two-services-one-host.md): assignment combinations that end in two services on
   one host; enforced by `expandEntries` and `setSingleService` in `shared/assignment.ts`, with the property tests in
@@ -197,8 +201,8 @@ one class meet in a line only when they change the same sentence.
 - [label-casing-drift](docs/classes/label-casing-drift.md): a label's casing drifting per screen; enforced by
   `titleCase` and `asWritten` in `client/ui-texts.ts`, checked by `test/ui-texts.test.ts` (L6).
 - [secrets-in-messages](docs/classes/secrets-in-messages.md): secrets in errors, logs or RPC answers; enforced by
-  `toError` in `server/infisical.ts`, the `LogText` type of `server/log-text.ts`, `failureOf` in
-  `server/switchboard/texts.ts`.
+  `toError` in `server/infisical.ts`, the `LogText` type of `server/log-text.ts`, `RpcError` and `errorText` of
+  `server/stop.ts`, the answers' error fields in `shared/rpc.ts`, `failureOf` in `server/switchboard/texts.ts`.
 - [outside-text-in-log](docs/classes/outside-text-in-log.md): text from outside in a log line; enforced by `logSink` in
   `server/plugin.ts`, `oneLine` in `shared/one-line.ts`, the `LogText` type of `server/log-text.ts` (LG1 to LG3).
 - [child-process-contract](docs/classes/child-process-contract.md): the contract of a child process built in each
