@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { rpcError } from "../server/switchboard/texts";
 import { instructionsRpc, setTokenRpc } from "../shared/switchboard/rpc";
+import { CAPABILITIES } from "./fake-host";
 import type { FakeProject } from "./switchboard/harness";
 import { BADGE_VARIABLE, badgeOf, freePort, openRequest, start, stored, waitFor } from "./switchboard/stage2";
 
@@ -94,18 +95,6 @@ test("other plugins' texts stay, in their order, before the part's", async (t) =
   assert.equal(opened.appendSystemPrompt.length, 2);
   assert.equal(opened.appendSystemPrompt[0], "Follow the team guide.");
   assert.ok(textOf(opened) !== null);
-});
-
-// Paseo 0.18.2 accepts only its own keys in the result; 0.21.0 adds read-only `capabilities` to the request. The fake
-// checks both as Paseo does.
-const CAPABILITIES = { tools: false, disabledTools: [], appendSystemPrompt: true, mcpServers: false };
-
-test("Paseo 0.18.2: the open gets the badge and the text, and the result has no key 0.18.2 refuses", async (t) => {
-  const { host, open } = await ready(t);
-  const opened = await open("agent-1", ALPHA);
-  assert.equal(opened.env[BADGE_VARIABLE], badgeOf(host, "agent-1"));
-  assert.ok(textOf(opened) !== null);
-  assert.equal("capabilities" in opened, false);
 });
 
 test("Paseo 0.21.0: the open gets the badge and the text, and its read-only capabilities come back unchanged", async (t) => {

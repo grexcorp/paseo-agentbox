@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginNotificationSendInput } from "@getpaseo/plugin/server";
-import { PASEO_VERSION, answer, createHost, prompt, type FakeAgent, type Host } from "./fake-host";
+import { CAPABILITIES, PASEO_VERSION, answer, createHost, prompt, type FakeAgent, type Host } from "./fake-host";
 import { ROOT } from "./sources";
 
 function host(_t: TestContext): Host {
@@ -153,8 +153,7 @@ test("the agent list leaves out agents without a placement", async (t) => {
   assert.deepEqual(ids(await h.paseo.agents.list(EVERYTHING)), ["agent-1"]);
 });
 
-// `agent.open.before` results, checked as Paseo checks them (`checkOpenResult` in the fake): a request a test gives
-// without `capabilities` is checked stricter than Paseo.
+// `agent.open.before` results, checked as Paseo checks them (`checkOpenResult` in the fake).
 const OPEN = {
   agentId: "agent-1",
   workspaceId: "ws-1",
@@ -169,20 +168,17 @@ const OPEN = {
   tools: [],
   env: {},
   mcpServers: {},
+  capabilities: CAPABILITIES,
 };
-const CAPS = { tools: false, disabledTools: [], appendSystemPrompt: true, mcpServers: false };
 
 function hook(h: Host, change: (request: Record<string, any>) => any) {
   h.server.addHook("agent.open.before", async ({ request }) => change(request));
 }
 
-test("an open result with a key Paseo does not know, or a changed target, fails the open", async (t) => {
+test("an open result with a changed target fails the open", async (t) => {
   const h = host(t);
-  hook(h, (request) => ({ ...request, extra: 1 }));
-  await assert.rejects(h.open(OPEN), /unknown keys: extra/);
-  const other = host(t);
-  hook(other, (request) => ({ ...request, cwd: "/projects/beta" }));
-  await assert.rejects(other.open(OPEN), /can only change env/);
+  hook(h, (request) => ({ ...request, cwd: "/projects/beta" }));
+  await assert.rejects(h.open(OPEN), /can only change env/);
 });
 
 test("an agent whose open fails at its create is never registered, and the create fails", async (t) => {
@@ -209,18 +205,18 @@ test("with capabilities, unknown keys are dropped, capabilities are frozen, kept
     const { capabilities: _left, ...rest } = request;
     return { ...rest, extra: 1, env: { A: "1" } };
   });
-  const opened = await h.open({ ...OPEN, capabilities: CAPS });
+  const opened = await h.open(OPEN);
   assert.equal(frozen, true);
   assert.equal("extra" in opened, false);
-  assert.deepEqual([opened.env, opened.capabilities], [{ A: "1" }, CAPS]);
+  assert.deepEqual([opened.env, opened.capabilities], [{ A: "1" }, CAPABILITIES]);
 
   const partial = host(t);
   hook(partial, (request) => ({ ...request, capabilities: { tools: false } }));
-  assert.deepEqual((await partial.open({ ...OPEN, capabilities: CAPS })).capabilities, CAPS);
+  assert.deepEqual((await partial.open(OPEN)).capabilities, CAPABILITIES);
 
   const changed = host(t);
   hook(changed, (request) => ({ ...request, capabilities: { ...request.capabilities, tools: true } }));
-  await assert.rejects(changed.open({ ...OPEN, capabilities: CAPS }), /can only change env/);
+  await assert.rejects(changed.open(OPEN), /can only change env/);
 });
 
 test("Paseo suppresses only a send that opens an agent; any other send is sent", async (t) => {

@@ -12,7 +12,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { SettingsDefinition } from "@getpaseo/plugin";
-import type { PluginNotificationSendInput, PluginServerContext } from "@getpaseo/plugin/server";
+import type {
+  PluginNotificationSendInput,
+  PluginServerContext,
+  PluginSessionOpenCapabilities,
+  UsageSourceRegistration,
+} from "@getpaseo/plugin/server";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { PASEO_CALLS, type PaseoCalls } from "../server/stop";
 
@@ -79,6 +84,8 @@ export interface FakeAgent {
   metadata: Record<string, Json>;
   archivedAt: string | null;
   pendingPermissions: unknown[];
+  /** The model Paseo's snapshot of the agent names; none unless set. */
+  model?: string | null;
   /** A turn is in flight (Paseo's status `running`); a permission request also keeps the turn in flight. */
   running?: boolean;
   /** A status other than `running` or `idle` (Paseo's lifecycle), over `running`. */
@@ -107,6 +114,14 @@ export interface FakeWorkspace {
   /** What plugins stored on the workspace (`setMetadata`); none unless set. */
   metadata?: Record<string, Json>;
 }
+
+/** A workspace of project `projectId` named `projectName` (the project's display name), not archived. */
+export const workspace = (
+  id: string,
+  projectId: string,
+  projectName: string,
+  more: Partial<FakeWorkspace> = {},
+): FakeWorkspace => ({ id, projectId, projectName, cwd: `/projects/${projectId}`, archivedAt: null, ...more });
 
 /** A project in Paseo's project list: `projectId`, display name and root path. */
 export interface FakeProject {
@@ -165,7 +180,15 @@ function continues(previous: TimelineEntry, next: TimelineEntry): boolean {
   return !isTrigger(next.item);
 }
 
-/** The keys an `agent.open.before` result may have besides `capabilities` (0.18.2 `.strict()`). */
+/** The read-only capabilities an open gets unless a test gives others: a provider that applies appended texts. */
+export const CAPABILITIES: PluginSessionOpenCapabilities = {
+  tools: false,
+  disabledTools: [],
+  appendSystemPrompt: true,
+  mcpServers: false,
+};
+
+/** The keys an `agent.open.before` result may have besides `capabilities`. */
 const OPEN_KEYS = new Set([
   ...["agentId", "workspaceId", "provider", "cwd", "reason", "purpose", "title", "background", "labels"],
   ...["metadata", "appendSystemPrompt", "tools", "env", "mcpServers", "wrap"],
@@ -188,17 +211,10 @@ function capabilitiesChanged(
 /**
  * Checks one `agent.open.before` result as Paseo does and returns the request the next hook gets: a changed target
  * fails the open; `capabilities` are read-only (a field set to another value fails the open, a field or object left
- * out means unchanged); unknown keys are dropped (0.21.0 `S/plugins/lifecycle/index.ts:390-411`, `:452-480`). A
- * request a test gives without `capabilities` is checked stricter than Paseo: an unknown key fails the open
- * (0.18.2 `S/plugins/lifecycle/index.ts:111-131`, `:304-362`), so a key Paseo would drop does not pass unseen.
+ * out means unchanged); unknown keys are dropped (0.21.0 `S/plugins/lifecycle/index.ts:390-411`, `:452-480`).
  */
 function checkOpenResult(previous: Record<string, any>, result: Record<string, any>): Record<string, any> {
-  const hasCapabilities = previous.capabilities !== undefined;
-  const unknown = Object.keys(result).filter(
-    (key) => !OPEN_KEYS.has(key) && !(hasCapabilities && key === "capabilities"),
-  );
-  if (unknown.length > 0 && !hasCapabilities)
-    throw new Error(`agent.open.before result has unknown keys: ${unknown.join(", ")}`);
+  const unknown = Object.keys(result).filter((key) => !OPEN_KEYS.has(key) && key !== "capabilities");
   const changed =
     OPEN_TARGET.some((key) => !isDeepStrictEqual(previous[key], result[key])) ||
     (result.background !== undefined && result.background !== previous.background) ||
@@ -211,7 +227,7 @@ function checkOpenResult(previous: Record<string, any>, result: Record<string, a
     ...kept,
     background: previous.background,
     metadata: previous.metadata,
-    ...(hasCapabilities ? { capabilities: previous.capabilities } : {}),
+    ...(previous.capabilities !== undefined ? { capabilities: previous.capabilities } : {}),
     ...(kept.appendSystemPrompt === undefined && previous.appendSystemPrompt !== undefined
       ? { appendSystemPrompt: previous.appendSystemPrompt }
       : {}),
@@ -275,6 +291,8 @@ export function createHost() {
   const placement_: { created: ((options: any) => FakeProject | null) | null } = { created: null };
   let createdCount = 0;
 
+  /** The reloads and sends Paseo completed: a call is recorded in `calls` before it may fail. */
+  const completed = new WeakSet<PacedCall>();
   /** Every call the plugin made, in order. */
   const calls: PacedCall[] = [];
   /**
@@ -294,6 +312,8 @@ export function createHost() {
   const notify: { result: "sent" | "deduplicated" | "rate_limited" | "suppressed" | "a-later-status" } = {
     result: "sent",
   };
+  /** Every usage source the plugin registered, in order. */
+  const usageSources: UsageSourceRegistration[] = [];
   /** The plugin's log lines, as the harnesses hand the plugin its `log`. */
   const logs: string[] = [];
 
@@ -323,7 +343,7 @@ export function createHost() {
       provider: a.provider,
       cwd: a.cwd,
       ...(a.workspaceId ? { workspaceId: a.workspaceId } : {}),
-      model: null,
+      model: a.model ?? null,
       createdAt: a.createdAt ?? "2026-12-04T08:00:00.000Z",
       updatedAt: "2026-12-04T08:00:00.000Z",
       lastUserMessageAt: null,
@@ -408,8 +428,11 @@ export function createHost() {
       },
       /** As `refresh`, after Paseo reloaded the agent's session. */
       async reload() {
-        await take({ op: "agent.reload", id });
-        return refresh(known(id));
+        const call: HostCall = { op: "agent.reload", id };
+        await take(call);
+        const reloaded = refresh(known(id));
+        completed.add(call);
+        return reloaded;
       },
       async setMetadata(patch: Record<string, Json>) {
         await take({ op: "agent.setMetadata", id, arg: structuredClone(patch) });
@@ -458,6 +481,7 @@ export function createHost() {
         // As Paseo's queue for non-agent senders: kept until the turn ended, permissions untouched.
         if (queued && busy) (a.queued ??= []).push(text);
         else if (a.timeline !== "unreadable") a.timeline.push(prompt(text));
+        completed.add(call);
       },
       timeline: {
         async refetch(options: { direction?: string; limit?: number; wholeTurns?: boolean } = {}) {
@@ -570,6 +594,7 @@ export function createHost() {
           tools: [],
           env: {},
           mcpServers: [],
+          capabilities: CAPABILITIES,
         });
         let opened: Record<string, any>;
         try {
@@ -722,16 +747,25 @@ export function createHost() {
 
   const hookContext = () => ({ paseo, signal: new AbortController().signal });
 
-  /** Opens a session as Paseo does: each `agent.open.before` result is checked as `checkOpenResult` says. */
-  async function openSession(request: Record<string, any>): Promise<Record<string, any>> {
+  /**
+   * Opens a session as Paseo does: each `agent.open.before` result is checked as `checkOpenResult` says. Resolves to
+   * the final request, or to undefined when `changedOnly` and no handler returned one.
+   */
+  async function openSession(request: Record<string, any>, changedOnly?: false): Promise<Record<string, any>>;
+  async function openSession(request: Record<string, any>, changedOnly: true): Promise<Record<string, any> | undefined>;
+  async function openSession(request: Record<string, any>, changedOnly = false) {
     let current = structuredClone(request);
+    let changed = false;
     for (const handler of hooks.get("agent.open.before") ?? []) {
       const given = structuredClone(current);
       if (given.capabilities) Object.freeze(Object.freeze(given.capabilities).disabledTools);
       const result = (await handler({ request: given }, hookContext())) as Record<string, any> | undefined;
-      if (result !== undefined) current = checkOpenResult(current, result);
+      if (result !== undefined) {
+        current = checkOpenResult(current, result);
+        changed = true;
+      }
     }
-    return current;
+    return changedOnly && !changed ? undefined : current;
   }
 
   function settingsState(doc: SettingsDocument) {
@@ -777,7 +811,9 @@ export function createHost() {
       rpcs.set(contract.name, { contract, handler });
     },
     registerProvider: unused("registerProvider"),
-    registerUsageSource: unused("registerUsageSource"),
+    registerUsageSource(source) {
+      usageSources.push(source);
+    },
     registerWorktreeManager: unused("registerWorktreeManager"),
     registerTunnelProvider: unused("registerTunnelProvider"),
     notifications: {
@@ -816,6 +852,7 @@ export function createHost() {
     violations,
     notifications,
     notify,
+    usageSources,
     logs,
     /**
      * Stores a raw settings document (by default the Switchboard part's messages), as the settings screen would, and
@@ -829,6 +866,8 @@ export function createHost() {
       const state = settingsState(doc);
       await Promise.allSettled([...doc.listeners].map(async (listener) => listener(structuredClone(state))));
     },
+    /** The raw settings document stored under `id` (by default the messages), as `setSettings` stored it. */
+    stored: (id = messagesDefinition.id): unknown => structuredClone(document(id).stored),
     /** Lets every call held by `late` settle now, as Paseo would after the plugin gave up on it. */
     release(call: Call): void {
       for (const resolve of held.get(call)?.splice(0) ?? []) resolve();
@@ -842,6 +881,17 @@ export function createHost() {
     rpcNames: () => [...rpcs.keys()],
     /** The names of every hook a handler is registered for on the host, in order. */
     hookNames: () => [...hooks.keys()],
+    /**
+     * Every hook handler registered now, by hook name: kept to call later as Paseo would call one it dispatched
+     * before the plugin took it away.
+     */
+    hookHandlers: (): Array<[string, (payload: any) => Promise<any>]> =>
+      [...hooks].flatMap(([name, list]) =>
+        list.map((handler): [string, (payload: any) => Promise<any>] => [
+          name,
+          async (payload) => handler(payload, hookContext()),
+        ]),
+      ),
     /** Fires a hook as Paseo does and waits until every handler finished. */
     async fire(name: string, payload: unknown): Promise<void> {
       for (const handler of hooks.get(name) ?? []) await handler(structuredClone(payload), hookContext());
@@ -857,11 +907,20 @@ export function createHost() {
         Promise.resolve(handler({ request: structuredClone(request) }, hookContext())),
       );
     },
-    async rpc(name: string, input: unknown): Promise<any> {
+    /**
+     * Calls RPC `name` as Paseo does, its input and answer checked against its contract; `checked` false hands the
+     * handler the input as given and answers what it answers, for a test that reaches the handler with any input.
+     */
+    async rpc(name: string, input: unknown, checked = true): Promise<any> {
       const entry = rpcs.get(name);
       if (!entry) throw new Error(`no rpc ${name}`);
+      if (!checked) return entry.handler(input, { paseo });
       const parsed = entry.contract.input.parse(input);
       return entry.contract.output.parse(await entry.handler(parsed, { paseo }));
+    },
+    /** The reloads or sends Paseo completed, in order: those of `calls` that did not fail. */
+    completed(op: "agent.reload" | "agent.send") {
+      return calls.filter((c) => c.op === op && completed.has(c));
     },
     /** The calls of one kind, for assertions. */
     ops(op: Call) {

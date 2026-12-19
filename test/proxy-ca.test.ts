@@ -13,6 +13,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { MockInfisical } from "./mock-infisical";
 import { createHarness, nth, openRequest, settle, boundChecked } from "./harness";
+import { workspace } from "./fake-host";
 
 /** The plugin's folder at `dir`, written to as while the plugin runs. */
 const folder = (dir: string) => new DataFolder(dir, new PluginStop());
@@ -46,7 +47,7 @@ function start(settings: Record<string, unknown> = {}, dataDir?: string) {
     defaultServices: ["test-b"],
     ...settings,
   });
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   const dir = dataDir ?? join(h.dir, "data");
   const logs: string[] = [];
   const stop = createPlugin(h.server, {

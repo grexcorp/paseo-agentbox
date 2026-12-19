@@ -12,6 +12,7 @@ import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, boundChecked, mockClient } from "./harness";
+import { workspace } from "./fake-host";
 import { messageOf } from "../shared/one-line";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
@@ -45,7 +46,7 @@ function start(settings: Record<string, unknown> = {}, deps: Parameters<typeof c
     defaultServices: ["test-b"],
     ...settings,
   });
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   const dataDir = join(h.dir, "data");
   const logs: string[] = [];
   const stop = createPlugin(h.server, {

@@ -59,9 +59,15 @@ import {
   type PluginApi,
   type SettingsState,
 } from "./harness";
+import { workspace, type PacedCall } from "./fake-host";
 import { boxFixture, paseoFixture } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
+
+/** The changes the plugin made to Paseo: agents created, archived or given metadata, workspaces archived. */
+const CHANGES = new Set(["agents.create", "agent.setMetadata", "agent.archive", "workspace.archive"]);
+const changes = (h: { calls: PacedCall[] }) =>
+  h.calls.filter((call) => CHANGES.has(call.op)).map((call) => `${call.op} ${call.id ?? ""}`);
 
 /*
  * Invariants P1-P3: once the plugin's stop has begun, no RPC or hook starts work, and nothing, also
@@ -133,8 +139,8 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
       ...claude,
     },
   );
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
-  h.workspaces.set("ws-fork", { id: "ws-fork", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
   const logs: string[] = [];
   const probes: string[] = [];
   // The plugin's clock moves only when a test advances it: the upkeep and every later task wait for that, and the
@@ -184,8 +190,8 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
     infisical: mock.calls.length,
     files: files(h.dir),
     reloaded: [...h.reloaded],
-    metadata: h.metadataWrites.length,
-    changes: h.changes.length,
+    metadata: h.ops("workspace.setMetadata").length,
+    changes: changes(h).length,
     probes: probes.length,
   };
   const names = h.rpcNames();
@@ -227,8 +233,12 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   assert.equal(mock.calls.length, before.infisical, "no request to Infisical");
   assert.deepEqual(files(h.dir), before.files, "no file written or deleted");
   assert.deepEqual(h.reloaded, before.reloaded, "no agent reloaded");
-  assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
-  assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
+  assert.equal(h.ops("workspace.setMetadata").length, before.metadata, "no workspace metadata written");
+  assert.equal(
+    changes(h).length,
+    before.changes,
+    "no agent created, archived or given metadata, no workspace archived",
+  );
   assert.equal(probes.length, before.probes, "no Claude account checked");
   assert.equal(boxStarts(boxDir), 0, "no box command started");
 });
@@ -474,7 +484,7 @@ test("P2: an RPC under way when the stop begins ends before the stop does", asyn
   const ref = h.paseo.workspaces.ref;
   h.paseo.workspaces.ref = (id: string) => ({
     ...ref(id),
-    setMetadata: async (patch: Record<string, unknown>) => {
+    setMetadata: async (patch) => {
       await settle(300);
       await ref(id).setMetadata(patch);
     },
@@ -556,7 +566,7 @@ test("P2: allowing a workspace still under way when the stop ran out of time lea
   const ref = h.paseo.workspaces.ref;
   h.paseo.workspaces.ref = (id: string) => ({
     ...ref(id),
-    setMetadata: async (patch: Record<string, unknown>) => {
+    setMetadata: async (patch) => {
       await released;
       await ref(id).setMetadata(patch);
     },
@@ -621,8 +631,8 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
     files: files(h.dir),
     reloaded: [...h.reloaded],
     sent: h.sent.length,
-    metadata: h.metadataWrites.length,
-    changes: h.changes.length,
+    metadata: h.ops("workspace.setMetadata").length,
+    changes: changes(h).length,
     notifications: h.notifications.length,
     probes: probes.length,
   };
@@ -634,8 +644,12 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
   assert.deepEqual(files(h.dir), before.files, "no file written or deleted");
   assert.deepEqual(h.reloaded, before.reloaded, "no agent reloaded");
   assert.equal(h.sent.length, before.sent, "no message sent");
-  assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
-  assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
+  assert.equal(h.ops("workspace.setMetadata").length, before.metadata, "no workspace metadata written");
+  assert.equal(
+    changes(h).length,
+    before.changes,
+    "no agent created, archived or given metadata, no workspace archived",
+  );
   assert.equal(h.notifications.length, before.notifications, "no notification sent");
   assert.equal(probes.length, before.probes, "no Claude account checked");
   assert.equal(boxStarts(boxDir), 0, "no box command started");
@@ -676,7 +690,7 @@ test("P2: recording an untrusted workspace under way when the stop begins ends b
   const ref = h.paseo.workspaces.ref;
   h.paseo.workspaces.ref = (id: string) => ({
     ...ref(id),
-    setMetadata: async (patch: Record<string, unknown>) => {
+    setMetadata: async (patch) => {
       if (h.hookCount("workspace.create.after") === 0) askedAfterBegin++;
       ask();
       await released;
@@ -723,7 +737,7 @@ function holdMetadata(h: ReturnType<typeof createHarness>): () => void {
   const ref = h.paseo.workspaces.ref;
   h.paseo.workspaces.ref = (id: string) => ({
     ...ref(id),
-    setMetadata: async (patch: Record<string, unknown>) => {
+    setMetadata: async (patch) => {
       await released;
       await ref(id).setMetadata(patch);
     },
@@ -890,8 +904,8 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
     const atBegin = {
       reloaded: [...h.reloaded],
       sent: h.sent.length,
-      metadata: h.metadataWrites.length,
-      changes: [...h.changes],
+      metadata: h.ops("workspace.setMetadata").length,
+      changes: changes(h),
       notifications: h.notifications.length,
       record: claudeRecordOf(h, agentId),
     };
@@ -900,9 +914,13 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
     await stopping;
     assert.deepEqual(h.reloaded, atBegin.reloaded, "no agent reloaded after the stop began");
     assert.equal(h.sent.length, atBegin.sent, "no message sent after the stop began");
-    assert.equal(h.metadataWrites.length, atBegin.metadata, "no workspace metadata written after the stop began");
+    assert.equal(
+      h.ops("workspace.setMetadata").length,
+      atBegin.metadata,
+      "no workspace metadata written after the stop began",
+    );
     assert.deepEqual(
-      h.changes,
+      changes(h),
       atBegin.changes,
       "no agent created, archived or given metadata, no workspace archived after the stop began",
     );
@@ -1052,6 +1070,8 @@ for (const answer of ["taken", "failed"] as const) {
       { ...claudeAnswers({ a: usage(1, 0.7, 429), b: usage(0.2, 0.3) }), dataDir: join(h.dir, "data") },
       { providers: ["claude"], autoSwitch: true },
     );
+    // Paseo still has the agent: only the plugin restarted.
+    next.h.agent("agent-1");
     await next.h.rpc("agent-vault.claude.check", { account: "b" });
     assert.deepEqual(
       next.h.sent.map((m) => m.id),
@@ -1124,7 +1144,8 @@ test("P3: allowing a workspace whose write was handed in before the stop ran out
 /** A stop of its own with Paseo as the plugin's handlers get it, the harness behind it and a data folder. */
 async function bareStop() {
   const h = createHarness({});
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+  h.agent("agent-1");
   const stop = new PluginStop();
   const host = stop.host(h.server);
   let paseo!: PaseoCalls;
@@ -1162,8 +1183,8 @@ function assertEveryWrite(writes: Record<string, unknown>): void {
  */
 async function assertChangesRefuse({ h, host, paseo }: Awaited<ReturnType<typeof bareStop>>): Promise<void> {
   const before = {
-    metadata: h.metadataWrites.length,
-    changes: h.changes.length,
+    metadata: h.ops("workspace.setMetadata").length,
+    changes: changes(h).length,
     reloaded: h.reloaded.length,
     sent: h.sent.length,
     notifications: h.notifications.length,
@@ -1210,8 +1231,12 @@ async function assertChangesRefuse({ h, host, paseo }: Awaited<ReturnType<typeof
     "a notification refuses",
   );
   await settle();
-  assert.equal(h.metadataWrites.length, before.metadata, "no workspace metadata written");
-  assert.equal(h.changes.length, before.changes, "no agent created, archived or given metadata, no workspace archived");
+  assert.equal(h.ops("workspace.setMetadata").length, before.metadata, "no workspace metadata written");
+  assert.equal(
+    changes(h).length,
+    before.changes,
+    "no agent created, archived or given metadata, no workspace archived",
+  );
   assert.equal(h.reloaded.length, before.reloaded, "no agent reloaded");
   assert.equal(h.sent.length, before.sent, "no message sent");
   assert.equal(h.notifications.length, before.notifications, "no notification sent");
@@ -1312,7 +1337,7 @@ test("P1: once the stop has begun, the plugin's settings listeners do nothing", 
 for (const failure of ["fails", "says invalid", "throws at once"] as const) {
   test(`a stop whose read of the settings ${failure} still revokes with the connection in use, logging in again`, async () => {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
-    h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+    h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
     let broken = false;
     replaceSettingsRead(h, (real) => {
       if (!broken) return real();
@@ -1357,7 +1382,7 @@ function startP5(options: {
   api?: (real: PluginApi) => Partial<PluginApi>;
 }) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
-  h.workspaces.set("ws-a", { id: "ws-a", projectId: "prj-a", projectDisplayName: "Alpha" });
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   if (options.read) replaceSettingsRead(h, options.read);
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
@@ -1922,8 +1947,12 @@ test("P5: a stop's turn that launches hold up past its time still reads the sett
 test("a notification Paseo does not show because its agent is open on screen is passed on as Paseo answered it", async () => {
   const h = createHarness({});
   const host = new PluginStop().host(h.server);
-  assert.deepEqual(await host.notify({ title: "t", body: "b" }), { status: "sent", notificationId: "1" });
-  h.answerNotifications({ status: "suppressed", reason: "focused" });
-  assert.deepEqual(await host.notify({ title: "t", body: "b", key: "k" }), { status: "suppressed", reason: "focused" });
+  assert.deepEqual(await host.notify({ title: "t", body: "b" }), { status: "sent", notificationId: "n1" });
+  h.notify.result = "suppressed";
+  const open = { type: "agent", agentId: "agent-1" } as const;
+  assert.deepEqual(await host.notify({ title: "t", body: "b", key: "k", open }), {
+    status: "suppressed",
+    reason: "focused",
+  });
   assert.equal(h.notifications.length, 2);
 });
