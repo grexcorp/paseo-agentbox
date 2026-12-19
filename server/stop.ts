@@ -11,7 +11,7 @@ import type {
 import type { PluginRpcContract } from "@getpaseo/plugin";
 import type { ZodType, input as ZodInput, output as ZodOutput } from "zod";
 import type { Landing } from "./data-dir";
-import { Deadline, DeadlineError, TIME_RAN_OUT } from "./deadline";
+import { Deadline, DeadlineError, timeRanOut } from "./deadline";
 import { InfisicalError } from "./infisical";
 import { failure, infisicalFailure, logLine, outside, type LogText } from "./log-text";
 import { REAL_CLOCK, type Clock } from "./time";
@@ -49,7 +49,7 @@ export class RpcError extends Error {
  */
 const shownText = (error: unknown): LogText | undefined => {
   if (error instanceof RpcError) return error.text;
-  if (error instanceof DeadlineError) return TIME_RAN_OUT;
+  if (error instanceof DeadlineError) return timeRanOut();
   if (error instanceof InfisicalError) return infisicalFailure(error);
   return undefined;
 };

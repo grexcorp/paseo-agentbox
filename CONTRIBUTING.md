@@ -182,7 +182,8 @@ one class meet in a line only when they change the same sentence.
   overwrites; enforced by the numbered notes of `server/leftovers.ts`, `timedWrite` in `server/switchboard/writes.ts`,
   and SC5's source check.
 - [stop-await-without-deadline](docs/classes/stop-await-without-deadline.md): an await without a deadline in the stop
-  path; enforced by `untilAborted` with the stop's signal, and P5's source check (`test/stop.test.ts`).
+  path; enforced by the lifetime's bounded wait (`stop.wait`) under the stop's deadline, and P5's source check
+  (`test/stop.test.ts`).
 - [request-without-deadline](docs/classes/request-without-deadline.md): a request of Paseo with no deadline for the
   whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `Lifetime` in
   `server/lifetime.ts` with its deadlines (`server/deadline.ts`), and

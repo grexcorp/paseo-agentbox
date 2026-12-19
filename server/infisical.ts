@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { withoutTrailing } from "../shared/outside-text";
 import { MAX_CATALOG, type CatalogService } from "../shared/rpc";
 import type { CredentialPair } from "./credentials";
+import { Deadline } from "./deadline";
 
 /**
  * A small client for the Infisical endpoints this plugin uses. Every call works with the
@@ -259,7 +260,11 @@ export class InfisicalClient {
     }
     // Every caller waits only as long as its own signal allows: a login that hangs (a credential
     // file that does not answer) must not hold up the others for good.
-    return untilAborted(this.loginInFlight, signal);
+    if (!signal) return this.loginInFlight;
+    const deadline = Deadline.until(signal);
+    return deadline
+      .wait(this.loginInFlight, { reject: () => new InfisicalError("Infisical did not answer in time", null, null) })
+      .finally(() => deadline.release());
   }
 
   private async request(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
@@ -300,33 +305,6 @@ export class InfisicalClient {
       throw new InfisicalError(`Infisical is not reachable at ${this.base}${cause ? ` (${cause})` : ""}`, null, null);
     }
   }
-}
-
-/** `promise`, or a timeout error once `signal` aborts. */
-function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  const timedOut = () => new InfisicalError("Infisical did not answer in time", null, null);
-  if (signal.aborted) {
-    promise.catch(() => undefined);
-    return Promise.reject(timedOut());
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      promise.catch(() => undefined);
-      reject(timedOut());
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
 }
 
 /** `method` and `path` for a message: the path without its query, and without the session's ID in a revoke. */

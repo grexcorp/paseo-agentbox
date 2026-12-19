@@ -3,7 +3,7 @@
 // manual one), so every deadline, bounded wait, scheduled task and hook bound under it runs on that one clock.
 // Its parts: the stop with its two moments and the plugin's way to Paseo (`PluginStop` in `server/stop.ts`, the one
 // place every registration passes) and the remaining time of a deadline (`server/deadline.ts`).
-import { Deadline, DeadlineError } from "./deadline";
+import { Deadline, type Late } from "./deadline";
 import { answerWithin, PluginStop, type Timer } from "./stop";
 import { REAL_CLOCK, type Clock } from "./time";
 import type { LogText } from "./log-text";
@@ -50,8 +50,7 @@ export function timerDelay(ms: number): number {
   return Math.min(Math.max(0, ms), TIMER_MAX_MS);
 }
 
-/** What a bounded wait does once its deadline has passed: reject with what `reject` gives, or resolve with `resolve`. */
-export type Late<L> = { reject: () => unknown } | { resolve: L };
+export type { Late } from "./deadline";
 
 /**
  * The plugin's lifetime: the stop (`PluginStop`: its moments, its refusals and `host`, which gives each hook handler its
@@ -74,11 +73,12 @@ export class Lifetime extends PluginStop {
   }
 
   /**
-   * A deadline `ms` from now on the lifetime's clock; only `Infinity` gives one that never runs out, any other time
-   * that is no finite number (`NaN`, `-Infinity`) one that has run out at once.
+   * A deadline `ms` from now on the lifetime's clock, run out sooner once `ends` aborts (a time limit a test ends by
+   * hand); only `Infinity` gives one that never runs out on the clock, any other time that is no finite number (`NaN`,
+   * `-Infinity`) one that has run out at once.
    */
-  deadline(ms: number): Deadline {
-    return ms === Infinity ? Deadline.none(this.clock) : Deadline.start(ms, this.clock);
+  deadline(ms: number, ends?: AbortSignal): Deadline {
+    return ms === Infinity ? Deadline.none(this.clock, ends) : Deadline.start(ms, this.clock, ends);
   }
 
   /**
@@ -89,21 +89,18 @@ export class Lifetime extends PluginStop {
   wait<T>(work: Promise<T>, deadline: Deadline, late: { reject: () => unknown }): Promise<T>;
   wait<T, L>(work: Promise<T>, deadline: Deadline, late: { resolve: L }): Promise<T | L>;
   wait<T, L>(work: Promise<T>, deadline: Deadline, late: Late<L>): Promise<T | L> {
-    work.catch(() => undefined);
-    // The work's own error stays its own, also a `DeadlineError` of a limit of its own.
-    let own = false;
-    return deadline
-      .run<T | L>(Infinity, () =>
-        work.catch((error: unknown) => {
-          own = true;
-          throw error;
-        }),
-      )
-      .catch((error: unknown) => {
-        if (own || !(error instanceof DeadlineError)) throw error;
-        if ("reject" in late) throw late.reject();
-        return late.resolve;
-      });
+    return deadline.wait(work, late);
+  }
+
+  /**
+   * `wait` under a deadline of its own, `ms` from now on the lifetime's clock, whose timer is let go once the wait has
+   * ended: for one wait on outside work with a time limit of its own.
+   */
+  within<T>(ms: number, work: Promise<T>, late: { reject: () => unknown }): Promise<T>;
+  within<T, L>(ms: number, work: Promise<T>, late: { resolve: L }): Promise<T | L>;
+  within<T, L>(ms: number, work: Promise<T>, late: Late<L>): Promise<T | L> {
+    const deadline = this.deadline(ms);
+    return deadline.wait(work, late).finally(() => deadline.release());
   }
 
   /** A signal aborted once `ms` have passed on the lifetime's clock. */
