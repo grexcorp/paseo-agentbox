@@ -7,7 +7,6 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import { pairRule, settingsSchema } from "../shared/switchboard/settings";
-import type { ListedSchedule } from "../server/switchboard/agent-schedules";
 import { THREAD_KEY, newMark, sealThread } from "../server/switchboard/keys";
 import * as requestDecision from "../server/switchboard/request-decision";
 import {
@@ -20,8 +19,8 @@ import {
   type ContextFields,
   type RequestContext,
 } from "../server/switchboard/request-decision";
-import { fakeReads, fakeRequestReads } from "./switchboard/fake-reads";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
+import { hostReads } from "./switchboard/host-reads";
 import { answer, prompt, type FakeProject, type Host, type PartOptions } from "./switchboard/harness";
 import {
   active,
@@ -322,48 +321,30 @@ const HELD = sealThread(SECRET, "agent-1", {
   replies: 1,
 });
 
-/** A schedule of Alpha in Paseo's list, its mark signed with `secret`. */
-const markedRow = (id: string, secret: Buffer): ListedSchedule => ({
-  id,
-  name: `Daily build check #${newMark(secret, ALPHA.projectId, new Date(Date.parse(NOW_TIME) + 7 * 24 * 3600_000)).mark}`,
-  cron: "0 9 * * *",
-  timezone: null,
-  everyMs: null,
-  status: "active",
-  nextRunAt: null,
-  lastRunAt: null,
-});
-
 /**
- * A request of agent-1 in Alpha whose service token is replaced once its `flipAt`-th settings read began, with every
- * read a decision of a route makes answered so that it gets that far.
+ * A request of agent-1 in Alpha whose service token is replaced once its `flipAt`-th settings read began, with what
+ * Paseo has made so that every decision of a route gets that far: agent-1 open in Alpha holding a thread record,
+ * agent-0 and agent-new open in Beta, and a schedule of Alpha whose mark is signed with the part's secret.
  */
-function tokenReplacedAt(flipAt: number) {
-  let settingsReads = 0;
-  const open = (project: FakeProject) =>
-    ({
-      state: "open",
-      project: { id: project.projectId, name: project.name },
-      metadata: { [THREAD_KEY]: HELD },
-      agent: {},
-    }) as never;
-  const reads = fakeRequestReads({
-    projects: async () => ({
-      ok: true,
-      value: [ALPHA, BETA].map((p) => ({
-        projectId: p.projectId,
-        projectDisplayName: p.name,
-        projectRootPath: p.rootPath,
-      })) as never,
-    }),
-    agent: async (id) =>
-      id === "agent-1" ? open(ALPHA) : id === "agent-0" || id === "agent-new" ? open(BETA) : { state: "unknown" },
-    scheduleList: async () => ({ ok: true, rows: new Map([["a0000001", markedRow("a0000001", SECRET)]]) }),
-    settings: async () => {
-      settingsReads++;
-      return { state: "ready", values: OPEN_SETTINGS };
-    },
+async function tokenReplacedAt(t: TestContext, flipAt: number) {
+  const { host, cli, request } = await hostReads(t);
+  for (const project of [ALPHA, BETA]) host.projects.set(project.projectId, project);
+  const toProject = (project: FakeProject) => ({ id: project.projectId, name: project.name });
+  // Paseo keeps metadata as JSON.
+  addAgent(host, "agent-1", toProject(ALPHA), { metadata: { [THREAD_KEY]: JSON.parse(JSON.stringify(HELD)) } });
+  for (const id of ["agent-0", "agent-new"]) addAgent(host, id, toProject(BETA));
+  cli.add({
+    id: "a0000001",
+    name: `Daily build check #${newMark(SECRET, ALPHA.projectId, new Date(Date.parse(NOW_TIME) + 7 * 24 * 3600_000)).mark}`,
+    cadence: "cron:0 9 * * *",
+    nextRunAt: null,
+    cwd: ALPHA.rootPath,
   });
+  await host.setSettings(OPEN_SETTINGS);
+  let settingsReads = 0;
+  host.paced.by = async (call) => {
+    if (call.op === "settings.read") settingsReads++;
+  };
   const fields = {
     sender: { agentId: "agent-1", projectId: ALPHA.projectId, projectName: ALPHA.name },
     credentials: () => (settingsReads >= flipAt ? "service-token" : null),
@@ -376,7 +357,7 @@ function tokenReplacedAt(flipAt: number) {
     limits: { cliMs: 1000 },
     unclear: { count: () => 0 },
   };
-  return { ctx: requestContext(reads, fields as unknown as ContextFields), settingsReads: () => settingsReads };
+  return { ctx: requestContext(request, fields as unknown as ContextFields), settingsReads: () => settingsReads };
 }
 
 /**
@@ -430,14 +411,14 @@ test("the list of a request's decisions names every decision request-decision.ts
   assert.deepEqual(Object.keys(DECISIONS).sort(), exported);
 });
 
-test("every decision of a request refuses a service token replaced while any of its settings reads ran", async () => {
+test("every decision of a request refuses a service token replaced while any of its settings reads ran", async (t) => {
   for (const [what, decide] of Object.values(DECISIONS).flatMap((cases) => Object.entries(cases))) {
     // Without a change, the decision allows; how many settings reads it makes is what is varied below.
-    const unchanged = tokenReplacedAt(Infinity);
+    const unchanged = await tokenReplacedAt(t, Infinity);
     const allowed = await decide(unchanged.ctx);
     assert.ok(allowed.ok && unchanged.settingsReads() > 0, `${what}: ${JSON.stringify(allowed)}`);
     for (let at = 1; at <= unchanged.settingsReads(); at++) {
-      const decided = await decide(tokenReplacedAt(at).ctx);
+      const decided = await decide((await tokenReplacedAt(t, at)).ctx);
       assert.equal(decided.reason, "service-token", `${what}, token replaced during settings read ${at}`);
     }
   }
