@@ -48,9 +48,9 @@ time from the lifetime it is handed (`SwitchboardDeps.stop`: its deadlines, each
 the retry of a taken port), so it has no clock of its own to replace; a source check
 (`test/deadline-source.test.ts`) fails on `performance.now` or a call `Date.now()` in `server/` or `shared/` outside
 the real time adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the
-tests' manual clock), and on `Math.max(<number literal>, …)` of a difference with a clock reading. The remaining raw
-timers (`setTimeout` and `setInterval` in `server/plugin.ts`) and `new Date()` move to the
-adapter in the later Lifetime tickets; the check does not see them yet.
+tests' manual clock), and on `Math.max(<number literal>, …)` of a difference with a clock reading. The plugin takes no
+other time than that clock (`PluginDeps.time` is its only time dependency); the check does not yet see `new Date()`
+(one is left in `server/credential-store.ts`) or a raw timer.
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line

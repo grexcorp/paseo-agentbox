@@ -180,8 +180,8 @@ one class meet in a line only when they change the same sentence.
   `ClaudeStore.replaceWaiting`, `KeyFolder.write`, source checks in `test/sb-rules.test.ts` and
   `test/claude.model.test.ts`, and the lint rules `invariant/c12-decision` and `invariant/c12-waiting`.
 - [outlives-lease](docs/classes/outlives-lease.md): work that outlives its lease or starts after the plugin stopped;
-  enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, `BoxCommand`, `PaseoCli`, and a source
-  check in `test/sb-rules.test.ts`.
+  enforced by `held` in `server/sessions.ts`, `PluginStop` in `server/stop.ts`, the owners registered with `Lifetime`
+  in `server/lifetime.ts` (`BoxCommand`, `PaseoCli`), and a source check in `test/sb-rules.test.ts`.
 - [overwritten-follow-up](docs/classes/overwritten-follow-up.md): pending follow-up work kept in one slot a later event
   overwrites; enforced by the numbered notes of `server/leftovers.ts`, `timedWrite` in `server/switchboard/writes.ts`,
   and SC5's source check.
@@ -231,7 +231,8 @@ one class meet in a line only when they change the same sentence.
 - [silent-port-difference](docs/classes/silent-port-difference.md): a port that refuses or reads otherwise what the
   original took; enforced by `approvalKey` in `shared/switchboard/settings.ts`; SB1 and RW1.
 - [fixed-sleep-tests](docs/classes/fixed-sleep-tests.md): tests that sleep a fixed time and then assert; enforced by
-  `until` and `waitAsLongAgain` in `test/harness.ts`, the count of fixed waits in `test/harness.test.ts`.
+  `until` and `waitAsLongAgain` in `test/harness.ts`, the manual clock in `test/manual-clock.ts` (the plugin's one time
+  dependency, `PluginDeps.time`), the count of fixed waits in `test/harness.test.ts`.
 - [pattern-source-checks](docs/classes/pattern-source-checks.md): source checks that read code by pattern miss shapes;
   enforced by `parseSource` and `nodesIn` in `test/source-code.ts`, `sourcesIn` in `test/sources.ts`.
 - [unawaited-promise](docs/classes/unawaited-promise.md): a promise nobody awaits; enforced by the lint rule

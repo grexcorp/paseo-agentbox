@@ -28,11 +28,13 @@ goes through `DataFolder` (`server/data-dir.ts`), whose writes refuse once the s
 for while under way.
 Background work reads the stop's `begun` (Claude account checks, resumes).
 The box command starts in one place, `BoxCommand` (`server/box-command.ts`), shared by the box list (with its profile
-list) and the box actions; it holds the stop's signal, so once the stop has begun it starts no program, and the runs
+list) and the box actions; it registers with the plugin's lifetime for the stop's begin, so once the stop has begun it
+starts no program, and the runs
 under way (list and profile reads and action jobs) are killed with their process group, a job then ending `failed`
 with "stopped with the plugin".
 An action call answers at once and leaves its job to run, so the stop, not the call, ends it.
-Paseo's CLI starts in one place too, `PaseoCli` (`server/paseo-cli.ts`), which holds the stop's signal the same way:
+Paseo's CLI starts in one place too, `PaseoCli` (`server/paseo-cli.ts`, handed the lifetime as `lifetime`), which
+registers the same way:
 once the stop has begun it starts no run, and the runs under way are killed with their process group and end
 `stopped`.
 However a run of it ends, also when `paseo` ended first, its process group is killed then, so nothing in that group

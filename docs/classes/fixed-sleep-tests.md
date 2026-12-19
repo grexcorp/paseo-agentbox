@@ -13,6 +13,16 @@ A test waits until what it asserts holds: `until(condition, what)` in `test/harn
 and fails with `what` after `UNTIL_TIMEOUT_MS`, or the test awaits the promise the code hands back.
 A test that moves a clock waits for the step the move is meant to follow (a session fetched, by its log line), not
 only for the call that started it.
+A test that would wait only for time to pass (an upkeep round, a retry, a time limit) runs the plugin on the manual
+clock instead (`manualClock` in `test/manual-clock.ts`, handed in as `PluginDeps.time`, the plugin's one time
+dependency) and advances it; a test that moves only the wall time (an expiry, a cache's age) and lets every time limit
+pass as on the real clock hands in `wallClockAt`. An advance fires every timer due by its end in one go, so a test
+advances to the moment the step it waits for runs, not past the time limit of the work that step starts (a check for
+leftovers started by the upkeep at its retry, whose own limit is 20 s), and gives everything the code waits on free
+before it advances or awaits next. A time limit of one start, the stop or the stop's read that a test ends by hand,
+apart from the others, is ended through the seam `PluginDeps.timeLimit`, as a shared clock would end all of them at
+once. A plugin on the manual clock stops through `stopOnManualClock` (it moves the clock past every limit of the
+stop) unless the test means the stop to wait for its owners, which it then does with no limit.
 A claim that something does not happen is anchored to a step it can be observed after (a record written, a list read),
 or waits a time measured in the same run with `waitAsLongAgain` (twice what the first attempt took; as long again as
 the expected starts took), so a busy machine slows both alike.
