@@ -672,12 +672,18 @@ export interface DeleteDialog {
   text: string;
   option: string;
   optionHint: string;
+  /** With the option on: the line naming what to type and the field's accessibility label; null without data. */
+  typeName: { hint: string; label: string } | null;
   confirm: string;
-  request: TabRequest;
+  /** Null (the button disabled) while the option is on and `typed` is not exactly the box name. */
+  request: TabRequest | null;
 }
 
-/** The delete dialog with its option on or off; null for the shared box, which is never deleted. */
-export function deleteDialog(name: string, withData: boolean): DeleteDialog | null {
+/**
+ * The delete dialog with its option on or off and what was typed; null for the shared box, which is never deleted.
+ * With data, the request exists only when `typed` equals the box name exactly: no trimming, case counts (B25).
+ */
+export function deleteDialog(name: string, withData: boolean, typed: string): DeleteDialog | null {
   const rm = request(withData ? { action: "rm", name, data: true } : { action: "rm", name });
   if (rm === null) return null;
   return {
@@ -685,8 +691,9 @@ export function deleteDialog(name: string, withData: boolean): DeleteDialog | nu
     text: BOX_TEXTS.removeWhat,
     option: BOX_TEXTS.removeData,
     optionHint: BOX_TEXTS.removeDataHint,
+    typeName: withData ? { hint: BOX_TEXTS.removeTypeName(name), label: BOX_TEXTS.removeTypeNameLabel } : null,
     confirm: withData ? BOX_TEXTS.removeAllConfirm : BOX_TEXTS.removeConfirm,
-    request: rm,
+    request: withData && typed !== name ? null : rm,
   };
 }
 
