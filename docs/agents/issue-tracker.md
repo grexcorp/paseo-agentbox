@@ -33,6 +33,7 @@ project folder's `.scratch/` (scripts/open-tickets.ts).
 | S7 | `.scratch/s7-network-per-box/` | |
 | Ein-Zustand | `.scratch/one-state-per-thing/` | |
 | FR | `.scratch/fix-review-2.0/` | |
+| PN | `.scratch/paseo-nativ/` | |
 | R16 | `.scratch/retro-2026-12-16/` | |
 | R | `.scratch/retro-2026-12-18/` | |
 
