@@ -70,16 +70,18 @@ The starter refuses such a home with one sentence and exit 78, as it does a home
 ### BM5
 
 Nothing a box writes into a repository's configuration runs when Paseo uses Git: no filter, `fsmonitor`, textconv,
-pager, external diff (also the loader named as one), hook, `core.sshCommand` or credential helper. Status, diff,
-commits and a commit from the app still work.
-Landlock holds it: the git wrapper lets git execute only git and its loader, and without Landlock git does not run.
+pager, external diff, hook, `core.sshCommand` or credential helper, and no program the box wrote, also not through
+the loader named as textconv or external diff. Status, diff, commits and a commit from the app still work.
+Landlock holds it: the git wrapper lets git execute only git and its loader, and without Landlock git does not run;
+`noexec` on the data roots keeps the loader from mapping a program the box wrote.
 
 **Test:**
 
 - "box mode git: status, diff and commits of a repo with a hostile filter, fsmonitor and external diff are right, and
-  nothing of it runs", "box mode git: a commit in a repo with hooks works, and no hook runs", "box mode git: pull and
+  nothing of it runs", "box mode git: a commit's file diff does not run the loader as textconv on a program the box
+  committed", "box mode git: a commit in a repo with hooks works, and no hook runs", "box mode git: pull and
   push from the app fail visibly, and no ssh command or credential helper runs" in `test/box-mode/git.test.ts`
-- "git wrapper: git runs only under setpriv, with execute and write fixed by the starter and hooks off", "git
+- "git wrapper: git runs only under setpriv, with execute and write fixed by the starter, hooks off and no transport", "git
   wrapper: without Landlock at run time setpriv fails and git does not run", "git wrapper: without what the starter
   sets it runs nothing" in `test/box-mode-git-wrapper.test.ts`
 
@@ -99,10 +101,12 @@ repository the same actions, and a branch rename, work.
 ### BM7
 
 Paseo's background fetch every 3 minutes shows no error, round after round: the wrapper answers it as "nothing new"
-without running git. Every other fetch, pull and push runs git in the sandbox, where it fails.
+without running git. Every other fetch, pull and push runs git in the sandbox with no transport allowed, also one the
+repository's config allows, so it fails.
 
 **Test:**
 
-- "box mode git: Paseo's fetch every 3 minutes shows no error, round after round" in `test/box-mode/git.test.ts`
+- "box mode git: Paseo's fetch every 3 minutes shows no error, round after round", "box mode git: a git:// remote the
+  repo's config allows is still no transport for the app" in `test/box-mode/git.test.ts`
 - "git wrapper: Paseo's background fetch is answered as nothing new without running git", "git wrapper: any other
   fetch, pull or push goes to git under the sandbox" in `test/box-mode-git-wrapper.test.ts`

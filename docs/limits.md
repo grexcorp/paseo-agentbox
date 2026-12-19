@@ -121,6 +121,8 @@ namespace, with each data root mounted again with `nosymfollow`. It needs, and c
 Each refusal exits with 78. The data roots and `PASEO_HOME` must belong to one box uid on disk (the owner
 `podman unshare` shows for them, never the host user); otherwise the starter refuses as well.
 
-The git wrapper (`box-mode/bin/git`) needs git in `/usr/local/bin`, `/usr/bin` or `/bin`, its own copy in
-`git --exec-path`, and both linked against the same loader; otherwise the starter refuses with a sentence of its own.
+The data roots are mounted `noexec` as well, and the starter refuses when they are not. The git wrapper
+(`box-mode/bin/git`) needs git 2.41 or later in `/usr/local/bin`, `/usr/bin` or `/bin`, its own copy in
+`git --exec-path`, both linked against the same loader, and a wrapper the box's uid can read and run; otherwise the
+starter refuses with a sentence of its own.
 What the wrapper closes and what not: docs/security.md, "Box mode: Paseo's own Git".
