@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { connectionsModel } from "../client/connections-model";
 import { checklist, messagesTile, routeStates, type MessagesReads } from "../client/sb-messages-view";
-import { notesIndex, notesOf, routeState, type RouteServices } from "../client/sb-routes";
 import type { Known } from "../client/known";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
@@ -232,16 +231,10 @@ test("MT7: the rules per pair from one index decide exactly as the walk over all
   );
 });
 
-test("MT7: a rule's notes from one map are exactly those the walk over the server's notes finds, and every route's state is the one routeState gives it alone", () => {
+test("MT7: a rule's notes from one map are exactly those the walk over the server's notes finds: every route's state is the one it has with only the entries the walk finds", () => {
   fc.assert(
-    fc.property(anySettings, anyNotes, fc.array(anyRule, { maxLength: 4 }), (settings, notes, others) => {
-      const notesFor = notesIndex(notes);
-      for (const rule of [...settings.pairs, ...others]) {
-        assert.deepEqual(notesFor(rule), walkedNotesOf(notes, rule));
-        assert.deepEqual(notesOf(notes, rule), walkedNotesOf(notes, rule));
-      }
+    fc.property(anySettings, anyNotes, (settings, notes) => {
       const reads = { ...messagesInputs(settings).reads, notes };
-      const services: Known<RouteServices> = read({ vault: VAULT, nameOf: (id: string) => id });
       // One state per route, as Connections shows them: the first rule of each pair, a rule without a project none.
       const routes = settings.pairs.filter(
         (rule, i) =>
@@ -249,17 +242,25 @@ test("MT7: a rule's notes from one map are exactly those the walk over the serve
           rule.toProject !== "" &&
           settings.pairs.findIndex((r) => r.fromProject === rule.fromProject && r.toProject === rule.toProject) === i,
       );
-      assert.deepEqual(
-        routeStates(settings, reads),
-        routes.map((rule) =>
-          routeState(settings, rule, {
-            away: null,
-            listener: reads.listener,
-            notes: walkedNotesOf(notes, rule),
-            services,
-          }),
-        ),
-      );
+      // The server's notes as the walk reads them: per route only the entry it finds, so a map that took another entry
+      // of the same fields (a later one, or none) would give another state.
+      const walked: Known<PairNotes> =
+        notes.state !== "read"
+          ? notes
+          : read(
+              routes.map((rule) => {
+                const found = walkedNotesOf(notes, rule);
+                const { fromProject, toProject, provider, model, mode } = rule;
+                return {
+                  rule: { fromProject, toProject, provider, model, mode },
+                  notes: (found.state === "read" ? found.value : []).map((text) => ({
+                    kind: "to-unlisted" as const,
+                    text,
+                  })),
+                };
+              }),
+            );
+      assert.deepEqual(routeStates(settings, reads), routeStates(settings, { ...reads, notes: walked }));
     }),
     params,
   );

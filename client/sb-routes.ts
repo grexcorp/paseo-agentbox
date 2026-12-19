@@ -1,16 +1,17 @@
 import type { z } from "zod";
 import { isBundleEntry } from "../shared/assignment";
 import { assignedServices, type Settings as VaultSettings } from "../shared/settings";
-import { bindRetried, type listenerStatusRpc, type PairNotes } from "../shared/switchboard/rpc";
+import { bindRetried, type JobStatus, type listenerStatusRpc, type PairNotes } from "../shared/switchboard/rpc";
 import { PairIndex, sameProjectAllowed, type PairRule, type Settings } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
-import { PHASE_TEXTS, type PhaseRoute } from "./sb-phase";
+import { PHASE_TEXTS, phaseView, type PhaseRoute } from "./sb-phase";
 import type { Known } from "./known";
 
 /*
- * A route's state, in one place for every tab that shows a route: the Messages tab counts them, the Connections tab
- * shows each with its pill. Pure, for the tests; names and fixed words only, never an address or a port of the
- * listener.
+ * The route module: a route's state, in one place for every tab that shows a route. The Messages tab counts the
+ * routes, the Connections tab shows each with its pill; both hand it the same inputs as they read them (`RouteInputs`)
+ * and take every route with its state (`routes`), so no tab puts a route's inputs together on its own. Pure, for the
+ * tests; names and fixed words only, never an address or a port of the listener.
  */
 
 export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
@@ -72,16 +73,12 @@ export type RouteState =
 /** Every word of a route's pill, so the pill's slot is as wide as the widest. */
 export const ROUTE_WORDS = ["Working", "Not working", "Off", "Checking", "Unknown"] as const;
 
-/** The notes the server found for `rule` (by its fields, as the server read the document). */
-export function notesOf(notes: Known<PairNotes>, rule: PairRule): Known<readonly string[]> {
-  return notesIndex(notes)(rule);
-}
-
 /**
- * `notesOf` for every rule of a view, with the notes put in a map once (the first entry of a rule's fields counts, as
- * a search from the start finds it), so a view of every route never walks the notes per route.
+ * The notes the server found for each rule (by its fields, as the server read the document), with the notes put in a
+ * map once (the first entry of a rule's fields counts, as a search from the start finds it), so a view of every route
+ * never walks the notes per route.
  */
-export function notesIndex(notes: Known<PairNotes>): (rule: PairRule) => Known<readonly string[]> {
+function notesIndex(notes: Known<PairNotes>): (rule: PairRule) => Known<readonly string[]> {
   if (notes.state !== "read") return () => notes;
   const byRule = new Map<string, readonly string[]>();
   for (const checked of notes.value) {
@@ -114,8 +111,8 @@ export function routeRules(values: Pick<Settings, "pairs">): Map<string, PairRul
   return first;
 }
 
-/** What a route's state reads besides the document. */
-export interface RouteReads {
+/** What a route's state reads besides the document, put together for every route alike by `routes`. */
+interface RouteReads {
   /**
    * Every route's pill while the job is not here, as the one table words it (`phaseView(...).routes`); null while the
    * document's writes are taken, when each route says its own state.
@@ -131,7 +128,7 @@ export interface RouteReads {
   services: Known<RouteServices>;
 }
 
-export interface RouteServices {
+interface RouteServices {
   vault: VaultSettings;
   /** A project's name in the reason: its title where the tab knows it. */
   nameOf: (id: string) => string;
@@ -171,7 +168,7 @@ export function lacksService(vault: VaultSettings, projectId: string, service: s
  * be read never counts as working. `pairs`: the rules of `values` per pair, made once per view by a caller that asks for
  * every route.
  */
-export function routeState(
+function routeState(
   values: Settings,
   rule: PairRule,
   reads: RouteReads,
@@ -209,6 +206,52 @@ export function routeState(
   const lacking = services.value === null ? null : lackingOf(values, rule, services.value);
   if (lacking !== null) return notWorking(R.lacking(lacking.project, lacking.service));
   return { tone: "success", word: "Working", reason: null };
+}
+
+/** Everything a route's state reads, each as the tab read it. */
+export interface RouteInputs {
+  /** The messages document, which holds the rules. */
+  messages: Settings;
+  /** Where the job is, as the part says it; read only through `phaseView`. */
+  jobStatus: Known<JobStatus>;
+  /** The listener's state (`agent-vault.sb.listener.status`). */
+  listener: Known<ListenerStatus>;
+  /** The notes on the pair rules (`agent-vault.sb.pair-notes`). */
+  notes: Known<PairNotes>;
+  /** The Agent Vault document, for whether a route's projects have the messages service. */
+  vault: Known<VaultSettings>;
+  /**
+   * A project's name in a reason (a project that lacks the messages service): its title where the tab knows it, else
+   * its ID. Words only: it decides no state.
+   */
+  nameOf?: (id: string) => string;
+}
+
+/** A route of the messages document with its state: its key `FROM>TO` and its first rule (`routeRules`). */
+export interface Route {
+  key: string;
+  rule: PairRule;
+  state: RouteState;
+}
+
+/**
+ * Every route of the messages document once (`routeRules`), in the document's order, each with its state: the one
+ * answer every tab shows a route by. While the job is not here every route says the phase's pill (`phaseView`); the
+ * rules per pair and the notes per rule are found through maps made once, so all routes cost one pass.
+ */
+export function routes(inputs: RouteInputs): Route[] {
+  const { messages, vault } = inputs;
+  const nameOf = inputs.nameOf ?? ((id: string) => id);
+  const away = phaseView(messages, inputs.jobStatus).routes;
+  const services: Known<RouteServices> =
+    vault.state === "read" ? { state: "read", value: { vault: vault.value, nameOf } } : vault;
+  const pairs = new PairIndex(messages);
+  const notesFor = notesIndex(inputs.notes);
+  return [...routeRules(messages)].map(([key, rule]) => ({
+    key,
+    rule,
+    state: routeState(messages, rule, { away, listener: inputs.listener, notes: notesFor(rule), services }, pairs),
+  }));
 }
 
 /**

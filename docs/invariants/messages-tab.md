@@ -126,7 +126,18 @@ and those of the read hooks it calls from their one home (`usePairNotes` and `us
 
 **Test:**
 
-- "a route works only with messages on, the job here, its one rule, the listener listening and no note"
+- "the route module decides a route from the document: messages on, its one complete rule, messages within a project
+  allowed" (`test/route-module.test.ts`)
+- "the route module with the job status reading, failed and read: while the document gives the job elsewhere every
+  route says the phase's word, while it gives it here the route decides itself" (`test/route-module.test.ts`)
+- "the route module with the listener reading, failed and read: Checking, Unknown, and by how its answer fits the
+  document" (`test/route-module.test.ts`)
+- "the route module with the notes reading, failed and read: Checking, Unknown, the first note of the route's rule"
+  (`test/route-module.test.ts`)
+- "the route module with the Agent Vault document reading, failed and read: Checking, Unknown, a project without the
+  messages service by its name; not needed without a messages service" (`test/route-module.test.ts`)
+- "the route module names the first read a route waits for or lacks, in the order listener, notes, Agent Vault
+  document" (`test/route-module.test.ts`)
 - "the checklist: switched on, receives messages, agents know where to send, the secret, every route, the messages
   service"
 - "the checklist names what to do, never an address or the token, and says what it could not read"
@@ -149,6 +160,9 @@ and those of the read hooks it calls from their one home (`usePairNotes` and `us
   shows it Working, a project without the messages service included"
 - "one state per route in both tabs: the checklist and tile count the routes Connections shows, a doubled rule once and
   a rule without a project as none"
+- "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the
+  Messages checklist and tile, the Connections tiles, list, More, map and sheet show each route with the route module's
+  word and tone and count the same routes" (`test/route-module.test.ts`)
 - "MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and the
   jump's slot is as wide as the widest of CHECK_JUMPS"
 - "L5: while where the job is can't be read or is still read, the checklist claims no way on for the listener and the
@@ -249,10 +263,10 @@ keys are refused or the status can't be read (`useJobStatus`), and the screen dr
 A route's state finds its rules and its notes through maps made once per view, never by a walk over all rules or all
 notes per route: the rules per pair through `PairIndex` (`shared/switchboard/settings.ts`), which `pairRule` decides
 with too, so both decide by one rule (fail closed: two rules for a pair, an incomplete rule, a pair within one project
-without its switch), and the server's notes per rule through `notesIndex` (`client/sb-routes.ts`, which `notesOf`
-reads, the first entry of a rule's fields counting). `routeState` stays the one source of a route's words; its callers
-that show every route (`routeStates`, which the checklist and the overview's tile read, and the Connections model's
-routes) make both maps once and hand them to it, so each grows linearly with the rules, grown past `MAX_LIST` in the
+without its switch), and the server's notes per rule through a map in the route module (`client/sb-routes.ts`, the
+first entry of a rule's fields counting). The route module's `routes` is the one source of a route's words; it makes
+both maps once for every route, and every surface that shows routes takes its states from it (`routeStates`, which the
+checklist and the overview's tile read, and the Connections model's routes), so each grows linearly with the rules, grown past `MAX_LIST` in the
 test, and with the server's notes, a list the RPC does not cap, far past them.
 
 **Test:**
@@ -267,8 +281,8 @@ test, and with the server's notes, a list the RPC does not cap, far past them.
   rules grown past MAX_LIST, each incomplete"
 - "MT7: the rules per pair from one index decide exactly as the walk over all rules: for any rules, doubled, incomplete
   or within one project, and every pair"
-- "MT7: a rule's notes from one map are exactly those the walk over the server's notes finds, and every route's state
-  is the one routeState gives it alone" (`test/route-states.test.ts`)
+- "MT7: a rule's notes from one map are exactly those the walk over the server's notes finds: every route's state is
+  the one it has with only the entries the walk finds" (`test/route-states.test.ts`)
 
 ### MT8
 

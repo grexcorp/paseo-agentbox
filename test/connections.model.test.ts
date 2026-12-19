@@ -9,7 +9,7 @@ import { connectionsModel, type ConnectionsModel } from "../client/connections-m
 import type { BoxJob } from "../shared/box-actions";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
 import { MAX_ENTRIES } from "../shared/settings";
-import { notesOf, routeState } from "../client/sb-routes";
+import { routes } from "../client/sb-routes";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import { pairNoteText } from "../server/switchboard/texts";
 import { linearOnLongList } from "./linear-cost";
@@ -300,22 +300,20 @@ test("routes: each route of the messages document once, by its projects' titles,
   assert.deepEqual(connectionsModel(inputs()).routes, []);
 });
 
-test("a route's state is the Messages tab's (routeState) for its first rule, with the project that lacks the messages service", () => {
+test("a route's state is the route module's for its first rule, with the project that lacks the messages service by its title", () => {
   const given = inputs(ROUTES);
   const m = connectionsModel(given);
   const values = valueOf(given.messages);
-  for (const route of m.routes!) {
-    const rule = values.pairs.find((r) => r.fromProject === route.from.id && r.toProject === route.to.id)!;
-    const services = read({
-      vault: valueOf(given.vault),
-      nameOf: (id: string) => given.projects.find((p) => p.id === id)?.title ?? id,
-    });
-    assert.deepEqual(
-      route.state,
-      routeState(values, rule, { away: null, listener: given.listener, notes: notesOf(given.notes, rule), services }),
-      route.key,
-    );
-  }
+  const nameOf = (id: string) => given.projects.find((p) => p.id === id)?.title ?? id;
+  const { jobStatus, listener, notes, vault } = given;
+  const states = new Map(
+    routes({ messages: values, jobStatus, listener, notes, vault, nameOf }).map((r) => [r.key, r.state]),
+  );
+  assert.deepEqual(new Map(m.routes!.map((route) => [route.key, route.state])), states);
+  assert.ok(
+    m.routes!.some((r) => r.state.reason?.startsWith("blog doesn't have the messages service")),
+    "a project without the messages service is named by its title",
+  );
   // Off, the job not here (the phase's pill: Off where it was turned off), the listener not read yet or not readable:
   // every route says so.
   const off = connectionsModel(inputs({ ...ROUTES, messages: read({ ...values, stage2Enabled: false }) }));
