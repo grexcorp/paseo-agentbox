@@ -308,10 +308,11 @@ test("the tab says how often an agent is moved at most by the pause the move dec
 
 /**
  * The sizes of the tab's lists: n checks and n models checked per account, n agents, switches and waiting agents.
- * They start at 100, where linear work takes a few milliseconds, so that a walk over the general checks per model
- * checked (seconds at 1000) is stopped at its deadline at 1000 rather than timed for minutes at 10000.
+ * They start at 100, where linear work takes a few milliseconds, and the next is thirty times that: a walk over the
+ * general checks per model checked took 2 seconds at 1000, only 1.7 times its bound at tenfold, and is stopped at its
+ * deadline at 3000 rather than timed for minutes at 10000.
  */
-const TAB_SIZES = [100, 1_000, 10_000];
+const TAB_SIZES = [100, 3_000, 10_000];
 
 /** The sizes of the switch log and the waiting agents, a line for each: linear work took 7, 23 and 62 ms. */
 const LINE_SIZES = [1_000, 3_000, 10_000];
@@ -387,7 +388,7 @@ function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
   });
 }
 
-test("C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in linear time: 100, 1000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and projects at their caps", () => {
+test("C13: the Claude tab's cards, recommendation, account choices and overview tiles at the schema's limits are made in linear time: 100, 3000 and 10000 checks, models checked, agents, switches and waiting agents, with the accounts and projects at their caps", () => {
   const values = fullSettings();
   const names = values.accounts.map((a) => a.name);
   linearOnLongList(
