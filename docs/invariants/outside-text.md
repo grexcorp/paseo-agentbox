@@ -18,7 +18,7 @@ end, and `boundText` cuts text to its bound without half a character; each is li
 - "withoutTrailing takes every given character at the end, and only there"
 - "boundText keeps text up to its bound as it is, and cuts longer text to its start without half a character" (each
   against the regex it replaces) and "the helpers are linear: up to 1e6 characters of what each takes, between two
-  words" in `test/outside-text.test.ts`
+  words, alone and before the first word" in `test/outside-text.test.ts`
 
 ### OT2
 
