@@ -62,3 +62,14 @@ export function manualClock(start: { now?: number; wall?: number } = {}) {
     dueIn: () => pending.map((t) => t.due - at),
   };
 }
+
+/**
+ * Stops a plugin that runs on a manual clock: begins its stop, then moves the clock past every time limit of the stop
+ * (they run on the plugin's one clock), so a stop that waits for work that never answers ends at its budget, as it
+ * does on the real clock. Answers once the stop has returned.
+ */
+export async function stopOnManualClock(stop: () => Promise<void>, advance: (ms: number) => void): Promise<void> {
+  const stopped = stop();
+  advance(60_000);
+  await stopped;
+}

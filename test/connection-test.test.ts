@@ -10,6 +10,7 @@ import { fetchProxyCa } from "../server/proxy-ca";
 import { CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, nth, settle, boundChecked } from "./harness";
 import { manualClock } from "./manual-clock";
+import { Lifetime } from "../server/lifetime";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
@@ -302,6 +303,7 @@ test("connection test: no step begins after the test's total, while each call an
   const calls: string[] = [];
   const result = await runConnectionTest(TEST_SETTINGS, {
     hostId: "host-a",
+    lifetime: new Lifetime(),
     totalBudgetMs: TOTAL,
     stepTimeoutMs: 280,
     readCredentials: async () => ({ id: "id", secret: "secret" }),
@@ -344,7 +346,7 @@ for (const { name, credentialsMs, durations } of [
     const calls: string[] = [];
     const result = await runConnectionTest(TEST_SETTINGS, {
       hostId: "host-a",
-      clock,
+      lifetime: new Lifetime({ clock }),
       // The clock of the steps, as before the deadline module; `ranAt` reads it.
       now: at,
       readCredentials: async () => {

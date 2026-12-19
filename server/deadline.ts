@@ -8,17 +8,23 @@
 // `Clock` (`server/time.ts`), the real one unless a test hands in another; `test/deadline-source.test.ts` keeps every
 // other clock reading out of `server/` and `shared/`.
 import { REAL_CLOCK, type Clock } from "./time";
-import { logLine } from "./log-text";
+import { logLine, type LogText } from "./log-text";
 
-/** `DeadlineError`'s text, which an answer shows (`errorText` in server/stop.ts). */
-export const TIME_RAN_OUT = logLine`The time limit ran out`;
+/**
+ * `DeadlineError`'s text, which an answer shows (`errorText` in server/stop.ts). Built when asked, not when the module
+ * loads: the Infisical client bounds its login with a deadline, and server/log-text.ts reads that client's errors, so
+ * this module may load while server/log-text.ts has not yet.
+ */
+export function timeRanOut(): LogText {
+  return logLine`The time limit ran out`;
+}
 
 /** What a deadline answers once it has run out, or once a call's limit under it has passed: a fixed text. */
 export class DeadlineError extends Error {
   /** The limit the call ran under, in ms: 0 when it was not started because the deadline had run out. */
   readonly ms: number;
   constructor(ms: number) {
-    super(TIME_RAN_OUT);
+    super(timeRanOut());
     this.name = "DeadlineError";
     this.ms = ms;
   }
@@ -26,9 +32,12 @@ export class DeadlineError extends Error {
 
 const NOTHING = () => undefined;
 
+/** What a bounded wait does once its deadline has passed: reject with what `reject` gives, or resolve with `resolve`. */
+export type Late<L> = { reject: () => unknown } | { resolve: L };
+
 /**
- * A time limit started now. It has run out once its clock has reached its end or its timer has fired, whichever
- * comes first (a replaced timer may fire first, in tests).
+ * A time limit started now. It has run out once its clock has reached its end, its timer has fired or the signal it
+ * was started with has aborted, whichever comes first (a replaced timer may fire first, in tests).
  */
 export class Deadline {
   private readonly end: number;
@@ -36,23 +45,40 @@ export class Deadline {
   private released = false;
   private readonly ending = new Set<() => void>();
   private readonly cancel: () => void;
+  private readonly unlisten: () => void = NOTHING;
 
   private constructor(
     ms: number,
     private readonly clock: Clock,
+    ends?: AbortSignal,
   ) {
     this.end = clock.now() + ms;
     this.cancel = Number.isFinite(ms) ? clock.timer(ms, () => this.runOut()) : NOTHING;
+    if (ends?.aborted) this.fired = true;
+    else if (ends) {
+      const runOut = () => this.runOut();
+      ends.addEventListener("abort", runOut, { once: true });
+      this.unlisten = () => ends.removeEventListener("abort", runOut);
+    }
   }
 
-  /** A deadline `ms` from now, on `clock` (the real one by default). */
-  static start(ms: number, clock: Clock = REAL_CLOCK): Deadline {
-    return new Deadline(ms, clock);
+  /** A deadline `ms` from now, on `clock` (the real one by default), that `ends` ends sooner once it aborts. */
+  static start(ms: number, clock: Clock = REAL_CLOCK, ends?: AbortSignal): Deadline {
+    return new Deadline(ms, clock, ends);
   }
 
-  /** A deadline that never runs out: each call keeps only its own limit. */
-  static none(clock: Clock = REAL_CLOCK): Deadline {
-    return new Deadline(Infinity, clock);
+  /** A deadline that never runs out on its clock (each call keeps only its own limit), but once `ends` aborts. */
+  static none(clock: Clock = REAL_CLOCK, ends?: AbortSignal): Deadline {
+    return new Deadline(Infinity, clock, ends);
+  }
+
+  /**
+   * A deadline that runs out once `signal` aborts and has no time of its own: how a part that waits under a caller's
+   * signal (a login of the Infisical client, the stop's checks for leftovers) bounds its wait. Release it once done,
+   * so a signal that lives long collects no listener per wait.
+   */
+  static until(signal: AbortSignal): Deadline {
+    return new Deadline(Infinity, REAL_CLOCK, signal);
   }
 
   /** Whether it has run out: also at once for an end that is no number (started with `NaN`), so it fails closed. */
@@ -120,6 +146,32 @@ export class Deadline {
     });
   }
 
+  /**
+   * Waits for `work` until the deadline has passed: its answer or its own error, or once the deadline has passed (at
+   * once when it already has) what `late` says, a rejection or a value. `work` is outside work already under way, or
+   * what starts it: then it is started only while the deadline has not passed, so work not begun by then is not begun
+   * at all. The work is not cancelled; what it answers after that is dropped.
+   */
+  wait<T>(work: Promise<T> | (() => Promise<T>), late: { reject: () => unknown }): Promise<T>;
+  wait<T, L>(work: Promise<T> | (() => Promise<T>), late: { resolve: L }): Promise<T | L>;
+  wait<T, L>(work: Promise<T> | (() => Promise<T>), late: Late<L>): Promise<T | L>;
+  wait<T, L>(work: Promise<T> | (() => Promise<T>), late: Late<L>): Promise<T | L> {
+    const begin = typeof work === "function" ? work : () => work;
+    if (typeof work !== "function") work.catch(() => undefined);
+    // The work's own error stays its own, also a `DeadlineError` of a limit of its own.
+    let own = false;
+    return this.run<T | L>(Infinity, () =>
+      begin().catch((error: unknown) => {
+        own = true;
+        throw error;
+      }),
+    ).catch((error: unknown) => {
+      if (own || !(error instanceof DeadlineError)) throw error;
+      if ("reject" in late) throw late.reject();
+      return late.resolve;
+    });
+  }
+
   /** A signal for one call of at most `cap` ms started now: aborted once `limit(cap)` has passed, at once after the deadline. */
   signal(cap: number): AbortSignal {
     const controller = new AbortController();
@@ -149,13 +201,18 @@ export class Deadline {
     return controller.signal;
   }
 
-  /** Lets go of the deadline's own timer once the work under it is done; it still runs out on its clock. */
+  /**
+   * Lets go of the deadline's own timer and of the signal it was started with once the work under it is done; it still
+   * runs out on its clock.
+   */
   release(): void {
     this.released = true;
     this.cancel();
+    this.unlisten();
   }
 
   private runOut(): void {
+    this.unlisten();
     this.fired = true;
     for (const end of [...this.ending]) end();
     this.ending.clear();
