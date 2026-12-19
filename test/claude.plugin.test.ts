@@ -2122,7 +2122,16 @@ test("RB2: an open whose account decision runs past its bound gets the account k
     };
   };
   const first = h.runHook("agent.open.before", { request: claudeOpen() });
+  let decided = false;
+  void first.then(() => (decided = true));
   await until(() => held, "the model is asked for");
+  // The open's account decision has its bound, of `OPEN_ACCOUNT_MS`, due a second from now (beside the host's
+  // deadline over the open hook's own bound, of the same length), and has not decided before it.
+  assert.ok(
+    run.clock.dueIn().includes(1_000),
+    `the open's bound, due at OPEN_ACCOUNT_MS: ${run.clock.dueIn().join(", ")}`,
+  );
+  assert.equal(decided, false, "not decided before its bound");
   run.clock.advance(1_000);
   assert.equal((await first).env.CLAUDE_GATEWAY_ACCOUNT, "a", "decided at its bound with what is known: a has room");
   // b becomes the active account; the next open of agent-1 gets it.
