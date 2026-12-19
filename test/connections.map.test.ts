@@ -1897,7 +1897,10 @@ test("N13: route lines on screen: each leaves its sender's left edge and reaches
   const pairs = [pair("p-b", "p-e"), pair("p-f", "p-c")];
   const messages = { ...valueOf(ROUTES.messages), pairs };
   assert.equal(
-    check(mapView(connectionsModel(inputs({ ...ROUTES, projects: six, messages: read(messages), notes: read([]) })), null), 2),
+    check(
+      mapView(connectionsModel(inputs({ ...ROUTES, projects: six, messages: read(messages), notes: read([]) })), null),
+      2,
+    ),
     2,
   );
   fc.assert(
