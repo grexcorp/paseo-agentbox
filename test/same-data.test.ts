@@ -163,6 +163,13 @@ test("sameData: a Map is compared by its entries, not by itself", () => {
  */
 const SIZES = [1000, 10_000, 100_000];
 
+/*
+ * Input shapes of the sameData cost test (docs/classes/more-than-linear-work.md). Every list grows: the list and the
+ * Map together, as a walk over one per entry of the other is slow only when both are long. The hit is at the end: the
+ * two data are equal, so every entry is compared and every key of one Map is looked up in the other. Shared keys: the
+ * edges share their kind and one of three slots. Duplicates do not apply: a Map holds each key once, and a list is
+ * compared by position, with no lookup. Chains do not apply: no entry refers to another.
+ */
 test("sameData: its work is linear in the size of the data: two equal lists and Maps of 100,000 entries each, twice a map's at the schema's limits", () => {
   const data = (n: number) => {
     const edges = Array.from({ length: n }, (_, i) => ({
@@ -180,5 +187,7 @@ test("sameData: its work is linear in the size of the data: two equal lists and 
     );
     return [{ edges, nodes, ratio: 2 }, structuredClone({ edges, nodes, ratio: 2 })] as const;
   };
-  linearOnLongList("sameData", "entries in each list", SIZES, data, ([a, b]) => assert.ok(sameData(a, b)));
+  linearOnLongList("sameData", "entries in each list", { at: SIZES, ceilingMs: 2000 }, data, ([a, b]) =>
+    assert.ok(sameData(a, b)),
+  );
 });

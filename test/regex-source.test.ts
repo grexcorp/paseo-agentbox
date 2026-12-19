@@ -234,11 +234,11 @@ export function patternProblems(source: string): string[] {
  * budget rather than hours at the next, then one where a quadratic one takes hundreds of milliseconds (a run of 20,000
  * characters tried from every start position) and a linear one a fraction of one.
  *
- * A fixed budget, not the growth of linear work (`overGrowth`) that the other cost tests are timed by: the check runs
+ * A budget per size, not the growth of linear work (`overGrowth`) that the other cost tests are timed by: the check runs
  * each of some 400 texts, and timed by growth (lengths 16, 24 and 160 for an exponential or cubic pattern, 2,000 and
  * 20,000 for a quadratic one) each text takes about a dozen timings of at least 40 ms (`PRECISION_MS`). Measured on
  * 2026-12-19 the scan of the code then took 451 s instead of 1.4 s, the file 7.5 minutes instead of 15 s: half of the
- * 15 minutes CI's `check` job has for the whole suite, and more than its `stress` job has for three rounds of it.
+ * 15 minutes CI's `test-costs` job has for its half of the suite, and more than its `stress` job has for three rounds of it.
  */
 const RUN_SIZES: ReadonlyArray<[number, number]> = [
   [16, 5],

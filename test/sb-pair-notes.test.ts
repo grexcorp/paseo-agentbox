@@ -7,6 +7,7 @@ import { pairNotes } from "../server/switchboard/pair-notes";
 import { pairNotesRpc, type Lists } from "../shared/switchboard/rpc";
 import { MAX_LIST, type PairRule } from "../shared/switchboard/settings";
 import { createHost, startPart, type Host } from "./switchboard/harness";
+import { linearOnLongList } from "./linear-cost";
 
 const ALPHA = "prj_aaaaaaaaaaaaaaaa";
 const BETA = "prj_bbbbbbbbbbbbbbbb";
@@ -176,29 +177,30 @@ test("checking the rules reads Paseo's lists only: no settings write, no agent c
   assert.deepEqual(host.notifications, []);
 });
 
-// docs/classes/more-than-linear-work.md: work on outside lists stays linear. Paseo's project and provider lists have no
-// cap, so the rules (at most `MAX_LIST`) must not each walk them.
-test("checking the rules costs about one pass over Paseo's lists, not one per rule: the cap of rules against 20,000 projects and 20,000 models", () => {
-  const projects: Lists["projects"] = Array.from({ length: 20_000 }, (_, i) => ({
-    projectId: `prj-${i}`,
-    name: `Project ${i}`,
-    rootPath: `/projects/${i}`,
+/**
+ * The sizes of the SN7 cost test: the rules, Paseo's projects and the first provider's models grow together, from twice
+ * the cap of rules (`MAX_LIST`, which the settings' schema holds, not `pairNotes`) to two hundred times past it, so a
+ * walk over one list per rule grows faster than linear.
+ */
+const PAIR_NOTES_SIZES = [2 * MAX_LIST, 200 * MAX_LIST];
+
+/** `n` rules against `n` projects, each listed twice, and `n` models of the first of `n / 10` providers. */
+function pairNotesInputs(n: number): { rules: PairRule[]; lists: Lists } {
+  const projects: Lists["projects"] = Array.from({ length: 2 * n }, (_, i) => ({
+    projectId: `prj-${i % n}`,
+    name: `Project ${i % n}`,
+    rootPath: `/projects/${i % n}`,
   }));
-  const models = Array.from({ length: 20_000 }, (_, i) => ({
-    id: `model-${i}`,
-    label: `Model ${i}`,
-    isDefault: false,
-  }));
-  const providers: Lists["providers"] = Array.from({ length: 1_000 }, (_, i) => ({
+  const models = Array.from({ length: n }, (_, i) => ({ id: `model-${i}`, label: `Model ${i}`, isDefault: false }));
+  const providers: Lists["providers"] = Array.from({ length: n / 10 }, (_, i) => ({
     provider: `provider-${i}`,
     label: `Provider ${i}`,
     models: i === 0 ? models : [],
     modes: [],
   }));
-  const lists: Lists = { projects, providers };
   // Every rule names projects the lists do not hold, and a provider without the rule's model or none the lists hold,
   // so a walk per rule reads them to the end.
-  const rules: PairRule[] = Array.from({ length: MAX_LIST }, (_, i) => ({
+  const rules: PairRule[] = Array.from({ length: n }, (_, i) => ({
     fromProject: `gone-${i}`,
     toProject: `gone-to-${i}`,
     provider: i % 2 === 0 ? "provider-0" : "codex",
@@ -206,27 +208,33 @@ test("checking the rules costs about one pass over Paseo's lists, not one per ru
     mode: "plan",
     archiveWhenDone: false,
   }));
-  assert.equal(pairNotes(rules, lists).length, MAX_LIST);
-  const timed = (run: () => unknown) => {
-    const started = performance.now();
-    run();
-    return performance.now() - started;
-  };
-  // One pass: every project and provider looked up by its ID once. Timed in turn and at their best of five, so a
-  // busy machine slows both alike.
-  const onePass = () => {
-    const byId = new Map(projects.map((p) => [p.projectId, p]));
-    const byName = new Map(providers.map((p) => [p.provider, new Set(p.models.map((m) => m.id))]));
-    return byId.size + byName.size;
-  };
-  let [pass, ms] = [Infinity, Infinity];
-  for (let i = 0; i < 5; i++) {
-    pass = Math.min(pass, timed(onePass));
-    ms = Math.min(
-      ms,
-      timed(() => pairNotes(rules, lists)),
-    );
-    if (ms > 10 * pass + 1000) break;
-  }
-  assert.ok(ms <= 2 * pass + 20, `checked in ${ms.toFixed(0)} ms, one pass over the lists took ${pass.toFixed(0)} ms`);
+  return { rules, lists: { projects, providers } };
+}
+
+/*
+ * Input shapes of the SN7 cost test (docs/classes/more-than-linear-work.md). Every list grows: the rules, Paseo's
+ * projects, the providers and the first provider's models together, as a walk over one list per rule is slow only when
+ * both are long. The hit is missing: no rule's project is listed, and no provider holds the rule's model. Shared keys:
+ * half of the rules name the same provider. Duplicates: every project is listed twice (`firstBy` keeps the first).
+ * Chains do not apply: no rule or list entry refers to another.
+ */
+test("SN7: checking the rules is linear in the rules and Paseo's lists: 1000 and 100000 rules, as many projects, each listed twice, and as many models", () => {
+  const { rules, lists } = pairNotesInputs(PAIR_NOTES_SIZES[0]!);
+  const notes = pairNotes(rules, lists);
+  assert.equal(notes.length, rules.length);
+  assert.deepEqual(
+    notes[0]!.notes.map((n) => n.kind),
+    ["from-unlisted", "to-unlisted", "model-not-offered"],
+  );
+  assert.deepEqual(
+    notes[1]!.notes.map((n) => n.kind),
+    ["from-unlisted", "to-unlisted", "provider-not-offered"],
+  );
+  linearOnLongList(
+    "pairNotes",
+    "rules, projects and models",
+    { at: PAIR_NOTES_SIZES, ceilingMs: 4000 },
+    pairNotesInputs,
+    (l) => pairNotes(l.rules, l.lists),
+  );
 });

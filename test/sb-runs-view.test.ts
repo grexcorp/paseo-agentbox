@@ -943,16 +943,22 @@ test("RT7: the tab, its tile and the Hide Question's write are made in linear ti
     assert.equal(written.problem, null);
     assert.equal(Object.keys(written.values.silentConfirmed).length, Math.min(n / 2, MAX_LIST - 1) + 1);
   }
-  linearOnLongList("runsView, runsTile and confirmSilent", "schedules", RUNS_SIZES, list, ({ values, list: l }) => {
-    runsView(input({ values, list: l }));
-    runsTile(values, { state: "read", value: l }, status, NOW);
-    confirmSilent(
-      values,
-      "sched-1",
-      FIVE_REPORTS.lastRun!.at,
-      l.schedules.map((row) => row.id),
-    );
-  });
+  linearOnLongList(
+    "runsView, runsTile and confirmSilent",
+    "schedules",
+    { at: RUNS_SIZES, ceilingMs: 3000 },
+    list,
+    ({ values, list: l }) => {
+      runsView(input({ values, list: l }));
+      runsTile(values, { state: "read", value: l }, status, NOW);
+      confirmSilent(
+        values,
+        "sched-1",
+        FIVE_REPORTS.lastRun!.at,
+        l.schedules.map((row) => row.id),
+      );
+    },
+  );
 });
 
 test("RT7: the document's schedules looked up through the map made once are exactly those a walk over them finds: the first of an ID, and no push entry for a blank one", () => {
