@@ -7,7 +7,16 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { until } from "../harness";
-import { BOX_USER, NS_UID_OF_BOX_USER, PASEO, sh, STARTER, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
+import {
+  BOX_USER,
+  NS_UID_OF_BOX_USER,
+  PASEO,
+  sh,
+  STARTER,
+  startBoxDaemon,
+  type BoxDaemon,
+  type Client,
+} from "./daemon";
 
 /** How long a terminal may take to show what the test waits for: podman's first call through the socket included. */
 const TERMINAL_MS = 60_000;
@@ -126,7 +135,9 @@ test("box mode podman: a stopped box is started from a terminal of the app", asy
     throw new Error(`${String(error)}\nthe daemon wrote:\n${d().output()}`);
   });
   assert.equal(d().inBox("echo up").trim(), "up");
-  await c().killTerminal(terminal).catch(() => {});
+  await c()
+    .killTerminal(terminal)
+    .catch(() => {});
 });
 
 test("box mode podman: a socket in a folder others may write refuses the start, nothing started", async () => {
@@ -136,11 +147,10 @@ test("box mode podman: a socket in a folder others may write refuses the start, 
   sh("mkdir", ["-m", "1777", open]);
   const socket = join(open, "podman.sock");
   sh(process.execPath, ["-e", "require('net').createServer().listen(process.argv[1], () => process.exit(0))", socket]);
-  const r = spawnSync(
-    STARTER,
-    ["--home", home, "--root", projects, "--paseo", PASEO, "--podman-socket", socket],
-    { encoding: "utf8", timeout: 60_000 },
-  );
+  const r = spawnSync(STARTER, ["--home", home, "--root", projects, "--paseo", PASEO, "--podman-socket", socket], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
   assert.equal(r.status, 78, r.stderr);
   assert.match(
     r.stderr,

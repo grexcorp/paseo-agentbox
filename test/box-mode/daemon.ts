@@ -169,7 +169,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     setup.box?.(inBox, { base, projects, project, worktrees, outside });
     await until(
       () => {
-        if (service.exitCode !== null) throw new Error(`podman system service exited ${service.exitCode}: ${serviceOutput}`);
+        if (service.exitCode !== null)
+          throw new Error(`podman system service exited ${service.exitCode}: ${serviceOutput}`);
         return existsSync(socket);
       },
       "the Podman service's socket",

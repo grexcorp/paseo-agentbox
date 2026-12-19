@@ -9,7 +9,7 @@ with each data root (projects, worktrees) mounted again on itself with `nosymfol
 Every `git` the daemon starts runs through the git wrapper under Landlock (docs/security.md, its section on Paseo's
 own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
-`test/box-mode/files.test.ts` and `test/box-mode/git.test.ts` (setup in `test/box-mode/daemon.ts`): they run in CI's
+`test/box-mode/files.test.ts`, `test/box-mode/git.test.ts` and `test/box-mode/podman.test.ts` (setup in `test/box-mode/daemon.ts`): they run in CI's
 job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
 `test/box-mode-starter.test.ts`; the git wrapper with stand-ins for `setpriv` and git in
@@ -139,3 +139,33 @@ repository's config allows, so it fails.
   repo's config allows is still no transport for the app" in `test/box-mode/git.test.ts`
 - "git wrapper: Paseo's background fetch is answered as nothing new without running git", "git wrapper: any other
   fetch, pull or push goes to git under the sandbox" in `test/box-mode-git-wrapper.test.ts`
+
+### BM9
+
+The host user's Podman socket is the box's uid's alone: mode 600 and that owner, handed over by the starter at each
+start, so no other user of the namespace opens it. A socket missing, no socket, a link, or in a folder others may
+write refuses the start with one sentence and exit 78, before any chmod or chown. `podman unshare` in the starter
+never goes to the socket, also with `CONTAINER_HOST` set in the unit.
+
+**Test:**
+
+- "box mode podman: the socket is the box's uid's alone, mode 600, and another user of the namespace cannot open it",
+  "box mode podman: a socket in a folder others may write refuses the start, nothing started" in
+  `test/box-mode/podman.test.ts`
+- "starter: without --podman-socket it refuses the start, nothing started", "starter: a Podman socket that is missing,
+  a plain file, a link or a relative path refuses the start, nothing started", "starter: a CONTAINER_HOST of the unit
+  does not reach podman unshare, which runs only locally" in `test/box-mode-starter.test.ts`
+
+### BM10
+
+The daemon and its children reach Podman through `CONTAINER_HOST`: a terminal of the app that runs `podman exec`
+lands in the project's box (its pid namespace), with input and a tty, and `podman start` from a terminal starts a
+stopped box. The box command gets no `CONTAINER_HOST` from the daemon: it sets it itself.
+
+**Test:**
+
+- "box mode podman: a terminal of the app lands in the box, and input and a tty work there", "box mode podman: a
+  stopped box is started from a terminal of the app" in `test/box-mode/podman.test.ts`
+- "B4: the box command's environment holds only the allowed variables, and only those set" in
+  `test/box-source.test.ts`
+

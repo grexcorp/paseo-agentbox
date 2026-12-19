@@ -29,7 +29,11 @@ const GOOD: Machine = {
 
 /** A unix socket at `path`, left behind by a node that listened on it and exited. */
 function makeSocket(path: string): string {
-  const r = spawnSync(process.execPath, ["-e", "require('net').createServer().listen(process.argv[1], () => process.exit(0))", path]);
+  const r = spawnSync(process.execPath, [
+    "-e",
+    "require('net').createServer().listen(process.argv[1], () => process.exit(0))",
+    path,
+  ]);
   assert.equal(r.status, 0, String(r.stderr));
   return path;
 }
@@ -135,7 +139,11 @@ test("starter: without --podman-socket it refuses the start, nothing started", (
 
 test("starter: a Podman socket that is missing, a plain file, a link or a relative path refuses the start, nothing started", () => {
   const cases: { name: string; at: SocketAt; sentence: RegExp }[] = [
-    { name: "missing", at: (dir) => join(dir, "podman.sock"), sentence: /^Box mode: .*podman\.sock is no Podman socket/m },
+    {
+      name: "missing",
+      at: (dir) => join(dir, "podman.sock"),
+      sentence: /^Box mode: .*podman\.sock is no Podman socket/m,
+    },
     {
       name: "a plain file",
       at: (dir) => {
@@ -187,7 +195,11 @@ test("starter: a CONTAINER_HOST of the unit does not reach podman unshare, which
     ["--home", join(dir, "home"), "--root", join(dir, "projects"), "--paseo", "/bin/false", "--podman-socket", socket],
     {
       encoding: "utf8",
-      env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys, CONTAINER_HOST: `unix://${socket}` },
+      env: {
+        PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+        BOX_MODE_SYS_ROOT: sys,
+        CONTAINER_HOST: `unix://${socket}`,
+      },
     },
   );
   assert.equal(r.status, 0, r.stderr);

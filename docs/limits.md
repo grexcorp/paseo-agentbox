@@ -126,3 +126,7 @@ The data roots are mounted `noexec` as well, and the starter refuses when they a
 `git --exec-path`, both linked against the same loader, and a wrapper the box's uid can read and run; otherwise the
 starter refuses with a sentence of its own.
 What the wrapper closes and what not: docs/security.md, "Box mode: Paseo's own Git".
+
+The starter also needs the socket of the host user's Podman service (`--podman-socket`), in a folder only the host
+user may write, which the boxes' user can reach; otherwise it refuses with a sentence of its own (docs/setup.md, "Box
+mode: Podman over its socket").

@@ -229,3 +229,24 @@ What it does not close:
 - Paseo's own code, not git: for its background fetch Paseo makes and removes a temporary folder in the objects
   folder git names, also when a `gitdir:` file puts that folder outside the data roots.
 - A `git` Paseo starts other than through `PATH`. The upstream watch keeps this premise (`host-runs-unhooked`).
+
+## Box mode: Podman socket
+
+In box mode (`box-mode/paseo-daemon.sh`) the daemon and every program it starts reach your rootless Podman over its
+API socket ([Setup](setup.md#box-mode-podman-over-its-socket)). Whoever can open that socket can do everything your
+Podman can: start a container with any of your files mounted, and uid 0 in such a container is you. So the daemon,
+and every terminal, agent, box command and starter it runs, holds your user's rights through Podman. No proxy in front
+of the socket limits that reliably, and the plugin does not try.
+
+What holds the line:
+
+- Only the boxes' user may open the socket: the starter gives it mode 600 and that owner at each start, and refuses
+  a socket in a folder that others may write, so no one swaps it for a link before then. No other user of your
+  namespace opens it.
+- Boxes never get the socket: it lies in a folder of yours, which no box mounts. A box runs as the same uid on disk,
+  so a socket in a data root would hand it to every box; the starter refuses that folder, as it belongs to the boxes'
+  user.
+- Nothing from a box runs in the daemon: the data roots are mounted `noexec` and `nosymfollow` for it, and Paseo's
+  git runs under Landlock ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)). What runs in the daemon's place
+  enters a box through the socket; whatever runs in the box has no socket.
+

@@ -63,10 +63,14 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
   const inside = join(project, ".paseo");
   inBox("mkdir /projects/p1/.paseo");
   assert.ok(daemon);
-  const r = spawnSync(STARTER, ["--home", inside, "--root", projects, "--paseo", PASEO, "--podman-socket", daemon.socket], {
-    encoding: "utf8",
-    timeout: 60_000,
-  });
+  const r = spawnSync(
+    STARTER,
+    ["--home", inside, "--root", projects, "--paseo", PASEO, "--podman-socket", daemon.socket],
+    {
+      encoding: "utf8",
+      timeout: 60_000,
+    },
+  );
   assert.equal(r.status, 78, r.stderr);
   assert.match(r.stderr, /^Box mode: PASEO_HOME .* lies in the data root .*; nothing was started\.$/m);
   inBox("rmdir /projects/p1/.paseo");
