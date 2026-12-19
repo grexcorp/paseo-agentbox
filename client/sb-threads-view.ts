@@ -2,7 +2,8 @@ import { REPLY_LIMIT, THREAD_DAYS, THREAD_STATES, type JobStatus, type ThreadRow
 import type { Settings } from "../shared/switchboard/settings";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
-import { PHASE_TEXTS, phaseView, type Known } from "./sb-phase";
+import { PHASE_TEXTS, phaseView } from "./sb-phase";
+import type { Known } from "./known";
 import { agoText } from "./sb-runs-view";
 import { SUMMARY_TEXTS } from "./ui-texts";
 
@@ -152,32 +153,25 @@ export function threadLine(row: ThreadRow, now: Date): ThreadLine {
   };
 }
 
-/** What a read of the threads gives: the list and when it was read, or why there is none. */
-export type ThreadsRead =
-  | { state: "reading" }
-  | { state: "failed"; error: string }
-  | { state: "read"; value: readonly ThreadRow[]; at: number };
-
 /** A query of the threads RPC, as TanStack Query answers it. */
 export interface ThreadsQuery {
   data: { threads: readonly ThreadRow[] } | undefined;
   isError: boolean;
   error: unknown;
-  dataUpdatedAt: number;
 }
 
 /**
- * The threads as read. A read that failed wins over the list read before it: the part answers a list only when it
+ * The threads as read, or why there are none (a failed read's error). A read that failed wins over the list read before it: the part answers a list only when it
  * read it whole, and a list kept from before a failed read again would be shown as if it were current.
  */
-export function threadsRead(query: ThreadsQuery): ThreadsRead {
+export function threadsRead(query: ThreadsQuery): Known<readonly ThreadRow[]> {
   if (query.isError)
     return {
       state: "failed",
       error: query.error instanceof Error && query.error.message !== "" ? query.error.message : THREADS_TEXTS.unread,
     };
   if (query.data === undefined) return { state: "reading" };
-  return { state: "read", value: query.data.threads, at: query.dataUpdatedAt };
+  return { state: "read", value: query.data.threads };
 }
 
 /** The Messages tab's Threads card: how many threads are open and finished, or why that can't be told. */
@@ -190,13 +184,14 @@ export function threadsCard(read: Known<readonly ThreadRow[]>): string {
 }
 
 export interface ThreadsInput {
-  /** The messages document as saved now, or null while it is loaded or can't be read. */
-  values: Settings | null;
-  /** Whether the document is still being loaded. */
-  loading: boolean;
+  /** The messages document as saved now (`loaded`). */
+  document: Known<Settings>;
   /** Where the job is (the status RPC), for the phase's sentence. */
   status: Known<JobStatus>;
-  read: ThreadsRead;
+  /** The threads as read (`threadsRead`). */
+  read: Known<readonly ThreadRow[]>;
+  /** When the threads shown were read (the query's `dataUpdatedAt`); said only while they are read. */
+  at: number;
   now: Date;
 }
 
@@ -219,22 +214,23 @@ export interface ThreadsView {
 }
 
 /** The screen's one sentence: where the job is while it is not here, then whether messages are on. */
-function noteOf(values: Settings | null, loading: boolean, status: Known<JobStatus>): ThreadsView["note"] {
-  if (values === null) return loading ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
+function noteOf(document: Known<Settings>, status: Known<JobStatus>): ThreadsView["note"] {
+  if (document.state !== "read") return document.state === "reading" ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
+  const values = document.value;
   const note = phaseView(values, status).note;
   if (note !== null) return note;
   return values.stage2Enabled ? null : PHASE_TEXTS.messagesOff;
 }
 
 /** The threads screen as `input` shows it. It only reads, so it shows the same whoever does the job. */
-export function threadsView({ values, loading, status, read, now }: ThreadsInput): ThreadsView {
-  const note = noteOf(values, loading, status);
+export function threadsView({ document, status, read, at, now }: ThreadsInput): ThreadsView {
+  const note = noteOf(document, status);
   if (read.state !== "read") {
     return {
       note,
       counts: read.state === "reading" ? THREADS_TEXTS.reading : THREADS_TEXTS.unreadSummary,
       updated: null,
-      notice: read.state === "failed" ? read.error : null,
+      notice: read.state === "failed" ? (read.error ?? THREADS_TEXTS.unread) : null,
       empty: null,
       open: [],
       finished: [],
@@ -245,7 +241,7 @@ export function threadsView({ values, loading, status, read, now }: ThreadsInput
   return {
     note,
     counts: THREADS_TEXTS.counts(groups.open.length, groups.finished.length),
-    updated: SUMMARY_TEXTS.updated(clock(read.at, now.getTime())),
+    updated: SUMMARY_TEXTS.updated(clock(at, now.getTime())),
     notice: null,
     empty: read.value.length === 0 ? THREADS_TEXTS.none : null,
     open: groups.open.map((row) => threadLine(row, now)),

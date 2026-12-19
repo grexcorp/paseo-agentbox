@@ -21,7 +21,8 @@ import {
 } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { dayClock } from "../client/clock";
-import { PHASE_TEXTS, type Known } from "../client/sb-phase";
+import { PHASE_TEXTS } from "../client/sb-phase";
+import type { Known } from "../client/known";
 import { INSTRUCTIONS_NONE, type AgentScheduleRow, type Lists } from "../shared/switchboard/rpc";
 import {
   AGENT_SCHEDULE_DEFAULTS,
@@ -50,6 +51,7 @@ import {
   pair,
   params,
   read,
+  valueOf,
   ROUTES,
   stringsIn,
   JOB_ACTIVE,
@@ -122,7 +124,7 @@ const listed = (name: string, host: string) => ({
 const CATALOG = [listed("github", "github.example.com"), listed("messages", "messages.example.com")];
 
 const given = (patch: Partial<Inputs> = {}) => inputs({ ...ROUTES, ...patch });
-const messagesOf = (i: Inputs) => i.messages as MessagesSettings;
+const messagesOf = (i: Inputs): MessagesSettings => valueOf(i.messages);
 /** The sheet of `projectId` on the example host with routes, its reads read. */
 function sheet(projectId: string, patch: Partial<Inputs> = {}, own: Partial<SheetInputs> = {}) {
   const i = given(patch);
@@ -131,12 +133,7 @@ function sheet(projectId: string, patch: Partial<Inputs> = {}, own: Partial<Shee
     projectId,
     projects: i.projects,
     messages: messagesOf(i),
-    vault:
-      typeof i.vault === "string"
-        ? i.vault === "loading"
-          ? { state: "reading" }
-          : { state: "failed" }
-        : read(i.vault),
+    vault: i.vault,
     routes: model.routes ?? [],
     jobStatus: i.jobStatus,
     lists: read(LISTS),
@@ -188,7 +185,7 @@ test("no route can be added while the list of rules is full, Paseo's providers a
     ...messagesOf(given()),
     pairs: [...messagesOf(given()).pairs, ...Array.from({ length: MAX_LIST - 7 }, (_, i) => pair(`f${i}`, "z"))],
   });
-  const view = sheet("p-shop", { messages: full });
+  const view = sheet("p-shop", { messages: read(full) });
   assert.equal(view.addProblem, T.full);
   assert.deepEqual(
     view.ticks.map((t) => [t.title, t.disabled]),
@@ -216,10 +213,10 @@ test("no route can be added while the list of rules is full, Paseo's providers a
 
 test("inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while messages are off it says that, and changes stay possible", () => {
   // Turned off (phase fresh): the phase's sentence, which names no Switchboard (MT1).
-  const away = sheet("p-shop", { messages: { ...messagesOf(given()), activeIn: "not-here" } });
+  const away = sheet("p-shop", { messages: read({ ...messagesOf(given()), activeIn: "not-here" }) });
   assert.deepEqual([away.editable, away.notice], [false, { text: PHASE_TEXTS.lockedOff, jump: "messages" }]);
   assert.ok(away.ticks.every((t) => t.disabled));
-  const off = sheet("p-shop", { messages: { ...messagesOf(given()), stage2Enabled: false } });
+  const off = sheet("p-shop", { messages: read({ ...messagesOf(given()), stage2Enabled: false }) });
   assert.deepEqual(
     [off.editable, off.notice],
     [true, { text: "Messages are off. Turn them on in the Messages tab.", jump: "messages" }],
@@ -228,8 +225,8 @@ test("inactive-safe: while the job is not here, the sheet says so in its phase's
   // MT6: the document as Paseo creates it (where the job is not set): changes on a new host, also while the part has
   // not said what it does.
   const fresh = { ...messagesOf(given()), activeIn: null };
-  assert.equal(sheet("p-shop", { messages: fresh, jobStatus: JOB_ACTIVE }).editable, true);
-  assert.equal(sheet("p-shop", { messages: fresh, jobStatus: { state: "reading" } }).editable, true);
+  assert.equal(sheet("p-shop", { messages: read(fresh), jobStatus: JOB_ACTIVE }).editable, true);
+  assert.equal(sheet("p-shop", { messages: read(fresh), jobStatus: { state: "reading" } }).editable, true);
 });
 
 test("a project without the messages service: one sentence above Add the Service, and why it can't be added while the catalog is read, can't be read or does not list it; none with it, through a bundle, without a service chosen or while the Agent Vault settings are not known", () => {
@@ -241,15 +238,15 @@ test("a project without the messages service: one sentence above Add the Service
     "messages isn't in Agent Vault's catalog, so it can't be added.",
   );
   assert.equal(sheet("p-shop").lacking, null);
-  const vault = given().vault as Exclude<Inputs["vault"], string>;
-  assert.equal(sheet("p-blog", { vault: { ...vault, defaultServices: ["bundle:team"] } }).lacking, null);
-  assert.equal(sheet("p-blog", { messages: { ...messagesOf(given()), messagesService: null } }).lacking, null);
-  assert.equal(sheet("p-blog", { vault: "unreadable" }).lacking, null);
+  const vault = valueOf(given().vault);
+  assert.equal(sheet("p-blog", { vault: read({ ...vault, defaultServices: ["bundle:team"] }) }).lacking, null);
+  assert.equal(sheet("p-blog", { messages: read({ ...messagesOf(given()), messagesService: null }) }).lacking, null);
+  assert.equal(sheet("p-blog", { vault: { state: "failed" } }).lacking, null);
   // The record of projects with their own list full: a project without one can't get one, as the write refuses it.
   const own = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, ["github"]]));
   const full = { ...vault, assignments: own };
   assert.equal(
-    sheet("p-blog", { vault: full }).lacking?.problem,
+    sheet("p-blog", { vault: read(full) }).lacking?.problem,
     `Adding messages would give this project its own list, and ${MAX_PROJECTS} projects have one already, the most there can be. Switch another project back to the defaults in the Agent Vault tab first.`,
   );
   assert.deepEqual(addSingleService(full, "p-blog", "messages", CATALOG).problem, {
@@ -259,11 +256,11 @@ test("a project without the messages service: one sentence above Add the Service
 });
 
 test("N14: Add the Service says why before it is pressed wherever its write would refuse: a list of 50 entries, the project's own or the defaults it follows, and a clash with a service it uses, named without its host", () => {
-  const vault = given().vault as Exclude<Inputs["vault"], string>;
+  const vault = valueOf(given().vault);
   const services = Array.from({ length: 50 }, (_, n) => `svc-${n}`);
   const twin = listed("twin", "messages.example.com:443");
   const catalog = [...CATALOG, twin, ...services.map((name, n) => listed(name, `s${n}.example.com`))];
-  const lacking = (v: typeof vault) => sheet("p-blog", { vault: v }, { catalog: read(catalog) }).lacking;
+  const lacking = (v: typeof vault) => sheet("p-blog", { vault: read(v) }, { catalog: read(catalog) }).lacking;
   const ownList = (entries: string[]) => ({ ...vault, assignments: { ...vault.assignments, "p-blog": entries } });
   // 49 entries of its own: it can be added, and the write adds it.
   assert.deepEqual(lacking(ownList(services.slice(0, 49))), { text: T.lacking("blog", "messages"), problem: null });
@@ -288,7 +285,7 @@ test("N14: Add the Service says why before it is pressed wherever its write woul
 });
 
 test("N14: Add the Service before it is pressed says what its write does on the document as read: why it can't wherever the write refuses, in the words of its toast and never with a host, and where it says nothing the write adds the service", () => {
-  const vault = given().vault as Exclude<Inputs["vault"], string>;
+  const vault = valueOf(given().vault);
   const messages = listed("messages", "messages.example.com");
   const others = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, ["github"]]));
   fc.assert(
@@ -311,7 +308,7 @@ test("N14: Add the Service before it is pressed says what its write does on the 
         const v = ownList
           ? { ...vault, assignments: { ...assignments, "p-blog": entries } }
           : { ...vault, assignments, defaultServices: entries };
-        const lacking = sheet("p-blog", { vault: v }, { catalog: read(catalog) }).lacking;
+        const lacking = sheet("p-blog", { vault: read(v) }, { catalog: read(catalog) }).lacking;
         if (lacking === null) return;
         const added = addSingleService(v, "p-blog", "messages", catalog);
         // The toast's words for the write's refusal: the same as the button's before it is pressed.
@@ -388,7 +385,7 @@ test("Details: each route out with its agent and the options Paseo offers (a val
       },
     },
   };
-  const ruled = sheet("p-shop", { messages: on });
+  const ruled = sheet("p-shop", { messages: read(on) });
   assert.deepEqual([ruled.schedulesOn, ruled.schedulesHint], [true, T.agentSchedulesOn(5, 30, 30)]);
   assert.deepEqual(
     ruled.approved.map((a) => a.label),
@@ -459,7 +456,7 @@ test("approvals and the agent within the project whose model ID holds one or two
     agentSchedules: { "p-shop": { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed } },
   });
   const lists = read({ ...LISTS, providers: [...LISTS.providers, OPENCODE] });
-  const view = sheet("p-shop", { messages }, { lists, listsLatest: lists });
+  const view = sheet("p-shop", { messages: read(messages) }, { lists, listsLatest: lists });
   assert.deepEqual(
     view.approved.map((a) => a.label),
     [
@@ -527,7 +524,7 @@ test("removed projects (Switchboard's projects test): an ID with settings left t
   assert.deepEqual(removedProjects(doc, read(LISTS), made), ["gone-b", "gone-c", "gone-d"]);
   const fresh = messagesSchema.parse({ activeIn: "agent-vault", pairs: [pair("p-new", "p-shop")] });
   const newer = sheet("p-new", {
-    messages: fresh,
+    messages: read(fresh),
     projects: [...given().projects, { id: "p-new", title: "new", rootPath: "/srv/new" }],
   });
   assert.deepEqual([newer.removed, newer.title], [null, "new"]);
@@ -583,7 +580,7 @@ test("removed projects (Switchboard's projects test): an ID with settings left t
   // The empty ID a document may hold is a removed project too, named in words.
   const empty = messagesSchema.parse({ activeIn: "agent-vault", pairs: [pair("", "p-shop")] });
   assert.deepEqual(removedProjects(empty, read(LISTS), []), [""]);
-  assert.equal(sheet("", { messages: empty }).title, T.emptyId);
+  assert.equal(sheet("", { messages: read(empty) }).title, T.emptyId);
 });
 
 test("what is left of a removed project, as Switchboard's summary said it (its projects test)", () => {
@@ -615,7 +612,7 @@ test("caps where something is added: the control says why before it is pressed, 
   // The approvals' cap.
   const approvals = Array.from({ length: MAX_APPROVED }, (_, n) => ({ provider: `claude/m${n}`, mode: "plan" }));
   const full = { ...base, agentSchedules: { "p-shop": { ...AGENT_SCHEDULE_DEFAULTS, allowed: approvals } } };
-  assert.equal(sheet("p-shop", { messages: full }).approveProblem, `${ROUTE_WRITE_TEXTS.approvedFull}.`);
+  assert.equal(sheet("p-shop", { messages: read(full) }).approveProblem, `${ROUTE_WRITE_TEXTS.approvedFull}.`);
   assert.equal(
     setAgentScheduleRules(full, "p-shop", (r) => ({
       ...r,
@@ -628,7 +625,7 @@ test("caps where something is added: the control says why before it is pressed, 
   // The record of projects with rules for agent schedules: a project without its own entry can't get one.
   const record = Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, AGENT_SCHEDULE_DEFAULTS]));
   const crowded = { ...base, agentSchedules: record };
-  const crowdedView = sheet("p-shop", { messages: crowded });
+  const crowdedView = sheet("p-shop", { messages: read(crowded) });
   assert.deepEqual(
     [crowdedView.rulesProblem, crowdedView.approveProblem],
     [`${ROUTE_WRITE_TEXTS.projectsFull}.`, `${ROUTE_WRITE_TEXTS.projectsFull}.`],
@@ -651,7 +648,7 @@ test("caps where something is added: the control says why before it is pressed, 
       },
     },
   });
-  const twiceView = sheet("p-shop", { messages: twice });
+  const twiceView = sheet("p-shop", { messages: read(twice) });
   assert.deepEqual(
     twiceView.approved.map((a) => a.entry),
     [A, B],
@@ -662,7 +659,7 @@ test("caps where something is added: the control says why before it is pressed, 
   // Messages within the project: the rule list's cap and the switches' record; switching off always works.
   const pairs = Array.from({ length: MAX_LIST }, (_, n) => pair(`x${n}`, `y${n}`));
   const routesFull = { ...base, pairs, allowSameProject: {} };
-  assert.equal(sheet("p-notes", { messages: routesFull }).within.problem, T.full);
+  assert.equal(sheet("p-notes", { messages: read(routesFull) }).within.problem, T.full);
   assert.equal(
     setSameProject(routesFull, "p-notes", true, { provider: "claude", model: "opus", mode: "plan" }).problem,
     ROUTE_WRITE_TEXTS.full,
@@ -671,7 +668,7 @@ test("caps where something is added: the control says why before it is pressed, 
     ...base,
     allowSameProject: Object.fromEntries(Array.from({ length: MAX_PROJECTS }, (_, n) => [`p${n}`, true])),
   };
-  assert.equal(sheet("p-notes", { messages: switches }).within.problem, `${ROUTE_WRITE_TEXTS.projectsFull}.`);
+  assert.equal(sheet("p-notes", { messages: read(switches) }).within.problem, `${ROUTE_WRITE_TEXTS.projectsFull}.`);
   // Switched on, it can always be switched off, also with the rule list full.
   const withinOn = {
     ...routesFull,
@@ -679,7 +676,10 @@ test("caps where something is added: the control says why before it is pressed, 
     allowSameProject: { "p-notes": true },
   };
   assert.deepEqual(
-    [sheet("p-notes", { messages: withinOn }).within.on, sheet("p-notes", { messages: withinOn }).within.problem],
+    [
+      sheet("p-notes", { messages: read(withinOn) }).within.on,
+      sheet("p-notes", { messages: read(withinOn) }).within.problem,
+    ],
     [true, null],
   );
   assert.equal(setSameProject(withinOn, "p-notes", false, null).problem, null);
@@ -712,9 +712,10 @@ test("a limit typed into its field is kept only as a whole number within its ran
 test("N2 for the sheet: no address, port, token or folder path of any document or read reaches what the sheet shows, for any project of any host", () => {
   fc.assert(
     fc.property(anyHost, fc.nat(), fc.boolean(), ({ s, inputs: i }, pick, agentAddress) => {
-      if (typeof i.messages === "string") return;
+      if (i.messages.state !== "read") return;
+      const messages = i.messages.value;
       const model = connectionsModel(i);
-      const ids = [...i.projects.map((p) => p.id), ...i.messages.pairs.map((r) => r.toProject)];
+      const ids = [...i.projects.map((p) => p.id), ...messages.pairs.map((r) => r.toProject)];
       const projectId = ids.length === 0 ? "p" : ids[pick % ids.length]!;
       const lists: Lists = {
         projects: i.projects.map((p) => ({ projectId: p.id, name: p.title, rootPath: p.rootPath })),
@@ -723,8 +724,8 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
       const view = sheetView({
         projectId,
         projects: i.projects,
-        messages: i.messages,
-        vault: typeof i.vault === "string" ? { state: "failed" } : read(i.vault),
+        messages,
+        vault: i.vault,
         routes: model.routes ?? [],
         jobStatus: i.jobStatus,
         lists: read(lists),
@@ -735,13 +736,13 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
         // the address for agents, or without one the listen address and port.
         instructions: read(
           instructionsAnswer(
-            { ...i.messages, stage2Enabled: true, agentAddress: agentAddress ? i.messages.agentAddress : null },
+            { ...messages, stage2Enabled: true, agentAddress: agentAddress ? messages.agentAddress : null },
             projectId,
             paseoProjects(i.projects),
           ),
         ),
         // The messages service on a host of the secrets: no text of the sheet names a service's host.
-        catalog: read([listed(i.messages.messagesService ?? "switchboard", s.listen)]),
+        catalog: read([listed(messages.messagesService ?? "switchboard", s.listen)]),
       });
       const all = stringsIn(view);
       for (const secret of [s.url, s.proxy, s.gateway, s.path, s.token, s.preview, s.listen, s.agent, s.port]) {
@@ -1204,10 +1205,10 @@ function manySheet(n: number, out: number, providers: number, models: number): S
   const model = connectionsModel({
     ...given(),
     projects,
-    boxes: "failed",
-    vault: "loading",
-    claude: "loading",
-    messages,
+    boxes: { state: "failed" },
+    vault: { state: "reading" },
+    claude: { state: "reading" },
+    messages: read(messages),
     notes,
     listener: read(LISTENING),
     jobStatus: JOB_ACTIVE,
@@ -1487,19 +1488,20 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
       fc.nat(),
       fc.nat(),
       ({ inputs: i }, pick, providers, allowed, listedMask, twiceMask) => {
-        if (typeof i.messages === "string") return;
+        if (i.messages.state !== "read") return;
+        const values = i.messages.value;
         // Projects that come twice, the second with another title, and Paseo's lists holding only some of them.
         const projects = [
           ...i.projects,
           ...i.projects.filter((_, k) => (twiceMask >> k) & 1).map((p) => ({ ...p, title: `${p.title} again` })),
         ];
-        const ids = [...projects.map((p) => p.id), ...i.messages.pairs.map((r) => r.fromProject)];
+        const ids = [...projects.map((p) => p.id), ...values.pairs.map((r) => r.fromProject)];
         const projectId = ids.length === 0 ? "p" : ids[pick % ids.length]!;
         // Its approvals, where the document can hold them (not for the empty ID).
         const own = projectId === "" ? {} : { [projectId]: { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed } };
         const messages = messagesSchema.parse({
-          ...i.messages,
-          agentSchedules: { ...i.messages.agentSchedules, ...own },
+          ...values,
+          agentSchedules: { ...values.agentSchedules, ...own },
         });
         const lists: Lists = {
           projects: i.projects
@@ -1507,7 +1509,7 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
             .map((p) => ({ projectId: p.id, name: p.title, rootPath: p.rootPath })),
           providers,
         };
-        const model = connectionsModel({ ...i, projects, messages });
+        const model = connectionsModel({ ...i, projects, messages: read(messages) });
         const routes = model.routes ?? [];
         const schedules = read({ schedules: [row("s1", projectId), row("s2", "other")], usable: true, listed: true });
         const view = sheetView({

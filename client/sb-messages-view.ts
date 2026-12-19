@@ -18,7 +18,8 @@ import {
 } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
 import { count } from "./count";
-import { PHASE_TEXTS, phaseView, type Known, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
+import { PHASE_TEXTS, phaseView, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
+import type { Known, KnownState } from "./known";
 import { SETTINGS_TABS, type TabId } from "./nav";
 import {
   doubtsFirst,
@@ -553,10 +554,10 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
   );
 }
 
-/** Both tiles while the messages document is read (`loading`) or can't be read: no claim beyond that. */
-export function unreadTiles(loading: boolean): SbTile[] {
+/** Both tiles while the messages document is being read or can't be read: no claim beyond that. */
+export function unreadTiles(document: Exclude<KnownState, "read">): SbTile[] {
   return (["runs", "messages"] as const).map((id) =>
-    loading
+    document === "reading"
       ? { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.checking, tone: "muted", pill: "Checking" }
       : { id, title: tabTitle(id), line: MESSAGES_TEXTS.tile.unreadSettings, tone: "danger", pill: "Problem" },
   );

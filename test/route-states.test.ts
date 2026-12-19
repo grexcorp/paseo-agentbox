@@ -7,7 +7,7 @@ import fc from "fast-check";
 import { connectionsModel } from "../client/connections-model";
 import { checklist, messagesTile, routeStates, type MessagesReads } from "../client/sb-messages-view";
 import { notesIndex, notesOf, routeState, type RouteServices } from "../client/sb-routes";
-import type { Known } from "../client/sb-phase";
+import type { Known } from "../client/known";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { pairNotesRpc, type PairNotes } from "../shared/switchboard/rpc";
 import { fitsAsProvider } from "../shared/paseo-values";
@@ -98,7 +98,12 @@ function messagesInputs(values: Settings, notes = 0): { values: Settings; reads:
  * the model's work on its projects does not hide the work on the routes; each route still has its state.
  */
 function connectionsInputs(values: Settings, notes = 0) {
-  return inputs({ vault: VAULT, messages: values, notes: read(notesFor(values, notes)), listener: read(LISTENING) });
+  return inputs({
+    vault: read(VAULT),
+    messages: read(values),
+    notes: read(notesFor(values, notes)),
+    listener: read(LISTENING),
+  });
 }
 
 /** The two loads of each surface (`NOTES_SIZES`, `RULES_SIZES`) in linear time. */

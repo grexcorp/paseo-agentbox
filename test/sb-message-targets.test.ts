@@ -143,8 +143,8 @@ test("SN1, MT2: a route to a project whose name Paseo lists for another project 
     const model = connectionsModel(
       inputs({
         projects: projects.map((p) => ({ id: p.id, rootPath: p.root, title: p.name })),
-        vault: VAULT,
-        messages: values,
+        vault: read(VAULT),
+        messages: read(values),
         notes: read(notes),
         listener: read(LISTENING),
         jobStatus: JOB_ACTIVE,

@@ -38,6 +38,8 @@ each once; its entries are exactly those the projects use, each once (a bundle c
 ones in the settings' order, each project's account one of them; its counts are the lengths of its lists, the accounts
 and services counts unknown (null) while their settings are not ready.
 A document still loading reads as loading; an error, values that do not match or no values read as not readable.
+Each document and read comes as the client's one load type (`Known` in `client/known.ts`, with `loaded` for Paseo's
+settings state), whose value is reached only after the check that it was read.
 How each project gets its account is worded from the accounts' cards made once per model (`claudeProjectViews` in
 `client/boxes-view.ts`, the Boxes tab's `claudeProjectView` for many projects), and its account is found by name in a
 map made once, never by a walk over the accounts per project, so the model's work grows linearly with its lists: from
@@ -47,8 +49,10 @@ with an account of its own out of 20 and a token date.
 **Test:**
 
 - "N1: the model has every project of the host once, sorted by title, and counts what it lists", plus "the model while a
-  settings document loads or cannot be read: unknown, never none" and "a settings document as Paseo hands it: loading
-  while it loads; an error, values that do not match or no values cannot be read"
+  settings document loads or cannot be read: unknown, never none"
+- In `test/known.test.ts`: "a settings document as Paseo hands it: loading while it loads; an error, values that do not
+  match or no values cannot be read" and the type test "N1: a document's or a read's value is reached only after the
+  check that it was read: still read or not readable has none"
 - "N1: the model is made in linear time: 5000 and 50000 projects, and 20 projects with 50 and 2000 services each, grown
   past their caps, none shared, each project with an account of its own out of 20, each with a token date"
 
