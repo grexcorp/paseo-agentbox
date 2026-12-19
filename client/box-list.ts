@@ -14,16 +14,31 @@ import { BOXES_KEY } from "./keys";
  * Boxes tab's pace (`pollMs`).
  */
 
-/** The actions sent, by box name, whose job the list does not show yet: one for the whole app, so every tab sees it. */
-let sent: Pending = new Map();
+/**
+ * The actions sent, per host and box name, whose job the list does not show yet: one store for the whole app, so every
+ * tab of a host sees it; by host, as each host has boxes of its own (two hosts can each have a box of the same name).
+ */
+let sent: ReadonlyMap<string, Pending> = new Map();
 const listeners = new Set<() => void>();
+const NONE_SENT: Pending = new Map();
 
-/** Notes an action sent at the box `name` (`action`), or that its call ended (`null`), for every tab that shows the box. */
-export function boxSent(name: string, action: BoxAction | null): void {
-  const next = new Map(sent);
+/** The actions sent on the host `hostId`: the same map while nothing is sent or ended there. */
+export function sentOn(hostId: string): Pending {
+  return sent.get(hostId) ?? NONE_SENT;
+}
+
+/**
+ * Notes an action sent at the box `name` on the host `hostId` (`action`), or that its call ended (`null`), for every
+ * tab that shows the box.
+ */
+export function boxSent(hostId: string, name: string, action: BoxAction | null): void {
+  const next = new Map(sentOn(hostId));
   if (action === null) next.delete(name);
   else next.set(name, action);
-  sent = next;
+  const hosts = new Map(sent);
+  if (next.size === 0) hosts.delete(hostId);
+  else hosts.set(hostId, next);
+  sent = hosts;
   for (const listener of listeners) listener();
 }
 
@@ -33,16 +48,16 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
- * The box list and the actions sent, as the view models take them: the answer still loading, failed, or read, and
+ * The box list and the actions sent on the host `hostId`, as the view models take them: the answer still loading, failed, or read, and
  * the actions sent (`pending`), which speed the reads up.
  */
-export function useBoxList() {
+export function useBoxList(hostId: string) {
   const getBoxes = useRpc(boxesRpc);
-  const pending = useSyncExternalStore(subscribe, () => sent);
+  const pending = useSyncExternalStore(subscribe, () => sentOn(hostId));
   const paceOf = (data: BoxesResult | undefined) =>
     pollMs(data === undefined ? { state: "reading" } : { state: "read", value: data }, {
       ...NO_TAB_STATE,
-      pending: sent,
+      pending: sentOn(hostId),
     });
   const query = useQuery({
     queryKey: BOXES_KEY,

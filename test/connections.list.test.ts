@@ -2124,7 +2124,7 @@ function routeReadsCheck(screen: string): void {
   const tab = screenFunction(screen, "Connections");
   const declared = nodesIn(tab).filter(
     (n): n is ts.VariableDeclaration =>
-      ts.isVariableDeclaration(n) && n.initializer !== undefined && printed(n.initializer) === "useBoxList()",
+      ts.isVariableDeclaration(n) && n.initializer !== undefined && printed(n.initializer) === "useBoxList(host.id)",
   );
   assert.deepEqual(
     declared.map((d) => printed(d.name)),
@@ -2177,7 +2177,10 @@ test("the screen reads the messages document and a route's two reads with the Me
       "const listener = useListenerStatus(messages, jobStatus, pace);",
       "const listener = useListenerStatus(messages, jobStatus);",
     ],
-    ["const { answer, pace } = useBoxList();", "const { answer } = useBoxList();\n  const pace = 1000;"],
+    [
+      "const { answer, pending, pace } = useBoxList(host.id);",
+      "const { answer, pending } = useBoxList(host.id);\n  const pace = 1000;",
+    ],
   ]) {
     assert.throws(() => routeReadsCheck(commentedOut(screen, line!, instead!)), assert.AssertionError, line);
   }

@@ -148,3 +148,18 @@ test("N3: one state per box in both tabs: a project's Boxes row and its node on 
     params,
   );
 });
+
+test("N3: an action sent at a box is busy on the host it was sent on only: a box of the same name on another host stays as its list says, and the store is the same while nothing changes", async () => {
+  const { boxSent, sentOn } = await import("../client/box-list");
+  const before = sentOn("host-b");
+  boxSent("host-a", "web", "stop");
+  try {
+    assert.equal(sentOn("host-a").get("web"), "stop");
+    assert.equal(sentOn("host-b").has("web"), false);
+    assert.equal(sentOn("host-b"), before);
+    assert.equal(sentOn("host-a"), sentOn("host-a"));
+  } finally {
+    boxSent("host-a", "web", null);
+  }
+  assert.equal(sentOn("host-a").size, 0);
+});

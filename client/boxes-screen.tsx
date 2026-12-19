@@ -130,7 +130,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const [kept, setTab] = useState<Omit<TabState, "pending">>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
   const calls = useRef(0);
-  const { query: boxes, answer, pending } = useBoxList();
+  const { query: boxes, answer, pending } = useBoxList(host.id);
   const tab: TabState = { ...kept, pending };
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const groupSettings = useSettings(boxGroupsDefinition);
@@ -165,7 +165,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   async function send(request: TabRequest) {
     const name = request.name;
     const action: BoxAction = request.action;
-    boxSent(name, action);
+    boxSent(host.id, name, action);
     setTab((t) => ({ ...t, refusals: withEntry<string, CallRefusal>(t.refusals, name, null) }));
     let result: BoxActionAnswer | Error;
     try {
@@ -176,7 +176,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     const refusal = refusalOf(result, ++calls.current);
     // The job is in the next read; until it is, the row says the action is under way.
     if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
-    boxSent(name, null);
+    boxSent(host.id, name, null);
     setTab((t) => ({ ...t, refusals: withEntry(t.refusals, name, refusal) }));
   }
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));

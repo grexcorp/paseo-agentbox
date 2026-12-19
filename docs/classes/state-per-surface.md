@@ -18,7 +18,7 @@ its own.
 A box's dot and word come from one module, `boxStates` in `client/box-state.ts`, which the Boxes tab's rows and the
 Connections model (its list and map) both take; the Connections model does not build the Boxes tab's view model.
 The actions sent that the list does not show yet are the box list's too (`boxSent` and `useBoxList` in
-`client/box-list.ts`, one store for the app), so a box one tab sent an action at is busy on both.
+`client/box-list.ts`, one store for the app, by host), so a box one tab sent an action at is busy on both.
 A write of the messages document refuses with a code, `NOT_HERE`, never a sentence, so the type checker makes every
 caller word it, by the phase (`phaseWorded`).
 The server's boundary guesses no cause: the refusals of `token.set` and of an agent schedule's delete and the
