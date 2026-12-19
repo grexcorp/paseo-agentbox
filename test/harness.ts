@@ -99,13 +99,13 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     ...host,
     /** The agent `id` in Paseo, made when there is none yet (as `runHook` makes the agent a hook names). */
     agent: (id: string) => agentOn(host, id),
-    /** The agents Paseo was asked to reload, in order. */
+    /** The agents Paseo reloaded, in order; a reload that failed is not one. */
     get reloaded() {
-      return host.ops("agent.reload").map((call) => call.id);
+      return host.completed("agent.reload").map((call) => call.id);
     },
-    /** The texts Paseo was asked to send, with their agent, in order. */
+    /** The texts Paseo took, with their agent, in order; a send that failed is not one. */
     get sent() {
-      return host.ops("agent.send").map((call) => ({ id: call.id, text: (call.arg as { text: string }).text }));
+      return host.completed("agent.send").map((call) => ({ id: call.id, text: (call.arg as { text: string }).text }));
     },
     /** The usage source the plugin registered last, if any. */
     usageSource: () => host.usageSources.at(-1) as any,

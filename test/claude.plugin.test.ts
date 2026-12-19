@@ -607,6 +607,8 @@ test("C7: after a restart, a waiting agent goes on at the first hook of any kind
   gateway.answers.b = usage(0.1, 0.9);
   const started = Date.now();
   const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir, wall: Date.now() + 11 * MINUTE });
+  // Paseo still has the agent: only the plugin restarted.
+  second.h.agent("agent-1");
   // Read from the record, not by a call: a call would hand the plugin Paseo's handle.
   const roomRecorded = () => {
     try {

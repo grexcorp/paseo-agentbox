@@ -50,26 +50,9 @@ const MESSAGES = {
 function start(t: TestContext, settings: Record<string, unknown> = {}) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
   h.workspaces.set("ws-a", workspace("ws-a", ALPHA, "Alpha"));
-  // The harness lists no project; here Paseo lists both.
-  (h.paseo.projects as { list: () => Promise<unknown> }).list = async () => ({
-    requestId: "r",
-    projects: [
-      {
-        projectId: ALPHA,
-        projectDisplayName: "Alpha",
-        projectCustomName: null,
-        projectRootPath: "/projects/alpha",
-        projectKind: "git",
-      },
-      {
-        projectId: BETA,
-        projectDisplayName: "Beta",
-        projectCustomName: null,
-        projectRootPath: "/projects/beta",
-        projectKind: "git",
-      },
-    ],
-  });
+  // Paseo lists both projects.
+  h.projects.set(ALPHA, { projectId: ALPHA, name: "Alpha", rootPath: "/projects/alpha" });
+  h.projects.set(BETA, { projectId: BETA, name: "Beta", rootPath: "/projects/beta" });
   h.setMessages(MESSAGES);
   const logs: string[] = [];
   const dataDir = join(h.dir, "data");

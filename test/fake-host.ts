@@ -291,6 +291,8 @@ export function createHost() {
   const placement_: { created: ((options: any) => FakeProject | null) | null } = { created: null };
   let createdCount = 0;
 
+  /** The reloads and sends Paseo completed: a call is recorded in `calls` before it may fail. */
+  const completed = new WeakSet<PacedCall>();
   /** Every call the plugin made, in order. */
   const calls: PacedCall[] = [];
   /**
@@ -426,8 +428,11 @@ export function createHost() {
       },
       /** As `refresh`, after Paseo reloaded the agent's session. */
       async reload() {
-        await take({ op: "agent.reload", id });
-        return refresh(known(id));
+        const call: HostCall = { op: "agent.reload", id };
+        await take(call);
+        const reloaded = refresh(known(id));
+        completed.add(call);
+        return reloaded;
       },
       async setMetadata(patch: Record<string, Json>) {
         await take({ op: "agent.setMetadata", id, arg: structuredClone(patch) });
@@ -476,6 +481,7 @@ export function createHost() {
         // As Paseo's queue for non-agent senders: kept until the turn ended, permissions untouched.
         if (queued && busy) (a.queued ??= []).push(text);
         else if (a.timeline !== "unreadable") a.timeline.push(prompt(text));
+        completed.add(call);
       },
       timeline: {
         async refetch(options: { direction?: string; limit?: number; wholeTurns?: boolean } = {}) {
@@ -911,6 +917,10 @@ export function createHost() {
       if (!checked) return entry.handler(input, { paseo });
       const parsed = entry.contract.input.parse(input);
       return entry.contract.output.parse(await entry.handler(parsed, { paseo }));
+    },
+    /** The reloads or sends Paseo completed, in order: those of `calls` that did not fail. */
+    completed(op: "agent.reload" | "agent.send") {
+      return calls.filter((c) => c.op === op && completed.has(c));
     },
     /** The calls of one kind, for assertions. */
     ops(op: Call) {

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginNotificationSendInput } from "@getpaseo/plugin/server";
-import { PASEO_VERSION, answer, createHost, prompt, type FakeAgent, type Host } from "./fake-host";
+import { CAPABILITIES, PASEO_VERSION, answer, createHost, prompt, type FakeAgent, type Host } from "./fake-host";
 import { ROOT } from "./sources";
 
 function host(_t: TestContext): Host {
@@ -153,7 +153,6 @@ test("the agent list leaves out agents without a placement", async (t) => {
   assert.deepEqual(ids(await h.paseo.agents.list(EVERYTHING)), ["agent-1"]);
 });
 
-const CAPS = { tools: false, disabledTools: [], appendSystemPrompt: true, mcpServers: false };
 // `agent.open.before` results, checked as Paseo checks them (`checkOpenResult` in the fake).
 const OPEN = {
   agentId: "agent-1",
@@ -169,7 +168,7 @@ const OPEN = {
   tools: [],
   env: {},
   mcpServers: {},
-  capabilities: CAPS,
+  capabilities: CAPABILITIES,
 };
 
 function hook(h: Host, change: (request: Record<string, any>) => any) {
@@ -209,11 +208,11 @@ test("with capabilities, unknown keys are dropped, capabilities are frozen, kept
   const opened = await h.open(OPEN);
   assert.equal(frozen, true);
   assert.equal("extra" in opened, false);
-  assert.deepEqual([opened.env, opened.capabilities], [{ A: "1" }, CAPS]);
+  assert.deepEqual([opened.env, opened.capabilities], [{ A: "1" }, CAPABILITIES]);
 
   const partial = host(t);
   hook(partial, (request) => ({ ...request, capabilities: { tools: false } }));
-  assert.deepEqual((await partial.open(OPEN)).capabilities, CAPS);
+  assert.deepEqual((await partial.open(OPEN)).capabilities, CAPABILITIES);
 
   const changed = host(t);
   hook(changed, (request) => ({ ...request, capabilities: { ...request.capabilities, tools: true } }));
