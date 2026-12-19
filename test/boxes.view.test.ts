@@ -1974,7 +1974,18 @@ const SERVICES_BUDGETS: ReadonlyArray<[number, number]> = [
   [100_000, 300],
 ];
 
-/** Five New Box checks (one per keystroke): about 4, 7 and 30 ms. */
+/**
+ * Five New Box checks (one per keystroke): about 4, 7 and 30 ms.
+ *
+ * Input shapes of the B24 test (docs/classes/more-than-linear-work.md). The Claude card: every list grows with `n`
+ * (checks, models, the checks of one model, agents); the accounts and projects stand at their caps, which the
+ * settings' schema holds; the hit at the end, the model with n checks finds its limit in its last; shared keys, each
+ * account the account of many agents and projects; duplicates and chains do not apply (records hold a key once, no
+ * entry refers to another). The services line: every list grows; it has no lookup, so the hit's place, shared keys,
+ * duplicates and chains do not apply. The New Box check: every list grows (projects, boxes, jobs, names sent); the
+ * names looked for are the last of their list, used by no list at all, or shared by two projects (half the projects
+ * share one folder); duplicates and chains do not apply beyond that shared folder: no entry refers to another.
+ */
 const NEW_BOX_BUDGETS: ReadonlyArray<[number, number]> = [
   [1000, 30],
   [3000, 50],
@@ -2011,9 +2022,11 @@ test("B24: the Boxes tab's Claude card, services line and New Box check at the s
   };
   const status = (n: number): ClaudeStatus => {
     const checks = history(n);
-    const models = Object.fromEntries(
-      range(n).map((i) => [`claude-model-${pad(i)}`, i % 100 === 0 ? [limited] : checks.slice(-1)]),
-    );
+    const models = Object.fromEntries([
+      ...range(n).map((i) => [`claude-model-${pad(i)}`, i % 100 === 0 ? [limited] : checks.slice(-1)]),
+      // One model checked as often as the account, its limit found by the last check.
+      ["claude-model-many-checks", [...checks, limited]],
+    ]);
     return {
       ...usage(Object.fromEntries(accounts.map((a) => [a.name, checks]))),
       models: Object.fromEntries(accounts.map((a) => [a.name, models])),
