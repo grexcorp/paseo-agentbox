@@ -98,3 +98,21 @@ The launch wrap itself:
 - Paseo asks the plugins' `agent.open.before` hooks in the order of their ids, and the first wrap set stays. When a
   later plugin sets a different one, the open fails, and no plugin is told: there is no
   event and no agent state for it.
+
+## Box mode: what the kernel must offer
+
+The box mode starter (`box-mode/paseo-daemon.sh`) runs the daemon as the box's uid in the user's rootless user
+namespace, with each data root mounted again with `nosymfollow`. It needs, and checks before it starts anything:
+
+- User namespaces: `user.max_user_namespaces` above 0 (`/proc/sys/user/max_user_namespaces`). Without them: "Box mode
+  needs user namespaces (user.max_user_namespaces is 0); nothing was started."
+- `nosymfollow` mounts, Linux 5.10 or later. Checked after mounting, in `/proc/self/mountinfo` of the daemon's mount
+  namespace. Without them: "Box mode needs nosymfollow mounts (Linux 5.10 or later); nothing was started."
+- Landlock, ABI 1 or later: `landlock` in `/sys/kernel/security/lsm`. Without it, or when that file cannot be read:
+  "Box mode needs Landlock in the kernel (not in /sys/kernel/security/lsm); nothing was started." A container without
+  securityfs is refused this way even where Landlock would work.
+- `setpriv` from util-linux 2.40 or later (its Landlock options). Older: "Box mode needs setpriv from util-linux 2.40
+  or later (found <version>); nothing was started."
+
+Each refusal exits with 78. The data roots and `PASEO_HOME` must belong to one box uid on disk (the owner
+`podman unshare` shows for them, never the host user); otherwise the starter refuses as well.

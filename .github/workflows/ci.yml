@@ -43,6 +43,51 @@ jobs:
       - name: Build with Paseo's own compiler
         run: npm run build:check
 
+  # Box mode (box-mode/paseo-daemon.sh): the real daemon in a real rootless Podman box, spoken to with Paseo's own
+  # client (test/box-mode/files.test.ts). On every pull request and push, never skipped: a runner without a kernel
+  # feature box mode needs fails it. The label stays ubuntu-26.04 (util-linux 2.40 or later for setpriv's Landlock),
+  # not ubuntu-latest, so a move of latest does not change this job unseen.
+  box-mode:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Podman, if the image lacks it
+        run: command -v podman || { sudo apt-get update && sudo apt-get install -y podman; }
+      - name: What the kernel and tools offer
+        run: |
+          podman --version
+          setpriv --version
+          uname -r
+          cat /sys/kernel/security/lsm; echo
+          sysctl user.max_user_namespaces kernel.apparmor_restrict_unprivileged_userns || true
+          ls -ld "$HOME" "$GITHUB_WORKSPACE"
+      - run: npm run setup
+      # The daemon runs as the box's uid, which is not the runner's user: it must pass through the runner's home
+      # (mode 750 on the image) to the checkout's node_modules/.bin/paseo.
+      - name: Let the box's uid reach the checkout
+        run: chmod o+x "$HOME"
+      - run: npm run test:box-mode 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
+        shell: bash -o pipefail {0}
+      # The job log cannot be read everywhere the checks API can: the run's last lines as one annotation.
+      - name: The end of a failed run, as an annotation
+        if: failure()
+        run: |
+          tail -n 80 "$RUNNER_TEMP/box-mode.log" | node -e '
+            let text = "";
+            process.stdin.on("data", (chunk) => (text += chunk));
+            process.stdin.on("end", () => {
+              const data = text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+              console.log(`::error title=box-mode run, last lines::${data}`);
+            });'
+
   # The whole suite three times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
   # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.
   # Not on pull requests: a red round there is rarely the pull request's fault, and every merge would wait for it.
