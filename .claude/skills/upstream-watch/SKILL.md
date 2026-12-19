@@ -69,7 +69,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.providers.snapshot` (the calls in
   `PASEO_CALLS`, `server/stop.ts`; the Switchboard part's reads and their results in `server/switchboard/reads.ts`:
   the agent list's paging, sorting and filters, a timeline page's `hasOlder`, `turnId` and `error`, a placement's
-  `projectKey`, the project list's root path, the provider snapshot's models and modes); the stop and its time
+  `projectKey`, the project list's root path, the provider snapshot's models and modes). What of these calls and
+  of the server context the tests mirror (the open result's checks, an ID's trimming and resolution, the agent list's
+  pages and filters, where a created agent lands) stands once in the tests' fake host, `test/fake-host.ts`, with the
+  Paseo it follows (`PASEO_VERSION`, the SDK version in `package.json`), pinned in `test/sb-fake-host.test.ts`: an
+  SDK update or a changed call is compared there; the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections tab's jumps),
   and `layout.compact` of a settings screen's props (the Connections tab's rows take two lines then). Two limits

@@ -75,7 +75,7 @@ test("while the job is turned off, the token is not set here, and the screen is 
 
 test("with the settings unread, the token is not set", async (t) => {
   const { host } = await start(t);
-  host.fail.settingsRead = true;
+  host.fail["settings.read"] = true;
   await assert.rejects(host.rpc(setTokenRpc.name, { token: TOKEN }), /settings could not be read/);
   assert.equal(existsSync(hashFile(host)), false);
 });

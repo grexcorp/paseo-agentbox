@@ -292,7 +292,7 @@ test("request model: a message agent created only after the stop began is excuse
 
   const world = await run(() => undefined);
   const story = world.story.join("\n");
-  assert.ok(story.indexOf("plugin stop #1") < story.indexOf("agent.create for request #3: answers"), story);
+  assert.ok(story.indexOf("plugin stop #1") < story.indexOf("agents.create for request #3: answers"), story);
   assert.deepEqual(world.violations, []);
   assert.equal(world.outcomes.get("I7 excused: late create after the stop began"), 1);
 

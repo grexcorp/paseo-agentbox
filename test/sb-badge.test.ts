@@ -123,13 +123,13 @@ test("an invalid settings document counts as stage 2 off", async (t) => {
 test("the hook answers without waiting, even while settings reads and Paseo calls never settle", async (t) => {
   const { host } = await start(t, ON);
   await badgeAppears(host);
-  host.hang.settingsRead = true;
-  host.hang.refresh = true;
+  host.late["settings.read"] = true;
+  host.hang["agent.refresh"] = true;
   const [result] = host.openRaw(openRequest("agent-1"));
   const first = await Promise.race([result, new Promise((resolve) => setImmediate(() => resolve("waited")))]);
   assert.notEqual(first, "waited");
   assert.equal((first as any).env[BADGE_VARIABLE], badgeOf(host, "agent-1"));
-  host.releaseSettingsReads();
+  host.release("settings.read");
 });
 
 test("a badge stays the same across a restart", async (t) => {

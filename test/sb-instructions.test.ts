@@ -144,31 +144,33 @@ test("a history open, or one without a workspace, reads nothing and gets no text
 test("with stage 2 on but no pair rules, the hook reads nothing and answers without waiting", async (t) => {
   const { host } = await ready(t, { ...BASE, pairs: [] });
   const before = host.calls.length;
-  host.hang.settingsRead = true;
-  host.hang.workspace = true;
+  host.late["settings.read"] = true;
+  host.hang["workspace.refresh"] = true;
   const [result] = host.openRaw(openRequest("agent-1", { workspaceId: "ws-Alpha" }));
   const first = await Promise.race([result, new Promise((resolve) => setImmediate(() => resolve("waited")))]);
   assert.notEqual(first, "waited");
   assert.equal((first as any).env[BADGE_VARIABLE], badgeOf(host, "agent-1"));
   assert.deepEqual(host.calls.slice(before), []);
-  host.releaseSettingsReads();
+  host.release("settings.read");
 });
 
 test("reads that hang end at the instructions' time limit: the agent opens with its badge and without a text", async (t) => {
   const { host, open } = await ready(t, BASE, { instructionsMs: 50 });
-  for (const what of ["workspace", "listProjects", "settingsRead"] as const) {
-    host.hang[what] = true;
+  for (const what of ["workspace.refresh", "projects.list", "settings.read"] as const) {
+    // A held settings read settles on `release` below; the other reads never settle.
+    const held = what === "settings.read" ? host.late : host.hang;
+    held[what] = true;
     const opened = await open("agent-1", ALPHA);
     assert.equal(opened.env[BADGE_VARIABLE], badgeOf(host, "agent-1"), what);
     assert.equal(textOf(opened), null, what);
-    host.hang[what] = false;
+    held[what] = false;
   }
-  host.releaseSettingsReads();
+  host.release("settings.read");
 });
 
 test("turned off while the instructions are read: the agent's start is left as it is, without a badge", async (t) => {
   const { host, open } = await ready(t, BASE, { instructionsMs: 1000 });
-  host.hang.workspace = true;
+  host.hang["workspace.refresh"] = true;
   const reads = host.ops("workspace.refresh").length;
   const opening = open("agent-1", ALPHA);
   await waitFor(() => host.ops("workspace.refresh").length > reads, "the instructions are read");
@@ -182,12 +184,12 @@ test("turned off while the instructions are read: the agent's start is left as i
 
 test("reads that fail, or a workspace Paseo does not know, give no text and never fail the open", async (t) => {
   const { host, open } = await ready(t);
-  host.fail.workspace = true;
+  host.fail["workspace.refresh"] = true;
   assert.equal(textOf(await open("agent-1", ALPHA)), null);
-  host.fail.workspace = false;
-  host.fail.listProjects = true;
+  host.fail["workspace.refresh"] = false;
+  host.fail["projects.list"] = true;
   assert.equal(textOf(await open("agent-1", ALPHA)), null);
-  host.fail.listProjects = false;
+  host.fail["projects.list"] = false;
   const unknown = await open("agent-1", ALPHA, { workspaceId: "ws-gone" });
   assert.equal(textOf(unknown), null);
   assert.equal(unknown.env[BADGE_VARIABLE], badgeOf(host, "agent-1"));
@@ -245,7 +247,7 @@ test("C-3: the messages screen is told why a project with routes gets no text: m
 
 test("the messages screen is told the settings could not be read, with a log line, rather than no text", async (t) => {
   const { host } = await ready(t);
-  host.fail.settingsRead = true;
+  host.fail["settings.read"] = true;
   await assert.rejects(host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), {
     message: rpcError.settingsUnread().message,
   });
