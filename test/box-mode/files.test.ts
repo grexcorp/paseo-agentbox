@@ -1,5 +1,6 @@
 // Box mode (box-mode/paseo-daemon.sh): the real Paseo daemon (@getpaseo/cli), started by the plugin's starter,
-// spoken to with Paseo's own client (@getpaseo/client), against a real rootless Podman box. Not part of `npm test`
+// spoken to with Paseo's own client (@getpaseo/client), against a real rootless Podman box; and the host user's
+// `paseo` through box-mode/paseo-cli.sh against that daemon. Not part of `npm test`
 // (it needs Podman, user namespaces, `nosymfollow`, Landlock and setpriv >= 2.40): `npm run test:box-mode`, and CI's
 // job `box-mode` on every pull request. A missing kernel feature fails the run, it never skips it.
 //
@@ -13,13 +14,14 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { until } from "../harness";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
 const PASEO = join(ROOT, "node_modules", ".bin", "paseo");
+const CLI_WRAPPER = join(ROOT, "box-mode", "paseo-cli.sh");
 // A small image, pinned by digest (busybox 1.37, its multi-platform index) so a new push under the tag changes nothing.
 const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
 // `--user 1000` in a `--userns=nomap` box: on disk subuid start + 1000. Only the setup of this test names it; the
@@ -285,4 +287,34 @@ test("box mode: while the box swaps a folder and a link to outside, no save land
   assert.deepEqual(listAsBox(outside), before, "a save or a create landed outside the data roots");
   // The race ran against real saves, not only refusals.
   assert.ok(written > 0, "no save was written at all");
+});
+
+/** Runs `paseo` as the host user through box-mode/paseo-cli.sh, as a user's terminal would. */
+function hostPaseo(args: string[]): { status: number | null; stdout: string; stderr: string } {
+  const r = spawnSync(CLI_WRAPPER, args, {
+    cwd: base,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      PATH: `${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PASEO_HOME: home,
+    },
+  });
+  if (r.error) throw r.error;
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+test("box mode: the host user's paseo ls --json reaches the daemon through the wrapper", () => {
+  const r = hostPaseo(["ls", "--json"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(Array.isArray(JSON.parse(r.stdout)), r.stdout);
+});
+
+test("box mode: the host user's paseo gets an argument with a space and a $ unchanged, after the daemon's answer", () => {
+  const id = "agent 1 costs $HOME and $(id)";
+  // The CLI asks the daemon for this agent, and only after its answer names the id it was given.
+  const r = hostPaseo(["inspect", id, "--json"]);
+  assert.notEqual(r.status, 0);
+  assert.ok((r.stdout + r.stderr).includes(`No agent found matching: ${id}`), r.stdout + r.stderr);
 });

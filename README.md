@@ -68,6 +68,15 @@ environment names lists and manages the boxes; without one, the tab is off;
 [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#box-overview-optional)
 has the contract.
 
+## Paseo CLI in box mode
+
+In box mode the daemon runs as the boxes' user, and Paseo's home folder belongs to that user. To keep using `paseo`
+(`paseo ls`, `paseo send` and the rest) in a terminal of the host, link the wrapper the plugin ships,
+`box-mode/paseo-cli.sh`, as `paseo` ahead of Paseo's own: it runs the real `paseo` as the boxes' user, with your
+arguments unchanged.
+[Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#in-your-terminal-in-box-mode)
+has the steps.
+
 ## Connections
 
 The *Connections* tab shows on one page what each project uses: its box, its Claude account and its Agent Vault
