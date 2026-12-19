@@ -1879,8 +1879,8 @@ test("without a box overview the groups button stays in the top line, as Move st
  *
  * B10 keeps a budget in milliseconds rather than a bound on growth (`linearOnLongList`): a row is several microseconds
  * of work, a walk per row over the boxes or the jobs a cheap comparison per entry, so from 1000 to 10000 projects such
- * a walk took 1.2 to 1.7 times the bound on growth (1.3 times from 1000 to 30000), short of the twice a cost test must
- * reach; that would take about 100,000 projects.
+ * a walk took 1.1 to 1.7 times the bound on growth, or passed (1.3 times from 1000 to 30000), short of the twice a
+ * cost test must reach; that would take about 100,000 projects.
  */
 const VIEW_BUDGETS: ReadonlyArray<[number, number]> = [
   [1000, 120],
