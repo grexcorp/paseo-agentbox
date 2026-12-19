@@ -7,12 +7,12 @@ npm run format        # Prettier writes the formatting of the code, JSON and YAM
 npm run format:check  # checks the formatting without writing
 npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
-npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone
+npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures
 npm run test:box-mode # the real daemon in box mode against a real rootless Podman box (test/box-mode/); CI's job box-mode, not npm test
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
-npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check), as CI's check job runs them
+npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check); CI runs the same parts in parallel jobs
 ```
 
 Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change, and once
@@ -23,7 +23,8 @@ them from their code, with no list to keep. It prints one line per file, pass or
 with their message, so its output needs no filter. It runs under the lock of `scripts/locked.sh` and may first wait
 for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
-are left to CI: it runs `npm run check` and the build check on every pull request. `npm run test:box-mode` does not run in the
+are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half
+of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode` runs it on every pull request, on
 `ubuntu-26.04`, and so can a host with rootless Podman and the kernel features in docs/limits.md ("Box mode: what the
 kernel must offer"). The stress job runs the whole suite
