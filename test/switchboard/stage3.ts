@@ -1,10 +1,10 @@
 // Helpers shared by the stage-3 tests, ported from Switchboard's `test/stage3.ts` (its `clock` moved to `stage2.ts`):
-// stage 2 on and listening, two projects with one agent each, the fake `paseo` first on the PATH of the part's CLI
-// runner (or the in-process fake in its place), and requests to the three schedule endpoints.
+// stage 2 on and listening, two projects with one agent each, the fake `paseo` as the part's CLI runner (or an
+// in-process fake the test steers by hand in its place), and requests to the three schedule endpoints.
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
-import { inProcessPaseo, installFakePaseo, type CliCall, type FakePaseo, type InProcessAnswer } from "./fake-paseo";
+import { fakePaseo, inProcessPaseo, type CliCall, type FakePaseo, type InProcessAnswer } from "./fake-paseo";
 import { createHost, wallAt, type FakeProject, type Host, type PartOptions } from "./harness";
 import { REAL_CLOCK } from "../../server/time";
 import { addRun } from "./runs";
@@ -43,11 +43,11 @@ export const BETA_ON = {
 export interface ReadyOptions {
   /** The fake host to start on: a new one by default, the same one for a restart on the same data. */
   host?: Host;
-  /** The in-process fake `paseo` (`inProcessPaseo(…).runner`) in place of the executable on the PATH. */
+  /** An in-process fake `paseo` the test steers by hand (`inProcessPaseo(…).runner`) in place of `cli`. */
   runner?: PartOptions["runner"];
-  /** The fake `paseo` an earlier start installed, kept with its schedules for a restart; a new one by default. */
+  /** The fake `paseo` an earlier start had, kept with its schedules for a restart; a new one by default. */
   cli?: FakePaseo;
-  /** The daemon's environment; by default the fake `paseo` first on the PATH and an agent ID, as below. */
+  /** The daemon's environment; by default an agent ID, as below. */
   env?: NodeJS.ProcessEnv;
   /** Fills the data folder before the start (`PartOptions.seed`). */
   seed?: PartOptions["seed"];
@@ -56,8 +56,8 @@ export interface ReadyOptions {
 }
 
 /**
- * Stage 2 on and listening, a token set, agent-1 in Alpha and agent-2 in Beta, the fake `paseo` first on the PATH of
- * the part's CLI runner and an agent ID in the daemon's environment, as when the daemon was started from an agent. The
+ * Stage 2 on and listening, a token set, agent-1 in Alpha and agent-2 in Beta, the fake `paseo` as the part's CLI
+ * runner and an agent ID in the daemon's environment, as when the daemon was started from an agent. The
  * rate limit is raised unless the test sets it. The part does the job (`start` in `stage2.ts`).
  */
 export async function ready(
@@ -68,7 +68,8 @@ export async function ready(
 ) {
   const host = options.host ?? createHost();
   const time = clock();
-  const cli = options.cli ?? installFakePaseo(host.dir);
+  const wall = options.wall ?? time.now;
+  const cli = options.cli ?? fakePaseo(() => wall().toISOString());
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
@@ -77,12 +78,12 @@ export async function ready(
     agentSchedules: ALPHA_ON,
     ...over,
   };
-  const env = options.env ?? { PASEO_HOME: host.dir, PATH: cli.path, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
+  const env = options.env ?? { PASEO_HOME: host.dir, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
   const started = await start(t, initial, deps, {
-    time: wallAt(options.wall ?? time.now),
+    time: wallAt(wall),
     host,
     env,
-    ...(options.runner ? { runner: options.runner } : {}),
+    runner: options.runner ?? cli.runner,
     ...(options.seed ? { seed: options.seed } : {}),
   });
   const settings = await listenOnFreePort(host, initial);
@@ -126,11 +127,9 @@ export interface InProcessPlan {
 }
 
 /**
- * The fake `paseo` inside the test process for one test, answering as Paseo at once until the test
- * changes `plan`; its `runner` goes to `ready`. No call starts a process, so no call's duration grows with
- * the machine's load: an `ls` takes `plan.lsMs` by the clock of the RPC's `Deadline` (`REAL_CLOCK`), and only a
- * call that hangs meets its time limit. A test with a short CLI time limit uses it, so that only the call meant to
- * meet the limit does.
+ * An in-process fake `paseo` for one test that times its calls, answering as Paseo at once until the test changes
+ * `plan`; its `runner` goes to `ready`: an `ls` takes `plan.lsMs` by the clock of the RPC's `Deadline` (`REAL_CLOCK`),
+ * and only a call that hangs meets its time limit.
  */
 export function inProcess() {
   const plan: InProcessPlan = { lsMs: 0, ls: "paseo", create: "paseo", delete: "paseo" };

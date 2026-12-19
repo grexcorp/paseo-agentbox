@@ -34,7 +34,7 @@ import {
   ready,
 } from "./switchboard/stage3";
 
-/** A short CLI time limit, for a call meant to meet it; only with the in-process fake, as a process start can take longer. */
+/** A short CLI time limit, for a call meant to meet it. */
 const CLI_MS = 400;
 
 /** The names a schedule identical to Alpha's agent schedule `name` would carry without a valid mark. */
@@ -190,8 +190,6 @@ test("a create with an unclear outcome counts toward the cap: in memory before P
 });
 
 test("a create that fails without Paseo making anything frees its place after two CLI time limits", async (t) => {
-  // The CLI's own time limit: no call is to meet it, so the executable fake's calls may take as long as a process
-  // start on a loaded machine does.
   const { create, cli, time } = await ready(t, { agentSchedules: alphaWith({ cap: 1 }) });
   cli.answer("create", {
     kind: "exit",

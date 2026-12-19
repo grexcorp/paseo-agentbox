@@ -27,12 +27,9 @@ A claim that something does not happen is anchored to a step it can be observed 
 or waits a time measured in the same run with `waitAsLongAgain` (twice what the first attempt took; as long again as
 the expected starts took), so a busy machine slows both alike.
 A deadline set by a test applies only to the case meant to reach it, as a program's start on a loaded machine can take
-seconds: in the Switchboard part's tests a time limit below `PROCESS_START_MS` on a call of Paseo's CLI (`cliMs`,
-`rpcMs`, `paseoCallMs`, `turnAfterMs` and `instructionsMs`: `CLI_BOUNDS` in `test/switchboard/harness.ts`, worked out
-from `BOUNDS_A_CLI_CALL`, which answers for every limit of `Limits`, so a limit added there fails the typecheck until
-it says whether it bounds a CLI call) runs with the in-process fake `paseo` (`inProcess` in
-`test/switchboard/stage3.ts`, or `inProcessPaseo`), whose calls start no program, so only the call meant to meet the
-limit does, and `openPart` in `test/switchboard/harness.ts` refuses such a limit while a real `paseo` would start.
+seconds. The Switchboard part's tests run Paseo's CLI on the in-process fake (`fakePaseo` in
+`test/switchboard/fake-paseo.ts`, the default of `openPart` in `test/switchboard/harness.ts`), whose calls start no
+program, so a time limit on a CLI call needs no rule of its own there: only a call the test makes hang meets it.
 The runners' own tests start real programs (`test/sb-paseo-cli.test.ts`, `test/box-source.test.ts`,
 `test/child-run.test.ts`); there only a program meant to meet a short limit gets it, the others the runner's own or
 one their start does not reach (`limits()`, `BOX_TIMEOUT_MS`, a minute for a program the test stops), and a program
@@ -63,6 +60,4 @@ count sees and which it misses is in the comment of `fixedWaits` (`test/harness.
   timer runs, one whose time is named or measured is not, and code in a string or a comment is no sleep" and "a
   polling loop is counted like a fixed sleep: any for, while or do with a call of setTimeout or a sleep helper inside,
   however it ends; until's own is not" in `test/harness.test.ts`
-- "the part's harness refuses a time limit below PROCESS_START_MS on a CLI call while a real paseo would start; the
-  in-process fake takes any" in `test/sb-fake-paseo.test.ts`
 - The fixed waits counted there remain until their tests are changed
