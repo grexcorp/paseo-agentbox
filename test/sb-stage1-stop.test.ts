@@ -14,7 +14,7 @@ import { addAlphaRun, ready } from "./switchboard/stage3";
 /** The fake host's calls that only read; any other call, one the fake adds later too, counts as a change. */
 const READ_OPS = new Set([
   "agent.refresh",
-  "agent.timeline",
+  "agentTimeline.refetch",
   "agents.list",
   "workspace.refresh",
   "projects.list",

@@ -58,16 +58,16 @@ test("no message is delivered once the owner turned stage 2 off", async (t) => {
       body: JSON.stringify({ to: "Beta", text }),
     }).catch(() => null);
 
-  host.hang.create = true;
+  host.hang["agents.create"] = true;
   const first = post("first");
-  await waitFor(() => host.ops("agent.create").length === 1, "first create");
+  await waitFor(() => host.ops("agents.create").length === 1, "first create");
   const looked = lookups(host, "agent-1");
   const second = post("second, queued");
   await waitFor(() => lookups(host, "agent-1") > looked, "second message identified");
   // The owner turns stage 2 off; the pair rule stays saved.
   await host.setSettings({ ...settings, stage2Enabled: false });
   await waitFor(async () => !(await listening(port)), "listener closed");
-  host.hang.create = false;
+  host.hang["agents.create"] = false;
   await first;
   await second;
   await waitFor(() => requestLines(host) === 2, "both messages ended");
@@ -146,7 +146,7 @@ test("stage 2 turned off while a message's agent is being created: no text is se
   duringCreate(() => void host.setSettings({ ...settings, stage2Enabled: false }));
   await post({ to: "Beta", text: "hello while stage 2 goes off" });
   await waitFor(() => host.agents.get("created-1")?.archivedAt != null, "created agent discarded");
-  assert.equal(host.ops("agent.create").length, 1);
+  assert.equal(host.ops("agents.create").length, 1);
   assert.deepEqual(sentTexts(host), [], "no text sent");
   assert.deepEqual(archivedIds(host), ["created-1"]);
 });
@@ -181,7 +181,7 @@ test("stage 2 turned off before a queued reply's turn: the reply is not sent", a
   const holder = JSON.parse(opened!.body).thread as string;
   const ended = requestLines(host);
   // The first reply hangs in its send; the second waits behind it in Beta's queue.
-  host.hang.send = true;
+  host.hang["agent.send"] = true;
   const first = post({ text: "first reply, hangs" }, "/reply", holder);
   await waitFor(() => host.ops("agent.send").some((c) => c.id === "agent-1"), "first reply send");
   const looked = lookups(host, holder);
@@ -189,7 +189,7 @@ test("stage 2 turned off before a queued reply's turn: the reply is not sent", a
   await waitFor(() => lookups(host, holder) > looked, "second reply identified");
   await host.setSettings({ ...settings, stage2Enabled: false });
   await waitFor(async () => !(await listening(port)), "listener closed");
-  host.hang.send = false;
+  host.hang["agent.send"] = false;
   await first;
   await second;
   await waitFor(() => requestLines(host) === ended + 2, "both replies ended");
@@ -211,15 +211,15 @@ test("the project's stage-3 switch turned off before paseo schedule create: no C
 test("settings unreadable at the write: no agent create, no message send, no reply send, no CLI create", async (t) => {
   await t.test("before the agent create", async (t) => {
     const { host, post, refusal } = await ready(t);
-    afterProjectList(host, () => (host.fail.settingsRead = true));
+    afterProjectList(host, () => (host.fail["settings.read"] = true));
     const answer = await post({ to: "Beta", text: "hello into unknown settings" });
     assert.equal(answer?.status, 404);
     assert.equal(answer?.body, await refusal());
-    assert.deepEqual(host.ops("agent.create"), [], "no agent created");
+    assert.deepEqual(host.ops("agents.create"), [], "no agent created");
   });
   await t.test("before the message send", async (t) => {
     const { host, post, duringCreate } = await ready(t);
-    duringCreate(() => (host.fail.settingsRead = true));
+    duringCreate(() => (host.fail["settings.read"] = true));
     const answer = await post({ to: "Beta", text: "hello into unknown settings" });
     assert.equal(answer?.status, 404);
     assert.deepEqual(sentTexts(host), [], "no text sent");
@@ -227,7 +227,7 @@ test("settings unreadable at the write: no agent create, no message send, no rep
   });
   await t.test("before the message send, a read over its time limit", async (t) => {
     const { host, post, duringCreate } = await ready(t, {}, { limits: { paseoCallMs: 300 } });
-    duringCreate(() => (host.hang.settingsRead = true));
+    duringCreate(() => (host.late["settings.read"] = true));
     const answer = await post({ to: "Beta", text: "hello into a hung read" });
     assert.equal(answer?.status, 404);
     assert.deepEqual(sentTexts(host), [], "no text sent");
@@ -239,14 +239,14 @@ test("settings unreadable at the write: no agent create, no message send, no rep
     const holder = JSON.parse(opened!.body).thread as string;
     const before = sentTexts(host).length;
     // The count is the last Paseo call before the reply's send.
-    afterRecordWrite(host, () => (host.fail.settingsRead = true));
+    afterRecordWrite(host, () => (host.fail["settings.read"] = true));
     const answer = await post({ text: "reply into unknown settings" }, "/reply", holder);
     assert.equal(answer?.status, 404);
     assert.equal(sentTexts(host).length, before, "no reply sent");
   });
   await t.test("before paseo schedule create", async (t) => {
     const { host, port, cli, create } = await readyStage3(t);
-    afterProjectList(host, () => (host.fail.settingsRead = true));
+    afterProjectList(host, () => (host.fail["settings.read"] = true));
     await refusedWithoutCli(cli, await create(), 404, "settings unreadable before the CLI create", port, ANY_BUT_LS);
   });
 });
@@ -320,7 +320,7 @@ test("a message's agent no longer placed in the target project after its record 
       assert.equal(answer?.status, 404);
       assert.equal(answer?.body, await refusal());
       assert.deepEqual(sentTexts(host), [], "no text sent");
-      const made = host.ops("agent.create").length;
+      const made = host.ops("agents.create").length;
       assert.equal(made, 1);
       const agent = [...host.agents.values()].find((a) => a.id !== "agent-1")!;
       assert.notEqual(agent.archivedAt, null, "the message's agent is archived");
@@ -367,13 +367,13 @@ test("a request under way when the plugin stops makes no write", async (t) => {
   await t.test("no paseo schedule create", async (t) => {
     const { host, cli, create, stop } = await readyStage3(t);
     // The project list is the last Paseo call before the settings read of the CLI create.
-    afterProjectList(host, () => (host.hang.settingsRead = true));
+    afterProjectList(host, () => (host.late["settings.read"] = true));
     const answer = create().catch(() => null);
     await waitFor(() => host.ops("projects.list").length === 1, "the request reached its settings read");
     await stop();
     const ended = requestLines(host);
-    host.hang.settingsRead = false;
-    host.releaseSettingsReads();
+    host.late["settings.read"] = false;
+    host.release("settings.read");
     await answer;
     await waitFor(() => requestLines(host) > ended, "the request ended");
     assert.deepEqual(creates(cli), [], "no CLI create after the stop");
@@ -381,7 +381,7 @@ test("a request under way when the plugin stops makes no write", async (t) => {
   await t.test("no agent create", async (t) => {
     const { host, headers, port, stop } = await readyStage3(t, { pairs: [A_TO_B] });
     // The project list is the last Paseo call before the settings read of the agent create.
-    afterProjectList(host, () => (host.hang.settingsRead = true));
+    afterProjectList(host, () => (host.late["settings.read"] = true));
     const answer = send(port, {
       headers: headers("agent-1"),
       body: JSON.stringify({ to: "Beta", text: "hello across a stop" }),
@@ -389,11 +389,11 @@ test("a request under way when the plugin stops makes no write", async (t) => {
     await waitFor(() => host.ops("projects.list").length === 1, "the request reached its settings read");
     await stop();
     const ended = requestLines(host);
-    host.hang.settingsRead = false;
-    host.releaseSettingsReads();
+    host.late["settings.read"] = false;
+    host.release("settings.read");
     await answer;
     await waitFor(() => requestLines(host) > ended, "the request ended");
-    assert.deepEqual(host.ops("agent.create"), [], "no agent created after the stop");
+    assert.deepEqual(host.ops("agents.create"), [], "no agent created after the stop");
   });
 });
 
@@ -427,7 +427,7 @@ test("a sender that is no longer the identified one before the agent create: no 
       const answer = await post({ to: "Beta", text: `hello from a sender ${what}` });
       assert.equal(answer?.status, 404);
       assert.equal(answer?.body, await refusal());
-      assert.deepEqual(host.ops("agent.create"), [], "no agent created");
+      assert.deepEqual(host.ops("agents.create"), [], "no agent created");
       assert.deepEqual(sentTexts(host), [], "no text sent");
       assert.ok(
         host.logs.some((line) => line.includes(`(${reason}); refused before the agent create`)),
@@ -440,21 +440,21 @@ test("a sender that is no longer the identified one before the agent create: no 
 test("a sender lookup that fails or runs over its time limit before the agent create: no agent is created", async (t) => {
   await t.test("the lookup fails", async (t) => {
     const { host, post, refusal } = await ready(t);
-    afterProjectList(host, () => (host.fail.refresh = true));
+    afterProjectList(host, () => (host.fail["agent.refresh"] = true));
     const answer = await post({ to: "Beta", text: "hello into a failed lookup" });
-    host.fail.refresh = false;
+    host.fail["agent.refresh"] = false;
     assert.equal(answer?.status, 404);
     assert.equal(answer?.body, await refusal());
-    assert.deepEqual(host.ops("agent.create"), [], "no agent created");
+    assert.deepEqual(host.ops("agents.create"), [], "no agent created");
   });
   await t.test("the lookup runs over its time limit", async (t) => {
     const { host, post, refusal } = await ready(t, {}, { limits: { paseoCallMs: 300 } });
-    afterProjectList(host, () => (host.hang.refresh = true));
+    afterProjectList(host, () => (host.hang["agent.refresh"] = true));
     const answer = await post({ to: "Beta", text: "hello into a hung lookup" });
-    host.hang.refresh = false;
+    host.hang["agent.refresh"] = false;
     assert.equal(answer?.status, 404);
     assert.equal(answer?.body, await refusal());
-    assert.deepEqual(host.ops("agent.create"), [], "no agent created");
+    assert.deepEqual(host.ops("agents.create"), [], "no agent created");
   });
 });
 

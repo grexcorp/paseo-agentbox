@@ -131,21 +131,24 @@ test("a rule with several causes gets all of their notes, each a fixed text", as
   }
 });
 
-for (const call of ["listProjects", "providers"] as const) {
+for (const [call, op] of [
+  ["listProjects", "projects.list"],
+  ["providers", "providers.snapshot"],
+] as const) {
   test(`when Paseo's ${call} call fails or runs over its time limit, the RPC reports that the rules were not checked`, async (t) => {
     const host = await start(t, { paseoCallMs: 40 });
     await host.setSettings({ pairs: [rule({ fromProject: GONE })] });
     // A fixed text: never Paseo's own error message.
     const unchecked = (error: Error) =>
       /could not be checked/.test(error.message) && !/list failed|snapshot failed/.test(error.message);
-    host.fail[call] = true;
+    host.fail[op] = true;
     await assert.rejects(host.rpc(pairNotesRpc.name, {}), unchecked);
-    host.fail[call] = false;
-    host.hang[call] = true;
+    host.fail[op] = false;
+    host.hang[op] = true;
     const started = Date.now();
     await assert.rejects(host.rpc(pairNotesRpc.name, {}), unchecked);
     assert.ok(Date.now() - started < 1_000, "settles within the limit");
-    host.hang[call] = false;
+    host.hang[op] = false;
     assert.deepEqual(await noteKinds(host), [["from-unlisted"]]);
   });
 }
@@ -153,7 +156,7 @@ for (const call of ["listProjects", "providers"] as const) {
 test("when the settings cannot be read, the RPC reports that the rules were not checked", async (t) => {
   const host = await start(t);
   await host.setSettings({ pairs: [rule({ fromProject: GONE })] });
-  host.fail.settingsRead = true;
+  host.fail["settings.read"] = true;
   await assert.rejects(host.rpc(pairNotesRpc.name, {}), /could not be checked/);
 });
 

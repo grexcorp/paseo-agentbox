@@ -91,7 +91,7 @@ for (const [what, settings, reason] of [
 test("a settings read that fails: not listening, the settings could not be read", async (t) => {
   const port = await freePort();
   const { host } = await start(t);
-  host.fail.settingsRead = true;
+  host.fail["settings.read"] = true;
   await host.setSettings(on(port));
   assert.deepEqual(await kindOf(host), { state: "not-listening", reason: "settings-unread", code: null });
 });
@@ -99,10 +99,10 @@ test("a settings read that fails: not listening, the settings could not be read"
 test("a settings read over its time limit: not listening, the settings could not be read", async (t) => {
   const port = await freePort();
   const { host } = await start(t, {}, { limits: { paseoCallMs: 40 } });
-  host.hang.settingsRead = true;
+  host.late["settings.read"] = true;
   await host.setSettings(on(port));
   assert.deepEqual(await kindOf(host), { state: "not-listening", reason: "settings-unread", code: null });
-  host.releaseSettingsReads();
+  host.release("settings.read");
 });
 
 test("an invalid settings document: not listening, the settings document is invalid", async (t) => {

@@ -36,6 +36,19 @@ test("the watch installs the newest SDK with each exact peer the plugin pins, so
   assert.deepEqual(specs("0.20.3", PLUGIN, JSON.stringify(peers)), ["@getpaseo/plugin@0.20.3", "zod@4.4.3"]);
 });
 
+test("the watch moves every @getpaseo package the plugin names to the newest SDK version, so they stay on one version", () => {
+  const plugin = {
+    devDependencies: { ...PLUGIN.devDependencies, "@getpaseo/cli": "0.21.2", "@getpaseo/client": "0.21.2" },
+  };
+  const peers = { "@getpaseo/client": "0.20.3", zod: "4.4.3" };
+  assert.deepEqual(specs("0.22.0", plugin, JSON.stringify(peers)), [
+    "@getpaseo/plugin@0.22.0",
+    "@getpaseo/cli@0.22.0",
+    "@getpaseo/client@0.22.0",
+    "zod@4.4.3",
+  ]);
+});
+
 test("the watch installs only the SDK when it has no peers", () => {
   assert.deepEqual(specs("0.22.0", PLUGIN, ""), ["@getpaseo/plugin@0.22.0"]);
 });
@@ -366,4 +379,20 @@ test("a premise's files are read after its key, and collect.sh's diff paths acro
     "a/b",
     "c/d.ts",
   ]);
+});
+
+test("the explorer premise (explorer-realpath-then-path): its check by realpath and its save by rename are hits of the watch", () => {
+  // Lines of Paseo 0.21.6 (`packages/server/src/server/file-explorer/service.ts`), moved or changed.
+  const lines = [
+    "  const canonicalRoot = await fs.realpath(workspacePath);",
+    "    const canonicalPath = await fs.realpath(requestedPath);",
+    "    assertWithinWorkspace(canonicalRoot, canonicalPath);",
+    "  const filePath = await resolveScopedPath({ root, relativePath });",
+    '    temporaryHandle = await fs.open(temporaryPath, "wx", currentMode);',
+    "    await fs.rename(temporaryPath, filePath.resolvedPath);",
+  ];
+  assert.deepEqual(
+    lines.flatMap((line) => ["-", "+"].map((sign) => sign + line)).filter((line) => !hit(line)),
+    [],
+  );
 });

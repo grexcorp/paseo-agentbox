@@ -168,14 +168,14 @@ test("a list that cannot be read answers no schedules; runs that cannot be read 
   assert.equal((await create()).status, 202);
   cli.add({ id: A, lastRunAt: "2026-12-05T08:00:00.000Z" });
   run(A, BETA, "2026-12-05T08:00:00.000Z", { outcome: "reported", at: "x" });
-  host.fail.listAgents = true;
+  host.fail["agents.list"] = true;
   const answer = await read();
   assert.equal(answer.runsRead, false);
   const [agentSchedule, owners] = answer.schedules;
   assert.deepEqual(agentSchedule!.project, { id: ALPHA.projectId, name: "Alpha" });
   assert.equal(owners!.project, null);
   assert.deepEqual(owners!.lastRun, { at: "2026-12-05T08:00:00.000Z", result: null });
-  host.fail.listAgents = false;
+  host.fail["agents.list"] = false;
   cli.answer("ls", { kind: "exit", code: 1, stderr: "daemon down" });
   assert.deepEqual(await read(), { listed: false, runsRead: true, schedules: [] });
 });
@@ -231,7 +231,7 @@ test("a slow agent list and an `ls` that never answers together stay within the 
   const { host, read } = await begin(t, { limits: { paseoCallMs: 1_000, rpcMs: RPC_MS, cliMs: 60_000 } }, { runner });
   plan.ls = "hang";
   // The agent list answers within the limit for one call, and takes most of the RPC's limit.
-  host.slowMs.listAgents = 900;
+  host.slowMs["agents.list"] = 900;
   const started = Date.now();
   const answer = await read();
   const took = Date.now() - started;

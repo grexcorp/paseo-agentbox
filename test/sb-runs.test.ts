@@ -21,7 +21,7 @@ const CHANGES = new Set([
   "agent.setMetadata",
   "agent.archive",
   "agent.send",
-  "agent.create",
+  "agents.create",
   "workspace.archive",
   "notifications.send",
 ]);

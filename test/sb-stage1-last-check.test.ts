@@ -143,12 +143,12 @@ test("a Turn Off while the first decision reads the timeline: no run record (ina
 });
 
 const FAILED_READS: Array<{ read: string; reason: string; arrange(host: Host, run: FakeAgent): void }> = [
-  { read: "settings read", reason: "settings-unreadable", arrange: (host) => (host.fail.settingsRead = true) },
+  { read: "settings read", reason: "settings-unreadable", arrange: (host) => (host.fail["settings.read"] = true) },
   { read: "timeline read", reason: "timeline-unreadable", arrange: (_, run) => (run.timeline = "unreadable") },
   {
     read: "refresh",
     reason: "agent-unreadable",
-    arrange: (host) => (host.fail.refresh = new Error("Paseo said ACME-ERR")),
+    arrange: (host) => (host.fail["agent.refresh"] = new Error("Paseo said ACME-ERR")),
   },
 ];
 
@@ -162,10 +162,14 @@ for (const failed of FAILED_READS) {
   });
 }
 
-const HANGING_READS: Array<{ read: string; reason: string; hang: "settingsRead" | "timeline" | "refresh" }> = [
-  { read: "settings read", reason: "settings-unreadable", hang: "settingsRead" },
-  { read: "timeline read", reason: "timeline-unreadable", hang: "timeline" },
-  { read: "refresh", reason: "agent-unreadable", hang: "refresh" },
+const HANGING_READS: Array<{
+  read: string;
+  reason: string;
+  hang: "settings.read" | "agentTimeline.refetch" | "agent.refresh";
+}> = [
+  { read: "settings read", reason: "settings-unreadable", hang: "settings.read" },
+  { read: "timeline read", reason: "timeline-unreadable", hang: "agentTimeline.refetch" },
+  { read: "refresh", reason: "agent-unreadable", hang: "agent.refresh" },
 ];
 
 for (const hanging of HANGING_READS) {
@@ -208,13 +212,13 @@ test("the last check comes after the run record write, and reads the run and the
     "settings.read",
     "agent.refresh",
     "settings.read",
-    "agent.timeline",
+    "agentTimeline.refetch",
     "agent.refresh",
     "settings.read",
     "agent.setMetadata",
     "agent.refresh",
     "settings.read",
-    "agent.timeline",
+    "agentTimeline.refetch",
     "agent.refresh",
     "settings.read",
     "agent.archive",
@@ -233,13 +237,13 @@ test("a report run is decided again after the run record write, and the run and 
     "settings.read",
     "agent.refresh",
     "settings.read",
-    "agent.timeline",
+    "agentTimeline.refetch",
     "agent.refresh",
     "settings.read",
     "agent.setMetadata",
     "agent.refresh",
     "settings.read",
-    "agent.timeline",
+    "agentTimeline.refetch",
     "agent.refresh",
     "settings.read",
     "notifications.send",

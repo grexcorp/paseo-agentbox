@@ -26,6 +26,7 @@ file; `grep -rn '^### SR8$' docs/invariants/` finds it. `test/doc-test-names.tes
 - [Text from outside](invariants/outside-text.md)
 - [Claude accounts](invariants/claude-accounts.md)
 - [Boxes](invariants/boxes.md)
+- [Box mode](invariants/box-mode.md)
 - [Own groups](invariants/own-groups.md)
 - [Connections](invariants/connections.md)
 - [Theme colours](invariants/theme-colours.md)
