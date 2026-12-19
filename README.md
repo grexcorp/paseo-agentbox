@@ -71,9 +71,9 @@ has the contract.
 ## Paseo CLI in box mode
 
 In box mode the daemon runs as the boxes' user, and Paseo's home folder belongs to that user. To keep using `paseo`
-(`paseo ls`, `paseo send` and the rest) in a terminal of the host, link the wrapper the plugin ships,
-`box-mode/paseo-cli.sh`, as `paseo` ahead of Paseo's own: it runs the real `paseo` as the boxes' user, with your
-arguments unchanged.
+(`paseo ls`, `paseo send` and the rest) in a terminal of the host, copy the wrapper the plugin ships,
+`box-mode/paseo-cli.sh` with `paseo-cli-ns.sh`, into a folder of your own and link it as `paseo` ahead of Paseo's
+own: it runs the real `paseo` as the boxes' user, with your arguments unchanged.
 [Setup](https://github.com/mygrexit/paseo-infisical-agent-vault/blob/main/docs/setup.md#in-your-terminal-in-box-mode)
 has the steps.
 

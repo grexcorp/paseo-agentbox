@@ -66,18 +66,25 @@ The starter refuses such a home with one sentence and exit 78, as it does a home
 
 The host user's `paseo` in box mode (`box-mode/paseo-cli.sh`) runs the first `paseo` on `PATH` that is not the wrapper
 as the owner of PASEO_HOME in the user's namespace, with no new privileges and no other groups. Every argument reaches
-it unchanged, read by no shell; of the environment only PASEO_HOME and PATH are set, the rest passes as it was. A
-PASEO_HOME that is no folder reached without links, or that belongs to the host user itself, is refused with one
-sentence and exit 78, and nothing runs.
+it unchanged, read by no shell. Its environment is PASEO_HOME, PATH and the caller's terminal and language variables
+(docs/setup.md, "In your terminal, in box mode", lists them), nothing else. It refuses with one sentence and exit 78,
+and runs nothing, in each case that section lists: among them a second half others may write, `PASEO_HOST` set, a
+command that starts the daemon (it would skip the starter, BM1), and a PASEO_HOME that is no folder reached without
+links or belongs to the host user itself.
 
 **Test:**
 
 - In `test/box-mode-cli.test.ts`: "paseo cli: every argument reaches paseo unchanged, a space, a $ and an empty one
-  too", "paseo cli: paseo runs as the owner of PASEO_HOME, with no new privileges and no other groups", "paseo cli: it
-  sets only PASEO_HOME and PATH, every other variable reaches paseo as it was", "paseo cli: without PASEO_HOME it
-  takes Paseo's default, ~/.paseo", "paseo cli: linked as paseo first in PATH, it skips itself and runs the paseo after
-  it", "paseo cli: without a paseo on PATH it refuses with its sentence and runs nothing", "paseo cli: a PASEO_HOME
-  that is no folder refuses the run with its sentence, paseo not started", "paseo cli: a PASEO_HOME of the host user
-  itself refuses the run, as it is no box mode home"
+  too", "paseo cli: paseo runs as the owner of PASEO_HOME, with no new privileges and no other groups", "paseo cli:
+  paseo gets PASEO_HOME, PATH and the terminal's variables, no other variable of the caller", "paseo cli: without
+  PASEO_HOME it takes Paseo's default, ~/.paseo", "paseo cli: a PASEO_HOME with a trailing slash or a doubled one is
+  taken as Paseo takes it", "paseo cli: linked as paseo first in PATH, it skips itself and runs the paseo after it",
+  "paseo cli: copied as paseo first in PATH, with its second half beside it, it skips itself too"
+- In `test/box-mode-cli.test.ts`: "paseo cli: starting the daemon through it is refused, as it would skip box mode's
+  starter", "paseo cli: with PASEO_HOST set it refuses, as the CLI refuses PASEO_HOST next to PASEO_HOME", "paseo
+  cli: a second half that others may write is refused, as it runs as the host user", "paseo cli: without a paseo on
+  PATH it refuses with its sentence and runs nothing", "paseo cli: without node on PATH it refuses with its sentence
+  and runs nothing", "paseo cli: a PASEO_HOME that is no folder refuses the run with its sentence, paseo not started",
+  "paseo cli: a PASEO_HOME of the host user itself refuses the run, as it is no box mode home"
 - "box mode: the host user's paseo ls --json reaches the daemon through the wrapper", "box mode: the host user's paseo
   gets an argument with a space and a $ unchanged, after the daemon's answer" in `test/box-mode/files.test.ts`

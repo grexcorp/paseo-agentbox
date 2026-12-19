@@ -48,7 +48,11 @@ function machine(): Machine {
   mkdirSync(home);
   const record = join(dir, "paseo-saw.json");
   const setprivLog = join(dir, "setpriv-saw");
-  executable(join(bin, "podman"), `#!/bin/sh\n[ "$1" = unshare ] || exit 99\nshift\nexec "$@"\n`);
+  // Real podman puts variables of its own in the environment: one stands for them.
+  executable(
+    join(bin, "podman"),
+    `#!/bin/sh\n[ "$1" = unshare ] || exit 99\nshift\nexport _CONTAINERS_USERNS_CONFIGURED=done\nexec "$@"\n`,
+  );
   executable(
     join(bin, "setpriv"),
     [
@@ -103,15 +107,102 @@ test("paseo cli: paseo runs as the owner of PASEO_HOME, with no new privileges a
   assert.equal(r.setpriv, `--reuid ${owner.uid}\n--regid ${owner.gid}\n--clear-groups\n--no-new-privs\n`);
 });
 
-test("paseo cli: it sets only PASEO_HOME and PATH, every other variable reaches paseo as it was", () => {
+test("paseo cli: paseo gets PASEO_HOME, PATH and the terminal's variables, no other variable of the caller", () => {
   const m = machine();
-  const r = run(m, ["ls"], { PASEO_HOME: m.home, TERM: "xterm-256color", PASEO_SOMETHING: "kept $X" });
+  const r = run(m, ["ls"], {
+    PASEO_HOME: m.home,
+    TERM: "xterm-256color",
+    LANG: "C.UTF-8",
+    NO_COLOR: "",
+    GITHUB_TOKEN: "secret $X",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.saw?.env, {
+    PASEO_HOME: m.home,
+    PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+    TERM: "xterm-256color",
+    LANG: "C.UTF-8",
+    NO_COLOR: "",
+  });
+});
+
+test("paseo cli: a PASEO_HOME with a trailing slash or a doubled one is taken as Paseo takes it", () => {
+  const m = machine();
+  const r = run(m, ["ls"], { PASEO_HOME: `${m.dir}//paseo-home/` });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.saw?.env.PASEO_HOME, m.home);
-  assert.equal(r.saw?.env.PATH, `${dirname(process.execPath)}:/usr/bin:/bin`);
-  assert.equal(r.saw?.env.TERM, "xterm-256color");
-  assert.equal(r.saw?.env.PASEO_SOMETHING, "kept $X");
-  assert.equal(r.saw?.env.HOME, m.dir);
+});
+
+test("paseo cli: starting the daemon through it is refused, as it would skip box mode's starter", () => {
+  for (const args of [
+    ["daemon", "start"],
+    ["daemon", "run"],
+    ["start"],
+    ["onboard"],
+    ["--home", "/x", "daemon", "--json", "start"],
+    ["-o", "json", "start"],
+  ]) {
+    const m = machine();
+    const r = run(m, args, { PASEO_HOME: m.home });
+    assert.equal(r.status, REFUSED, args.join(" "));
+    assert.match(
+      r.stderr,
+      /^paseo \(box mode\): the daemon starts only through box mode's own service, not through this wrapper; nothing was run\.$/m,
+    );
+    assert.equal(r.saw, undefined, args.join(" "));
+  }
+  const m = machine();
+  const status = run(m, ["daemon", "status"], { PASEO_HOME: m.home });
+  assert.equal(status.status, 0, status.stderr);
+  assert.deepEqual(status.saw?.argv, ["daemon", "status"]);
+});
+
+test("paseo cli: with PASEO_HOST set it refuses, as the CLI refuses PASEO_HOST next to PASEO_HOME", () => {
+  const m = machine();
+  const r = run(m, ["ls"], { PASEO_HOME: m.home, PASEO_HOST: "127.0.0.1:6767" });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^paseo \(box mode\): PASEO_HOST is set, and the wrapper is only for the local daemon: run paseo itself; nothing was run\.$/m,
+  );
+  assert.equal(r.saw, undefined);
+});
+
+test("paseo cli: a second half that others may write is refused, as it runs as the host user", () => {
+  const m = machine();
+  const own = join(m.dir, "own");
+  mkdirSync(own, { mode: 0o755 });
+  copyFileSync(WRAPPER, join(own, "paseo-cli.sh"));
+  copyFileSync(join(dirname(WRAPPER), "paseo-cli-ns.sh"), join(own, "paseo-cli-ns.sh"));
+  chmodSync(join(own, "paseo-cli.sh"), 0o755);
+  chmodSync(join(own, "paseo-cli-ns.sh"), 0o757);
+  const r = spawnSync(join(own, "paseo-cli.sh"), ["ls"], {
+    encoding: "utf8",
+    env: { PATH: `${m.bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: m.dir, PASEO_HOME: m.home },
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^paseo \(box mode\): .*paseo-cli-ns\.sh must be yours and writable by no one else; nothing was run\.$/m,
+  );
+  assert.equal(existsSync(m.record), false);
+});
+
+test("paseo cli: without node on PATH it refuses with its sentence and runs nothing", () => {
+  const m = machine();
+  // Only the tools the wrapper uses before it looks for node, so a node in /usr/bin stays out of reach too.
+  const tools = join(m.dir, "tools");
+  mkdirSync(tools);
+  for (const tool of ["readlink", "dirname", "stat", "id", "realpath"]) {
+    const found = spawnSync("/bin/sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+    symlinkSync(found, join(tools, tool));
+  }
+  const r = spawnSync("/bin/sh", [WRAPPER, "ls"], {
+    encoding: "utf8",
+    env: { PATH: `${m.bin}:${tools}`, HOME: m.dir, PASEO_HOME: m.home },
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(r.stderr, /^paseo \(box mode\): no node on PATH; nothing was run\.$/m);
 });
 
 test("paseo cli: without PASEO_HOME it takes Paseo's default, ~/.paseo", () => {
@@ -174,7 +265,9 @@ test("paseo cli: a PASEO_HOME that is no folder refuses the run with its sentenc
 test("paseo cli: a PASEO_HOME of the host user itself refuses the run, as it is no box mode home", () => {
   const m = machine();
   // In the namespace the host user is root: a stand-in stat answers as for a folder of the host user.
-  executable(join(m.bin, "stat"), `#!/bin/sh\necho 0:0\n`);
+  // Only the question for PASEO_HOME's owner (%u:%g) is answered so; the wrapper's check of its own files gets the real one.
+  const realStat = spawnSync("/bin/sh", ["-c", "command -v stat"], { encoding: "utf8" }).stdout.trim();
+  executable(join(m.bin, "stat"), `#!/bin/sh\n[ "$2" = %u:%g ] && { echo 0:0; exit 0; }\nexec ${realStat} "$@"\n`);
   const r = run(m, ["ls"], { PASEO_HOME: m.home });
   assert.equal(r.status, REFUSED);
   assert.match(

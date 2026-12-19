@@ -316,5 +316,8 @@ test("box mode: the host user's paseo gets an argument with a space and a $ unch
   // The CLI asks the daemon for this agent, and only after its answer names the id it was given.
   const r = hostPaseo(["inspect", id, "--json"]);
   assert.notEqual(r.status, 0);
-  assert.ok((r.stdout + r.stderr).includes(`No agent found matching: ${id}`), r.stdout + r.stderr);
+  // Paseo writes the error as JSON with --json; on stdout or stderr, whichever it chose.
+  const answer = JSON.parse(r.stdout.trim() || r.stderr) as { error?: { code?: string; message?: string } };
+  assert.equal(answer.error?.code, "AGENT_NOT_FOUND", r.stdout + r.stderr);
+  assert.ok(answer.error?.message?.endsWith(`: ${id}`), r.stdout + r.stderr);
 });
