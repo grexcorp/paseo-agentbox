@@ -225,7 +225,9 @@ test("a cost check started again after a stop for the load collects the garbage 
   // time at its first timed run of a try, and leaves garbage that costs the next run 50 ms unless collected
   // (`beforeTry`); its first run after a collection is 50 ms slow too, as V8 drops its compiled loop then. Started
   // again without the collection, the timed run pays the garbage; with the collection but no untimed run, it pays
-  // the slow first run. Either is far over the bound of a pass over 10,000 numbers.
+  // the slow first run. Either is over the bound, which is near 30 ms: the work is 150 passes over the list, about a
+  // millisecond on the small one. So the deadline is far over 50 ms of work too, and the slow first run, which is
+  // untimed but within the deadline, is not stopped as too slow however little of its core the thread gets under load.
   let [stops, sinceCollected, garbage, cold] = [0, 0, false, false];
   const collect = (): void => {
     [sinceCollected, garbage, cold] = [0, false, true];
@@ -239,7 +241,9 @@ test("a cost check started again after a stop for the load collects the garbage 
       garbage = true;
       offCore(60_000);
     }
-    return linear(list);
+    let sum = 0;
+    for (let i = 0; i < 150; i++) sum += linear(list);
+    return sum;
   };
   assert.equal(overGrowth([1_000, 10_000], numbers, work, collect), null);
   assert.equal(stops, 3, "stopped for the load three times");
