@@ -6,9 +6,8 @@ disable-model-invocation: true
 
 # Upstream watch
 
-Follows the shared standard in [docs/agents/upstream-watch.md](../../../docs/agents/upstream-watch.md), which
-fixes the format of the issue and the report, the labels, the order of the questions and the schedule for this
-watch and the one in paseo-switchboard. This file adds only this plugin's upstreams, surface and premises. It
+Follows the standard in [docs/agents/upstream-watch.md](../../../docs/agents/upstream-watch.md), which
+fixes the format of the issue and the report, the labels, the order of the questions and the schedule. This file adds only this plugin's upstreams, surface and premises. It
 says reliably when a new Paseo or Infisical release breaks the plugin, changes something it relies on, or
 changes a security premise; it does not try to cover every edge case.
 
