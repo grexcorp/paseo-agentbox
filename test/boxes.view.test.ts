@@ -1,5 +1,5 @@
 // What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
-// B10, B17-B19, B24, G5-G7 and examples.
+// B10, B17-B19, B24, B25, G5-G7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -323,8 +323,8 @@ test("B17: the shared box's More never offers Delete, but says why", () => {
   assert.equal(shared.more.remove, null);
   assert.equal(shared.more.sharedNote, "The shared box can't be deleted: other projects need it.");
   assert.deepEqual(shared.more.setUp, { label: "Set Up Again…", disabled: false });
-  assert.equal(deleteDialog(NO_BOX, false), null);
-  assert.equal(deleteDialog(NO_BOX, true), null);
+  assert.equal(deleteDialog(NO_BOX, false, ""), null);
+  assert.equal(deleteDialog(NO_BOX, true, NO_BOX), null);
 });
 
 test("B19: while a job runs its row shows the job's word with a spinner, and nothing else can be started there", () => {
@@ -589,18 +589,65 @@ test("the dialogs: Set Up Again and Delete, with the option as the only way to d
     request: { action: "renew", name: "web-shop" },
   });
   assert.equal(setUpDialog(NO_BOX)?.title, "Set up “Shared box” again?");
-  assert.deepEqual(deleteDialog("web-shop", false), {
+  assert.deepEqual(deleteDialog("web-shop", false, ""), {
     title: "Delete “web-shop”?",
     text: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
     option: "Also delete files and chats",
     optionHint: "This can't be undone. Anything not pushed is lost.",
+    typeName: null,
     confirm: "Delete Box",
     request: { action: "rm", name: "web-shop" },
   });
-  const all = deleteDialog("web-shop", true);
+  const all = deleteDialog("web-shop", true, "web-shop");
   assert.deepEqual(
     [all?.confirm, all?.request],
     ["Delete Box, Files and Chats", { action: "rm", name: "web-shop", data: true }],
+  );
+});
+
+test("B25: with its option on, Delete asks for the box name and sends only for the exact name; without it, nothing to type", () => {
+  const asked = deleteDialog("web-shop", true, "");
+  assert.deepEqual(
+    [asked?.typeName, asked?.confirm, asked?.request],
+    [
+      { hint: "Type “web-shop” to delete its files and chats.", label: "Box name to confirm" },
+      "Delete Box, Files and Chats",
+      null,
+    ],
+  );
+  for (const typed of [
+    "",
+    "web",
+    "web-sho",
+    "Web-shop",
+    "WEB-SHOP",
+    " web-shop",
+    "web-shop ",
+    "web-shop\n",
+    "web-shops",
+  ]) {
+    assert.equal(deleteDialog("web-shop", true, typed)?.request, null, JSON.stringify(typed));
+  }
+  assert.deepEqual(deleteDialog("web-shop", true, "web-shop")?.request, { action: "rm", name: "web-shop", data: true });
+  // Without data nothing is asked and the request stands with nothing typed; what was typed does not matter.
+  for (const typed of ["", "web-shop", "other"]) {
+    const plain = deleteDialog("web-shop", false, typed);
+    assert.deepEqual([plain?.typeName, plain?.request], [null, { action: "rm", name: "web-shop" }]);
+  }
+});
+
+test("B25: for any typed text, Delete gives a request with data exactly when the text is the box name", () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom("web-shop", "research-notes", "a-b-1", "x"),
+      fc.oneof(fc.string({ maxLength: 12 }), fc.constantFrom("web-shop", "Web-shop", " web-shop", "a-b-1 ", "X")),
+      (name, typed) => {
+        const request = deleteDialog(name, true, typed)?.request ?? null;
+        assert.equal(request !== null, typed === name);
+        if (request !== null) assert.deepEqual(request, { action: "rm", name, data: true });
+      },
+    ),
+    propertyOptions({ seed: 20261219, numRuns: 500 }),
   );
 });
 
@@ -848,8 +895,8 @@ function requestsOf(
     }
     if (r.more.remove && r.name !== null) {
       for (const data of [false, true]) {
-        const d = deleteDialog(r.name, data);
-        assert.ok(d, `Delete offered for ${r.name} without a dialog`);
+        const d = deleteDialog(r.name, data, data ? r.name : "");
+        assert.ok(d?.request, `Delete offered for ${r.name} without a dialog`);
         out.push({ request: d.request, from: data ? "delete with data" : "delete" });
       }
     }

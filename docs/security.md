@@ -64,6 +64,9 @@ password can create, rebuild, stop and delete boxes, change their profile and me
 again), and with *Also delete files and chats* delete a box's
 project folder and home for good. The box command itself refuses `renew`, `stop`, `rm`, `profile` and `memory`
 while a chat or terminal runs in the box.
+With that option on, the app unlocks *Delete Box, Files and Chats* only once the box name is typed exactly
+(invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
+daemon's password can send `rm NAME --data` to the action RPC directly, and the server asks for no name.
 
 The program's output never reaches the log, an answer or an error, except the checked fields of the two lists.
 The box list's output is checked strictly ([Setup](setup.md#box-overview-optional)): an entry with one invalid

@@ -740,26 +740,59 @@ function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: Con
   );
 }
 
+/**
+ * Delete, with *Also delete files and chats* as the only way to data. With the option on, the button stays disabled
+ * until the box name is typed exactly (B25); switching the option clears what was typed, and closing unmounts the
+ * dialog, so an old entry never unlocks a later delete.
+ */
 function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }) {
   const [withData, setWithData] = useState(false);
-  const dialog = deleteDialog(name, withData);
+  const [typed, setTyped] = useState("");
+  const dialog = deleteDialog(name, withData, typed);
   if (dialog === null) return null;
+  const confirm = () => {
+    if (dialog.request === null) return;
+    close();
+    send(dialog.request);
+  };
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
       <Modal.Content>
         <Body text={dialog.text} theme={theme} />
         <SettingsCard>
-          <SettingsSwitch label={dialog.option} hint={dialog.optionHint} value={withData} onValueChange={setWithData} />
+          <SettingsSwitch
+            label={dialog.option}
+            hint={dialog.optionHint}
+            value={withData}
+            onValueChange={(on) => {
+              setWithData(on);
+              setTyped("");
+            }}
+          />
         </SettingsCard>
+        {dialog.typeName !== null ? (
+          <View style={{ gap: 6 }}>
+            <FieldLine text={dialog.typeName.hint} error={false} theme={theme} />
+            <Field
+              theme={theme}
+              value={typed}
+              onChangeText={setTyped}
+              onSubmitEditing={confirm}
+              accessibilityLabel={dialog.typeName.label}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              error={false}
+            />
+          </View>
+        ) : null}
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button
             kind="danger"
             label={dialog.confirm}
-            onPress={() => {
-              close();
-              send(dialog.request);
-            }}
+            disabled={dialog.request === null}
+            onPress={confirm}
             theme={theme}
           />
         </Actions>
