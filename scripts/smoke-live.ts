@@ -111,6 +111,14 @@ async function raw(method: string, path: string): Promise<RawAnswer> {
   return { status: response.status, body };
 }
 
+/**
+ * Whether `status` refuses the request itself: a 4xx, but not one that says nothing about it (an access token
+ * Infisical rejects, a route it does not have, a rate limit).
+ */
+function refusal(status: number): boolean {
+  return status >= 400 && status < 500 && status !== 401 && status !== 404 && status !== 429;
+}
+
 /** The status and Infisical's `error` and `message` of an answer, for a report line. */
 function described(answer: RawAnswer): string {
   const body = (answer.body ?? {}) as { error?: unknown; message?: unknown };
@@ -404,8 +412,12 @@ async function main(): Promise<void> {
         "GET",
         `/api/v1/agent-vault/sessions?${new URLSearchParams({ projectId, scope: "all" })}`,
       );
-      if (answer.status >= 400 && answer.status < 500) pass("scope=all", `refused: ${described(answer)}`);
-      else fail("scope=all", `expected a refusal (4xx), got ${described(answer)}; is the test identity only a Member?`);
+      if (refusal(answer.status)) pass("scope=all", `refused: ${described(answer)}`);
+      else
+        fail(
+          "scope=all",
+          `expected a refusal (a 4xx other than 401, 404, 429), got ${described(answer)}; is the test identity only a Member?`,
+        );
     } catch (error) {
       fail("scope=all", messageOf(error));
     }
@@ -446,10 +458,16 @@ async function main(): Promise<void> {
         else fail(name, "Infisical accepted it; the session is revoked below");
       } catch (error) {
         const status = error instanceof InfisicalError ? error.status : null;
-        const refused = status !== null && status >= 400 && status < 500;
+        const refused = status !== null && refusal(status);
         const detail = `HTTP ${status ?? "none"}${error instanceof InfisicalError && error.code ? `, ${error.code}` : ""}: ${messageOf(error)}`;
         if (refused && !accept) pass(name, `refused, ${detail}`);
-        else fail(name, accept ? `expected it accepted, got ${detail}` : `expected a refusal (4xx), got ${detail}`);
+        else
+          fail(
+            name,
+            accept
+              ? `expected it accepted, got ${detail}`
+              : `expected a refusal (a 4xx other than 401, 404, 429), got ${detail}`,
+          );
       }
     }
   } finally {
