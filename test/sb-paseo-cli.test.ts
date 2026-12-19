@@ -19,7 +19,7 @@ import {
 } from "../server/paseo-cli";
 import { type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
-import { paseoFixture } from "./box-fixtures";
+import { paseoFixture, nodeFolder } from "./box-fixtures";
 import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
 import ts from "typescript";
 import { initializers, nodesIn, objectOf, parseSource, printed } from "./source-code";
@@ -37,7 +37,7 @@ import { propertyOptions } from "./property";
 const params = propertyOptions({ seed: 20261213, numRuns: 400 });
 
 const MARKER = "PASEO-OUTPUT-MARKER-7d2a";
-const NODE_DIR = dirname(process.execPath);
+const NODE_DIR = nodeFolder();
 
 /** A folder with `bin/paseo` (the fixture) and a PASEO_HOME the fixture writes to, behaving as `behavior` says. */
 function host(behavior = "echo") {

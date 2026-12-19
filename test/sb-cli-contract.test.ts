@@ -19,11 +19,11 @@ import {
   type PaseoArgv,
 } from "../server/paseo-cli";
 import { Lifetime } from "../server/lifetime";
-import { paseoFixture } from "./box-fixtures";
+import { paseoFixture, nodeFolder } from "./box-fixtures";
 import { alive, PROCESS_START_MS, until } from "./harness";
 import { inProcessPaseo, type InProcessAnswer } from "./switchboard/fake-paseo";
 
-const NODE_DIR = dirname(process.execPath);
+const NODE_DIR = nodeFolder();
 
 /** What `paseo` does in a case, said once for both adapters. */
 type Behaviour = "paseo" | "fail" | "not-json" | "flood" | "hang";

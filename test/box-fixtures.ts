@@ -21,6 +21,22 @@ import { pathToFileURL } from "node:url";
  */
 
 let folder: string | undefined;
+let nodeFolderPath: string | undefined;
+
+/**
+ * A fresh folder of its own (0700, under the temp folder) holding `node`, a symlink to the Node that runs the tests,
+ * for the PATH a started fixture gets so its `#!/usr/bin/env node` finds it. B26's check takes in every folder of that
+ * PATH, and the folder Node is installed in may be one group or others may write (on a CI runner, its tool cache), so
+ * the tests never put that one on it.
+ */
+export function nodeFolder(): string {
+  if (nodeFolderPath === undefined) {
+    const made = mkdtempSync(join(tmpdir(), "av-node-"));
+    symlinkSync(process.execPath, join(made, "node"));
+    nodeFolderPath = made;
+  }
+  return nodeFolderPath;
+}
 
 /** The path of a copy of `test/fixtures/<name>`, safe by B26's rule. */
 export function boxFixture(name: string): string {

@@ -16,7 +16,7 @@ import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, type RunResult } from "../ser
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
 import { runInGroup } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
-import { boxFixture, paseoFixture } from "./box-fixtures";
+import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
 import { PROCESS_START_MS, until, alive, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 
@@ -27,8 +27,8 @@ import { manualClock } from "./manual-clock";
  * process, where Node reads it from.
  */
 
-/** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
-const NODE_PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+/** A safe folder with node (nodeFolder), so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
+const NODE_PATH = `${nodeFolder()}:/usr/bin:/bin`;
 const runDir = () => mkdtempSync(join(tmpdir(), "av-child-run-"));
 
 /** Runs `fn` with NODE_V8_COVERAGE set in the test process, as a daemon run for coverage has it; restores it after. */

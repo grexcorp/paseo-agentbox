@@ -26,7 +26,7 @@ import type { CheckAnswer } from "../shared/claude-model";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
-import { boxFixture, paseoFixture } from "./box-fixtures";
+import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
 import { createHarness, openRequest, until, boundChecked, checkPastBound } from "./harness";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { nodesIn } from "./source-code";
@@ -201,7 +201,7 @@ function start(t: TestContext, options: Options = {}) {
     time: clock.clock,
     daemonEnv: {
       AGENT_VAULT_BOX_COMMAND: boxFixture("box-hang.mjs"),
-      PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PATH: `${bin}:${nodeFolder()}:/usr/bin:/bin`,
       PASEO_HOME: paseoHome,
       XDG_RUNTIME_DIR: bin,
     },
