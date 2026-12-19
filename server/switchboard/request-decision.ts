@@ -51,6 +51,7 @@ import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-reque
 import { messageTargets, PASEO_FIELDS, startRoot } from "./targets";
 import type { ThreadState } from "./thread-state";
 import { detailText, refusalFor, type DecisionReason, type Response, type WriteKind } from "./texts";
+import type { PartTime } from "./within";
 
 /** The limits of a request's writes: a Paseo call, an agent create and a CLI call. */
 export type RequestLimits = Pick<Limits, "paseoCallMs" | "paseoCreateMs" | "cliMs" | "cliMaxBufferBytes">;
@@ -137,6 +138,8 @@ export interface RequestContext extends CliDeps {
   counted: Counted;
   /** The part's clock: each decision reads it once, after its last read, for its decision time. */
   clock(): Date;
+  /** The plugin's lifetime, for each write's own time limit. */
+  time: PartTime;
   /** The secret thread records and marks are signed with. */
   secret: Buffer;
   /** The part's count of each thread's replies. */

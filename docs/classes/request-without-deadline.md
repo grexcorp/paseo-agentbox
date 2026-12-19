@@ -39,7 +39,9 @@ already aborted; a floor of 1 ms once let fast reads after `turnAfterMs` decide 
 handler's bound, and the connection test's 500 ms let it fetch a session after its total); its one exception is
 `cleanup`, a fixed time for the revoke of the connection test's session after the total.
 The Switchboard part's turn handler, its RPCs (their reads, writes, CLI calls and the wait for the settings applies),
-its open's instructions, an open's Claude account decision and the connection test run on it; a source check
+its open's instructions, an open's Claude account decision and the connection test run on it; the part takes every
+time from the lifetime it is handed (`SwitchboardDeps.stop`: its deadlines, each write's own limit, its dates and
+the retry of a taken port), so it has no clock of its own to replace; a source check
 (`test/deadline-source.test.ts`) fails on `performance.now` or a call `Date.now()` in `server/` or `shared/` outside
 the real time adapter (`REAL_CLOCK` in `server/time.ts`; `test/time.test.ts` runs its contract against it and the
 tests' manual clock), and on `Math.max(<number literal>, …)` of a difference with a clock reading. The remaining raw
