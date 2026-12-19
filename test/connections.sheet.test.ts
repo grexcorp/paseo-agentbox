@@ -1479,8 +1479,8 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
 
 /*
  * Input shapes of the N17 test (docs/classes/more-than-linear-work.md). The agent's options and the default agent:
- * Paseo's providers, a provider's models and its modes each grow in their own case, a hundredfold, as none of them has a
- * cap; the hit at the end, the provider, model and mode asked for are the last listed, the default model last, and plan
+ * Paseo's providers, a provider's models and its modes each grow in their own case, tenfold to 10000, as none of them
+ * has a cap; the hit at the end, the provider, model and mode asked for are the last listed, the default model last, and plan
  * mode last or missing; duplicates, each provider, model and mode is listed twice (`manyLists`); shared keys and chains
  * do not apply, they have no bucket and no reference. The map's least width reads the count of the accounts and of the
  * services and walks the routes once: the routes grow ten times past their cap, which the model does not hold itself,
