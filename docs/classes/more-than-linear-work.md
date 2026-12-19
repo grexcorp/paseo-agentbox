@@ -169,10 +169,10 @@ entry to another):
   its hints are exactly what a run of each changed list finds: for any catalog whose members clash in chains, and any
   list, entries twice included" and "A11: the picker offers to take a left-out service instead for the first 10 of a
   drawing, in the order of the cards, and counts the rest per card" (`test/assignment.properties.test.ts`)
-- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab and its tile are made in linear time: 1000 and 10000 schedules Paseo
-  lists, with as many of the document's schedules grown past their cap" (`linearOnLongList`), with "RT7: the document's
-  schedules looked up through the map made once are exactly those a walk over them finds: the first of an ID, and no
-  push entry for a blank one"
+- RT7 in `test/sb-runs-view.test.ts`: "RT7: the tab, its tile and the Hide Question's write are made in linear time:
+  1000 and 10000 schedules Paseo lists, with as many of the document's schedules and answers grown past their cap"
+  (`linearOnLongList`), with "RT7: the document's schedules looked up through the map made once are exactly those a walk
+  over them finds: the first of an ID, and no push entry for a blank one"
 - TH4 in `test/sb-threads-view.test.ts`: "TH4: the screen and the Messages tab's card are made in linear time: 1000 and
   10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes grown past
   their cap" (`linearOnLongList`)
