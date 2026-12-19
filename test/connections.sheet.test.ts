@@ -1235,10 +1235,10 @@ const SHEET_SHORT: SheetShape = {
  * `out` projects (past the others, to projects Paseo does not list), their states from the tab's model, `providers`
  * providers of `models` models each in Paseo's lists (`manyLists`), the routes' agent in plan mode the last provider's
  * last model or, `spread`, a provider or a model of its own each, `approvals` approvals of the last project naming
- * models no list holds, `records` projects in each record by project, `projects` of Paseo's agent schedules, half of
- * them the last project's, and Add the Service asked for the last of a catalog of `catalog` services by a project with
- * its own list of the others, up to one short of `MAX_ENTRIES`. A list past its cap is set after the schema read the
- * document at the caps, as the schema refuses it: the sheet does not hold the cap itself.
+ * models and modes no list holds, `records` projects in each record by project, `projects` of Paseo's agent schedules,
+ * half of them the last project's, and Add the Service asked for the last of a catalog of `catalog` services by a
+ * project with its own list of the others, up to one short of `MAX_ENTRIES`. A list past its cap is set after the
+ * schema read the document at the caps, as the schema refuses it: the sheet does not hold the cap itself.
  */
 function manySheet(shape: SheetShape): SheetInputs[] {
   const { projects: n, out, providers, models, approvals, records: recordCount, catalog: catalogCount, spread } = shape;
@@ -1257,7 +1257,7 @@ function manySheet(shape: SheetShape): SheetInputs[] {
   const pairs = range(out).map((i) => pair(id, i < n - 1 ? `p${i}` : `x${i}`, agentOf(i)));
   const allowed = range(approvals).map((i) => {
     const { provider, model } = agentOf(i);
-    return { provider: `${provider}/${model}-${i}`, mode: "plan" };
+    return { provider: `${provider}/${model}-${i}`, mode: `mode-x${i}` };
   });
   const scheduleRules = {
     ...records({ ...AGENT_SCHEDULE_DEFAULTS, enabled: true }),
@@ -1386,10 +1386,10 @@ const sheets = (inputs: readonly SheetInputs[]) => inputs.map(sheetView);
  * (`SHEET_CASES`), as a walk over one list per entry of another is slow only when both are long. The hit at the end or
  * missing: the sheet is of the last project, the routes' agent is the last provider's last model in the last mode (or
  * each its own provider or model, the last first), the default model and the plan mode come last, the service to add is
- * the catalog's last, the approvals name models no list holds, the routes past the projects go to projects Paseo does
- * not list, and the second sheet is of a project no list holds. Shared keys: half of the agent schedules are the
- * sheet's project's, and every route out is the same project's. Duplicates: every provider, model and mode is listed
- * twice (`firstBy` keeps the first). Chains do not apply: no entry refers to another.
+ * the catalog's last, the approvals name models and modes no list holds, the routes past the projects go to projects
+ * Paseo does not list, and the second sheet is of a project no list holds. Shared keys: half of the agent schedules are
+ * the sheet's project's, and every route out is the same project's. Duplicates: every provider, model and mode is
+ * listed twice (`firstBy` keeps the first). Chains do not apply: no entry refers to another.
  */
 test("N14: the sheet is made in linear time: each list alone from 1000 to 10000, Paseo's projects, providers and models, and the routes out, the approvals, the records by project and the catalog from their caps to ten times past them, and the lists a lookup joins together from 1000 to 30000", () => {
   // The shapes reach their branches: Add the Service checked, the schedules listed, the routes' agent found, the
