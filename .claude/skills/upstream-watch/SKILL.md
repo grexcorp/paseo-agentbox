@@ -132,6 +132,14 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   reaches only worktree setup and teardown; the first `agent.open.before` wrap by plugin id stays, and a failed open
   tells no plugin. A new hook or setting that reaches one of them, or a new thing run on the host without a hook, is a
   finding.
+- **Paseo, the file explorer in box mode** (`box-mode/`, docs/limits.md "Box mode: what the kernel must offer", as of
+  0.21.6) (premise `explorer-realpath-then-path`: `packages/server/src/server/file-explorer/service.ts`,
+  `packages/server/src/server/path-utils.ts`, `packages/server/src/server/session/files/workspace-files-session.ts`):
+  the explorer checks a path with `realpath` against the project and then reads or writes the path, and a save
+  writes a temporary file beside the target and replaces it with `rename` (the mode stays). Between the check and the
+  write a box can swap a folder for a link, so box mode closes that by the kernel: the data roots are mounted with
+  `nosymfollow`. A save that no longer goes through a path inside the project, or an explorer that follows links
+  itself (`readlink` and join), is a finding: `nosymfollow` does not stop a link Paseo resolves by hand.
 - **Paseo, Connections tab** (`client/connections-*.ts*`, `client/settings-store.ts`): the tab reads the
   documents and lists of the other tabs and writes one setting only, the List or Map choice, as the key
   `connectionsView` of the device-scope document through `useDeviceSetting` (one key on the stored document;

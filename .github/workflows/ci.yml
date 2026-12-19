@@ -70,7 +70,19 @@ jobs:
           sysctl user.max_user_namespaces kernel.apparmor_restrict_unprivileged_userns || true
           ls -ld "$HOME" "$GITHUB_WORKSPACE"
       - run: npm run setup
-      - run: npm run test:box-mode
+      - run: npm run test:box-mode 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
+        shell: bash -o pipefail {0}
+      # The job log cannot be read everywhere the checks API can: the run's last lines as one annotation.
+      - name: The end of a failed run, as an annotation
+        if: failure()
+        run: |
+          tail -n 80 "$RUNNER_TEMP/box-mode.log" | node -e '
+            let text = "";
+            process.stdin.on("data", (chunk) => (text += chunk));
+            process.stdin.on("end", () => {
+              const data = text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+              console.log(`::error title=box-mode run, last lines::${data}`);
+            });'
 
   # The whole suite three times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
   # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.
