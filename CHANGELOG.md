@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Box mode: the git view works in box projects. Paseo's own `git` runs through a wrapper the plugin ships,
+  `box-mode/bin/git`, under Landlock: nothing a box writes into a repository's configuration runs on the host, git
+  writes only below the data roots, and fetch and push from the app do not work (agents push from their box). The
+  data roots are mounted `noexec` for the daemon, and box mode now needs Landlock ABI 2 (Linux 5.19) and Git 2.41
+  (invariants BM6 to BM8; docs/security.md, "Box mode: Paseo's own Git").
 - Docs: a new page, Recommended hardening (`docs/hardening.md`), in three steps: what the plugin does on its own,
   what is simple to add, and what a hardened host looks like. "Harden the host identity" moved there from Security,
   joined by Paseo's own Git on the host, services from `paseo.json` and Podman's address for the host.

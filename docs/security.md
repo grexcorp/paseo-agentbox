@@ -191,3 +191,41 @@ projects it uses only the ID, the name and whether a root path is set, never the
 RPCs, which its server part already offers (the catalog is the one the *Agent Vault* tab reads); the sheet adds no
 request to Paseo or Infisical of its own.
 
+
+## Box mode: Paseo's own Git
+
+In box mode (`box-mode/paseo-daemon.sh`) the plugin's git wrapper `box-mode/bin/git` stands first in the daemon's
+`PATH`, so every `git` Paseo starts runs through it. It starts the real git under Landlock (`setpriv --no-new-privs`),
+with what it allows fixed by the starter once at the start, never by a setting:
+
+- **Execute** only the real git, git's own copy in `git --exec-path` and the dynamic loader git names. A filter,
+  `fsmonitor`, textconv, pager, external diff, merge driver, `gpg.program`, `core.sshCommand` or credential helper
+  from the repository's configuration ends with "Permission denied", and so do `ssh`, the shell and git's remote
+  helpers. Hooks are turned off (`core.hooksPath=/dev/null`): a commit from the app works and runs no hook. The
+  loader, run directly, would load any program file it is given (a textconv or external diff set to the loader gets a
+  path from the repository); the starter mounts the data roots `noexec` for the daemon, so the kernel refuses to map
+  a program the box wrote.
+- **Write**, create, remove and rename only below the box's data roots, and write `/dev/null`. A `.git` file
+  `gitdir: <folder outside>`, or a `commondir` that points out of the data roots, makes git fail (the commit, stash or
+  worktree action shows its error in the app) instead of writing there.
+- **No transport** (`GIT_ALLOW_PROTOCOL` empty, which the repository's config cannot widen, unlike `protocol.allow`):
+  pull and push from the app show an error such as "transport 'ssh' not allowed", also for `git://`, which needs no
+  program. Agents fetch and push from inside their box. Paseo's other git transports fail the same way in box mode:
+  a worktree that needs a fetch of a remote branch, cloning a repository from the app, installing or updating a
+  plugin from a git source.
+- **Paseo's background fetch** (every 3 minutes, `fetch --dry-run --porcelain`, which no setting turns off) is
+  answered by the wrapper as "nothing new" without running git, so it never shows as an error in the log. The
+  remote state the app shows (ahead, behind) is therefore not current: it is as fresh as the last fetch the box made
+  itself in the same repository. The starter refuses Git older than 2.41, whose fetch Paseo runs in another form.
+- Without Landlock at run time setpriv fails and git does not run; the starter refuses a kernel below Landlock ABI 2
+  (docs/limits.md, "Box mode: what the kernel must offer"), and a wrapper the box's uid could not run (the `PATH`
+  lookup would skip it and find the real git).
+- Git's commands that are shell scripts (`submodule`, `filter-branch` and the like) and git-lfs do not run.
+
+What it does not close:
+
+- Reading. Landlock limits only execute and write; git reads what the box's uid may read, for example a repository
+  that `objects/info/alternates` or `include.path` names.
+- Paseo's own code, not git: for its background fetch Paseo makes and removes a temporary folder in the objects
+  folder git names, also when a `gitdir:` file puts that folder outside the data roots.
+- A `git` Paseo starts other than through `PATH`. The upstream watch keeps this premise (`host-runs-unhooked`).

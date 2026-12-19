@@ -83,7 +83,8 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   No setting turns Paseo's Git off, and a plugin cannot change which `git` it starts or its environment.
   `GIT_CEILING_DIRECTORIES` does not stop it: Git still finds the `.git` of the folder it starts in. Git's check of
   the folder's owner ("dubious ownership") does not stop it either: Paseo sets `GIT_DIR` itself for some calls, and
-  with `GIT_DIR` set Git skips that check.
+  with `GIT_DIR` set Git skips that check. In box mode the plugin's git wrapper runs that Git in a Landlock sandbox
+  (docs/security.md, "Box mode: Paseo's own Git").
 - `paseo.json`. `worktree.servicePorts.portScript` runs as a program, without a hook, each time a service script
   starts. `command.run.before` reaches only `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go
   through `terminal.create.before`.
@@ -102,17 +103,26 @@ The launch wrap itself:
 ## Box mode: what the kernel must offer
 
 The box mode starter (`box-mode/paseo-daemon.sh`) runs the daemon as the box's uid in the user's rootless user
-namespace, with each data root mounted again with `nosymfollow`. It needs, and checks before it starts anything:
+namespace, with each data root mounted again with `nosymfollow` and `noexec`. It needs, and checks before it starts anything:
 
 - User namespaces: `user.max_user_namespaces` above 0 (`/proc/sys/user/max_user_namespaces`). Without them: "Box mode
   needs user namespaces (user.max_user_namespaces is 0); nothing was started."
 - `nosymfollow` mounts, Linux 5.10 or later. Checked after mounting, in `/proc/self/mountinfo` of the daemon's mount
   namespace. Without them: "Box mode needs nosymfollow mounts (Linux 5.10 or later); nothing was started."
-- Landlock, ABI 1 or later: `landlock` in `/sys/kernel/security/lsm`. Without it, or when that file cannot be read:
-  "Box mode needs Landlock in the kernel (not in /sys/kernel/security/lsm); nothing was started." A container without
-  securityfs is refused this way even where Landlock would work.
+- Landlock, ABI 2 or later (Linux 5.19): `landlock` in `/sys/kernel/security/lsm`. Without it, or when that file
+  cannot be read: "Box mode needs Landlock in the kernel (not in /sys/kernel/security/lsm); nothing was started." A
+  container without securityfs is refused this way even where Landlock would work. ABI 1 is refused by a trial run of
+  `setpriv --landlock-access fs:refer true`: "Box mode needs Landlock ABI 2 or later (Linux 5.19); nothing was
+  started." The git wrapper needs `refer`: under ABI 1 Landlock forbids every rename into another folder, and git's
+  branch rename fails (measured with Git 2.47; commit, merge, stash, worktree add, move and remove, `gc` went).
 - `setpriv` from util-linux 2.40 or later (its Landlock options). Older: "Box mode needs setpriv from util-linux 2.40
   or later (found <version>); nothing was started."
 
 Each refusal exits with 78. The data roots and `PASEO_HOME` must belong to one box uid on disk (the owner
 `podman unshare` shows for them, never the host user); otherwise the starter refuses as well.
+
+The data roots are mounted `noexec` as well, and the starter refuses when they are not. The git wrapper
+(`box-mode/bin/git`) needs git 2.41 or later in `/usr/local/bin`, `/usr/bin` or `/bin`, its own copy in
+`git --exec-path`, both linked against the same loader, and a wrapper the box's uid can read and run; otherwise the
+starter refuses with a sentence of its own.
+What the wrapper closes and what not: docs/security.md, "Box mode: Paseo's own Git".

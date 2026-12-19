@@ -140,7 +140,8 @@ paseo_side() {
     packages/server/src/server/agent/create-agent/create.ts || return 1
   diff_to paseo "$from" "$newest" paseo-host-unhooked.diff packages/server/src/utils/run-git-command.ts \
     packages/server/src/utils/git-repository-discovery.ts packages/server/src/server/workspace-git-service.ts \
-    packages/server/src/server/workspace-git-fetch.ts packages/server/src/server/workspace-service-port-allocator.ts \
+    packages/server/src/server/workspace-git-fetch.ts packages/server/src/utils/git-quarantined-fetch.ts \
+    packages/server/src/server/workspace-service-port-allocator.ts \
     packages/server/src/server/command-run-hook.ts packages/server/src/utils/worktree.ts plugins/worktree-include \
     packages/server/src/executable-resolution packages/server/src/server/agent/provider-registry.ts \
     packages/server/src/server/agent/provider-launch-config.ts packages/server/src/server/config.ts \
