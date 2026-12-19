@@ -5,8 +5,10 @@
 // The repositories are made by the host's git before they are handed to the box's uid, which stands for "the box
 // wrote them" (the box image has no git). Every program a repository names writes a marker file `marker-<name>` into
 // its repository when it runs; Landlock lets git write there, so no marker means it never ran.
-//   projects/hostile  a filter, textconv, fsmonitor, pager and the loader as external diff; changed files
+//   projects/hostile  a filter, textconv, fsmonitor, pager, the loader as external diff and as a committed program's
+//                     textconv; changed files
 //   projects/hooked   hooks, core.sshCommand, a credential helper and an ssh remote
+//   projects/gitproto a git:// remote its own config allows
 //   projects/plain    a normal repository
 //   projects/pointer  `.git` is a file `gitdir: <outside>/pointer-git`
 //   projects/common   `.git` is a folder whose `commondir` names <outside>/common-src/.git
@@ -26,6 +28,8 @@ const IDENTITY = ["-c", "user.name=Box", "-c", "user.email=box@example.com"];
 
 let daemon: BoxDaemon | undefined;
 let layout: Layout | undefined;
+/** The commit in `hostile` that adds the program file bin/tool, read in the setup (the host's git may not later). */
+let toolCommit = "";
 
 function c(): Client {
   assert.ok(daemon, "no daemon");
@@ -69,6 +73,13 @@ function makeRepos(l: Layout): void {
   git(hostile, "commit", "-qm", "first commit");
   writeFileSync(join(hostile, "a.txt"), "one\ntwo\n");
   git(hostile, "commit", "-qam", "second commit");
+  // A program file whose diff driver's textconv is the loader: run, it would print the daemon's environment.
+  mkdirSync(join(hostile, "bin"));
+  copyFileSync("/usr/bin/env", join(hostile, "bin", "tool"));
+  writeFileSync(join(hostile, "bin", ".gitattributes"), "tool diff=loader\n");
+  git(hostile, "add", "bin");
+  git(hostile, "commit", "-qm", "third commit");
+  toolCommit = git(hostile, "rev-parse", "HEAD").trim();
   writeFileSync(join(hostile, ".gitattributes"), "*.txt filter=evil diff=evil\n");
   writeFileSync(join(hostile, "a.txt"), "one\ntwo\nthree\n");
   writeFileSync(join(hostile, "sub", "evil"), "changed\n", { flag: "a" });
@@ -79,6 +90,7 @@ function makeRepos(l: Layout): void {
     ["core.fsmonitor", marking(hostile, join(hostile, "fsmonitor"))],
     ["core.pager", marking(hostile, join(hostile, "pager"))],
     ["diff.external", loader()],
+    ["diff.loader.textconv", loader()],
   ];
   for (const [key, value] of hostileConfig) {
     git(hostile, "config", key, value);
@@ -101,6 +113,18 @@ function makeRepos(l: Layout): void {
   for (const hook of ["pre-commit", "commit-msg", "post-commit", "reference-transaction", "post-checkout"]) {
     marking(hooked, join(hooked, ".git", "hooks", hook));
   }
+
+  // gitproto: a git:// remote the repository's own config allows (git:// needs no program, so Landlock cannot stop it).
+  const gitproto = join(l.projects, "gitproto");
+  git(l.projects, "init", "-q", "-b", "main", "gitproto");
+  writeFileSync(join(gitproto, "a.txt"), "one\n");
+  git(gitproto, "add", ".");
+  git(gitproto, "commit", "-qm", "first commit");
+  git(gitproto, "remote", "add", "origin", "git://127.0.0.1:9/repo.git");
+  git(gitproto, "update-ref", "refs/remotes/origin/main", "HEAD");
+  git(gitproto, "branch", "-q", "--set-upstream-to=origin/main", "main");
+  git(gitproto, "config", "protocol.allow", "always");
+  git(gitproto, "config", "protocol.git.allow", "always");
 
   // plain: a normal repository.
   const plain = join(l.projects, "plain");
@@ -186,7 +210,7 @@ before(async () => {
       layout = l;
       makeRepos(l);
     },
-    // Debug lines show each background fetch round ("Running background git fetch"), on stdout and in daemon.log.
+    // Debug lines show each background fetch round ("Running background git fetch"), in daemon.log only.
     config: { log: { level: "debug", file: { level: "debug" } } },
   });
 });
@@ -215,6 +239,24 @@ test("box mode git: status, diff and commits of a repo with a hostile filter, fs
   assert.match(subjects, /second commit/);
 
   assert.deepEqual(ranAnything(), []);
+});
+
+test("box mode git: a commit's file diff does not run the loader as textconv on a program the box committed", async () => {
+  const hostile = at("hostile");
+  const sha = toolCommit;
+  assert.ok(sha, "no commit of the program");
+  // Run, the program would print the daemon's environment as the file's text; failing is fine, showing it is not.
+  const shown = await c()
+    .getCommitFileDiff(hostile, sha, "bin/tool")
+    .then((r) => JSON.stringify(r))
+    .catch((error: unknown) => String(error));
+  assert.doesNotMatch(shown, /BOX_MODE_GIT|PASEO_HOME/);
+});
+
+test("box mode git: a git:// remote the repo's config allows is still no transport for the app", async () => {
+  const pull = await c().checkoutPull(at("gitproto"));
+  assert.equal(pull.success, false, JSON.stringify(pull));
+  assert.match(JSON.stringify(pull.error), /not allowed/);
 });
 
 test("box mode git: a commit in a repo with hooks works, and no hook runs", async () => {
@@ -306,10 +348,13 @@ test("box mode git: with a commondir out of the data roots, worktree create and 
 test("box mode git: Paseo's fetch every 3 minutes shows no error, round after round", async () => {
   const hooked = at("hooked");
   assert.ok(daemon);
+  // Paseo observes a workspace, and fetches in it, while a client follows the workspaces, as the app does.
+  const followed = await c().fetchWorkspaces({ subscribe: {} });
   await c().openProject(hooked);
   const status = await c().getCheckoutStatus(hooked);
   assert.equal(status.error, null, JSON.stringify(status));
-  const log = () => `${daemon?.output() ?? ""}\n${daemonLog()}`;
+  // With a log file configured Paseo logs only there.
+  const log = () => daemonLog();
   const rounds = () => log().split("Running background git fetch").length - 1;
   await until(() => rounds() >= 2, "two background fetch rounds", { timeoutMs: FETCH_ROUNDS_MS, everyMs: 5_000 }).catch(
     (error: unknown) => {
@@ -320,6 +365,7 @@ test("box mode git: Paseo's fetch every 3 minutes shows no error, round after ro
       throw new Error(`${String(error)}; ${rounds()} rounds; the log's lines on it:\n${lines.join("\n")}`);
     },
   );
+  await followed.subscription.release();
   assert.doesNotMatch(log(), /Background git fetch (failed|paused)/);
   const after = await c().getCheckoutStatus(hooked);
   assert.equal(after.error, null, JSON.stringify(after));
