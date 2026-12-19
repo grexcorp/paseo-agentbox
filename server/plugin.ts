@@ -88,7 +88,7 @@ export interface PluginDeps {
    * (`server/lifetime.ts`) runs on it, and so do the other times below unless a test still replaces one of them.
    */
   time?: Clock;
-  /** The wall clock in epoch ms; that of `time` by default. */
+  /** The wall clock in epoch ms; that of `time` by default. The Claude accounts read `time` alone. */
   now?: () => number;
   daemonEnv?: NodeJS.ProcessEnv;
   /** Where the log lines go, each already on one line (see `logSink`); the console by default. */
@@ -102,9 +102,9 @@ export interface PluginDeps {
   fetchCa?: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa>;
   /** Makes the time limit of a start, a stop or the stop's read of the settings; replaceable for tests. Defaults to a timer. */
   timeLimit?: (ms: number, purpose: TimeLimitPurpose) => TimeLimit;
-  /** Runs `upkeep` every `ms` and returns what cancels it; replaceable for tests. */
+  /** Runs `upkeep` every `ms` and returns what cancels it; replaceable for tests. The Claude accounts plan on `time`. */
   every?: (ms: number, upkeep: () => void) => () => void;
-  /** Runs `run` once after `ms` on `time` and returns what cancels it; replaceable for tests. */
+  /** Runs `run` once after `ms` on `time` and returns what cancels it; replaceable for tests. The Claude accounts wait on `time`. */
   later?: (ms: number, run: () => void) => () => void;
   /** Replaces the request of the Claude account usage check, for tests. */
   claudeProbe?: (url: string, signal?: AbortSignal) => Promise<CheckAnswer>;
@@ -282,12 +282,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const boxActions = new BoxActions({ command: boxCommand, log, now });
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(host, {
-    stop,
-    now,
+    lifetime: stop,
     log,
     data,
-    every: deps.every ?? every,
-    later: onLater.timer,
     probe: deps.claudeProbe,
     ...(deps.claudeAwaited ? { awaited: deps.claudeAwaited } : {}),
     // Answered the way launches answer it; a workspace that cannot be told gets no account.

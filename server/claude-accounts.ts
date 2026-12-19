@@ -38,9 +38,9 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
-import { Deadline, DeadlineError } from "./deadline";
+import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { answerWithin, laterClock, RpcError, type PaseoCalls, type PluginHost, type StopState } from "./stop";
+import { RpcError, type PaseoCalls, type PluginHost } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
@@ -50,19 +50,17 @@ export interface WorkspaceFacts {
 }
 
 export interface ClaudeDeps {
-  /** The plugin's stop: once it has begun, no check, switch or resume starts. */
-  stop: StopState;
-  now: () => number;
+  /**
+   * The plugin's lifetime: its clock times every wait, check and bound here, its scheduled checks end with the stop,
+   * and once the stop has begun no check, switch or resume starts.
+   */
+  lifetime: Lifetime;
   log: (message: LogText) => void;
   data: DataFolder;
   /** The workspace's project and trust, or null when it cannot be told. */
   workspace: (paseo: PaseoCalls, workspaceId: string) => Promise<WorkspaceFacts | null>;
   /** Replaces the usage check's request, for tests; `model` is the general check's when not given. */
   probe?: (url: string, signal?: AbortSignal, model?: string) => Promise<CheckAnswer>;
-  /** Runs `round` every `ms`; returns what cancels it. */
-  every: (ms: number, round: () => void) => () => void;
-  /** Runs `run` once after `ms`; returns what cancels it. */
-  later: (ms: number, run: () => void) => () => void;
   /**
    * Called after each await of a decision about an agent (`step`), with the step's name: for tests, which
    * change there what the decision read. Nothing by default.
@@ -181,6 +179,12 @@ export const OPEN_ACCOUNT_MS = 12_000;
 /** What a step of an open's account decision answers once `OPEN_ACCOUNT_MS` has passed. */
 const TIME_UP = Symbol("time up");
 
+/** A step of an open's account decision, once `OPEN_ACCOUNT_MS` has passed: `TIME_UP`. */
+const OPEN_LATE = { resolve: TIME_UP } as const;
+
+/** Opening an agent again, or telling it to go on, once `GO_ON_CALL_MS` has passed: a failure. */
+const GO_ON_LATE = { reject: () => new Error(`Paseo did not answer within ${GO_ON_CALL_MS / 1000} s`) };
+
 const usageInput = z.object({ account: z.string().regex(ACCOUNT_NAME) }).strict();
 
 /**
@@ -190,9 +194,9 @@ const usageInput = z.object({ account: z.string().regex(ACCOUNT_NAME) }).strict(
  * asks `accountForOpen`.
  */
 export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
-  const { now, log } = deps;
-  /** `deps.later` as a clock: an open's account decision is timed on it, and the turn handlers' bounds measured on it. */
-  const onLater = laterClock(deps.later);
+  const { lifetime, log } = deps;
+  /** The wall clock's time in ms, on the lifetime's clock: readings, limits and notices are dated with it. */
+  const now = (): number => lifetime.time.wall().getTime();
   const probe =
     deps.probe ?? ((url: string, signal?: AbortSignal, model?: string) => realProbe(url, signal, fetch, model));
   const store = new ClaudeStore(deps.data, log);
@@ -281,7 +285,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     if (now.messages !== decision.changes.messages) return "it got a message";
     if (store.waitingOf(decision.agentId) !== waiting)
       return waiting ? "it no longer waits as it did" : "it was left waiting meanwhile";
-    if (paseo && deps.stop.begun) return "the plugin is stopping";
+    if (paseo && lifetime.begun) return "the plugin is stopping";
     return null;
   }
 
@@ -416,15 +420,15 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    */
   function check(account: string, maxAgeMs = CHECK_EVERY_MS, model: string | null = null): Promise<Reading | null> {
     const url = probeUrl(settings.gatewayUrl, account);
-    if (!url || !known(account) || deps.stop.begun) return Promise.resolve(null);
+    if (!url || !known(account) || lifetime.begun) return Promise.resolve(null);
     const latest = historyOf(account, model).at(-1);
     if (latest && now() - latest.at < maxAgeMs) return Promise.resolve(latest);
     const key = model ? `${account} ${model}` : account;
     const running = inFlight.get(key);
     if (running) return running;
     const work = (async () => {
-      const answer = await probe(url, deps.stop.signal, model ?? undefined);
-      if (deps.stop.begun) return null;
+      const answer = await probe(url, lifetime.signal, model ?? undefined);
+      if (lifetime.begun) return null;
       const reading = classify(answer, now());
       if (model) await store.addModelReading(account, model, reading);
       else await store.addReading(account, reading);
@@ -449,7 +453,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         // Every account, also one at its limit: it may have been reset early, and a refusal costs nothing.
         for (const account of settings.accounts) {
           for (const model of [null, ...modelsInUse()]) {
-            if (deps.stop.begun) break;
+            if (lifetime.begun) break;
             // A limit that ended since the last check: its numbers are from before the reset.
             await check(account.name, roundAge(account.name, model, maxAgeMs), model).catch((error: unknown) =>
               log(
@@ -465,7 +469,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return round;
   }
 
-  const stopTimer = deps.every(CHECK_EVERY_MS, () => {
+  lifetime.every(CHECK_EVERY_MS, () => {
     if (settings.probe && settings.gatewayUrl) void runRound();
   });
   void ready.then(() => {
@@ -488,8 +492,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     if (planned && planned.at === until) return;
     planned?.cancel();
     resetChecks.delete(key);
-    if (until === null || deps.stop.begun) return;
-    const cancel = deps.later(until - now() + AFTER_RESET_MS, () => {
+    if (until === null || lifetime.begun) return;
+    const cancel = lifetime.later(until - now() + AFTER_RESET_MS, () => {
       resetChecks.delete(key);
       if (!settings.probe && Object.keys(store.waiting()).length === 0) return;
       if (model && !modelsInUse().includes(model)) return;
@@ -505,16 +509,15 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * `modelOfAgent`); the one noted before when Paseo does not answer in time.
    */
   async function learnModel(paseo: PaseoCalls, agentId: string): Promise<string | null> {
-    let cancel = () => {};
-    const snapshot = await Promise.race([
+    const snapshot = await lifetime.wait(
       // Started inside the promise, so a Paseo without `refresh` only leaves the model unknown.
       Promise.resolve()
         .then(() => paseo.agents.ref(agentId).refresh())
         .then((result) => result?.agent ?? null)
         .catch(() => null),
-      new Promise<null>((resolve) => (cancel = deps.later(MODEL_LOOKUP_MS, () => resolve(null)))),
-    ]);
-    cancel();
+      lifetime.deadline(MODEL_LOOKUP_MS),
+      { resolve: null },
+    );
     if (!snapshot) return modelFor(agentId);
     const model = modelOfAgent(snapshot);
     if (model) agentModels.set(agentId, model);
@@ -534,16 +537,6 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return result;
   }
 
-  /** `call`, or an error once `GO_ON_CALL_MS` have passed. */
-  function bounded<T>(call: Promise<T>): Promise<T> {
-    let cancel = () => {};
-    const ranOut = new Promise<never>((_, reject) => {
-      cancel = deps.later(GO_ON_CALL_MS, () =>
-        reject(new Error(`Paseo did not answer within ${GO_ON_CALL_MS / 1000} s`)),
-      );
-    });
-    return Promise.race([call, ranOut]).finally(() => cancel());
-  }
 
   /**
    * Opens the agent of `decision` again, so it starts with its account now, and tells it to go on,
@@ -576,7 +569,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             refused = true;
             throw error;
           });
-        await step("go on: open again", bounded(reload));
+        await step("go on: open again", lifetime.wait(reload, lifetime.deadline(GO_ON_CALL_MS), GO_ON_LATE));
       } finally {
         reopened.end(refused);
       }
@@ -586,7 +579,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       // The turn the message starts is the agent's own, not someone writing to it (`telling`).
       telling.add(agentId);
       try {
-        await step("go on: tell", bounded(paseo.agents.ref(agentId).send(CONTINUE_PROMPT)));
+        await step(
+          "go on: tell",
+          lifetime.wait(paseo.agents.ref(agentId).send(CONTINUE_PROMPT), lifetime.deadline(GO_ON_CALL_MS), GO_ON_LATE),
+        );
       } finally {
         telling.delete(agentId);
       }
@@ -608,12 +604,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     resuming = resuming
       .then(async () => {
         await step("resume: settings", ready);
-        if (!paseoApi || deps.stop.begun) return;
+        if (!paseoApi || lifetime.begun) return;
         const paseo = paseoApi;
         for (const agentId of Object.keys(store.waiting())) {
           // Read again for each one: opening an earlier one takes a while, and this one may have
           // been written to or archived meanwhile.
-          if (!store.waitingOf(agentId) || deps.stop.begun) continue;
+          if (!store.waitingOf(agentId) || lifetime.begun) continue;
           const model = modelFor(agentId);
           // The account it goes on with, by the settings and the wait of one decision; none with switching off.
           const judge = () => {
@@ -645,7 +641,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
                 ),
               ),
             );
-            if (deps.stop.begun) continue;
+            if (lifetime.begun) continue;
             pick = judge();
             if (pick && !modelRoom(pick.account, model)) pick = null;
           }
@@ -739,23 +735,18 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<string | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
-    // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`, a deadline timed by `later`), and the account
-    // is decided with what is known then; a lookup or a check not begun by then is not begun at all, so nothing of
-    // this open is left to run later.
-    const bound = Deadline.start(OPEN_ACCOUNT_MS, onLater);
-    const within = <T>(work: () => Promise<T>): Promise<T | typeof TIME_UP> =>
-      bound.run(Infinity, work).catch((error: unknown) => {
-        if (error instanceof DeadlineError) return TIME_UP;
-        throw error;
-      });
+    // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`, a deadline on the lifetime's clock), and the
+    // account is decided with what is known then; a lookup or a check not begun by then is not begun at all, so
+    // nothing of this open is left to run later.
+    const bound = lifetime.deadline(OPEN_ACCOUNT_MS);
     try {
       // Not read in time: no account is known.
       if (
         (await step(
           "open: settings",
-          within(() => ready),
+          lifetime.wait(() => ready, bound, OPEN_LATE),
         )) === TIME_UP ||
-        deps.stop.begun ||
+        lifetime.begun ||
         !settings.providers.includes(request.provider) ||
         settings.accounts.length === 0
       ) {
@@ -767,7 +758,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const { workspaceId } = request;
         const found = await step(
           "open: workspace",
-          within(() => deps.workspace(paseo, workspaceId)),
+          lifetime.wait(() => deps.workspace(paseo, workspaceId), bound, OPEN_LATE),
         );
         // Not told in time, as when it cannot be told.
         if (found === TIME_UP || !found || found.untrusted) {
@@ -778,7 +769,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       }
       const learned = await step(
         "open: model",
-        within(() => learnModel(paseo, request.agentId)),
+        lifetime.wait(() => learnModel(paseo, request.agentId), bound, OPEN_LATE),
       );
       // Not said in time: the one noted before, as when Paseo does not answer.
       const model = learned === TIME_UP ? modelFor(request.agentId) : learned;
@@ -798,12 +789,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           fresh.push([name, roundAge(name, m, CHECK_EVERY_MS - MINUTE), m]);
       }
       if (fresh.length > 0) {
-        let cancel = () => {};
         await step(
           "open: checks",
-          within(() =>
-            Promise.race([
-              Promise.all(
+          lifetime.wait(
+            () =>
+              lifetime.wait(
+                Promise.all(
                 fresh.map(([name, maxAge, m]) =>
                   check(name, maxAge, m).catch((error: unknown) =>
                     log(
@@ -814,11 +805,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
                   ),
                 ),
               ),
-              new Promise<void>((resolve) => (cancel = deps.later(OPEN_CHECK_WAIT_MS, resolve))),
-            ]),
+                lifetime.deadline(OPEN_CHECK_WAIT_MS),
+                { resolve: [] },
+              ),
+            bound,
+            OPEN_LATE,
           ),
         );
-        cancel();
       }
       // Decided from here on, without an await, on one read of the settings: they may have changed
       // during the lookups and checks.
@@ -902,7 +895,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    */
   async function onTurnFailed(agentId: string, background: boolean, paseo: PaseoCalls): Promise<void> {
     const record = agents.get(agentId);
-    if (!record || background || deps.stop.begun) return;
+    if (!record || background || lifetime.begun) return;
     const from = record.account;
     const before = changesOf(agentId);
     const model = await step("turn: model", learnModel(paseo, agentId));
@@ -1000,7 +993,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           }),
         );
         if (!moved) return;
-        deps.stop.background(async () => {
+        lifetime.background(async () => {
           const outcome = await step("turn: go on", goOn(paseo, decided));
           if (outcome.kind === "failed") {
             log(
@@ -1106,12 +1099,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       seen(paseo);
       const own = telling.has(agent.id);
       if (!own) changed(agent.id, "messages");
-      await answerWithin(deps.stop, deps.later, TURN_BEFORE_BOUND_MS, async () => {
+      await lifetime.answerWithin(TURN_BEFORE_BOUND_MS, async () => {
         if (!(await endWait(agent.id)) || own) return;
         log(logLine`agent ${outside(agent.id)} got a message; it no longer waits for a Claude account`);
       });
     },
-    { budgetMs: TURN_BEFORE_SHARE_MS, boundMs: TURN_BEFORE_BOUND_MS, clock: onLater },
+    { budgetMs: TURN_BEFORE_SHARE_MS, boundMs: TURN_BEFORE_BOUND_MS },
   );
 
   host.addHook(
@@ -1119,13 +1112,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     async ({ agent, outcome }, { paseo }) => {
       seen(paseo);
       if (outcome.kind !== "failed") return;
-      await answerWithin(deps.stop, deps.later, TURN_AFTER_BOUND_MS, () =>
+      await lifetime.answerWithin(TURN_AFTER_BOUND_MS, () =>
         onTurnFailed(agent.id, agent.background, paseo).catch((error: unknown) =>
           log(logLine`could not handle the failed turn of agent ${outside(agent.id)}: ${failure(error)}`),
         ),
       );
     },
-    { budgetMs: TURN_AFTER_SHARE_MS, boundMs: TURN_AFTER_BOUND_MS, clock: onLater },
+    { budgetMs: TURN_AFTER_SHARE_MS, boundMs: TURN_AFTER_BOUND_MS },
   );
 
   host.handle(claudeStatusRpc, async (_input, { paseo }) => {
@@ -1140,12 +1133,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const names = account ? [account] : settings.accounts.map((a) => a.name);
     const models = [null, ...modelsInUse()];
     await Promise.all(names.flatMap((name) => models.map((model) => check(name, 0, model))));
-    let cancel = () => {};
-    await Promise.race([
-      resuming,
-      new Promise<void>((resolve) => (cancel = deps.later(CHECK_WAITS_FOR_RESUMES_MS, resolve))),
-    ]);
-    cancel();
+    await lifetime.wait(resuming, lifetime.deadline(CHECK_WAITS_FOR_RESUMES_MS), { resolve: undefined });
     return status();
   });
 
@@ -1196,11 +1184,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     },
   });
 
-  /** Cancels the timers and waits for the work handed in; the plugin's stop has begun by then. */
+  /**
+   * Waits for the work handed in; the plugin's stop has begun by then, which has ended the timed checks and those
+   * planned after a reset (`Lifetime.every`, `Lifetime.later`).
+   */
   async function stop(): Promise<void> {
-    stopTimer();
-    for (const planned of resetChecks.values()) planned.cancel();
-    resetChecks.clear();
     Promise.resolve(unsubscribe()).catch((error: unknown) =>
       log(logLine`could not end the Claude accounts settings subscription: ${failure(error)}`),
     );

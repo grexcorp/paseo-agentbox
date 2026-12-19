@@ -89,8 +89,9 @@ never keeps Paseo from calling the next (the Switchboard part's stage 1, with it
 - "RB2: a hook handler still running past its own bound is measured: the stop logs one line that names the hook, and
   none for a handler that keeps it", "RB2: a hook handler is measured on the clock its registration names
   (HookShare.clock), and on the stop's clock otherwise", "RB2: the handler of workspace.create.after, which ends at its
-  bound through `later`, is measured on `later`'s timers, not on real time" (and of agent.turn.before), "RB2: a hook
-  handler past its own bound fails the test with the line that names the hook and the bound"
+  bound through `later`, is measured on `later`'s timers, not on real time", "RB2: the Claude accounts' handler of
+  agent.turn.before, which ends at its bound on the plugin's clock, is measured on that clock, not on real time",
+  "RB2: a hook handler past its own bound fails the test with the line that names the hook and the bound"
   (`test/call-budget.test.ts`)
 
 ### RB3
