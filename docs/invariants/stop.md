@@ -177,7 +177,7 @@ few file operations, see P3); it is the source check's one named exception, `sto
 - "P5: the stop path's source check finds a parameter of a method, accessor or constructor that shadows the stop's
   signal"
 - "P5: the stop path's source check counts an await using as a wait without a deadline"
-- "P5: the stop path's source check finds the stop's signal assigned through a type assertion or a non-null assertion"
+- "P5: the stop path's source check finds the stop's deadline assigned through a type assertion or a non-null assertion"
 
 Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
 agent reload that Paseo is still carrying out when the stop begins or returns may take effect afterwards; the
