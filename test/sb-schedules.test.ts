@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { runInGroup } from "../server/child-run";
+import { CLI_LIMITS } from "../server/paseo-cli";
 import type { RequestContext } from "../server/switchboard/request-decision";
 import { tellOwnerOfSchedule } from "../server/switchboard/writes";
 import { createHost } from "./switchboard/harness";
@@ -34,7 +35,7 @@ import {
   refusedWithoutCli,
   unmarked,
 } from "./switchboard/stage3";
-
+/** A short CLI time limit, for a call meant to meet it. */
 /** A short CLI time limit, for a call meant to meet it; only with the in-process fake. */
 const CLI_MS = 400;
 
@@ -326,8 +327,7 @@ test("every create reads Paseo's list once, before its create", async (t) => {
 });
 
 test("fail closed: a list that cannot be read refuses the create: 404 and no create call", async (t) => {
-  // A short CLI time limit for the ls that hangs; the calls before it run in the test process, so they meet it
-  // however loaded the machine is.
+  // A short CLI time limit for the ls that hangs.
   const { paseo, plan, runner } = inProcess();
   const { host, create } = await ready(t, {}, { limits: { cliMs: CLI_MS } }, { runner });
   assert.equal((await create()).status, 202);
@@ -698,9 +698,12 @@ test("the CLI call: a time zone, when given, follows the cron expression", async
 });
 
 test("the CLI's environment is the plugin's own without PASEO_AGENT_ID", async (t) => {
-  const { create, cli, env } = await ready(t);
+  const host = createHost();
+  const daemon = { PASEO_HOME: host.dir, PASEO_AGENT_ID: "agent-daemon", PATH: "/usr/bin:/bin", LANG: "C.UTF-8" };
+  const { create, cli, env } = await ready(t, {}, {}, { host, env: daemon });
   assert.equal((await create()).status, 202);
   const seen = creates(cli)[0]!.env;
+  assert.equal(env.PATH, "/usr/bin:/bin");
   assert.equal(seen.PASEO_AGENT_ID, undefined);
   assert.equal(seen.PASEO_HOME, env.PASEO_HOME);
   assert.equal(seen.PATH, env.PATH);
@@ -776,7 +779,8 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
       const host = createHost();
       const empty = join(host.dir, "empty-bin");
       mkdirSync(empty);
-      const cliMs = CLI_MS;
+      // The real runner starts a program for "no-paseo": a limit its start does not reach.
+      const cliMs = answer === "no-paseo" ? CLI_LIMITS.cliMs : CLI_MS;
       // No paseo on the PATH is about a program's start: the real runner, with no program to start.
       const noPaseo = answer === "no-paseo" ? { env: { PASEO_HOME: host.dir, PATH: empty }, runner: runInGroup } : {};
       const { create, cli, port } = await ready(t, {}, { limits: { cliMs } }, { host, ...noPaseo });

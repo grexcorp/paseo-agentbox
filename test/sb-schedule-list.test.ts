@@ -226,7 +226,7 @@ for (const [what, answer] of [
 
 test("a slow agent list and an `ls` that never answers together stay within the RPC's one time limit", async (t) => {
   const RPC_MS = 1_200;
-  // In the test process, so that only the ls that never answers meets the RPC's short limit.
+  // The ls never answers.
   const { plan, runner } = inProcess();
   const { host, read } = await begin(t, { limits: { paseoCallMs: 1_000, rpcMs: RPC_MS, cliMs: 60_000 } }, { runner });
   plan.ls = "hang";
