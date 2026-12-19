@@ -16,7 +16,7 @@ import {
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
-import { createHarness, PROCESS_START_MS, until, waitAsLongAgain, boundChecked } from "./harness";
+import { createHarness, PROCESS_START_MS, until, waitAsLongAgain, boundChecked, alive } from "./harness";
 
 /*
  * Invariants B3, B4, B5, B7, B8, B22 and B23: how the daemon runs the box command. The programs in
@@ -185,15 +185,6 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
     assert.ok(!JSON.stringify(answer).includes(MARKER));
   }
 });
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 test("B5: a program left holding the output open cannot hold up the answer, and is killed", async () => {
   const dir = runDir();
