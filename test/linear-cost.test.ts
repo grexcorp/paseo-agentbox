@@ -145,7 +145,7 @@ test("a cost check stops a size at its deadline, so code slower than quadratic f
  * takes most of the core does: called often, in short waits, so the thread keeps about `1 / (1 + offPerWork)` of its
  * core, and a stop at a deadline ends the work within a wait.
  */
-function shared(offPerWork: number): () => void {
+function yieldingCore(offPerWork: number): () => void {
   let since = performance.now();
   return () => {
     const worked = performance.now() - since;
@@ -157,22 +157,22 @@ function shared(offPerWork: number): () => void {
 
 /** One pass over the list, holding a tenth of the core. */
 const linearOnTenth = (list: Float64Array): number => {
-  const share = shared(9);
+  const yieldCore = yieldingCore(9);
   let sum = 0;
   for (let i = 0; i < list.length; i++) {
     sum += list[i] ?? 0;
-    if (i % 4096 === 0) share();
+    if (i % 4096 === 0) yieldCore();
   }
   return sum;
 };
 
 /** A walk per item over the items before it, holding a tenth of the core. */
 const quadraticOnTenth = (list: Float64Array): number => {
-  const share = shared(9);
+  const yieldCore = yieldingCore(9);
   let sum = 0;
   for (let i = 0; i < list.length; i++) {
     for (let j = 0; j < i; j++) sum += list[j] ?? 0;
-    share();
+    yieldCore();
   }
   return sum;
 };
@@ -185,6 +185,7 @@ test("a cost check fails quadratic work whose thread holds a tenth of its core b
   const over = overGrowth([1_000, 10_000], numbers, quadraticOnTenth);
   assert.ok(over !== null, "quadratic passed");
   assert.equal(over.large, 10_000);
+  assert.equal(over.stoppedAfterMs, null, "stopped at its deadline for the time it waited, not timed");
   assert.ok(over.largeMs > over.bound, `${over.largeMs} ms against ${over.bound} ms`);
 });
 
