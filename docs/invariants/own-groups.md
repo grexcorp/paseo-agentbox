@@ -24,6 +24,8 @@ an ID a membership still names.
 - "renames are made as a whole, checked against the names they end with" and "a new group's ID is not used by a group or
   a membership"; the dialogs check the limits only with the changes' own predicates (`canAddGroup`, `canMoveKey`): "one
   home for the limits: the dialogs ask canAddGroup and canMoveKey, which say what addGroup and moveKey do"
+- the lint rule `invariant/g1-limits` ([lint-rules/g1-limits.mjs](../../lint-rules/g1-limits.mjs)), run by
+  `npm run lint`: the dialogs' module names no limit and compares no `length` with `>=`
 
 ### G2
 
