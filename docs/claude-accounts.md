@@ -204,8 +204,9 @@ empties the list and the gateway address, which are then set again with the name
 ## Words
 
 The texts on the page, in the usage cards and in notifications use these words, for readers who are not
-technical. `test/words.test.ts` checks the texts of `shared/claude-texts.ts`, `client/claude-view.ts`,
-`client/claude-screen.tsx` and `client/overview.tsx`.
+technical. The lint rule `invariant/claude-accounts-words`
+([lint-rules/claude-accounts-words.mjs](../lint-rules/claude-accounts-words.mjs)), run by `npm run lint`, checks the
+texts of `shared/claude-texts.ts`, `client/claude-view.ts`, `client/claude-screen.tsx` and `client/overview.tsx`.
 
 | Say | Not |
 |---|---|
