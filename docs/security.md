@@ -247,5 +247,25 @@ What holds the line:
 - Boxes never get the socket: a box runs as the same uid on disk, so a socket in a data root would hand it to every
   box. The starter refuses a socket below any data root, and one below a folder of the boxes' user.
 - Nothing from a box runs in the daemon: the data roots are mounted `noexec` and `nosymfollow` for it, and Paseo's
-  git runs under Landlock ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)). What runs in the daemon's place
+  git runs under Landlock ([Box mode: Paseo's own Git](#box-mode-paseos-own-git); for `paseo.json`, draft lists and
+  `worktree-include`, [Box mode: what a project names](#box-mode-what-a-project-names)). What runs in the daemon's place
   enters a box through the socket; whatever runs in the box has no socket.
+
+## Box mode: what a project names
+
+Paseo starts some programs a project names without any plugin hook: `worktree.servicePorts.portScript` from
+`paseo.json` each time a service starts (from the app, the CLI, or an agent through Paseo's tool
+`start_workspace_script`), Claude Code or Codex while the app lists a draft agent's slash commands or controls, and its
+built-in plugin `worktree-include`, which copies the files `.worktreeinclude` names into each new worktree
+([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). In box mode none of them runs a program the box wrote in the
+daemon, and none of them reads through a link the box made:
+
+- **`portScript` that is a program in the project or a worktree** fails with "Permission denied": the starter mounts
+  the data roots `noexec` for the daemon. The service does not start and shows the error in the app. A box can write
+  `paseo.json` in a new worktree, so it can name such a program there too; it fails the same way.
+- **Draft lists** start the provider's command, which in box mode is the way into the box (as `box-enter` on a
+  hardened host; setting up box mode writes it into Paseo's `agents.providers.<id>.command`). Claude Code reads the
+  project's `.claude/settings.json`, its hooks and MCP servers inside the box, Codex its configuration and skills; none
+  of it runs in the daemon. A provider command that is not the way into the box is no box mode setup.
+- **`worktree-include`** follows no link at the source: the data roots are mounted `nosymfollow`, so a link in the
+  project to a file or folder outside copies nothing into the worktree.

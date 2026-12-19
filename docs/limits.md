@@ -74,7 +74,8 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
 - Draft agents. While the app lists the slash commands of an agent not yet started, Paseo starts Claude Code
   unwrapped in the project folder, and Claude Code reads the project's settings there. For Codex, listing the slash
   commands or the controls starts `codex app-server` unwrapped and has it read the project folder's configuration and
-  skills.
+  skills. In box mode the provider's command is the way into the box, so both run there (docs/security.md, "Box mode:
+  what a project names").
 - Paseo's own Git. Paseo runs `git` in every project and worktree folder: at start, every 5 minutes, on file changes,
   a `fetch` every 3 minutes, and for commit, merge, pull, push, checkout, stash and worktree actions, which an agent
   can start too through Paseo's tools `create_workspace` and `archive_workspace`. Git reads the repository's own
@@ -87,11 +88,13 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   (docs/security.md, "Box mode: Paseo's own Git").
 - `paseo.json`. `worktree.servicePorts.portScript` runs as a program, without a hook, each time a service script
   starts. `command.run.before` reaches only `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go
-  through `terminal.create.before`.
+  through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool
+  `start_workspace_script`; creating a worktree or starting the daemon starts none. In box mode a `portScript` that is
+  a program in a data root fails (`noexec`).
 - Worktrees. The built-in plugin `worktree-include` copies the files listed in `.worktreeinclude` into each new
   trusted worktree and follows a link at the source, so a link to a host file puts that file's content into the
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
-  same way.
+  same way. In box mode no link on a data root is followed (`nosymfollow`), so nothing outside is copied.
 
 The launch wrap itself:
 

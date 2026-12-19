@@ -9,7 +9,8 @@ with each data root (projects, worktrees) mounted again on itself with `nosymfol
 Every `git` the daemon starts runs through the git wrapper under Landlock (docs/security.md, its section on Paseo's
 own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
-`test/box-mode/files.test.ts`, `test/box-mode/git.test.ts` and `test/box-mode/podman.test.ts` (setup in
+`test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts` and
+`test/box-mode/project-code.test.ts` (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
 `test/box-mode-starter.test.ts`; the git wrapper with stand-ins for `setpriv` and git in
@@ -170,3 +171,35 @@ stopped box. The box command gets no `CONTAINER_HOST` from the daemon: it sets i
   stopped box is started from a terminal of the app" in `test/box-mode/podman.test.ts`
 - "B4: the box command's environment holds only the allowed variables, and only those set" in
   `test/box-source.test.ts`
+
+### BM11
+
+A `worktree.servicePorts.portScript` from `paseo.json` that is a program in the project, or in a new worktree (where
+the box can write `paseo.json`), never runs: the service fails visibly. `noexec` on the data roots holds it.
+
+**Test:**
+
+- "box mode project code: a service whose portScript is the project's own program fails visibly, and the program
+  never runs", "box mode project code: in a new worktree, a service whose portScript is the worktree's own program
+  fails visibly, and the program never runs" in `test/box-mode/project-code.test.ts`
+
+### BM12
+
+Listing a draft agent's slash commands or controls starts the provider's command, the way into the box, for Claude
+Code and Codex: every start of it lands in the project's box, and no hook or MCP server of the project's
+`.claude/settings.json` or `.mcp.json` runs in the daemon.
+
+**Test:**
+
+- "box mode project code: listing a draft's slash commands and controls enters the box, and no project hook or MCP
+  server runs in the daemon" in `test/box-mode/project-code.test.ts`
+
+### BM13
+
+`worktree-include` copies nothing a link in the project leads to outside, neither a linked file nor a file in a
+linked folder: no link on a data root is followed.
+
+**Test:**
+
+- "box mode project code: worktree-include copies nothing a link in the project leads to outside" in
+  `test/box-mode/project-code.test.ts`
