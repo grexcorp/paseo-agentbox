@@ -979,10 +979,7 @@ test("RB3: a check of one Claude account answers within the request budget while
   // Someone checks account e on the page. The test never lets the request budget run out here.
   const answer = watched(h.rpc("agent-vault.claude.check", { account: "e" }));
   const resumeWait = () => clock.dueIn().includes(CHECK_WAITS_FOR_RESUMES_MS);
-  await until(
-    () => answer.done || resumeWait(),
-    "the check answers, or waits for the resumes no longer than a bound",
-  );
+  await until(() => answer.done || resumeWait(), "the check answers, or waits for the resumes no longer than a bound");
   if (resumeWait()) clock.advance(CHECK_WAITS_FOR_RESUMES_MS);
   await until(() => answer.done, "the check answers once its wait for the resumes has passed");
   assert.equal(answer.error, undefined, `the check answers its status: ${answer.error?.message}`);

@@ -537,7 +537,6 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     return result;
   }
 
-
   /**
    * Opens the agent of `decision` again, so it starts with its account now, and tells it to go on,
    * checking right before each that the decision still holds, and before telling it also that the
@@ -795,16 +794,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             () =>
               lifetime.wait(
                 Promise.all(
-                fresh.map(([name, maxAge, m]) =>
-                  check(name, maxAge, m).catch((error: unknown) =>
-                    log(
-                      m
-                        ? logLine`could not check Claude account ${outside(name)} with ${outside(m)} before agent ${outside(request.agentId)} opens: ${failure(error)}`
-                        : logLine`could not check Claude account ${outside(name)} before agent ${outside(request.agentId)} opens: ${failure(error)}`,
+                  fresh.map(([name, maxAge, m]) =>
+                    check(name, maxAge, m).catch((error: unknown) =>
+                      log(
+                        m
+                          ? logLine`could not check Claude account ${outside(name)} with ${outside(m)} before agent ${outside(request.agentId)} opens: ${failure(error)}`
+                          : logLine`could not check Claude account ${outside(name)} before agent ${outside(request.agentId)} opens: ${failure(error)}`,
+                      ),
                     ),
                   ),
                 ),
-              ),
                 lifetime.deadline(OPEN_CHECK_WAIT_MS),
                 { resolve: [] },
               ),
