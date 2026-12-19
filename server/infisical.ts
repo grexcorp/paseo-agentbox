@@ -261,10 +261,9 @@ export class InfisicalClient {
     // Every caller waits only as long as its own signal allows: a login that hangs (a credential
     // file that does not answer) must not hold up the others for good.
     if (!signal) return this.loginInFlight;
-    const deadline = Deadline.until(signal);
-    return deadline
-      .wait(this.loginInFlight, { reject: () => new InfisicalError("Infisical did not answer in time", null, null) })
-      .finally(() => deadline.release());
+    return Deadline.until(signal).waitOnce(this.loginInFlight, {
+      reject: () => new InfisicalError("Infisical did not answer in time", null, null),
+    });
   }
 
   private async request(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {

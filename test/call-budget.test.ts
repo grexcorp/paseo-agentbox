@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
+import { Lifetime } from "../server/lifetime";
 import { createSwitchboard } from "../server/switchboard/index";
 import { CHECK_WAITS_FOR_RESUMES_MS, GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import {
-  answerWithin,
   BOUND_SLACK_MS,
   boundPassedText,
   HOOK_MARGIN_MS,
@@ -91,20 +91,6 @@ function hanging<T extends object>(target: T, hangs: () => boolean): T {
   });
 }
 
-/** The budget timers the stop sets, fired by the test: a fake clock for the request budget. */
-interface Budget {
-  ms: number;
-  fire: () => void;
-  cancelled: boolean;
-}
-
-/** A timer the test fires by hand (`fire`), or never. */
-interface Timer {
-  ms: number;
-  run: () => void;
-  cancelled: boolean;
-}
-
 /** A promise's outcome, readable without awaiting it. */
 function watched<T>(promise: Promise<T>) {
   const state: { done: boolean; value?: T; error?: Error } = { done: false };
@@ -147,9 +133,8 @@ interface Options {
 /**
  * The plugin with a stand-in Paseo whose calls (its API, settings reads, notifications) hang once `hang` is set,
  * an Infisical, a proxy, a box command and a Paseo CLI that never answer, and Claude account checks as
- * `options.answer` says. The request budget's timers and the plugin's other timers (`later`) fire only when the
- * test fires them, and the plugin's clock (`clock`, on which the Claude accounts time their waits and bounds) moves only
- * when the test advances it.
+ * `options.answer` says. The plugin's clock (`clock`), on which every time of the plugin runs (the request budget, the
+ * hook bounds, the Claude accounts' waits), moves only when the test advances it.
  */
 function start(t: TestContext, options: Options = {}) {
   const h = createHarness(
@@ -201,8 +186,6 @@ function start(t: TestContext, options: Options = {}) {
   const paseoHome = join(bin, "home");
   mkdirSync(paseoHome);
   writeFileSync(join(paseoHome, "behavior"), "hang");
-  const budgets: Budget[] = [];
-  const timers: Timer[] = [];
   const clock = manualClock({ wall: Date.now() });
   const probes: string[] = [];
   const logs: string[] = [];
@@ -244,17 +227,6 @@ function start(t: TestContext, options: Options = {}) {
     createApi: nothingAnswers,
     fetchCa: () => never(),
     connectionTest: { createApi: nothingAnswers, fetchCa: () => never() },
-    every: () => () => undefined,
-    later: (ms, run) => {
-      const timer: Timer = { ms, run, cancelled: false };
-      timers.push(timer);
-      return () => void (timer.cancelled = true);
-    },
-    budgetTimer: (ms, fire) => {
-      const budget: Budget = { ms, fire, cancelled: false };
-      budgets.push(budget);
-      return () => void (budget.cancelled = true);
-    },
     claudeProbe: (url: string, signal?: AbortSignal, model?: string) => {
       const account = /\/account\/([^/]+)\//.exec(url)?.[1] ?? "";
       probes.push(`${account} ${model ?? "general"}`);
@@ -267,7 +239,7 @@ function start(t: TestContext, options: Options = {}) {
     },
   });
   t.after(() => stopOnManualClock(stop, clock.advance));
-  return { h, state, budgets, timers, clock, probes, logs, partHooks, messagesReads: () => messagesReads };
+  return { h, state, clock, probes, logs, partHooks, messagesReads: () => messagesReads };
 }
 
 /**
@@ -320,19 +292,27 @@ const ANY_HOOK = {
 };
 
 /**
- * Calls `request` as Paseo does and fires the budget it gets; answers what the plugin answered. Fails unless the
- * request got exactly one budget timer, of `ms` when given, and answered once it ran out.
+ * Calls `request` as Paseo does and moves the plugin's clock on by the budget it gets, `ms`; answers what the plugin
+ * answered. Fails unless the request set exactly one timer of `ms` (its budget) and answered once it ran out.
  */
-async function withinBudget(run: ReturnType<typeof start>, what: string, request: () => Promise<unknown>, ms?: number) {
-  const before = run.budgets.length;
+async function withinBudget(run: ReturnType<typeof start>, what: string, request: () => Promise<unknown>, ms: number) {
+  const mark = run.clock.mark();
+  const budgets = () => run.clock.setSince(mark).filter((set) => set === ms).length;
   const answer = watched(Promise.resolve().then(request));
-  await until(() => answer.done || run.budgets.length > before, `${what} answers or gets a budget`);
-  const own = run.budgets.slice(before);
-  assert.equal(own.length, 1, `${what} gets one budget of the request`);
-  if (ms !== undefined) assert.equal(own[0]!.ms, ms, `${what}'s budget`);
-  if (!answer.done) own[0]!.fire();
+  await until(() => answer.done || budgets() > 0, `${what} answers or gets a budget`);
+  assert.equal(budgets(), 1, `${what} gets one budget of the request`);
+  if (!answer.done) run.clock.advance(ms);
   await until(() => answer.done, `${what} answers once its budget has run out`);
   return answer;
+}
+
+/**
+ * The share a hook handler got when it was called after `mark` (`run.clock.mark()`): the longest timer it set at its
+ * call, as its own bound and the measuring of it lie below its share; undefined when it set none.
+ */
+function shareSince(run: ReturnType<typeof start>, mark: number): number | undefined {
+  const set = run.clock.setSince(mark);
+  return set.length > 0 ? Math.max(...set) : undefined;
 }
 
 test("RB1: with every outside call hanging, every RPC and usage read the plugin registered answers within the request budget", async (t) => {
@@ -363,7 +343,7 @@ test("RB1: with every outside call hanging, every RPC and usage read the plugin 
 /**
  * Calls the handlers of one hook as Paseo 0.21.2 does (`PluginHookHandlers.invoke`): one after another in one
  * request, which it cancels once `PASEO_REQUEST_TIMEOUT_MS` have passed, so no handler after that is called. Time
- * passes here only with the budget timers the test fires: every handler is taken to need its whole share, as
+ * passes here only by the shares the test moves the clock on by: every handler is taken to need its whole share, as
  * when every outside call hangs. A handler with no budget is never answered: Paseo cancels the request. A handler
  * of a launch hook (`launch`) refuses once its share has run out, and Paseo calls no handler after it (the
  * launch fails: `invoke` and `openSession` let the error through); any other answers.
@@ -380,15 +360,15 @@ async function paseoInvoke(
   for (const handler of handlers) {
     if (elapsed >= PASEO_REQUEST_TIMEOUT_MS) break;
     called++;
-    const before = run.budgets.length;
+    const mark = run.clock.mark();
     const answer = watched(handler(payload));
-    const own = run.budgets.slice(before);
-    if (own.length !== 1) {
+    const share = shareSince(run, mark);
+    if (share === undefined) {
       elapsed = PASEO_REQUEST_TIMEOUT_MS;
       continue;
     }
-    elapsed += own[0]!.ms;
-    own[0]!.fire();
+    elapsed += share;
+    run.clock.advance(share);
     await until(() => answer.done, `a handler of ${name} answers once its share has run out`);
     if (launch) {
       assertLaunchRefusal(name, answer.error);
@@ -492,11 +472,13 @@ for (const onFailure of ["block", "start-without"] as const) {
 test("RB2: an agent's open decides its Claude account within a bound below the open hook's share, the read of the settings included, and goes on without one", async (t) => {
   // The Claude accounts' settings are never read; no vault is set up, so only the account is decided.
   const run = start(t, { vault: false, claudeReadHangs: true });
-  const { h, clock, budgets } = run;
+  const { h, clock } = run;
+  const mark = clock.mark();
   const opened = watched(h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }));
+  const share = shareSince(run, mark);
   const bound = () => clock.dueIn().includes(OPEN_ACCOUNT_MS);
   await until(() => opened.done || bound(), "the open answers, or its account decision has a bound");
-  assert.equal(budgets.length, 1, "the open hook's share");
+  assert.ok(share !== undefined && share > OPEN_ACCOUNT_MS, "the open hook's share, beyond the decision's bound");
   clock.advance(OPEN_ACCOUNT_MS);
   await until(() => opened.done, "the open answers once its account decision's bound has passed");
   assert.equal(opened.error, undefined, `the launch is not refused: ${opened.error?.message}`);
@@ -547,7 +529,7 @@ test("RB2: a hook handler still running past its own bound is measured: the stop
   const { clock, advance } = manualClock();
   const lines: string[] = [];
   const h = createHarness({});
-  const host = new PluginStop({ clock, log: (line) => lines.push(line), timer: () => () => undefined }).host(h.server);
+  const host = new PluginStop({ clock, log: (line) => lines.push(line) }).host(h.server);
   let release!: () => void;
   const released = new Promise<void>((resolve) => (release = resolve));
   let given: number | null = null;
@@ -587,53 +569,41 @@ test("RB2: a hook handler still running past its own bound is measured: the stop
   assert.equal(lines.length, 1, "logged once");
 });
 
-test("RB2: a hook handler is measured on the clock its registration names (HookShare.clock), and on the stop's clock otherwise", async () => {
-  // Two clocks the test moves by hand: the stop's and the one a registration names.
+test("RB2: a hook handler is measured on the stop's clock, not on real time", async () => {
+  // The stop's clock, which the test moves by hand.
   const stopClock = manualClock();
-  const named = manualClock();
   const lines: string[] = [];
   const h = createHarness({});
   const host = new PluginStop({
     clock: stopClock.clock,
     log: (line) => lines.push(line),
-    timer: () => () => undefined,
   }).host(h.server);
-  host.addHook("agent.turn.after", () => never(), { budgetMs: 5_000, boundMs: 1_000, clock: named.clock });
   host.addHook("agent.turn.before", () => never(), { budgetMs: 5_000, boundMs: 1_000 });
   const looked = () => new Promise<void>((resolve) => setImmediate(resolve));
-  // Both handlers run on and never answer; their requests' budgets never run out.
-  void h.runHook("agent.turn.after", {});
+  // The handler runs on and never answers; the clock moves past its bound and the slack, short of its budget.
   void h.runHook("agent.turn.before", {});
-  stopClock.advance(10_000);
   await looked();
-  assert.deepEqual(
-    lines,
-    [boundPassedText("agent.turn.before", 1_000)],
-    "only the handler without a clock of its own, on the stop's",
-  );
-  named.advance(10_000);
+  assert.deepEqual(lines, [], "nothing measured while the stop's clock stands");
+  stopClock.advance(1_000 + BOUND_SLACK_MS);
   await looked();
-  assert.deepEqual(
-    lines.slice(1),
-    [boundPassedText("agent.turn.after", 1_000)],
-    "the other on the clock its registration names",
-  );
+  assert.deepEqual(lines, [boundPassedText("agent.turn.before", 1_000)], "measured on the stop's clock");
 });
 
-test("RB2: the handler of workspace.create.after, which ends at its bound through `later`, is measured on `later`'s timers, not on real time", async (t) => {
+test("RB2: the handler of workspace.create.after, which ends at its bound through `answerWithin`, is measured on the plugin's clock, not on real time", async (t) => {
   const name = "workspace.create.after";
   const seen = registered(t);
   const run = start(t, { vault: false });
-  // Paseo's calls hang, and `later` fires only when the test fires it: the handler's work outlasts its bound.
+  // Paseo's calls hang, and the plugin's clock moves only when the test advances it: the handler's work outlasts its
+  // bound.
   run.state.hang = true;
   const { share } = seen.find((r) => r.name === name)!;
   const handler = run.h.hookHandlers().find(([hook]) => hook === name)![1];
   const answer = watched(handler(ANY_HOOK));
-  const measuring = () => run.timers.filter((x) => x.ms === share.boundMs + BOUND_SLACK_MS && !x.cancelled);
-  await until(() => measuring().length > 0, `the bound of ${name} is measured on \`later\``);
+  const measuring = () => run.clock.dueIn().includes(share.boundMs + BOUND_SLACK_MS);
+  await until(measuring, `the bound of ${name} is measured on the plugin's clock`);
   assert.equal(answer.done, false, "the handler still runs");
-  for (const timer of run.timers.filter((x) => x.ms === share.boundMs && !x.cancelled)) timer.run();
-  await until(() => answer.done, `the handler of ${name} answers once \`later\` ends it at its bound`);
+  run.clock.advance(share.boundMs);
+  await until(() => answer.done, `the handler of ${name} answers once the plugin's clock ends it at its bound`);
 });
 
 test("RB2: the Claude accounts' handler of agent.turn.before, which ends at its bound on the plugin's clock, is measured on that clock, not on real time", async (t) => {
@@ -728,8 +698,6 @@ function registrations(t: TestContext) {
     log: boundChecked(() => undefined),
     dataDir: join(h.dir, "data"),
     time: clock,
-    every: () => () => undefined,
-    later: () => () => undefined,
   });
   t.after(() => stopOnManualClock(stop, advance));
   return { h, seen };
@@ -762,7 +730,7 @@ test("RB2: every hook handler the plugin registers has its own bound, which with
 /**
  * Calls the `nth` handler of hook `name` of the plugin `start(t, options)` makes, after `setup`, with `payload`, while
  * its work hangs (as `setup` makes it) and its share's timer never fires, and fires only the timers of its own bound
- * (`HookShare.boundMs`, as its registration names it) it set, through `later` or on the plugin's clock: fails unless the handler waits for its work until then
+ * (`HookShare.boundMs`, as its registration names it) it set on the plugin's clock: fails unless the handler waits for its work until then
  * and answers then, so the bound it answers within is the one it declares.
  */
 async function answersWithinOwnBound(
@@ -779,17 +747,11 @@ async function answersWithinOwnBound(
   const { share } = seen.filter((r) => r.name === name)[nth]!;
   const handler = run.h.hookHandlers().filter(([hook]) => hook === name)[nth]![1];
   assert.ok(share.boundMs > 0, `the handler of ${name} awaits within a bound of its own: ${share.boundMs}`);
-  const timers = run.timers.length;
-  const bound = () => run.timers.slice(timers).filter((x) => x.ms === share.boundMs && !x.cancelled);
   const onClock = () => run.clock.dueIn().includes(share.boundMs);
   const answer = watched(handler(payload));
-  await until(
-    () => answer.done || bound().length > 0 || onClock(),
-    `the handler of ${name} answers, or sets its own bound`,
-  );
+  await until(() => answer.done || onClock(), `the handler of ${name} answers, or sets its own bound`);
   assert.equal(answer.done, false, `the handler of ${name} waits for its work while its own bound has not passed`);
-  for (const timer of bound()) timer.run();
-  if (onClock()) run.clock.advance(share.boundMs);
+  run.clock.advance(share.boundMs);
   await until(() => answer.done, `the handler of ${name} answers once its own bound has passed`);
   assert.equal(answer.error, undefined, `the handler of ${name} answers: ${answer.error?.message}`);
 }
@@ -904,13 +866,13 @@ test("RB2: each hook handler of the Switchboard part has its own time limit (the
     const own: number[] = [];
     const readSettings: boolean[] = [];
     for (const handler of handlers) {
-      const before = run.budgets.length;
+      const mark = run.clock.mark();
       const reads = run.messagesReads();
       const answer = watched(handler(ANY_HOOK));
-      const given = run.budgets.slice(before);
-      assert.equal(given.length, 1, `a handler of ${name} gets one share`);
-      own.push(given[0]!.ms);
-      given[0]!.fire();
+      const given = shareSince(run, mark);
+      assert.ok(given !== undefined, `a handler of ${name} gets a share`);
+      own.push(given);
+      run.clock.advance(given);
       await until(() => answer.done, `a handler of ${name} answers once its share has run out`);
       readSettings.push(run.messagesReads() > reads);
     }
@@ -1006,28 +968,23 @@ test("RB3: a check of one Claude account answers within the request budget while
 });
 
 test("RB3: a hook handler that hands its work on answers once its own bound has passed, before its share, and the stop waits for the work", async () => {
-  // The share's timer never fires here: only the handler's own bound can make it answer before its work ends.
-  const stop = new PluginStop({ timer: () => () => undefined });
+  // The clock moves only by the handler's own bound, short of its share: only that bound can make it answer before its
+  // work ends.
+  const { clock, advance, dueIn } = manualClock();
+  const stop = new Lifetime({ clock });
   const h = createHarness({});
   const host = stop.host(h.server);
-  const timers: Timer[] = [];
-  const later = (ms: number, run: () => void) => {
-    const timer: Timer = { ms, run, cancelled: false };
-    timers.push(timer);
-    return () => void (timer.cancelled = true);
-  };
   let finish!: () => void;
   const work = new Promise<void>((resolve) => (finish = resolve));
   let done = false;
-  host.addHook("agent.turn.after", () => answerWithin(stop, later, 1_000, () => work.then(() => void (done = true))), {
+  host.addHook("agent.turn.after", () => stop.answerWithin(1_000, () => work.then(() => void (done = true))), {
     budgetMs: 5_000,
     boundMs: 1_000,
   });
   const handled = watched(h.runHook("agent.turn.after", ANY_HOOK));
-  await until(() => timers.length === 1, "the handler's own bound is set");
-  assert.equal(timers[0]!.ms, 1_000);
+  await until(() => dueIn().includes(1_000), "the handler's own bound is set");
   assert.equal(handled.done, false, "the handler waits for its work while the bound has not passed");
-  timers[0]!.run();
+  advance(1_000);
   await until(() => handled.done, "the handler answers once its own bound has passed");
   assert.equal(done, false, "its work runs on");
   const idle = watched(stop.idle());

@@ -82,9 +82,9 @@ export class LeftoverChecks {
       if (check.running) await check.running;
       if (this.checks.get(vault) === check) await this.run(vault, signal);
     });
-    const deadline = Deadline.until(signal);
-    await deadline.wait(Promise.all(runs), { resolve: undefined }).catch(() => undefined);
-    deadline.release();
+    await Deadline.until(signal)
+      .waitOnce(Promise.all(runs), { resolve: undefined })
+      .catch(() => undefined);
     this.report(next, current);
     this.checks.clear();
   }

@@ -17,6 +17,7 @@ import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { createPlugin } from "../server/plugin";
 import { boxesRpc } from "../shared/rpc";
 import { createHarness, PROCESS_START_MS, until, waitAsLongAgain, boundChecked, alive } from "./harness";
+import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
 
 /*
@@ -368,12 +369,14 @@ test("B8: a read after a stop starts no program", async () => {
 function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
   const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
   const logs: string[] = [];
+  // On a manual clock that never moves: the upkeep never runs, and the stop waits for its owners (the box runs it
+  // kills) with no time limit, so an RPC under way at the stop ends by the stop, not by its budget.
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv,
     log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
-    every: () => () => undefined,
+    time: manualClock().clock,
   });
   return { h, stop, logs };
 }
