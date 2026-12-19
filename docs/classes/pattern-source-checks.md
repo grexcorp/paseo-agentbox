@@ -106,7 +106,8 @@ Most search a whole file for a name, so a comment or string only makes them fail
 way. One home for counting words is held by the lint rule `invariant/count-words`
 ([lint-rules/count-words.mjs](../../lint-rules/count-words.mjs)), the dialogs' one home for the limits (G1) by
 `invariant/g1-limits` ([lint-rules/g1-limits.mjs](../../lint-rules/g1-limits.mjs)), no clock time on the daemon (C9)
-by `invariant/c9-clock-time` ([lint-rules/c9-clock-time.mjs](../../lint-rules/c9-clock-time.mjs)), caps only
+by `invariant/c9-clock-time` ([lint-rules/c9-clock-time.mjs](../../lint-rules/c9-clock-time.mjs)), raw time only in
+the real time adapter by `invariant/raw-time` ([lint-rules/raw-time.mjs](../../lint-rules/raw-time.mjs)), caps only
 through `shared/capped.ts` (SB2, R1) by `invariant/sb2-r1-caps`
 ([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)) and the words the Claude accounts texts avoid by
 `invariant/claude-accounts-words` ([lint-rules/claude-accounts-words.mjs](../../lint-rules/claude-accounts-words.mjs)),
