@@ -27,7 +27,8 @@ for file in "$here" "$second"; do
   mode=$(stat -L -c %u:%a -- "$file")
   owner=${mode%%:*}
   perm=${mode#*:}
-  # The last two octal digits: group and others.
+  # The last two octal digits: group and others (`%a` leaves out leading zeros, so pad first).
+  perm=00$perm
   group_other=${perm#"${perm%??}"}
   if [ "$owner" != "$me" ] || [ $((0$group_other & 022)) -ne 0 ]; then
     refuse "paseo (box mode): $file must be yours and writable by no one else; nothing was run."
@@ -53,8 +54,14 @@ esac
 home=$(realpath -m -s -- "$home")
 
 # A daemon started through this wrapper would run as the box's user without the starter's nosymfollow mounts
-# (invariant BM1): starting the daemon is the box mode user unit's job. The command is the first word that is no
-# option and no value of the options that take one (--home, --host, -o, --format).
+# (invariant BM1): starting the daemon is the box mode user unit's job. Paseo's CLI runs onboard, which starts one,
+# for no arguments and for a first --relay or --no-relay. Otherwise the command is the first word that is no option
+# and no value of the options that take one (--home, --host, -o, --format).
+starts_daemon="paseo (box mode): the daemon starts only through box mode's own service, not through this wrapper; nothing was run."
+[ $# -gt 0 ] || refuse "$starts_daemon"
+case "$1" in
+  --relay | --no-relay) refuse "$starts_daemon" ;;
+esac
 first=
 second_word=
 skip=
@@ -78,7 +85,7 @@ for arg in "$@"; do
 done
 case "$first $second_word" in
   'start '* | 'onboard '* | 'daemon start' | 'daemon run')
-    refuse "paseo (box mode): the daemon starts only through box mode's own service, not through this wrapper; nothing was run."
+    refuse "$starts_daemon"
     ;;
 esac
 

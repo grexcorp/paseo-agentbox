@@ -141,6 +141,10 @@ test("paseo cli: starting the daemon through it is refused, as it would skip box
     ["onboard"],
     ["--home", "/x", "daemon", "--json", "start"],
     ["-o", "json", "start"],
+    // Paseo's CLI runs onboard for no arguments and for a first --relay or --no-relay.
+    [],
+    ["--relay"],
+    ["--no-relay", "--port", "1"],
   ]) {
     const m = machine();
     const r = run(m, args, { PASEO_HOME: m.home });
@@ -175,16 +179,19 @@ test("paseo cli: a second half that others may write is refused, as it runs as t
   copyFileSync(WRAPPER, join(own, "paseo-cli.sh"));
   copyFileSync(join(dirname(WRAPPER), "paseo-cli-ns.sh"), join(own, "paseo-cli-ns.sh"));
   chmodSync(join(own, "paseo-cli.sh"), 0o755);
-  chmodSync(join(own, "paseo-cli-ns.sh"), 0o757);
-  const r = spawnSync(join(own, "paseo-cli.sh"), ["ls"], {
-    encoding: "utf8",
-    env: { PATH: `${m.bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: m.dir, PASEO_HOME: m.home },
-  });
-  assert.equal(r.status, REFUSED);
-  assert.match(
-    r.stderr,
-    /^paseo \(box mode\): .*paseo-cli-ns\.sh must be yours and writable by no one else; nothing was run\.$/m,
-  );
+  // 0o003: no bit for owner and group, so `stat %a` prints a single digit.
+  for (const mode of [0o757, 0o775, 0o003]) {
+    chmodSync(join(own, "paseo-cli-ns.sh"), mode);
+    const r = spawnSync(join(own, "paseo-cli.sh"), ["ls"], {
+      encoding: "utf8",
+      env: { PATH: `${m.bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: m.dir, PASEO_HOME: m.home },
+    });
+    assert.equal(r.status, REFUSED, mode.toString(8));
+    assert.match(
+      r.stderr,
+      /^paseo \(box mode\): .*paseo-cli-ns\.sh must be yours and writable by no one else; nothing was run\.$/m,
+    );
+  }
   assert.equal(existsSync(m.record), false);
 });
 

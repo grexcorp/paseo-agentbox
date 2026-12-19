@@ -274,7 +274,8 @@ It prints one sentence, exits 78 and runs nothing when:
 
 - its folder or `paseo-cli-ns.sh` is not yours, or group or others may write it;
 - `PASEO_HOST` is set (Paseo's CLI refuses it next to `PASEO_HOME`; for another daemon run `paseo` itself);
-- the command starts the daemon (`start`, `onboard`, `daemon start`, `daemon run`): in box mode the daemon starts
+- the command starts the daemon (`start`, `onboard`, `daemon start`, `daemon run`, and `paseo` alone or with a first
+  `--relay` or `--no-relay`, which Paseo runs as `onboard`): in box mode the daemon starts
   only through box mode's own service, with its mounts;
 - it finds no other `paseo`, no `node` or no `setpriv` on your `PATH`;
 - `PASEO_HOME` is no absolute path, no folder reached without links, belongs to you (no box mode on this host: run
