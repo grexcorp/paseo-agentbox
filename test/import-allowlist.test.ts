@@ -369,7 +369,8 @@ function usesOutside(program: ts.Program, file: ts.SourceFile, group: Group): st
  *   they should reach (`shapes`, `type-scale`, `colors`, `motion`).
  * - state: the modules that read or write the raw status and settings documents and hold what a tab keeps: the
  *   settings store and its writes, the `*-reads` hooks and their query keys, the box list and Paseo's projects, the
- *   phase of the job and a route's state, and the device settings (`nav`, `collapsed`, `connections-choice`).
+ *   phase of the job, a route's state and a Claude account's standing, and the device settings (`nav`, `collapsed`,
+ *   `connections-choice`).
  * - screens: the screens and their view models, texts and layouts: the rest.
  */
 const GROUPS: Readonly<Record<Group, readonly string[]>> = {
@@ -390,6 +391,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
   ],
   state: [
     "box-list.ts",
+    "claude-account.ts",
     "collapsed.ts",
     "connections-choice.ts",
     "connections-sheet-reads.ts",
@@ -570,6 +572,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/assignment.ts": ["isBundleEntry"],
     "shared/box-groups.ts": ["GROUP_ID_PATTERN", "OTHER_SECTION"],
     "shared/capped.ts": ["cappedArray", "cappedRecord"],
+    "shared/claude-model.ts": ["AccountState", "failedCheck", "stateFor", "usedTone"],
+    "shared/claude-rpc.ts": ["ClaudeStatus"],
+    "shared/claude-settings.ts": ["ClaudeSettings", "gatewayUrlProblem"],
     "shared/rpc.ts": ["BoxesResult", "CatalogService", "boxesRpc", "catalogRpc"],
     "shared/settings.ts": ["Changed", "Settings", "assignedServices", "settingsDefinition"],
     "shared/switchboard/rpc.ts": [
@@ -674,6 +679,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/bundle-picker-view.ts": ["MAX_PREFER_ROWS", "PickerCard", "names", "pickerView"],
     "client/bundle-picker.tsx": ["BundlePicker"],
+    "client/claude-account.ts": ["Standing", "accountJudge", "gatewaySet"],
     "client/claude-screen.tsx": ["useClaudeStatus"],
     "client/claude-view.ts": [
       "AccountView",
@@ -1012,7 +1018,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "AccountState",
       "Histories",
       "WindowReading",
-      "accountState",
       "failedCheck",
       "modelState",
       "recommend",

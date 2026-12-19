@@ -1,5 +1,4 @@
 import {
-  accountState,
   failedCheck,
   modelState,
   recommend,
@@ -10,7 +9,7 @@ import {
   type WindowReading,
 } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
-import { accountLabel, gatewayUrlProblem, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
+import { accountLabel, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
 import {
   checkErrorShort,
   checkErrorText,
@@ -21,6 +20,7 @@ import {
   tokenText,
   windowLabel,
 } from "../shared/claude-texts";
+import { accountJudge, gatewaySet, type Standing } from "./claude-account";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
 
@@ -80,39 +80,6 @@ function meter(label: string, reading: WindowReading | null, runsOut: number | n
   return { label, percent, line: `${reset}${pace}`, tone: usedTone(percent) };
 }
 
-/** An account with room: below 70 percent of both limits, and lasting until their resets at the recent pace. */
-function hasRoom(state: AccountState): boolean {
-  if (state.kind !== "ok") return false;
-  const used = Math.max(state.reading.fiveHour?.used ?? 0, state.reading.week?.used ?? 0);
-  return usedTone(used * 100) === "ok" && state.lastsUntil === null;
-}
-
-/** An account's state as the page tells it, in one word on its pill. */
-export type Standing = "unchecked" | "problem" | "limited" | "low" | "room";
-
-const PILLS: Record<Standing, { tone: Tone; word: string }> = {
-  unchecked: { tone: "muted", word: "Not checked" },
-  problem: { tone: "danger", word: "Problem" },
-  limited: { tone: "danger", word: "At limit" },
-  low: { tone: "warning", word: "Running low" },
-  room: { tone: "success", word: "Has room" },
-};
-
-function standingOf(state: AccountState, gateway: boolean): Standing {
-  if (!gateway) return "unchecked";
-  switch (state.kind) {
-    case "unknown":
-      return "unchecked";
-    case "error":
-      return "problem";
-    case "limited":
-      // A failed check after the limit is a problem to see, as without the limit.
-      return failedCheck(state) ? "problem" : "limited";
-    case "ok":
-      return hasRoom(state) ? "room" : "low";
-  }
-}
-
 function lineOf(state: AccountState, now: number, history: Histories[string] | undefined): string {
   const latest = history?.at(-1);
   const checked = latest ? `Checked at ${clock(latest.at, now)}` : "Not checked yet";
@@ -123,10 +90,11 @@ function lineOf(state: AccountState, now: number, history: Histories[string] | u
 
 /** One card per listed account, in the list's order. */
 export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): AccountView[] {
-  const gateway = settings.gatewayUrl !== "" && gatewayUrlProblem(settings.gatewayUrl) === null;
+  const gateway = gatewaySet(settings);
+  const judge = accountJudge(settings, status, now);
   return settings.accounts.map((account, slot) => {
     const history = status?.histories[account.name] ?? [];
-    const state = accountState(history, now);
+    const { state, standing, pill } = judge(account.name);
     const ok = state.kind === "ok" ? state : null;
     const latest = history.at(-1);
     const numbers = latest?.kind === "ok" ? latest : null;
@@ -161,7 +129,6 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
             : null;
     const expiry = tokenExpiry(account.tokenCreated, now);
     const label = account.label.trim();
-    const standing = standingOf(state, gateway);
     return {
       name: account.name,
       title: label || account.name,
@@ -169,7 +136,7 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
       mark: accountMark(label || account.name, slot),
       active: settings.activeAccount === account.name,
       standing,
-      pill: PILLS[standing],
+      pill,
       meters,
       models,
       notice,
@@ -213,7 +180,7 @@ export function recommendationView(
   const active = settings.accounts.find((a) => a.name === settings.activeAccount);
   if (active && active.name !== pick.name) {
     // While the active account has room, a switch gains nothing now.
-    if (hasRoom(accountState(status.histories[active.name] ?? [], now))) {
+    if (accountJudge(settings, status, now)(active.name).room) {
       return {
         kind: "fine",
         text: `The active account ${accountLabel(settings, active.name)} lasts until its limits reset.`,

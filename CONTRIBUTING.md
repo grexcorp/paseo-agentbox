@@ -254,7 +254,8 @@ one class meet in a line only when they change the same sentence.
 - [unknown-answered-as-settled](docs/classes/unknown-answered-as-settled.md): a state not known yet answered as a
   settled one; enforced by `portFor` and `settled` in `server/switchboard/stage2.ts` (SC6, TK4, SL6, MT2).
 - [state-per-surface](docs/classes/state-per-surface.md): one state shown by several surfaces that disagree; enforced by
-  `phaseView` in `client/sb-phase.ts`, the `NOT_HERE` code (`phaseWorded`), and parsed source checks (MT1).
+  `phaseView` in `client/sb-phase.ts`, `accountJudge` in `client/claude-account.ts`, the `NOT_HERE` code
+  (`phaseWorded`), and parsed source checks (MT1).
 - [recognised-by-resemblance](docs/classes/recognised-by-resemblance.md): *Recognised by resemblance*: an agent schedule
   told by its look; enforced by the signed mark of `server/switchboard/agent-schedules.ts` and
   `server/switchboard/keys.ts` (SS2, SK1).
