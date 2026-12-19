@@ -8,7 +8,7 @@ import type { Known } from "./known";
 import type { ListenerStatus } from "./sb-routes";
 
 /*
- * The two reads a route's state needs besides the messages document (`routeState` in client/sb-routes.ts): the notes on
+ * The two reads a route's state needs besides the messages document (the route module, `routes` in client/sb-routes.ts): the notes on
  * the pair rules and the listener's state. One home for both, so the Messages tab and the Connections tab read them with
  * one key each and share what was read. What one read before stays while it is read again, so nothing jumps.
  */

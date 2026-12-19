@@ -56,7 +56,7 @@ export const ROUTE_TEXTS = {
 } as const;
 
 /**
- * A read a route's state needs besides the messages document, in the order `routeState` checks them; first of all
+ * A read a route's state needs besides the messages document, in the order a route's state checks them; first of all
  * where the job is (`jobStatus`), which the one table words (`phaseView`).
  */
 export type RouteRead = "jobStatus" | "listener" | "notes" | "services";
@@ -98,7 +98,7 @@ const ruleKey = (rule: Pick<PairRule, "fromProject" | "toProject" | "provider" |
 
 /**
  * The routes of the messages document, each by its first rule, keyed `from>to`: two rules for one pair are one route
- * (which `routeState` says does not work), and a rule without a project at one end is no route. What both tabs count
+ * (which does not work), and a rule without a project at one end is no route. What both tabs count
  * and show routes by.
  */
 export function routeRules(values: Pick<Settings, "pairs">): Map<string, PairRule> {

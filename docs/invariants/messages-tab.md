@@ -126,6 +126,8 @@ and those of the read hooks it calls from their one home (`usePairNotes` and `us
 
 **Test:**
 
+- "the route module gives every route of the document once, keyed FROM>TO by its first rule, a rule without a project
+  none" (`test/route-module.test.ts`)
 - "the route module decides a route from the document: messages on, its one complete rule, messages within a project
   allowed" (`test/route-module.test.ts`)
 - "the route module with the job status reading, failed and read: while the document gives the job elsewhere every
@@ -281,8 +283,8 @@ test, and with the server's notes, a list the RPC does not cap, far past them.
   rules grown past MAX_LIST, each incomplete"
 - "MT7: the rules per pair from one index decide exactly as the walk over all rules: for any rules, doubled, incomplete
   or within one project, and every pair"
-- "MT7: a rule's notes from one map are exactly those the walk over the server's notes finds: every route's state is
-  the one it has with only the entries the walk finds" (`test/route-states.test.ts`)
+- "MT7: a rule's notes from one map are exactly those the walk over the server's notes finds: every route that works
+  without a note has the first note of the entry the walk finds" (`test/route-states.test.ts`)
 
 ### MT8
 

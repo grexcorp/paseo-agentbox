@@ -185,29 +185,33 @@ const anySettings = fc
       pairs,
     }),
   );
-/** The server's notes: entries for any rules, a rule's fields twice with other notes, or none at all. */
-const anyNotes: fc.Arbitrary<Known<PairNotes>> = fc.oneof(
-  fc.constant<Known<PairNotes>>({ state: "reading" }),
-  fc.constant<Known<PairNotes>>({ state: "failed" }),
-  fc
-    .array(
-      fc.record({
-        rule: anyRule,
-        notes: fc.array(fc.constantFrom("first note", "second note", "third note"), { maxLength: 2 }),
-      }),
-      { maxLength: 12 },
-    )
-    .map((entries) =>
-      read(
-        pairNotesRpc.output.parse({
-          rules: entries.map(({ rule: { fromProject, toProject, provider, model, mode }, notes }) => ({
-            rule: { fromProject, toProject, provider, model, mode },
-            notes: notes.map((text) => ({ kind: "to-unlisted", text })),
-          })),
-        }).rules,
+/**
+ * The server's notes on `settings`: entries for its rules and any others, a rule's fields twice with other notes, or
+ * none at all.
+ */
+const anyNotes = (settings: Settings): fc.Arbitrary<Known<PairNotes>> =>
+  fc.oneof(
+    fc.constant<Known<PairNotes>>({ state: "reading" }),
+    fc.constant<Known<PairNotes>>({ state: "failed" }),
+    fc
+      .array(
+        fc.record({
+          rule: settings.pairs.length === 0 ? anyRule : fc.oneof(anyRule, fc.constantFrom(...settings.pairs)),
+          notes: fc.array(fc.constantFrom("first note", "second note", "third note"), { maxLength: 2 }),
+        }),
+        { maxLength: 12 },
+      )
+      .map((entries) =>
+        read(
+          pairNotesRpc.output.parse({
+            rules: entries.map(({ rule: { fromProject, toProject, provider, model, mode }, notes }) => ({
+              rule: { fromProject, toProject, provider, model, mode },
+              notes: notes.map((text) => ({ kind: "to-unlisted", text })),
+            })),
+          }).rules,
+        ),
       ),
-    ),
-);
+  );
 const params = propertyOptions({ seed: 20261217, numRuns: 400 });
 
 test("MT7: the rules per pair from one index decide exactly as the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair", () => {
@@ -231,37 +235,42 @@ test("MT7: the rules per pair from one index decide exactly as the walk over all
   );
 });
 
-test("MT7: a rule's notes from one map are exactly those the walk over the server's notes finds: every route's state is the one it has with only the entries the walk finds", () => {
+test("MT7: a rule's notes from one map are exactly those the walk over the server's notes finds: every route that works without a note has the first note of the entry the walk finds", () => {
   fc.assert(
-    fc.property(anySettings, anyNotes, (settings, notes) => {
-      const reads = { ...messagesInputs(settings).reads, notes };
-      // One state per route, as Connections shows them: the first rule of each pair, a rule without a project none.
-      const routes = settings.pairs.filter(
-        (rule, i) =>
-          rule.fromProject !== "" &&
-          rule.toProject !== "" &&
-          settings.pairs.findIndex((r) => r.fromProject === rule.fromProject && r.toProject === rule.toProject) === i,
-      );
-      // The server's notes as the walk reads them: per route only the entry it finds, so a map that took another entry
-      // of the same fields (a later one, or none) would give another state.
-      const walked: Known<PairNotes> =
-        notes.state !== "read"
-          ? notes
-          : read(
-              routes.map((rule) => {
-                const found = walkedNotesOf(notes, rule);
-                const { fromProject, toProject, provider, model, mode } = rule;
-                return {
-                  rule: { fromProject, toProject, provider, model, mode },
-                  notes: (found.state === "read" ? found.value : []).map((text) => ({
-                    kind: "to-unlisted" as const,
-                    text,
-                  })),
-                };
-              }),
-            );
-      assert.deepEqual(routeStates(settings, reads), routeStates(settings, { ...reads, notes: walked }));
-    }),
+    fc.property(
+      anySettings.chain((settings) => fc.tuple(fc.constant(settings), anyNotes(settings))),
+      ([settings, notes]) => {
+        const reads = { ...messagesInputs(settings).reads, notes };
+        // One state per route, as Connections shows them: the first rule of each pair, a rule without a project none.
+        const routes = settings.pairs.filter(
+          (rule, i) =>
+            rule.fromProject !== "" &&
+            rule.toProject !== "" &&
+            settings.pairs.findIndex((r) => r.fromProject === rule.fromProject && r.toProject === rule.toProject) === i,
+        );
+        // Each route's state against the walk: a route that works without any note (every project here has the
+        // messages service and the listener listens as saved) has the first note of the entry the walk finds, else it
+        // works; while the notes are read or can't be read it says so; a route that does not work without a note keeps
+        // its state.
+        const without = routeStates(settings, { ...reads, notes: read([]) });
+        const got = routeStates(settings, reads);
+        assert.equal(got.length, routes.length);
+        routes.forEach((rule, i) => {
+          const before = without[i]!;
+          const key = `${rule.fromProject}>${rule.toProject}`;
+          if (before.word !== "Working") return assert.deepEqual(got[i], before, key);
+          if (notes.state !== "read")
+            return assert.equal(got[i]!.word, notes.state === "reading" ? "Checking" : "Unknown", key);
+          const walked = walkedNotesOf(notes, rule);
+          const first = walked.state === "read" ? walked.value[0] : undefined;
+          assert.deepEqual(
+            got[i],
+            first === undefined ? before : { tone: "warning", word: "Not working", reason: first },
+            key,
+          );
+        });
+      },
+    ),
     params,
   );
 });
