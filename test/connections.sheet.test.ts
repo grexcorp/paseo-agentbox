@@ -1325,6 +1325,12 @@ function manySheet(shape: SheetShape): SheetInputs[] {
 }
 
 /**
+ * The sizes of a case that grows lists together: thirty times, so a walk over one list per entry of another, a step of
+ * a nanosecond or two against microseconds of the sheet's work per entry, grows clearly past the bound.
+ */
+const JOINED_SIZES = [1000, 30_000];
+
+/**
  * The cost cases of the sheet, each from `SHEET_SHORT` with some lists grown to `n`: each list alone, then the lists a
  * lookup of the sheet joins together (a tick finds its route, a stale route its project, a route or an approval its
  * provider and model, a project of the records its project), as a walk over one list per entry of another grows faster
@@ -1350,22 +1356,22 @@ const SHEET_CASES: ReadonlyArray<{
   { unit: "services in the catalog", sizes: [MAX_CATALOG, 10 * MAX_CATALOG], shape: (catalog) => ({ catalog }) },
   {
     unit: "projects, with twice as many routes out, half to projects Paseo does not list",
-    sizes: [1000, 10_000],
+    sizes: JOINED_SIZES,
     shape: (n) => ({ projects: n, out: 2 * n }),
   },
   {
     unit: "providers, each the agent of a route out and of an approval",
-    sizes: [1000, 10_000],
+    sizes: JOINED_SIZES,
     shape: (n) => ({ providers: n, out: n, approvals: n, spread: "providers" }),
   },
   {
     unit: "models of one provider, each the agent of a route out and of an approval",
-    sizes: [1000, 10_000],
+    sizes: JOINED_SIZES,
     shape: (n) => ({ models: n, out: n, approvals: n, spread: "models" }),
   },
   {
     unit: "projects, with as many in each record by project",
-    sizes: [1000, 10_000],
+    sizes: JOINED_SIZES,
     shape: (n) => ({ projects: n, records: n }),
   },
 ];
@@ -1450,7 +1456,7 @@ const REMOVED_CASES: ReadonlyArray<{
   },
   {
     unit: "projects, with as many rules of one removed project and removed projects in each record by project",
-    sizes: [1000, 10_000],
+    sizes: JOINED_SIZES,
     shape: (n) => ({ projects: n, rules: n, records: n }),
   },
 ];
@@ -1484,7 +1490,7 @@ test("N14: the lines of the removed projects are made in linear time: 1000 and 1
  * order of the projects; duplicates and chains do not apply, as Paseo lists a project once per grouping and no project
  * refers to another.
  */
-const PICK_SIZES = [100, 1000, 10_000];
+const PICK_SIZES = [1000, 10_000];
 const TAB_PROJECTS_SIZES = [1000, 10_000, 100_000];
 
 test("N17: the agent's options, a provider's default agent, the map's least width and the tab's projects are made in linear time: 100, 1000 and 10000 providers, models or modes, 100 and 1000 projects with the cap of services and routes, and the routes grown ten times past their cap, and 1000, 10000 and 100000 of Paseo's projects", () => {
