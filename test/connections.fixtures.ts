@@ -52,6 +52,7 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     checkedAt: iso(CHECKED),
     jobs: [],
     starter: null,
+    image: null,
     ...patch,
   },
 });

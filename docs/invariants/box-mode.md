@@ -147,9 +147,10 @@ repository's config allows, so it fails.
 
 The host user's Podman socket is the box's uid's alone: mode 600 and that owner, handed over by the starter at each
 start, so no other user of the namespace opens it. No box gets it: a socket in a data root refuses the start. A
-socket missing, no socket, a link, in a folder others may write, or below a folder neither root's nor the host user's
-alone, refuses the start with one sentence and exit 78, before any chmod or chown. `podman unshare` in the starter
-never goes to the socket, also with `CONTAINER_HOST` set in the unit.
+socket missing, no socket, a link, in a folder others may write, or below a folder neither real root's nor the host
+user's alone (also one of another host user, which shows inside the namespace as root's does), refuses the start
+with one sentence and exit 78, before any chmod or chown. `podman unshare` in the starter never goes to the socket,
+also with `CONTAINER_HOST` set in the unit.
 
 **Test:**
 
@@ -158,8 +159,11 @@ never goes to the socket, also with `CONTAINER_HOST` set in the unit.
   socket in a host user's folder inside a data root refuses the start, as every box would get it" in
   `test/box-mode/podman.test.ts`
 - "starter: without --podman-socket it refuses the start, nothing started", "starter: a Podman socket that is missing,
-  a plain file, a link or a relative path refuses the start, nothing started", "starter: a CONTAINER_HOST of the unit
-  does not reach podman unshare, which runs only locally" in `test/box-mode-starter.test.ts`
+  a plain file, a link or a relative path refuses the start, nothing started", "starter: a Podman socket below a
+  folder of another host user refuses the start, the socket unchanged, nothing started", "starter: a Podman socket in
+  a data root refuses the start with its sentence, before the owners of its folders, nothing started", "starter: a
+  CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally" in
+  `test/box-mode-starter.test.ts`
 
 ### BM10
 

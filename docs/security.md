@@ -43,7 +43,10 @@ still read whatever the daemon user can, the plugin's credential files too, so n
 Without the variable the plugin runs `podman` itself (the [built-in boxes](setup.md#built-in-boxes-no-box-command)),
 found on the `PATH` it hands on and held to the same check below, so no setting can make the daemon run another
 program. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
-(invariant B27).
+(invariant B27). The image build takes no input from the request: the Containerfile is part of the plugin, written
+into the plugin's data folder, and Podman's arguments are fixed, with the data folder as an absolute path (invariant
+B28). It downloads the base system and the tools from Docker Hub and npm at build time; the image is only as
+trustworthy as those sources.
 
 <a id="box-command-check"></a>
 
@@ -267,9 +270,9 @@ of the socket limits that reliably, and the plugin does not try.
 What holds the line:
 
 - Only the boxes' user may open the socket: the starter gives it mode 600 and that owner at each start, and refuses
-  a socket in a folder others may write, or below a folder that is neither root's nor yours alone (sticky ones like
-  `/tmp` aside), so no one swaps it or a folder on its way for a link before then. No other user of your namespace
-  opens it.
+  a socket in a folder others may write, or below a folder that is not root's or yours, or that others may write
+  (sticky ones like `/tmp` aside), so no one swaps it or a folder on its way for a link before then. No other user
+  of your namespace opens it.
 - Boxes never get the socket: a box runs as the same uid on disk, so a socket in a data root would hand it to every
   box. The starter refuses a socket below any data root, and one below a folder of the boxes' user.
 - Nothing from a box runs in the daemon: Paseo is patched so that a `portScript` from `paseo.json` runs only behind a

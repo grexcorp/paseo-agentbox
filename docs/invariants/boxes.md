@@ -1,6 +1,6 @@
 # Boxes
 
-Code: `shared/boxes.ts`, `shared/box-profiles.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
+Code: `shared/boxes.ts`, `shared/box-profiles.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/box-image.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
 
 The box overview and the box actions run the program named by `AGENT_VAULT_BOX_COMMAND` in the daemon's
 environment, started only in `server/box-command.ts`; without the variable, the built-in Podman way answers behind the
@@ -498,7 +498,7 @@ B14's outcomes and B16's stop hold alike. The program is `podman`, a bare name l
 variables and checked by B26 before each start, never named by a setting; no shell, in `/`, with B4's variables. The
 list runs exactly `ps --all --filter label=paseo-agent-vault.box --format json`; a container is a box when it carries
 that label and its one name is `agent-vault-<label value>`, and becomes an entry of B1's form with that name, Podman's
-state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`), no preview, no role, no profile and no memory;
+state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), no preview, no role, no profile and no memory;
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. No profile list runs
 and `profiles` is null, without a log line. *Stop* and *Start* run exactly `stop` or `start` with the box's container
 name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. Every other action starts nothing
@@ -518,3 +518,42 @@ without a log line and an action fails as *could not start*. With the variable s
   box command"
 - "B27: with a box command set, Podman is never run"
 - "B27: through the plugin, the boxes answer lists the built-in boxes and Stop runs as a job"
+
+### B28
+
+The box image of the built-in Podman way (`server/box-image.ts`). Its name is `localhost/paseo-agent-vault-box:` with
+the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
+characters a tag cannot hold become `-`), so a box is up to date
+exactly when its image is this one. The Containerfile is part of the server bundle and copies nothing of the host in.
+A build starts only through `agent-vault.boxes.image.build`, which the tab sends only from its build dialog, and
+answers at once: one build at a time (`busy`), none with a box command set (`unavailable`, the image is the host's) or
+once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
+runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
+for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
+log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null with
+a box command or without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null) and the
+latest build. The *Boxes* tab shows the image line (`imageLine`) only then, with its build button, which opens the
+build dialog (`imageBuildDialog`: what the build does, about how long it takes); a failed build is told by its fixed
+reason in plain words; while a build runs, the list is read every 2 s.
+
+**Test:**
+
+- "B28: the image name carries the plugin version, as a tag Podman takes"
+- "B28: the Containerfile brings Claude Code and Codex and runs as the box user"
+- "B28: the build writes the Containerfile into the plugin's data folder and runs Podman's build with fixed arguments,
+  as a job that ends done"
+- "B28: a failed build, one past its limit and one the plugin's stop ends each fail with a fixed reason, never Podman's
+  output"
+- "B28: a second build while one runs is busy; without Podman the image line is null and a build fails as could not
+  start"
+- "B28: with a box command set, the image comes from the host: no image line, no build, Podman never runs"
+- "B28: through the plugin, the boxes answer carries the image line and the build call starts the job"
+- "B28: the image line shows only in built-in mode with a list, says whether this version's image is built, and offers
+  the build" (`test/boxes.view.test.ts`)
+- "B28: while a build runs or its call is under way the line says so and its button is disabled; the list is read fast
+  meanwhile" (`test/boxes.view.test.ts`)
+- "B28: a failed build says why in plain words by its fixed reason, in the danger tone, and offers the build again"
+  (`test/boxes.view.test.ts`)
+- "B28: the build dialog says what the build does and about how long it takes before anything starts"
+  (`test/boxes.view.test.ts`)
+

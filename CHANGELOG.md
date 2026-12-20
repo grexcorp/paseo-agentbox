@@ -7,6 +7,10 @@
   them inside the daemon's user namespace, so Paseo, `podman` and a starter in `/usr` pass it there; the Boxes tab
   says *Hardened* in box mode only when the starter checked the box starter before the daemon entered the namespace
   (Security, "Hardened starter"; invariants B26, LW4 and BM15).
+- Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab shows whether the box image of this plugin version is built
+  and builds it from the plugin's own Containerfile (Claude Code and Codex) after asking, as a job of at most 30
+  minutes with a fixed reason when it fails. *Up to date* compares a box's image with this version's. No registry;
+  with a box command the image stays the host's (Setup, "Built-in boxes"; invariant B28).
 - Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab lists the plugin's own Podman boxes and can stop and start
   them. `podman` comes from the daemon's `PATH`, through the same rights check as a box command, without a shell;
   there is no profile and memory block. With a box command nothing changes (Setup, "Built-in boxes"; invariant B27).
@@ -25,7 +29,8 @@
   `worktree-include` copies nothing through a link. Pull request checkout into a worktree does not work in box mode
   (invariants BM11 to BM14; Setup, "Box mode: a Paseo patched for it"; Security, "Box mode: what a project names").
 - Box mode: the daemon reaches Podman over the socket of the host user's Podman service, named by the starter's new
-  `--podman-socket`. The starter hands the socket to the boxes' user alone (mode 600) and sets `CONTAINER_HOST` for
+  `--podman-socket`. The starter refuses a socket below a folder that is not root's or the host user's, also one of
+  another host user, hands the socket to the boxes' user alone (mode 600) and sets `CONTAINER_HOST` for
   the daemon and every program it starts, so a terminal of the app can enter its box. A box command or starter sets
   `CONTAINER_HOST` itself (invariants BM9 and BM10; Setup, "Box mode: Podman over its socket"; Security, "Box mode:
   Podman socket").

@@ -26,11 +26,25 @@ refuse() {
   exit 78
 }
 
+# Whether only root and the host user can change the file or folder $1: it is real root's (0) or the host user's, and
+# group and others cannot write it, unless it is a sticky folder (as /tmp), where they cannot replace what is not
+# theirs.
+me=$(id -u)
+alone_to_change() {
+  read -r alone_uid alone_mode <<STAT
+$(stat -c '%u %a' -- "$1")
+STAT
+  alone_mode=$((0$alone_mode))
+  { [ "$alone_uid" = 0 ] || [ "$alone_uid" = "$me" ]; } &&
+    { [ $((alone_mode & 022)) -eq 0 ] || { [ -d "$1" ] && [ ! -L "$1" ] && [ $((alone_mode & 01000)) -ne 0 ]; }; }
+}
+
 # The arguments: only these four, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
 roots=0
+root_list=
 n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
@@ -42,7 +56,11 @@ while [ "$n" -gt 0 ]; do
     --home) home=$2 ;;
     --paseo) paseo=$2 ;;
     --podman-socket) socket=$2 ;;
-    --root) roots=$((roots + 1)) ;;
+    --root)
+      roots=$((roots + 1))
+      root_list="$root_list$2
+"
+      ;;
   esac
   set -- "$@" "$1" "$2"
   shift 2
@@ -95,6 +113,25 @@ esac
 if [ ! -S "$socket" ] || [ -L "$socket" ]; then
   refuse "Box mode: $socket is no Podman socket (start the host user's podman system service first); nothing was started."
 fi
+# Every box runs as the boxes' uid on disk and mounts its data root, so a socket in a data root would be every box's.
+while IFS= read -r root; do
+  [ -n "$root" ] || continue
+  case "$socket" in
+    "${root%/}"/*) refuse "Box mode: the Podman socket $socket lies in the data root $root, which boxes mount; nothing was started." ;;
+  esac
+done <<ROOTS
+$root_list
+ROOTS
+# Every folder above the socket is real root's or the host user's, and closed to group and others unless sticky.
+# paseo-daemon-ns.sh checks the folders again inside the namespace, but there every host user but this one shows as the
+# overflow uid, as root does: only here is another host user's folder told apart from root's. Such a user could swap a
+# folder on the way for a link between the checks and the chmod there.
+folder=$socket
+while [ "$folder" != / ]; do
+  folder=$(dirname -- "$folder")
+  alone_to_change "$folder" ||
+    refuse "Box mode: the folder $folder above the Podman socket $socket is not root's or the host user's alone to write; nothing was started."
+done
 
 here=$(dirname "$(readlink -f "$0")")
 
@@ -124,17 +161,10 @@ fi
 # and would put the unpatched allocator back for the next worker. So the allocator, the CLI's program, and every folder
 # from them up to / are root's or the host user's, and closed to group and others unless sticky, as for the Podman
 # socket's folders.
-me=$(id -u)
 for path in "$allocator" "$entry"; do
   while :; do
-    read -r path_uid path_mode <<STAT
-$(stat -c '%u %a' -- "$path")
-STAT
-    path_mode=$((0$path_mode))
-    if { [ "$path_uid" != 0 ] && [ "$path_uid" != "$me" ]; } ||
-      { [ $((path_mode & 022)) -ne 0 ] && { [ -f "$path" ] || [ $((path_mode & 01000)) -eq 0 ]; }; }; then
+    alone_to_change "$path" ||
       refuse "Box mode: $path of the Paseo at $paseo is not root's or the host user's alone to change; nothing was started."
-    fi
     [ "$path" != / ] || break
     path=$(dirname -- "$path")
   done

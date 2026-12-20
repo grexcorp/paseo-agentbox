@@ -2,6 +2,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import type { BoxCommandArgv } from "./box-command";
+import { BOX_IMAGE, podmanImageArgv } from "./box-image";
 
 /*
  * The built-in Podman way: what the box command's argv means when the daemon names no box command, as Podman's argv,
@@ -16,12 +17,6 @@ export const BOX_LABEL = "paseo-agent-vault.box";
 
 /** The prefix of a built-in box's container name, so a box never acts on a container of the user's own name. */
 const CONTAINER_PREFIX = "agent-vault-";
-
-/**
- * The image a built-in box is up to date with. Ticket S5 06 builds it from the plugin's Containerfile and puts the
- * plugin version in its tag; until then no box is up to date.
- */
-export const BOX_IMAGE = "localhost/paseo-agent-vault-box:unbuilt";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
 export const PODMAN = "podman";
@@ -63,10 +58,12 @@ export const PODMAN_LIST_ARGV = Object.freeze([
 ] as const);
 
 /**
- * Podman's argv for one of the box command's: the list, `stop` or `start` of a box; null for what the built-in way
- * does not offer (the profile list, and the other actions until their tickets build them). Pure.
+ * Podman's argv for one of the box command's: the list, `stop` or `start` of a box, the image check and the build
+ * (`server/box-image.ts`); null for what the built-in way does not offer (the profile list, and the other actions
+ * until their tickets build them). Pure.
  */
 export function podmanArgv(argv: BoxCommandArgv): readonly string[] | null {
+  if (argv[0] === "image-exists" || argv[0] === "image-build") return podmanImageArgv(argv);
   const [action, name] = argv;
   if (action === "ls") return PODMAN_LIST_ARGV;
   if (argv.length === 2 && (action === "stop" || action === "start")) {

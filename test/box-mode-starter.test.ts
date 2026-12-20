@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -101,11 +102,15 @@ function paseoInstall(dir: string, patched = true): string {
 type SocketAt = (dir: string) => string;
 const A_SOCKET: SocketAt = (dir) => makeSocket(join(dir, "podman.sock"));
 
-/** Runs the starter on a stand-in machine; podman only records that it was called. */
+/**
+ * Runs the starter on a stand-in machine; podman only records that it was called. With `hostUid`, a stand-in `id`
+ * makes the starter run as that host user, so the folders the test makes are another host user's.
+ */
 function start(
   machine: Machine,
   socketAt: SocketAt | null = A_SOCKET,
   paseoAt: (dir: string) => string = () => "/bin/false",
+  hostUid?: number,
 ): { status: number | null; stderr: string; podmanCalled: boolean } {
   assert.ok(existsSync(STARTER), `the starter ${STARTER} is missing`);
   const dir = mkdtempSync(join(tmpdir(), "pn01-starter-"));
@@ -124,6 +129,10 @@ function start(
   writeFileSync(join(bin, "podman"), `#!/bin/sh\ntouch '${marker}'\n`);
   chmodSync(join(bin, "setpriv"), 0o755);
   chmodSync(join(bin, "podman"), 0o755);
+  if (hostUid !== undefined) {
+    writeFileSync(join(bin, "id"), `#!/bin/sh\necho ${hostUid}\n`);
+    chmodSync(join(bin, "id"), 0o755);
+  }
   const socket = socketAt === null ? [] : ["--podman-socket", socketAt(dir)];
   const r = spawnSync(
     STARTER,
@@ -232,6 +241,52 @@ test("starter: a Podman socket that is missing, a plain file, a link or a relati
     assert.match(r.stderr, sentence, name);
     assert.equal(r.podmanCalled, false, name);
   }
+});
+
+test("starter: a Podman socket below a folder of another host user refuses the start, the socket unchanged, nothing started", () => {
+  // The folders the test makes are its own user's: a starter running as another host user sees them as someone
+  // else's. Inside the namespace they would show as the overflow uid, like root's.
+  const me = process.getuid?.();
+  assert.ok(me !== undefined && me !== 0, "this test needs a user other than root, whose folders are always allowed");
+  let socket = "";
+  const r = start(
+    GOOD,
+    (dir) => {
+      socket = A_SOCKET(dir);
+      chmodSync(socket, 0o755);
+      return socket;
+    },
+    () => "/bin/false",
+    me + 1,
+  );
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: the folder \S+ above the Podman socket \S+podman\.sock is not root's or the host user's alone to write; nothing was started\.\n$/,
+  );
+  assert.equal(r.podmanCalled, false);
+  assert.equal(statSync(socket).mode & 0o777, 0o755);
+});
+
+test("starter: a Podman socket in a data root refuses the start with its sentence, before the owners of its folders, nothing started", () => {
+  const me = process.getuid?.();
+  assert.ok(me !== undefined && me !== 0, "this test needs a user other than root, whose folders are always allowed");
+  // As another host user, as the boxes' uid is outside the namespace: the folders on the way are not the starter's.
+  const r = start(
+    GOOD,
+    (dir) => {
+      mkdirSync(join(dir, "projects", ".podman"), { recursive: true });
+      return makeSocket(join(dir, "projects", ".podman", "podman.sock"));
+    },
+    () => "/bin/false",
+    me + 1,
+  );
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: the Podman socket \S+\/projects\/\.podman\/podman\.sock lies in the data root \S+\/projects, which boxes mount; nothing was started\.\n$/,
+  );
+  assert.equal(r.podmanCalled, false);
 });
 
 test("starter: a CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally", () => {
