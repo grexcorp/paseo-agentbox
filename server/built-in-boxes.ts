@@ -107,6 +107,13 @@ export function boxStateFolder(data: Pick<DataFolder, "dir">, box: string): stri
   return join(boxesFolder(data), box);
 }
 
+/**
+ * The mark in a box's state folder that its rights step is still to run: written before creation runs the box (outside
+ * box mode, with a project folder), gone once the step ended 0, at creation or at *Set Up Again*, which runs it only
+ * while the mark is there (B30).
+ */
+export const RIGHTS_FILE = "rights";
+
 /** The folder of all boxes' state folders. */
 function boxesFolder(data: Pick<DataFolder, "dir">): string {
   return join(data.dir, "boxes");
@@ -429,6 +436,9 @@ export class BuiltInBoxes {
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
     const readOnly = [...(await this.uploads()), ...ca];
+    // The rights step is due from before the box runs, so a creation cut off after `run` leaves it to Set Up Again.
+    const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
+    if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
     const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
     // The box runs: a step after this that fails leaves it to start, never to be created again.
@@ -436,13 +446,9 @@ export class BuiltInBoxes {
 
     // The neutral box keeps no history of a project folder: Paseo has none to read for it.
     if (project === null) return done();
+    const rest = await this.historyRights(name, project, left);
+    if (rest !== null) return rest;
     const history = this.historyLink(name, project);
-    // In box mode the daemon reads the history as its owner: no rights to set. Without the project folder's link the
-    // box still opens its Claude projects folder, which the links of its worktrees lead through (`linkHistory`).
-    if (!this.boxMode) {
-      const rights = await this.step(podmanRightsArgv(name, history?.inBox ?? `${BOX_HOME}/.claude/projects`), left);
-      if (rights !== null) return rights;
-    }
     if (history === null) {
       log(logLine`box new: no history link for ${outside(name)}, the project path is too long`);
       return done();
@@ -450,6 +456,23 @@ export class BuiltInBoxes {
     const linked = await data.link(history.target, history.path).catch(() => false);
     if (!linked) log(logLine`box new: no history link for ${outside(name)}, something else is at its place`);
     return done();
+  }
+
+  /**
+   * The rights step of the box `name` with the project folder `project`, when its mark says it is still to run
+   * (`RIGHTS_FILE`); the mark goes once it ends 0. In box mode the daemon reads the history as its owner: no rights to
+   * set. Without the project folder's link the box still opens its Claude projects folder, which the links of its
+   * worktrees lead through (`linkHistory`). Null when nothing failed, else how the job ends.
+   */
+  private async historyRights(name: string, project: string, left: Deadline): Promise<RunResult | null> {
+    const { data } = this.options;
+    const mark = join(boxStateFolder(data, name), RIGHTS_FILE);
+    if (this.boxMode || !(await exists(mark))) return null;
+    const history = this.historyLink(name, project);
+    const rights = await this.step(podmanRightsArgv(name, history?.inBox ?? `${BOX_HOME}/.claude/projects`), left);
+    if (rights !== null) return rights;
+    await data.remove(mark);
+    return null;
   }
 
   /**
@@ -479,8 +502,10 @@ export class BuiltInBoxes {
    * Sets the box `name` up again (B30): the image built anew (`BoxImage.fresh`), then the box's container replaced by
    * one of the same port, project folder, home and mounts, from the new image, and the daemon user's Git identity read
    * again and written inside the box. Paseo's worktrees folder is taken as it is now (`worktreesFolder`), and the
-   * record names it. Owners, rights, the rest of the record and the history link stay as they are: the plugin changes
-   * none of them after creation. Ends 0 when the box runs again; `noProjectFolder`, with nothing run, without
+   * record names it. Then what a creation that failed after its box ran left undone: the rights step, inside the box,
+   * while its mark is there (`RIGHTS_FILE`), and a missing history link, as creation makes them. Owners, the rest of
+   * the record, rights set once and a history link that is there stay as they are: the plugin never changes them from
+   * the host. Ends 0 when the box runs again; `noProjectFolder`, with nothing run, without
    * the box's record or when its folder is not one a box takes now; `imageBuildFailed` (or the build's other end) with
    * the box left as it was; 1 when Podman refused a later step. Never throws.
    */
@@ -544,6 +569,15 @@ export class BuiltInBoxes {
     }
     // The box runs again: one deleted without its data is no longer missing.
     await boxRuns(boxStateFolder(this.options.data, name));
+
+    // What a creation that failed after its box ran left undone: the rights step, then the history link.
+    if (project !== null) {
+      const rights = await this.historyRights(name, project, left);
+      if (rights !== null) return rights;
+      const history = this.historyLink(name, project);
+      if (history !== null && !(await this.options.data.link(history.target, history.path).catch(() => false)))
+        this.options.log(logLine`box renew: no history link for ${outside(name)}, something else is at its place`);
+    }
 
     const changes = await this.gitIdentity();
     if (changes.length === 0) return done();
@@ -627,7 +661,7 @@ export class BuiltInBoxes {
       const state = boxStateFolder(data, name);
       await data.removeTree(join(state, SESSIONS_FOLDER), () => !left.passed);
       await data.remove(join(state, JOB_FILE));
-      await data.remove(join(state, CREATING_FILE));
+      await data.remove(join(state, CREATING_FILE), join(state, RIGHTS_FILE));
       await data.removeFolder(state);
     } catch (error) {
       return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };

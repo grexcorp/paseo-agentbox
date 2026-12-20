@@ -1634,6 +1634,66 @@ test("B33: Set Up Again of a box deleted without its data clears its missing mar
   assert.ok(!existsSync(join(v.dataDir, "boxes", "web", CREATING_FILE)));
 });
 
+test("B30: Set Up Again of a box whose creation failed at the rights step runs that step in the box and adds the history link; a box with both keeps them as they are", async () => {
+  const w = world();
+  const web = w.project("web");
+  const rights = [
+    "exec",
+    "--user=1000:1000",
+    containerName("web"),
+    "sh",
+    "-c",
+    'set -e; mkdir -p -- "$1"; chmod 711 -- /home/node /home/node/.claude; chmod 755 -- /home/node/.claude/projects "$1"',
+    "sh",
+    `/home/node/.claude/projects/${transcriptsSlug(web)}`,
+  ];
+  writeFileSync(join(w.run, "podman-fail"), "exec\n");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "refused");
+  assert.ok(!isLink(w.historyLink(web)), "no history link after the failed rights step");
+  rmSync(join(w.run, "podman-fail"));
+  w.podmanRuns();
+
+  // The rights step that fails again ends Set Up Again refused, and the next one runs it again.
+  writeFileSync(join(w.run, "podman-fail"), "exec\n");
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "refused");
+  assert.ok(!isLink(w.historyLink(web)));
+  rmSync(join(w.run, "podman-fail"));
+  w.podmanRuns();
+
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  const runs = w.podmanRuns();
+  const isRights = (argv: string[]) => argv[0] === "exec" && argv.at(-1) === rights.at(-1);
+  assert.deepEqual(runs.filter(isRights), [rights], "the rights step ran once");
+  assert.ok(runs.findIndex((argv) => argv[0] === "run") < runs.findIndex(isRights), "after the box runs");
+  assert.ok(!runs.some((argv) => argv[0] === "unshare"), "no owner changes");
+  const link = join(w.boxHome("web"), ".claude", "projects", transcriptsSlug(web));
+  assert.equal(readlinkSync(w.historyLink(web)), link);
+
+  // A box with both: no rights step again, the link stays.
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.ok(!w.podmanRuns().some(isRights));
+  assert.equal(readlinkSync(w.historyLink(web)), link);
+});
+
+test("B30: Set Up Again adds a missing history link of a box made whole, leaves a thing at its place that is no link, and runs no rights step", async () => {
+  const w = world();
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const link = readlinkSync(w.historyLink(web));
+  rmSync(w.historyLink(web));
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.equal(readlinkSync(w.historyLink(web)), link);
+  assert.ok(!w.podmanRuns().some((argv) => argv[0] === "exec" && argv.at(-1)?.startsWith("/home/node/.claude/")));
+
+  rmSync(w.historyLink(web));
+  mkdirSync(w.historyLink(web));
+  w.logs.length = 0;
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.ok(lstatSync(w.historyLink(web)).isDirectory());
+  assert.ok(w.logs.includes("box renew: no history link for web, something else is at its place"), w.logs.join("\n"));
+});
+
 /** Whether `path` is a link, also one that leads nowhere. */
 function isLink(path: string): boolean {
   try {

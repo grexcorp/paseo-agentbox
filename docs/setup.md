@@ -329,7 +329,9 @@ version on; an older Podman refuses it and every build fails.
   and Paseo's `uploads` folder, the CA file and Paseo's worktrees folder of the project as they are now. It reads
   your Git `user.name` and `user.email`
   again and sets them inside the box with `git config --global` (a value that is not set is removed there; one Git
-  cannot read, or an empty one or one with control characters, is left as the box has it); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays. A build that
+  cannot read, or an empty one or one with control characters, is left as the box has it); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays, with two exceptions for a
+  box whose creation failed after the box ran: the step inside the box that lets Paseo read the chat history runs
+  then, unless it ran once, and a missing history link is made (a file or folder in its place stays). A build that
   fails ends it as *build failed* and leaves the box as it was. The whole job may take the build's 30 minutes and a
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.
