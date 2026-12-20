@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { BoxCommand, RunResult } from "./box-command";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
@@ -154,7 +154,8 @@ export class OwnFiles {
    * links, of a regular file; neither in Paseo's home nor in the plugin's data folder (links resolved), which hold
    * what boxes write; and nobody but root and the daemon's user may change it or a folder above it, by the rule of
    * `server/program-check.ts` (B26). A rules file (`boxReads`), which the box mounts as it is and reads as another
-   * user, has to be readable by others, and every folder above it passable. In box mode the starter's check outside
+   * user, has to be readable by others (Podman reaches the mount's source as the host user, so the folders above it
+   * need not be). In box mode the starter's check outside
    * the namespace stands for it, and the box reads a copy.
    */
   private async pathProblem(path: string, boxReads: boolean): Promise<string | null> {
@@ -174,10 +175,6 @@ export class OwnFiles {
     }
     if (boxReads) {
       if (((await stat(path)).mode & 0o004) === 0) return "is not readable by others, as the box reads it";
-      for (let folder = dirname(path); ; folder = dirname(folder)) {
-        if (((await stat(folder)).mode & 0o001) === 0) return "is not readable by others, as the box reads it";
-        if (folder === "/") break;
-      }
     }
     return null;
   }

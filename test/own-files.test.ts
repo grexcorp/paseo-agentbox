@@ -40,8 +40,6 @@ const CODEX = 'approval_policy = "on-request"\n';
 /** A host with one project folder, the plugin's parts, and the own files in a folder of their own (`etc`). */
 function world(own: { containerfile?: string; claude?: string; codex?: string } = {}, boxMode = false) {
   const root = mkdtempSync(join(tmpdir(), "av-own-"));
-  // Passable by others, as a box reads the rules files below it.
-  chmodSync(root, 0o755);
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
   const dataDir = join(root, "data");
@@ -360,19 +358,6 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
         const file = join(w.etc, "private.json");
         writeFileSync(file, CLAUDE);
         chmodSync(file, 0o600);
-        return file;
-      },
-      why: "is not readable by others, as the box reads it",
-      rules: true,
-    },
-    {
-      what: "in a folder the box cannot pass",
-      make: (w) => {
-        const closed = join(w.etc, "closed");
-        mkdirSync(closed);
-        const file = join(closed, "rules.json");
-        writeFileSync(file, CLAUDE);
-        chmodSync(closed, 0o700);
         return file;
       },
       why: "is not readable by others, as the box reads it",

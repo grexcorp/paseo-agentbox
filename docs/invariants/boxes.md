@@ -671,7 +671,7 @@ only through the starter's `--box-containerfile`, `--box-claude-settings` and `-
 mode the plugin checks each before every use: an absolute path a box can mount, reached without links, of a regular
 file of at most 64 KiB, neither in Paseo's home nor in the data folder (links resolved), and B26's rule for the file
 and every folder above it (root's or the daemon user's, no write for group or others); a rules file, which the box
-mounts as it is, also readable by others, every folder above it passable by them. In box mode the starter checks
+mounts as it is, also readable by others. In box mode the starter checks
 them as the host user (exit 78, one sentence, nothing started): an absolute path to a file reached without links,
 neither in `PASEO_HOME` nor in a data root (the box homes' folder is one), root's or the host user's alone to change
 with every folder above it (so never the boxes' uid's); there a helper container reads each, as the host user,
