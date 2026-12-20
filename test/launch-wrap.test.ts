@@ -150,8 +150,12 @@ test("LW1: with a starter, every start of the three launch hooks runs as [starte
     // No variable name, no project, no argument of the plugin's: the starter has its own list and takes the project
     // from the working folder. The variables are those of the same start without a starter (each plugin its own
     // session, so the values of the session differ).
-    const { wrap: _, env, ...rest } = out;
+    // Besides the wrap, only an interactive open gains the agent instructions (invariant AI3), one text.
+    const { wrap: _, env, appendSystemPrompt, ...rest } = out;
     const { env: plainEnv, ...plainRest } = without ?? request;
+    const instructed = hook === "agent.open.before" && request.purpose === "interactive";
+    assert.equal(appendSystemPrompt?.length, instructed ? 1 : undefined, label(hook, request));
+    if (instructed) assert.match(appendSystemPrompt[0], /^# Agent Vault: your box/, label(hook, request));
     assert.deepEqual(rest, plainRest, label(hook, request));
     assert.deepEqual(Object.keys(env).sort(), Object.keys(plainEnv).sort(), label(hook, request));
   }

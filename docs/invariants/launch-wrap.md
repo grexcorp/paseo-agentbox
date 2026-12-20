@@ -9,7 +9,7 @@ the tab's line in `test/boxes.view.test.ts`.
 With `AGENT_VAULT_BOX_STARTER` set in the daemon's environment, every start of `agent.open.before` (each reason and
 purpose, also to read the history), `terminal.create.before` (each source, also without a command) and
 `command.run.before` gets the wrap `[starter, "--wrap", "--"]`, the starter as the program check resolved it.
-Nothing else of the request changes: no variable name, no project, no argument of the plugin's.
+Nothing else of the request changes but the agent instructions an interactive open gets (invariant AI3): no variable name, no project, no argument of the plugin's.
 The command behind the wrap may be the starter itself.
 The Switchboard part runs after the vault and leaves the wrap as it is.
 

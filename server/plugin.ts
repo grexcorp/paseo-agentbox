@@ -38,6 +38,7 @@ import { connectionKey, makeConnection, type Connection, type Vault } from "./co
 import { runConnectionTest, type ConnectionTestDeps } from "./connection-test";
 import { CredentialStore } from "./credential-store";
 import { DataFolder, defaultDataDir } from "./data-dir";
+import { agentInstructions, instructionFacts } from "./agent-instructions";
 import { buildEnv } from "./env";
 import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
@@ -718,9 +719,23 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       ]);
       if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
       else manager.untrackAgent(request.agentId);
-      if (!granted && !account) return wrap ? { ...request, ...wrapped } : undefined;
+      // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts. The
+      // wrap today is the hardened starter's, whose host picks the preview port; Paseo before 0.21 sends no
+      // capabilities and has no wrap.
+      const instructions =
+        wrap && request.capabilities?.appendSystemPrompt === true
+          ? {
+              appendSystemPrompt: [
+                ...(request.appendSystemPrompt ?? []),
+                agentInstructions(
+                  instructionFacts(granted?.env ?? null, granted?.session.services ?? [], { port: null }),
+                ),
+              ],
+            }
+          : {};
+      if (!granted && !account) return wrap ? { ...request, ...wrapped, ...instructions } : undefined;
       const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
-      return { ...request, env, ...wrapped };
+      return { ...request, env, ...wrapped, ...instructions };
     },
     { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS), closedWhenStopped },
   );
