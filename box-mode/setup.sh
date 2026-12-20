@@ -20,8 +20,22 @@
 # What it keeps between the two lies in LIB/state, the host user's. Every refusal prints one sentence on stderr and
 # exits 78.
 set -eu
+# What it makes (LIB, the units, the sockets' folder) is the host user's and closed to group and others to write.
+umask 022
 
 here=$(dirname "$(readlink -f "$0")")
+# setup.sh runs as the host user and reads checks.sh and setup-config.mjs beside it: they and their folder must be no
+# one's but root's or the host user's to change. After `on` the plugin's own folder lies in PASEO_HOME, which the boxes'
+# user owns: `off` runs from the copy in LIB.
+for file in "$here" "$here/checks.sh" "$here/setup-config.mjs" "$0"; do
+  read -r self_uid self_mode <<STAT
+$(stat -L -c '%u %a' -- "$file")
+STAT
+  if { [ "$self_uid" != 0 ] && [ "$self_uid" != "$(id -u)" ]; } || [ $((0$self_mode & 022)) -ne 0 ]; then
+    printf '%s\n' "Box mode setup: $here is not root's or yours alone to change, and setup runs as you; run the copy in ~/.local/lib/paseo-box/box-mode; nothing was changed." >&2
+    exit 78
+  fi
+done
 . "$here/checks.sh"
 plugin=$(dirname "$here")
 
@@ -39,6 +53,11 @@ wait_s=${BOX_MODE_SETUP_WAIT:-10}
 no() {
   refuse "Box mode setup: $1; nothing was changed."
 }
+
+# A signal ends the script through its EXIT trap, which puts back what `on` did so far.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 [ $# -ge 1 ] || no "say on or off"
 how=$1
@@ -58,17 +77,22 @@ do_off() {
     podman unshare chown -R -h 0:0 "$home"
   fi
   "$node" "$here/setup-config.mjs" off --home "$home" --state "$state/config.json"
+  # Paseo's files as they were before the patch, only while the install is still the one patched: after an update
+  # (the updater installs a newer Paseo, patched anew) the old files do not belong to it.
   if [ -d "$state/patch-backup" ]; then
-    cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
+    if [ "$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)" = "${patched_sum:-}" ]; then
+      cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
+    fi
     rm -rf -- "$state/patch-backup"
   fi
   if [ -L "$bin/paseo" ] && [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ]; then
     rm -f -- "$bin/paseo"
   fi
-  systemctl --user enable --now "$old_unit"
-  # The copies last: they may be the ones running (setup.sh from LIB).
-  rm -rf -- "$state" "$lib/server"
-  [ "$here" = "$lib/box-mode" ] || rm -rf -- "$lib/box-mode"
+  # The old unit as it was: enabled again only if it was, started in any case.
+  [ "${old_enabled:-0}" != 1 ] || systemctl --user enable "$old_unit"
+  systemctl --user start "$old_unit"
+  # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
+  rm -rf -- "$state" "$lib/server" "$lib/box-mode"
 }
 
 if [ "$how" = off ]; then
@@ -133,6 +157,10 @@ for id in $providers; do
     *[!A-Za-z0-9._-]*) no "the provider $id holds a character other than letters, digits and . _ -" ;;
   esac
 done
+# The old unit's name goes into systemctl calls and the state file, which `off` reads as sh.
+case "$old_unit" in
+  *[!A-Za-z0-9@._:-]*) no "the unit name $old_unit holds a character other than letters, digits and @ . _ : -" ;;
+esac
 case " $roots " in
   *" $box_homes "*) ;;
   *) no "--box-homes $box_homes is not one of the data roots (--root)" ;;
@@ -144,6 +172,12 @@ for tool in systemctl podman node; do
 done
 node=$(readlink -f -- "$(command -v node)")
 podman=$(readlink -f -- "$(command -v podman)")
+# The paths found here go into the units and the state file as well: the same plain characters.
+for path in "$node" "$podman"; do
+  case "$path" in
+    *[!A-Za-z0-9._/@+-]*) no "the path $path holds a character other than letters, digits and . _ / @ + -" ;;
+  esac
+done
 systemctl --user cat "$old_unit" >/dev/null 2>&1 || no "the user unit $old_unit, which runs the daemon now, is not there"
 
 # Paseo: a global npm install of the host user's (<prefix>/lib/node_modules/@getpaseo/cli), which only the host user
@@ -161,6 +195,11 @@ case "$exports" in
   /*/dist/server/server/exports.js) server=${exports%/dist/server/server/exports.js} ;;
   *) no "found no @getpaseo/server for $paseo" ;;
 esac
+for path in "$prefix" "$server"; do
+  case "$path" in
+    *[!A-Za-z0-9._/@+-]*) no "the path $path holds a character other than letters, digits and . _ / @ + -" ;;
+  esac
+done
 for path in "$cli" "$server"; do
   [ "$(stat -c %u -- "$path")" = "$(id -u)" ] || no "Paseo at $path is not installed as you; install it as your own user"
 done
@@ -222,6 +261,16 @@ failed=$(as_box 'for root; do c=$root; while [ "$c" != / ]; do d=$(dirname "$c")
 # mount): the starter compares paths, so device and inode are compared here.
 folder_without_links "$home" || no "PASEO_HOME $home is not a folder reached without links"
 [ "$(stat -c %u -- "$home")" = "$(id -u)" ] || no "PASEO_HOME $home is not yours"
+# Nor a data root in PASEO_HOME: `off` hands PASEO_HOME back to you, all of it, and would take that root from the boxes.
+home_id=$(stat -c %d:%i -- "$home")
+for root in $roots; do
+  path=$root
+  while :; do
+    [ "$(stat -c %d:%i -- "$path")" != "$home_id" ] || no "the data root $root lies in PASEO_HOME $home"
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
+done
 for root in $roots; do
   root_id=$(stat -c %d:%i -- "$root")
   path=$home
@@ -250,6 +299,13 @@ for made in "$sockets" "$lib"; do
     path=$(dirname -- "$path")
   done
 done
+# Paseo's config and the plugin's settings as `on` will read them.
+"$node" "$here/setup-config.mjs" check --home "$home"
+# The CLI wrapper's link takes the place of nothing of yours.
+if [ -e "$bin/paseo" ] || [ -L "$bin/paseo" ]; then
+  [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ] ||
+    no "$bin/paseo is there and is not box mode's CLI wrapper; move it or put Paseo elsewhere"
+fi
 # The CLI wrapper must come before Paseo's own paseo in your PATH.
 found_bin=0
 set -f
@@ -290,6 +346,8 @@ on_exit() {
 }
 
 step="write the state"
+old_enabled=0
+! systemctl --user is-enabled --quiet "$old_unit" || old_enabled=1
 mkdir -p -- "$state"
 chmod 755 -- "$lib"
 chmod 700 -- "$state"
@@ -298,6 +356,7 @@ chmod 700 -- "$state"
   printf 'server=%s\n' "$server"
   printf 'node=%s\n' "$node"
   printf 'old_unit=%s\n' "$old_unit"
+  printf 'old_enabled=%s\n' "$old_enabled"
 } >"$state/setup.env"
 trap on_exit EXIT
 
@@ -318,6 +377,8 @@ step="patch Paseo"
 sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
 if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
   "$node" "$here/apply-patch.mjs" --backup "$state/patch-backup" "$server" >/dev/null
+  # `off` puts the backup back only over this very patch, not over a Paseo updated since.
+  printf 'patched_sum=%s\n' "$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)" >>"$state/setup.env"
 fi
 
 step="write the units"
@@ -338,7 +399,9 @@ sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@STARTER@|$box_star
 systemctl --user daemon-reload
 
 step="stop $old_unit"
-systemctl --user disable --now "$old_unit"
+systemctl --user stop "$old_unit"
+# shellcheck disable=SC1091
+[ "$old_enabled" != 1 ] || systemctl --user disable "$old_unit"
 
 step="change Paseo's config and the plugin's settings"
 # shellcheck disable=SC2086

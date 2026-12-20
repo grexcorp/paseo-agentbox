@@ -4,9 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "setup-config.mjs");
 const ENTRY = "/usr/local/bin/box-enter";
@@ -44,7 +44,7 @@ function run(p: Place, how: "on" | "off", more: string[] = []) {
     how === "on"
       ? ["on", "--home", p.home, "--state", p.state, "--box-entry", ENTRY, "--creds", p.creds, ...more]
       : ["off", "--home", p.home, "--state", p.state];
-  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8" });
+  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 30_000 });
 }
 
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Record<string, any>;
@@ -157,4 +157,40 @@ test("setup config: a config.json that is no JSON object stops it with its sente
   const r = run(p, "on");
   assert.equal(r.status, 78);
   assert.match(r.stderr, /^Box mode setup: \S+config\.json is no JSON object; nothing was changed\.$/m);
+});
+
+test("setup config: a provider named twice is put back once, as it was", () => {
+  const p = place({ version: 1 });
+  const before = readFileSync(p.config, "utf8");
+  assert.equal(run(p, "on", ["--provider", "claude", "--provider", "claude"]).status, 0);
+  assert.equal(run(p, "off").status, 0);
+  assert.deepEqual(json(p.config), JSON.parse(before));
+});
+
+test("setup config: a credential file in PASEO_HOME already is named as it is, not copied", () => {
+  const p = place({ version: 1 }, {});
+  const own = join(p.home, "plugin-data", "agent-vault", "credentials", "client-id");
+  mkdirSync(dirname(own), { recursive: true });
+  writeFileSync(own, "the id");
+  writeFileSync(p.settings, JSON.stringify({ version: 1, values: { clientIdFile: own } }));
+  assert.equal(run(p, "on").status, 0);
+  assert.equal(json(p.settings).values.clientIdFile, own);
+  assert.equal(existsSync(p.creds), false);
+});
+
+test("setup config: check reads what on reads and changes nothing", () => {
+  const p = place({ version: 1 }, { clientIdFile: "/nonexistent/id" });
+  const r = spawnSync(process.execPath, [SCRIPT, "check", "--home", p.home], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(r.status, 78);
+  assert.match(r.stderr, /^Box mode setup: cannot read the credential file \/nonexistent\/id; nothing was changed\.$/m);
+  const q = place({ version: 1 });
+  const ok = spawnSync(process.execPath, [SCRIPT, "check", "--home", q.home], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
+test("setup config: the config keeps its mode", () => {
+  const p = place({ version: 1 });
+  chmodSync(p.config, 0o644);
+  assert.equal(run(p, "on").status, 0);
+  assert.equal(statSync(p.config).mode & 0o777, 0o644);
 });

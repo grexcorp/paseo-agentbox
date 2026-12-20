@@ -1,29 +1,25 @@
 // The part of box mode's setup (box-mode/setup.sh) that changes Paseo's config and the plugin's settings, and puts
 // them back. Called only by setup.sh, as the host user, while the daemon is stopped and PASEO_HOME is the host user's.
 //
-//   on  --home <PASEO_HOME> --state <file> --box-entry <program> --creds <folder> [--provider <id>]...
-//   off --home <PASEO_HOME> --state <file>
+//   check --home <PASEO_HOME>
+//   on    --home <PASEO_HOME> --state <file> --box-entry <program> --creds <folder> [--provider <id>]...
+//   off   --home <PASEO_HOME> --state <file>
+//
+// check: reads what `on` reads (config.json, the settings, each credential file) and changes nothing; setup.sh runs it
+// with its other checks, before it changes anything.
 //
 // on: each provider's command (`agents.providers.<id>.command` in config.json; claude and codex unless --provider
 // names others) becomes the way into the box, `<box entry> --wrap -- <the command before, or the id>`, and its agents
 // lose Paseo's tools `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The credential files
 // the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600), which lies in
-// PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host user's files.
+// PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host user's files. A
+// file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named twice counts once.
 // What it changed and the values before go into <state>, a file of the host user's outside PASEO_HOME. With <state>
 // there already it changes nothing.
 // off: puts back each value whose key still holds what `on` set (a value changed since stays), removes the copies and
 // <state>. Without <state> it changes nothing.
 // Every refusal prints one sentence on stderr and exits 78, before anything changed.
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 const TOOLS = ["start_workspace_script", "create_workspace"];
@@ -38,7 +34,7 @@ function refuse(sentence) {
 
 function parse(argv) {
   const [how, ...rest] = argv;
-  if (how !== "on" && how !== "off") refuse("setup-config.mjs needs on or off");
+  if (how !== "on" && how !== "off" && how !== "check") refuse("setup-config.mjs needs check, on or off");
   const given = { how, providers: [] };
   for (let i = 0; i < rest.length; i += 2) {
     const [flag, value] = [rest[i], rest[i + 1]];
@@ -47,10 +43,11 @@ function parse(argv) {
     else if (["--home", "--state", "--box-entry", "--creds"].includes(flag)) given[flag.slice(2)] = value;
     else refuse(`setup-config.mjs does not know ${flag}`);
   }
-  for (const needed of how === "on" ? ["home", "state", "box-entry", "creds"] : ["home", "state"]) {
+  const needs = { check: ["home"], on: ["home", "state", "box-entry", "creds"], off: ["home", "state"] }[how];
+  for (const needed of needs) {
     if (!given[needed]) refuse(`setup-config.mjs needs --${needed}`);
   }
-  if (given.providers.length === 0) given.providers = ["claude", "codex"];
+  given.providers = given.providers.length === 0 ? ["claude", "codex"] : [...new Set(given.providers)];
   return given;
 }
 
@@ -69,36 +66,44 @@ function readObject(path, missing) {
   return value;
 }
 
-/** Writes `value` to `path` whole or not at all: a stop in between leaves the old file. */
+/** Writes `value` to `path` whole or not at all (a stop in between leaves the old file), with the old file's mode. */
 function writeJson(path, value) {
   const next = `${path}.box-mode-setup`;
-  writeFileSync(next, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  const mode = existsSync(path) ? statSync(path).mode & 0o777 : 0o600;
+  writeFileSync(next, `${JSON.stringify(value, null, 2)}\n`, { mode });
+  chmodSync(next, mode);
   renameSync(next, path);
 }
 
 /** A key's value before, as the state keeps it: `had` false when the key was not there. */
 const was = (object, key) => (isObject(object) && key in object ? { had: true, value: object[key] } : { had: false });
 
-function on(given) {
-  if (existsSync(given.state)) return;
+/** What `on` reads: the config, the settings and each credential file outside PASEO_HOME, refused before any change. */
+function read(given) {
   const configPath = join(given.home, "config.json");
   const settingsPath = join(given.home, SETTINGS);
   const config = readObject(configPath, {});
   const settings = readObject(settingsPath, undefined);
   const values = settings && isObject(settings.values) ? settings.values : undefined;
-  // Every credential file is read before anything changes.
   const copies = [];
   for (const key of CREDENTIAL_KEYS) {
     const path = values?.[key];
-    if (typeof path !== "string" || path === "") continue;
+    if (typeof path !== "string" || path === "" || path.startsWith(`${given.home}/`)) continue;
     let text;
     try {
       text = readFileSync(path);
     } catch {
       refuse(`cannot read the credential file ${path}`);
     }
-    copies.push({ key, old: path, copy: join(given.creds, `${key}-${basename(path)}`), text });
+    copies.push({ key, old: path, name: `${key}-${basename(path)}`, text });
   }
+  return { configPath, settingsPath, config, settings, values, copies };
+}
+
+function on(given) {
+  if (existsSync(given.state)) return;
+  const { configPath, settingsPath, config, settings, values, copies } = read(given);
+  for (const copy of copies) copy.copy = join(given.creds, copy.name);
 
   const state = { providers: {}, credentials: [], hadAgents: "agents" in config, hadProviders: false };
   if (!isObject(config.agents)) config.agents = {};
@@ -177,5 +182,6 @@ function off(given) {
 }
 
 const given = parse(process.argv.slice(2));
-if (given.how === "on") on(given);
+if (given.how === "check") read(given);
+else if (given.how === "on") on(given);
 else off(given);

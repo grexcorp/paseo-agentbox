@@ -596,23 +596,27 @@ root and without other steps. It needs:
 <plugin>/box-mode/setup.sh on --home ~/.paseo --root ~/projects --root ~/box-homes --box-homes ~/box-homes \
   --paseo "$(command -v paseo)" --old-unit paseo.service --box-starter /usr/local/bin/box-enter \
   [--box-command /usr/local/bin/box] [--provider claude --provider codex]
-<plugin>/box-mode/setup.sh off
+~/.local/lib/paseo-box/box-mode/setup.sh off
 ```
 
-Every path must be absolute and of letters, digits and `. _ / @ + -` only. **`on` checks first** and changes nothing
+`off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
+which the boxes' user owns, and `setup.sh` refuses to run from a folder anyone but root or you may change.
+
+Every path must be absolute and of letters, digits and `. _ / @ + -` only, the old unit's name of letters, digits and
+`@ . _ : -`. **`on` checks first** and changes nothing
 when a check fails; it prints one sentence and exits 78. It refuses when the kernel lacks a feature box mode needs
 ([Limits](limits.md#box-mode-what-the-kernel-must-offer)); when `systemctl`, `podman` or `node` is missing or the old
-unit is not there; when Paseo is no global npm install of yours or others may change it; when a data root is no
+unit is not there; when `~/.local/bin/paseo` is there and is not box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
 folder reached without links, is yours or belongs to no user of your namespace, or the data roots have different
 owners; when the boxes' user may rename a data root or a folder on the way to it (in a sticky folder such as `/tmp`
 only its own entries); when `PASEO_HOME` is not yours, not reached without links, or lies in a data root, also
-through a second path such as a bind mount (it compares device and inode); when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
+through a second path such as a bind mount (it compares device and inode), or a data root lies in `PASEO_HOME`; when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
 which others may write); when the boxes' user cannot read `paseo`,
 `node`, Paseo's server, the box starter or the box command, or pass a folder on the way (in CI a home folder of mode
 750 needed `chmod o+x`); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; and when `~/.local/bin` does not come before Paseo's `paseo` on your
-`PATH`.
+`PATH`; and when it cannot read Paseo's config or a credential file the plugin's settings name.
 
 **Then `on`**, in this order:
 
@@ -625,23 +629,26 @@ yours alone or the boxes' user cannot pass it; and when `~/.local/bin` does not 
    arguments and `AGENT_VAULT_BOX_STARTER`), `paseo-box-podman.socket` and `.service` (your Podman service on
    `~/.local/share/paseo-box/podman.sock`) and `paseo-box-updater.socket` and `.service`
    ([update button](#box-mode-paseos-update-button), on `update.sock` there);
-5. stops and disables the old unit;
+5. stops the old unit, and disables it if it was enabled;
 6. changes Paseo's `config.json`: each provider's command (`agents.providers.<id>.command`; `claude` and `codex`
    unless `--provider` names others) becomes `<box starter> --wrap -- <the command before, or the provider's id>`,
    and `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so
    agents start no services and take no folder over as a workspace (in the app both still work); and copies the
    credential files the plugin's settings name (client ID, client secret, CA) into `PASEO_HOME/box-mode-credentials`
-   (mode 0600) and names the copies there: the daemon, as the boxes' user, cannot read your files;
+   (mode 0600) and names the copies there: the daemon, as the boxes' user, cannot read your files (a file in
+   `PASEO_HOME` already stays where it is);
 7. hands `PASEO_HOME` to the boxes' user (`podman unshare chown -R`); `PASEO_HOME` is also the daemon's `HOME` in
    box mode, its own;
 8. enables and starts the sockets and the daemon's unit, and waits ten seconds for it to stay up.
 
 What it changed, and the values before, it keeps in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
 mode is set up already and changes nothing; after an update of the plugin, run `off` and `on` to take its new files.
-**A step that fails** prints which, and `on` goes back by itself as `off` does: the old unit runs again.
+**A step that fails**, or a signal that ends `on`, prints which, and `on` goes back by itself as `off` does: the old
+unit runs again.
 
 **`off`** stops, disables and removes the new units, hands `PASEO_HOME` back to you (with what the daemon made there),
 puts back each value of the config and the settings that still holds what `on` set (one you changed since stays),
-removes the credential copies, puts Paseo's five files back as they were before the patch, removes the CLI link and
-the copies, and enables and starts the old unit. Run again, it says box mode is not set up and changes nothing. The
+removes the credential copies, puts Paseo's five files back as they were before the patch (unless Paseo was updated
+since: the update patched it anew), removes the CLI link and the copies, and starts the old unit (enabled again if it
+was). Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.

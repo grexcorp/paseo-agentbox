@@ -79,6 +79,7 @@ exec "$@"
 printf 'systemctl %s\\n' "$*" >> '${log}'
 case "$2" in
   cat) [ "$3" = '${OLD_UNIT}' ] ;;
+  is-enabled) [ ! -e '${join(dir, "old-not-enabled")}' ] ;;
   is-active) [ ! -e '${join(dir, "daemon-fails")}' ] ;;
   enable) case "$*" in *'${OLD_UNIT}'*) [ ! -e '${join(dir, "old-fails")}' ] ;; esac ;;
   *) exit 0 ;;
@@ -155,7 +156,7 @@ function onArgs(m: Machine): string[] {
 }
 
 function setup(m: Machine, args: string[], env: NodeJS.ProcessEnv = {}) {
-  const r = spawnSync(SETUP, args, { encoding: "utf8", env: { ...m.env, ...env } });
+  const r = spawnSync(SETUP, args, { encoding: "utf8", env: { ...m.env, ...env }, timeout: 60_000 });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
@@ -206,9 +207,10 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
   const provider = JSON.parse(config(m)).agents.providers.claude;
   assert.deepEqual(provider.command, [m.starter, "--wrap", "--", "claude"]);
   // The order of what changes the running host.
-  const calls = m.calls().filter((call) => /systemctl --user (disable|enable)|podman unshare chown/.test(call));
+  const calls = m.calls().filter((call) => /systemctl --user (stop|disable|enable)|podman unshare chown/.test(call));
   assert.deepEqual(calls, [
-    `systemctl --user disable --now ${OLD_UNIT}`,
+    `systemctl --user stop ${OLD_UNIT}`,
+    `systemctl --user disable ${OLD_UNIT}`,
     `podman unshare chown -R -h 1001:1001 ${m.paseoHome}`,
     "systemctl --user enable --now paseo-box-podman.socket paseo-box-updater.socket paseo-box-daemon.service",
   ]);
@@ -235,7 +237,7 @@ test("setup: on twice changes nothing the second time; off puts everything back,
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "box-mode")), false);
   const tail = m.calls().slice(afterOn.calls);
   assert.ok(tail.includes(`podman unshare chown -R -h 0:0 ${m.paseoHome}`), tail.join("\n"));
-  assert.equal(tail.at(-1), `systemctl --user enable --now ${OLD_UNIT}`);
+  assert.deepEqual(tail.slice(-2), [`systemctl --user enable ${OLD_UNIT}`, `systemctl --user start ${OLD_UNIT}`]);
 
   const offAgain = setup(m, ["off"]);
   assert.equal(offAgain.status, 0, offAgain.stderr);
@@ -255,7 +257,7 @@ test("setup: a daemon that does not stay up puts everything back and starts the 
   );
   assert.equal(config(m), `${JSON.stringify(JSON.parse(before.config), null, 2)}\n`);
   assert.deepEqual(patchedTexts(m), before.patched);
-  assert.equal(m.calls().at(-1), `systemctl --user enable --now ${OLD_UNIT}`);
+  assert.equal(m.calls().at(-1), `systemctl --user start ${OLD_UNIT}`);
   assert.ok(m.calls().includes(`podman unshare chown -R -h 0:0 ${m.paseoHome}`));
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state")), false);
 });
@@ -363,4 +365,66 @@ refuses(
     executable(join(open, "node"), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
     m.env.PATH = `${open}:${m.env.PATH}`;
   },
+);
+
+test("setup: an old unit that was not enabled is started on the way back, not enabled", () => {
+  const m = machine();
+  writeFileSync(join(m.dir, "old-not-enabled"), "");
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  assert.equal(setup(m, ["off"]).status, 0);
+  const old = m.calls().filter((call) => call.includes(OLD_UNIT) && / --user (disable|enable|stop|start) /.test(call));
+  assert.deepEqual(old, [`systemctl --user stop ${OLD_UNIT}`, `systemctl --user start ${OLD_UNIT}`]);
+});
+
+test("setup: off leaves Paseo's files alone when Paseo changed since the patch (an update)", () => {
+  const m = machine();
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  const updated = join(m.server, "dist", "server", "server", PATCHED_FILES[0]!);
+  writeFileSync(updated, "// a newer Paseo\n");
+  assert.equal(setup(m, ["off"]).status, 0);
+  assert.equal(readFileSync(updated, "utf8"), "// a newer Paseo\n");
+});
+
+test("setup: a setup.sh that others may change is refused before it reads anything beside it", () => {
+  const m = machine();
+  const copy = join(m.dir, "open-box-mode");
+  spawnSync("cp", ["-R", dirname(SETUP), copy]);
+  chmodSync(copy, 0o777);
+  const r = spawnSync(join(copy, "setup.sh"), ["off"], { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode setup: \S+open-box-mode is not root's or yours alone to change, and setup runs as you; run the copy in ~\/\.local\/lib\/paseo-box\/box-mode; nothing was changed\.$/m,
+  );
+});
+refuses(
+  "a paseo of its own where the CLI wrapper's link goes",
+  /^Box mode setup: \S+\/\.local\/bin\/paseo is there and is not box mode's CLI wrapper; move it or put Paseo elsewhere; nothing was changed\.$/m,
+  (m) => {
+    mkdirSync(join(m.user, ".local", "bin"), { recursive: true });
+    executable(join(m.user, ".local", "bin", "paseo"), "#!/bin/sh\n");
+  },
+);
+refuses(
+  "an old unit with a backslash",
+  /^Box mode setup: the unit name a\\x2db\.service holds a character other than letters, digits and @ \. _ : -; nothing was changed\.$/m,
+  (_m, args) => args.map((arg) => (arg === OLD_UNIT ? "a\\x2db.service" : arg)),
+);
+refuses(
+  "a data root in PASEO_HOME",
+  /^Box mode setup: the data root \S+ lies in PASEO_HOME \S+; nothing was changed\.$/m,
+  (m, args) => {
+    const inHome = join(m.paseoHome, "worktrees");
+    mkdirSync(inHome);
+    return [...args, "--root", inHome];
+  },
+);
+refuses(
+  "a credential file it cannot read",
+  /^Box mode setup: cannot read the credential file \/nonexistent\/id; nothing was changed\.$/m,
+  (m) =>
+    writeFileSync(
+      join(m.paseoHome, "plugin-settings", "agent-vault", "agent-vault.json"),
+      JSON.stringify({ version: 1, values: { clientIdFile: "/nonexistent/id" } }),
+    ),
 );

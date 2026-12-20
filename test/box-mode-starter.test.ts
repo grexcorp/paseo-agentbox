@@ -437,6 +437,22 @@ for (const [what, at] of [
   });
 }
 
+test("starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const open = join(dir, "open");
+    mkdirSync(open);
+    chmodSync(open, 0o1777);
+    symlinkSync(paseoInstall(dir), join(open, "paseo"));
+    return join(open, "paseo");
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: the folder \S+\/open of the paseo at \S+ goes on the daemon's PATH and is not root's or the host user's alone to write; nothing was started\.$/m,
+  );
+  assert.equal(r.podmanCalled, false);
+});
+
 /**
  * Runs the starter with a patched Paseo on a stand-in machine and `env` added to its environment, from `here` (a copy
  * of box-mode/ in a test, the real one by default), with `more` arguments after the usual ones (`--home <dir>/home`,

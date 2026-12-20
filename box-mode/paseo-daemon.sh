@@ -201,6 +201,17 @@ for path in "$allocator" "$entry"; do
     path=$(dirname -- "$path")
   done
 done
+# paseo's folder goes on the daemon's PATH: no one but root or the host user may add a program there (no sticky bit
+# helps), nor change a folder above it.
+path=$(dirname -- "$paseo")
+[ $((0$(stat -c %a -- "$path") & 022)) -eq 0 ] ||
+  refuse "Box mode: the folder $path of the paseo at $paseo goes on the daemon's PATH and is not root's or the host user's alone to write; nothing was started."
+while :; do
+  alone_to_change "$path" ||
+    refuse "Box mode: the folder $path of the paseo at $paseo goes on the daemon's PATH and is not root's or the host user's alone to write; nothing was started."
+  [ "$path" != / ] || break
+  path=$(dirname -- "$path")
+done
 # The PATH the daemon and everything it starts get: the git wrapper first (paseo-daemon-ns.sh), node for paseo's `#!`,
 # and paseo's folder, where the plugin's calls of Paseo's CLI look for it (a global npm install puts it beside node
 # only when npm's prefix is node's).

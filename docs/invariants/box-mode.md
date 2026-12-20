@@ -240,7 +240,9 @@ linked folder: no link on a data root is followed.
 
 The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
 the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`, and the allocator, the CLI's program
-and every folder above them are root's or the host user's, closed to group and others unless sticky. Otherwise, and
+and every folder above them are root's or the host user's, closed to group and others unless sticky, and so are the
+folder of the `paseo` it is given (it goes on the daemon's `PATH`, closed to them even when sticky) and every folder
+above it. Otherwise, and
 when it finds no `@getpaseo/server` or no allocator for the `paseo` it is given, it prints one sentence, exits 78 and
 starts nothing (podman is not called). The patch writes nothing unless all its anchors fit and the allocator is the
 only file of the package's code (`dist`, without types and the app's web bundle) that names `portScript`.
@@ -255,6 +257,8 @@ only file of the package's code (`dist`, without types and the app's web bundle)
 - "starter: a patched Paseo where others may change the port allocator refuses the start, as Paseo's update would undo
   the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in, the CLI's
   program) in `test/box-mode-starter.test.ts`
+- "starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH,
+  nothing started" in `test/box-mode-starter.test.ts`
 - "apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows",
   "apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written",
   "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written" in
@@ -399,10 +403,11 @@ otherwise the starter prints one sentence, exits 78 and starts nothing.
 
 Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fails (docs/setup.md, "Box mode: set up
 and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names;
-run again, it changes nothing. A step that fails puts back everything `on` did and starts the old unit again; when that fails too, it says so
-and keeps what `off` needs. `off`
-puts back what `on` did (`PASEO_HOME` the host user's again, config and settings, Paseo's patched files, the CLI link
-and the copies gone) and starts the old unit; run again, it changes nothing. On a real host, the daemon after `on`
+run again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit
+again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
+host user's again, config and settings, Paseo's patched files unless Paseo changed since, the CLI link and the copies
+gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. It runs only from a folder
+no one but root and the host user can change. On a real host, the daemon after `on`
 runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
 as the host user with its data.
 
@@ -417,8 +422,13 @@ as the host user with its data.
   that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
   refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses
   with its sentence, nothing changed", "setup: a PASEO_HOME in a data root refuses with its sentence, nothing
-  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a node below a folder others may write refuses with its sentence, nothing changed"
-  in `test/box-mode-setup.test.ts`
+  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a node below a folder others may write refuses with its sentence, nothing changed",
+  "setup: a paseo of its own where the CLI wrapper's link goes refuses with its sentence, nothing changed", "setup: an
+  old unit with a backslash refuses with its sentence, nothing changed", "setup: a data root in PASEO_HOME refuses
+  with its sentence, nothing changed", "setup: a credential file it cannot read refuses with its sentence, nothing
+  changed", "setup: an old unit that was not enabled is started on the way back, not enabled", "setup: off leaves
+  Paseo's files alone when Paseo changed since the patch (an update)", "setup: a setup.sh that others may change is
+  refused before it reads anything beside it" in `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
   `test/box-mode-apply-patch.test.ts`
 - "box mode setup: a data root below a folder the boxes' user may write is refused, nothing changed", "box mode
@@ -430,8 +440,9 @@ as the host user with its data.
 Box mode's setup makes each provider's command the way into the box (`<box starter> --wrap -- <the command before>`)
 and turns off Paseo's tools `start_workspace_script` and `create_workspace` for its agents
 (`paseoTools.disabledTools`), so Paseo's MCP server lists neither to an agent; it copies the credential files the
-plugin's settings name into `PASEO_HOME` (0600) and names the copies. Going back puts back each value that still
-holds what setup set and removes the copies; a credential file it cannot read stops it before anything changes.
+plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts back each value that still
+holds what setup set (a provider named twice once) and removes the copies, keeping the config's mode; a credential
+file it cannot read stops it before anything changes, and setup's checks read the same.
 
 **Test:**
 
@@ -441,7 +452,10 @@ holds what setup set and removes the copies; a credential file it cannot read st
   the credential files the settings name are copied into PASEO_HOME, 0600, and named there; off names the old ones
   again", "setup config: without settings, or with empty paths, no credential file is copied", "setup config: a
   credential file it cannot read stops it with its sentence before anything changes", "setup config: a config.json
-  that is no JSON object stops it with its sentence, nothing changed" in `test/box-mode-setup-config.test.ts`
+  that is no JSON object stops it with its sentence, nothing changed", "setup config: a provider named twice is put back
+  once, as it was", "setup config: a credential file in PASEO_HOME already is named as it is, not copied", "setup
+  config: check reads what on reads and changes nothing", "setup config: the config keeps its mode" in
+  `test/box-mode-setup-config.test.ts`
 - "box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
   `test/box-mode/setup.test.ts`
 
