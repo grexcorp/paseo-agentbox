@@ -1,0 +1,245 @@
+// A host as box mode's setup (box-mode/setup.sh) finds it, for the tests that move one into box mode and back
+// (test/box-mode/setup.test.ts, and CI's move of the box mode tests: test/box-mode/moved-on.ts and moved-off.ts): a
+// Paseo installed as the test's user with npm -g, its daemon run by a user unit of the test's user (the old unit), the
+// data roots the boxes' already, and a PASEO_HOME whose plugin settings name a credential file outside it.
+//
+// Needs the npm registry (it installs Paseo) and a systemd user manager (`systemctl --user`); without either it fails
+// with a sentence saying which. The folders lie in a fresh folder under the system's temp folder, the host user's
+// (755): the boxes' user may pass it and may not rename it, as setup checks.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createHostClient } from "@getpaseo/client/node";
+import { until } from "../harness";
+import { AGENT_PROVIDER } from "./boxwrap";
+import { nodeFolder, NS_UID_OF_BOX_USER, sh } from "./daemon";
+
+const ROOT = join(import.meta.dirname, "..", "..");
+/** The plugin's own setup.sh, which `on` runs from; `off` may run from the copy in LIB (`libSetup`). */
+export const SETUP = join(ROOT, "box-mode", "setup.sh");
+const REGISTRY = "https://registry.npmjs.org/";
+const npm = join(dirname(process.execPath), "npm");
+const VERSION = (
+  JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { devDependencies: Record<string, string> }
+).devDependencies["@getpaseo/cli"]!;
+const unitDir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "systemd", "user");
+/** How long a daemon may take to answer after its unit started, a fresh CI machine included. */
+const ANSWER_MS = 90_000;
+export const BOX = `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`;
+
+export interface Host {
+  base: string;
+  /** The host user's HOME for setup: LIB, the CLI link and the sockets lie below it. */
+  user: string;
+  paseoHome: string;
+  projects: string;
+  project: string;
+  boxHomes: string;
+  /** `<prefix>/bin/paseo` of the npm -g install. */
+  paseo: string;
+  /** The way into the box, a stand-in for a hardened starter: it runs what follows `--wrap --`. */
+  starter: string;
+  /** The credential file the plugin's settings name, outside PASEO_HOME. */
+  credential: string;
+  /** A folder the boxes' user may write, for what a stand-in agent records. */
+  results: string;
+  /** The port the daemon listens on, old and in box mode. */
+  port: number;
+  oldUnit: string;
+}
+
+export const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });
+
+/** The environment setup.sh runs in on `host`. */
+export function setupEnv(host: Host): NodeJS.ProcessEnv {
+  return {
+    HOME: host.user,
+    XDG_CONFIG_HOME: dirname(dirname(unitDir)),
+    XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+    DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
+    // node from a copy outside /opt, which setup refuses on GitHub's runners (others may write it).
+    PATH: `${join(host.user, ".local", "bin")}:${dirname(host.paseo)}:${nodeFolder()}:${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
+  };
+}
+
+/** The copy of setup.sh `on` makes in LIB, which `off` runs from. */
+export const libSetup = (host: Host) => join(host.user, ".local", "lib", "paseo-box", "box-mode", "setup.sh");
+
+/** Runs setup.sh (`script`, the plugin's by default) with `args` on `host`: its exit status and all it printed. */
+export function runSetup(host: Host, args: string[], script = SETUP) {
+  const r = spawnSync(script, args, { encoding: "utf8", env: setupEnv(host), timeout: 180_000 });
+  return { status: r.status, out: r.stdout + r.stderr };
+}
+
+/** The arguments of `setup.sh on` for `host`, with `root` as the projects' data root. */
+export function onArgs(host: Host, root = host.projects): string[] {
+  return [
+    "on",
+    "--home",
+    host.paseoHome,
+    "--root",
+    root,
+    "--root",
+    host.boxHomes,
+    "--box-homes",
+    host.boxHomes,
+    "--paseo",
+    host.paseo,
+    "--old-unit",
+    host.oldUnit,
+    "--box-starter",
+    host.starter,
+    "--provider",
+    AGENT_PROVIDER,
+  ];
+}
+
+/** Paseo's client, once the daemon on `host`'s port answers. */
+export async function answering(host: Host) {
+  let client: ReturnType<typeof createHostClient> | undefined;
+  await until(
+    async () => {
+      const attempt = createHostClient(`127.0.0.1:${host.port}`, {
+        clientId: "cid_pn06setup",
+        clientType: "cli",
+        reconnect: { enabled: false },
+      });
+      try {
+        await attempt.connect();
+        client = attempt;
+        return true;
+      } catch {
+        await attempt.close().catch(() => {});
+        return false;
+      }
+    },
+    "the daemon answers",
+    { timeoutMs: ANSWER_MS, everyMs: 500 },
+  );
+  assert.ok(client);
+  return client;
+}
+
+/** The owner of `path` as the user namespace shows it (0 is the host user). */
+export const nsOwner = (path: string) => sh("podman", ["unshare", "stat", "-c", "%u:%g", path]).trim();
+
+/** Makes the host `name` names and starts its old unit. */
+export function prepareHost(name: string): Host {
+  const manager = systemctl("show-environment");
+  assert.equal(
+    manager.status,
+    0,
+    `This test needs a systemd user manager (systemctl --user) to run box mode's units; it found none: ${manager.stderr}`,
+  );
+  const base = mkdtempSync(join(tmpdir(), `${name}-`));
+  chmodSync(base, 0o755);
+  const user = join(base, "user");
+  mkdirSync(user, { mode: 0o755 });
+  // The folders setup makes its own below, passable for the boxes' user (podman makes ~/.local/share 700 otherwise).
+  for (const folder of [".local", ".local/share", ".local/lib"]) {
+    mkdirSync(join(user, folder), { mode: 0o755 });
+    chmodSync(join(user, folder), 0o755);
+  }
+  const prefix = join(base, "prefix");
+  const installed = spawnSync(
+    npm,
+    [
+      "install",
+      "-g",
+      "--prefix",
+      prefix,
+      "--no-audit",
+      "--no-fund",
+      `--registry=${REGISTRY}`,
+      `@getpaseo/cli@${VERSION}`,
+    ],
+    { encoding: "utf8", timeout: 300_000 },
+  );
+  assert.equal(
+    installed.status,
+    0,
+    `This test needs the npm registry (${REGISTRY}) to install Paseo; the install failed: ${installed.stderr}`,
+  );
+  sh("chmod", ["-R", "go-w", prefix]);
+  const paseo = join(prefix, "bin", "paseo");
+
+  // The data roots, the boxes' already, in a folder of the host user's.
+  const data = join(base, "data");
+  const projects = join(data, "projects");
+  const project = join(projects, "p1");
+  const boxHomes = join(data, "box-homes");
+  mkdirSync(project, { recursive: true });
+  mkdirSync(boxHomes);
+  chmodSync(data, 0o755);
+  writeFileSync(join(project, "secret.txt"), "secret\n", { mode: 0o600 });
+  sh("podman", ["unshare", "chown", "-R", BOX, projects, boxHomes]);
+
+  // The stand-in agent in a folder of the host user's, and a folder for its results the boxes' user may write.
+  const agentFile = join(user, "fake-acp-agent.mjs");
+  writeFileSync(agentFile, readFileSync(join(import.meta.dirname, "fake-acp-agent.mjs")), { mode: 0o644 });
+  const results = join(base, "results");
+  mkdirSync(results);
+  sh("podman", ["unshare", "chown", BOX, results]);
+
+  // PASEO_HOME of the old daemon, with the plugin's settings naming a credential file outside it.
+  const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const paseoHome = join(user, ".paseo");
+  mkdirSync(join(paseoHome, "plugin-settings", "agent-vault"), { recursive: true });
+  writeFileSync(
+    join(paseoHome, "config.json"),
+    JSON.stringify({
+      version: 1,
+      daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
+      features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
+      // The stand-in agent (fake-acp-agent.mjs), a provider setup changes like any other.
+      agents: {
+        providers: {
+          [AGENT_PROVIDER]: { extends: "acp", label: "Fake ACP (test)", command: [process.execPath, agentFile] },
+        },
+      },
+    }),
+  );
+  writeFileSync(join(paseoHome, "kept.txt"), "the old daemon's data\n");
+  mkdirSync(join(user, "secrets"), { mode: 0o700 });
+  const credential = join(user, "secrets", "client-id");
+  writeFileSync(credential, "the client id\n", { mode: 0o600 });
+  writeFileSync(
+    join(paseoHome, "plugin-settings", "agent-vault", "agent-vault.json"),
+    JSON.stringify({ version: 1, values: { clientIdFile: credential } }),
+  );
+  const starter = join(user, "box-enter");
+  writeFileSync(starter, '#!/bin/sh\n[ "$1" = --wrap ] && [ "$2" = -- ] || exit 64\nshift 2\nexec "$@"\n', {
+    mode: 0o755,
+  });
+
+  // The old unit: the daemon as the host user.
+  const oldUnit = `${name}-old-${process.pid}.service`;
+  mkdirSync(unitDir, { recursive: true });
+  writeFileSync(
+    join(unitDir, oldUnit),
+    [
+      "[Service]",
+      `Environment=PATH=${dirname(process.execPath)}:/usr/bin:/bin`,
+      `ExecStart=${paseo} daemon run --home ${paseoHome}`,
+      "",
+      "[Install]",
+      "WantedBy=default.target",
+      "",
+    ].join("\n"),
+  );
+  assert.equal(systemctl("daemon-reload").status, 0);
+  const started = systemctl("enable", "--now", oldUnit);
+  assert.equal(started.status, 0, started.stderr);
+  return { base, user, paseoHome, projects, project, boxHomes, paseo, starter, credential, results, port, oldUnit };
+}
+
+/** Takes `host` back (off, if box mode is still on) and removes it with its old unit. */
+export function removeHost(host: Host): void {
+  if (existsSync(join(host.user, ".local", "lib", "paseo-box", "state"))) runSetup(host, ["off"], libSetup(host));
+  systemctl("disable", "--now", host.oldUnit);
+  rmSync(join(unitDir, host.oldUnit), { force: true });
+  systemctl("daemon-reload");
+  spawnSync("podman", ["unshare", "rm", "-rf", host.base]);
+}

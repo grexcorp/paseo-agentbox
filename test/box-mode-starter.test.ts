@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
-  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -19,18 +18,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { paseoInstall, serverFiles } from "./box-mode-install";
 
 const ROOT = join(import.meta.dirname, "..");
 const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
-const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
-/** The files of the devDependency's @getpaseo/server the box-mode patch changes, below dist/server/server. */
-const PATCHED_FILES = [
-  "workspace-service-port-allocator.js",
-  "worktree-bootstrap.js",
-  "session/workspace-scripts/workspace-scripts-service.js",
-  "session.js",
-  "bootstrap.js",
-];
 /** The exit code of every refused start (EX_CONFIG). */
 const REFUSED = 78;
 
@@ -58,44 +49,6 @@ function makeSocket(path: string): string {
   ]);
   assert.equal(r.status, 0, String(r.stderr));
   return path;
-}
-
-/** The server package's files the starter and node read: its package.json (exports) and the module it names. */
-function serverPackage(server: string): void {
-  writeFileSync(
-    join(server, "package.json"),
-    JSON.stringify({ name: "@getpaseo/server", type: "module", exports: { ".": "./dist/server/server/exports.js" } }),
-  );
-  writeFileSync(join(server, "dist", "server", "server", "exports.js"), "export {};\n");
-}
-
-/** Copies of the files the patch changes into `server`, patched with apply-patch.mjs unless `patched` is false. */
-function serverFiles(server: string, patched: boolean): void {
-  for (const file of PATCHED_FILES) {
-    const to = join(server, "dist", "server", "server", file);
-    mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(join(ROOT, "node_modules", "@getpaseo", "server", "dist", "server", "server", file), to);
-  }
-  serverPackage(server);
-  if (patched) {
-    const r = spawnSync(process.execPath, [APPLY_PATCH, server], { encoding: "utf8" });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-  }
-}
-
-/**
- * A Paseo install under `dir` as npm -g lays it out (lib/node_modules/@getpaseo/{cli,server}), its server holding the
- * files the patch changes, patched unless `patched` is false. Returns the `paseo` program.
- */
-function paseoInstall(dir: string, patched = true): string {
-  const scope = join(dir, "lib", "node_modules", "@getpaseo");
-  serverFiles(join(scope, "server"), patched);
-  mkdirSync(join(scope, "cli", "dist", "chunks"), { recursive: true });
-  const paseo = join(scope, "cli", "bin", "paseo");
-  mkdirSync(dirname(paseo), { recursive: true });
-  writeFileSync(paseo, "#!/bin/sh\nexit 1\n");
-  chmodSync(paseo, 0o755);
-  return paseo;
 }
 
 /** What `--podman-socket` names: a socket by default, or what the test makes at the path it is given. */
@@ -484,6 +437,22 @@ for (const [what, at] of [
   });
 }
 
+test("starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const open = join(dir, "open");
+    mkdirSync(open);
+    chmodSync(open, 0o1777);
+    symlinkSync(paseoInstall(dir), join(open, "paseo"));
+    return join(open, "paseo");
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: the folder \S+\/open of the paseo at \S+ goes on the daemon's PATH and is not root's or the host user's alone to write; nothing was started\.$/m,
+  );
+  assert.equal(r.podmanCalled, false);
+});
+
 /**
  * Runs the starter with a patched Paseo on a stand-in machine and `env` added to its environment, from `here` (a copy
  * of box-mode/ in a test, the real one by default), with `more` arguments after the usual ones (`--home <dir>/home`,
@@ -708,6 +677,77 @@ for (const [what, args] of [
     const r = startWithEnv({}, undefined, args);
     assert.equal(r.status, REFUSED);
     assert.match(r.stderr, /^Box mode: --box-homes \S+ lies in or above the data root \S+; nothing was started\.\n$/);
+    assert.equal(r.podmanArgs, null);
+  });
+}
+
+/** A box command in a fresh folder of the test user's: a file `box` with `mode`, its folder with `folderMode`. */
+function boxCommand(mode = 0o755, folderMode = 0o755): string {
+  const dir = mkdtempSync(join(tmpdir(), "pn06-box-command-"));
+  chmodSync(dir, folderMode);
+  const command = join(dir, "box");
+  writeFileSync(command, "#!/bin/sh\nexit 0\n");
+  chmodSync(command, mode);
+  return command;
+}
+
+test("starter: --box-command, an absolute path no one but the host user can change, reaches the daemon's half", () => {
+  const command = boxCommand();
+  const r = startWithEnv({}, undefined, () => ["--box-command", command]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  assert.equal(after(r.podmanArgs, "--box-command"), command);
+  assert.equal(r.stderr, "");
+});
+
+test("starter: without --box-command no box command reaches the daemon's half, and the unit's AGENT_VAULT_BOX_COMMAND neither", () => {
+  const r = startWithEnv({ AGENT_VAULT_BOX_COMMAND: boxCommand() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  assert.equal(r.podmanArgs.includes("--box-command"), false);
+});
+
+for (const [what, args, sentence] of [
+  [
+    "no absolute path",
+    () => ["--box-command", "box"],
+    /^Box mode: the box command box is not an absolute path; nothing was started\.$/m,
+  ],
+  [
+    "a link",
+    () => {
+      const command = boxCommand();
+      const link = join(dirname(command), "link");
+      symlinkSync(command, link);
+      return ["--box-command", link];
+    },
+    /^Box mode: the box command \S+\/link is no file reached without links; nothing was started\.$/m,
+  ],
+  [
+    "missing",
+    () => ["--box-command", join(dirname(boxCommand()), "missing")],
+    /^Box mode: the box command \S+\/missing is no file reached without links; nothing was started\.$/m,
+  ],
+  [
+    "writable by others",
+    () => ["--box-command", boxCommand(0o757)],
+    /^Box mode: the box command \S+\/box is not root's or the host user's alone to change; nothing was started\.$/m,
+  ],
+  [
+    "in a folder the group may write",
+    () => ["--box-command", boxCommand(0o755, 0o775)],
+    /^Box mode: the box command \S+\/box is not root's or the host user's alone to change; nothing was started\.$/m,
+  ],
+  [
+    "given twice",
+    () => ["--box-command", boxCommand(), "--box-command", boxCommand()],
+    /^Box mode: --box-command is given more than once; nothing was started\.$/m,
+  ],
+] as const) {
+  test(`starter: a --box-command that is ${what} refuses the start with its sentence, nothing started`, () => {
+    const r = startWithEnv({}, undefined, args);
+    assert.equal(r.status, REFUSED);
+    assert.match(r.stderr, sentence);
     assert.equal(r.podmanArgs, null);
   });
 }

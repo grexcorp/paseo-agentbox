@@ -98,8 +98,9 @@ jobs:
   box-mode:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    # About 4 minutes on a pull request, most of it the 3 minutes of the git test's fetch rounds; the run names each
-    # test's time in one notice annotation (scripts/gh-durations.mjs).
+    # About 4 minutes on a pull request, most of it the 3 minutes of the git test's fetch rounds, and as long again for
+    # the same tests on a host setup.sh moved; the run names each test's time in one notice annotation
+    # (scripts/gh-durations.mjs).
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,6 +138,12 @@ jobs:
           XDG_RUNTIME_DIR="$runtime" systemctl --user show-environment > /dev/null
       - run: npm run test:box-mode 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
         shell: bash -o pipefail {0}
+      # The box mode tests of PN01 to PN05 again, on a host box mode's setup moved into box mode (setup.sh on), then
+      # setup.sh off and the old daemon's start as it was (scripts/box-mode-moved.sh).
+      - run: npm run test:box-mode:moved 2>&1 | tee -a "$RUNNER_TEMP/box-mode.log"
+        shell: bash -o pipefail {0}
+        env:
+          BOX_MODE_MOVE_STATE: ${{ runner.temp }}/box-mode-moved.json
       # The job log cannot be read everywhere the checks API can: the run's last lines as one annotation.
       - name: The end of a failed run, as an annotation
         if: failure()

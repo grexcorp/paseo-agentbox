@@ -1,9 +1,10 @@
 # Box mode
 
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
-`box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
+`box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/check-starter.mjs`, `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
-`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`
+`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`,
+`box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -15,7 +16,8 @@ The daemon itself, in a real rootless Podman box and spoken to with Paseo's own 
 `test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`
 and `test/box-mode/paseo-update.test.ts`
 (setup in
-`test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
+`test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`; the
+first six run there a second time on a host box mode's setup moved (BM24).
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
 `test/box-mode-starter.test.ts`; the git wrapper with stand-ins for `setpriv` and git in
 `test/box-mode-git-wrapper.test.ts`. The host user's `paseo` through the wrapper, with stand-ins for `podman`,
@@ -80,7 +82,7 @@ The host user's `paseo` in box mode (`box-mode/paseo-cli.sh`) runs the first `pa
 as the owner of PASEO_HOME in the user's namespace, with no new privileges and no other groups. Every argument reaches
 it unchanged, read by no shell. Its environment is PASEO_HOME, PATH and the caller's terminal and language variables
 (docs/setup.md, "In your terminal, in box mode", lists them), nothing else. It refuses with one sentence and exit 78,
-and runs nothing, in each case that section lists: among them a second half others may write, `PASEO_HOST` set, a
+and runs nothing, in each case that section lists: among them a second half or its checks (`checks.sh`) others may write, `PASEO_HOST` set, a
 command that starts the daemon (it would skip the starter, BM1), and a PASEO_HOME that is no folder reached without
 links or belongs to the host user itself.
 
@@ -91,10 +93,10 @@ links or belongs to the host user itself.
   paseo gets PASEO_HOME, PATH and the terminal's variables, no other variable of the caller", "paseo cli: without
   PASEO_HOME it takes Paseo's default, ~/.paseo", "paseo cli: a PASEO_HOME with a trailing slash or a doubled one is
   taken as Paseo takes it", "paseo cli: linked as paseo first in PATH, it skips itself and runs the paseo after it",
-  "paseo cli: copied as paseo first in PATH, with its second half beside it, it skips itself too"
+  "paseo cli: copied as paseo first in PATH, with its second half and its checks beside it, it skips itself too"
 - In `test/box-mode-cli.test.ts`: "paseo cli: starting the daemon through it is refused, as it would skip box mode's
   starter", "paseo cli: with PASEO_HOST set it refuses, as the CLI refuses PASEO_HOST next to PASEO_HOME", "paseo
-  cli: a second half that others may write is refused, as it runs as the host user", "paseo cli: without a paseo on
+  cli: a second half or its checks that others may write are refused, as they run as the host user", "paseo cli: without a paseo on
   PATH it refuses with its sentence and runs nothing", "paseo cli: without node on PATH it refuses with its sentence
   and runs nothing", "paseo cli: a PASEO_HOME that is no folder refuses the run with its sentence, paseo not started",
   "paseo cli: a PASEO_HOME of the host user itself refuses the run, as it is no box mode home"
@@ -239,7 +241,9 @@ linked folder: no link on a data root is followed.
 
 The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
 the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`, and the allocator, the CLI's program
-and every folder above them are root's or the host user's, closed to group and others unless sticky. Otherwise, and
+and every folder above them are root's or the host user's, closed to group and others unless sticky, and so are the
+folder of the `paseo` it is given (it goes on the daemon's `PATH`, closed to them even when sticky) and every folder
+above it. Otherwise, and
 when it finds no `@getpaseo/server` or no allocator for the `paseo` it is given, it prints one sentence, exits 78 and
 starts nothing (podman is not called). The patch writes nothing unless all its anchors fit and the allocator is the
 only file of the package's code (`dist`, without types and the app's web bundle) that names `portScript`.
@@ -254,6 +258,8 @@ only file of the package's code (`dist`, without types and the app's web bundle)
 - "starter: a patched Paseo where others may change the port allocator refuses the start, as Paseo's update would undo
   the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in, the CLI's
   program) in `test/box-mode-starter.test.ts`
+- "starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH,
+  nothing started" in `test/box-mode-starter.test.ts`
 - "apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows",
   "apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written",
   "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written" in
@@ -373,3 +379,120 @@ The kernel holds it, not Paseo or the plugin.
 - "box mode: the daemon reads and appends to a transcript through the history link into the box's home", "box mode:
   a link the box puts in its transcripts' folder leads neither a read nor a rewind out of the box" in
   `test/box-mode/files.test.ts`
+
+### BM20
+
+In box mode the box command reaches the daemon only from the starter's argument `--box-command`, as
+`AGENT_VAULT_BOX_COMMAND`, never from the unit's environment, and only an absolute path to a file reached without links
+that no one but root and the host user can change, nor any folder above it, and that the boxes' user can run;
+otherwise the starter prints one sentence, exits 78 and starts nothing.
+
+**Test:**
+
+- "starter: --box-command, an absolute path no one but the host user can change, reaches the daemon's half",
+  "starter: without --box-command no box command reaches the daemon's half, and the unit's AGENT_VAULT_BOX_COMMAND
+  neither", "starter: a --box-command that is no absolute path refuses the start with its sentence, nothing started",
+  "starter: a --box-command that is a link refuses the start with its sentence, nothing started", "starter: a
+  --box-command that is missing refuses the start with its sentence, nothing started", "starter: a --box-command that
+  is writable by others refuses the start with its sentence, nothing started", "starter: a --box-command that is in a
+  folder the group may write refuses the start with its sentence, nothing started", "starter: a --box-command that is
+  given twice refuses the start with its sentence, nothing started" in `test/box-mode-starter.test.ts`
+- "box mode: the box command given to the starter reaches the daemon, and the unit's variable alone does not", "box
+  mode: a box command in a folder others may write starts nothing" in `test/box-mode/box-command.test.ts`
+
+### BM21
+
+Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fails (docs/setup.md, "Box mode: set up
+and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names;
+run again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit
+again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
+host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
+the CLI link and the copies
+gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. It runs only from a folder
+no one but root and the host user can change, and going back runs Paseo's config change only from the copy in LIB. On a real host, the daemon after `on`
+runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
+as the host user with its data.
+
+**Test:**
+
+- "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box
+  mode, in that order", "setup: on twice changes nothing the second time; off puts everything back, and off twice
+  changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
+  "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
+  refuses with its sentence, nothing changed", "setup: a path with a space refuses with its sentence, nothing
+  changed", "setup: a --box-homes that is no data root refuses with its sentence, nothing changed", "setup: a Paseo
+  that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
+  refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses
+  with its sentence, nothing changed", "setup: a PASEO_HOME in a data root refuses with its sentence, nothing
+  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a node below a folder others may write refuses with its sentence, nothing changed",
+  "setup: a paseo of its own where the CLI wrapper's link goes refuses with its sentence, nothing changed", "setup: an
+  old unit with a backslash refuses with its sentence, nothing changed", "setup: a data root in PASEO_HOME refuses
+  with its sentence, nothing changed", "setup: a credential file it cannot read refuses with its sentence, nothing
+  changed", "setup: an old unit that was not enabled is started on the way back, not enabled", "setup: a setup.sh that others may change is
+  refused before it reads anything beside it, naming the copy in LIB", "setup: a plugin folder others may change, with
+  no copy in LIB yet, is refused with what to do about it", "setup: putting back after a failed start runs nothing
+  from the plugin's folder, only the copy in LIB", "setup: off refuses, changing nothing, when Paseo was updated since
+  the patch", "setup: off after Paseo was installed anew, unpatched, leaves it as it is and goes back", "setup: a
+  patch that fails halfway is put back" in `test/box-mode-setup.test.ts`
+- "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
+  `test/box-mode-apply-patch.test.ts`
+- "box mode setup: a data root below a folder the boxes' user may write is refused, nothing changed", "box mode
+  setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
+  `test/box-mode/setup.test.ts`
+
+### BM22
+
+Box mode's setup makes each provider's command the way into the box (`<box starter> --wrap -- <the command before>`)
+and turns off Paseo's tools `start_workspace_script` and `create_workspace` for its agents
+(`paseoTools.disabledTools`), so Paseo's MCP server lists neither to an agent; it copies the credential files the
+plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts back each value that still
+holds what setup set (a provider named twice once) and removes the copies, keeping the config's mode; a credential
+file it cannot read stops it before anything changes, and setup's checks read the same.
+
+**Test:**
+
+- "setup config: on makes each provider's command the way into the box and turns off the two tools", "setup config:
+  --provider names the providers instead of claude and codex", "setup config: on twice changes nothing more, and off
+  puts every value back as it was", "setup config: off leaves a value the user changed in box mode", "setup config:
+  the credential files the settings name are copied into PASEO_HOME, 0600, and named there; off names the old ones
+  again", "setup config: without settings, or with empty paths, no credential file is copied", "setup config: a
+  credential file it cannot read stops it with its sentence before anything changes", "setup config: a config.json
+  that is no JSON object stops it with its sentence, nothing changed", "setup config: a provider named twice is put back
+  once, as it was", "setup config: a credential file in PASEO_HOME already is named as it is, not copied", "setup
+  config: check reads what on reads and changes nothing", "setup config: the config keeps its mode" in
+  `test/box-mode-setup-config.test.ts`
+- "box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
+  `test/box-mode/setup.test.ts`
+
+### BM23
+
+In box mode, with the plugin itself as the daemon's plugin and a hardened starter named to the starter
+(`AGENT_VAULT_BOX_STARTER`), an agent, a terminal and a legitimate `portScript` run in the project's box behind the
+plugin's wrap, and a `portScript` of an interpreter with a project file named like the service does not run in the
+daemon. The plugin's Infisical connection logs in with credential files in `PASEO_HOME`, and its Switchboard part
+reads Paseo's schedules through the `paseo` the daemon's `PATH` names.
+
+**Test:**
+
+- "box mode with the plugin: an agent starts through the hardened starter and runs in the project's box", "box mode
+  with the plugin: a terminal runs in the project's box", "box mode with the plugin: a legitimate portScript runs in
+  the box and its port reaches the service", "box mode with the plugin: a portScript of an interpreter with a project
+  file named like the service never runs in the daemon", "box mode with the plugin: the Infisical connection test
+  logs in with the credential files in PASEO_HOME", "box mode with the plugin: the Switchboard part reads Paseo's
+  schedules through Paseo's CLI" in `test/box-mode/plugin.test.ts`
+
+### BM24
+
+A host box mode's setup moved into box mode (`setup.sh on`) runs the box mode tests of PN01 to PN05 green with what
+setup installed: the starter and the CLI wrapper from its copy in LIB, the Paseo it patched (an npm -g install) and the
+Podman socket of its unit. `setup.sh off` from the copy in LIB then starts the old daemon as it was, as the host user,
+with no file of Paseo holding the patch.
+
+**Test:**
+
+- "box mode moved: setup.sh on moves the host's daemon into box mode" in `test/box-mode/moved-on.ts`, then the files
+  `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
+  `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts` and
+  `test/box-mode/project-code.test.ts` with `BOX_MODE_MOVED` set, then "box mode moved: setup.sh off brings the old
+  daemon back as the host user, with Paseo as before the patch" in `test/box-mode/moved-off.ts`
+  (`scripts/box-mode-moved.sh`, `npm run test:box-mode:moved`)

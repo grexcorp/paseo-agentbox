@@ -97,3 +97,16 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
   assert.match(r.out, /MISFIT session\.js/);
   assert.deepEqual(texts(other), before);
 });
+
+test("apply-patch: --backup keeps each file as it was, so copying them back undoes the patch", () => {
+  const dir = server();
+  const before = texts(dir);
+  const backup = join(mkdtempSync(join(tmpdir(), "apply-patch-backup-")), "files");
+  const r = spawnSync(process.execPath, [APPLY_PATCH, "--backup", backup, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.notDeepEqual(texts(dir), before);
+  assert.deepEqual(
+    FILES.map((file) => readFileSync(join(backup, file), "utf8")),
+    before,
+  );
+});

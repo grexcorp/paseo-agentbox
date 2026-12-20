@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Box mode: `box-mode/setup.sh on` sets up box mode in one call, as the host user and without root: it checks the
+  host first and changes nothing when a check fails, then copies the starter and the CLI wrapper into a folder of
+  the host user's, patches Paseo, writes the user units (daemon, Podman service, updater), stops the old unit, makes
+  the providers' commands the way into the box, turns off the MCP tools `start_workspace_script` and
+  `create_workspace` for agents, copies the credential files into `PASEO_HOME`, hands `PASEO_HOME` to the boxes'
+  user and starts. A failed step and `setup.sh off` put everything back and start the old unit (Setup, "Box mode:
+  set up and back"; Security, "Box mode: the boundary between daemon and boxes"; invariants BM21 and BM22).
+- Box mode: the box command reaches the daemon as the starter's `--box-command <program>`, checked like the other
+  programs; a variable in the unit never reached it (Setup, "Box mode: the box command"; invariant BM20). The checks
+  the starter and the CLI wrapper share lie in `box-mode/checks.sh`, which the wrapper needs beside it.
 - Boxes: every built-in box runs with the plugin's own seccomp profile, Podman's default with new namespaces blocked
   (`unshare`, `clone3`, and `clone` with a namespace flag). A sandbox inside the box, Claude Code's `bwrap` among
   them, no longer starts there: the box is the sandbox. Without the profile no box is made. A box made before gets

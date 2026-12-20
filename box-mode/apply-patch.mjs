@@ -2,17 +2,24 @@
 // bare program in the daemon. Paseo asks the plugins' `command.run.before` for a wrap and runs the script behind it;
 // without a wrap it refuses. Only the allocator decides safety (no wrap, no run); the four other edits hand it the
 // hook, so without them the port script is refused, not run.
-// Usage: node apply-patch.mjs [--check] <path to @getpaseo/server>
+// Usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server>
 // Writes nothing unless every anchor of every file fits exactly and the allocator is the only file of the daemon's
-// code that names `portScript`; --check only reports. Exit 1 on any misfit.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+// code that names `portScript`; --check only reports. --backup copies each file as it was into <folder> (its path
+// below dist/server/server kept) before it writes any: box mode's setup (setup.sh) puts them back on the way back.
+// Exit 1 on any misfit.
+import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const args = process.argv.slice(2);
 const check = args[0] === "--check";
 if (check) args.shift();
-if (args.length !== 1) {
-  console.error("usage: node apply-patch.mjs [--check] <path to @getpaseo/server>");
+let backup;
+if (args[0] === "--backup") {
+  backup = args[1];
+  args.splice(0, 2);
+}
+if (args.length !== 1 || backup === "") {
+  console.error("usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server>");
   process.exit(2);
 }
 const dist = join(args[0], "dist");
@@ -150,6 +157,7 @@ if (misfit) {
   process.exit(1);
 }
 if (!check) {
+  if (backup !== undefined) for (const file of out.keys()) cpSync(join(root, file), join(backup, file));
   for (const [file, text] of out) writeFileSync(join(root, file), text);
   console.log("patched all files");
 }

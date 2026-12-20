@@ -11,13 +11,13 @@
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
 #          [--box-starter <starter> [--box-starter-hardened <path>]] [--box-homes <data root>]
+#          [--box-command <box command>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
-refuse() {
-  printf '%s\n' "$1" >&2
-  exit 78
-}
+# refuse, folder_without_links and owner_of, shared with paseo-cli-ns.sh.
+here=$(dirname "$(readlink -f "$0")")
+. "$here/checks.sh"
 
 # A path as /proc/self/mountinfo writes it: space, tab and backslash as octal escapes (a newline is refused before).
 mountinfo_path() {
@@ -37,9 +37,8 @@ mount_root() {
     *'
 '*) refuse "Box mode: a data root has a line break in its path; nothing was started." ;;
   esac
-  if [ ! -d "$root" ] || [ -L "$root" ] || [ "$(realpath -e -- "$root")" != "$root" ]; then
+  folder_without_links "$root" ||
     refuse "Box mode: the data root $root is not a folder reached without links; nothing was started."
-  fi
   mount --bind "$root" "$root" || refuse "Box mode could not mount the data root $root; nothing was started."
   mount -o remount,bind,nosymfollow,noexec "$root" || true
   # The last line for this mount point is the mount just made; its own options must hold nosymfollow and noexec.
@@ -63,7 +62,9 @@ daemon_path=
 starter=
 starter_hardened=
 box_homes=
+box_command=
 owner=
+owner_kind=
 roots=
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || refuse "Box mode: $1 needs a value; nothing was started."
@@ -77,12 +78,13 @@ while [ $# -gt 0 ]; do
     --box-starter) starter=$2 ;;
     --box-starter-hardened) starter_hardened=$2 ;;
     --box-homes) box_homes=$2 ;;
+    --box-command) box_command=$2 ;;
     --root)
       mount_root "$2"
-      this=$(stat -c %u:%g -- "$2")
-      [ -z "$owner" ] || [ "$this" = "$owner" ] ||
-        refuse "Box mode: the data roots belong to different owners ($owner and $this); nothing was started."
-      owner=$this
+      first=$owner
+      owner_of "$2"
+      [ -z "$first" ] || [ "$owner" = "$first" ] ||
+        refuse "Box mode: the data roots belong to different owners ($first and $owner); nothing was started."
       roots="$roots$2
 "
       ;;
@@ -94,14 +96,13 @@ if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ -z "$node" ] || [ 
   refuse "Box mode needs --home, --paseo, --podman-socket, --node, --path and at least one --root; nothing was started."
 fi
 
-uid=${owner%%:*}
-gid=${owner#*:}
-# 0 is the host user itself: a data root it owns is no box's. The overflow uid is an owner outside the namespace.
-overflow=$(cat /proc/sys/kernel/overflowuid)
-if [ "$uid" -eq 0 ] || [ "$gid" -eq 0 ] || [ "$uid" -eq "$overflow" ]; then
+uid=$owner_uid
+gid=$owner_gid
+# A data root of the host user or of an owner outside the namespace is no box's.
+[ "$owner_kind" = box ] ||
   refuse "Box mode: the data roots belong to $owner in the namespace, not to a box's user; nothing was started."
-fi
-if [ ! -d "$home" ] || [ "$(realpath -e -- "$home")" != "$home" ] || [ "$(stat -c %u:%g -- "$home")" != "$owner" ]; then
+overflow=$(cat /proc/sys/kernel/overflowuid)
+if ! folder_without_links "$home" || [ "$(stat -c %u:%g -- "$home")" != "$owner" ]; then
   refuse "Box mode: PASEO_HOME $home is not a folder of the box's user $owner reached without links; nothing was started."
 fi
 # Boxes never mount PASEO_HOME: in a data root, a box could change the daemon's config for its next start.
@@ -177,7 +178,6 @@ esac
 
 # The git wrapper (bin/git) goes first in the daemon's PATH. What it lets Landlock execute is fixed here, once: the
 # real git as /usr/local/bin, /usr/bin or /bin has it, git's own copy in its exec path, and the loader git names.
-here=$(dirname "$(readlink -f "$0")")
 setpriv=$(command -v setpriv) || refuse "Box mode needs setpriv in PATH; nothing was started."
 setpriv=$(readlink -f -- "$setpriv")
 git=$(PATH=/usr/local/bin:/usr/bin:/bin command -v git) || refuse "Box mode needs git in /usr/local/bin, /usr/bin or /bin; nothing was started."
@@ -213,7 +213,8 @@ git_roots=$roots
 "
 
 # CONTAINER_HOST reaches the daemon and every child it starts: their podman talks to the host user's service over the
-# socket (podman runs remote when it is set). An own HOME for the box's uid comes with the user unit, in its own step.
+# socket (podman runs remote when it is set). HOME is PASEO_HOME, the box's uid's own, which no box mounts (box mode's
+# setup copies the credential files the plugin's settings name there).
 # BOX_MODE_UPDATE_SOCKET names the updater's socket to the npm shim (bin/npm), empty without --update-socket.
 # The hardened starter reaches it only as an absolute path, and the path paseo-daemon.sh found hardened only with it.
 set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
@@ -226,6 +227,17 @@ if [ -n "$box_homes" ]; then
   printf '%s' "$roots" | grep -Fxq -- "$box_homes" ||
     refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
   set -- "$@" AGENT_VAULT_BOX_HOMES="$box_homes"
+fi
+# The box command paseo-daemon.sh checked, as the plugin reads it (server/box-command.ts): a box command the boxes'
+# user cannot run would fail at every call, so it is refused now.
+if [ -n "$box_command" ]; then
+  case "$box_command" in
+    /*) ;;
+    *) refuse "Box mode: the box command $box_command is not an absolute path; nothing was started." ;;
+  esac
+  setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$box_command" ||
+    refuse "Box mode: the box's user cannot run the box command $box_command; nothing was started."
+  set -- "$@" AGENT_VAULT_BOX_COMMAND="$box_command"
 fi
 if [ -n "$starter" ]; then
   case "$starter" in

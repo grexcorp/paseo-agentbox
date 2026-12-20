@@ -443,3 +443,25 @@ What it does not close:
   LW5); without it, another plugin's wrap stands. A plugin runs in the daemon and is trusted as such.
 - A worker of the daemon that runs on after Paseo was changed on disk under it: Paseo's supervisor restarts a worker
   from the files on disk. Restart the daemon through the starter after every change to Paseo.
+
+## Box mode: the boundary between daemon and boxes
+
+In box mode the daemon and every box run as one uid on disk, the boxes' user ([Setup](setup.md#box-mode-set-up-and-back)).
+That is what lets the daemon read and save a box's files, also those of mode 0600, without root. It is enough as a
+boundary, because a box reaches the daemon by no way that uid alone opens:
+
+- **Processes:** each box has its own PID and network namespaces, so it can neither signal nor trace the daemon,
+  nor reach its local listeners; the box's [seccomp profile](#seccomp-profile-of-the-boxes) blocks new namespaces.
+- **Files:** a box mounts only its project, its worktrees and its home, never `PASEO_HOME` (the daemon's home,
+  config, plugin data and the credential copies box mode's setup puts there) or the folders of the host user's that
+  hold the starter, the CLI wrapper and the sockets (`~/.local/lib/paseo-box`, `~/.local/share/paseo-box`). What a
+  box writes in its mounts the daemon reads without following a link out of them (`nosymfollow`) and never runs
+  (`noexec`, the [git wrapper](#box-mode-paseos-own-git) and the [patched allocator](#box-mode-what-a-project-names));
+  setup refuses data roots a box could rename and swap for a link, also below a folder it may write.
+- **What runs as the host user** (the starter, the setup, the updater, the CLI wrapper's second half) lies in folders
+  only the host user or root can change, and setup and the starter check that.
+- **Escapes:** a way out through Podman's own helpers (crun, conmon, pasta) lands as the host user, who owns Podman
+  in any case; a kernel escape is root anyway. Neither depends on the shared uid.
+
+What it does not separate: two boxes share that uid too, so a box that escaped its namespaces could touch another
+box's files. The plugin gives each box only its own mounts; distinct uids per box (`--userns=auto`) are not used.

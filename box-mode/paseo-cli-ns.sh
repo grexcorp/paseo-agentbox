@@ -9,10 +9,8 @@
 # sentence on stderr, exits 78 (EX_CONFIG) and runs nothing.
 set -eu
 
-refuse() {
-  printf '%s\n' "$1" >&2
-  exit 78
-}
+# refuse, folder_without_links and owner_of, shared with paseo-daemon-ns.sh.
+. "$(dirname -- "$0")/checks.sh"
 
 [ $# -ge 3 ] || refuse "paseo (box mode): paseo-cli-ns.sh needs PASEO_HOME, paseo and node; nothing was run."
 home=$1
@@ -20,20 +18,16 @@ paseo=$2
 node=$3
 shift 3
 
-if [ ! -d "$home" ] || [ -L "$home" ] || [ "$(realpath -e -- "$home")" != "$home" ]; then
+folder_without_links "$home" ||
   refuse "paseo (box mode): PASEO_HOME $home is not a folder reached without links; nothing was run."
-fi
-owner=$(stat -c %u:%g -- "$home")
-uid=${owner%%:*}
-gid=${owner#*:}
-# 0 is the host user itself: its PASEO_HOME is no box mode home. The overflow uid is an owner outside the namespace.
-overflow=$(cat /proc/sys/kernel/overflowuid)
-if [ "$uid" -eq 0 ] || [ "$gid" -eq 0 ]; then
-  refuse "paseo (box mode): PASEO_HOME $home belongs to you, not to a box's user: run paseo itself; nothing was run."
-fi
-if [ "$uid" -eq "$overflow" ]; then
-  refuse "paseo (box mode): PASEO_HOME $home belongs to no user of your namespace; nothing was run."
-fi
+owner_of "$home"
+uid=$owner_uid
+gid=$owner_gid
+# The host user's own PASEO_HOME is no box mode home.
+case "$owner_kind" in
+  host) refuse "paseo (box mode): PASEO_HOME $home belongs to you, not to a box's user: run paseo itself; nothing was run." ;;
+  outside) refuse "paseo (box mode): PASEO_HOME $home belongs to no user of your namespace; nothing was run." ;;
+esac
 setpriv=$(command -v setpriv) || refuse "paseo (box mode): no setpriv on PATH; nothing was run."
 
 # paseo runs as the box's uid, whose processes (the daemon among them) may read its environment: it gets PASEO_HOME,
