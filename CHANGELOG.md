@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab lists the plugin's own Podman boxes and can stop and start
+  them. `podman` comes from the daemon's `PATH`, through the same rights check as a box command, without a shell;
+  there is no profile and memory block. With a box command nothing changes (Setup, "Built-in boxes"; invariant B27).
 - Boxes: with `AGENT_VAULT_BOX_STARTER` set in the daemon's environment, every agent, terminal and worktree command
   starts behind that starter as `<starter> --wrap -- <command>`, checked before each start; a starter that fails the
   check starts nothing. The Boxes tab says *Hardened* only when the starter and everything on its way belong to root,

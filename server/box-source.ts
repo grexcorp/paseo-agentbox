@@ -28,7 +28,8 @@ export interface BoxSourceOptions {
 }
 
 /**
- * The box list: runs the box command (`server/box-command.ts`) with `ls --json` and, at the same
+ * The box list: runs the box command (`server/box-command.ts`, or without one the built-in Podman way behind it,
+ * `server/podman-boxes.ts`) with `ls --json` and, at the same
  * time, with `profiles --json`, each reading at most 1 MiB of its output and not its error output,
  * for at most 5 s. A failure of the list is one log line with the reason on each read and no list
  * (the profiles are then not looked at); a failure of the profiles alone gives no profiles and one
@@ -57,8 +58,6 @@ export class BoxSource {
     const none = { available: false, boxes: [], skipped: 0, profiles: null, checkedAt };
     const { command, log } = this.options;
     const program = command.program();
-    // Not set: the overview is off, which is no fault worth a log line on every look.
-    if (!program.ok && program.reason === "unset") return none;
     if (!program.ok) {
       log(logLine`box command: ${outside(NOT_ABSOLUTE)}`);
       return none;
@@ -74,6 +73,8 @@ export class BoxSource {
       command.run(BOX_LIST_ARGV, limits),
       command.run(PROFILES_ARGV, limits),
     ]);
+    // No box command and no Podman on the PATH: the overview is off, which is no fault worth a log line on every look.
+    if (!outcome.ok && outcome.kind === "unavailable") return none;
     if (!outcome.ok) {
       // One line, also for a refused program (B26): its profiles run, refused the same way, is not looked at.
       log(logLine`box command: ${outcome.reason}`);
@@ -99,6 +100,8 @@ export class BoxSource {
 
   /** The checked profiles of a run, or null, with a log line naming why there are none when that reason is new. */
   private profiles(outcome: RunResult): BoxProfile[] | null {
+    // The built-in way offers no profiles: no profile and memory block, and nothing worth a log line.
+    if (!outcome.ok && outcome.kind === "notOffered") return null;
     const list = !outcome.ok
       ? { ok: false as const, reason: outcome.reason }
       : outcome.code !== 0

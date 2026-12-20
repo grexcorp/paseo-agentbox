@@ -516,7 +516,7 @@ test("B12: an action runs the program the variable names with exactly the builde
   assert.equal(logs.length, expected.length);
 });
 
-test("B12: a request the builder refuses, or a host without the program, starts nothing", async () => {
+test("B12: a request the builder refuses, or a box command that is no absolute path, starts nothing", async () => {
   const dir = runDir();
   const { actions } = jobsWith(env(dir));
   for (const refused of [
@@ -536,7 +536,8 @@ test("B12: a request the builder refuses, or a host without the program, starts 
   ]) {
     assert.deepEqual(actions.start(refused), { ok: false, reason: "invalid" }, JSON.stringify(refused));
   }
-  for (const daemonEnv of [{ PATH, XDG_RUNTIME_DIR: dir }, env(dir, "box-act.mjs"), env(dir, "")]) {
+  // Without the variable the built-in Podman way answers instead: test/podman-boxes.test.ts.
+  for (const daemonEnv of [env(dir, "box-act.mjs"), env(dir, "./box-act.mjs")]) {
     const other = jobsWith(daemonEnv);
     assert.deepEqual(other.actions.start({ action: "new", name: "web-shop" }), { ok: false, reason: "unavailable" });
     assert.deepEqual(other.actions.list(), []);
@@ -903,18 +904,6 @@ test("B15: the action call answers before a slow program ends; the boxes answer 
   assert.ok(logs.includes("box action: renew slow-web-shop: done"));
   assert.ok(!JSON.stringify(after).includes(MARKER) && !logs.some((m) => m.includes(MARKER)));
   await stop();
-});
-
-test("B15: without the variable, the action call answers unavailable and runs nothing", async () => {
-  const dir = runDir();
-  const { h, stop } = startPlugin({ PATH, XDG_RUNTIME_DIR: dir });
-  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "web-shop" }), {
-    ok: false,
-    reason: "unavailable",
-  });
-  assert.deepEqual(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).jobs, []);
-  await stop();
-  assert.deepEqual(runs(dir), []);
 });
 
 test("B16: once the stop has begun no action starts a program; a job under way is killed with its group", async () => {

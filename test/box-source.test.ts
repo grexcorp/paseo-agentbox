@@ -80,7 +80,7 @@ test("B4: the box command's environment holds only the allowed variables, and on
   assert.deepEqual(boxCommandEnv({}), {});
 });
 
-test("B3: without the variable there is no box list, and nothing is run", async () => {
+test("B3: without the variable and without Podman on the PATH there is no box list, and nothing is run", async () => {
   for (const value of [undefined, ""]) {
     const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: value });
     const answer = await boxes.read();
@@ -419,7 +419,7 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
   return { h, stop, logs };
 }
 
-test("boxes rpc: no box list without the variable; with a box command, its checked list", async () => {
+test("boxes rpc: no box list without the variable and without Podman; with a box command, its checked list", async () => {
   const off = startPlugin({});
   const none = await off.h.rpc("agent-vault.boxes", {});
   assert.deepEqual(
