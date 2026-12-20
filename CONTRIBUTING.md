@@ -284,3 +284,5 @@ one class meet in a line only when they change the same sentence.
 - [hand-copied-values](docs/classes/hand-copied-values.md): a value the code decides, copied by hand into the docs;
   enforced by `REFUSAL_STATUS` in `server/switchboard/texts.ts` (SL8), `paseo-plugin.json`, and tests that compare texts
   and docs with the code.
+- [read-after-handover](docs/classes/read-after-handover.md): a script that reads its own file after handing
+  `PASEO_HOME` over; enforced by BM25's check of every script that hands it over (`test/box-mode-read-whole.test.ts`).
