@@ -16,7 +16,8 @@ The daemon itself, in a real rootless Podman box and spoken to with Paseo's own 
 `test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`
 and `test/box-mode/paseo-update.test.ts`
 (setup in
-`test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
+`test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`; the
+first six run there a second time on a host box mode's setup moved (BM24).
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
 `test/box-mode-starter.test.ts`; the git wrapper with stand-ins for `setpriv` and git in
 `test/box-mode-git-wrapper.test.ts`. The host user's `paseo` through the wrapper, with stand-ins for `podman`,
@@ -479,3 +480,19 @@ reads Paseo's schedules through the `paseo` the daemon's `PATH` names.
   file named like the service never runs in the daemon", "box mode with the plugin: the Infisical connection test
   logs in with the credential files in PASEO_HOME", "box mode with the plugin: the Switchboard part reads Paseo's
   schedules through Paseo's CLI" in `test/box-mode/plugin.test.ts`
+
+### BM24
+
+A host box mode's setup moved into box mode (`setup.sh on`) runs the box mode tests of PN01 to PN05 green with what
+setup installed: the starter and the CLI wrapper from its copy in LIB, the Paseo it patched (an npm -g install) and the
+Podman socket of its unit. `setup.sh off` from the copy in LIB then starts the old daemon as it was, as the host user,
+with no file of Paseo holding the patch.
+
+**Test:**
+
+- "box mode moved: setup.sh on moves the host's daemon into box mode" in `test/box-mode/moved-on.ts`, then the files
+  `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
+  `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts` and
+  `test/box-mode/project-code.test.ts` with `BOX_MODE_MOVED` set, then "box mode moved: setup.sh off brings the old
+  daemon back as the host user, with Paseo as before the patch" in `test/box-mode/moved-off.ts`
+  (`scripts/box-mode-moved.sh`, `npm run test:box-mode:moved`)

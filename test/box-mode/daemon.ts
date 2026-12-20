@@ -30,9 +30,21 @@ import { BOX_HOME } from "../../server/podman-boxes";
 import { until } from "../harness";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-export const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
+/**
+ * CI's move (test/box-mode/moved-on.ts) names, in the file BOX_MODE_MOVED names, what box mode's setup installed: the
+ * copy of box-mode/ in LIB, the Paseo it patched, and the Podman socket of its unit. The tests then run with these in
+ * place of the checkout's files, the patched copy of the devDependency and a Podman service of their own.
+ */
+const moved = process.env.BOX_MODE_MOVED
+  ? (JSON.parse(readFileSync(process.env.BOX_MODE_MOVED, "utf8")) as { lib: string; paseo: string; socket: string })
+  : undefined;
+const BOX_MODE = moved?.lib ?? join(ROOT, "box-mode");
+export const STARTER = join(BOX_MODE, "paseo-daemon.sh");
+/** The host user's `paseo` in a terminal in box mode (PN04). */
+export const CLI_WRAPPER = join(BOX_MODE, "paseo-cli.sh");
 // A copy of the devDependency patched for box mode (scripts/box-mode-dev-paseo.mjs, run by `npm run test:box-mode`).
-export const PASEO = join(ROOT, "node_modules", ".box-mode-paseo", "node_modules", "@getpaseo", "cli", "bin", "paseo");
+export const PASEO =
+  moved?.paseo ?? join(ROOT, "node_modules", ".box-mode-paseo", "node_modules", "@getpaseo", "cli", "bin", "paseo");
 // A small image, pinned by digest (busybox 1.37, its multi-platform index) so a new push under the tag changes nothing.
 const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
 // `--user 1000` in a `--userns=nomap` box: on disk subuid start + 1000. Only the setup of these tests names it; the
@@ -225,13 +237,14 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const inBox = (script: string) => sh("podman", ["exec", "--user", BOX_USER, box, "sh", "-c", script]);
   const spawnInBox = (script: string) => spawn("podman", ["exec", "--user", BOX_USER, box, "sh", "-c", script]);
 
-  // The host user's Podman service, as its user unit runs it: on a socket of its own, without an idle timeout.
-  const socket = join(base, "podman.sock");
-  const service = spawn("podman", ["system", "service", "--time=0", `unix://${socket}`], {
-    stdio: ["ignore", "ignore", "pipe"],
-  });
+  // The host user's Podman service, as its user unit runs it: on a socket of its own, without an idle timeout; after
+  // CI's move, the one box mode's setup installed (its socket unit starts it on the first call).
+  const socket = moved?.socket ?? join(base, "podman.sock");
+  const service = moved
+    ? undefined
+    : spawn("podman", ["system", "service", "--time=0", `unix://${socket}`], { stdio: ["ignore", "ignore", "pipe"] });
   let serviceOutput = "";
-  service.stderr?.on("data", (chunk: Buffer) => (serviceOutput += chunk.toString()));
+  service?.stderr?.on("data", (chunk: Buffer) => (serviceOutput += chunk.toString()));
 
   let output = "";
   let daemon: ChildProcess | undefined;
@@ -239,7 +252,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const stop = async () => {
     await client?.close().catch(() => {});
     daemon?.kill("SIGTERM");
-    service.kill("SIGTERM");
+    service?.kill("SIGTERM");
     spawnSync("podman", ["rm", "-f", "-t", "0", box]);
     spawnSync("podman", ["unshare", "rm", "-rf", base]);
   };
@@ -247,7 +260,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     setup.box?.(inBox, layout);
     await until(
       () => {
-        if (service.exitCode !== null)
+        if (service !== undefined && service.exitCode !== null)
           throw new Error(`podman system service exited ${service.exitCode}: ${serviceOutput}`);
         return existsSync(socket);
       },

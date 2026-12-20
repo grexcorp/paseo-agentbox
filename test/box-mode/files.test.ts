@@ -10,10 +10,19 @@ import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BOX_HOME } from "../../server/podman-boxes";
 import { transcriptsSlug } from "../../server/built-in-boxes";
-import { daemonPids, listAsBox, sh, PASEO, STARTER, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
+import {
+  CLI_WRAPPER,
+  daemonPids,
+  listAsBox,
+  sh,
+  PASEO,
+  STARTER,
+  startBoxDaemon,
+  type BoxDaemon,
+  type Client,
+} from "./daemon";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const CLI_WRAPPER = join(ROOT, "box-mode", "paseo-cli.sh");
 const RACE_SAVES = 3000;
 /** The starter the unit names: root's, but the daemon's PATH holds the checkout's box-mode/bin, which is not. */
 const BOX_STARTER = "/usr/bin/true";
