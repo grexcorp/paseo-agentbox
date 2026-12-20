@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type fc from "fast-check";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
-import { REAL_CLOCK, type Clock } from "../server/time";
+import type { Registration } from "../server/lifetime";
 import { forgetRefusedLogins, InfisicalClient, toCatalogService } from "../server/infisical";
 import { buildEnv } from "../server/env";
 import { expandEntries } from "../shared/assignment";
@@ -11,6 +11,7 @@ import { assignedServices, type Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import { createHarness, must, nth, openRequest, replaceSettingsRead, boundChecked } from "./harness";
 import { workspace } from "./fake-host";
+import { wallAt } from "./switchboard/harness";
 import { messageOf } from "../shared/one-line";
 
 /*
@@ -92,8 +93,6 @@ export interface ModelConfig {
   defaults: string[];
 }
 
-/** The plugin's upkeep interval in the model: about an hour, odd so that no other timer of the plugin is set for it. */
-const UPKEEP_MS = 3_600_007;
 /** Opens a gate when it sees fit. */
 export interface Pacer {
   gate(label: string): Promise<void>;
@@ -367,24 +366,21 @@ export class World {
   /** When the plugin was last started anew after a stop; null until then. */
   private restartAt: number | null = null;
   private time = 0;
-  /** The plugin's periodic upkeep, run by `time` events. */
+  /** The task of the plugin's upkeep, run by `time` events; null once the plugin's stop has ended it. */
   private upkeep: (() => void) | null = null;
   /**
-   * The clock the plugin runs on: the model's as its wall clock, whose upkeep timer (the one of `UPKEEP_MS`) fires on
-   * `time` events alone; its monotonic time and every other timer are real, so a time limit ends where the model's
-   * `timeLimit` ends it, not by a move of the model's clock.
+   * Sets the plugin's upkeep on the registration it runs under (`PluginDeps.upkeep`): its task runs on `time` events
+   * alone, not on a timer, until the stop begins.
    */
-  private readonly pluginClock: Clock = {
-    now: () => REAL_CLOCK.now(),
-    wall: () => new Date(this.clock),
-    timer: (ms, fire) => {
-      if (ms !== UPKEEP_MS) return REAL_CLOCK.timer(ms, fire);
-      this.upkeep = fire;
+  private readonly upkeepOn = (registration: Registration): Pick<Registration, "every"> => ({
+    every: (_ms, task) => {
+      if (registration.begun) return () => undefined;
+      this.upkeep = task;
       return () => {
-        if (this.upkeep === fire) this.upkeep = null;
+        if (this.upkeep === task) this.upkeep = null;
       };
     },
-  };
+  });
   /** The launch whose hook is being called, for its time limit. */
   private launching: LaunchRec | null = null;
   private stopOp: OpRec | null = null;
@@ -469,13 +465,15 @@ export class World {
       hostId: "testhost-1234",
       daemonEnv: {},
       log: boundChecked((m) => this.logs.push(m)),
-      pruneIntervalMs: UPKEEP_MS,
       dataDir: this.dataDir,
       fetchCa: async () => {
         throw new Error("no CA fetch in the model");
       },
       createApi: (s) => this.createApi(s),
-      time: this.pluginClock,
+      // The model's clock as the wall clock; its monotonic time and timers are real, so a time limit ends where the
+      // model's `timeLimit` ends it, not by a move of the model's clock.
+      time: wallAt(() => new Date(this.clock)),
+      upkeep: this.upkeepOn,
       timeLimit: (_ms, purpose) => this.timeLimit(purpose),
     });
   }
@@ -521,9 +519,7 @@ export class World {
   advance(minutes: number): void {
     this.clock += minutes * 60_000;
     this.clockLog.push({ tick: this.tick(), clock: this.clock });
-    const upkeep = this.upkeep;
-    this.upkeep = null;
-    upkeep?.();
+    this.upkeep?.();
   }
 
   /** From now on Infisical answers every request. */
