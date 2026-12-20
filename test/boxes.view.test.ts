@@ -103,6 +103,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     jobs: [],
     starter: null,
     image: null,
+    attachmentsOld: [],
     ...patch,
   },
 });
@@ -561,6 +562,24 @@ test("after a new box is made: what to do next, only when no project uses it yet
     ],
   );
   assert.deepEqual(row(made("web-shop"), "Web shop").notices, []);
+});
+
+test("a box the answer names as mounting old attachment folders says on its row to set it up again; none while a job runs", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-tools")], { attachmentsOld: ["web-shop"] }), NOW);
+  assert.deepEqual(
+    row(view, "Web shop").notices.map((n) => [n.tone, n.text, n.details]),
+    [["warning", "Files attached in the app don't reach “web-shop”. Set it up again (under More) to fix this.", null]],
+  );
+  assert.deepEqual(row(view, "web-tools").notices, []);
+  const busy = boxesView(
+    PROJECTS,
+    answer([box("web-shop")], {
+      attachmentsOld: ["web-shop"],
+      jobs: [job("web-shop", { state: "running", endedAt: null })],
+    }),
+    NOW,
+  );
+  assert.deepEqual(row(busy, "Web shop").notices, []);
 });
 
 test("a notice closed with ✕ stays closed; the box's next job brings its own", () => {

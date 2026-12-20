@@ -3,7 +3,7 @@ import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
 import { boxProfileSchema, MAX_PROFILES } from "./box-profiles";
-import { boxSchema } from "./boxes";
+import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES } from "./boxes";
 import { cappedArray } from "./capped";
 import type { LogText } from "./log-text";
 
@@ -200,6 +200,8 @@ export type StarterLine = (typeof STARTER_LINES)[number];
  * are the box actions under way and those that ended in the last 10 minutes (one per box, the
  * latest), read after the list. `starter` is the tab's line for the hardened starter (server/launch-wrap.ts), null
  * without one. `image` is the box image's line (`shared/box-image.ts`), only in built-in mode with Podman there.
+ * `attachmentsOld` names, in box mode in built-in mode, the listed boxes that mount other attachment folders of Paseo
+ * than those there now (server/attachment-folders.ts): attachments from the app reach them once they are set up again.
  */
 export const boxesRpc = defineRpc({
   name: "agent-vault.boxes",
@@ -214,6 +216,7 @@ export const boxesRpc = defineRpc({
     jobs: z.array(boxJobSchema),
     starter: z.enum(STARTER_LINES).nullable(),
     image: boxImageSchema.nullable(),
+    attachmentsOld: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
   }),
 });
 export type BoxesResult = z.output<typeof boxesRpc.output>;

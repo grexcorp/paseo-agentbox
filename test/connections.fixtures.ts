@@ -53,6 +53,7 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     jobs: [],
     starter: null,
     image: null,
+    attachmentsOld: [],
     ...patch,
   },
 });

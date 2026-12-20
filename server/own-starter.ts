@@ -490,7 +490,7 @@ export type FinishWrap = ((env: Readonly<Record<string, string>>) => PluginLaunc
 export interface OwnStarterOptions {
   data: DataFolder;
   daemonEnv: NodeJS.ProcessEnv;
-  boxes: Pick<BuiltInBoxes, "recordOf" | "worktreesFolder" | "linkHistory">;
+  boxes: Pick<BuiltInBoxes, "recordOf" | "worktreesFolder" | "linkHistory" | "checkAttachments">;
   /** Starts the creation of a missing box, or joins the one under way (`BoxActions.ensure`). */
   create: BoxActions["ensure"];
   log: (line: LogText) => void;
@@ -509,7 +509,8 @@ export class OwnStarter {
   /**
    * Everything of the wrap but the variables, checked now: the start's project and its box, its working folder inside
    * the project folder or the worktrees folder the box mounts (its record's; while the box is being created, the one
-   * its creation mounts, `BuiltInBoxes.worktreesFolder`), Podman through the program check, and the starter written. A start without a project goes
+   * its creation mounts, `BuiltInBoxes.worktreesFolder`), Podman through the program check, in box mode Paseo's
+   * attachment folders (`BuiltInBoxes.checkAttachments`), and the starter written. A start without a project goes
    * into the neutral box (`NO_BOX`), in its home. A missing box (no record, or marked missing) gets the creation job
    * of *Create Box* (`create`), and the wrap comes once its mark is written: the own starter waits for the job. Throws
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
@@ -579,6 +580,8 @@ export class OwnStarter {
     }
     // Claude keeps a worktree's transcripts under its working folder's name: Paseo finds them through this link.
     if (inWorktree) await boxes.linkHistory(box, workdir);
+    // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
+    if (!missing) await boxes.checkAttachments(box, hook);
     const script = join(data.dir, OWN_STARTER_FILE);
     try {
       await data.write(script, OWN_STARTER_SOURCE, 0o600);

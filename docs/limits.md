@@ -106,9 +106,14 @@ agents started after it until the next start refuses. In built-in mode without
 box mode the plugin turns nothing off: an agent in a built-in box has them unless you turn them off
 ([Recommended hardening](hardening.md#simple-agent-tools-off)).
 
-In box mode, files attached in the app do not reach a built-in box: Paseo 0.21.6 keeps them only at
-`<PASEO_HOME>/uploads` (`file-upload/index.js` of `@getpaseo/server`, no setting for another folder), and boxes never
-mount `PASEO_HOME` (docs/setup.md, "Box mode: built-in boxes").
+In box mode every built-in box mounts Paseo's two attachment folders, `uploads` and `paseo-attachments`, read-only
+with mode `0300`, as Paseo 0.21.6 keeps attachments only there and does not keep them apart by project
+(`file-upload/index.js` of `@getpaseo/server`; docs/setup.md, "Box mode: built-in boxes"). A box lists neither, but
+two limits stay:
+
+1. Paseo never removes old uploads. A path that once stood in a prompt stays readable for every box that knows it.
+2. Images for Codex lie under the sha256 of their content. So a box can check whether an image it already knows was
+   attached anywhere.
 
 After box mode's `setup.sh off`, schedules come back as `on` copied them, with their `nextRunAt` from before `on`: a
 run that fell due while box mode was on runs once after `off` (docs/setup.md, "Box mode: set up and back").

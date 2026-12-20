@@ -11,8 +11,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
+import { ATTACHMENT_FOLDERS } from "../../server/attachment-folders";
 import { BOX_IMAGE } from "../../server/box-image";
 import { BOX_LABEL, BOX_USER, containerName } from "../../server/podman-boxes";
 import { until } from "../harness";
@@ -156,6 +157,69 @@ test("built-in mode in box mode: the first agent creates the project's box and r
   const ran = JSON.parse(readAsBox(out)) as { uid: number };
   // 1000 is the box's user inside the box; the daemon's processes see themselves as another uid.
   assert.equal(ran.uid, Number(BOX_USER.split(":")[0]), pluginLog());
+});
+
+/** Paseo's own module that writes an image for Codex (`materializeProviderImage`), from the devDependency. */
+const IMAGE_OUTPUT = join(
+  import.meta.dirname,
+  "..",
+  "..",
+  "node_modules",
+  "@getpaseo",
+  "server",
+  "dist",
+  "server",
+  "server",
+  "agent",
+  "providers",
+  "provider-image-output.js",
+);
+/** A PNG of one pixel, as the app sends an image. */
+const PIXEL_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** Runs `script` with sh in the project's built-in box, as the box's user: its exit status and error output. */
+function tryInBuiltInBox(script: string): { status: number | null; stderr: string } {
+  const r = spawnSync("podman", ["exec", `--user=${BOX_USER}`, CONTAINER, "sh", "-c", script], { encoding: "utf8" });
+  return { status: r.status, stderr: r.stderr };
+}
+
+test("built-in mode in box mode: a box reads an attachment by its path, but lists, changes, links and watches neither attachment folder; the daemon writes a Codex image into its folder of mode 0300", () => {
+  // The box the first test's agent created: both folders made then, the daemon's, mode 0300.
+  const folders = ATTACHMENT_FOLDERS.map((name) => join(daemon!.home, name));
+  for (const folder of folders) {
+    const st = daemon!.asDaemon(`stat -c '%a %u' -- '${folder}' && id -u`);
+    const [mode, owner, uid] = st.stdout.trim().split(/\s+/);
+    assert.deepEqual([st.status, mode, owner], [0, "300", uid], `${folder}: ${st.stderr} || ${pluginLog()}`);
+  }
+  // A file attached in the app, as Paseo keeps it: the box reads it by the path the prompt names.
+  const known = join(folders[0]!, "upload_b81test", "note.txt");
+  const wrote = daemon!.asDaemon(`mkdir -p -- '${dirname(known)}' && printf known > '${known}'`);
+  assert.equal(wrote.status, 0, wrote.stderr);
+  assert.equal(inBuiltInBox(`cat -- '${known}'`), "known");
+  for (const folder of folders) {
+    const refused: Array<[string, string]> = [
+      ["ls", `ls -- '${folder}'`],
+      ["touch", `touch -- '${folder}/new'`],
+      ["chmod", `chmod 777 -- '${folder}'`],
+      ["ln -s", `ln -s /etc/passwd '${folder}/link'`],
+      ["unshare -r", `unshare -r ls -- '${folder}'`],
+      ["inotify", `node -e 'require("fs").watch(process.argv[1]).close()' '${folder}'`],
+    ];
+    for (const [what, script] of refused) {
+      const r = tryInBuiltInBox(script);
+      // 127 is a program the box does not have: that proves nothing.
+      assert.ok(r.status !== 0 && r.status !== 127, `${what} on ${folder} passed (${r.status}): ${r.stderr}`);
+    }
+  }
+  // The daemon writes a Codex image with Paseo's own code into the folder of mode 0300, and the box reads it by its path.
+  const node = join(nodeFolder(), "node");
+  const code = `const m = await import(${JSON.stringify(IMAGE_OUTPUT)}); const r = await m.materializeProviderImage({ data: "${PIXEL_PNG}", mimeType: "image/png" }); console.log(r.path);`;
+  const image = daemon!.asDaemon(`PASEO_HOME='${daemon!.home}' '${node}' --input-type=module -e '${code}'`);
+  assert.equal(image.status, 0, image.stderr);
+  const path = image.stdout.trim();
+  assert.equal(dirname(path), folders[1], path);
+  assert.ok(Number(inBuiltInBox(`wc -c < '${path}'`).trim()) > 0, path);
+  assert.equal(daemon!.asDaemon(`stat -c %a -- '${folders[1]}'`).stdout.trim(), "300");
 });
 
 test("built-in mode in box mode: a terminal runs in the project's box through the own starter", async () => {

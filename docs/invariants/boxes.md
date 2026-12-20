@@ -623,7 +623,8 @@ job ends as *could not start* with nothing made, removed or run. A project folde
 not in the box homes' folder, else `no project folder`. Paseo's worktrees folder is mounted only inside a data root,
 not in Paseo's home and not in, at or above the box homes' folder; else none, with a log line.
 The home is `<box homes>/<name>`, made by the daemon itself
-(0700); no `unshare` runs, no rights `exec`, and Paseo's uploads are not mounted (a log line). The launches' CA file
+(0700); no `unshare` runs and no rights `exec`; of Paseo's home only its two attachment folders are mounted (invariant
+BM28). The launches' CA file
 is never mounted itself: when it is a regular file that (links resolved) lies outside every data root and the box
 homes' folder, read there without following a link, of at most 64 KiB of printable ASCII and line ends, and the folder
 `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
@@ -631,7 +632,7 @@ nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=n
 --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
 runs before the box's `run` (at *Set Up Again* before its `rm`), writes the text as `proxy-ca.pem` there (0644, the
 folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
-line. So no mount lies in or above Paseo's home. Delete with data
+line. So no other mount lies in or above Paseo's home. Delete with data
 runs only `rm --force --ignore agent-vault-<name>` and removes the home itself, following no link, read-only folders
 in it too, within the job's limit.
 
@@ -689,8 +690,8 @@ in it too, within the job's limit.
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step;
   Podman gets CONTAINER_HOST and HOME" (`test/built-in-boxes.test.ts`)
-- "B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo's uploads nor a CA file in it"
-  (`test/built-in-boxes.test.ts`)
+- "B29 box mode: of PASEO_HOME a box mounts only Paseo's two attachment folders, read-only on their own paths, and no
+  CA file in it" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Paseo's worktrees folder is mounted only where the data roots' rules hold: in a data root
   (nosymfollow), never in Paseo's home or the box homes' folder" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: the proxy's CA reaches the box as a copy the host user's helper container makes beside the Podman
@@ -787,6 +788,7 @@ The profile `server/box-seccomp.json` is Podman's default of the version its tes
 B29's and B30's `run` carries `--security-opt seccomp=<data folder>/box-seccomp.json` right after the fixed options; the plugin writes that file (mode 644) before each, after the project folder check and before any Podman step.
 When it cannot be written no Podman step runs: the job fails as *could not start*, with a fixed sentence in the log, and no box is made or replaced.
 In a real rootless Podman box made with these options, `unshare -U`, `-Ur`, `-m`, `-n` and `-p -f` fail with "Operation not permitted" and a `clone` with `CLONE_NEWUSER` with `ENOSYS`, while a box of the same image without the profile may do both; fork, Python threads, a Node worker and an offline `npm install` work, and `podman exec` shows `Seccomp: 2`.
+Invariant BM28 holds only with it: without a user namespace of its own, a box that has the daemon's uid on disk gains no capability over Paseo's attachment folders.
 
 **Test:**
 
