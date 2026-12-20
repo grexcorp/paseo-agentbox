@@ -187,6 +187,11 @@ export interface BoxSetup {
    * neutral box (`NO_BOX`), which has no project folder: its working folder is the box home.
    */
   project: string | null;
+  /**
+   * Paseo's worktrees folder of the project, mounted on itself like the project folder (never one above it), so
+   * worktree starts run in the box (S5 16); null for none.
+   */
+  worktrees: string | null;
   /** The box's home on the host, mounted as `BOX_HOME`. */
   home: string;
   /**
@@ -201,9 +206,10 @@ export interface BoxSetup {
 
 /** Podman's argv that creates and starts the box `setup` names, from `BOX_IMAGE`. Pure. */
 export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
-  const { name, project, home, readOnly, port, seccomp } = setup;
+  const { name, project, worktrees, home, readOnly, port, seccomp } = setup;
   const paths = [
     ...(project === null ? [] : [project]),
+    ...(worktrees === null ? [] : [worktrees]),
     home,
     seccomp,
     ...readOnly.flatMap(({ source, target }) => [source, target]),
@@ -223,6 +229,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     `--env=PREVIEW_URL=http://127.0.0.1:${port}`,
     `--env=HOME=${BOX_HOME}`,
     ...(project === null ? [] : [`--volume=${project}:${project}`]),
+    ...(worktrees === null ? [] : [`--volume=${worktrees}:${worktrees}`]),
     `--volume=${home}:${BOX_HOME}`,
     ...readOnly.map(({ source, target }) => `--volume=${source}:${target}:ro`),
     `--workdir=${project ?? BOX_HOME}`,

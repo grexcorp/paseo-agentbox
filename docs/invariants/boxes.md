@@ -594,13 +594,25 @@ that ends otherwise ends the job `refused` and runs no later step; the job's lim
 and an error of the job's own ends it as *could not start*, never leaves it running.
 Nothing Podman prints is kept.
 
+A box with a project also mounts Paseo's worktrees folder of that project on itself, right after the project folder
+(`server/paseo-worktrees.ts`): `<base>/<hash>` as `getPaseoWorktreesRoot` of Paseo 0.21.6 makes it, the base
+`worktrees.root` of Paseo's `config.json` (trimmed, `~` the daemon's `HOME`, relative to Paseo's home) or
+`<PASEO_HOME>/worktrees`, the hash Paseo's of the project folder (premise `worktrees-folder`), never the base or a
+folder above it.
+It is made before the box's port is chosen when it is not there, and the record names it (`worktrees`, null when the
+box mounts none). It is not mounted, with a log line, when it or the nearest folder above it that is there is reached
+through a link (nothing is made then), it is the project folder or above it, it is or lies above the daemon's `HOME`,
+Paseo's home or the data folder, it lies in the data folder, or `config.json` is there but no JSON object.
+
 In box mode (`AGENT_VAULT_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
 Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and
 outside box mode never; the box command never gets it. *Create Box*, and *Delete Box* with data, first check the box
 homes' folder: an absolute folder reached without links, neither the daemon's `HOME`, Paseo's home, the data folder
 nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes' folder out), nor in or above one; else the
 job ends as *could not start* with nothing made, removed or run. A project folder must lie inside a data root and
-not in the box homes' folder, else `no project folder`. The home is `<box homes>/<name>`, made by the daemon itself
+not in the box homes' folder, else `no project folder`. Paseo's worktrees folder is mounted only inside a data root,
+not in Paseo's home and not in, at or above the box homes' folder; else none, with a log line.
+The home is `<box homes>/<name>`, made by the daemon itself
 (0700); no `unshare` runs, no rights `exec`, and Paseo's uploads are not mounted (a log line). The launches' CA file
 is never mounted itself: when it is a regular file that (links resolved) lies outside every data root and the box
 homes' folder, read there without following a link, of at most 64 KiB of printable ASCII and line ends, and the folder
@@ -618,6 +630,12 @@ in it too, within the job's limit.
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on
   itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (`test/built-in-boxes.test.ts`)
 - "B29: no mount of a box lies above its project folder, and none names paseo.json on its own"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a box mounts Paseo's worktrees folder of its project on itself, the one Paseo makes for it (its config's
+  worktrees.root, relative to Paseo's home or absolute), made when missing, never the folder above it"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a worktrees folder reached through a link, in the plugin's data folder, or of a config.json that is no object
+  is not mounted: a log line, and the box is made"
   (`test/built-in-boxes.test.ts`)
 - "B29: a second box gets the next port; Delete Box with data frees it and removes the home, the history link and the
   record, never the project folder" (`test/built-in-boxes.test.ts`)
@@ -652,6 +670,8 @@ in it too, within the job's limit.
   Podman gets CONTAINER_HOST" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo's uploads nor a CA file in it"
   (`test/built-in-boxes.test.ts`)
+- "B29 box mode: Paseo's worktrees folder is mounted only where the data roots' rules hold: in a data root
+  (nosymfollow), never in Paseo's home or the box homes' folder" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: the proxy's CA reaches the box as a copy the host user's helper container makes beside the Podman
   socket, read-only on the path the launches name" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the
@@ -699,8 +719,10 @@ port and project folder of the record and the same home; then one `exec` as the 
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
 1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
-with a log line, and with neither key to change no `exec` runs. No owner,
-no right, no record and no history link changes: no `unshare` and no rights `exec` run, and the plugin writes nothing
+with a log line, and with neither key to change no `exec` runs. The box mounts Paseo's worktrees folder as B29 finds
+it now, and only when that differs from the record's is the record's `worktrees` written anew (before the `rm`). No
+owner, no right, no other part of the record and no history link changes: no `unshare` and no rights `exec` run,
+and the plugin writes nothing
 into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
@@ -724,6 +746,8 @@ built-in mode only, that the image is built anew first and about how long that t
 - "B30: Set Up Again in built-in mode may take the image build's limit and then a set up's"
   (`test/built-in-boxes.test.ts`)
 - "B30: a Git value that cannot be read, or that the box would not take, leaves the box's own as it is"
+  (`test/built-in-boxes.test.ts`)
+- "B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the record names it"
   (`test/built-in-boxes.test.ts`)
 - "B30: in built-in mode, the Set Up Again dialog says the image is built anew first and about how long that takes; a
   failed build is told by its fixed reason" (`test/boxes.view.test.ts`)

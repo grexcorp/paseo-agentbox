@@ -110,6 +110,7 @@ async function makeBox(): Promise<string> {
   const argv = podmanRunArgv({
     name: NAME,
     project,
+    worktrees: null,
     home,
     readOnly: [],
     port: PREVIEW_PORTS.first + (process.pid % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),

@@ -147,6 +147,14 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`node box-mode/apply-patch.mjs --check <@getpaseo/server>` reports it), or a changed allocator (a new sha256 for
   `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
   removable.
+- **Paseo, a project's worktrees folder** (`server/paseo-worktrees.ts`, the mount of built-in boxes and the own
+  starter's check, docs/setup.md "Built-in boxes", as of 0.21.6) (premise `worktrees-folder`:
+  `packages/server/src/utils/worktree.ts`, `packages/server/src/server/config.ts`, `packages/server/src/utils/path.ts`):
+  Paseo makes a project's worktrees in `getPaseoWorktreesRoot`: `resolvePaseoWorktreesBaseRoot` (`worktrees.root` of
+  `config.json` as `resolveWorktreesRoot` reads it, trimmed, `expandTilde` with `HOME`, relative to Paseo's home,
+  else `<PASEO_HOME>/worktrees`) joined with `deriveWorktreeProjectHash` (`deriveShortAlphanumericHash` of the
+  repository root: sha256, its first 8 bytes in base 36, padded to 13, cut to 8). Another base, hash or place breaks
+  worktree starts in built-in boxes (refused, never on the host): a finding.
 - **Paseo, the file explorer in box mode** (`box-mode/`, docs/limits.md "Box mode: what the kernel must offer", as of
   0.21.6) (premise `explorer-realpath-then-path`: `packages/server/src/server/file-explorer/service.ts`,
   `packages/server/src/server/path-utils.ts`, `packages/server/src/server/session/files/workspace-files-session.ts`):

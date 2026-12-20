@@ -32,6 +32,7 @@ import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
 import { boxFixture, nodeFolder, podmanFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
 import { BUILT_IN_REFUSED, OWN_STARTER_SOURCE, wrapEnvNames } from "../server/own-starter";
+import { worktreesHash } from "../server/paseo-worktrees";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
@@ -756,6 +757,52 @@ test("LW3: in built-in mode a start outside its project's folder, or with an acc
     (error: Error) => error.message === BUILT_IN_REFUSED.account,
   );
   assert.equal(mock.sessions.length, 1, "a refused start gets no session of its own");
+});
+
+test("LW3: in built-in mode a start in a worktree runs in the box only in the worktrees folder its box mounts, never in another one or above it, nor with a box that mounts none", async (t) => {
+  const worktrees = "/paseo/worktrees/abcd1234";
+  const { h, data } = builtIn(t);
+  const record = join(data, "boxes", "a", "box.json");
+  writeFileSync(record, JSON.stringify({ port: 47100, project: PROJECT, worktrees }));
+  for (const [hook, request] of [
+    ["terminal.create.before", terminal({ cwd: `${worktrees}/feature` })],
+    ["command.run.before", command({ cwd: `${worktrees}/feature/web` })],
+    ["agent.open.before", openRequest({ cwd: worktrees })],
+  ] as const) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    assert.equal(out.wrap[out.wrap.indexOf("--workdir") + 1], request.cwd, hook);
+    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "agent-vault-a", hook);
+  }
+  for (const cwd of ["/paseo/worktrees", "/paseo/worktrees/abcd12345", "/paseo/worktrees/other/x", `${worktrees}/../x`])
+    await assert.rejects(
+      h.runHook("terminal.create.before", { request: terminal({ cwd }) }),
+      (error: Error) => error.message === BUILT_IN_REFUSED.outside,
+      cwd,
+    );
+  // A box made before worktrees were mounted, or that mounts none, takes no start outside its project.
+  for (const box of [
+    { port: 47100, project: PROJECT },
+    { port: 47100, project: PROJECT, worktrees: null },
+  ]) {
+    writeFileSync(record, JSON.stringify(box));
+    await assert.rejects(
+      h.runHook("command.run.before", { request: command({ cwd: `${worktrees}/feature` }) }),
+      (error: Error) => error.message === BUILT_IN_REFUSED.outside,
+      JSON.stringify(box),
+    );
+  }
+});
+
+test("LW3: in built-in mode a worktree start while its box is missing takes the worktrees folder its creation mounts, and no other", async (t) => {
+  const paseoHome = mkdtempSync(join(tmpdir(), "av-lw-paseo-"));
+  const { h } = builtIn(t, { box: false, env: { PASEO_HOME: paseoHome } });
+  const worktrees = join(paseoHome, "worktrees", worktreesHash(PROJECT));
+  const out = await h.runHook("terminal.create.before", { request: terminal({ cwd: `${worktrees}/feature` }) });
+  assert.equal(out.wrap[out.wrap.indexOf("--workdir") + 1], `${worktrees}/feature`);
+  await assert.rejects(
+    h.runHook("terminal.create.before", { request: terminal({ cwd: join(paseoHome, "worktrees", "other") }) }),
+    (error: Error) => error.message === BUILT_IN_REFUSED.outside,
+  );
 });
 
 test("LW3: in built-in mode Git's entries are numbered from 0, as the box does not have the daemon's own", async (t) => {
