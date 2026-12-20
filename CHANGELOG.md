@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Boxes: without `AGENT_VAULT_BOX_COMMAND`, *Create Box* makes a project's box with Podman and *Delete Box* removes
+  it. The box gets the project's folder, its own home in the plugin's data folder, Paseo's uploads and the proxy's CA
+  read-only, a preview port from 47100 to 47199 on `127.0.0.1`, your Git name and email and a link for the chat
+  history; the fixed options as on agentbox. *New Box…* with a name of your own is refused there, and deleting with
+  the chats never deletes the project folder. Rewind does not work in such a box yet (Setup, "Built-in boxes";
+  Security, "Box overview and actions"; invariant B29).
 - Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab shows whether the box image of this plugin version is built
   and builds it from the plugin's own Containerfile (Claude Code and Codex) after asking, as a job of at most 30
   minutes with a fixed reason when it fails. *Up to date* compares a box's image with this version's. No registry;

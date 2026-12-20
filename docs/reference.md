@@ -136,6 +136,10 @@ Paseo does not remove it when you uninstall the plugin.
 - `credentials/fingerprint` (mode 600): a SHA-256 hash of the stored pair, so a pair whose save was cut off
   between the two files is refused rather than used.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
+- `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
+  ([Setup](setup.md#built-in-boxes-no-box-command)).
+- `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port and its
+  project folder) and its home, which belongs to the box's user (invariant B29).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`: the last usage checks of each Claude account (shares, reset times, error kinds), the
   agents moved to another account and the switch log; no text and no token (see
