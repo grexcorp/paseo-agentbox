@@ -450,9 +450,9 @@ one that may own a part. An owner the map leaves out, shown as the overflow uid 
 it: the namespace cannot tell them apart), may own a part too, but only one neither group nor others may write, the
 sticky bit no exception. The overflow uid counts as left out even where a range of the map covers it. Any other uid of
 the map (a sub-UID of some container) is another user. Only an owner the map gives as root of the host counts as
-root's, so in box mode the answer never says "all root's", and the answer says it was judged in a namespace. Without a
-namespace (the identity map, or no uid map on the system) the rule above holds unchanged; a map that cannot be read
-or makes no sense refuses every program as "owner cannot be checked on this system".
+root's, so in box mode the answer never says that every part belongs to root, and the answer says it was judged in a
+namespace. Without a namespace (the identity map, or no uid map on the system) the rule above holds unchanged; a map
+that cannot be read or makes no sense refuses every program with the reason for a missing user ID.
 
 **Test:**
 
