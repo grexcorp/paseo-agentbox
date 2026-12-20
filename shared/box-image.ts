@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { STOPPED_WITH_PLUGIN } from "./box-actions";
+import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "./box-actions";
 
 /*
  * The box image of the built-in Podman way, as the boxes answer shows it: whether the image of this plugin version
@@ -11,9 +11,6 @@ export const IMAGE_BUILD_TIMEOUT_MS = 30 * 60_000;
 
 /** Where the image build is: under way, done (Podman ended 0) or failed (see `IMAGE_JOB_FAILURES`). */
 export const IMAGE_JOB_STATES = ["running", "done", "failed"] as const;
-
-/** Podman's build ended with an exit code other than 0. */
-export const BUILD_FAILED = "build failed";
 
 /** Why an image build failed: a fixed text, never anything Podman printed. */
 export const IMAGE_JOB_FAILURES = [

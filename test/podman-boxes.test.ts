@@ -196,7 +196,8 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
 test("B27: what the built-in way does not offer yet fails as could not start and runs nothing; busy and full hold as for a box command", async () => {
   const dir = runDir();
   const { actions, logs } = parts(env(dir));
-  // New and Delete are B29's (`server/built-in-boxes.ts`); without it here, they too fail as could not start.
+  // New, Set Up Again and Delete are B29's and B30's (`server/built-in-boxes.ts`); without it here, they too fail
+  // as could not start.
   for (const request of [
     { action: "new", name: "web" },
     { action: "renew", name: "db" },

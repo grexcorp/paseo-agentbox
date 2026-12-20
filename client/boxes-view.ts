@@ -700,13 +700,16 @@ export interface ConfirmDialog {
   request: TabRequest;
 }
 
-/** The Set Up Again dialog; null for a name that is no box name. */
-export function setUpDialog(name: string): ConfirmDialog | null {
+/**
+ * The Set Up Again dialog; null for a name that is no box name. In built-in mode (`builtIn`) it says that the image
+ * is built anew first and about how long that takes (B30).
+ */
+export function setUpDialog(name: string, builtIn = false): ConfirmDialog | null {
   const renew = request({ action: "renew", name });
   if (renew === null) return null;
   return {
     title: BOX_TEXTS.setUpTitle(called(name)),
-    text: BOX_TEXTS.setUpWhat,
+    text: builtIn ? BOX_TEXTS.builtInSetUpWhat : BOX_TEXTS.setUpWhat,
     confirm: BOX_TEXTS.setUpConfirm,
     request: renew,
   };

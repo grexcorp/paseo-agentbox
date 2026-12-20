@@ -283,8 +283,15 @@ version on; an older Podman refuses it and every build fails.
 - **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings*
   it also removes its home (`podman unshare rm -rf`), the history link and its record, which frees the preview port.
   The project folder and its files always stay, unlike a box command's `rm --data`.
-- **Not yet:** *Set Up Again* fails as *could not start* and runs nothing. A running agent or terminal does not stop
-  a *Delete Box* yet.
+- **Set Up Again** first builds the box image anew, as the image line's build (one already under way is joined),
+  then replaces the box's container with one from the new image: the same project folder, home and preview port,
+  and Paseo's `uploads` folder and the CA file as they are now. It reads your Git `user.name` and `user.email`
+  again and sets them inside the box with `git config --global` (a value that is not set is removed there); the rest
+  of the box's Git configuration stays. It changes no owner and no rights, and the history link stays. A build that
+  fails ends it as *build failed* and leaves the box as it was. The whole job may take the build's 30 minutes and a
+  set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
+  calls: invariant B30.
+- **Not yet:** a running agent or terminal does not stop a *Set Up Again* or a *Delete Box* yet.
 - **No profile and memory** block: the built-in way has no profiles.
 
 Without `podman` on the `PATH` the tab says *No box overview on this host*, with no log line. With

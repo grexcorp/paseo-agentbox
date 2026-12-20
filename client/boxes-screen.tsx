@@ -265,7 +265,13 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         </ListSection>
       ))}
       {dialog?.kind === "setUp" ? (
-        <SetUpModal name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
+        <SetUpModal
+          name={dialog.name}
+          builtIn={builtInBoxes(answer)}
+          theme={theme}
+          close={() => setDialog(null)}
+          send={rowProps.send}
+        />
       ) : null}
       {dialog?.kind === "change" ? (
         <ConfirmModal dialog={dialog.dialog} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
@@ -764,8 +770,8 @@ interface ModalProps {
   send(request: TabRequest): void;
 }
 
-function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
-  const dialog = setUpDialog(name);
+function SetUpModal({ name, builtIn, ...props }: ModalProps & { name: string; builtIn: boolean }) {
+  const dialog = setUpDialog(name, builtIn);
   return dialog === null ? null : <ConfirmModal dialog={dialog} {...props} />;
 }
 

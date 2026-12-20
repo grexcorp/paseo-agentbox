@@ -1,7 +1,10 @@
 import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import type { BoxCommand, RunLimits, RunResult } from "./box-command";
+import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
+import type { ImageJobFailure } from "../shared/box-image";
+import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
+import type { BoxImage } from "./box-image";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
@@ -9,6 +12,7 @@ import {
   BOX_HOME,
   mountable,
   podmanChownArgv,
+  podmanGitIdentityArgv,
   podmanImageExistsArgv,
   podmanRemoveHomeArgv,
   podmanRightsArgv,
@@ -45,6 +49,8 @@ export interface BuiltInBoxesOptions {
   /** The one runner of Podman; it holds the stop check. */
   command: BoxCommand;
   data: DataFolder;
+  /** The image line's build, which *Set Up Again* runs first or joins. */
+  image: Pick<BoxImage, "fresh">;
   daemonEnv: NodeJS.ProcessEnv;
   /** The CA file launches get now (the setting, else the one fetched from the proxy), or "" for none. */
   caFile: () => Promise<string>;
@@ -84,7 +90,20 @@ function gitConfig(name: string | null, email: string | null): string {
 /** A run that ended with a code of 0 (done) or 1 (refused); the reason is the step's, for the log. */
 const refused = (): RunResult => ({ ok: true, code: 1, stdout: "", stderr: "" });
 const done = (): RunResult => ({ ok: true, code: 0, stdout: "", stderr: "" });
-const noFolder = (why: string): RunResult => ({ ok: false, kind: "noProjectFolder", reason: outside(why) });
+const noFolder = (why: string): RunResult & { ok: false } => ({
+  ok: false,
+  kind: "noProjectFolder",
+  reason: outside(why),
+});
+
+/** How an image build that did not end done ends *Set Up Again*: its fixed reason as the job's. */
+const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
+  [BUILD_FAILED]: "imageBuildFailed",
+  "timed out": "timeout",
+  "ended by a signal": "signal",
+  "could not start": "cannotStart",
+  [STOPPED_WITH_PLUGIN]: "stopped",
+};
 
 export class BuiltInBoxes {
   /** One port choice at a time, so two new boxes never take the same port. */
@@ -176,18 +195,9 @@ export class BuiltInBoxes {
     const found = list.find((p) => p.id === projectId);
     if (found === undefined) return noFolder("no such project");
     const project = found.rootPath;
-    if (!mountable(project) || basename(project) !== name) return noFolder("the project folder is not the box's");
-    let ownedByDaemon: boolean;
-    try {
-      // The folder itself, reached without links, is the box's mount point.
-      const st = await lstat(project);
-      if (!st.isDirectory() || (await realpath(project)) !== project)
-        return noFolder("the project folder is no folder");
-      ownedByDaemon = st.uid === process.getuid?.();
-    } catch {
-      return noFolder("the project folder is not there");
-    }
-    if (!(await this.mayHold(project))) return noFolder("the project folder holds or lies in the daemon's own");
+    const checked = await this.projectFolder(name, project);
+    if (!checked.ok) return checked;
+    const { ownedByDaemon } = checked;
 
     // Without the image no box can run: nothing is given to the box's user then.
     const image = await this.step(podmanImageExistsArgv(), left);
@@ -227,6 +237,90 @@ export class BuiltInBoxes {
     if (rights !== null) return rights;
     const linked = await data.link(history.target, history.path).catch(() => false);
     if (!linked) log(logLine`box new: no history link for ${outside(name)}, something else is at its place`);
+    return done();
+  }
+
+  /**
+   * Whether `project` is a folder the box `name` may take: its last part the box name, mountable, a folder reached
+   * without links (it is the box's mount point), and none of the daemon's own (`mayHold`); then whether it is still
+   * the daemon user's. Never throws.
+   */
+  private async projectFolder(
+    name: string,
+    project: string,
+  ): Promise<{ ok: true; ownedByDaemon: boolean } | (RunResult & { ok: false })> {
+    if (!mountable(project) || basename(project) !== name) return noFolder("the project folder is not the box's");
+    let ownedByDaemon: boolean;
+    try {
+      const st = await lstat(project);
+      if (!st.isDirectory() || (await realpath(project)) !== project)
+        return noFolder("the project folder is no folder");
+      ownedByDaemon = st.uid === process.getuid?.();
+    } catch {
+      return noFolder("the project folder is not there");
+    }
+    if (!(await this.mayHold(project))) return noFolder("the project folder holds or lies in the daemon's own");
+    return { ok: true, ownedByDaemon };
+  }
+
+  /**
+   * Sets the box `name` up again (B30): the image built anew (`BoxImage.fresh`), then the box's container replaced by
+   * one of the same port, project folder, home and mounts, from the new image, and the daemon user's Git identity read
+   * again and written inside the box. Owners, rights, the record and the history link stay as they are: the plugin
+   * changes none of them after creation. Ends 0 when the box runs again; `noProjectFolder`, with nothing run, without
+   * the box's record or when its folder is not one a box takes now; `imageBuildFailed` (or the build's other end) with
+   * the box left as it was; 1 when Podman refused a later step. Never throws.
+   */
+  async renew(name: string, timeoutMs: number): Promise<RunResult> {
+    const deadline = this.options.command.deadline(timeoutMs);
+    try {
+      return await this.remake(name, deadline);
+    } catch (error) {
+      return { ok: false, kind: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
+    } finally {
+      deadline.release();
+    }
+  }
+
+  private async remake(name: string, left: Deadline): Promise<RunResult> {
+    const record = await this.record(name);
+    if (record === null) return noFolder("the box has no record");
+    const { port, project } = record;
+    const checked = await this.projectFolder(name, project);
+    if (!checked.ok) return checked;
+    const home = this.homePath(name);
+    try {
+      // The home the box was made with, as a folder; one that is gone is not made again, as that would need its owner set.
+      if (!(await lstat(home)).isDirectory())
+        return { ok: false, kind: "cannotStart", reason: outside("the box home is no folder") };
+    } catch (error) {
+      return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
+    }
+
+    // The new image first: a build that fails leaves the box as it was. A build under way is joined.
+    const failure = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
+      resolve: "timed out" as const,
+    });
+    if (failure !== null) {
+      const reason = logLine`image build: ${outside(failure)}`;
+      return { ok: false, kind: BUILD_FAILURES[failure], reason };
+    }
+
+    const rm = await this.step(podmanRmArgv(name), left);
+    if (rm !== null) return rm;
+    const readOnly = [...(await this.uploads()), ...(await this.ca())];
+    const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port }), left);
+    if (run !== null) return run;
+
+    const { command, log } = this.options;
+    const userName = gitValue(await command.gitGlobal("user.name"));
+    const email = gitValue(await command.gitGlobal("user.email"));
+    if (userName === null) log(logLine`box renew: the daemon user's Git user.name is not set, the box gets none`);
+    if (email === null) log(logLine`box renew: the daemon user's Git user.email is not set, the box gets none`);
+    const git = await this.step(podmanGitIdentityArgv(name, userName ?? "", email ?? ""), left);
+    // The box runs set up again; an identity it could not take is a log line, as at creation.
+    if (git !== null && !git.ok) return git;
+    if (git !== null) log(logLine`box renew: the box's Git identity could not be written`);
     return done();
   }
 

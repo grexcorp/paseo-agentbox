@@ -66,8 +66,8 @@ const podman = (args: readonly string[]): PodmanArgv => Object.freeze([...args])
 
 /**
  * Podman's argv for one of the box command's: the list, `stop` or `start` of a box, the image check and the build
- * (`server/box-image.ts`); null for what the built-in way does not offer through one call (the profile list; `new`
- * and `rm` run as steps, `server/built-in-boxes.ts`; `renew` until its ticket builds it). Pure.
+ * (`server/box-image.ts`); null for what the built-in way does not offer through one call (the profile list; `new`,
+ * `renew` and `rm` run as steps, `server/built-in-boxes.ts`). Pure.
  */
 export function podmanArgv(argv: BoxCommandArgv): PodmanArgv | null {
   if (argv[0] === "image-exists" || argv[0] === "image-build") return podman(podmanImageArgv(argv));
@@ -173,6 +173,27 @@ export function podmanRightsArgv(name: string, transcripts: string): PodmanArgv 
     `set -e; mkdir -p -- "$1"; chmod 711 -- ${BOX_HOME} ${BOX_HOME}/.claude; chmod 755 -- ${BOX_HOME}/.claude/projects "$1"`,
     "sh",
     transcripts,
+  ]);
+}
+
+/**
+ * *Set Up Again*'s Git identity, inside the box as its user (B30): `git config --global` of the box home sets
+ * `user.name` to `userName` and `user.email` to `email`, and removes one passed as "" (no value, as at creation: no
+ * entry); nothing else of the box's Git configuration changes. Both values come as arguments, never as part of the
+ * script, and after `--`, so none reads as an option. The plugin never writes into the home itself once the box has
+ * had it. Pure.
+ */
+export function podmanGitIdentityArgv(name: string, userName: string, email: string): PodmanArgv {
+  return podman([
+    "exec",
+    `--user=${BOX_USER}`,
+    containerName(name),
+    "sh",
+    "-c",
+    'set -e; for key in name email; do if [ "$key" = name ]; then value=$1; else value=$2; fi; if [ -n "$value" ]; then git config --global -- "user.$key" "$value"; else git config --global --unset-all -- "user.$key" || [ $? -eq 5 ]; fi; done',
+    "sh",
+    userName,
+    email,
   ]);
 }
 

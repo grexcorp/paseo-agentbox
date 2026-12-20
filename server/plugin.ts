@@ -251,16 +251,18 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // lifetime's; the stop kills its runs under way and keeps new ones from starting.
   const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
   const boxes = new BoxSource({ command: boxCommand, log, now });
-  // Creating and deleting a built-in box: the CA file is the one launches get now.
+  const boxImage = new BoxImage({ command: boxCommand, data, log, now });
+  // Creating, setting up again and deleting a built-in box: the CA file is the one launches get now; Set Up Again
+  // builds the image through the image line's build.
   const builtInBoxes = new BuiltInBoxes({
     command: boxCommand,
     data,
+    image: boxImage,
     daemonEnv,
     caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
     log,
   });
   const boxActions = new BoxActions({ command: boxCommand, builtIn: builtInBoxes, log, now });
-  const boxImage = new BoxImage({ command: boxCommand, data, log, now });
   // The hardened starter, from the daemon's environment only; decides the wrap of every start of the launch hooks.
   const launchWrap = new LaunchWrap({ daemonEnv, log });
   const workspaces = new Map<string, WorkspaceInfo>();

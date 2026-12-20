@@ -1,11 +1,13 @@
 import {
   BAD_ARGUMENTS,
+  BUILD_FAILED,
   boxActionArgv,
   STOPPED_WITH_PLUGIN,
   type BoxAction,
   type BoxActionAnswer,
   type BoxJob,
 } from "../shared/box-actions";
+import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
 import type { BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
@@ -22,6 +24,11 @@ export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
   start: 2 * 60_000,
   rm: 2 * 60_000,
 };
+/**
+ * How long *Set Up Again* may take in built-in mode (B30): the image build's limit, then a set up's. A test's own
+ * `timeoutMs.renew` replaces it as it replaces the box command's.
+ */
+export const BUILT_IN_RENEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew;
 /** The most read of each of an action's two outputs, only to tell "is in use"; the rest is dropped. */
 export const BOX_ACTION_OUTPUT_BYTES = 64 * 1024;
 /** The most actions under way at once, over all boxes. */
@@ -37,7 +44,7 @@ const IN_USE = "is in use";
 export interface BoxActionsOptions {
   /** The one runner of the box command, shared with the list; it holds the stop check. */
   command: BoxCommand;
-  /** Creating and deleting a box in built-in mode; without it they fail there as *could not start*. */
+  /** Creating, setting up again and deleting a box in built-in mode; without it they fail there as *could not start*. */
   builtIn?: BuiltInBoxes;
   log: (text: LogText) => void;
   now?: () => number;
@@ -98,13 +105,19 @@ export class BoxActions {
       startedAt: new Date(this.now()).toISOString(),
       endedAt: null,
     };
-    const timeoutMs = this.options.timeoutMs?.[plan.action] ?? BOX_ACTION_TIMEOUT_MS[plan.action];
+    const timeoutMs =
+      this.options.timeoutMs?.[plan.action] ??
+      (builtIn !== undefined && plan.action === "renew"
+        ? BUILT_IN_RENEW_TIMEOUT_MS
+        : BOX_ACTION_TIMEOUT_MS[plan.action]);
     const run =
       builtIn !== undefined && plan.action === "new" && plan.project !== null
         ? builtIn.create(plan.name, plan.project, projects, timeoutMs)
         : builtIn !== undefined && plan.action === "rm"
           ? builtIn.remove(plan.name, plan.data, timeoutMs)
-          : command.run(plan.argv, { timeoutMs, maxBytes: BOX_ACTION_OUTPUT_BYTES, whenOver: "cut", stderr: true });
+          : builtIn !== undefined && plan.action === "renew"
+            ? builtIn.renew(plan.name, timeoutMs)
+            : command.run(plan.argv, { timeoutMs, maxBytes: BOX_ACTION_OUTPUT_BYTES, whenOver: "cut", stderr: true });
     const done = run.then((result) => {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
@@ -172,6 +185,7 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
   notOffered: "could not start",
   noProjectFolder: "no project folder",
+  imageBuildFailed: BUILD_FAILED,
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",

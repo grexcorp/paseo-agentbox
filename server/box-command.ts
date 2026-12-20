@@ -68,8 +68,10 @@ export type RunFailure =
   | "unavailable"
   /** The built-in way does not offer this argv (the profile list, an action not built yet): nothing started. */
   | "notOffered"
-  /** Built-in way, a new box: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
+  /** Built-in way, a new box or *Set Up Again*: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
   | "noProjectFolder"
+  /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
+  | "imageBuildFailed"
   | "cannotStart"
   /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"

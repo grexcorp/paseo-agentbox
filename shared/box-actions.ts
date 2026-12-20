@@ -176,6 +176,8 @@ export const BOX_JOB_STATES = ["running", "done", "inUse", "refused", "failed"] 
 export const BAD_ARGUMENTS = "bad arguments";
 /** A run the plugin's stop ended, or that was asked for after it began; also the runner's reason. */
 export const STOPPED_WITH_PLUGIN = "stopped with the plugin";
+/** Podman's image build ended with an exit code other than 0: of the image build, and of *Set Up Again*'s first step. */
+export const BUILD_FAILED = "build failed";
 
 /** Why a job failed: a fixed text, never anything the program printed. */
 export const BOX_JOB_FAILURES = [
@@ -189,6 +191,8 @@ export const BOX_JOB_FAILURES = [
   STOPPED_WITH_PLUGIN,
   /** Built-in way: the project is gone, its last folder is not the box name, or its folder is not one a box takes. */
   "no project folder",
+  /** Built-in way: *Set Up Again*'s image build failed; the box is left as it was. */
+  BUILD_FAILED,
 ] as const;
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
