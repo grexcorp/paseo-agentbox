@@ -8,7 +8,7 @@
 # wrapper first in its PATH and `CONTAINER_HOST` naming the socket.
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
-#          --podman-socket <socket> --node <node>
+#          --podman-socket <socket> [--update-socket <socket>] --node <node>
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -55,6 +55,7 @@ mount_root() {
 home=
 paseo=
 socket=
+update_socket=
 node=
 owner=
 roots=
@@ -65,6 +66,7 @@ while [ $# -gt 0 ]; do
     --paseo) paseo=$2 ;;
     --node) node=$2 ;;
     --podman-socket) socket=$2 ;;
+    --update-socket) update_socket=$2 ;;
     --root)
       mount_root "$2"
       this=$(stat -c %u:%g -- "$2")
@@ -102,47 +104,57 @@ done <<ROOTS
 $roots
 ROOTS
 
-# The host user's Podman socket goes to the box's uid alone: mode 600, then owned by that uid (docs/setup.md, "Box mode:
-# Podman over its socket"). paseo-daemon.sh has refused a socket in a data root already, which every box would get. Its
-# folder must be the host user's (0 here) and closed to group and others, and every folder above it root's (the
-# overflow uid here, as every other host user is: paseo-daemon.sh tells them apart before the namespace) or the host
-# user's and closed to group and others unless sticky: so no one else swaps the socket or a folder on its way for a
-# link between these checks and chmod and chown. The socket itself is the host user's, or the box's uid's from an
-# earlier start of the daemon. Every check runs before chmod and chown.
-case "$socket" in
-  *'
-'*) refuse "Box mode: the Podman socket has a line break in its path; nothing was started." ;;
-esac
-if [ ! -S "$socket" ] || [ "$(realpath -e -- "$socket")" != "$socket" ]; then
-  refuse "Box mode: the Podman socket $socket is no socket reached without links; nothing was started."
-fi
-folder=$(dirname -- "$socket")
-folder_mode=$(stat -c %a -- "$folder")
-if [ "$(stat -c %u -- "$folder")" != 0 ] || [ $((0$folder_mode & 022)) -ne 0 ]; then
-  refuse "Box mode: the folder of the Podman socket $socket is not the host user's alone to write; nothing was started."
-fi
-above=$folder
-while [ "$above" != / ]; do
-  above=$(dirname -- "$above")
-  read -r above_uid above_mode <<STAT
+# A socket of the host user goes to the box's uid alone (hand_socket <socket> <its name>): mode 600, then owned by that
+# uid (docs/setup.md, "Box mode: Podman over its socket"). paseo-daemon.sh has refused a socket in a data root already,
+# which every box would get. Its folder must be the host user's (0 here) and closed to group and others, and every
+# folder above it root's (the overflow uid here, as every other host user is: paseo-daemon.sh tells them apart before
+# the namespace) or the host user's and closed to group and others unless sticky: so no one else swaps the socket or a
+# folder on its way for a link between these checks and chmod and chown. The socket itself is the host user's, or the
+# box's uid's from an earlier start of the daemon. Every check runs before chmod and chown.
+hand_socket() {
+  case "$1" in
+    *'
+'*) refuse "Box mode: the $2 has a line break in its path; nothing was started." ;;
+  esac
+  if [ ! -S "$1" ] || [ "$(realpath -e -- "$1")" != "$1" ]; then
+    refuse "Box mode: the $2 $1 is no socket reached without links; nothing was started."
+  fi
+  folder=$(dirname -- "$1")
+  folder_mode=$(stat -c %a -- "$folder")
+  if [ "$(stat -c %u -- "$folder")" != 0 ] || [ $((0$folder_mode & 022)) -ne 0 ]; then
+    refuse "Box mode: the folder of the $2 $1 is not the host user's alone to write; nothing was started."
+  fi
+  above=$folder
+  while [ "$above" != / ]; do
+    above=$(dirname -- "$above")
+    read -r above_uid above_mode <<STAT
 $(stat -c '%u %a' -- "$above")
 STAT
-  above_mode=$((0$above_mode))
-  if { [ "$above_uid" != 0 ] && [ "$above_uid" != "$overflow" ]; } ||
-    { [ $((above_mode & 022)) -ne 0 ] && [ $((above_mode & 01000)) -eq 0 ]; }; then
-    refuse "Box mode: the folder $above above the Podman socket $socket is not root's or the host user's alone to write; nothing was started."
+    above_mode=$((0$above_mode))
+    if { [ "$above_uid" != 0 ] && [ "$above_uid" != "$overflow" ]; } ||
+      { [ $((above_mode & 022)) -ne 0 ] && [ $((above_mode & 01000)) -eq 0 ]; }; then
+      refuse "Box mode: the folder $above above the $2 $1 is not root's or the host user's alone to write; nothing was started."
+    fi
+  done
+  socket_uid=$(stat -c %u -- "$1")
+  if [ "$socket_uid" != 0 ] && [ "$socket_uid" != "$uid" ]; then
+    refuse "Box mode: the $2 $1 belongs to neither the host user nor the box's user; nothing was started."
   fi
-done
-socket_uid=$(stat -c %u -- "$socket")
-if [ "$socket_uid" != 0 ] && [ "$socket_uid" != "$uid" ]; then
-  refuse "Box mode: the Podman socket $socket belongs to neither the host user nor the box's user; nothing was started."
-fi
-# A folder on the way the box's uid cannot pass would leave the daemon without Podman: refused now, before the socket
-# changes hands, not at the first terminal.
-setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -x "$1"' sh "$folder" ||
-  refuse "Box mode: the box's user cannot reach the Podman socket $socket; nothing was started."
+  # A folder on the way the box's uid cannot pass would leave the daemon without the socket: refused now, before the
+  # socket changes hands, not at its first use.
+  setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -x "$1"' sh "$folder" ||
+    refuse "Box mode: the box's user cannot reach the $2 $1; nothing was started."
+}
+hand_socket "$socket" "Podman socket"
+# The updater's socket (paseo-box-updater.socket), when given: the npm shim (bin/npm) finds it in
+# BOX_MODE_UPDATE_SOCKET. Both are checked before either changes hands.
+[ -z "$update_socket" ] || hand_socket "$update_socket" "update socket"
 chmod 600 -- "$socket"
 chown -h -- "$uid:$gid" "$socket"
+if [ -n "$update_socket" ]; then
+  chmod 600 -- "$update_socket"
+  chown -h -- "$uid:$gid" "$update_socket"
+fi
 
 case "$node" in
   /*) ;;
@@ -187,7 +199,7 @@ setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" &&
 # socket (podman runs remote when it is set). An own HOME for the box's uid comes with the user unit, in its own step.
 exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs \
   /usr/bin/env -i PATH="$here/bin:$(dirname "$node"):/usr/bin:/bin" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh \
-  CONTAINER_HOST="unix://$socket" \
+  CONTAINER_HOST="unix://$socket" BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
   BOX_MODE_GIT_ROOTS="$roots" \
   "$paseo" daemon run --home "$home"

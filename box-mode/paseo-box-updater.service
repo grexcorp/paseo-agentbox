@@ -1,0 +1,17 @@
+# Box mode's updater (paseo-updater.mjs), the host user's side of Paseo's update button, started by
+# paseo-box-updater.socket on the first request. Replace @NODE@ (node, absolute; npm beside it), @LIB@ (a folder of
+# the host user's that holds copies of paseo-updater.mjs, apply-patch.mjs and allocator-sha256.txt; never the plugin's
+# folder in PASEO_HOME, which the boxes' user may write) and @PREFIX@ (the npm prefix of Paseo's install). The
+# updater refuses to start when one of them can be changed by anyone but root and the host user.
+[Unit]
+Description=Paseo box mode: updater of Paseo's install
+
+[Service]
+Type=simple
+ExecStart=@NODE@ @LIB@/paseo-updater.mjs --prefix @PREFIX@
+UMask=0022
+NoNewPrivileges=yes
+MemoryMax=1536M
+TasksMax=256
+Restart=on-failure
+RestartSec=5

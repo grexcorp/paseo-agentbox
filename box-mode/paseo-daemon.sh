@@ -7,6 +7,7 @@
 #
 # Usage: paseo-daemon.sh --home <PASEO_HOME> --root <data root> [--root <data root> ...] --paseo <paseo program>
 #          --podman-socket <socket of the host user's `podman system service`>
+#          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
 # Takes nothing from the plugin's settings. Starts only a Paseo patched for box mode (apply-patch.mjs) that no one but
 # root and the host user can change. Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts
 # nothing.
@@ -34,16 +35,17 @@ STAT
     { [ $((alone_mode & 022)) -eq 0 ] || { [ -d "$1" ] && [ ! -L "$1" ] && [ $((alone_mode & 01000)) -ne 0 ]; }; }
 }
 
-# The arguments: only these four, each with a value. They are passed on unchanged once known.
+# The arguments: only these five, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
+update_socket=
 roots=0
 root_list=
 n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
-    --home | --root | --paseo | --podman-socket) ;;
+    --home | --root | --paseo | --podman-socket | --update-socket) ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
   [ "$n" -ge 2 ] || refuse "Box mode: $1 needs a value; nothing was started."
@@ -51,6 +53,7 @@ while [ "$n" -gt 0 ]; do
     --home) home=$2 ;;
     --paseo) paseo=$2 ;;
     --podman-socket) socket=$2 ;;
+    --update-socket) update_socket=$2 ;;
     --root)
       roots=$((roots + 1))
       root_list="$root_list$2
@@ -99,34 +102,42 @@ if [ "$userns" -eq 0 ]; then
   refuse "Box mode needs user namespaces (user.max_user_namespaces is 0); nothing was started."
 fi
 
-# The daemon and what it starts reach Podman only over this socket (docs/setup.md, "Box mode: Podman over its socket").
-# paseo-daemon-ns.sh checks who owns it and hands it to the box's uid.
-case "$socket" in
-  /*) ;;
-  *) refuse "Box mode: the Podman socket $socket is not an absolute path; nothing was started." ;;
-esac
-if [ ! -S "$socket" ] || [ -L "$socket" ]; then
-  refuse "Box mode: $socket is no Podman socket (start the host user's podman system service first); nothing was started."
-fi
-# Every box runs as the boxes' uid on disk and mounts its data root, so a socket in a data root would be every box's.
-while IFS= read -r root; do
-  [ -n "$root" ] || continue
-  case "$socket" in
-    "${root%/}"/*) refuse "Box mode: the Podman socket $socket lies in the data root $root, which boxes mount; nothing was started." ;;
+# A socket the starter hands to the box's uid (check_socket <socket> <its name> <how to start its service>): an
+# absolute path to a socket, no link, in no data root (every box runs as the boxes' uid on disk and mounts its data
+# root, so a socket there would be every box's), and every folder above it root's or the host user's, closed to group
+# and others unless sticky. paseo-daemon-ns.sh checks the folders again inside the namespace, but there every host user
+# but this one shows as the overflow uid, as root does: only here is another host user's folder told apart from
+# root's. Such a user could swap a folder on the way for a link between the checks and the chmod there.
+check_socket() {
+  case "$1" in
+    /*) ;;
+    *) refuse "Box mode: the $2 $1 is not an absolute path; nothing was started." ;;
   esac
-done <<ROOTS
+  if [ ! -S "$1" ] || [ -L "$1" ]; then
+    refuse "Box mode: $1 is no $2 ($3 first); nothing was started."
+  fi
+  while IFS= read -r root; do
+    [ -n "$root" ] || continue
+    case "$1" in
+      "${root%/}"/*) refuse "Box mode: the $2 $1 lies in the data root $root, which boxes mount; nothing was started." ;;
+    esac
+  done <<ROOTS
 $root_list
 ROOTS
-# Every folder above the socket is real root's or the host user's, and closed to group and others unless sticky.
-# paseo-daemon-ns.sh checks the folders again inside the namespace, but there every host user but this one shows as the
-# overflow uid, as root does: only here is another host user's folder told apart from root's. Such a user could swap a
-# folder on the way for a link between the checks and the chmod there.
-folder=$socket
-while [ "$folder" != / ]; do
-  folder=$(dirname -- "$folder")
-  alone_to_change "$folder" ||
-    refuse "Box mode: the folder $folder above the Podman socket $socket is not root's or the host user's alone to write; nothing was started."
-done
+  folder=$1
+  while [ "$folder" != / ]; do
+    folder=$(dirname -- "$folder")
+    alone_to_change "$folder" ||
+      refuse "Box mode: the folder $folder above the $2 $1 is not root's or the host user's alone to write; nothing was started."
+  done
+}
+
+# The daemon and what it starts reach Podman only over this socket (docs/setup.md, "Box mode: Podman over its socket").
+# paseo-daemon-ns.sh checks who owns it and hands it to the box's uid.
+check_socket "$socket" "Podman socket" "start the host user's podman system service"
+# Paseo's update button reaches the host user's updater only over this one (docs/setup.md, "Box mode: Paseo's update
+# button"); without it, Paseo's own npm runs and fails, as the daemon cannot change the install.
+[ -z "$update_socket" ] || check_socket "$update_socket" "update socket" "start the host user's paseo-box-updater.socket"
 
 here=$(dirname "$(readlink -f "$0")")
 

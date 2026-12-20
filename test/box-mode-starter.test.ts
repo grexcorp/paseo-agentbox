@@ -110,6 +110,7 @@ function start(
   socketAt: SocketAt | null = A_SOCKET,
   paseoAt: (dir: string) => string = () => "/bin/false",
   hostUid?: number,
+  more: (dir: string) => string[] = () => [],
 ): { status: number | null; stderr: string; podmanCalled: boolean } {
   assert.ok(existsSync(STARTER), `the starter ${STARTER} is missing`);
   const dir = mkdtempSync(join(tmpdir(), "pn01-starter-"));
@@ -135,7 +136,7 @@ function start(
   const socket = socketAt === null ? [] : ["--podman-socket", socketAt(dir)];
   const r = spawnSync(
     STARTER,
-    ["--home", join(dir, "home"), "--root", join(dir, "projects"), "--paseo", paseoAt(dir), ...socket],
+    ["--home", join(dir, "home"), "--root", join(dir, "projects"), "--paseo", paseoAt(dir), ...socket, ...more(dir)],
     {
       encoding: "utf8",
       env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys },
@@ -286,6 +287,81 @@ test("starter: a Podman socket in a data root refuses the start with its sentenc
     /^Box mode: the Podman socket \S+\/projects\/\.podman\/podman\.sock lies in the data root \S+\/projects, which boxes mount; nothing was started\.\n$/,
   );
   assert.equal(r.podmanCalled, false);
+});
+
+test("starter: an update socket that is missing, a plain file, a link, a relative path or in a data root refuses the start, nothing started", () => {
+  const cases: { name: string; at: SocketAt; sentence: RegExp }[] = [
+    {
+      name: "missing",
+      at: (dir) => join(dir, "update.sock"),
+      sentence:
+        /^Box mode: \S+update\.sock is no update socket \(start the host user's paseo-box-updater\.socket first\); nothing was started\.\n$/,
+    },
+    {
+      name: "a plain file",
+      at: (dir) => {
+        writeFileSync(join(dir, "update.sock"), "");
+        return join(dir, "update.sock");
+      },
+      sentence: /^Box mode: \S+update\.sock is no update socket/,
+    },
+    {
+      name: "a link to a socket",
+      at: (dir) => {
+        symlinkSync(makeSocket(join(dir, "real.sock")), join(dir, "update.sock"));
+        return join(dir, "update.sock");
+      },
+      sentence: /^Box mode: \S+update\.sock is no update socket/,
+    },
+    {
+      name: "a relative path",
+      at: () => "update.sock",
+      sentence: /^Box mode: the update socket update\.sock is not an absolute path; nothing was started\.\n$/,
+    },
+    {
+      name: "in a data root",
+      at: (dir) => {
+        mkdirSync(join(dir, "projects"), { recursive: true });
+        return makeSocket(join(dir, "projects", "update.sock"));
+      },
+      sentence:
+        /^Box mode: the update socket \S+\/projects\/update\.sock lies in the data root \S+\/projects, which boxes mount; nothing was started\.\n$/,
+    },
+  ];
+  for (const { name, at, sentence } of cases) {
+    const r = start(GOOD, A_SOCKET, paseoInstall, undefined, (dir) => ["--update-socket", at(dir)]);
+    assert.equal(r.status, REFUSED, name);
+    assert.match(r.stderr, sentence, name);
+    assert.equal(r.podmanCalled, false, name);
+  }
+});
+
+test("starter: an update socket in a folder others may write refuses the start, the socket unchanged, nothing started", () => {
+  let socket = "";
+  const r = start(GOOD, A_SOCKET, paseoInstall, undefined, (dir) => {
+    const open = join(dir, "open");
+    mkdirSync(open);
+    chmodSync(open, 0o777);
+    socket = makeSocket(join(open, "update.sock"));
+    chmodSync(socket, 0o755);
+    return ["--update-socket", socket];
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: the folder \S+\/open above the update socket \S+\/open\/update\.sock is not root's or the host user's alone to write; nothing was started\.\n$/,
+  );
+  assert.equal(r.podmanCalled, false);
+  assert.equal(statSync(socket).mode & 0o777, 0o755);
+});
+
+test("starter: a good update socket passes its checks and the daemon's start goes on", () => {
+  const r = start(GOOD, A_SOCKET, paseoInstall, undefined, (dir) => [
+    "--update-socket",
+    makeSocket(join(dir, "update.sock")),
+  ]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.podmanCalled, true);
 });
 
 test("starter: a CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally", () => {
