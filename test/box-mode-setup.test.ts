@@ -376,15 +376,6 @@ test("setup: an old unit that was not enabled is started on the way back, not en
   assert.deepEqual(old, [`systemctl --user stop ${OLD_UNIT}`, `systemctl --user start ${OLD_UNIT}`]);
 });
 
-test("setup: off leaves Paseo's files alone when Paseo changed since the patch (an update)", () => {
-  const m = machine();
-  assert.equal(setup(m, onArgs(m)).status, 0);
-  const updated = join(m.server, "dist", "server", "server", PATCHED_FILES[0]!);
-  writeFileSync(updated, "// a newer Paseo\n");
-  assert.equal(setup(m, ["off"]).status, 0);
-  assert.equal(readFileSync(updated, "utf8"), "// a newer Paseo\n");
-});
-
 test("setup: a setup.sh that others may change is refused before it reads anything beside it", () => {
   const m = machine();
   const copy = join(m.dir, "open-box-mode");

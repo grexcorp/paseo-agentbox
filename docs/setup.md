@@ -648,7 +648,6 @@ unit runs again.
 
 **`off`** stops, disables and removes the new units, hands `PASEO_HOME` back to you (with what the daemon made there),
 puts back each value of the config and the settings that still holds what `on` set (one you changed since stays),
-removes the credential copies, puts Paseo's five files back as they were before the patch (unless Paseo was updated
-since: the update patched it anew), removes the CLI link and the copies, and starts the old unit (enabled again if it
+removes the credential copies, puts Paseo's five files back as they were before the patch, removes the CLI link and the copies, and starts the old unit (enabled again if it
 was). Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.

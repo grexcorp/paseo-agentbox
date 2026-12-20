@@ -405,7 +405,7 @@ Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fa
 and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names;
 run again, it changes nothing. A step that fails, or a signal, puts back everything `on` did and starts the old unit
 again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
-host user's again, config and settings, Paseo's patched files unless Paseo changed since, the CLI link and the copies
+host user's again, config and settings, Paseo's patched files, the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. It runs only from a folder
 no one but root and the host user can change. On a real host, the daemon after `on`
 runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
@@ -426,8 +426,7 @@ as the host user with its data.
   "setup: a paseo of its own where the CLI wrapper's link goes refuses with its sentence, nothing changed", "setup: an
   old unit with a backslash refuses with its sentence, nothing changed", "setup: a data root in PASEO_HOME refuses
   with its sentence, nothing changed", "setup: a credential file it cannot read refuses with its sentence, nothing
-  changed", "setup: an old unit that was not enabled is started on the way back, not enabled", "setup: off leaves
-  Paseo's files alone when Paseo changed since the patch (an update)", "setup: a setup.sh that others may change is
+  changed", "setup: an old unit that was not enabled is started on the way back, not enabled", "setup: a setup.sh that others may change is
   refused before it reads anything beside it" in `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
   `test/box-mode-apply-patch.test.ts`

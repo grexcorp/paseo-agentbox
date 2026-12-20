@@ -77,12 +77,8 @@ do_off() {
     podman unshare chown -R -h 0:0 "$home"
   fi
   "$node" "$here/setup-config.mjs" off --home "$home" --state "$state/config.json"
-  # Paseo's files as they were before the patch, only while the install is still the one patched: after an update
-  # (the updater installs a newer Paseo, patched anew) the old files do not belong to it.
   if [ -d "$state/patch-backup" ]; then
-    if [ "$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)" = "${patched_sum:-}" ]; then
-      cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
-    fi
+    cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
     rm -rf -- "$state/patch-backup"
   fi
   if [ -L "$bin/paseo" ] && [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ]; then
@@ -377,8 +373,6 @@ step="patch Paseo"
 sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
 if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
   "$node" "$here/apply-patch.mjs" --backup "$state/patch-backup" "$server" >/dev/null
-  # `off` puts the backup back only over this very patch, not over a Paseo updated since.
-  printf 'patched_sum=%s\n' "$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)" >>"$state/setup.env"
 fi
 
 step="write the units"
