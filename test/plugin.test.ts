@@ -721,6 +721,14 @@ const SHIPPED_PACKAGES = new Set([
 const CHILD_RUN = "server/child-run.ts";
 /** The only modules that use `CHILD_RUN`: the box command's runner (B13) and the runner of Paseo's CLI (PC7). */
 const CHILD_RUN_USERS = new Set(["server/box-command.ts", "server/paseo-cli.ts"]);
+/**
+ * The one shipped file that may import `child_process` besides `CHILD_RUN`: box mode's updater, which runs never in the
+ * daemon but as the host user's own program (a systemd user unit), and must start npm. The daemon's code never loads
+ * it ("source check: no file of the daemon's code loads box mode's updater").
+ */
+const HOST_UPDATER = "box-mode/paseo-updater.mjs";
+/** A module name that leads to `HOST_UPDATER`. */
+const HOST_UPDATER_MODULE = /(^|\/)paseo-updater(\.[cm]?[jt]sx?)?$/;
 /** A module name that leads to `CHILD_RUN`. */
 const CHILD_RUN_MODULE = /(^|\/)child-run(\.[cm]?[jt]sx?)?$/;
 /** Names that run code made from a text (`eval`, `Function`) or load a built-in past the allowlist (`getBuiltinModule`). */
@@ -895,7 +903,7 @@ function shippedCodeBreaks(file: string, code: string): string[] {
       if (node.text.startsWith("./") || node.text.startsWith("../")) return false;
       if (!isBuiltin(node.text)) return !SHIPPED_PACKAGES.has(node.text) && !importsTypesOnly(node);
       const name = node.text.replace(/^node:/, "");
-      if (name === "child_process") return file !== CHILD_RUN || !importsOnlySpawn(node);
+      if (name === "child_process") return (file !== CHILD_RUN && file !== HOST_UPDATER) || !importsOnlySpawn(node);
       return !SHIPPED_BUILTINS.has(name);
     }
     if (ts.isCallExpression(node) && isModuleLoad(node))
@@ -962,6 +970,33 @@ test("source check: the shipped code imports only the allowed built-ins and pack
     (n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "spawn",
   );
   assert.equal(spawns.length, 1);
+});
+
+test("source check: no file of the daemon's code loads box mode's updater", () => {
+  const daemon = shippedSources().filter(
+    ([file]) => file.startsWith("server/") || file.startsWith("shared/") || file === "index.server.ts",
+  );
+  assert.ok(daemon.some(([file]) => file === "index.server.ts"));
+  const loads = daemon.flatMap(([file, code]) => {
+    const source = parseSource(file, code);
+    return (
+      nodesIn(source)
+        // A module loaded by a name made at run time is refused by the check of the shipped code already.
+        .filter((node) => ts.isStringLiteralLike(node) && isModuleName(node) && HOST_UPDATER_MODULE.test(node.text))
+        .map((node) => `${file}: ${node.getText()}`)
+    );
+  });
+  assert.deepEqual(loads, []);
+  // The check finds each way to load it.
+  const found = (code: string) =>
+    nodesIn(parseSource("server/x.ts", code)).filter(
+      (node) => ts.isStringLiteralLike(node) && isModuleName(node) && HOST_UPDATER_MODULE.test(node.text),
+    ).length;
+  assert.equal(found('import { createUpdater } from "../box-mode/paseo-updater.mjs";'), 1);
+  assert.equal(found('export * from "../box-mode/paseo-updater";'), 1);
+  assert.equal(found('const u = await import("../box-mode/paseo-updater.mjs");'), 1);
+  assert.equal(found('const u = require("../box-mode/paseo-updater.mjs");'), 1);
+  assert.equal(found('import { x } from "./paseo-updater-text";'), 0);
 });
 
 test("source check of the log lines: it finds each way to the console or process output", () => {

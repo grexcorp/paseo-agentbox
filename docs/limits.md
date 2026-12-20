@@ -97,12 +97,26 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
   same way. In box mode no link on a data root is followed (`nosymfollow`), so nothing outside is copied.
 
-In box mode, two things of the app do not work:
+In box mode, checking a pull request out into a worktree does not work: Paseo needs the GitHub CLI (`gh`) for it,
+and the git wrapper allows no transport (docs/security.md, "Box mode: Paseo's own Git").
 
-- Checking a pull request out into a worktree: Paseo needs the GitHub CLI (`gh`) for it, and the git wrapper allows
-  no transport (docs/security.md, "Box mode: Paseo's own Git").
-- Paseo's update button: it runs npm as the daemon, which cannot change the Paseo install (docs/setup.md, "Box mode: a
-  Paseo patched for it"). Update and patch Paseo yourself.
+Paseo's update button works in box mode only through box mode's updater (docs/setup.md, "Box mode: Paseo's update
+button"); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:
+
+- It updates only to `latest` or a release `x.y.z` that the registry names, never below Paseo 0.19.0 (the oldest the
+  box-mode patch fits, `FLOOR` in `box-mode/paseo-updater.mjs`) and never below the installed version. A nightly only
+  with `--allow-nightly` in the unit; Paseo's button asks for `latest`, so a nightly installed by hand refuses the
+  button's update as a downgrade.
+- It refuses a version the patch does not fit or whose patched port allocator is not in
+  `box-mode/allocator-sha256.txt`: until the plugin follows a new Paseo, the button shows that refusal.
+- One request at a time, one line of at most 64 bytes, read within 5 s, 240 s for one update (Paseo waits 300 s), at
+  most 30 requests a minute (the button sends three), at most 4 connections at once; the unit holds the updater to
+  1536 MiB of memory and 256 tasks.
+- npm runs the install scripts of that version's packages as the host user, as an update by hand does.
+- The swap needs `mv --exchange` (GNU coreutils 9.5 or later, Linux 3.15), and the stage and the install on one file
+  system (the stage lies in the npm prefix). Without it the update is refused and nothing changes.
+- A worker of the daemon restarted from the files on disk runs the new version right away, without the starter's
+  check; the updater has checked the same allocator before the swap.
 
 The launch wrap itself:
 

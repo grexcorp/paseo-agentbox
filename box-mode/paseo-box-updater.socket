@@ -1,0 +1,16 @@
+# The socket of box mode's updater (paseo-updater.mjs, docs/setup.md, "Box mode: Paseo's update button"): a user unit
+# of the host user. Install it with paseo-box-updater.service, @SOCKET@ replaced by the socket's absolute path, in a
+# folder of the host user's that the boxes' user may pass and no one else may write (as the Podman socket's). Mode 600
+# for the host user; box mode's starter hands it to the boxes' uid alone (`--update-socket`). systemd keeps it open
+# while the updater restarts, so the boxes' uid keeps it until the socket unit itself restarts.
+[Unit]
+Description=Paseo box mode: socket of the updater of Paseo's install
+
+[Socket]
+ListenStream=@SOCKET@
+SocketMode=0600
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

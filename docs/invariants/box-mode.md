@@ -2,7 +2,8 @@
 
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
-`box-mode/check-starter.mjs`
+`box-mode/check-starter.mjs`, `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
+`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -11,7 +12,8 @@ Every `git` the daemon starts runs through the git wrapper under Landlock (docs/
 own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
 `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
-`test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts` and `test/box-mode/portscript-paths.test.ts`
+`test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`
+and `test/box-mode/paseo-update.test.ts`
 (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
@@ -282,3 +284,55 @@ names nothing hardened, and the daemon starts.
   nothing more" in `test/box-mode-starter.test.ts`
 - "box mode: the daemon gets the box starter the unit names, and no hardened path the check outside did not find" in
   `test/box-mode/files.test.ts`
+
+### BM16
+
+Box mode's updater changes Paseo's install only to the exact release the registry names for `latest` or a release
+`x.y.z` (a nightly only when the unit allows it), not below the oldest Paseo the patch fits and not below the
+installed one, and only once that version is installed in a stage, patched, and its patched allocator's sha256 is on
+the allowlist; then with one rename. Any other line, a refused version, a patch that does not fit, an allocator off
+the allowlist, a request past its deadline: code 1, one sentence, the install unchanged, no stage left. One request
+at a time, a line of at most 64 bytes, a number of requests a minute.
+
+**Test:**
+
+- "updater: install latest installs the exact version into a stage, patches it, checks its hash and swaps it in",
+  "updater: the installed version again changes nothing and says it is up to date", "updater: anything but ls and a
+  version ends with code 1, a sentence, nothing changed and no stage left", "updater: a registry that names a nightly
+  or no single version for latest is refused, nothing installed", "updater: a nightly is taken only when the unit
+  allows nightlies, and still no downgrade", "updater: a patched allocator not on the allowlist is refused in one
+  sentence, the install unchanged, no stage left", "updater: a version the patch does not fit is refused, the install
+  unchanged, no stage left", "updater: a second request while an install runs is refused; the first completes",
+  "updater: an install past the deadline is stopped, npm killed, the install unchanged, no stage left", "updater: more
+  requests in a minute than the limit are refused", "updater: a connection that sends no line in time, or none at all,
+  gets a refusal", "updater: a stage left by a stop in between is removed when it starts", "updater: a program of the
+  install that leaves npm's process group holds neither the deadline nor the next request", "updater: connections left
+  half-open after their answer do not use up the connection limit" in `test/box-mode-updater.test.ts`
+- "box mode update: the updater takes nothing but a version from the boxes' uid, nothing changes, no stage left",
+  "box mode update: the button with a patched allocator off the allowlist shows the refusal in one sentence, nothing
+  changes", "box mode update: the button updates through the unit, the daemon runs the patched new version, the
+  starter starts it" in `test/box-mode/paseo-update.test.ts`
+
+### BM17
+
+Only Paseo's two update calls reach the updater, and only from the boxes' uid: the daemon's `npm` (the shim, first in
+its `PATH`) sends `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@<spec>` as one line each to the socket
+the starter names, and runs every other `npm` call, and every call without that socket, as the next `npm` on `PATH`,
+unchanged. The starter checks the updater's socket as the Podman socket (absolute, no link, in no data root, below
+folders only root or the host user may write) and hands it to the boxes' uid alone; the updater runs as the host
+user's unit with memory and task limits.
+
+**Test:**
+
+- "npm shim: Paseo's ls and install go to the updater as one line each, its answer is npm's output and exit code",
+  "npm shim: a version with backslashes reaches the updater unchanged, as its own line",
+  "npm shim: the updater's refusal reaches Paseo as npm's error and exit code", "npm shim: every other npm call runs
+  the next npm on PATH unchanged, with its exit code", "npm shim: without BOX_MODE_UPDATE_SOCKET, Paseo's install
+  runs the next npm on PATH unchanged", "npm shim: an updater that is not reachable fails visibly, the real npm not
+  run" in `test/box-mode-npm-shim.test.ts`
+- "starter: an update socket that is missing, a plain file, a link, a relative path or in a data root refuses the
+  start, nothing started", "starter: an update socket in a folder others may write refuses the start, the socket
+  unchanged, nothing started", "starter: a good update socket passes its checks and the daemon's start goes on" in
+  `test/box-mode-starter.test.ts`
+- "box mode update: the updater runs as a unit with memory and task limits, its socket only the boxes' uid reaches" in
+  `test/box-mode/paseo-update.test.ts`

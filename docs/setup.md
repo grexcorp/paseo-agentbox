@@ -423,12 +423,47 @@ The patch changes five files of `@getpaseo/server` (the allocator, and four that
 unless every anchor fits exactly and the allocator is the only file of the package's code that names `portScript`. It
 fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change it and the CLI's program; otherwise it prints one sentence, exits 78 and
-starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: it shows npm's
-error, and you update Paseo yourself (steps 2 and 3).
+starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
+mode's updater it shows npm's error, and you update Paseo yourself (steps 2 and 3). With it, the button works
+([Box mode: Paseo's update button](#box-mode-paseos-update-button)).
 
 A port script runs only behind the plugin's wrap, which the [hardened starter](#hardened-starter-optional) gives
 (`AGENT_VAULT_BOX_STARTER` in the environment of box mode's starter, which passes it on). Without it every port
 script is refused in box mode, with the error shown in the app.
+
+## Box mode: Paseo's update button
+
+Paseo's update button runs `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@latest`, and in box mode the
+daemon cannot change Paseo's install. The plugin ships an updater that runs as you and does the update for it
+(`box-mode/paseo-updater.mjs`), with a user unit and its socket (`box-mode/paseo-box-updater.service` and
+`paseo-box-updater.socket`):
+
+1. Copy `paseo-updater.mjs`, `apply-patch.mjs` and `allocator-sha256.txt` from the plugin's `box-mode/` folder into
+   one folder of your own, as for the CLI wrapper above (`podman unshare cp <the three files>
+   ~/.local/lib/paseo-box/`): never use them where the plugin is installed, in `PASEO_HOME`, which the boxes' user may
+   write, while the updater runs as you. Copy them again after each update of the plugin.
+2. Copy the two unit files into `~/.config/systemd/user/` and fill in the paths: `@NODE@` your `node` (absolute; the
+   updater runs the `npm` beside it), `@LIB@` the folder of step 1, `@PREFIX@` the npm prefix of Paseo's install
+   (`npm prefix -g`), `@SOCKET@` the socket, in a folder of yours that the boxes' user may pass and no one else may
+   write, as for the Podman socket (for example `~/.local/share/paseo-box/update.sock`).
+3. `systemctl --user daemon-reload && systemctl --user enable --now paseo-box-updater.socket`.
+4. Start box mode's starter with `--update-socket <socket>` as well.
+
+The starter checks the socket as it checks the Podman socket, gives it mode 600 and hands it to the boxes' user, and
+names it to the daemon's `npm`, which is the shim `box-mode/bin/npm`, first in the daemon's `PATH`. The shim sends
+only Paseo's two update calls to the updater, as one line each (through `box-mode/update-client.mjs`); every other
+`npm` runs the real npm unchanged. The
+updater asks the registry for the exact version, installs it into a stage beside the install, patches it, checks the
+patched allocator against `allocator-sha256.txt`, and only then swaps it in with one rename. Paseo restarts its worker
+on the new version. Anything else changes nothing, and the app shows the reason in one sentence. What it refuses and
+its limits: [Limits](limits.md#boxes-what-paseo-runs-on-the-host); what the daemon can and cannot do through it:
+[Security](security.md#box-mode-paseos-update-button).
+
+The updater refuses to start (exit 78, in the unit's journal) when its own files, the install or a folder above them
+can be changed by anyone but root and you, and when it is not started by its socket unit. A stage left by a stop in
+between is removed at its next start. systemd keeps the socket while the updater restarts; after a restart of the
+socket unit, restart the daemon, as for the Podman socket. `--allow-nightly` in the unit's `ExecStart` lets it take
+nightlies; `--registry <url>` takes another registry.
 
 ## Box mode: Podman over its socket
 
