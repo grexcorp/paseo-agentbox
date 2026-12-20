@@ -1,4 +1,4 @@
-import { anySignal, Lifetime } from "./lifetime";
+import { anySignal, Lifetime, type Registration } from "./lifetime";
 import type { Deadline } from "./deadline";
 import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
@@ -112,6 +112,12 @@ export interface PluginDeps {
   claudeAwaited?: (step: string) => void | Promise<void>;
   /** Replaces the Switchboard part, for tests. */
   switchboard?: typeof createSwitchboard;
+  /**
+   * For tests: gets the registration the plugin's upkeep runs under (its `own` with the stop) and answers what sets the
+   * upkeep's timer (`every`), so a test runs the upkeep by hand (the model of `test/session-model.ts` does, on its
+   * `time` events); the registration's own `every` by default.
+   */
+  upkeep?: (registration: Registration) => Pick<Registration, "every">;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -993,7 +999,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   );
 
-  const upkeep = stop.own("begin", () => stopUpkeep());
+  const upkeepRegistration = stop.own("begin", () => stopUpkeep());
+  const upkeep = deps.upkeep?.(upkeepRegistration) ?? upkeepRegistration;
   const stopUpkeep = upkeep.every(deps.pruneIntervalMs ?? 30_000, () => {
     manager.prune();
     refreshCaIfDue(connection?.settings ?? null);
