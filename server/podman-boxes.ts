@@ -4,6 +4,7 @@ import { posix } from "node:path";
 import { previewAddress } from "../shared/boxes";
 import type { BoxCommandArgv } from "./box-command";
 import { BOX_IMAGE, IMAGE_EXISTS_ARGV, podmanImageArgv } from "./box-image";
+import type { SeccompProfilePath } from "./box-seccomp";
 
 /*
  * The built-in Podman way: what the box command's argv means when the daemon names no box command, as Podman's argv,
@@ -173,12 +174,14 @@ export interface BoxSetup {
    */
   readOnly: readonly ReadOnlyMount[];
   port: number;
+  /** The box's seccomp profile as `server/box-seccomp.ts` wrote it; every box runs with it (B31). */
+  seccomp: SeccompProfilePath;
 }
 
 /** Podman's argv that creates and starts the box `setup` names, from `BOX_IMAGE`. Pure. */
 export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
-  const { name, project, home, readOnly, port } = setup;
-  const paths = [project, home, ...readOnly.flatMap(({ source, target }) => [source, target])];
+  const { name, project, home, readOnly, port, seccomp } = setup;
+  const paths = [project, home, seccomp, ...readOnly.flatMap(({ source, target }) => [source, target])];
   for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
   if (previewAddress(port) === null) throw new Error("not a preview port");
   return podman([
@@ -188,6 +191,8 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     `--label=${BOX_LABEL}=${name}`,
     `--label=${PREVIEW_PORT_LABEL}=${port}`,
     ...BOX_OPTIONS,
+    "--security-opt",
+    `seccomp=${seccomp}`,
     `--publish=127.0.0.1:${port}:${port}`,
     `--env=PREVIEW_URL=http://127.0.0.1:${port}`,
     `--env=HOME=${BOX_HOME}`,

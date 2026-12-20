@@ -38,7 +38,7 @@
     "format:check": "prettier --check .",
     "test": "node scripts/test.mjs",
     "test:touched": "scripts/locked.sh node scripts/test-touched.mjs",
-    "test:box-mode": "node scripts/box-mode-dev-paseo.mjs && node --import tsx --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs --test-reporter-destination=stdout 'test/box-mode/*.test.ts'",
+    "test:box-mode": "node scripts/box-mode-dev-paseo.mjs && node --import tsx --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs --test-reporter-destination=stdout --test-reporter=./scripts/gh-durations.mjs --test-reporter-destination=stdout 'test/box-mode/*.test.ts'",
     "smoke": "node --import tsx scripts/smoke.ts",
     "smoke:live": "node --import tsx scripts/smoke-live.ts",
     "build:check": "node scripts/compile-check.mjs",

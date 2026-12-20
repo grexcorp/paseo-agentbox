@@ -9,7 +9,7 @@ npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures
-npm run test:box-mode # the real daemon in box mode against a real rootless Podman box (test/box-mode/); CI's job box-mode, not npm test
+npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode, not npm test
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check); CI runs the same parts in parallel jobs
@@ -47,7 +47,8 @@ test fail is only for a new test that guards a rule, and only in the code that t
 
 When CI fails, reproduce the failure locally and fix it there. `npm test` names each failing test also as an error
 annotation of its job (`scripts/gh-annotations.mjs`), which the checks API returns where the job log cannot be read; for a red random test it also names the seed, the
-stress round and the first violation. Once a pull request is ready to merge, add follow-ups
+stress round and the first violation. `npm run test:box-mode` also names each test's time in one notice annotation
+(`scripts/gh-durations.mjs`). Once a pull request is ready to merge, add follow-ups
 as a new pull request rather than pushing to it.
 
 Everything on GitHub (issues, pull requests, comments, reports) is written in English, whatever language the

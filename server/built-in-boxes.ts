@@ -7,6 +7,7 @@ import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
+import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
@@ -264,6 +265,9 @@ export class BuiltInBoxes {
     const checked = await this.projectFolder(name, project);
     if (!checked.ok) return checked;
     const { ownedByDaemon } = checked;
+    // The profile first: without it nothing is run, no box made (B31).
+    const seccomp = await this.seccomp();
+    if (typeof seccomp !== "string") return seccomp;
 
     // Without the image no box can run: nothing is given to the box's user then.
     const image = await this.step(podmanImageExistsArgv(), left);
@@ -294,7 +298,7 @@ export class BuiltInBoxes {
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
     const readOnly = [...(await this.uploads()), ...ca];
-    const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port }), left);
+    const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
 
     const history = this.historyLink(name, project);
@@ -369,6 +373,10 @@ export class BuiltInBoxes {
       return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
 
+    // The profile before any step: without it the box is left as it was (B31).
+    const seccomp = await this.seccomp();
+    if (typeof seccomp !== "string") return seccomp;
+
     // The new image first: a build that fails leaves the box as it was. A build under way is joined.
     const failure = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
       resolve: "timed out" as const,
@@ -384,7 +392,7 @@ export class BuiltInBoxes {
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
     const readOnly = [...(await this.uploads()), ...ca];
-    const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port }), left);
+    const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
 
     const changes = await this.gitIdentity();
@@ -470,6 +478,12 @@ export class BuiltInBoxes {
       return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
     }
     return done();
+  }
+
+  /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */
+  private async seccomp(): Promise<SeccompProfilePath | (RunResult & { ok: false })> {
+    const path = await writeSeccompProfile(this.options.data);
+    return path ?? { ok: false, kind: "cannotStart", reason: outside(SECCOMP_MISSING) };
   }
 
   /** Runs one Podman step: null when it ended 0, else how the job ends (1 for any other exit). */

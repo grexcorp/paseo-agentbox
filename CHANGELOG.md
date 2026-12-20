@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Boxes: every built-in box runs with the plugin's own seccomp profile, Podman's default with new namespaces blocked
+  (`unshare`, `clone3`, and `clone` with a namespace flag). A sandbox inside the box, Claude Code's `bwrap` among
+  them, no longer starts there: the box is the sandbox. Without the profile no box is made. A box made before gets
+  the profile only with *Set Up Again* (Security, "Seccomp profile of the boxes"; Limits, "Inside a built-in box";
+  invariant B31).
 - Box mode: *Create Box* and *Delete Box* work without a box command. The starter's new `--box-homes <data root>`
   names the folder for the boxes' homes (one of its `--root`s, never in or above `PASEO_HOME` or another root, and
   never writable by Paseo's git) and tells the plugin
