@@ -244,7 +244,8 @@ version on; an older Podman refuses it and every build fails.
 - **Up to date** means the box runs the image of this plugin version: its name is
   `localhost/paseo-agent-vault-box:<plugin version>`, so after an update of the plugin every box shows *Update
   available* until it is set up again from the new image.
-- **Agents in the box:** Claude Code and Codex are tested; other providers are untested.
+- **Agents in the box:** Claude Code and Codex are tested; other providers are untested. Claude Code's own sandbox
+  does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as jobs with the limits of
   [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
   shown or logged. A running agent or terminal does not stop a *Stop* yet.

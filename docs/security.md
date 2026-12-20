@@ -121,7 +121,7 @@ machine's loopback, where the box's port is published.
 
 ### Seccomp profile of the boxes
 
-Every box the plugin makes in built-in mode runs with the plugin's own seccomp profile (`server/box-seccomp.json`,
+Every box the plugin makes or sets up again in built-in mode runs with the plugin's own seccomp profile (`server/box-seccomp.json`,
 invariant B31), not Podman's default. It is Podman's default profile of `containers-common` 0.70.0 (the file
 `common/pkg/seccomp/seccomp.json` of `containers/container-libs` at the tag `common/v0.70.0`, kept as
 `test/fixtures/podman-seccomp-common-v0.70.0.json`) with exactly three changes, measured on a host:
@@ -138,11 +138,14 @@ kernel code that otherwise needs root. Without new namespaces the box itself is 
 does not start, Claude Code's (`bwrap`) among them, and is to be switched off there ([Limits](limits.md#inside-a-built-in-box)).
 
 The profile is part of the server bundle and written into the plugin's data folder before each `podman run` of a box
-(*Create Box*, *Set Up Again*); `--security-opt seccomp=<that file>` is one of the box's fixed options, its path from
-the data folder alone, never from a setting, a name or a request. When the file cannot be written, no Podman step
-runs and the job fails as *could not start*, with "the box's seccomp profile could not be written, so no box was made
-without it" in the daemon log: there is never a box without the profile. Every `podman exec` into the box (the git
-wrapper, a terminal, an agent) runs under the same filter.
+(*Create Box*, *Set Up Again*); `--security-opt seccomp=<that file>` is one of the box's fixed options. Its path comes
+from the data folder alone, which the daemon's own environment places (`PASEO_HOME`) as it places every file of the
+plugin, never from a setting, a name or a request. When the file cannot be written, no box is made or replaced
+(invariant B31). Every `podman exec` into the box (the git wrapper, a terminal, an agent) runs under the same filter.
+A box made by an earlier version of the plugin keeps Podman's default profile until it is set up again.
+
+The `clone` rule reads the flags in argument 0, where x86_64 and arm64 pass them; on s390x, where they come second,
+the profile does not hold. It stays as measured; CI checks it on x86_64.
 
 In wrap mode agentbox makes the boxes and sets the same profile; that is built in agentbox, not in this plugin.
 
