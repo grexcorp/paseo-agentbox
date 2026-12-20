@@ -12,6 +12,8 @@ import {
   STARTER_ARGS,
   STARTER_REFUSED,
   starterLine,
+  WRAP_CONFLICT,
+  WRAP_CONFLICT_REASON,
   starterMode,
 } from "../server/launch-wrap";
 import { REFUSAL, type FileFacts, type PartFacts, type ProgramCheck } from "../server/program-check";
@@ -49,10 +51,20 @@ beforeEach(() => {
 /** A safe PATH for the daemon: the check takes in every folder of it, as the starter gets the daemon's PATH. */
 const PATH = nodeFolder();
 
-/** The plugin with a session for project prj-a (workspace ws-a), on `daemonEnv`; stopped after the test. */
-function start(t: TestContext, daemonEnv: NodeJS.ProcessEnv, settings: Record<string, unknown> = {}) {
+/**
+ * The plugin with a session for project prj-a (workspace ws-a), on `daemonEnv`; stopped after the test. `other` adds
+ * another plugin's launch hooks to the fake host before the vault's (`first`) or after them (`last`): Paseo runs the
+ * plugins in order, each getting the request the one before returned.
+ */
+function start(
+  t: TestContext,
+  daemonEnv: NodeJS.ProcessEnv,
+  settings: Record<string, unknown> = {},
+  other?: { order: "first" | "last"; wrap: readonly string[] | null },
+) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+  if (other?.order === "first") otherPlugin(h, other.wrap);
   const logs: string[] = [];
   const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
@@ -65,7 +77,24 @@ function start(t: TestContext, daemonEnv: NodeJS.ProcessEnv, settings: Record<st
     claudeProbe: async () => ({ status: 200, headers: {} }),
   });
   t.after(() => stopOnManualClock(stop, advance));
+  if (other?.order === "last") otherPlugin(h, other.wrap);
   return { h, logs };
+}
+
+/** Another plugin's wrap, an absolute path as Paseo wants. */
+const OTHER_WRAP = ["/opt/other-plugin/sandbox", "--"] as const;
+
+/**
+ * Another plugin on the fake host: in each launch hook it adds a variable of its own and, with `wrap`, starts the
+ * process behind its own wrap.
+ */
+function otherPlugin(h: ReturnType<typeof createHarness>, wrap: readonly string[] | null) {
+  for (const hook of WRAP_HOOKS)
+    h.server.addHook(hook, (async ({ request }: { request: Record<string, any> }) => ({
+      ...request,
+      env: { ...request.env, OTHER_PLUGIN: "1" },
+      ...(wrap ? { wrap: [...wrap] } : {}),
+    })) as never);
 }
 
 const terminal = (over: Record<string, unknown> = {}) => ({
@@ -404,5 +433,64 @@ test("LW2: with a starter, a start that comes once the plugin's stop has begun i
       else assert.equal(await answer, undefined, name);
     }
     t.diagnostic(`${closed ? "starter" : "no starter"}: ${kept.length} handlers`);
+  }
+});
+
+test("LW5: a start that comes with another plugin's wrap starts nothing in any hook: the one sentence to Paseo, the problem under the project, no session", async (t) => {
+  const starter = starterFixture();
+  const { h, logs } = start(
+    t,
+    { [BOX_STARTER_VAR]: starter.path, PATH },
+    { onFailure: "start-without" },
+    {
+      order: "first",
+      wrap: OTHER_WRAP,
+    },
+  );
+  for (const [hook, request] of STARTS) {
+    await assert.rejects(
+      h.runHook(hook, { request: structuredClone(request) }),
+      (error: Error) => error.message === WRAP_CONFLICT,
+      label(hook, request),
+    );
+    assert.ok(logs.includes(`${hook}: another plugin set a wrap, nothing starts`), `${hook}: ${logs.join(" | ")}`);
+  }
+  assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
+  const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
+  assert.equal(status.lastError?.message, WRAP_CONFLICT_REASON);
+  assert.match(
+    WRAP_CONFLICT,
+    /^Agent Vault: another plugin starts agents in its own wrapper, so the box can't be used\. Turn that plugin off or ask whoever set up this computer\.$/,
+  );
+});
+
+test("LW5: another plugin that sets its wrap after the vault fails the start in Paseo (E220); the vault's wrap stays its own", async (t) => {
+  const starter = starterFixture();
+  const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH }, {}, { order: "last", wrap: OTHER_WRAP });
+  for (const [hook, request] of STARTS)
+    await assert.rejects(
+      h.runHook(hook, { request: structuredClone(request) }),
+      /hooks cannot change a wrap an earlier hook selected/,
+      label(hook, request),
+    );
+});
+
+test("LW5: another plugin that sets no wrap changes nothing, before or after the vault", async (t) => {
+  const starter = starterFixture();
+  for (const order of ["first", "last"] as const) {
+    const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH }, {}, { order, wrap: null });
+    for (const [hook, request] of STARTS) {
+      const out = await h.runHook(hook, { request: structuredClone(request) });
+      assert.deepEqual(out?.wrap, [starter.real, "--wrap", "--"], `${order}: ${label(hook, request)}`);
+      assert.equal(out?.env.OTHER_PLUGIN, "1", `${order}: ${label(hook, request)}`);
+    }
+  }
+});
+
+test("LW5: without a starter the vault sets no wrap, so another plugin's wrap goes through as it is", async (t) => {
+  const { h } = start(t, { PATH }, {}, { order: "first", wrap: OTHER_WRAP });
+  for (const [hook, request] of STARTS) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    assert.deepEqual(out?.wrap, [...OTHER_WRAP], label(hook, request));
   }
 });

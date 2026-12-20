@@ -144,6 +144,14 @@ test("LW4: the tab's starter line: hardened or the Stage 1 boundary calm, a refu
     assert.ok(!/hardened:/i.test(other.text), other.text);
 });
 
+test("LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every open", () => {
+  for (const starter of ["hardened", "boundary"] as const) {
+    const line = boxesView(PROJECTS, answer([box("web-shop")], { starter }), NOW).starter;
+    assert.ok(line?.hint.endsWith(BOX_TEXTS.otherWrapper), starter);
+  }
+  assert.match(BOX_TEXTS.otherWrapper, /another plugin .* its own wrapper/);
+});
+
 test("B10: without a box overview on the host: one calm note, no box data at any project", () => {
   for (const result of [answer([box("web-shop")], { available: false }), FAILED]) {
     const view = boxesView(PROJECTS, result, NOW);
