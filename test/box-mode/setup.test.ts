@@ -124,6 +124,11 @@ before(() => {
   chmodSync(base, 0o755);
   user = join(base, "user");
   mkdirSync(user, { mode: 0o755 });
+  // The folders setup makes its own below, passable for the boxes' user (podman makes ~/.local/share 700 otherwise).
+  for (const folder of [".local", ".local/share", ".local/lib"]) {
+    mkdirSync(join(user, folder), { mode: 0o755 });
+    chmodSync(join(user, folder), 0o755);
+  }
   const prefix = join(base, "prefix");
   const installed = spawnSync(
     npm,
