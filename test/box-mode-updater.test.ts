@@ -21,6 +21,7 @@ import { connect, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUpdater, FLOOR, LIMITS, type UpdaterOptions } from "../box-mode/paseo-updater.mjs";
+import { until } from "./harness";
 
 const ROOT = join(import.meta.dirname, "..");
 const DEV_SERVER = join(ROOT, "node_modules", "@getpaseo", "server");
@@ -73,6 +74,7 @@ function machine(fake: FakeNpm = {}) {
   writeFileSync(join(cli, "package.json"), JSON.stringify({ name: "@getpaseo/cli", version: INSTALLED }));
   const calls = join(dir, "calls");
   const done = join(dir, "install-done");
+  const pid = join(dir, "install-pid");
   const npm = join(dir, "npm");
   const script = `#!${process.execPath}
 const fs = require("node:fs");
@@ -92,6 +94,7 @@ if (args[0] === "view") {
   process.exit(0);
 }
 if (args[0] === "install") {
+  fs.writeFileSync(${JSON.stringify(pid)}, String(process.pid));
   const prefix = args[args.indexOf("--prefix") + 1];
   const finish = () => {
     const cli = path.join(prefix, "lib", "node_modules", "@getpaseo", "cli");
@@ -117,7 +120,7 @@ if (args[0] === "install") {
   chmodSync(npm, 0o755);
   const allowlist = join(dir, "allocator-sha256.txt");
   writeFileSync(allowlist, readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt")));
-  return { dir, prefix, cli, npm, calls, done, allowlist };
+  return { dir, prefix, cli, npm, calls, done, pid, allowlist };
 }
 
 type Machine = ReturnType<typeof machine>;
@@ -170,6 +173,16 @@ const calls = (m: Machine): string[][] =>
 const installs = (m: Machine) => calls(m).filter((args) => args[0] === "install");
 const allocatorOf = (m: Machine) =>
   join(m.cli, "node_modules", "@getpaseo", "server", "dist", "server", "server", PATCHED_FILES[0] ?? "");
+/** Whether a process `pid` still runs (a zombie left to its parent counts as gone). */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+  return !/^\d+ \(.*\) Z /.test(stat);
+}
 const sha = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 test("updater: ls answers what npm -g ls prints for the install, which Paseo's update reads", async () => {
@@ -294,7 +307,7 @@ test("updater: a second request while an install runs is refused; the first comp
   const m = machine({ installSleep: 1.5 });
   const socket = await updater(m);
   const first = ask(socket, "install latest");
-  while (installs(m).length === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+  await until(() => existsSync(m.pid), "npm's install started");
   for (const line of ["install latest", "ls"]) {
     const second = await ask(socket, line);
     assert.equal(second.code, 1, line);
@@ -313,7 +326,8 @@ test("updater: an install past the deadline is stopped, npm killed, the install 
   assert.match(reply.stderr, /the update took longer than 1 s/);
   assert.equal(version(m), INSTALLED);
   assert.deepEqual(stages(m), []);
-  await new Promise((resolve) => setTimeout(resolve, 3500));
+  const npmPid = Number(readFileSync(m.pid, "utf8"));
+  await until(() => !alive(npmPid), "npm is killed at the deadline", { timeoutMs: 2_000 });
   assert.equal(existsSync(m.done), false, "npm went on after the deadline");
 });
 

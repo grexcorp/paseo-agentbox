@@ -46,6 +46,8 @@ export interface BoxDaemon {
   /** The box's container name. */
   box: string;
   client: Client;
+  /** Connects again (after the daemon restarted its worker), replacing `client`. */
+  reconnect(): Promise<Client>;
   /** What the daemon wrote so far on stdout and stderr. */
   output(): string;
   /** Runs `script` with sh inside the box, as the box's user. */
@@ -84,13 +86,18 @@ export interface Setup {
   box?: (inBox: (script: string) => string, layout: Layout) => void;
   /** More keys of the daemon's config.json, also as a function of the layout. */
   config?: Record<string, unknown> | ((layout: Layout) => Record<string, unknown>);
+  /** Another Paseo program than the patched copy of the devDependency's (a global npm install, for the update test). */
+  paseo?: string;
+  /** More arguments for the starter. */
+  starterArgs?: string[];
 }
 
 /** Makes the layout, starts the box and the daemon, and connects. `name` tells this file's box and folder apart. */
 export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<BoxDaemon> {
   // The starter is what box mode builds: without it nothing below can run.
   assert.ok(existsSync(STARTER), `the starter ${STARTER} is missing`);
-  assert.ok(existsSync(PASEO), `the daemon ${PASEO} is missing (devDependency @getpaseo/cli)`);
+  const paseo = setup.paseo ?? PASEO;
+  assert.ok(existsSync(paseo), `the daemon ${paseo} is missing (devDependency @getpaseo/cli)`);
   sh("podman", ["--version"]);
 
   const base = mkdtempSync(join(tmpdir(), `${name}-`));
@@ -180,7 +187,19 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     );
     daemon = spawn(
       STARTER,
-      ["--home", home, "--root", projects, "--root", worktrees, "--paseo", PASEO, "--podman-socket", socket],
+      [
+        "--home",
+        home,
+        "--root",
+        projects,
+        "--root",
+        worktrees,
+        "--paseo",
+        paseo,
+        "--podman-socket",
+        socket,
+        ...(setup.starterArgs ?? []),
+      ],
       { stdio: ["ignore", "pipe", "pipe"] },
     );
     daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -190,7 +209,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     await stop();
     throw error;
   }
-  return {
+  const started: BoxDaemon = {
     base,
     projects,
     project,
@@ -200,11 +219,18 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     socket,
     box,
     client,
+    reconnect: async () => {
+      await started.client.close().catch(() => {});
+      assert.ok(daemon);
+      started.client = client = await connect(port, daemon, () => output);
+      return started.client;
+    },
     output: () => output,
     inBox,
     spawnInBox,
     stop,
   };
+  return started;
 }
 
 /** The daemon answers only once its worker is ready (`/ws` says 503 until then): tries until it does, or the starter ends. */

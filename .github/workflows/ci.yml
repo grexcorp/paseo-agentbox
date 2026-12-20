@@ -121,6 +121,17 @@ jobs:
       # (mode 750 on the image) to the checkout's node_modules/.bin/paseo.
       - name: Let the box's uid reach the checkout
         run: chmod o+x "$HOME"
+      # The updater of Paseo's update button runs as a systemd user unit (test/box-mode/paseo-update.test.ts): the
+      # runner's user gets its own user manager, which a runner without a login session lacks. The test also needs
+      # the npm registry; without either it fails with a sentence, it is never skipped.
+      - name: A systemd user manager for the runner's user
+        run: |
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 30); do [ -S "$runtime/bus" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="$runtime" systemctl --user show-environment > /dev/null
       - run: npm run test:box-mode 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
         shell: bash -o pipefail {0}
       # The job log cannot be read everywhere the checks API can: the run's last lines as one annotation.

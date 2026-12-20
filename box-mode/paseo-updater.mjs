@@ -25,10 +25,9 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const CLI = "@getpaseo/cli";
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = import.meta.dirname;
 /** The oldest Paseo the box-mode patch fits and whose patched allocator is on the allowlist. */
 export const FLOOR = "0.19.0";
 /** The registry an install comes from unless the unit names another one. */
@@ -333,7 +332,7 @@ function main(argv) {
   };
   if (!options.prefix.startsWith("/")) refuse(`--prefix ${options.prefix || "(none)"} is not an absolute path`);
   for (const path of [
-    fileURLToPath(import.meta.url),
+    import.meta.filename,
     join(HERE, "apply-patch.mjs"),
     join(HERE, "allocator-sha256.txt"),
     cliDir(options.prefix),
@@ -350,6 +349,6 @@ function main(argv) {
   );
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) {
   main(process.argv.slice(2));
 }
