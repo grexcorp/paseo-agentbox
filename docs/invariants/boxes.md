@@ -740,10 +740,13 @@ user's `user.name` and `user.email`, read again with `git config --global --get`
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
 1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
 with a log line, and with neither key to change no `exec` runs. The box mounts Paseo's worktrees folder as B29 finds
-it now, and only when that differs from the record's is the record's `worktrees` written anew, once the new box runs. No
-owner, no right, no other part of the record and no history link changes: no `unshare` and no rights `exec` run,
-and the plugin writes nothing
-into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity
+it now, and only when that differs from the record's is the record's `worktrees` written anew, once the new box runs. Once
+the new box runs, and with a project folder, the rights `exec` of B29 runs when the mark
+`<data folder>/boxes/<box>/rights` is there, which creation writes before its `run` (outside box mode, with a project
+folder) and which goes once that `exec` ends 0, at creation or here; then a missing history link is made as B29 makes
+it, and a thing at its place that is no link to the box stays; each link it cannot make is a log line, as at creation. No owner, no other part of the record
+and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
+plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
@@ -769,6 +772,10 @@ built-in mode only, that the image is built anew first and about how long that t
   (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the record names it"
   (`test/built-in-boxes.test.ts`)
+- "B30: Set Up Again of a box whose creation failed at the rights step runs that step in the box and adds the history
+  link; a box with both keeps them as they are" (`test/built-in-boxes.test.ts`)
+- "B30: Set Up Again adds a missing history link of a box made whole, leaves a thing at its place that is no link, and
+  runs no rights step; each link it cannot make is a log line, as at creation" (`test/built-in-boxes.test.ts`)
 - "B30: in built-in mode, the Set Up Again dialog says the image is built anew first and about how long that takes; a
   failed build is told by its fixed reason" (`test/boxes.view.test.ts`)
 
@@ -816,7 +823,8 @@ While such a job runs its job file stands, so no own starter goes in (invariant 
 In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) first writes
 `<data folder>/boxes/<box>/creating` with the daemon's pid; once the box is made the mark goes, a creation that ends
 otherwise leaves `missing` in it, unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
-fails leaves a box to start, never one to create again. *Delete Box* without data marks the box `missing` too (the
+fails leaves a box to start, never one to create again; its rights step and history link B30's *Set Up Again*
+makes up for. *Delete Box* without data marks the box `missing` too (the
 next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's
 folder. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
 second; one under way for another project is refused as `otherProject`, another job on the box as `busy`, and without
