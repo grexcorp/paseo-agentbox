@@ -754,6 +754,9 @@ Again* runs it from the own image its build made.
   why" (`test/own-files.test.ts`)
 - "B29 B76 box mode: a helper container reads each rules file as the host user, another copies it beside the CA's;
   the box mounts the copies read-only" (`test/own-files.test.ts`)
+- in `test/box-mode/own-files-owner.test.ts` (real Podman, a file `podman unshare chown` gave to the boxes' uid):
+  "B76 box mode: a ... the boxes' uid owns refuses the start with exit 78, nothing started", "B76: outside box mode
+  the plugin refuses ... when the boxes' uid owns the file"
 - in `test/box-mode-starter.test.ts`: "starter B76: the own Containerfile and agent rules, files no one but the host
   user can change, reach the daemon's half", "starter B76: a ... that is ... refuses the start with exit 78 and its
   sentence, nothing started", "starter B76: ... given twice refuses the start, nothing started"
