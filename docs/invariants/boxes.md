@@ -33,12 +33,18 @@ name, at most the first 1000 are kept, and kept plus skipped is the number of en
 ### B2
 
 A preview survives only as an `https:` address that URL parsing accepts, without user name or password, at most 2048
-characters, written as URL parsing writes it; checking it again keeps it.
+characters, or as a built-in box's preview: an `http:` address survives only when URL parsing writes it exactly as
+`http://127.0.0.1:<port>/` with a port of `PREVIEW_PORTS` (`shared/boxes.ts`, the one home of the range), so no other
+host (`localhost`, IPv6, `127.0.0.2`), port, path, query, fragment, user name or password gets through; another
+spelling of that same address (`127.1`, `047100`, `/a/..`) is kept as that address. A kept preview is written as URL
+parsing writes it; checking it again keeps it.
 
 **Test:**
 
-- "B2: only https previews without credentials survive"
-- "B2: a kept preview is an https address without credentials, and checking it again keeps it"
+- "B2: only https previews without credentials and a built-in box's loopback preview survive"
+- "B2: an http preview survives only as 127.0.0.1 on a preview port at its root, whatever host, port, path or user it
+  names"
+- "B2: a kept preview is an https address without credentials or a loopback preview, and checking it again keeps it"
 
 ### B3
 
@@ -131,8 +137,8 @@ directly).
 
 **Test:**
 
-- "B9: a preview shows only as an https address safePreview keeps, also when the answer bypassed the schema"
-- "B9: a preview opens only as the https address safePreview gives, checked again right before opening"
+- "B9: a preview shows only as an address safePreview keeps, also when the answer bypassed the schema"
+- "B9: a preview opens only as the address safePreview gives, checked again right before opening"
 - "B9: box fields are shown as plain text only, and links open only through openPreview"
 
 ### B10
@@ -499,7 +505,9 @@ B14's outcomes and B16's stop hold alike. The program is `podman`, a bare name l
 variables and checked by B26 before each start, never named by a setting; no shell, in `/`, with B4's variables. The
 list runs exactly `ps --all --filter label=paseo-agent-vault.box --format json`; a container is a box when it carries
 that label and its one name is `agent-vault-<label value>`, and becomes an entry of B1's form with that name, Podman's
-state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), no preview, no role, no profile and no memory;
+state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `http://127.0.0.1:<port>/` from the
+label `paseo-agent-vault.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
+entry kept), no role, no profile and no memory;
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. No profile list runs
 and `profiles` is null, without a log line. *Stop* and *Start* run exactly `stop` or `start` with the box's container
 name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. *New Box* and *Delete Box* run
@@ -573,7 +581,8 @@ outside the range counts as none), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
 escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
-user's (so a creation that failed before is made up for), then exactly `run --detach --name=agent-vault-<name> --label=paseo-agent-vault.box=<name>`,
+user's (so a creation that failed before is made up for), then exactly `run --detach --name=agent-vault-<name> --label=paseo-agent-vault.box=<name>
+--label=paseo-agent-vault.preview-port=<port>`,
 the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of

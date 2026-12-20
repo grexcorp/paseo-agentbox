@@ -202,7 +202,7 @@ export interface BoxRow {
   /** The state line with its dot (`boxLine`); null without a box and with nothing under way. */
   state: BoxLine | null;
   hint: string | null;
-  /** An https address to open, only while the box reads as running; else null. */
+  /** An address `safePreview` keeps, to open only while the box reads as running; else null. */
   preview: string | null;
   main: MainButton | null;
   notices: RowNotice[];
@@ -287,7 +287,7 @@ export interface TabProject {
 }
 
 /**
- * Opens a box's preview with `open` (Paseo's `openExternalUrl`), only as the https address
+ * Opens a box's preview with `open` (Paseo's `openExternalUrl`), only as the address
  * `safePreview` gives right now, whatever was checked before. Gives what `open` gave, or null when
  * it opened nothing.
  */

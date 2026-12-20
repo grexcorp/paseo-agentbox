@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
+import { previewAddress } from "../shared/boxes";
 import type { BoxCommandArgv } from "./box-command";
 import { BOX_IMAGE, IMAGE_EXISTS_ARGV, podmanImageArgv } from "./box-image";
 
@@ -14,6 +15,8 @@ import { BOX_IMAGE, IMAGE_EXISTS_ARGV, podmanImageArgv } from "./box-image";
 
 /** The label every built-in box carries, its value the box name. */
 export const BOX_LABEL = "paseo-agent-vault.box";
+/** The label with a built-in box's preview port, in decimal, which the box list reports as its preview. */
+export const PREVIEW_PORT_LABEL = "paseo-agent-vault.preview-port";
 
 /** The prefix of a built-in box's container name, so a box never acts on a container of the user's own name. */
 const CONTAINER_PREFIX = "agent-vault-";
@@ -138,9 +141,6 @@ export const BOX_OPTIONS = Object.freeze([
   "4096",
 ] as const);
 
-/** The preview ports, one per box, published only on 127.0.0.1 (`docs/setup.md`, "Built-in boxes"). */
-export const PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
-
 /**
  * Whether `path` may be a mount's source or target: absolute and normalized, with no `:` or `,` (which `--volume`
  * reads as separators) and no control character. Pure.
@@ -170,14 +170,13 @@ export interface BoxSetup {
 export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
   const { name, project, home, readOnly, port } = setup;
   for (const path of [project, home, ...readOnly]) if (!mountable(path)) throw new Error("not a mountable path");
-  if (!Number.isInteger(port) || port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) {
-    throw new Error("not a preview port");
-  }
+  if (previewAddress(port) === null) throw new Error("not a preview port");
   return podman([
     "run",
     "--detach",
     `--name=${containerName(name)}`,
     `--label=${BOX_LABEL}=${name}`,
+    `--label=${PREVIEW_PORT_LABEL}=${port}`,
     ...BOX_OPTIONS,
     `--publish=127.0.0.1:${port}:${port}`,
     `--env=PREVIEW_URL=http://127.0.0.1:${port}`,
@@ -254,7 +253,8 @@ export function boxListFromPodman(stdout: string): string {
 function boxFromContainer(container: unknown): unknown {
   if (typeof container !== "object" || container === null) return null;
   const { Labels, Names, State, Image } = container as Record<string, unknown>;
-  const name = typeof Labels === "object" && Labels !== null ? (Labels as Record<string, unknown>)[BOX_LABEL] : null;
+  const labels = typeof Labels === "object" && Labels !== null ? (Labels as Record<string, unknown>) : {};
+  const name = labels[BOX_LABEL];
   if (typeof name !== "string") return null;
   if (!Array.isArray(Names) || Names.length !== 1 || Names[0] !== containerName(name)) return null;
   return {
@@ -262,10 +262,15 @@ function boxFromContainer(container: unknown): unknown {
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
     imageCurrent: Image === BOX_IMAGE,
-    // The preview port (B29) is not shown: the tab opens only https addresses, and it is http on 127.0.0.1.
-    preview: null,
+    preview: previewOf(labels[PREVIEW_PORT_LABEL]),
     role: null,
     profile: null,
     memory: null,
   };
+}
+
+/** The preview of a preview port label: only a port of `PREVIEW_PORTS` written as `podmanRunArgv` writes it, else null. */
+function previewOf(label: unknown): string | null {
+  if (typeof label !== "string" || !/^[1-9][0-9]{0,4}$/.test(label)) return null;
+  return previewAddress(Number(label));
 }

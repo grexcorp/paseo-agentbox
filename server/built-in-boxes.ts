@@ -1,6 +1,7 @@
 import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { PREVIEW_PORTS } from "../shared/boxes";
 import type { BoxCommand, RunLimits, RunResult } from "./box-command";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
@@ -16,7 +17,6 @@ import {
   podmanRightsArgv,
   podmanRmArgv,
   podmanRunArgv,
-  PREVIEW_PORTS,
   type PodmanArgv,
 } from "./podman-boxes";
 
