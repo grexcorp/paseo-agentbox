@@ -7,6 +7,14 @@
   them, no longer starts there: the box is the sandbox. Without the profile no box is made. A box made before gets
   the profile only with *Set Up Again* (Security, "Seccomp profile of the boxes"; Limits, "Inside a built-in box";
   invariant B31).
+- Box mode: *Create Box* and *Delete Box* work without a box command. The starter's new `--box-homes <data root>`
+  names the folder for the boxes' homes (one of its `--root`s, never in or above `PASEO_HOME` or another root, and
+  never writable by Paseo's git) and tells the plugin
+  it runs in box mode; the plugin's own Podman calls then go over the socket (`CONTAINER_HOST`, only as `unix://`).
+  The daemon makes and removes a box's home itself, with no `podman unshare` and no rights step; a project folder
+  must lie in a data root; boxes get neither Paseo's uploads nor a CA file in `PASEO_HOME` or where a box writes
+  (invariants B29 and BM18;
+  Setup, "Box mode: built-in boxes"; Security, "Box overview and actions").
 - Boxes: a built-in box's preview shows in the Boxes tab and opens while the box runs, as
   `http://127.0.0.1:<port>/`. That is the one `http` address the tab opens: only on `127.0.0.1` and a box's preview
   port, at its root; every other preview stays `https://` only (Setup, "Built-in boxes"; Security, "Box overview

@@ -1,13 +1,15 @@
 // Invariant B31 with a real rootless Podman: a box made with the plugin's own argv (`podmanRunArgv`, the options of
 // S5 07) and the seccomp profile as the plugin writes it (`writeSeccompProfile`) can make no new namespace, while
-// processes, threads and npm work in it; `podman exec` into it runs under the same profile. A box of the same image
+// processes, threads and npm work in it; `podman exec` into it runs under the same profile. The box is made as in box
+// mode: over the host user's Podman socket (`CONTAINER_HOST`), with the profile in a data folder only the boxes' user
+// may read, so the Podman service reads it where the plugin writes it. A box of the same image
 // without the profile shows that the runner itself allows user namespaces in a box, so the profile is what blocks
 // them. Fails, never skips, without Podman or user namespaces. Not part of `npm test`: `npm run test:box-mode`, and
 // CI's job `box-mode`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOX_IMAGE } from "../../server/box-image";
@@ -15,7 +17,8 @@ import { writeSeccompProfile } from "../../server/box-seccomp";
 import { DataFolder } from "../../server/data-dir";
 import { BOX_USER, containerName, podmanChownArgv, podmanRunArgv } from "../../server/podman-boxes";
 import { PREVIEW_PORTS } from "../../shared/boxes";
-import { sh } from "./daemon";
+import { until } from "../harness";
+import { NS_UID_OF_BOX_USER, sh } from "./daemon";
 
 /**
  * The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest (node 22, bookworm-slim, its
@@ -32,6 +35,7 @@ const CLONE_NEWUSER = 0x10000000;
 const SIGCHLD = 17;
 
 let base = "";
+let service: ChildProcess | undefined;
 
 /** Runs `script` with sh inside `box` as the box's user: exit code and both outputs. */
 function inBox(box: string, script: string): { code: number | null; out: string } {
@@ -61,20 +65,48 @@ before(() => {
   sh("podman", ["build", "--quiet", `--tag=${IMAGE}`, build]);
 });
 
+/** The host user's Podman service on a socket in `base`, as box mode's user unit runs it; its socket's path. */
+async function podmanService(): Promise<string> {
+  const socket = join(base, "podman.sock");
+  let output = "";
+  service = spawn("podman", ["system", "service", "--time=0", `unix://${socket}`], {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  service.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  await until(
+    () => {
+      if (service?.exitCode !== null) throw new Error(`podman system service exited: ${output}`);
+      return existsSync(socket);
+    },
+    "the Podman service's socket",
+    { timeoutMs: 30_000, everyMs: 100 },
+  );
+  return socket;
+}
+
 after(() => {
+  service?.kill("SIGTERM");
   spawnSync("podman", ["rm", "--force", "--time=0", containerName(NAME), PLAIN]);
   spawnSync("podman", ["rmi", "--force", IMAGE]);
   if (base !== "") spawnSync("podman", ["unshare", "rm", "-rf", base]);
 });
 
-/** Makes the box as `BuiltInBoxes` does: its folders given to the box user, then the plugin's argv with the test image. */
+/**
+ * Makes the box as `BuiltInBoxes` does in box mode: its folders the box user's, the profile written into a data folder
+ * that only the boxes' user may read (as `PASEO_HOME` is in box mode), then the plugin's argv with the test image, over
+ * the socket.
+ */
 async function makeBox(): Promise<string> {
   const project = join(base, NAME);
   const home = join(base, "home");
+  const data = join(base, "data");
   for (const dir of [project, home]) mkdirSync(dir);
-  const seccomp = await writeSeccompProfile(new DataFolder(join(base, "data"), { land: (write) => write() }));
+  const seccomp = await writeSeccompProfile(new DataFolder(data, { land: (write) => write() }));
   assert.ok(seccomp, "the profile could not be written");
   sh("podman", [...podmanChownArgv([home, project])]);
+  sh("podman", ["unshare", "chown", "-R", `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`, data]);
+  sh("podman", ["unshare", "chmod", "700", data]);
+  const socket = await podmanService();
   const argv = podmanRunArgv({
     name: NAME,
     project,
@@ -85,7 +117,12 @@ async function makeBox(): Promise<string> {
   });
   assert.equal(argv.at(-1), BOX_IMAGE);
   assert.ok(argv.includes(`seccomp=${seccomp}`));
-  sh("podman", [...argv.slice(0, -1), IMAGE]);
+  const run = spawnSync("podman", [...argv.slice(0, -1), IMAGE], {
+    encoding: "utf8",
+    env: { ...process.env, CONTAINER_HOST: `unix://${socket}` },
+    timeout: 120_000,
+  });
+  assert.equal(run.status, 0, `podman run over the socket: ${run.stderr}`);
   return containerName(NAME);
 }
 

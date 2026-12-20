@@ -71,6 +71,12 @@ The history link is a boundary of Stage 1, as on agentbox: the daemon user's `~/
 points into the box's home, which the box's user owns, so the box can put a link of its own there, and Paseo then
 reads (and on a rewind writes) where that link points, as the daemon user.
 
+In box mode ([Setup](setup.md#box-mode-built-in-boxes), invariants B29 and BM18) no box mounts anything in
+`PASEO_HOME`, so no box reaches the daemon's configuration or the plugin's data, and no box gets another box's home:
+the box homes' folder is a data root of its own, apart from the others, and Paseo's git may not write there. The
+starter mounts it, as every data root, with `nosymfollow` for the daemon, so Paseo follows no link a box puts into
+its home: there the boundary of the history link above is closed.
+
 <a id="box-command-check"></a>
 
 Before each run, for the list and for every action, the plugin checks who can change the program, so that no other

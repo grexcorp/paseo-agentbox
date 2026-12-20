@@ -10,7 +10,7 @@
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
-#          [--box-starter <starter> [--box-starter-hardened <path>]]
+#          [--box-starter <starter> [--box-starter-hardened <path>]] [--box-homes <data root>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -62,6 +62,7 @@ node=
 daemon_path=
 starter=
 starter_hardened=
+box_homes=
 owner=
 roots=
 while [ $# -gt 0 ]; do
@@ -75,6 +76,7 @@ while [ $# -gt 0 ]; do
     --path) daemon_path=$2 ;;
     --box-starter) starter=$2 ;;
     --box-starter-hardened) starter_hardened=$2 ;;
+    --box-homes) box_homes=$2 ;;
     --root)
       mount_root "$2"
       this=$(stat -c %u:%g -- "$2")
@@ -203,6 +205,13 @@ self_loader=$(loader_of "$self") || exit 78
 setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$here/bin/git" ||
   refuse "Box mode: the box's user cannot run the git wrapper $here/bin/git; nothing was started."
 
+# The git wrapper may write below the data roots but the box homes' folder: a repository a box set up must not lead
+# Paseo's git into another box's home. The plugin reads the same list as the data roots a project folder may lie in.
+git_roots=$roots
+[ -z "$box_homes" ] || git_roots=$(printf '%s' "$roots" | grep -Fxv -- "$box_homes" || true)
+[ -z "$git_roots" ] || git_roots="$git_roots
+"
+
 # CONTAINER_HOST reaches the daemon and every child it starts: their podman talks to the host user's service over the
 # socket (podman runs remote when it is set). An own HOME for the box's uid comes with the user unit, in its own step.
 # BOX_MODE_UPDATE_SOCKET names the updater's socket to the npm shim (bin/npm), empty without --update-socket.
@@ -210,7 +219,14 @@ setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" &&
 set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
   BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
-  BOX_MODE_GIT_ROOTS="$roots"
+  BOX_MODE_GIT_ROOTS="$git_roots"
+# The box homes' folder, a data root paseo-daemon.sh checked: the plugin finds box mode by it and makes the built-in
+# boxes' homes there (docs/setup.md, "Box mode: built-in boxes").
+if [ -n "$box_homes" ]; then
+  printf '%s' "$roots" | grep -Fxq -- "$box_homes" ||
+    refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
+  set -- "$@" AGENT_VAULT_BOX_HOMES="$box_homes"
+fi
 if [ -n "$starter" ]; then
   case "$starter" in
     /*) set -- "$@" AGENT_VAULT_BOX_STARTER="$starter" ;;

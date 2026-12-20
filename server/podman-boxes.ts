@@ -46,6 +46,38 @@ export async function podmanOnPath(pathValue: string | undefined): Promise<boole
   return false;
 }
 
+/*
+ * Box mode (docs/setup.md, "Box mode: built-in boxes"): the daemon runs as the boxes' user and reaches Podman only over
+ * the socket `CONTAINER_HOST` names. Box mode's starter tells the plugin so by naming the box homes' folder in
+ * `BOX_HOMES_VAR`, one of its data roots (all of them in `DATA_ROOTS_VAR`, one per line).
+ */
+
+/** The daemon variable box mode's starter names the box homes' folder in; set, the daemon runs in box mode. */
+export const BOX_HOMES_VAR = "AGENT_VAULT_BOX_HOMES";
+/** The daemon variable box mode's starter names its data roots in, one per line (also read by `box-mode/bin/git`). */
+export const DATA_ROOTS_VAR = "BOX_MODE_GIT_ROOTS";
+
+/** The box homes' folder as box mode's starter names it, or null outside box mode. Pure. */
+export function boxHomesFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
+  return daemonEnv[BOX_HOMES_VAR] || null;
+}
+
+/** Box mode's data roots, as its starter names them; none outside box mode. Pure. */
+export function dataRoots(daemonEnv: NodeJS.ProcessEnv): string[] {
+  return (daemonEnv[DATA_ROOTS_VAR] ?? "").split("\n").filter((root) => root !== "");
+}
+
+/**
+ * The variables of the daemon's environment the built-in way passes to Podman beside the box command's: in box mode
+ * `CONTAINER_HOST`, when it is `unix://` with an absolute path; else none, so Podman never talks to another service.
+ * Pure.
+ */
+export function podmanOwnVariables(daemonEnv: NodeJS.ProcessEnv): readonly string[] {
+  if (boxHomesFolder(daemonEnv) === null) return [];
+  const host = daemonEnv.CONTAINER_HOST ?? "";
+  return host.startsWith("unix://") && mountable(host.slice("unix://".length)) ? ["CONTAINER_HOST"] : [];
+}
+
 /** The container name of the box `box` (a name of the box name pattern, so never an option). */
 export function containerName(box: string): string {
   return CONTAINER_PREFIX + box;

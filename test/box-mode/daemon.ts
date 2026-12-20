@@ -40,6 +40,8 @@ export interface BoxDaemon {
   project: string;
   worktrees: string;
   outside: string;
+  /** The box homes' folder, a data root named with `--box-homes`, as box mode's setup gives the plugin. */
+  boxHomes: string;
   home: string;
   /** The Podman socket the starter was given. */
   socket: string;
@@ -108,8 +110,9 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const project = join(projects, "p1");
   const worktrees = join(base, "worktrees");
   const outside = join(base, "outside");
+  const boxHomes = join(base, "box-homes");
   const home = join(base, "home");
-  for (const dir of [project, worktrees, outside, home]) mkdirSync(dir, { recursive: true });
+  for (const dir of [project, worktrees, outside, boxHomes, home]) mkdirSync(dir, { recursive: true });
   const layout: Layout = { base, projects, project, worktrees, outside };
   const port = 20_000 + Math.floor(Math.random() * 20_000);
   writeFileSync(
@@ -132,6 +135,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     projects,
     worktrees,
     outside,
+    boxHomes,
     home,
   ]);
 
@@ -196,6 +200,10 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
         projects,
         "--root",
         worktrees,
+        "--root",
+        boxHomes,
+        "--box-homes",
+        boxHomes,
         "--paseo",
         paseo,
         "--podman-socket",
@@ -217,6 +225,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     project,
     worktrees,
     outside,
+    boxHomes,
     home,
     socket,
     box,
