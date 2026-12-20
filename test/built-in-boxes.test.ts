@@ -1343,3 +1343,46 @@ test("B33: while another job runs on the box, a start's creation is refused as b
   const other = new BoxActions({ command, log: () => undefined });
   assert.deepEqual(await other.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "unavailable" });
 });
+
+test("B33: a start never joins a creation of its box name for another project folder; the tab never makes `none` for a project", async () => {
+  const w = world();
+  w.project("web");
+  const other = join(w.root, "other", "web");
+  mkdirSync(other, { recursive: true });
+  w.projects.push({ id: "prj_other_web", rootPath: other });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const slow = async () => {
+    await held;
+    return w.projects;
+  };
+  assert.deepEqual(await w.actions.ensure("web", "prj_web", slow), { ok: true });
+  assert.deepEqual(await w.actions.ensure("web", "prj_other_web", slow), { ok: false, reason: "otherProject" });
+  assert.deepEqual(await w.actions.ensure("web", null, slow), { ok: false, reason: "otherProject" });
+  release();
+  await w.actions.settled();
+  w.project("none");
+  assert.deepEqual(w.actions.start({ action: "new", name: NO_BOX, project: "prj_none" }), {
+    ok: false,
+    reason: "invalid",
+  });
+});
+
+test("B33: Set Up Again of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark", async () => {
+  const w = world();
+  w.project("web");
+  const mark = join(w.dataDir, "boxes", "web", CREATING_FILE);
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  await w.act({ action: "rm", name: "web" });
+  assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING);
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.ok(!existsSync(mark), "the box runs again");
+
+  const v = world();
+  v.project("web");
+  // The rights step after `run` fails: the box runs, so no start must create it again.
+  writeFileSync(join(v.run, "podman-fail"), "exec\n");
+  assert.equal((await v.act({ action: "new", name: "web", project: "prj_web" })).state, "refused");
+  assert.ok(v.podmanRuns().some((argv) => argv[0] === "run"));
+  assert.ok(!existsSync(join(v.dataDir, "boxes", "web", CREATING_FILE)));
+});

@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { BUILD_FAILED, NO_BOX, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
-import { CREATING_FILE, endCreating, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
+import { boxRuns, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
@@ -327,6 +327,8 @@ export class BuiltInBoxes {
     const readOnly = [...(await this.uploads()), ...ca];
     const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
+    // The box runs: a step after this that fails leaves it to start, never to be created again.
+    await boxRuns(boxStateFolder(data, name));
 
     // The neutral box keeps no history of a project folder: Paseo has none to read for it.
     if (project === null) return done();
@@ -425,6 +427,8 @@ export class BuiltInBoxes {
     const readOnly = [...(await this.uploads()), ...ca];
     const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
+    // The box runs again: one deleted without its data is no longer missing.
+    await boxRuns(boxStateFolder(this.options.data, name));
 
     const changes = await this.gitIdentity();
     if (changes.length === 0) return done();
@@ -485,7 +489,7 @@ export class BuiltInBoxes {
     if (rm !== null) return rm;
     // The box is gone: the next start in it creates it again (server/box-lock.ts).
     if (!withData) {
-      await endCreating(boxStateFolder(data, name), false);
+      await markMissing(boxStateFolder(data, name));
       return done();
     }
     const record = await this.record(name);

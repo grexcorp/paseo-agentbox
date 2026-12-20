@@ -76,7 +76,10 @@ export class BoxActions {
    * The latest job of each box, under way or finished; finished ones in the order they ended. `marked`: for a creation
    * in built-in mode, once its creation mark is written (null) or could not be (why).
    */
-  private readonly jobs = new Map<string, { job: BoxJob; done: Promise<void>; marked: Promise<RunResult | null> }>();
+  private readonly jobs = new Map<
+    string,
+    { job: BoxJob; done: Promise<void>; marked: Promise<RunResult | null>; project: string | null }
+  >();
   private readonly now: () => number;
 
   constructor(private readonly options: BoxActionsOptions) {
@@ -102,9 +105,13 @@ export class BoxActions {
     name: string,
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
-  ): Promise<{ ok: true } | { ok: false; reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "lock" }> {
+  ): Promise<
+    { ok: true } | { ok: false; reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "lock" | "otherProject" }
+  > {
     let entry = this.jobs.get(name);
     if (entry?.job.state === "running" && entry.job.action !== "new") return { ok: false, reason: "busy" };
+    // A creation of the same name for another project (or the neutral box) makes a box this start must not enter.
+    if (entry?.job.state === "running" && entry.project !== projectId) return { ok: false, reason: "otherProject" };
     if (entry?.job.state !== "running") {
       const program = this.options.command.program();
       const { builtIn, stateFolder } = this.options;
@@ -136,6 +143,9 @@ export class BoxActions {
     // The built-in way makes a box only for a Paseo project; the neutral one only for a start without a project.
     if (builtIn !== undefined && plan.action === "new" && plan.project === null && !(forStart && plan.name === NO_BOX))
       return { ok: false, reason: "noProject" };
+    // The neutral box's name is never a project's box.
+    if (builtIn !== undefined && plan.action === "new" && plan.project !== null && plan.name === NO_BOX)
+      return { ok: false, reason: "invalid" };
     if (this.jobs.get(plan.name)?.job.state === "running") return { ok: false, reason: "busy" };
     if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
     const job: BoxJob = {
@@ -191,11 +201,17 @@ export class BoxActions {
       this.jobs.set(plan.name, entry);
       this.trim();
     });
-    const entry = { job, done, marked };
+    const entry = { job, done, marked, project: plan.action === "new" ? plan.project : null };
     this.jobs.delete(plan.name);
     this.jobs.set(plan.name, entry);
     this.trim();
     return { ok: true };
+  }
+
+  /** Whether a creation of the box `name` is under way here. */
+  creating(name: string): boolean {
+    const job = this.jobs.get(name)?.job;
+    return job?.state === "running" && job.action === "new";
   }
 
   /** The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies. */

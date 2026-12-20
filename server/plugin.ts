@@ -280,6 +280,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       daemonEnv,
       boxes: builtInBoxes,
       create: (name, projectId, projects) => boxActions.ensure(name, projectId, projects),
+      creating: (name) => boxActions.creating(name),
       log,
     }),
   });

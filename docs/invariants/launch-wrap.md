@@ -59,9 +59,10 @@ A box that is missing (no record, or marked missing, invariant B33) gets the cre
 project, or for `none` without a project folder; the hook returns the wrap once the job's creation mark is written, so
 the own starter waits for the job (invariant OS7), and logs `<hook>: the box <box> is being created, the start waits for
 it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
-start.
-A start of a project whose box name is taken by a box made for another folder, from a folder outside the project's
-folder, with a folder name that is no box name, while another job runs on the missing box, or with an account name the
+start. A mark of a live process while no creation of the box runs in this daemon is left over: with the box's record
+it goes and the start goes in, without one the box is created.
+A start of a project whose box name is taken by a box made for (or being created for) another folder, from a folder
+outside the project's folder, with a folder name that is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
 With a box command, or without Podman on the PATH, nothing is wrapped; the setup checklist closes the second case
@@ -75,7 +76,8 @@ With a box command, or without Podman on the PATH, nothing is wrapped; the setup
   box, in its home, and its first start creates it without a project folder", "LW3: in built-in mode the first starts
   of a project without its box start one creation job and wait for it; a creation that failed is tried again at the
   next start", "LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one
-  sentence, no session", "LW3: in built-in mode a start outside its project's
+  sentence, no session", "LW3: in built-in mode a project folder named like the neutral box starts nothing; a
+  creation mark left by no creation here does not hold the start", "LW3: in built-in mode a start outside its project's
   folder, or with an account name the rule refuses, starts nothing", "LW3: with a box command, or without Podman on
   the PATH, built-in mode wraps nothing", "LW3: in built-in mode Git's entries are numbered from 0, as the box does
   not have the daemon's own" (`test/launch-wrap.test.ts`)

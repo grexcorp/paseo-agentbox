@@ -110,24 +110,42 @@ export async function markCreating(state: string): Promise<RunResult | null> {
 }
 
 /**
- * Ends the creation mark of the box whose state folder is `state`: gone when the box was made (`made`), else
- * `CREATE_MISSING`, so the starters waiting refuse and the next start creates it again. Never throws.
+ * Ends the creation mark of the box whose state folder is `state` at the end of its job: gone when the box was made
+ * (`made`); else `CREATE_MISSING`, so the starters waiting refuse and the next start creates it again, but only while
+ * the mark is still there: a creation that ran its box (`boxRuns`) and failed after that leaves the box to start.
+ * Never throws.
  */
 export async function endCreating(state: string, made: boolean): Promise<void> {
   const file = join(state, CREATING_FILE);
-  await (made ? rm(file, { force: true }) : writeFile(file, CREATE_MISSING, { mode: 0o600 })).catch(() => undefined);
+  if (made) return boxRuns(state);
+  try {
+    await readFile(file);
+  } catch {
+    return;
+  }
+  await writeFile(file, CREATE_MISSING, { mode: 0o600 }).catch(() => undefined);
+}
+
+/** The box whose state folder is `state` runs (made or set up again): its creation mark goes. Never throws. */
+export async function boxRuns(state: string): Promise<void> {
+  await rm(join(state, CREATING_FILE), { force: true }).catch(() => undefined);
+}
+
+/** The box whose state folder is `state` is gone (deleted without its data): the next start creates it again. */
+export async function markMissing(state: string): Promise<void> {
+  await writeFile(join(state, CREATING_FILE), CREATE_MISSING, { mode: 0o600 }).catch(() => undefined);
 }
 
 /**
- * Whether the box whose state folder is `state` is marked missing: a creation failed or was cut off with its daemon,
- * or the box was deleted without its data. False without a mark.
+ * The creation mark of the box whose state folder is `state`: `none` without one, `running` while it holds a live
+ * pid, `missing` otherwise (a creation failed or was cut off with its daemon, or the box was deleted).
  */
-export async function markedMissing(state: string): Promise<boolean> {
+export async function creationMark(state: string): Promise<"none" | "running" | "missing"> {
   let mark: string;
   try {
     mark = (await readFile(join(state, CREATING_FILE), "utf8")).trim();
   } catch {
-    return false;
+    return "none";
   }
-  return mark === CREATE_MISSING || !alive(Number(mark));
+  return mark !== CREATE_MISSING && alive(Number(mark)) ? "running" : "missing";
 }

@@ -5,7 +5,7 @@ import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import { BOX_COMMAND_ENV } from "./box-command";
 import { BOX_ACTION_TIMEOUT_MS, type BoxActions } from "./box-actions";
-import { CREATE_MISSING, CREATING_FILE, JOB_FILE, markedMissing, SESSIONS_FOLDER } from "./box-lock";
+import { boxRuns, CREATE_MISSING, CREATING_FILE, creationMark, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
 import { boxStateFolder, transcriptsInBox, type BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
@@ -143,7 +143,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   lock: "the box's lock could not be taken, so nothing starts.",
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
-  creating: "the box is being created. The first start waits for it, a few minutes at most.",
+  creating: "the box is being created. The first start waits for it, which takes a few minutes.",
   created: "the box could not be created, so nothing starts. The Boxes tab says why.",
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
 });
@@ -410,6 +410,8 @@ export interface OwnStarterOptions {
   boxes: Pick<BuiltInBoxes, "recordOf">;
   /** Starts the creation of a missing box, or joins the one under way (`BoxActions.ensure`). */
   create: BoxActions["ensure"];
+  /** Whether a creation of the box runs in this daemon (`BoxActions.creating`). */
+  creating: (name: string) => boolean;
   log: (line: LogText) => void;
   /** The daemon's user ID; by default `process.getuid()`. */
   uid?: number | undefined;
@@ -442,7 +444,9 @@ export class OwnStarter {
     let workdir: string = BOX_HOME;
     if (folder !== null) {
       const name = boxNameOf(folder);
-      if (name === null) return refuse(BUILT_IN_REFUSED.noName, logLine`${outside(folder)} names no box`);
+      // The neutral box's name is never a project's box: it serves the starts without one.
+      if (name === null || name === NO_BOX)
+        return refuse(BUILT_IN_REFUSED.noName, logLine`${outside(folder)} names no box`);
       box = name;
       workdir = resolve(folder, start.cwd);
       if (workdir !== folder && !workdir.startsWith(`${folder}/`))
@@ -468,11 +472,22 @@ export class OwnStarter {
         BUILT_IN_REFUSED.otherBox,
         logLine`the box ${outside(box)} was made for ${outside(record.project ?? "no project")}`,
       );
-    if (record === null || (await markedMissing(state))) {
+    let mark = await creationMark(state);
+    // A mark of a live process but no creation here is left over (a pid used again, the plugin loaded anew): with a
+    // record the box was made as far as it goes, and the start tries it; without one it is created.
+    if (mark === "running" && !this.options.creating(box)) {
+      if (record !== null) await boxRuns(state);
+      mark = record === null ? "missing" : "none";
+    }
+    if (record === null || mark === "missing") {
       const made = await this.options.create(box, project?.id ?? null, start.projects);
       if (!made.ok)
         return refuse(
-          made.reason === "busy" ? BUILT_IN_REFUSED.busy : BUILT_IN_REFUSED.notCreated,
+          made.reason === "busy"
+            ? BUILT_IN_REFUSED.busy
+            : made.reason === "otherProject"
+              ? BUILT_IN_REFUSED.otherBox
+              : BUILT_IN_REFUSED.notCreated,
           logLine`the box ${outside(box)} could not be created: ${outside(made.reason)}`,
         );
       log(logLine`${outside(hook)}: the box ${outside(box)} is being created, the start waits for it`);
