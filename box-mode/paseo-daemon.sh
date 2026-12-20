@@ -10,6 +10,9 @@
 #          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
 #          [--box-homes <the data root the plugin makes its built-in boxes' homes in>]
 #          [--box-command <the box command, AGENT_VAULT_BOX_COMMAND of the daemon>]
+#          [--box-containerfile <file>] [--box-claude-settings <file>] [--box-codex-requirements <file>]
+#            (the host's own Containerfile and agent rules for every built-in box, AGENT_VAULT_BOX_CONTAINERFILE,
+#            AGENT_VAULT_BOX_CLAUDE_SETTINGS and AGENT_VAULT_BOX_CODEX_REQUIREMENTS of the daemon)
 # Takes nothing from the plugin's settings. Starts only a Paseo patched for box mode (apply-patch.mjs) that no one but
 # root and the host user can change. Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts
 # nothing.
@@ -28,7 +31,7 @@ set -eu
 here=$(dirname "$(readlink -f "$0")")
 . "$here/checks.sh"
 
-# The arguments: only these seven, each with a value. They are passed on unchanged once known.
+# The arguments: only these ten, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
@@ -37,12 +40,14 @@ box_homes=
 box_homes_given=0
 box_command=
 box_command_given=0
+own_files=
 roots=0
 root_list=
 n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
     --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --box-command) ;;
+    --box-containerfile | --box-claude-settings | --box-codex-requirements) ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
   [ "$n" -ge 2 ] || refuse "Box mode: $1 needs a value; nothing was started."
@@ -58,6 +63,19 @@ while [ "$n" -gt 0 ]; do
     --box-command)
       box_command=$2
       box_command_given=$((box_command_given + 1))
+      ;;
+    --box-containerfile | --box-claude-settings | --box-codex-requirements)
+      case "
+$own_files" in
+        *"
+$1 "*) refuse "Box mode: $1 is given more than once; nothing was started." ;;
+      esac
+      case "$2" in
+        *'
+'*) refuse "Box mode: $1 has a line break in its path; nothing was started." ;;
+      esac
+      own_files="$own_files$1 $2
+"
       ;;
     --root)
       roots=$((roots + 1))
@@ -166,6 +184,42 @@ if [ "$box_command_given" -eq 1 ]; then
     path=$(dirname -- "$path")
   done
 fi
+
+# The host's own Containerfile and agent rules (docs/setup.md, "Built-in boxes: own Containerfile and agent rules"):
+# the daemon gets each only from its argument, as the daemon variable the plugin reads (server/own-files.ts), and a
+# helper container reads it as the host user. Every built-in box gets what it holds, so each is checked here, as the
+# host user, by the rule for the box command: an absolute path to a file reached without links that no one but root
+# and the host user can change, nor any folder above it (so never the boxes' user either); and neither in PASEO_HOME
+# nor in a data root, which hold what boxes and the daemon write, links resolved.
+while IFS=' ' read -r option file; do
+  [ -n "$option" ] || continue
+  case "$file" in
+    /*) ;;
+    *) refuse "Box mode: $option $file is not an absolute path; nothing was started." ;;
+  esac
+  if [ ! -f "$file" ] || [ -L "$file" ] || [ "$(realpath -e -- "$file")" != "$file" ]; then
+    refuse "Box mode: $option $file is no file reached without links; nothing was started."
+  fi
+  while IFS= read -r closed; do
+    [ -n "$closed" ] || continue
+    closed=$(realpath -m -- "$closed")
+    case "$file" in
+      "${closed%/}"/*) refuse "Box mode: $option $file lies in PASEO_HOME or a data root, where boxes write; nothing was started." ;;
+    esac
+  done <<CLOSED
+$home
+$root_list
+CLOSED
+  path=$file
+  while :; do
+    alone_to_change "$path" ||
+      refuse "Box mode: $option $file is not root's or the host user's alone to change; nothing was started."
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
+done <<OWN
+$own_files
+OWN
 
 # node from the unit's PATH: paseo starts with `#!/usr/bin/env node`, and the daemon's PATH is cleared.
 node=$(command -v node) || refuse "Box mode needs node in PATH; nothing was started."

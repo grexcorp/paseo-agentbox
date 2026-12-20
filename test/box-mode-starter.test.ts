@@ -681,6 +681,101 @@ for (const [what, args] of [
   });
 }
 
+/** An own file (B76) in a fresh folder of the test user's: a file `own` with `mode`, its folder with `folderMode`. */
+function ownFile(mode = 0o644, folderMode = 0o755): string {
+  const dir = mkdtempSync(join(tmpdir(), "b76-own-file-"));
+  chmodSync(dir, folderMode);
+  const file = join(dir, "own");
+  writeFileSync(file, "{}\n");
+  chmodSync(file, mode);
+  return file;
+}
+
+const OWN_OPTIONS = ["--box-containerfile", "--box-claude-settings", "--box-codex-requirements"] as const;
+
+test("starter B76: the own Containerfile and agent rules, files no one but the host user can change, reach the daemon's half", () => {
+  const files = OWN_OPTIONS.map(() => ownFile());
+  const r = startWithEnv({}, undefined, () => OWN_OPTIONS.flatMap((option, i) => [option, files[i]!]));
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  OWN_OPTIONS.forEach((option, i) => assert.equal(after(r.podmanArgs!, option), files[i]));
+  assert.equal(r.stderr, "");
+});
+
+for (const option of OWN_OPTIONS) {
+  for (const [what, args, sentence] of [
+    ["no absolute path", () => [option, "own"], "own is not an absolute path"],
+    [
+      "a link",
+      () => {
+        const file = ownFile();
+        const link = join(dirname(file), "link");
+        symlinkSync(file, link);
+        return [option, link];
+      },
+      "\\S+/link is no file reached without links",
+    ],
+    ["missing", () => [option, join(dirname(ownFile()), "missing")], "\\S+/missing is no file reached without links"],
+    [
+      "writable by the group",
+      () => [option, ownFile(0o664)],
+      "\\S+/own is not root's or the host user's alone to change",
+    ],
+    [
+      "in a folder others may write",
+      () => [option, ownFile(0o644, 0o757)],
+      "\\S+/own is not root's or the host user's alone to change",
+    ],
+    [
+      "in PASEO_HOME",
+      (dir: string) => {
+        mkdirSync(join(dir, "home"), { recursive: true });
+        writeFileSync(join(dir, "home", "own"), "{}\n");
+        return [option, join(dir, "home", "own")];
+      },
+      "\\S+/home/own lies in PASEO_HOME or a data root, where boxes write",
+    ],
+    [
+      "in a data root",
+      (dir: string) => {
+        mkdirSync(join(dir, "projects"), { recursive: true });
+        writeFileSync(join(dir, "projects", "own"), "{}\n");
+        return [option, join(dir, "projects", "own")];
+      },
+      "\\S+/projects/own lies in PASEO_HOME or a data root, where boxes write",
+    ],
+    [
+      "in the box homes' folder",
+      (dir: string) => {
+        mkdirSync(join(dir, "box-homes"), { recursive: true });
+        writeFileSync(join(dir, "box-homes", "own"), "{}\n");
+        return [
+          "--root",
+          join(dir, "box-homes"),
+          "--box-homes",
+          join(dir, "box-homes"),
+          option,
+          join(dir, "box-homes", "own"),
+        ];
+      },
+      "\\S+/box-homes/own lies in PASEO_HOME or a data root, where boxes write",
+    ],
+  ] as const) {
+    test(`starter B76: a ${option} that is ${what} refuses the start with exit 78 and its sentence, nothing started`, () => {
+      const r = startWithEnv({}, undefined, args as (dir: string) => string[]);
+      assert.equal(r.status, REFUSED);
+      assert.match(r.stderr, new RegExp(`^Box mode: ${option} ${sentence}; nothing was started\\.$`, "m"));
+      assert.equal(r.podmanArgs, null);
+    });
+  }
+  test(`starter B76: ${option} given twice refuses the start, nothing started`, () => {
+    const r = startWithEnv({}, undefined, () => [option, ownFile(), option, ownFile()]);
+    assert.equal(r.status, REFUSED);
+    assert.match(r.stderr, new RegExp(`^Box mode: ${option} is given more than once; nothing was started\\.$`, "m"));
+    assert.equal(r.podmanArgs, null);
+  });
+}
+
 /** A box command in a fresh folder of the test user's: a file `box` with `mode`, its folder with `folderMode`. */
 function boxCommand(mode = 0o755, folderMode = 0o755): string {
   const dir = mkdtempSync(join(tmpdir(), "pn06-box-command-"));

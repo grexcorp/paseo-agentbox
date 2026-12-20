@@ -4,7 +4,8 @@
 #
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
 #     --old-unit <the user unit that runs the daemon now> --box-starter <the way into the box>
-#     [--box-command <program>] [--provider <id>]...
+#     [--box-command <program>] [--box-containerfile <file>] [--box-claude-settings <file>]
+#     [--box-codex-requirements <file>] [--provider <id>]...
 #   setup.sh off
 #
 # on checks everything first and changes nothing when a check fails. Then it copies box-mode/ and the program check
@@ -193,6 +194,8 @@ STAT
   old_unit=
   box_starter=
   box_command=
+  own_args=
+  own_paths=
   providers=
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || no "$1 needs a value"
@@ -204,6 +207,10 @@ STAT
       --old-unit) old_unit=$2 ;;
       --box-starter) box_starter=$2 ;;
       --box-command) box_command=$2 ;;
+      --box-containerfile | --box-claude-settings | --box-codex-requirements)
+        own_args="$own_args $1 $2"
+        own_paths="$own_paths $2"
+        ;;
       --provider) providers="$providers $2" ;;
       *) no "unknown argument $1" ;;
     esac
@@ -219,7 +226,7 @@ STAT
   fi
 
   # Every path goes into a unit's ExecStart and the state file as it is: only plain characters, absolute.
-  for path in "$home" $roots "$box_homes" "$paseo" "$box_starter" "$box_command" "$lib" "$bin" "$sockets" "$units"; do
+  for path in "$home" $roots "$box_homes" "$paseo" "$box_starter" "$box_command" $own_paths "$lib" "$bin" "$sockets" "$units"; do
     [ -n "$path" ] || continue
     case "$path" in
       /*) ;;
@@ -503,6 +510,8 @@ STAT
   for root in $roots; do args="$args --root $root"; done
   args="$args --box-homes $box_homes --paseo $paseo --podman-socket $sockets/podman.sock --update-socket $sockets/update.sock"
   [ -z "$box_command" ] || args="$args --box-command $box_command"
+  # The starter checks the own Containerfile and agent rules at each start (paseo-daemon.sh).
+  args="$args$own_args"
   sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@STARTER@|$box_starter|g" \
     -e "s|@PATH@|$(dirname "$node"):$(dirname "$podman"):/usr/local/bin:/usr/bin:/bin|g" \
     "$here/paseo-box-daemon.service" >"$units/$DAEMON_UNIT"
