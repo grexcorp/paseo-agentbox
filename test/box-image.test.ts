@@ -138,9 +138,13 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
   assert.deepEqual(late.logs, ["box image: build: failed (timeout after 300 ms)"]);
 
   const stopped = parts(env(dir));
-  assert.deepEqual(stopped.image.build(), { ok: true });
-  await until(() => runs(dir).filter((r) => r.argv[0] === "build").length === 3, "the third build started");
-  stopped.command.stop();
+  try {
+    assert.deepEqual(stopped.image.build(), { ok: true });
+    await until(() => runs(dir).filter((r) => r.argv[0] === "build").length === 3, "the third build started");
+  } finally {
+    // Also when the wait fails, so the stand-in that never ends does not outlive the test and hold the run open.
+    stopped.command.stop();
+  }
   await stopped.image.settled();
   assert.equal(stopped.image.job()?.reason, "stopped with the plugin");
   assert.deepEqual(stopped.image.build(), { ok: false, reason: "stopping" });
@@ -156,9 +160,13 @@ test("B28: a second build while one runs is busy; without Podman the image line 
   const dir = runDir();
   writeFileSync(join(dir, "podman-build"), "hang");
   const { image, command } = parts(env(dir));
-  assert.deepEqual(image.build(), { ok: true });
-  assert.deepEqual(image.build(), { ok: false, reason: "busy" });
-  command.stop();
+  try {
+    assert.deepEqual(image.build(), { ok: true });
+    assert.deepEqual(image.build(), { ok: false, reason: "busy" });
+  } finally {
+    // Also when an assert fails, so the stand-in that never ends does not outlive the test.
+    command.stop();
+  }
   await image.settled();
 
   const absent = parts({ PATH: nodeFolder(), XDG_RUNTIME_DIR: dir });
