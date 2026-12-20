@@ -381,6 +381,10 @@ failed, and the daemon log names the path and why, such as `paseo cli: /opt/pase
 After a fix (such as `chmod go-w`, or taking the folder out of the daemon's `PATH`), the next run works again,
 without a restart.
 
+In box mode the starter gives the daemon a `PATH` of its own: box mode's `bin` (the git wrapper and the `npm` shim),
+the folder of `node`, the folder of the `paseo` it was given (`--paseo`), `/usr/bin` and `/bin`. So the plugin finds
+the same `paseo` the daemon runs, also where npm's prefix is not node's.
+
 Left out on purpose: `PASEO_HOST` (it would send the CLI to another daemon, and next to `PASEO_HOME` the CLI
 refuses to run), `PASEO_PASSWORD` (the local credential is enough for the local daemon, so the password stays in
 the daemon), `PASEO_AGENT_ID` and `PASEO_WORKSPACE_ID` (the CLI would act for an agent or in a workspace), and

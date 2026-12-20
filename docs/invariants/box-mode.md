@@ -443,3 +443,20 @@ holds what setup set and removes the copies; a credential file it cannot read st
   that is no JSON object stops it with its sentence, nothing changed" in `test/box-mode-setup-config.test.ts`
 - "box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
   `test/box-mode/setup.test.ts`
+
+### BM23
+
+In box mode, with the plugin itself as the daemon's plugin and a hardened starter named to the starter
+(`AGENT_VAULT_BOX_STARTER`), an agent, a terminal and a legitimate `portScript` run in the project's box behind the
+plugin's wrap, and a `portScript` of an interpreter with a project file named like the service does not run in the
+daemon. The plugin's Infisical connection logs in with credential files in `PASEO_HOME`, and its Switchboard part
+reads Paseo's schedules through the `paseo` the daemon's `PATH` names.
+
+**Test:**
+
+- "box mode with the plugin: an agent starts through the hardened starter and runs in the project's box", "box mode
+  with the plugin: a terminal runs in the project's box", "box mode with the plugin: a legitimate portScript runs in
+  the box and its port reaches the service", "box mode with the plugin: a portScript of an interpreter with a project
+  file named like the service never runs in the daemon", "box mode with the plugin: the Infisical connection test
+  logs in with the credential files in PASEO_HOME", "box mode with the plugin: the Switchboard part reads Paseo's
+  schedules through Paseo's CLI" in `test/box-mode/plugin.test.ts`
