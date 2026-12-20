@@ -323,16 +323,21 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Removes every link in the daemon user's Claude projects folder that points into the box `name`'s home: the
-   * project folder's and those of its worktrees (`linkHistory`), also of worktrees that are gone. Anything else stays.
+   * Removes every link in the daemon user's Claude projects folder that points into the box `name`'s home (its target
+   * resolved): the project folder's and those of its worktrees (`linkHistory`), also of worktrees that are gone.
+   * Anything else stays. Throws when the folder is there but cannot be read.
    */
   private async unlinkHistory(name: string): Promise<void> {
     const folder = join(this.options.daemonEnv.HOME || homedir(), ".claude", "projects");
     const home = this.homePath(name);
-    for (const entry of await readdir(folder).catch(() => [] as string[])) {
+    const entries = await readdir(folder).catch((error: unknown) => {
+      if (errorCode(error) === "ENOENT") return [] as string[];
+      throw error;
+    });
+    for (const entry of entries) {
       const path = join(folder, entry);
       const target = await readlink(path).catch(() => null);
-      if (target !== null && inside(target, home)) await this.options.data.unlink(target, path);
+      if (target !== null && inside(resolve(folder, target), home)) await this.options.data.unlink(target, path);
     }
   }
 
@@ -432,14 +437,15 @@ export class BuiltInBoxes {
     // The neutral box keeps no history of a project folder: Paseo has none to read for it.
     if (project === null) return done();
     const history = this.historyLink(name, project);
+    // In box mode the daemon reads the history as its owner: no rights to set. Without the project folder's link the
+    // box still opens its Claude projects folder, which the links of its worktrees lead through (`linkHistory`).
+    if (!this.boxMode) {
+      const rights = await this.step(podmanRightsArgv(name, history?.inBox ?? `${BOX_HOME}/.claude/projects`), left);
+      if (rights !== null) return rights;
+    }
     if (history === null) {
       log(logLine`box new: no history link for ${outside(name)}, the project path is too long`);
       return done();
-    }
-    // In box mode the daemon reads the history as its owner: no rights to set.
-    if (!this.boxMode) {
-      const rights = await this.step(podmanRightsArgv(name, history.inBox), left);
-      if (rights !== null) return rights;
     }
     const linked = await data.link(history.target, history.path).catch(() => false);
     if (!linked) log(logLine`box new: no history link for ${outside(name)}, something else is at its place`);

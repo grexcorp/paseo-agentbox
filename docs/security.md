@@ -59,9 +59,10 @@ is made and only once its image is there: the box's home and the project folder,
 user's, go to the box's user, recursively but without following a link (`chown -R -P -h`). After that the plugin changes no owner and no rights in a box's
 folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the
 daemon user reads the history through the box sets itself, from inside. Deleting a box with its chats removes its
-home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's
-and one per worktree a start ran in) only while it points into that home; the project folder is never deleted. Of the daemon user's Git configuration only `user.name`
-and `user.email` go into the box, never the file, which may hold credential helpers, includes or addresses with
+home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's and
+one per worktree a start ran in) only while it points into that home; the project folder is never deleted. Of the daemon
+user's Git configuration only `user.name` and `user.email` go into the box, never the file, which may hold credential
+helpers, includes or addresses with
 tokens. The preview port is published on `127.0.0.1` only.
 *Set Up Again* runs the same steps from the box's record, checking its project folder anew, and changes no owner,
 no right and no link; the Git identity it writes again goes in from inside the box, as two arguments to

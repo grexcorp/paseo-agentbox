@@ -486,6 +486,9 @@ test("B29: Delete Box with data removes every history link into the box's home, 
   // A link of the user's own elsewhere and a folder of the user's own stay.
   const projects = join(w.home, ".claude", "projects");
   symlinkSync(join(w.root, "elsewhere"), join(projects, "-own-link"));
+  // A link that names the box's home on its way but leads out of it is not one into the home.
+  const outOfHome = `${w.boxHome("web")}/../elsewhere`;
+  symlinkSync(outOfHome, join(projects, "-own-dotdot"));
   mkdirSync(join(projects, "-own-folder"));
 
   const job = await w.act({ action: "rm", name: "web", data: true });
@@ -493,7 +496,44 @@ test("B29: Delete Box with data removes every history link into the box's home, 
   for (const folder of [web, ...worktrees]) assert.ok(!isLink(w.historyLink(folder)), folder);
   for (const folder of [api, apiTree]) assert.ok(lstatSync(w.historyLink(folder)).isSymbolicLink(), folder);
   assert.equal(readlinkSync(join(projects, "-own-link")), join(w.root, "elsewhere"));
+  assert.equal(readlinkSync(join(projects, "-own-dotdot")), outOfHome);
   assert.ok(lstatSync(join(projects, "-own-folder")).isDirectory());
+});
+
+test(
+  "B29: Delete Box with data that cannot read the daemon user's Claude projects folder does not end done",
+  { skip: process.getuid?.() === 0 },
+  async (t) => {
+    const w = world();
+    const web = w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    const projects = join(w.home, ".claude", "projects");
+    chmodSync(projects, 0o300);
+    t.after(() => chmodSync(projects, 0o700));
+    const job = await w.act({ action: "rm", name: "web", data: true });
+    assert.deepEqual([job.state, job.reason], ["failed", "could not start"], JSON.stringify(job));
+    chmodSync(projects, 0o700);
+    assert.ok(lstatSync(w.historyLink(web)).isSymbolicLink());
+  },
+);
+
+test("B29: a project folder whose name Claude would shorten gets no history link, yet the box opens its Claude projects folder for a worktree's link", async () => {
+  const w = world();
+  const web = w.project(join("d".repeat(200), "web"), "prj_web");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.ok(w.logs.includes("box new: no history link for web, the project path is too long"), w.logs.join("\n"));
+  assert.deepEqual(w.podmanRuns().at(-1), [
+    "exec",
+    "--user=1000:1000",
+    containerName("web"),
+    "sh",
+    "-c",
+    'set -e; mkdir -p -- "$1"; chmod 711 -- /home/node /home/node/.claude; chmod 755 -- /home/node/.claude/projects "$1"',
+    "sh",
+    "/home/node/.claude/projects",
+  ]);
+  assert.ok(!existsSync(w.historyLink(web)));
 });
 
 test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a session that is gone counts for nothing", async () => {
