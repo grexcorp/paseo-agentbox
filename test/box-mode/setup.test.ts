@@ -21,9 +21,6 @@ import {
   systemctl,
 } from "./host";
 
-/** The two tools of Paseo's MCP server setup turns off for agents. */
-const OFF_TOOLS = ["start_workspace_script", "create_workspace"];
-
 let host: Host;
 let base = "";
 let user = "";
@@ -83,7 +80,8 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
     assert.ok(opened.workspace, JSON.stringify(opened));
     const file = await inBoxMode.readFile(project, "secret.txt");
     assert.equal(Buffer.from(file.bytes).toString(), "secret\n");
-    // An agent starts through the way into the box, and Paseo's MCP server lists neither of the two tools to it.
+    // An agent starts through the way into the box, and Paseo hands it none of its agent tools: setup turned them off
+    // for the provider (`paseoTools.enabled` false), so the agent gets no MCP server of Paseo's at all.
     const out = join(results, "tools.json");
     const agent = (await inBoxMode.createAgent({
       provider: AGENT_PROVIDER as never,
@@ -94,13 +92,12 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
     const agentId = agent.id ?? agent.agentId;
     assert.ok(agentId, JSON.stringify(agent).slice(0, 300));
     await inBoxMode.waitForFinish(agentId, 120_000);
-    const ran = JSON.parse(sh("podman", ["unshare", "cat", out])) as {
-      uid: number;
-      results: { result?: { tools?: { name: string }[] } }[];
-    };
-    const names = (ran.results[0]?.result?.tools ?? []).map((tool) => tool.name);
-    assert.ok(names.length > 0, JSON.stringify(ran).slice(0, 600));
-    for (const name of OFF_TOOLS) assert.equal(names.includes(name), false, `${name} in ${names.join(", ")}`);
+    const ran = JSON.parse(sh("podman", ["unshare", "cat", out])) as { uid: number; results: unknown[] };
+    assert.deepEqual(
+      ran.results,
+      [{ error: "Paseo handed this agent no MCP server" }],
+      JSON.stringify(ran).slice(0, 600),
+    );
   } finally {
     await inBoxMode.close();
   }
