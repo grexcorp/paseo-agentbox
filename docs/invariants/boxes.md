@@ -634,7 +634,9 @@ beside it), which, unless done, ends the job `failed` with its fixed reason (`bu
 and leaves the box as it was; exactly `rm --force --ignore agent-vault-<name>`; then the same `run` as B29's, with the
 port and project folder of the record and the same home; then one `exec` as the box user that sets the daemon
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
-box, both values as arguments after `--` and never part of the script, and removes one that is not set. No owner,
+box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
+1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
+with a log line, and with neither key to change no `exec` runs. No owner,
 no right, no record and no history link changes: no `unshare` and no rights `exec` run, and the plugin writes nothing
 into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
@@ -653,6 +655,8 @@ built-in mode only, that the image is built anew first and about how long that t
 - "B30: a build that outlasts Set Up Again's limit ends it as timed out, and no step starts after it"
   (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again in built-in mode may take the image build's limit and then a set up's"
+  (`test/built-in-boxes.test.ts`)
+- "B30: a Git value that cannot be read, or that the box would not take, leaves the box's own as it is"
   (`test/built-in-boxes.test.ts`)
 - "B30: in built-in mode, the Set Up Again dialog says the image is built anew first and about how long that takes; a
   failed build is told by its fixed reason" (`test/boxes.view.test.ts`)

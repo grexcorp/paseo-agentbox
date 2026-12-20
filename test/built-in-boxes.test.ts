@@ -20,7 +20,7 @@ import { BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/bui
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
-import { BOX_OPTIONS, containerName } from "../server/podman-boxes";
+import { BOX_OPTIONS, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
@@ -519,17 +519,16 @@ const buildArgv = (dataDir: string) => [
   join(dataDir, "box-image"),
 ];
 
-/** The one `exec` of Set Up Again that writes the Git identity inside the box, both values as arguments. */
-const gitIdentityExec = (name: string, userName: string, email: string) => [
+/** The one `exec` of Set Up Again that writes the Git identity inside the box: key and value pairs as arguments. */
+const gitIdentityExec = (name: string, ...pairs: string[]) => [
   "exec",
   "--user=1000:1000",
   containerName(name),
   "sh",
   "-c",
-  'set -e; for key in name email; do if [ "$key" = name ]; then value=$1; else value=$2; fi; if [ -n "$value" ]; then git config --global -- "user.$key" "$value"; else git config --global --unset-all -- "user.$key" || [ $? -eq 5 ]; fi; done',
+  GIT_IDENTITY_SCRIPT,
   "sh",
-  userName,
-  email,
+  ...pairs,
 ];
 
 test("B30: Set Up Again builds the image anew, then replaces the box with the same port, folders and history link and writes the Git identity again inside the box, changing no owner and no right", async () => {
@@ -552,7 +551,7 @@ test("B30: Set Up Again builds the image anew, then replaces the box with the sa
     buildArgv(w.dataDir),
     ["rm", "--force", "--ignore", containerName("web")],
     created,
-    gitIdentityExec("web", 'Ada "the" Example', ""),
+    gitIdentityExec("web", "name", 'Ada "the" Example', "email", ""),
   ]);
   // Port, record, link and the home's files stay as they were; the plugin wrote nothing into the home.
   assert.equal(readFileSync(w.record("web"), "utf8"), record);
@@ -646,4 +645,32 @@ test("B30: a build that outlasts Set Up Again's limit ends it as timed out, and 
 
 test("B30: Set Up Again in built-in mode may take the image build's limit and then a set up's", () => {
   assert.equal(BUILT_IN_RENEW_TIMEOUT_MS, IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew);
+});
+
+test("B30: a Git value that cannot be read, or that the box would not take, leaves the box's own as it is", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  // Git cannot read the daemon user's configuration: neither key is touched, so no exec runs.
+  writeFileSync(join(w.home, "git-fail"), "");
+  w.logs.length = 0;
+  const unread = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([unread.state, unread.reason], ["done", null]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["build", "rm", "run"],
+  );
+  assert.ok(w.logs.includes("box renew: the daemon user's Git user.name could not be read, the box keeps its own"));
+  assert.ok(w.logs.includes("box renew: the daemon user's Git user.email could not be read, the box keeps its own"));
+
+  // A name with a line break is not one the box takes: only the email is set.
+  rmSync(join(w.home, "git-fail"));
+  writeFileSync(join(w.home, "git-user.name"), "Ada\nExample\n");
+  w.logs.length = 0;
+  await w.act({ action: "renew", name: "web" });
+  assert.deepEqual(w.podmanRuns().at(-1), gitIdentityExec("web", "email", "ada@example.com"));
+  assert.ok(
+    w.logs.includes("box renew: the daemon user's Git user.name is not a value the box takes, the box keeps its own"),
+  );
 });

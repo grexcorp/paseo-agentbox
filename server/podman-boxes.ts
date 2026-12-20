@@ -177,23 +177,31 @@ export function podmanRightsArgv(name: string, transcripts: string): PodmanArgv 
 }
 
 /**
- * *Set Up Again*'s Git identity, inside the box as its user (B30): `git config --global` of the box home sets
- * `user.name` to `userName` and `user.email` to `email`, and removes one passed as "" (no value, as at creation: no
- * entry); nothing else of the box's Git configuration changes. Both values come as arguments, never as part of the
- * script, and after `--`, so none reads as an option. The plugin never writes into the home itself once the box has
- * had it. Pure.
+ * The script of *Set Up Again*'s Git identity: for each pair of arguments, a key (`name` or `email`) and a value, it
+ * sets `user.<key>` with `git config --global` of the box home, or removes it for the value "" (an unset key also ends
+ * 0). Values come only as arguments, after `--`, so none is part of the script or reads as an option.
  */
-export function podmanGitIdentityArgv(name: string, userName: string, email: string): PodmanArgv {
+export const GIT_IDENTITY_SCRIPT =
+  'set -e; while [ "$#" -ge 2 ]; do if [ -n "$2" ]; then git config --global -- "user.$1" "$2"; else git config --global --unset-all -- "user.$1" || [ "$?" -eq 5 ]; fi; shift 2; done';
+
+/**
+ * *Set Up Again*'s Git identity, inside the box as its user (B30): each of `changes` sets its key to its value, or
+ * removes it for null (no value, as at creation: no entry); a key not in `changes` and the rest of the box's Git
+ * configuration stay. The plugin never writes into the home itself once the box has had it. Pure.
+ */
+export function podmanGitIdentityArgv(
+  name: string,
+  changes: readonly { key: "name" | "email"; value: string | null }[],
+): PodmanArgv {
   return podman([
     "exec",
     `--user=${BOX_USER}`,
     containerName(name),
     "sh",
     "-c",
-    'set -e; for key in name email; do if [ "$key" = name ]; then value=$1; else value=$2; fi; if [ -n "$value" ]; then git config --global -- "user.$key" "$value"; else git config --global --unset-all -- "user.$key" || [ $? -eq 5 ]; fi; done',
+    GIT_IDENTITY_SCRIPT,
     "sh",
-    userName,
-    email,
+    ...changes.flatMap(({ key, value }) => [key, value ?? ""]),
   ]);
 }
 

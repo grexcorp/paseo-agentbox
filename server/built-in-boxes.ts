@@ -312,16 +312,39 @@ export class BuiltInBoxes {
     const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port }), left);
     if (run !== null) return run;
 
-    const { command, log } = this.options;
-    const userName = gitValue(await command.gitGlobal("user.name"));
-    const email = gitValue(await command.gitGlobal("user.email"));
-    if (userName === null) log(logLine`box renew: the daemon user's Git user.name is not set, the box gets none`);
-    if (email === null) log(logLine`box renew: the daemon user's Git user.email is not set, the box gets none`);
-    const git = await this.step(podmanGitIdentityArgv(name, userName ?? "", email ?? ""), left);
+    const changes = await this.gitIdentity();
+    if (changes.length === 0) return done();
+    const git = await this.step(podmanGitIdentityArgv(name, changes), left);
     // The box runs set up again; an identity it could not take is a log line, as at creation.
     if (git !== null && !git.ok) return git;
-    if (git !== null) log(logLine`box renew: the box's Git identity could not be written`);
+    if (git !== null) this.options.log(logLine`box renew: the box's Git identity could not be written`);
     return done();
+  }
+
+  /**
+   * The Git identity *Set Up Again* writes again: each key with the daemon user's value, or null when it is not set
+   * there (removed in the box, as a new box gets no entry). A key Git could not read, or whose value the box would not
+   * take, is left out, so the box keeps its own; each such key and each unset one gets a log line.
+   */
+  private async gitIdentity(): Promise<{ key: "name" | "email"; value: string | null }[]> {
+    const { command, log } = this.options;
+    const changes: { key: "name" | "email"; value: string | null }[] = [];
+    for (const key of ["name", "email"] as const) {
+      const read = await command.gitGlobal(`user.${key}`);
+      if (read === null) {
+        log(logLine`box renew: the daemon user's Git user.${outside(key)} could not be read, the box keeps its own`);
+      } else if (read.value === null) {
+        log(logLine`box renew: the daemon user's Git user.${outside(key)} is not set, the box gets none`);
+        changes.push({ key, value: null });
+      } else if (gitValue(read.value) === null) {
+        log(
+          logLine`box renew: the daemon user's Git user.${outside(key)} is not a value the box takes, the box keeps its own`,
+        );
+      } else {
+        changes.push({ key, value: read.value });
+      }
+    }
+    return changes;
   }
 
   /**
@@ -418,8 +441,8 @@ export class BuiltInBoxes {
    */
   private async writeGitIdentity(home: string): Promise<void> {
     const { command, log } = this.options;
-    const name = gitValue(await command.gitGlobal("user.name"));
-    const email = gitValue(await command.gitGlobal("user.email"));
+    const name = gitValue((await command.gitGlobal("user.name"))?.value ?? null);
+    const email = gitValue((await command.gitGlobal("user.email"))?.value ?? null);
     if (name === null) log(logLine`box new: the daemon user's Git user.name is not set, the box gets none`);
     if (email === null) log(logLine`box new: the daemon user's Git user.email is not set, the box gets none`);
     if (name === null && email === null) return;
