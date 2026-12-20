@@ -17,7 +17,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { connect, type Server } from "node:net";
+import { connect, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUpdater, FLOOR, LIMITS, type UpdaterOptions } from "../box-mode/paseo-updater.mjs";
@@ -58,6 +58,8 @@ interface FakeNpm {
   misfit?: boolean;
   /** Another table than REGISTRY. */
   registry?: Record<string, unknown>;
+  /** The install starts a program that leaves npm's process group and keeps npm's output open (an install script). */
+  escape?: boolean;
 }
 
 /**
@@ -75,6 +77,7 @@ function machine(fake: FakeNpm = {}) {
   const calls = join(dir, "calls");
   const done = join(dir, "install-done");
   const pid = join(dir, "install-pid");
+  const escaped = join(dir, "escaped-pid");
   const npm = join(dir, "npm");
   const script = `#!${process.execPath}
 const fs = require("node:fs");
@@ -95,6 +98,10 @@ if (args[0] === "view") {
 }
 if (args[0] === "install") {
   fs.writeFileSync(${JSON.stringify(pid)}, String(process.pid));
+  if (${String(fake.escape === true)}) {
+    const child = require("node:child_process").spawn("setsid", ["sleep", "30"], { stdio: ["ignore", "inherit", "inherit"] });
+    fs.writeFileSync(${JSON.stringify(escaped)}, String(child.pid));
+  }
   const prefix = args[args.indexOf("--prefix") + 1];
   const finish = () => {
     const cli = path.join(prefix, "lib", "node_modules", "@getpaseo", "cli");
@@ -120,7 +127,7 @@ if (args[0] === "install") {
   chmodSync(npm, 0o755);
   const allowlist = join(dir, "allocator-sha256.txt");
   writeFileSync(allowlist, readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt")));
-  return { dir, prefix, cli, npm, calls, done, pid, allowlist };
+  return { dir, prefix, cli, npm, calls, done, pid, escaped, allowlist };
 }
 
 type Machine = ReturnType<typeof machine>;
@@ -356,7 +363,7 @@ test("updater: a connection that sends no line in time, or none at all, gets a r
     conn.end("ls");
   });
   assert.equal(unended.code, 1);
-  assert.match(unended.stderr, /ends with a line break/);
+  assert.match(unended.stderr, /^Box mode: a request must end with a line break; nothing was changed\.\n$/);
 });
 
 test("updater: a stage left by a stop in between is removed when it starts", async () => {
@@ -364,4 +371,45 @@ test("updater: a stage left by a stop in between is removed when it starts", asy
   mkdirSync(join(m.prefix, ".paseo-update-left", "lib"), { recursive: true });
   await updater(m);
   assert.deepEqual(stages(m), []);
+});
+
+test("updater: a program of the install that leaves npm's process group holds neither the deadline nor the next request", async () => {
+  const m = machine({ escape: true, installSleep: 30 });
+  try {
+    const socket = await updater(m, { limits: { requestMs: 500 } });
+    const started = Date.now();
+    const reply = await ask(socket, "install latest");
+    assert.equal(reply.code, 1);
+    assert.match(reply.stderr, /the update took longer than/);
+    assert.ok(Date.now() - started < 3_000, `the answer came after ${Date.now() - started} ms`);
+    const next = await ask(socket, "ls");
+    assert.equal(next.code, 0, next.stderr);
+    assert.equal(version(m), INSTALLED);
+    assert.deepEqual(stages(m), []);
+  } finally {
+    if (existsSync(m.escaped)) process.kill(Number(readFileSync(m.escaped, "utf8")), "SIGKILL");
+  }
+});
+
+test("updater: connections left half-open after their answer do not use up the connection limit", async () => {
+  const m = machine();
+  const socket = await updater(m, { limits: { connections: 2, readMs: 100 } });
+  const held = await Promise.all(
+    [1, 2].map(
+      () =>
+        new Promise<Socket>((resolve, reject) => {
+          // A client that gets its answer and never closes its own side.
+          const conn = connect({ path: socket, allowHalfOpen: true });
+          conn.on("error", reject);
+          conn.on("end", () => resolve(conn));
+          conn.resume();
+        }),
+    ),
+  );
+  try {
+    const reply = await ask(socket, "ls");
+    assert.equal(reply.code, 0, reply.stderr);
+  } finally {
+    for (const conn of held) conn.destroy();
+  }
 });

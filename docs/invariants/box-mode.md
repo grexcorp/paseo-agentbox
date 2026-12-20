@@ -2,7 +2,7 @@
 
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
-`box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/paseo-box-updater.socket`,
+`box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`, `box-mode/paseo-box-updater.socket`,
 `box-mode/paseo-box-updater.service`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
@@ -281,8 +281,9 @@ at a time, a line of at most 64 bytes, a number of requests a minute.
   unchanged, no stage left", "updater: a second request while an install runs is refused; the first completes",
   "updater: an install past the deadline is stopped, npm killed, the install unchanged, no stage left", "updater: more
   requests in a minute than the limit are refused", "updater: a connection that sends no line in time, or none at all,
-  gets a refusal", "updater: a stage left by a stop in between is removed when it starts" in
-  `test/box-mode-updater.test.ts`
+  gets a refusal", "updater: a stage left by a stop in between is removed when it starts", "updater: a program of the
+  install that leaves npm's process group holds neither the deadline nor the next request", "updater: connections left
+  half-open after their answer do not use up the connection limit" in `test/box-mode-updater.test.ts`
 - "box mode update: the updater takes nothing but a version from the boxes' uid, nothing changes, no stage left",
   "box mode update: the button with a patched allocator off the allowlist shows the refusal in one sentence, nothing
   changes", "box mode update: the button updates through the unit, the daemon runs the patched new version, the

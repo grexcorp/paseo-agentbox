@@ -96,7 +96,10 @@ export function aloneToChange(path) {
   }
 }
 
-/** Runs `file` in its own process group, killed as a whole once `signal` aborts; resolves with code and output. */
+/**
+ * Runs `file` in its own process group, killed as a whole once `signal` aborts; resolves with code and output, and at
+ * the abort at once: a program that left the group (an install script calling setsid) may still hold the output open.
+ */
 function run(file, args, env, signal) {
   return new Promise((resolve) => {
     const child = spawn(file, args, { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -113,6 +116,9 @@ function run(file, args, env, signal) {
       } catch {
         // gone already
       }
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve({ code: 1, ...out });
     };
     signal.addEventListener("abort", kill, { once: true });
     child.on("error", (error) => {
@@ -287,7 +293,8 @@ export function createUpdater(options) {
         .catch((error) => fail(`the updater failed (${error instanceof Error ? error.message : String(error)})`))
         .then((result) => {
           log(`request ${JSON.stringify(line.slice(0, limits.lineBytes))} -> ${result.code}`);
-          conn.end(JSON.stringify(result));
+          // Closed from this side once sent: a client that never closes its own keeps no connection slot.
+          conn.end(JSON.stringify(result), () => conn.destroy());
         });
     };
     const reading = setTimeout(() => answer("(none)", fail("no request came in time")), limits.readMs);
@@ -309,7 +316,7 @@ export function createUpdater(options) {
         );
       }
     });
-    conn.on("end", () => answer(buffer.toString("utf8"), fail("a request ends with a line break")));
+    conn.on("end", () => answer(buffer.toString("utf8"), fail("a request must end with a line break")));
   });
 }
 

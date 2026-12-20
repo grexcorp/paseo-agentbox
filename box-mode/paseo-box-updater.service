@@ -2,7 +2,8 @@
 # paseo-box-updater.socket on the first request. Replace @NODE@ (node, absolute; npm beside it), @LIB@ (a folder of
 # the host user's that holds copies of paseo-updater.mjs, apply-patch.mjs and allocator-sha256.txt; never the plugin's
 # folder in PASEO_HOME, which the boxes' user may write) and @PREFIX@ (the npm prefix of Paseo's install). The
-# updater refuses to start when one of them can be changed by anyone but root and the host user.
+# updater refuses to start when its three files in @LIB@, Paseo's install below @PREFIX@ or a folder above them can be
+# changed by anyone but root and the host user; it does not check @NODE@ and its npm.
 [Unit]
 Description=Paseo box mode: updater of Paseo's install
 

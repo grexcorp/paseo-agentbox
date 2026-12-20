@@ -411,7 +411,8 @@ daemon cannot change Paseo's install. The plugin ships an updater that runs as y
 
 The starter checks the socket as it checks the Podman socket, gives it mode 600 and hands it to the boxes' user, and
 names it to the daemon's `npm`, which is the shim `box-mode/bin/npm`, first in the daemon's `PATH`. The shim sends
-only Paseo's two update calls to the updater, as one line each; every other `npm` runs the real npm unchanged. The
+only Paseo's two update calls to the updater, as one line each (through `box-mode/update-client.mjs`); every other
+`npm` runs the real npm unchanged. The
 updater asks the registry for the exact version, installs it into a stage beside the install, patches it, checks the
 patched allocator against `allocator-sha256.txt`, and only then swaps it in with one rename. Paseo restarts its worker
 on the new version. Anything else changes nothing, and the app shows the reason in one sentence. What it refuses and
