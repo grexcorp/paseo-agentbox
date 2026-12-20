@@ -51,9 +51,11 @@ STAT
   handed=$lib/handed
   restored=$lib/restored
 
-  # The plugin's version, from its package.json (read, never run); empty without one.
+  # The plugin's version, from its package.json (read, never run, and only a plain file: the boxes' user may have made
+  # it a pipe or a link); empty without one.
   plugin_version() {
-    sed -n 's/^  "version": "\([^"]*\)",\{0,1\}$/\1/p' "$1/package.json" 2>/dev/null | head -n 1
+    [ -f "$1/package.json" ] && [ ! -L "$1/package.json" ] || return 0
+    head -c 65536 -- "$1/package.json" 2>/dev/null | sed -n 's/^  "version": "\([^"]*\)",\{0,1\}$/\1/p' | head -n 1
   }
   # A folder the boxes' user had may hold anything it wrote, also after `off` gave it back. Setup runs from box-mode/
   # and the program check of such a folder only as `off` put them back, with the version unchanged; a plugin installed
@@ -114,26 +116,28 @@ STAT
 
   # PASEO_HOME is the host user's again, with whatever the boxes' user wrote there. Notes each of its folders as handed
   # (setup refuses to run from one), then puts the plugin's box-mode/ and program check back from the copies in LIB, in
-  # new files, when the plugin lies in PASEO_HOME, still has the version `on` copied, and no folder on the way to them
-  # is a link or open to group and others. Otherwise it puts nothing back, and setup refuses to run from that folder.
+  # new files, when the plugin lies in PASEO_HOME and no folder on the way to them is a link, closing each of those
+  # folders to group and others first (the boxes' user may have opened one). Only at the version `on` copied does it
+  # note them as put back; otherwise setup, which is the copy now, refuses to run from that folder.
   restore_plugin() {
+    rm -rf -- "$restored"
     # Each folder is noted first, then opened to its owner (the boxes' user may have closed one), before find reads it.
-    find "$home" -type d -print \( -perm -u=rwx -o -exec chmod u+rwx -- {} \; \) >"$handed.new"
+    # A line outside PASEO_HOME comes from a folder name with a line break, and is dropped.
+    find "$home" -type d -print \( -perm -u=rwx -o -exec chmod u+rwx -- {} \; \) |
+      awk -v home="$home" '$0 == home || index($0, home "/") == 1' >"$handed.new"
     [ ! -f "$handed" ] || cat -- "$handed" >>"$handed.new"
     sort -u -o "$handed.new" -- "$handed.new"
     mv -- "$handed.new" "$handed"
-    rm -rf -- "$restored"
     from=$(cat -- "$state/plugin")
     case "$from/" in
       "$home"/*) ;;
       *) return 0 ;;
     esac
     [ -d "$lib/box-mode" ] && [ -f "$lib/server/program-check.ts" ] || return 0
-    [ "$(plugin_version "$from")" = "$(cat -- "$state/plugin-version")" ] || return 0
     path=$from/server
     while :; do
-      folder_without_links "$path" && [ "$(stat -c %u -- "$path")" = "$(id -u)" ] &&
-        [ $((0$(stat -c %a -- "$path") & 022)) -eq 0 ] || return 0
+      folder_without_links "$path" && [ "$(stat -c %u -- "$path")" = "$(id -u)" ] || return 0
+      chmod go-w -- "$path"
       [ "$path" != "$home" ] || break
       path=$(dirname -- "$path")
     done
@@ -141,6 +145,7 @@ STAT
     cp -R -- "$lib/box-mode" "$from/box-mode"
     cp -- "$lib/server/program-check.ts" "$from/server/program-check.ts"
     chmod -R go-w,a+rX -- "$from/box-mode" "$from/server/program-check.ts"
+    [ "$(plugin_version "$from")" = "$(cat -- "$state/plugin-version")" ] || return 0
     rm -rf -- "$restored.new"
     mkdir -p -- "$restored.new"
     printf '%s\n' "$from" >"$restored.new/path"
@@ -515,6 +520,8 @@ STAT
   step="hand PASEO_HOME to the boxes' user"
   # From here on `off` notes PASEO_HOME's folders as the boxes' user's and puts the plugin's folder back.
   : >"$state/handed"
+  # What an earlier `off` put back holds only until the boxes' user has the folder again.
+  rm -rf -- "$restored"
   podman unshare chown -R -h "$box_uid:$box_gid" "$home"
 
   step="start box mode"

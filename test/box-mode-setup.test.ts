@@ -8,13 +8,17 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
+  constants,
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -594,17 +598,27 @@ test("setup: on from the plugin's folder refuses with its sentence when its vers
   assert.match(r.stderr, HANDED);
 });
 
-test("setup: a folder above the plugin the boxes' user left open is not put back; on refuses, also from a plugin installed anew below it", () => {
+test("setup: off closes a folder on the way to the plugin the boxes' user opened, and puts the plugin back", () => {
   const m = machine();
   const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
   assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
-  // Left open by the boxes' user: chown gives the folder back and keeps its mode.
+  // Opened by the boxes' user: chown gives the folder back and keeps its mode.
   const open = join(m.paseoHome, "plugins", "agent-vault");
   chmodSync(open, 0o777);
   assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
-  const before = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
-  assert.equal(before.status, REFUSED, before.stdout + before.stderr);
-  assert.match(before.stderr, HANDED);
+  assert.equal(lstatSync(open).mode & 0o022, 0);
+  const again = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(again.status, 0, again.stderr);
+});
+
+test("setup: on from a plugin installed anew below a folder the boxes' user left open refuses with its sentence", () => {
+  const m = machine();
+  // The plugin's own folder lies outside PASEO_HOME: off has nothing to put back, and leaves the folder as it is.
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  const open = join(m.paseoHome, "plugins");
+  mkdirSync(open);
+  chmodSync(open, 0o777);
+  assert.equal(setup(m, ["off"]).status, 0);
   const anew = pluginInHome(m, "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f");
   const r = runSetup(m, join(anew, "box-mode", "setup.sh"), onArgs(m));
   assert.equal(r.status, REFUSED, r.stdout + r.stderr);
@@ -629,6 +643,82 @@ test("setup: off notes a folder in PASEO_HOME the boxes' user closed, and what l
   const off = runSetup(m, libSetup(m), ["off"]);
   assert.equal(off.status, 0, off.stderr);
   const r = runSetup(m, join(updated, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(r.status, REFUSED, r.stdout + r.stderr);
+  assert.match(r.stderr, HANDED);
+  assert.equal(existsSync(marker), false);
+});
+
+test("setup: off goes back when the boxes' user made the plugin's package.json a pipe", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  const pipe = join(plugin, "package.json");
+  rmSync(pipe);
+  assert.equal(spawnSync("mkfifo", [pipe]).status, 0);
+  // Output into a file, not a pipe: a reader left blocked on the pipe would keep the test waiting for its output.
+  const out = openSync(join(m.dir, "off.out"), "w");
+  const off = spawnSync(libSetup(m), ["off"], {
+    env: m.env,
+    timeout: 20_000,
+    killSignal: "SIGKILL",
+    stdio: ["ignore", out, out],
+  });
+  closeSync(out);
+  // Frees a reader still blocked on the pipe; without one, opening it fails at once (ENXIO).
+  try {
+    closeSync(openSync(pipe, constants.O_WRONLY | constants.O_NONBLOCK));
+  } catch {
+    // No reader left.
+  }
+  assert.equal(off.status, 0, readFileSync(join(m.dir, "off.out"), "utf8"));
+  assert.equal(m.calls().at(-1), `systemctl --user start ${OLD_UNIT}`);
+});
+
+test("setup: a folder name with a line break in PASEO_HOME notes no folder outside it as handed", () => {
+  const m = machine();
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  // Listed line by line, the name reads as the folder at the top of the repository's path, which is root's.
+  mkdirSync(`${m.paseoHome}/x\n/${ROOT.split("/")[1]}`, { recursive: true });
+  assert.equal(setup(m, ["off"]).status, 0);
+  const r = setup(m, onArgs(m));
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("setup: on, off and on again from the plugin's folder below a folder open to the group", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  chmodSync(join(m.paseoHome, "plugins"), 0o775);
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  const again = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(again.status, 0, again.stderr);
+});
+
+test("setup: on drops what off put back before it hands PASEO_HOME over again", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  const restored = join(m.user, ".local", "lib", "paseo-box", "restored");
+  assert.equal(existsSync(restored), true);
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  assert.equal(existsSync(restored), false);
+});
+
+test("setup: off puts the setup files back also into a plugin folder of another version, and on from it refuses", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  const manifest = join(plugin, "package.json");
+  writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/"version": "[^"]*"/, '"version": "99.0.0"'));
+  const marker = join(m.dir, "ran-as-host");
+  writeFileSync(join(plugin, "box-mode", "setup.sh"), `#!/bin/sh\n: > '${marker}'\n`);
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  assert.equal(
+    readFileSync(join(plugin, "box-mode", "setup.sh"), "utf8"),
+    readFileSync(join(ROOT, "box-mode", "setup.sh"), "utf8"),
+  );
+  const r = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
   assert.equal(r.status, REFUSED, r.stdout + r.stderr);
   assert.match(r.stderr, HANDED);
   assert.equal(existsSync(marker), false);

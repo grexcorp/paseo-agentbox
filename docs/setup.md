@@ -663,6 +663,8 @@ by the update) `off` refuses and changes nothing, saying to install Paseo anew; 
 keeps its files. Right after handing `PASEO_HOME` back, it notes each of its folders in
 `~/.local/lib/paseo-box/handed` (yours, kept after `off`; it gives each folder its owner's rights first, in case the
 boxes' user closed one) and puts the plugin's `box-mode/` and program check back from the copies, as new files, when
-the plugin lies in `PASEO_HOME`, has the version `on` copied, and no folder from `PASEO_HOME` down to them is a link
-or open to group and others; what it put back it notes in `~/.local/lib/paseo-box/restored`. Run again, it says box
+the plugin lies in `PASEO_HOME` and no folder from `PASEO_HOME` down to them is a link, closing each of those folders
+to group and others first. Only when the plugin still has the version `on` copied does it note them in
+`~/.local/lib/paseo-box/restored`; at another version the setup there refuses to run, saying to install the plugin
+anew. The next `on` drops that note before it hands `PASEO_HOME` over. Run again, it says box
 mode is not set up and changes nothing. The data roots and the box homes stay as they are.
