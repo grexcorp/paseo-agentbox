@@ -140,6 +140,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `run-git-command.ts`), and its background fetch is the only `fetch --dry-run --porcelain`
   (`git-quarantined-fetch.ts`, Git 2.41 or later). A `git` started by path or with its own `PATH`, or another fetch
   with those two options, is a finding.
+  Box mode's patch (`box-mode/apply-patch.mjs`, docs/setup.md "Box mode: a Paseo patched for it") relies on
+  `packages/server/src/server/workspace-service-port-allocator.ts` being the only place that runs a `portScript`, and
+  on its text anchors there and in `worktree-bootstrap.ts`, `session/workspace-scripts/workspace-scripts-service.ts`,
+  `session.ts`, `bootstrap.ts` and `command-run-hook.ts` (`paseo-box-mode-patch.diff`). A new place that runs a port script, a changed anchor
+  (`node box-mode/apply-patch.mjs --check <@getpaseo/server>` reports it), or a changed allocator (a new sha256 for
+  `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
+  removable.
 - **Paseo, the file explorer in box mode** (`box-mode/`, docs/limits.md "Box mode: what the kernel must offer", as of
   0.21.6) (premise `explorer-realpath-then-path`: `packages/server/src/server/file-explorer/service.ts`,
   `packages/server/src/server/path-utils.ts`, `packages/server/src/server/session/files/workspace-files-session.ts`):

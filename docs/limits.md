@@ -89,12 +89,20 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
 - `paseo.json`. `worktree.servicePorts.portScript` runs as a program, without a hook, each time a service script
   starts. `command.run.before` reaches only `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go
   through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool
-  `start_workspace_script`; creating a worktree or starting the daemon starts none. In box mode a `portScript` that is
-  a program in a data root fails (`noexec`).
+  `start_workspace_script`; creating a worktree or starting the daemon starts none. Box mode runs a Paseo patched so
+  that a `portScript` runs only behind a plugin's wrap, in the box, and is refused without one (docs/security.md,
+  "Box mode: what a project names").
 - Worktrees. The built-in plugin `worktree-include` copies the files listed in `.worktreeinclude` into each new
   trusted worktree and follows a link at the source, so a link to a host file puts that file's content into the
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
   same way. In box mode no link on a data root is followed (`nosymfollow`), so nothing outside is copied.
+
+In box mode, two things of the app do not work:
+
+- Checking a pull request out into a worktree: Paseo needs the GitHub CLI (`gh`) for it, and the git wrapper allows
+  no transport (docs/security.md, "Box mode: Paseo's own Git").
+- Paseo's update button: it runs npm as the daemon, which cannot change the Paseo install (docs/setup.md, "Box mode: a
+  Paseo patched for it"). Update and patch Paseo yourself.
 
 The launch wrap itself:
 

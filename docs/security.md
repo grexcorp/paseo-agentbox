@@ -260,11 +260,11 @@ What holds the line:
   opens it.
 - Boxes never get the socket: a box runs as the same uid on disk, so a socket in a data root would hand it to every
   box. The starter refuses a socket below any data root, and one below a folder of the boxes' user.
-- No program a box wrote runs in the daemon as a program: the data roots are mounted `noexec` and `nosymfollow` for
-  it, and Paseo's git runs under Landlock ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)). `noexec` does not
-  stop an interpreter from reading a file the box wrote: a `portScript` that names the shell runs such a file in the
-  daemon ([Box mode: what a project names](#box-mode-what-a-project-names), not closed yet). What runs in the
-  daemon's place enters a box through the socket; whatever runs in the box has no socket.
+- Nothing from a box runs in the daemon: Paseo is patched so that a `portScript` from `paseo.json` runs only behind a
+  plugin's wrap, in the box ([Box mode: what a project names](#box-mode-what-a-project-names)), the data roots are
+  mounted `noexec` and `nosymfollow` for the daemon, and Paseo's git runs under Landlock
+  ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)). What runs in the daemon's place enters a box through the
+  socket; whatever runs in the box has no socket.
 
 ## Box mode: what a project names
 
@@ -272,12 +272,25 @@ Paseo starts some programs a project names without any plugin hook: `worktree.se
 `paseo.json` each time a service starts (from the app, the CLI, or an agent through Paseo's tool
 `start_workspace_script`), Claude Code or Codex while the app lists a draft agent's slash commands or controls, and its
 built-in plugin `worktree-include`, which copies the files `.worktreeinclude` names into each new worktree
-([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). In box mode none of them runs a program the box wrote as a
-program in the daemon, and none of them reads through a link the box made:
+([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). A box can write `paseo.json` wherever it works: in the
+project, in every worktree, in a folder it makes and the app or an agent opens as a project. No lock on the file holds
+in box mode, as daemon and boxes share one uid. So box mode closes the way in, not the file:
 
-- **`portScript` that is a program in the project or a worktree** fails with "Permission denied": the starter mounts
-  the data roots `noexec` for the daemon. The service does not start and shows the error in the app. A box can write
-  `paseo.json` in a new worktree, so it can name such a program there too; it fails the same way.
+- **`portScript` runs only behind a plugin's wrap.** Box mode runs only a Paseo patched with
+  `box-mode/apply-patch.mjs` ([Setup](setup.md#box-mode-a-paseo-patched-for-it)): its port allocator, the one place
+  that runs a `portScript`, asks the plugins' `command.run.before` for a wrap and runs the script behind it, in the
+  box; with no wrap it refuses ("box mode: a port script runs only behind a plugin's launch wrap"), and the service
+  shows that error in the app. A `portScript` that names the shell, `perl`, `python3` or `node` with a file of the box
+  as the service's name runs that file in the box too, not in the daemon. The way into the box is the plugin's
+  hardened starter (`AGENT_VAULT_BOX_STARTER`, [Setup](setup.md#hardened-starter-optional)); without it the plugin gives no
+  wrap, and every port script is refused. The patch also checks that no other file of Paseo's server code names
+  `portScript`, so a Paseo that runs it from a second place is not patched.
+- **The starter starts only that Paseo**: the sha256 of its port allocator must be in `box-mode/allocator-sha256.txt`,
+  and the allocator and every folder above it must be root's or yours alone to change. Paseo's own update button runs
+  npm as the daemon, so it cannot put an unpatched Paseo in place; it shows npm's error instead. Update Paseo
+  yourself, patch it, and restart the daemon.
+- **The data roots are `noexec` for the daemon**: a program the box wrote does not run there as a program, also not
+  through Paseo's git ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)).
 - **Draft lists** start the provider's command, which in box mode is the way into the box (as `box-enter` on a
   hardened host; setting up box mode writes it into Paseo's `agents.providers.<id>.command`). Claude Code reads the
   project's `.claude/settings.json`, its hooks and MCP servers inside the box, Codex its configuration and skills; none
@@ -285,11 +298,9 @@ program in the daemon, and none of them reads through a link the box made:
 - **`worktree-include`** follows no link at the source: the data roots are mounted `nosymfollow`, so a link in the
   project to a file or folder outside copies nothing into the worktree.
 
-What it does not close yet:
+What it does not close:
 
-- **An interpreter as `portScript`.** Paseo starts the `portScript` with the service's name as its first argument, in
-  the project or worktree folder. A `paseo.json` the box can write that names the shell (or `node`, `perl`) as
-  `portScript` and a service named like a file in the folder runs that file in the daemon: `noexec` stops running a
-  program, not an interpreter reading a file. An agent can start such a service itself, through Paseo's tool
-  `start_workspace_script`. Until no `paseo.json` the box can write is left in box mode, do not start services from
-  `paseo.json` in box projects ([Recommended hardening](hardening.md#simple-paseo-json-services)).
+- A Paseo version that runs a `portScript` from a place that does not name it as such. The patch fits only when its
+  anchors in five files fit exactly; the upstream watch and the box mode tests check each new version.
+- A worker of the daemon that runs on after Paseo was changed on disk under it: Paseo's supervisor restarts a worker
+  from the files on disk. Restart the daemon through the starter after every change to Paseo.

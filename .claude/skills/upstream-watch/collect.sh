@@ -147,6 +147,11 @@ paseo_side() {
     packages/server/src/server/agent/provider-launch-config.ts packages/server/src/server/config.ts \
     packages/server/src/server/agent/providers/claude/agent.ts \
     packages/server/src/server/agent/providers/codex-app-server-agent.ts || return 1
+  diff_to paseo "$from" "$newest" paseo-box-mode-patch.diff \
+    packages/server/src/server/workspace-service-port-allocator.ts packages/server/src/server/worktree-bootstrap.ts \
+    packages/server/src/server/session/workspace-scripts/workspace-scripts-service.ts \
+    packages/server/src/server/session.ts packages/server/src/server/bootstrap.ts \
+    packages/server/src/server/command-run-hook.ts || return 1
   diff_to paseo "$from" "$newest" paseo-explorer.diff packages/server/src/server/file-explorer/service.ts \
     packages/server/src/server/path-utils.ts packages/server/src/server/session/files/workspace-files-session.ts \
     || return 1

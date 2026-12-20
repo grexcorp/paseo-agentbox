@@ -6,10 +6,13 @@
   starts behind that starter as `<starter> --wrap -- <command>`, checked before each start; a starter that fails the
   check starts nothing. The Boxes tab says *Hardened* only when the starter and everything on its way belong to root,
   else it shows the Stage 1 boundary (Setup, "Hardened starter"; invariants LW1 to LW4).
-- Box mode: tests at the daemon's protocol boundary for what a project names: a `portScript` that is a program in the
-  project or a worktree fails, a draft's slash commands and controls start the provider's command, the way into the
-  box, and `worktree-include` copies nothing through a link (invariants BM11 to BM13). A `portScript` that names an
-  interpreter still runs a file the box wrote in the daemon (docs/security.md, "Box mode: what a project names").
+- Box mode: a `portScript` from `paseo.json` never runs in the daemon. Box mode now runs only a Paseo patched with
+  `box-mode/apply-patch.mjs`, whose port allocator runs a port script only behind a plugin's wrap, in the box, and
+  refuses it without one; the starter checks the patched allocator's sha256 and that only root or the host user can
+  change the install, so Paseo's update button cannot undo the patch (it shows npm's error; update and patch Paseo
+  yourself). A draft's slash commands and controls start the provider's command, the way into the box, and
+  `worktree-include` copies nothing through a link. Pull request checkout into a worktree does not work in box mode
+  (invariants BM11 to BM14; Setup, "Box mode: a Paseo patched for it"; Security, "Box mode: what a project names").
 - Box mode: the daemon reaches Podman over the socket of the host user's Podman service, named by the starter's new
   `--podman-socket`. The starter hands the socket to the boxes' user alone (mode 600) and sets `CONTAINER_HOST` for
   the daemon and every program it starts, so a terminal of the app can enter its box. A box command or starter sets

@@ -19,7 +19,8 @@ import { until } from "../harness";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 export const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
-export const PASEO = join(ROOT, "node_modules", ".bin", "paseo");
+// A copy of the devDependency patched for box mode (scripts/box-mode-dev-paseo.mjs, run by `npm run test:box-mode`).
+export const PASEO = join(ROOT, "node_modules", ".box-mode-paseo", "node_modules", "@getpaseo", "cli", "bin", "paseo");
 // A small image, pinned by digest (busybox 1.37, its multi-platform index) so a new push under the tag changes nothing.
 const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
 // `--user 1000` in a `--userns=nomap` box: on disk subuid start + 1000. Only the setup of these tests names it; the
