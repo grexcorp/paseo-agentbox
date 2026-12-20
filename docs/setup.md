@@ -288,7 +288,7 @@ version on; an older Podman refuses it and every build fails.
   then replaces the box's container with one from the new image: the same project folder, home and preview port,
   and Paseo's `uploads` folder and the CA file as they are now. It reads your Git `user.name` and `user.email`
   again and sets them inside the box with `git config --global` (a value that is not set is removed there; one Git
-  cannot read is left as the box has it); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays. A build that
+  cannot read, or an empty one or one with control characters, is left as the box has it); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays. A build that
   fails ends it as *build failed* and leaves the box as it was. The whole job may take the build's 30 minutes and a
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.
