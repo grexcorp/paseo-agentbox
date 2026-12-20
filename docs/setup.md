@@ -227,8 +227,21 @@ command (the file and every `PATH` folder, see [What rights it needs](#box-overv
 - **Which containers are boxes.** Only a container with the label `paseo-agent-vault.box=NAME` whose one name is
   `agent-vault-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
   container is left alone and counted as skipped. The exact Podman calls: invariant B27.
-- **Up to date** means the box runs the plugin's own image. The plugin does not build it yet, so for now no box shows
-  as up to date.
+- **The box image.** The plugin brings its own Containerfile: a Node base system (`node:22-bookworm-slim` from Docker
+  Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. A line *Box image* above the list says
+  whether the image of this plugin version is built; its button *Build Image…* (or *Build Again…*) asks first, saying
+  what the build does and how long it takes, and only then builds. The build runs as a job of at most 30 minutes
+  (usually 10 to 20): the plugin writes the Containerfile into `box-image/` of its
+  [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
+  above only, so the base system and the tools come from the internet directly (an HTTP proxy in the daemon's
+  environment is not passed on). One build runs at a time; boxes and agents keep running meanwhile. A failed build
+  shows one fixed reason (failed, took too long, stopped, could not start); Podman's output is not shown or logged.
+  No registry and no image from CI: the image is built on this computer only. A build again leaves the earlier
+  image behind without a name; `podman image prune` removes it. The exact calls: invariant B28.
+- **Up to date** means the box runs the image of this plugin version: its name is
+  `localhost/paseo-agent-vault-box:<plugin version>`, so after an update of the plugin every box shows *Update
+  available* until it is set up again from the new image.
+- **Agents in the box:** Claude Code and Codex are tested; other providers are untested.
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as jobs with the limits of
   [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
   shown or logged. A running agent or terminal does not stop a *Stop* yet.

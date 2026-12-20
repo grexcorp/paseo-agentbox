@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab shows whether the box image of this plugin version is built
+  and builds it from the plugin's own Containerfile (Claude Code and Codex) after asking, as a job of at most 30
+  minutes with a fixed reason when it fails. *Up to date* compares a box's image with this version's. No registry;
+  with a box command the image stays the host's (Setup, "Built-in boxes"; invariant B28).
 - Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab lists the plugin's own Podman boxes and can stop and start
   them. `podman` comes from the daemon's `PATH`, through the same rights check as a box command, without a shell;
   there is no profile and memory block. With a box command nothing changes (Setup, "Built-in boxes"; invariant B27).

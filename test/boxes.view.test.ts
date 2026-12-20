@@ -11,6 +11,8 @@ import {
   dialogShown,
   claudeProjectView,
   deleteDialog,
+  imageBuildDialog,
+  imageLine,
   newBoxCheck,
   NO_GROUPS_STATE,
   NO_TAB_STATE,
@@ -58,6 +60,7 @@ import {
   type BoxJob,
 } from "../shared/box-actions";
 import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, type Box } from "../shared/boxes";
+import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { sourcesIn } from "./sources";
@@ -90,6 +93,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     checkedAt: iso(CHECKED),
     jobs: [],
     starter: null,
+    image: null,
     ...patch,
   },
 });
@@ -2232,4 +2236,72 @@ test("B19: a name with several jobs shows the first one the answer lists at its 
     ),
     params,
   );
+});
+
+test("B28: the image line shows only in built-in mode with a list, says whether this version's image is built, and offers the build", () => {
+  const T = BOX_TEXTS.image;
+  const withImage = (image: BoxesResult["image"], patch: Partial<BoxesResult> = {}) =>
+    answer([box("web-shop")], { image, ...patch });
+  // A box command (no image line), no list, or still reading: no line.
+  assert.equal(imageLine(withImage(null), false), null);
+  assert.equal(imageLine(withImage({ present: true, job: null }, { available: false }), false), null);
+  assert.equal(imageLine(READING, false), null);
+  assert.equal(imageLine(FAILED, false), null);
+
+  assert.deepEqual(imageLine(withImage({ present: false, job: null }), false), {
+    label: T.label,
+    hint: T.missing,
+    tone: "warning",
+    button: { label: T.build, disabled: false },
+  });
+  assert.deepEqual(imageLine(withImage({ present: true, job: null }), false), {
+    label: T.label,
+    hint: T.present,
+    tone: "neutral",
+    button: { label: T.buildAgain, disabled: false },
+  });
+  assert.equal(imageLine(withImage({ present: null, job: null }), false)?.hint, T.unknown);
+});
+
+test("B28: while a build runs or its call is under way the line says so and its button is disabled; the list is read fast meanwhile", () => {
+  const T = BOX_TEXTS.image;
+  const running = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
+  const building = {
+    label: T.label,
+    hint: T.building,
+    tone: "neutral",
+    button: { label: T.buildingButton, disabled: true },
+  };
+  assert.deepEqual(imageLine(answer([], { image: { present: false, job: running } }), false), building);
+  assert.deepEqual(imageLine(answer([], { image: { present: true, job: null } }), true), building);
+  assert.equal(pollMs(answer([], { image: { present: false, job: running } }), NO_TAB_STATE), 2_000);
+  const done = { ...running, state: "done" as const, endedAt: iso(CHECKED) };
+  assert.equal(pollMs(answer([], { image: { present: true, job: done } }), NO_TAB_STATE), 60_000);
+});
+
+test("B28: a failed build says why in plain words by its fixed reason, in the danger tone, and offers the build again", () => {
+  const T = BOX_TEXTS.image;
+  for (const reason of IMAGE_JOB_FAILURES) {
+    const job = { state: "failed" as const, reason, startedAt: iso(CHECKED), endedAt: iso(CHECKED) };
+    for (const present of [true, false, null]) {
+      const line = imageLine(answer([], { image: { present, job } }), false);
+      assert.equal(line?.hint, T.failed[reason]);
+      assert.equal(line?.tone, "danger");
+      assert.deepEqual(line?.button, { label: present === true ? T.buildAgain : T.build, disabled: false });
+    }
+  }
+  assert.equal(new Set(Object.values(T.failed)).size >= 4, true);
+});
+
+test("B28: the build dialog says what the build does and about how long it takes before anything starts", () => {
+  const dialog = imageBuildDialog();
+  assert.equal(dialog.title, "Build the box image?");
+  assert.equal(dialog.confirm, "Build Image");
+  const minutes = IMAGE_BUILD_TIMEOUT_MS / 60_000;
+  for (const part of ["Podman", "Claude Code", "Codex", "internet", "10 to 20 minutes", `at most ${minutes},`]) {
+    assert.ok(dialog.text.includes(part), part);
+  }
+  // The limit the tab names is the build's own, from its constant.
+  assert.ok(BOX_TEXTS.image.building.includes(`up to ${minutes} minutes`));
+  assert.ok(BOX_TEXTS.image.failed["timed out"].includes(`longer than ${minutes} minutes`));
 });

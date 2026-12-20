@@ -1,6 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
+import { boxImageSchema } from "./box-image";
 import { boxProfileSchema, MAX_PROFILES } from "./box-profiles";
 import { boxSchema } from "./boxes";
 import { cappedArray } from "./capped";
@@ -198,7 +199,7 @@ export type StarterLine = (typeof STARTER_LINES)[number];
  * the box command knows no profiles), so the app offers no profile or memory change then. `jobs`
  * are the box actions under way and those that ended in the last 10 minutes (one per box, the
  * latest), read after the list. `starter` is the tab's line for the hardened starter (server/launch-wrap.ts), null
- * without one.
+ * without one. `image` is the box image's line (`shared/box-image.ts`), only in built-in mode with Podman there.
  */
 export const boxesRpc = defineRpc({
   name: "agent-vault.boxes",
@@ -212,6 +213,7 @@ export const boxesRpc = defineRpc({
     checkedAt: z.string(),
     jobs: z.array(boxJobSchema),
     starter: z.enum(STARTER_LINES).nullable(),
+    image: boxImageSchema.nullable(),
   }),
 });
 export type BoxesResult = z.output<typeof boxesRpc.output>;
@@ -224,5 +226,16 @@ export type BoxesResult = z.output<typeof boxesRpc.output>;
 export const boxActionRpc = defineRpc({
   name: "agent-vault.boxes.action",
   input: boxActionInputSchema,
+  output: boxActionAnswerSchema,
+});
+
+/**
+ * Starts building the box image of the built-in Podman way (`server/box-image.ts`), sent only from the tab's build
+ * dialog, and answers at once; the build shows in the boxes answer's `image`. Takes nothing: the Containerfile, the
+ * image name and Podman's arguments are the plugin's own.
+ */
+export const boxImageBuildRpc = defineRpc({
+  name: "agent-vault.boxes.image.build",
+  input: z.object({}).strict(),
   output: boxActionAnswerSchema,
 });

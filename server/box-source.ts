@@ -49,11 +49,11 @@ export class BoxSource {
   }
 
   /** A fresh list: calls at the same time share a run, never one that began before they asked. */
-  read(): Promise<Omit<BoxesResult, "jobs" | "starter">> {
+  read(): Promise<Omit<BoxesResult, "jobs" | "starter" | "image">> {
     return this.shared.latest();
   }
 
-  private async run(): Promise<Omit<BoxesResult, "jobs" | "starter">> {
+  private async run(): Promise<Omit<BoxesResult, "jobs" | "starter" | "image">> {
     const checkedAt = new Date(this.now()).toISOString();
     const none = { available: false, boxes: [], skipped: 0, profiles: null, checkedAt };
     const { command, log } = this.options;

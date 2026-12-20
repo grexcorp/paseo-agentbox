@@ -424,7 +424,7 @@ test("boxes rpc: no box list without the variable and without Podman; with a box
   const none = await off.h.rpc("agent-vault.boxes", {});
   assert.deepEqual(
     { ...boxesRpc.output.parse(none), checkedAt: "" },
-    { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "", jobs: [], starter: null },
+    { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "", jobs: [], starter: null, image: null },
   );
   assert.ok(!off.logs.some((m) => m.startsWith("box command")));
   await off.stop();
