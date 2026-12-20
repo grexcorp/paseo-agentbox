@@ -155,6 +155,16 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   write a box can swap a folder for a link, so box mode closes that by the kernel: the data roots are mounted with
   `nosymfollow`. A save that no longer goes through a path inside the project, or an explorer that follows links
   itself (`readlink` and join), is a finding: `nosymfollow` does not stop a link Paseo resolves by hand.
+- **Paseo, box mode's setup** (`box-mode/setup.sh`, `box-mode/setup-config.mjs`, docs/setup.md "Box mode: set up
+  and back", as of 0.21.6): Paseo ships no service unit (the user names the unit that runs the daemon,
+  `--old-unit`); a global npm install lays out `<prefix>/lib/node_modules/@getpaseo/cli` with `@getpaseo/server`
+  resolvable from `cli/dist/chunks`; `config.json` takes `agents.providers.<id>.command` (an argv array) and
+  `agents.providers.<id>.paseoTools.disabledTools` (tool names; `paseo-tool-policy.ts`), and the MCP tools
+  `start_workspace_script` and `create_workspace` keep these names; plugin settings lie in
+  `plugin-settings/<plugin id>/<settings id>.json` as `{ version, values }` (`plugins/settings/index.ts`); a terminal
+  without a command starts the daemon's `SHELL`, which the starter sets to `/bin/sh` and the launch hook wraps. A
+  changed key, layout or tool name, a unit Paseo starts shipping, or a terminal without a command that no longer
+  goes through the hook is a finding.
 - **Paseo, Connections tab** (`client/connections-*.ts*`, `client/settings-store.ts`): the tab reads the
   documents and lists of the other tabs and writes one setting only, the List or Map choice, as the key
   `connectionsView` of the device-scope document through `useDeviceSetting` (one key on the stored document;

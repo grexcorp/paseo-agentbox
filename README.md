@@ -71,14 +71,14 @@ Containerfile after asking
 ([Built-in boxes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#built-in-boxes-no-box-command),
 also which agents are tested in it).
 
-## Paseo CLI in box mode
+## Box mode
 
-In box mode the daemon runs as the boxes' user, and Paseo's home folder belongs to that user. To keep using `paseo`
-(`paseo ls`, `paseo send` and the rest) in a terminal of the host, copy the wrapper the plugin ships,
-`box-mode/paseo-cli.sh` with `paseo-cli-ns.sh`, into a folder of your own and link it as `paseo` ahead of Paseo's
-own: it runs the real `paseo` as the boxes' user, with your arguments unchanged.
-[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#in-your-terminal-in-box-mode)
-has the steps.
+In box mode the Paseo daemon runs as the boxes' user, so it reads and saves a box's files (0600 ones too) and runs
+nothing a box wrote; it needs no root. `box-mode/setup.sh on` moves a host into box mode in one call, as you, and
+`box-mode/setup.sh off` brings the old daemon back with its data
+([Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#box-mode-set-up-and-back)). Your own
+`paseo` in a terminal keeps working through a wrapper setup links ahead of Paseo's
+([Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#in-your-terminal-in-box-mode)).
 
 ## Connections
 

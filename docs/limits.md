@@ -172,3 +172,11 @@ The starter also needs the socket of the host user's Podman service (`--podman-s
 only the host user may write, below folders that are each real root's or the host user's and that group and others
 cannot write unless sticky (as `/tmp`), which the boxes' user can reach; otherwise it refuses with a sentence of its own
 (docs/setup.md, "Box mode: Podman over its socket").
+
+Box mode's setup (`box-mode/setup.sh`) checks the same kernel features before it changes anything, with the same
+sentences ending in "nothing was changed." It moves only a Paseo installed with `npm install -g` as the host user, and
+only a daemon run by a systemd user unit (Paseo ships none, so the unit is named with `--old-unit`); it needs the way
+into the box (`--box-starter`), as box mode refuses every `portScript` without a wrap. A daemon started another way
+(by hand, or by the app) is not stopped by it; stop that first. After an update of the plugin its copies in
+`~/.local/lib/paseo-box` stay as they were until `setup.sh off` and `on` (docs/setup.md, "Box mode: set up and
+back").

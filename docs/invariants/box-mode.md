@@ -3,7 +3,8 @@
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/check-starter.mjs`, `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
-`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`
+`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`,
+`box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -393,3 +394,52 @@ otherwise the starter prints one sentence, exits 78 and starts nothing.
   given twice refuses the start with its sentence, nothing started" in `test/box-mode-starter.test.ts`
 - "box mode: the box command given to the starter reaches the daemon, and the unit's variable alone does not", "box
   mode: a box command in a folder others may write starts nothing" in `test/box-mode/box-command.test.ts`
+
+### BM21
+
+Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fails (docs/setup.md, "Box mode: set up
+and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names;
+run again, it changes nothing. A step that fails puts back everything `on` did and starts the old unit again. `off`
+puts back what `on` did (`PASEO_HOME` the host user's again, config and settings, Paseo's patched files, the CLI link
+and the copies gone) and starts the old unit; run again, it changes nothing. On a real host, the daemon after `on`
+runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
+as the host user with its data.
+
+**Test:**
+
+- "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box
+  mode, in that order", "setup: on twice changes nothing the second time; off puts everything back, and off twice
+  changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again",
+  "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
+  refuses with its sentence, nothing changed", "setup: a path with a space refuses with its sentence, nothing
+  changed", "setup: a --box-homes that is no data root refuses with its sentence, nothing changed", "setup: a Paseo
+  that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
+  refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses
+  with its sentence, nothing changed", "setup: a PASEO_HOME in a data root refuses with its sentence, nothing
+  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed"
+  in `test/box-mode-setup.test.ts`
+- "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
+  `test/box-mode-apply-patch.test.ts`
+- "box mode setup: a data root below a folder the boxes' user may write is refused, nothing changed", "box mode
+  setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
+  `test/box-mode/setup.test.ts`
+
+### BM22
+
+Box mode's setup makes each provider's command the way into the box (`<box starter> --wrap -- <the command before>`)
+and turns off Paseo's tools `start_workspace_script` and `create_workspace` for its agents
+(`paseoTools.disabledTools`), so Paseo's MCP server lists neither to an agent; it copies the credential files the
+plugin's settings name into `PASEO_HOME` (0600) and names the copies. Going back puts back each value that still
+holds what setup set and removes the copies; a credential file it cannot read stops it before anything changes.
+
+**Test:**
+
+- "setup config: on makes each provider's command the way into the box and turns off the two tools", "setup config:
+  --provider names the providers instead of claude and codex", "setup config: on twice changes nothing more, and off
+  puts every value back as it was", "setup config: off leaves a value the user changed in box mode", "setup config:
+  the credential files the settings name are copied into PASEO_HOME, 0600, and named there; off names the old ones
+  again", "setup config: without settings, or with empty paths, no credential file is copied", "setup config: a
+  credential file it cannot read stops it with its sentence before anything changes", "setup config: a config.json
+  that is no JSON object stops it with its sentence, nothing changed" in `test/box-mode-setup-config.test.ts`
+- "box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
+  `test/box-mode/setup.test.ts`

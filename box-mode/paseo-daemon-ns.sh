@@ -213,7 +213,8 @@ git_roots=$roots
 "
 
 # CONTAINER_HOST reaches the daemon and every child it starts: their podman talks to the host user's service over the
-# socket (podman runs remote when it is set). An own HOME for the box's uid comes with the user unit, in its own step.
+# socket (podman runs remote when it is set). HOME is PASEO_HOME, the box's uid's own, which no box mounts (box mode's
+# setup copies the credential files the plugin's settings name there).
 # BOX_MODE_UPDATE_SOCKET names the updater's socket to the npm shim (bin/npm), empty without --update-socket.
 # The hardened starter reaches it only as an absolute path, and the path paseo-daemon.sh found hardened only with it.
 set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
