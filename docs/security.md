@@ -108,7 +108,11 @@ value is dropped whole (a box's profile or memory reads as Standard instead). Th
 strictly ([Setup](setup.md#profiles)), and one of more than 50 entries is refused unread. An action's output
 (at most 64 KiB of each of its two outputs) is read only to tell "is in use" from another refusal; the app gets
 only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
-markup, and opens a preview only as an `https://` address, checked again right before it is opened.
+markup, and opens a preview only as an `https://` address, checked again right before it is opened. The one
+exception is a built-in box's preview: an `http:` address opens only when URL parsing writes it exactly as
+`http://127.0.0.1:<port>/` with one of the [preview ports](setup.md#built-in-boxes-no-box-command), and then as that
+address; no other host (not `localhost` or IPv6), port, path, query or user name gets through. It reaches only this
+machine's loopback, where the box's port is published.
 
 ## Hardened starter
 

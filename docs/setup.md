@@ -132,7 +132,7 @@ works again, without a restart.
 | `name` | The box name: lower-case letters, digits and hyphens, starting with a letter or digit, at most 63 characters |
 | `state` | 1 to 16 lower-case letters, such as `running` or `exited` |
 | `imageCurrent` | `true` or `false`: whether the box runs the newest image |
-| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null` |
+| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null`; also `http://127.0.0.1:<port>/` with a [preview port](#built-in-boxes-no-box-command) and nothing after the `/` (a built-in box's preview), no other `http` address |
 | `role` | At most 64 characters of [plain text](reference.md#plain-text), or `null`; an empty role counts as `null` |
 | `profile` | Optional: the box's profile, a name of the profile list ([Profiles](#profiles)), or `null` for Standard |
 | `memory` | Optional: the box's memory, `"4g"`, `"8g"` or `"10g"`, or `null` for Standard (6 GB) |
@@ -271,8 +271,9 @@ version on; an older Podman refuses it and every build fails.
     own.
   - **Preview.** One port per box from 47100 to 47199, published only on `127.0.0.1` with the same port inside the
     box, and `PREVIEW_URL=http://127.0.0.1:<port>` in the box. The box keeps its port until *Delete Box* with its
-    chats; all 100 taken, a new box fails as *could not start*. The tab does not show it as a preview address, which
-    it opens only as `https://`.
+    chats; all 100 taken, a new box fails as *could not start*. The container carries the port as the label
+    `paseo-agent-vault.preview-port`, and the tab shows `http://127.0.0.1:<port>/` as the box's preview address and
+    opens it while the box runs: the one `http` address it opens ([Security](security.md)).
   - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder,
     so Paseo shows the history. Where something else is already there (your own history of the folder from before),
     it stays, no link is made, and the daemon log says so. Rewinding a conversation fails in a built-in box for now:
