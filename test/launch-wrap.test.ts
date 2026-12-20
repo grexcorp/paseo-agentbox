@@ -464,7 +464,7 @@ test("LW5: a start that comes with another plugin's wrap starts nothing in any h
   );
 });
 
-test("LW5: another plugin that sets its wrap after the vault fails the start in Paseo (E220); the vault's wrap stays its own", async (t) => {
+test("LW5: another plugin that sets its wrap after the vault fails the start in Paseo (checked on the fake host; the vault does not see it)", async (t) => {
   const starter = starterFixture();
   const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH }, {}, { order: "last", wrap: OTHER_WRAP });
   for (const [hook, request] of STARTS)

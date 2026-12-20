@@ -247,17 +247,10 @@ shows the Stage 1 boundary: invariant LW4. In box mode the daemon gets a clean e
 reach it there and nothing is wrapped.
 
 **Other plugins with a wrapper of their own.** Paseo lets one plugin wrap a start: the first plugin, by plugin ID, that
-sets a wrap owns it, and a later plugin that sets a different one fails the start. With a starter named:
-
-- A plugin that runs before Agent Vault and sets its own wrap: Agent Vault refuses the start with "Agent Vault: another
-  plugin starts agents in its own wrapper, so the box can't be used. Turn that plugin off or ask whoever set up this
-  computer." and shows it as the project's last error in the Agent Vault tab.
-- A plugin that runs after Agent Vault and sets its own wrap: Paseo fails the start with "hooks cannot change a wrap an
-  earlier hook selected". Agent Vault does not learn of it (Paseo tells a plugin nothing about a start that failed
-  after its hook), so the *Boxes* tab says in general that such a plugin stops agents and terminals.
-
-Either way, turn the other plugin off on this host. A plugin that sets no wrap changes nothing. Without a starter
-Agent Vault sets no wrap, so another plugin's wrap goes through as it is (invariant LW5).
+sets a wrap owns it, and a later plugin that sets a different one fails the start. With a starter named, a plugin
+with its own wrapper therefore stops agents, terminals and worktree commands in either order; turn it off on this
+host. What Agent Vault refuses, where the tab shows it, and that a plugin without a wrap changes nothing: invariant
+LW5.
 
 ## Paseo CLI
 

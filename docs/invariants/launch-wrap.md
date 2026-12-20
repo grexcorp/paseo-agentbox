@@ -70,10 +70,9 @@ tone.
 ### LW5
 
 With a starter named, a start whose request comes with a wrap another plugin set (one that runs before the vault)
-starts nothing in any of the three hooks: the hook throws "Agent Vault: another plugin starts agents in its own
-wrapper, so the box can't be used. Turn that plugin off or ask whoever set up this computer.", the log gets
-`<hook>: another plugin set a wrap, nothing starts`, no session is made, and the workspace's project gets the
-sentence as its last error.
+starts nothing in any of the three hooks: the hook throws the one sentence `WRAP_CONFLICT` (starting "Agent Vault:",
+`server/launch-wrap.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and
+the workspace's project gets the sentence's reason as its last error.
 A plugin that sets its wrap after the vault fails the start in Paseo; the vault does not see it, so the *Boxes* tab's
 starter line says in general that such a plugin stops every open.
 A plugin that sets no wrap changes nothing, before or after the vault; without a starter another plugin's wrap goes
@@ -83,8 +82,8 @@ through as it is.
 
 - "LW5: a start that comes with another plugin's wrap starts nothing in any hook: the one sentence to Paseo, the
   problem under the project, no session", "LW5: another plugin that sets its wrap after the vault fails the start in
-  Paseo (E220); the vault's wrap stays its own", "LW5: another plugin that sets no wrap changes nothing, before or
-  after the vault", "LW5: without a starter the vault sets no wrap, so another plugin's wrap goes through as it is"
-  (`test/launch-wrap.test.ts`)
+  Paseo (checked on the fake host; the vault does not see it)", "LW5: another plugin that sets no wrap changes
+  nothing, before or after the vault", "LW5: without a starter the vault sets no wrap, so another plugin's wrap goes
+  through as it is" (`test/launch-wrap.test.ts`)
 - "LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every
   open" (`test/boxes.view.test.ts`)
