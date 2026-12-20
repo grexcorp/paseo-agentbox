@@ -283,8 +283,9 @@ version on; an older Podman refuses it and every build fails.
     opens it while the box runs: the one `http` address it opens ([Security](security.md)).
   - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder,
     so Paseo shows the history. Where something else is already there (your own history of the folder from before),
-    it stays, no link is made, and the daemon log says so. Rewinding a conversation fails in a built-in box for now:
-    Paseo writes its fork file there as you and is refused (EACCES), as on agentbox.
+    it stays, no link is made, and the daemon log says so. Rewinding a conversation fails in a built-in box outside
+    box mode: Paseo writes its fork file there as you and is refused (EACCES), as on agentbox. In box mode it works
+    ([Box mode: built-in boxes](#box-mode-built-in-boxes)).
   - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
     log line.
@@ -554,7 +555,8 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
 - **Git.** Paseo's git (the [git wrapper](security.md#box-mode-paseos-own-git)) may write in the data roots but not
   in the box homes' folder.
 - **Chat history.** The link `~/.claude/projects/<folder name>` lies in the daemon's `HOME` (`PASEO_HOME` in box
-  mode) and points into the box's home, as outside box mode.
+  mode) and points into the box's home, as outside box mode. The daemon writes there as the box's user, so
+  rewinding a conversation works: Paseo writes its fork file beside the transcript (invariant BM19).
 - **The proxy's CA** reaches the box as a copy that belongs to you: at *Create Box* and at *Set Up Again*, before
   the box runs, a short helper container over the socket (`podman run --rm`, uid 0 in it is you, no network, from
   the plugin's image) writes the CA the launches get now into `proxy-ca/proxy-ca.pem` in the folder of the Podman

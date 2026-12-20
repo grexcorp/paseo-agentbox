@@ -372,12 +372,14 @@ no such variable.
 In box mode a link the box puts in its transcripts' folder, in place of a transcript, of that folder or of `.claude`
 above it, leads neither a read of the daemon through its history link nor a write (a rewind appends to the
 transcript) out of the box's home: the box homes' folder is a data root, mounted `nosymfollow` for the daemon (BM18).
-The kernel holds it, not Paseo or the plugin.
+The kernel holds it, not Paseo or the plugin. Through the history link the daemon writes in the box's home as the
+box's user, so a rewind makes its fork file, new beside the transcript, there.
 
 **Test:**
 
 - "box mode: the daemon reads and appends to a transcript through the history link into the box's home", "box mode:
-  a link the box puts in its transcripts' folder leads neither a read nor a rewind out of the box" in
+  a rewind's fork file, new beside the transcript, is made through the history link in the box's home as the box's
+  user", "box mode: a link the box puts in its transcripts' folder leads neither a read nor a rewind out of the box" in
   `test/box-mode/files.test.ts`
 
 ### BM20
