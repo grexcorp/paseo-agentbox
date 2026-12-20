@@ -69,7 +69,7 @@ is no box name or is `none`, while another job runs on the missing box, or with 
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
 With a box command, or without Podman on the PATH, nothing is wrapped; the setup checklist closes the second case
-(S5 11). In built-in mode, as without a starter, the tab shows no starter line.
+(S5 11). The tab's starter line in built-in mode: invariant LW4.
 
 **Test:**
 
@@ -99,18 +99,20 @@ only when the daemon's environment names, as `AGENT_VAULT_BOX_STARTER_HARDENED`,
 resolved the starter to: box mode's starter sets it only for a starter it found hardened by this same rule outside the
 namespace, as the host user (BM15). Without a namespace that variable counts for nothing.
 Otherwise a starter that passed the check shows the Stage 1 boundary; a refused one shows the refusal in the danger
-tone. Built-in mode shows the Stage 1 boundary too: its own starter belongs to the daemon's user, as the plugin does.
+tone. Built-in mode shows the Stage 1 boundary too, its own starter belongs to the daemon's user as the plugin does,
+but only with the box list: with a Podman the check refuses, nothing starts and the tab shows no starter line.
 
 **Test:**
 
 - "LW4: a starter that passed the check with a part of the daemon's user shows the Stage 1 boundary, not hardened",
-  "LW4: the host mode from the variable and the check's answer: hardened only when every part is root's, built-in
-  mode at the Stage 1 boundary", "LW4: for
-  any variable, check answer and facts, the tab says hardened exactly when the check passed with every part root's,
-  the interpreters too, and the daemon is not root; in a namespace exactly when the check outside found the same
-  starter hardened", "LW4: in a user namespace the starter is hardened only when the daemon's starter found that same
-  file hardened outside it, never by the check inside", "LW4: a starter that is a script is hardened only when every
-  interpreter its #! line leads to passes the check with every part root's" (`test/launch-wrap.test.ts`)
+  "LW4: the host mode from the variable and the check's answer: hardened only when every part is root's, built-in mode
+  at the Stage 1 boundary", "LW4: for any variable, check answer and facts, the tab says hardened exactly when the
+  check passed with every part root's, the interpreters too, and the daemon is not root; in a namespace exactly when
+  the check outside found the same starter hardened", "LW4: in a user namespace the starter is hardened only when the
+  daemon's starter found that same file hardened outside it, never by the check inside", "LW4: a starter that is a
+  script is hardened only when every interpreter its #! line leads to passes the check with every part root's", "LW4:
+  in built-in mode the tab shows the Stage 1 boundary", "LW4: in built-in mode with a Podman the check refuses, the
+  tab shows no starter line, as starts are refused" (`test/launch-wrap.test.ts`)
 - "LW4: the tab's starter line: hardened or the Stage 1 boundary calm, a refused starter in the danger tone, none
   without a starter" (`test/boxes.view.test.ts`)
 

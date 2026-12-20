@@ -237,9 +237,9 @@ does, and waits for it (a few minutes); a terminal shows that the box is being c
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
 working folder is the box's home. A start from a folder outside the project's folder starts nothing and says why in
 one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
-Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS7, B33). With it, the *Boxes* tab
-shows the Stage 1 boundary: the own starter, the plugin and Paseo belong to the same user (invariant LW4), and a
-plugin with a wrapper of its own stops every start (invariant LW5, [Other plugins](#hardened-starter-optional)).
+Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS7, B33). With it, and while Podman
+passes its check, the *Boxes* tab shows the Stage 1 boundary: the own starter, the plugin and Paseo belong to the same user (invariant LW4). Other
+plugins with a wrapper of their own: [below](#hardened-starter-optional).
 
 Built-in boxes are tested on Linux with rootless Podman only; other systems (macOS, Windows, Podman Desktop) are
 untested.
@@ -387,8 +387,8 @@ variables, never their values (invariants AI1 to AI3, `server/agent-instructions
 **Other plugins with a wrapper of their own.** Paseo lets one plugin wrap a start: the first plugin, by plugin ID, that
 sets a wrap owns it, and a later plugin that sets a different one fails the start. With a starter named, and in
 built-in mode, a plugin with its own wrapper therefore stops agents, terminals and worktree commands in either order;
-turn it off on this host. What Agent Vault refuses, where the tab shows it, and that a plugin without a wrap changes nothing: invariant
-LW5.
+turn it off on this host. What Agent Vault refuses, where the tab shows it, and that a plugin without a wrap changes
+nothing: invariant LW5.
 
 ## Paseo CLI
 

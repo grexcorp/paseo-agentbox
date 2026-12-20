@@ -25,6 +25,8 @@ let daemon: BoxDaemon | undefined;
 let project = "";
 let wsId = "";
 let tagged = false;
+/** The image a run on this host had under BOX_IMAGE before the test, its id: put back afterwards. */
+let builtBefore = "";
 
 /** The daemon log's lines of the plugin, for a failure's message (CI's job log cannot always be read). */
 function pluginLog(): string {
@@ -35,6 +37,19 @@ function pluginLog(): string {
     .slice(-25)
     .map((line) => line.slice(0, 700))
     .join("\n");
+}
+
+/**
+ * What a failure's message needs to say why no box came (CI's job log cannot always be read): the plugin's log lines,
+ * the jobs of the Boxes tab with their details, and the containers Podman has.
+ */
+async function diagnosis(): Promise<string> {
+  const boxes = await c()
+    .invokePluginRpc("agent-vault", "agent-vault.boxes", {})
+    .then((answer) => JSON.stringify(answer).slice(0, 2000))
+    .catch((error: unknown) => `no boxes answer: ${String(error)}`);
+  const containers = spawnSync("podman", ["ps", "--all", "--format", "{{.Names}} {{.Status}}"], { encoding: "utf8" });
+  return `the plugin logged:\n${pluginLog()}\nthe boxes tab:\n${boxes}\npodman ps:\n${containers.stdout}${containers.stderr}`;
 }
 
 function c(): Client {
@@ -54,6 +69,10 @@ function readAsBox(path: string): string {
 
 before(async () => {
   sh("podman", ["pull", "--quiet", NODE_IMAGE]);
+  // The test borrows the plugin version's image name in the host user's own Podman store: a box image built there
+  // gets its name back afterwards.
+  if (spawnSync("podman", ["image", "exists", BOX_IMAGE]).status === 0)
+    builtBefore = sh("podman", ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE]).trim();
   // Built by hand from a node image, not by the plugin's build (10 to 20 minutes): the image check passes.
   sh("podman", ["tag", NODE_IMAGE, BOX_IMAGE]);
   tagged = true;
@@ -95,17 +114,22 @@ after(async () => {
   spawnSync("podman", ["rm", "--force", "--time=0", CONTAINER]);
   await daemon?.stop();
   if (tagged) spawnSync("podman", ["untag", BOX_IMAGE, BOX_IMAGE]);
+  if (builtBefore !== "") spawnSync("podman", ["tag", builtBefore, BOX_IMAGE]);
   removeNodeFolder();
 });
 
 test("built-in mode in box mode: the first agent creates the project's box and runs in it through the own starter", async () => {
   const out = join(project, "agent-run.json");
-  const agent = (await c().createAgent({
-    provider: AGENT_PROVIDER as never,
-    cwd: project,
-    workspaceId: wsId,
-    initialPrompt: JSON.stringify({ out, steps: [] }),
-  })) as { id?: string; agentId?: string };
+  const agent = (await c()
+    .createAgent({
+      provider: AGENT_PROVIDER as never,
+      cwd: project,
+      workspaceId: wsId,
+      initialPrompt: JSON.stringify({ out, steps: [] }),
+    })
+    .catch(async (error: unknown) => {
+      throw new Error(`${String(error)}\n${await diagnosis()}`);
+    })) as { id?: string; agentId?: string };
   const agentId = agent.id ?? agent.agentId;
   assert.ok(agentId, `${JSON.stringify(agent).slice(0, 300)}\n${pluginLog()}`);
   await c().waitForFinish(agentId, 120_000);
@@ -139,8 +163,8 @@ test("built-in mode in box mode: a terminal runs in the project's box through th
     },
     "the terminal's line",
     { timeoutMs: 60_000, everyMs: 250 },
-  ).catch((error: unknown) => {
-    throw new Error(`${String(error)}; the terminal shows:\n${text}\nthe daemon wrote:\n${daemon!.output()}`);
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}; the terminal shows:\n${text}\n${await diagnosis()}`);
   });
   assert.match(text, new RegExp(`in-box=yes uid=1000 pwd=${project}`));
   await c()

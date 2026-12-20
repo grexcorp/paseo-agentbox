@@ -2,6 +2,7 @@ import { after, before, beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import {
   chmodSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -864,6 +865,25 @@ test(
     );
   },
 );
+
+test("LW4: in built-in mode the tab shows the Stage 1 boundary", async (t) => {
+  const { h } = builtIn(t);
+  assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, "boundary");
+});
+
+test("LW4: in built-in mode with a Podman the check refuses, the tab shows no starter line, as starts are refused", async (t) => {
+  // Podman in a folder others may write: the check refuses it, so the box list is not there and nothing starts.
+  const open = mkdtempSync(join(tmpdir(), "av-lw-open-"));
+  chmodSync(open, 0o777);
+  copyFileSync(join(podmanFolder(), "podman"), join(open, "podman"));
+  chmodSync(join(open, "podman"), 0o755);
+  const { h } = builtIn(t, { env: { PATH: `${open}:${nodeFolder()}` } });
+  await assert.rejects(
+    h.runHook("terminal.create.before", { request: terminal() }),
+    (error: Error) => error.message === BUILT_IN_REFUSED.podman,
+  );
+  assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, null);
+});
 
 test("LW3: in built-in mode Git's entries are numbered from 0, as the box does not have the daemon's own", async (t) => {
   const { h } = builtIn(t, { env: { GIT_CONFIG_COUNT: "1" }, settings: { gitUrls: ["https://postman-echo.com/"] } });
