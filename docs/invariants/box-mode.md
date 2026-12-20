@@ -1,7 +1,7 @@
 # Box mode
 
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
-`box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`
+`box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -9,7 +9,9 @@ with each data root (projects, worktrees) mounted again on itself with `nosymfol
 Every `git` the daemon starts runs through the git wrapper under Landlock (docs/security.md, its section on Paseo's
 own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
-`test/box-mode/files.test.ts`, `test/box-mode/git.test.ts` and `test/box-mode/podman.test.ts` (setup in
+`test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
+`test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts` and `test/box-mode/portscript-paths.test.ts`
+(setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
 `test/box-mode-starter.test.ts`; the git wrapper with stand-ins for `setpriv` and git in
@@ -170,3 +172,84 @@ stopped box. The box command gets no `CONTAINER_HOST` from the daemon: it sets i
   stopped box is started from a terminal of the app" in `test/box-mode/podman.test.ts`
 - "B4: the box command's environment holds only the allowed variables, and only those set" in
   `test/box-source.test.ts`
+
+### BM11
+
+A `worktree.servicePorts.portScript` from `paseo.json` never runs in the daemon, whatever the box writes and whoever
+starts the service: the patched Paseo runs it only behind a plugin's wrap and refuses it without one. That
+holds for a program of the project or a worktree, for the shell, `perl`, `python3` or `node` with a file of the box
+named like the service, in the project, a worktree (also of a branch that carries it), a folder of the box opened as a
+project, after the box swapped `paseo.json` (rename, link, hard link, the worktree folder itself, while a worktree is
+made, after the app saved it), and for an agent that makes a workspace and starts the service through Paseo's tools.
+Behind a wrap into the box (in the tests a stand-in plugin's; in box mode the plugin's hardened starter), a legitimate
+port script runs there and its port reaches the service; worktrees are made, archived and restored as before.
+
+**Test:**
+
+- "box mode project code: a service whose portScript is the project's own program is refused, and the program never
+  runs", "box mode project code: in a new worktree, a service whose portScript is the worktree's own program is
+  refused, and the program never runs", "box mode project code: a service whose portScript is the shell is refused,
+  and the project's file named like the service never runs" in `test/box-mode/project-code.test.ts`
+- "box mode port script: a legitimate portScript runs in the box and its port reaches the service", "box mode port
+  script: a service without portScript still starts", "box mode port script: sh as portScript with a project file
+  named like the service never runs it in the daemon" (also abs-sh, abs-bash, perl, python3 and node in place of sh)
+  in `test/box-mode/portscript.test.ts`
+- In `test/box-mode/portscript-paths.test.ts`: "box mode port script: an agent that starts the service itself through
+  start_workspace_script never runs it in the daemon", "box mode port script: a worktree of a branch with a committed
+  attack never runs it in the daemon", "box mode port script: an agent's create_workspace worktree of that branch and
+  its start_workspace_script never run it in the daemon", "box mode port script: a folder of the box opened as a
+  project never runs its port script in the daemon", "box mode port script: an agent's create_workspace local on a
+  folder of the box and its start_workspace_script never run it in the daemon", "box mode port script: the box
+  swapping paseo.json by rename never runs it in the daemon" (also by symlink and by hardlink), "box mode port script:
+  the box renaming the worktree folder away and putting its own in place never runs it in the daemon", "box mode port
+  script: the box writing paseo.json into every worktree folder while one is made never runs it in the daemon", "box
+  mode port script: the box writing paseo.json after the app saved the project settings never runs it in the daemon",
+  "box mode port script: a worktree is made, archived and restored, and a legitimate portScript runs in the restored
+  one, in the box"
+
+### BM12
+
+Listing a draft agent's slash commands or controls starts the provider's command, the way into the box, for Claude
+Code and Codex: every start of it lands in the project's box, and no hook or MCP server of the project's
+`.claude/settings.json` or `.mcp.json` runs in the daemon.
+
+**Test:**
+
+- "box mode project code: listing a draft's slash commands and controls enters the box, and no project hook or MCP
+  server runs in the daemon" in `test/box-mode/project-code.test.ts`
+
+### BM13
+
+`worktree-include` copies nothing a link in the project leads to outside, neither a linked file nor a file in a
+linked folder: no link on a data root is followed.
+
+**Test:**
+
+- "box mode project code: worktree-include copies nothing a link in the project leads to outside" in
+  `test/box-mode/project-code.test.ts`
+
+### BM14
+
+The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
+the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`, and the allocator, the CLI's program
+and every folder above them are root's or the host user's, closed to group and others unless sticky. Otherwise, and
+when it finds no `@getpaseo/server` or no allocator for the `paseo` it is given, it prints one sentence, exits 78 and
+starts nothing (podman is not called). The patch writes nothing unless all its anchors fit and the allocator is the
+only file of the package's code (`dist`, without types and the app's web bundle) that names `portScript`.
+
+**Test:**
+
+- "starter: a Paseo whose port allocator is not patched for box mode refuses the start with its sentence, nothing
+  started", "starter: a paseo with no @getpaseo/server beside it refuses the start, nothing started", "starter: an
+  unpatched server node finds before a patched one refuses the start, as node would load it, nothing started",
+  "starter: a Paseo whose server has no port allocator refuses the start with its sentence alone, nothing started" in
+  `test/box-mode-starter.test.ts`
+- "starter: a patched Paseo where others may change the port allocator refuses the start, as Paseo's update would undo
+  the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in, the CLI's
+  program) in `test/box-mode-starter.test.ts`
+- "apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows",
+  "apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written",
+  "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written" in
+  `test/box-mode-apply-patch.test.ts`
+- "starter: a CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally" in
+  `test/box-mode-starter.test.ts` (a patched Paseo starts)

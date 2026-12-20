@@ -4,11 +4,31 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-const STARTER = join(import.meta.dirname, "..", "box-mode", "paseo-daemon.sh");
+const ROOT = join(import.meta.dirname, "..");
+const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
+const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
+/** The files of the devDependency's @getpaseo/server the box-mode patch changes, below dist/server/server. */
+const PATCHED_FILES = [
+  "workspace-service-port-allocator.js",
+  "worktree-bootstrap.js",
+  "session/workspace-scripts/workspace-scripts-service.js",
+  "session.js",
+  "bootstrap.js",
+];
 /** The exit code of every refused start (EX_CONFIG). */
 const REFUSED = 78;
 
@@ -38,6 +58,44 @@ function makeSocket(path: string): string {
   return path;
 }
 
+/** The server package's files the starter and node read: its package.json (exports) and the module it names. */
+function serverPackage(server: string): void {
+  writeFileSync(
+    join(server, "package.json"),
+    JSON.stringify({ name: "@getpaseo/server", type: "module", exports: { ".": "./dist/server/server/exports.js" } }),
+  );
+  writeFileSync(join(server, "dist", "server", "server", "exports.js"), "export {};\n");
+}
+
+/** Copies of the files the patch changes into `server`, patched with apply-patch.mjs unless `patched` is false. */
+function serverFiles(server: string, patched: boolean): void {
+  for (const file of PATCHED_FILES) {
+    const to = join(server, "dist", "server", "server", file);
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(join(ROOT, "node_modules", "@getpaseo", "server", "dist", "server", "server", file), to);
+  }
+  serverPackage(server);
+  if (patched) {
+    const r = spawnSync(process.execPath, [APPLY_PATCH, server], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  }
+}
+
+/**
+ * A Paseo install under `dir` as npm -g lays it out (lib/node_modules/@getpaseo/{cli,server}), its server holding the
+ * files the patch changes, patched unless `patched` is false. Returns the `paseo` program.
+ */
+function paseoInstall(dir: string, patched = true): string {
+  const scope = join(dir, "lib", "node_modules", "@getpaseo");
+  serverFiles(join(scope, "server"), patched);
+  mkdirSync(join(scope, "cli", "dist", "chunks"), { recursive: true });
+  const paseo = join(scope, "cli", "bin", "paseo");
+  mkdirSync(dirname(paseo), { recursive: true });
+  writeFileSync(paseo, "#!/bin/sh\nexit 1\n");
+  chmodSync(paseo, 0o755);
+  return paseo;
+}
+
 /** What `--podman-socket` names: a socket by default, or what the test makes at the path it is given. */
 type SocketAt = (dir: string) => string;
 const A_SOCKET: SocketAt = (dir) => makeSocket(join(dir, "podman.sock"));
@@ -46,6 +104,7 @@ const A_SOCKET: SocketAt = (dir) => makeSocket(join(dir, "podman.sock"));
 function start(
   machine: Machine,
   socketAt: SocketAt | null = A_SOCKET,
+  paseoAt: (dir: string) => string = () => "/bin/false",
 ): { status: number | null; stderr: string; podmanCalled: boolean } {
   assert.ok(existsSync(STARTER), `the starter ${STARTER} is missing`);
   const dir = mkdtempSync(join(tmpdir(), "pn01-starter-"));
@@ -67,10 +126,10 @@ function start(
   const socket = socketAt === null ? [] : ["--podman-socket", socketAt(dir)];
   const r = spawnSync(
     STARTER,
-    ["--home", join(dir, "home"), "--root", join(dir, "projects"), "--paseo", "/bin/false", ...socket],
+    ["--home", join(dir, "home"), "--root", join(dir, "projects"), "--paseo", paseoAt(dir), ...socket],
     {
       encoding: "utf8",
-      env: { PATH: `${bin}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys },
+      env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys },
     },
   );
   return { status: r.status, stderr: r.stderr, podmanCalled: existsSync(marker) };
@@ -192,7 +251,16 @@ test("starter: a CONTAINER_HOST of the unit does not reach podman unshare, which
   const socket = makeSocket(join(dir, "podman.sock"));
   const r = spawnSync(
     STARTER,
-    ["--home", join(dir, "home"), "--root", join(dir, "projects"), "--paseo", "/bin/false", "--podman-socket", socket],
+    [
+      "--home",
+      join(dir, "home"),
+      "--root",
+      join(dir, "projects"),
+      "--paseo",
+      paseoInstall(dir),
+      "--podman-socket",
+      socket,
+    ],
     {
       encoding: "utf8",
       env: {
@@ -205,3 +273,81 @@ test("starter: a CONTAINER_HOST of the unit does not reach podman unshare, which
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readFileSync(seen, "utf8"), "unset unshare\n");
 });
+
+test("starter: a Paseo whose port allocator is not patched for box mode refuses the start with its sentence, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => paseoInstall(dir, false));
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: the Paseo at \S+ is not patched for box mode \(its port allocator [0-9a-f]{64} is not in allocator-sha256\.txt\); nothing was started\.$/m,
+  );
+  assert.equal(r.podmanCalled, false);
+});
+
+test("starter: a paseo with no @getpaseo/server beside it refuses the start, nothing started", () => {
+  const r = start(GOOD);
+  assert.equal(r.status, REFUSED);
+  assert.match(r.stderr, /^Box mode found no @getpaseo\/server for \/bin\/false; nothing was started\.$/m);
+  assert.equal(r.podmanCalled, false);
+});
+
+test("starter: an unpatched server node finds before a patched one refuses the start, as node would load it, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    // Node looks in node_modules beside the CLI's code first: a server left there is the one the daemon would run.
+    serverFiles(
+      join(dir, "lib", "node_modules", "@getpaseo", "cli", "dist", "node_modules", "@getpaseo", "server"),
+      false,
+    );
+    return paseo;
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(r.stderr, /^Box mode: the Paseo at \S+ is not patched for box mode \(its port allocator [0-9a-f]{64} /m);
+  assert.equal(r.podmanCalled, false);
+});
+
+test("starter: a Paseo whose server has no port allocator refuses the start with its sentence alone, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    rmSync(
+      join(
+        dir,
+        "lib",
+        "node_modules",
+        "@getpaseo",
+        "server",
+        "dist",
+        "server",
+        "server",
+        "workspace-service-port-allocator.js",
+      ),
+    );
+    return paseo;
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(r.stderr, /^Box mode: the Paseo at \S+ has no port allocator; nothing was started\.\n$/);
+  assert.equal(r.podmanCalled, false);
+});
+
+for (const [what, at] of [
+  ["the port allocator", "dist/server/server/workspace-service-port-allocator.js"],
+  ["its folder", "dist/server/server"],
+  ["the folder of the package", "."],
+  ["the folder the packages lie in", ".."],
+  ["the CLI's program", "../cli/bin/paseo"],
+] as const) {
+  test(`starter: a patched Paseo where others may change ${what} refuses the start, as Paseo's update would undo the patch, nothing started`, () => {
+    const r = start(GOOD, A_SOCKET, (dir) => {
+      const paseo = paseoInstall(dir);
+      const path = join(dir, "lib", "node_modules", "@getpaseo", "server", at);
+      chmodSync(path, 0o757);
+      return paseo;
+    });
+    assert.equal(r.status, REFUSED);
+    assert.match(
+      r.stderr,
+      /^Box mode: \S+ of the Paseo at \S+ is not root's or the host user's alone to change; nothing was started\.$/m,
+    );
+    assert.equal(r.podmanCalled, false);
+  });
+}

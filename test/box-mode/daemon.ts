@@ -19,7 +19,8 @@ import { until } from "../harness";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 export const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
-export const PASEO = join(ROOT, "node_modules", ".bin", "paseo");
+// A copy of the devDependency patched for box mode (scripts/box-mode-dev-paseo.mjs, run by `npm run test:box-mode`).
+export const PASEO = join(ROOT, "node_modules", ".box-mode-paseo", "node_modules", "@getpaseo", "cli", "bin", "paseo");
 // A small image, pinned by digest (busybox 1.37, its multi-platform index) so a new push under the tag changes nothing.
 const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
 // `--user 1000` in a `--userns=nomap` box: on disk subuid start + 1000. Only the setup of these tests names it; the
@@ -81,8 +82,8 @@ export interface Setup {
   files?: (layout: Layout) => void;
   /** Runs in the box before the daemon starts: what the box wrote before. */
   box?: (inBox: (script: string) => string, layout: Layout) => void;
-  /** More keys of the daemon's config.json. */
-  config?: Record<string, unknown>;
+  /** More keys of the daemon's config.json, also as a function of the layout. */
+  config?: Record<string, unknown> | ((layout: Layout) => Record<string, unknown>);
 }
 
 /** Makes the layout, starts the box and the daemon, and connects. `name` tells this file's box and folder apart. */
@@ -100,6 +101,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const outside = join(base, "outside");
   const home = join(base, "home");
   for (const dir of [project, worktrees, outside, home]) mkdirSync(dir, { recursive: true });
+  const layout: Layout = { base, projects, project, worktrees, outside };
   const port = 20_000 + Math.floor(Math.random() * 20_000);
   writeFileSync(
     join(home, "config.json"),
@@ -108,11 +110,11 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
       daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
       worktrees: { root: worktrees },
-      ...setup.config,
+      ...(typeof setup.config === "function" ? setup.config(layout) : setup.config),
     }),
   );
   writeFileSync(join(outside, "host-secret.txt"), "outside\n");
-  setup.files?.({ base, projects, project, worktrees, outside });
+  setup.files?.(layout);
   sh("podman", [
     "unshare",
     "chown",
@@ -166,7 +168,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     spawnSync("podman", ["unshare", "rm", "-rf", base]);
   };
   try {
-    setup.box?.(inBox, { base, projects, project, worktrees, outside });
+    setup.box?.(inBox, layout);
     await until(
       () => {
         if (service.exitCode !== null)

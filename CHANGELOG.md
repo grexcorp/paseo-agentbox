@@ -12,6 +12,13 @@
 - Boxes: with a starter named, a start that another plugin already put behind its own wrapper starts nothing; the
   refusal names the cause and shows as the project's last error. The Boxes tab says that a plugin with its own wrapper
   stops agents and terminals (Setup, "Hardened starter"; invariant LW5).
+- Box mode: a `portScript` from `paseo.json` never runs in the daemon. Box mode now runs only a Paseo patched with
+  `box-mode/apply-patch.mjs`, whose port allocator runs a port script only behind a plugin's wrap and refuses it
+  without one (box mode gives none yet, so port scripts are refused there); the starter checks the patched allocator
+  node loads and that only root or the host user can change the install, so Paseo's update button cannot undo the
+  patch (it shows npm's error; update and patch Paseo yourself). A draft's slash commands and controls start the provider's command, the way into the box, and
+  `worktree-include` copies nothing through a link. Pull request checkout into a worktree does not work in box mode
+  (invariants BM11 to BM14; Setup, "Box mode: a Paseo patched for it"; Security, "Box mode: what a project names").
 - Box mode: the daemon reaches Podman over the socket of the host user's Podman service, named by the starter's new
   `--podman-socket`. The starter hands the socket to the boxes' user alone (mode 600) and sets `CONTAINER_HOST` for
   the daemon and every program it starts, so a terminal of the app can enter its box. A box command or starter sets

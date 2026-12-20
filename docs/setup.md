@@ -250,7 +250,9 @@ Environment=AGENT_VAULT_BOX_STARTER=/usr/local/bin/box-enter
 
 The value is an absolute path. With it, the plugin starts every agent (each open, also to read the history), every
 terminal (also the scripts and services of `paseo.json`, which Paseo starts as terminals, and a terminal without a
-command, where Paseo starts the daemon's shell) and every worktree setup and teardown command of `paseo.json` as:
+command, where Paseo starts the daemon's shell), every worktree setup and teardown command of `paseo.json`, and, with
+Paseo patched for box mode ([Box mode: a Paseo patched for it](#box-mode-a-paseo-patched-for-it)), every
+`portScript` with the service's name, the workspace ID, the branch and the folder as its arguments, as:
 
 ```text
 <starter> --wrap -- <command> <args>...
@@ -349,6 +351,31 @@ It prints one sentence, exits 78 and runs nothing when:
 - it finds no other `paseo`, no `node` or no `setpriv` on your `PATH`;
 - `PASEO_HOME` is no absolute path, no folder reached without links, belongs to you (no box mode on this host: run
   `paseo` itself), or to no user of your namespace.
+
+## Box mode: a Paseo patched for it
+
+Paseo runs `worktree.servicePorts.portScript` from a project's `paseo.json` without asking any plugin, and in box mode
+a box can write that file. So box mode runs only a Paseo whose port allocator runs a port script only behind a plugin's
+wrap and refuses it without one ([Security](security.md#box-mode-what-a-project-names)). The plugin ships
+the patch as `box-mode/apply-patch.mjs`:
+
+1. Install Paseo as your own user, so that only you (or root) can change it: the starter refuses a Paseo whose port
+   allocator or the CLI's program, or any folder above them, group or others may write.
+2. Patch it, after every install and every update of Paseo:
+   `node <plugin>/box-mode/apply-patch.mjs <the folder of @getpaseo/server>`. That folder lies beside or inside the
+   folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
+3. Restart the daemon through box mode's starter.
+
+The patch changes five files of `@getpaseo/server` (the allocator, and four that hand it the hook) and writes nothing
+unless every anchor fits exactly and the allocator is the only file of the package's code that names `portScript`. It
+fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
+`box-mode/allocator-sha256.txt`, and who may change it and the CLI's program; otherwise it prints one sentence, exits 78 and
+starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: it shows npm's
+error, and you update Paseo yourself (steps 2 and 3).
+
+A port script runs only behind the plugin's wrap, which the [hardened starter](#hardened-starter-optional) gives
+(`AGENT_VAULT_BOX_STARTER` in the daemon's environment). Box mode's starter gives the daemon a fixed environment
+without that variable, so today every port script is refused in box mode, with the error shown in the app.
 
 ## Box mode: Podman over its socket
 
