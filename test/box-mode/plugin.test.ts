@@ -8,7 +8,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../mock-infisical";
@@ -27,6 +27,16 @@ let infisical: MockInfisical | undefined;
 let wsId = "";
 let starterDir = "";
 
+/** The daemon log's lines of the plugin, for a failure's message (CI's job log cannot always be read). */
+function pluginLog(): string {
+  return daemon!
+    .output()
+    .split("\n")
+    .filter((line) => line.includes("agent-vault") && /starter|paseo cli|check|refus|fail/i.test(line))
+    .map((line) => line.slice(0, 600))
+    .join("\n");
+}
+
 function c(): Client {
   assert.ok(daemon, "no daemon");
   return daemon.client;
@@ -39,7 +49,9 @@ function c(): Client {
  * taken once. Outside the project it refuses.
  */
 function writeStarter(project: string): string {
-  starterDir = mkdtempSync(join(tmpdir(), "pnplug-starter-"));
+  // Not below the system's temp folder: in the namespace /tmp is no user's of it and others may write it, so the
+  // plugin's program check refuses a starter there, as it should (a real one lies in /usr/local/bin).
+  starterDir = mkdtempSync(join(homedir(), "pnplug-starter-"));
   chmodSync(starterDir, 0o755);
   const starter = join(starterDir, "box-enter");
   writeFileSync(
@@ -113,6 +125,7 @@ before(async () => {
           version: 1,
           values: {
             infisicalUrl: infisical!.url,
+            proxyUrl: infisical!.url,
             projectId: PROJECT_ID,
             clientIdFile: join(creds, "client-id"),
             clientSecretFile: join(creds, "client-secret"),
@@ -146,7 +159,7 @@ test("box mode with the plugin: an agent starts through the hardened starter and
     initialPrompt: JSON.stringify({ out, steps: [] }),
   })) as { id?: string; agentId?: string };
   const agentId = agent.id ?? agent.agentId;
-  assert.ok(agentId, JSON.stringify(agent).slice(0, 300));
+  assert.ok(agentId, `${JSON.stringify(agent).slice(0, 300)}\n${pluginLog()}`);
   await c().waitForFinish(agentId, 120_000);
   const ran = JSON.parse(daemon!.inBox(`cat ${out}`)) as { uid: number };
   // 1000 is the box's user inside the box; the daemon's processes see themselves as another uid.
@@ -159,7 +172,7 @@ test("box mode with the plugin: a terminal runs in the project's box", async () 
     command: "sh",
     args: ["-c", "echo in-box=$(cat /etc/alpine-release >/dev/null && echo yes) uid=$(id -u); sleep 30"],
   });
-  assert.equal(created.error, null, JSON.stringify(created));
+  assert.equal(created.error, null, `${JSON.stringify(created)}\n${pluginLog()}`);
   assert.ok(created.terminal);
   let text = "";
   await until(
@@ -189,7 +202,7 @@ test("box mode with the plugin: a legitimate portScript runs in the box and its 
   boxWritesService("web", "./port.sh");
   daemon!.inBox(`cd ${IN_BOX} && printf '#!/bin/sh\\npwd > ran-port\\necho 4321\\n' > port.sh && chmod +x port.sh`);
   const started = await c().startWorkspaceScriptWithStatus(wsId, "web");
-  assert.match(JSON.stringify(started), /4321/);
+  assert.match(JSON.stringify(started), /4321/, pluginLog());
   assert.equal(daemon!.inBox(`cat ${IN_BOX}/ran-port`).trim(), IN_BOX);
 });
 
@@ -213,7 +226,7 @@ test("box mode with the plugin: the Infisical connection test logs in with the c
   };
   for (const id of ["credentials", "login", "catalog"]) {
     const step = result.steps.find((one) => one.id === id);
-    assert.equal(step?.status, "ok", JSON.stringify(result));
+    assert.equal(step?.status, "ok", `${JSON.stringify(result)}\n${pluginLog()}`);
   }
 });
 
@@ -221,5 +234,5 @@ test("box mode with the plugin: the Switchboard part reads Paseo's schedules thr
   const result = (await c().invokePluginRpc("agent-vault", "agent-vault.sb.agent-schedules", {})) as {
     listed: boolean;
   };
-  assert.equal(result.listed, true, `${JSON.stringify(result)}\n${daemon!.output()}`);
+  assert.equal(result.listed, true, `${JSON.stringify(result)}\n${pluginLog()}`);
 });
