@@ -389,8 +389,9 @@ and runs as the boxes' user). Its folder must be yours, and group and others mus
 folder above it must be root's or yours, closed to group and others unless sticky (as `/tmp`). The boxes' user must
 be able to pass every folder on the way, as it does for `node` and `paseo`. Podman's own `podman.socket` unit does not
 fit: its socket lies in `$XDG_RUNTIME_DIR` (`/run/user/<uid>`, mode 700), which the boxes' user cannot pass. A
-folder of your own works, such as `~/.local/share/paseo-box/podman.sock` with `~/.local/share/paseo-box` mode 755
-and a home the boxes' user may pass (`chmod o+x ~`).
+folder of your own works, such as `~/.local/share/paseo-box/podman.sock` with `~/.local/share/paseo-box` mode 755,
+and a home, `~/.local` and `~/.local/share` the boxes' user may pass (`chmod o+x ~ ~/.local ~/.local/share`: the
+last two are often mode 700, as the XDG specification asks).
 
 **What the starter does with it.** At each start, inside your namespace and before the daemon runs, it gives the
 socket mode 600 and hands it to the boxes' user (the same as `chmod 600` and then `podman unshare chown <uid>`), so

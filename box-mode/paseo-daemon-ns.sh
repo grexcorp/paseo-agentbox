@@ -105,7 +105,8 @@ ROOTS
 # The host user's Podman socket goes to the box's uid alone: mode 600, then owned by that uid (docs/setup.md, "Box mode:
 # Podman over its socket"). Every box runs as that uid on disk, so the socket must lie in no data root, which a box
 # mounts. Its folder must be the host user's (0 here) and closed to group and others, and every folder above it root's
-# (the overflow uid here) or the host user's and closed to group and others unless sticky: so no one else swaps the
+# (the overflow uid here, as every other host user is: paseo-daemon.sh tells them apart before the namespace) or the
+# host user's and closed to group and others unless sticky: so no one else swaps the
 # socket or a folder on its way for a link between these checks and chmod and chown. The socket itself is the host
 # user's, or the box's uid's from an earlier start of the daemon. Every check runs before chmod and chown.
 case "$socket" in
