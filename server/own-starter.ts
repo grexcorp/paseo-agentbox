@@ -290,8 +290,8 @@ function holds(text) {
 
 // 1. The shared lock: the own file first, then the job.
 const mine = join(state, SESSIONS_FOLDER, String(process.pid));
+const me = holderOf(process.pid);
 try {
-  const me = holderOf(process.pid);
   if (me === null) throw new Error("no start time");
   mkdirSync(join(state, SESSIONS_FOLDER), { recursive: true, mode: 0o700 });
   writeFileSync(mine, me, { mode: 0o600 });
@@ -386,25 +386,30 @@ child.on("error", () => fail("podman"));
 
 // 4. Ends the session in the box on any end of its own: a signal, or its parent gone.
 const KILL_SCRIPT = 'p=$(cat -- "$1" 2>/dev/null) || exit 0; kill -"$2" -- -"$p" 2>/dev/null || kill -"$2" "$p" 2>/dev/null; exit 0';
-const killArgs = (signal) => ["exec", "--user=" + BOX_USER, container, "sh", "-c", KILL_SCRIPT, "sh", pidFile, signal];
+const killArgs = (signal, script = KILL_SCRIPT) =>
+  ["exec", "--user=" + BOX_USER, container, "sh", "-c", script, "sh", pidFile, signal];
 function killInBox(signal) {
   spawnSync(podman, killArgs(signal), { env: podmanEnv, stdio: "ignore", timeout: STEP_MS });
 }
 
 // 4b. The watcher, for an end the starter cannot handle (SIGKILL): a shell in a session of its own, reading a pipe
-// only the starter holds. Its read ends when the starter's process does, in any way; if the session file is still
-// there then, the starter did not end the session itself: the watcher ends it in the box and removes the file.
+// only the starter holds. Its read ends when the starter's process does, in any way; if the session file still names
+// the starter then, the starter did not end the session itself: the watcher ends it in the box (waiting up to the grace
+// for the shell there to note its pid) and removes the file, only while it still names the starter.
+const WAIT_KILL_SCRIPT =
+  'i=0; while [ ! -s "$1" ] && [ "$i" -lt ' + GRACE_MS / 100 + ' ]; do sleep 0.1; i=$((i+1)); done; ' + KILL_SCRIPT;
 const WATCH_SCRIPT = [
-  'f=$1 podman=$2; shift 2',
+  'f=$1 me=$2 podman=$3; shift 3',
   'read -r _ || :',
-  '[ -e "$f" ] || exit 0',
+  'mine() { [ "$(cat -- "$f" 2>/dev/null)" = "$me" ]; }',
+  'mine || exit 0',
   '"$podman" "$@" TERM >/dev/null 2>&1',
   'sleep ' + GRACE_MS / 1000,
   '"$podman" "$@" KILL >/dev/null 2>&1',
-  'rm -f -- "$f"',
+  'mine && rm -f -- "$f"',
 ].join("\\n");
 try {
-  const watcher = spawn("/bin/sh", ["-c", WATCH_SCRIPT, "sh", mine, podman, ...killArgs("").slice(0, -1)], {
+  const watcher = spawn("/bin/sh", ["-c", WATCH_SCRIPT, "sh", mine, me, podman, ...killArgs("", WAIT_KILL_SCRIPT).slice(0, -1)], {
     env: podmanEnv,
     stdio: ["pipe", "ignore", "ignore"],
     detached: true,

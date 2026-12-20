@@ -9,11 +9,11 @@ import { errorCode, logLine, outside } from "./log-text";
  * Again*, *Stop*, *Delete* take it alone and answer 'is in use' otherwise; a start during such a job is refused").
  * Two kinds of files in the box's state folder (`boxStateFolder`, server/built-in-boxes.ts), shared by the daemon and
  * every own starter, each a process of its own: `sessions/<pid>`, one per session the own starter holds, and `job`,
- * held by the daemon while one of those jobs runs. Each names its process by pid and start time (`HOLDER`). The own starter writes its session file first and then
- * reads `job`; a job writes `job` first and then reads the session files. Each writes before it reads, so of a start
- * and a job at the same time at least one sees the other and gives way. A file whose process is gone counts for
- * nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another process's); a stale
- * session file is removed here.
+ * held by the daemon while one of those jobs runs. Each names its process by pid and start time (`HOLDER`). The own
+ * starter writes its session file first and then reads `job`; a job writes `job` first and then reads the session
+ * files. Each writes before it reads, so of a start and a job at the same time at least one sees the other and gives
+ * way. A file whose process is gone counts for nothing (a daemon or starter killed hard leaves it behind, and its
+ * pid may later be another process's); a stale session file is removed here.
  */
 
 /** The job file, and the folder of the session files, in a box's state folder. */
@@ -100,15 +100,10 @@ async function inUse(state: string): Promise<boolean> {
   let used = false;
   for (const name of names) {
     const file = join(state, SESSIONS_FOLDER, name);
-    let content: string;
-    try {
-      content = await readFile(file, "utf8");
-    } catch (error) {
-      // A session that ended between the listing and the read.
-      if ((error as { code?: unknown }).code === "ENOENT") continue;
-      throw error;
-    }
-    if (/^[1-9][0-9]*$/.test(name) && content.startsWith(`${name} `) && holds(content)) used = true;
+    // A file no starter wrote (another name, or one that is no file) counts for nothing; a session that ended between
+    // the listing and the read is gone.
+    const content = /^[1-9][0-9]*$/.test(name) ? await readFile(file, "utf8").catch(() => "") : "";
+    if (content.startsWith(`${name} `) && holds(content)) used = true;
     else await unlink(file).catch(() => undefined);
   }
   return used;

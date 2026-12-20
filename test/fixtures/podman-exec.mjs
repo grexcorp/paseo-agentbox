@@ -6,6 +6,8 @@
 // `--env=NAME` options, taken from its own environment; an `-i` exec runs it in a process group of its own, as the
 // session in a box is, and ends as it ends. `find` is only noted. An argument beginning with the starter's pid file
 // prefix in the box (`/tmp/agent-vault-session-`) is moved into $XDG_RUNTIME_DIR, so the tests touch no shared /tmp.
+// An `-i` exec waits first while $XDG_RUNTIME_DIR/podman-exec-hold exists, as a session whose shell in the box has not
+// yet noted its pid.
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,6 +35,8 @@ if (args[0] === "start") {
       if (process.env[name] !== undefined) env[name] = process.env[name];
     }
   const workdir = options.find((o) => o.startsWith("--workdir="))?.slice("--workdir=".length);
+  if (options.includes("-i"))
+    while (existsSync(join(dir, "podman-exec-hold"))) await new Promise((resolve) => setTimeout(resolve, 20));
   const child = spawn(program, rest, {
     stdio: "inherit",
     env,

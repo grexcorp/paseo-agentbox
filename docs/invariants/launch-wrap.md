@@ -169,7 +169,8 @@ The session file stands while the session runs and is gone after any end.
 
 - "OS2: a job of a live process on the box refuses the start: the one sentence, no session, no Podman", "OS2: a job
   file left by a process that is gone, or whose pid a live process of another start time has now, does not refuse the
-  start", "OS2: the session file stands while the session runs" (`test/own-starter.test.ts`)
+  start", "OS2: the starter and the plugin read a job file and a creation mark alike: pid and start time of a live
+  process, nothing else", "OS2: the session file stands while the session runs" (`test/own-starter.test.ts`)
 
 ### OS3
 
@@ -188,14 +189,17 @@ The own starter stays the parent and ends the session in the box on any end of i
 and once its parent is gone, it sends TERM to the session's process group in the box (`podman exec` of a kill, the
 session's pid noted by the shell in the box), KILL after a grace.
 An end it cannot handle (SIGKILL) its watcher handles: a shell in a session of its own that the starter starts with the
-session, reading a pipe only the starter holds. When the starter's process ends and its session file is still there,
-the watcher ends the session in the box the same way and removes the file.
+session, reading a pipe only the starter holds. When the starter's process ends and its session file still names it,
+the watcher ends the session in the box the same way (its TERM waits up to the grace for the shell in the box to note
+its pid) and then removes the file, only while it still names the starter.
 
 **Test:**
 
 - "OS4: SIGTERM to the starter ends the session in the box, and the starter with it", "OS4: a starter whose parent is
   gone ends the session in the box", "OS4: a starter killed with SIGKILL leaves no session running in the box: its
-  watcher ends it and removes the session file" (`test/own-starter.test.ts`)
+  watcher ends it and removes the session file", "OS4: a starter killed with SIGKILL before the session in the box
+  noted its pid still ends that session: its watcher waits for the pid", "OS4: the watcher of a starter killed hard
+  removes only its own session file, never one a later starter of the same pid wrote" (`test/own-starter.test.ts`)
 
 ### OS5
 

@@ -811,7 +811,8 @@ In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`serve
 file goes.
 A file names a live process only while a process with its pid and its start time runs (`holds`), the same reading the
 own starter makes (invariant OS2). A session file of a process that is gone, of a pid another process has now (its
-starter killed hard, the pid used again), or without a start time is removed and counts for nothing.
+starter killed hard, the pid used again), or without a start time is removed and counts for nothing, as does an entry
+no starter made (another name, a folder).
 While such a job runs its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
 *Delete* removed the box's folder.
 *Create Box* and *Start* take nothing alone.

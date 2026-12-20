@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { containerName } from "../server/podman-boxes";
 import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
-import { CREATE_MISSING, CREATING_FILE, creationMark, holderOf } from "../server/box-lock";
+import { CREATE_MISSING, CREATING_FILE, creationMark, holderOf, holds } from "../server/box-lock";
 import {
   CREATE_WAIT_MS,
   OWN_STARTER_SENTENCES,
@@ -203,6 +203,27 @@ test("OS2: a job file left by a process that is gone, or whose pid a live proces
   }
 });
 
+test("OS2: the starter and the plugin read a job file and a creation mark alike: pid and start time of a live process, nothing else", async () => {
+  const b = box();
+  mkdirSync(b.state, { recursive: true });
+  const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+  const other = holderOf(1);
+  const contents = [ME, `${ME}\n`, REUSED, String(process.pid), `${gone.stdout} 1`, "", "x 1", `0 ${ME.split(" ")[1]}`];
+  if (other !== null) contents.push(other);
+  for (const content of contents) {
+    writeFileSync(join(b.state, "job"), content);
+    const out = run(b, argv(b, ["true"]));
+    assert.equal(out.status === 1 && out.stderr.includes(OWN_STARTER_SENTENCES.busy), holds(content), content);
+    rmSync(join(b.state, "job"));
+    creating(b, content);
+    const mark = run(b, argv(b, ["true"]));
+    assert.equal(mark.stderr.includes(OWN_STARTER_SENTENCES.created), !holds(content), content);
+    assert.equal(await creationMark(b.state), holds(content) ? "running" : "missing", content);
+    if (holds(content)) creating(b, CREATE_MISSING);
+    rmSync(join(b.state, CREATING_FILE));
+  }
+});
+
 test("OS2: the session file stands while the session runs", async () => {
   const b = box();
   const go = join(b.dir, "go");
@@ -270,6 +291,18 @@ function alive(pid: number): boolean {
   }
 }
 
+/** Whether a process runs whose arguments name `file`: the watcher of the starter whose session file it is. */
+function watching(file: string): boolean {
+  for (const pid of readdirSync("/proc").filter((name) => /^[0-9]+$/.test(name))) {
+    try {
+      if (readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(file)) return true;
+    } catch {
+      // A process that ended while the list was read.
+    }
+  }
+  return false;
+}
+
 /** A session that notes its pid in `file` and then waits until it is ended. */
 const waiting = (file: string) => ["sh", "-c", `echo $$ > ${file}; exec sleep 600`];
 
@@ -329,6 +362,45 @@ test("OS4: a starter killed with SIGKILL leaves no session running in the box: i
   const kill = b.runs().find((r) => r.argv[0] === "exec" && r.argv.at(-1) === "TERM");
   assert.ok(kill, "the end runs in the box");
   assert.deepEqual(kill.argv.slice(0, 3), ["exec", "--user=1000:1000", containerName("shop")]);
+});
+
+test("OS4: a starter killed with SIGKILL before the session in the box noted its pid still ends that session: its watcher waits for the pid", async () => {
+  const b = box();
+  const pidFile = join(b.dir, "session-pid");
+  const hold = join(b.dir, "podman-exec-hold");
+  writeFileSync(hold, "");
+  const child = spawn(process.execPath, argv(b, waiting(pidFile)), { env: b.env, stdio: "ignore" });
+  await until(() => b.runs().some((r) => r.argv[0] === "exec"), "the session is being started");
+  child.kill("SIGKILL");
+  await ended(child);
+  await until(() => b.runs().some((r) => r.argv.at(-1) === "TERM"), "the watcher sends TERM");
+  rmSync(hold);
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"), "the session runs");
+  const session = Number(readFileSync(pidFile, "utf8"));
+  await until(() => !alive(session), "the session in the box ends", { timeoutMs: 10_000 });
+  assert.ok(!b.runs().some((r) => r.argv.at(-1) === "KILL"), "it ended by the TERM, which waited for its pid");
+  await until(() => sessions(b).length === 0, "the session file goes", { timeoutMs: 10_000 });
+});
+
+test("OS4: the watcher of a starter killed hard removes only its own session file, never one a later starter of the same pid wrote", async () => {
+  const b = box();
+  const pidFile = join(b.dir, "session-pid");
+  const child = spawn(process.execPath, argv(b, waiting(pidFile)), { env: b.env, stdio: "ignore" });
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"), "the session runs");
+  const session = Number(readFileSync(pidFile, "utf8"));
+  const mine = join(b.state, "sessions", String(child.pid));
+  child.kill("SIGKILL");
+  await ended(child);
+  await until(() => !alive(session), "the session in the box ends", { timeoutMs: 10_000 });
+  // Another starter got the pid and wrote its file while the watcher waited out its grace.
+  const later = `${child.pid} 1`;
+  writeFileSync(mine, later);
+  await until(() => !watching(mine), "the watcher ends", { timeoutMs: 15_000 });
+  assert.ok(
+    b.runs().some((r) => r.argv.at(-1) === "KILL"),
+    "the watcher ended the session",
+  );
+  assert.equal(readFileSync(mine, "utf8"), later);
 });
 
 test("OS5: outside box mode the starter opens the transcripts folder and new transcripts in the box for reading while the session runs", async () => {

@@ -571,11 +571,14 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
     [String(process.pid), `${process.pid} 1`],
     [String(process.pid), ""],
   ] as const) {
+    // An entry no starter made, here a folder, counts for nothing either and never blocks the job.
+    mkdirSync(join(sessions, "777"), { recursive: true });
     writeFileSync(join(sessions, name), content);
     w.podmanRuns();
     assert.equal((await w.act({ action: "stop", name: "web" })).state, "done", content);
     assert.deepEqual(w.podmanRuns(), [["stop", containerName("web")]], content);
-    assert.deepEqual(readdirSync(sessions), [], content);
+    assert.deepEqual(readdirSync(sessions), ["777"], content);
+    rmSync(join(sessions, "777"), { recursive: true });
   }
 });
 
