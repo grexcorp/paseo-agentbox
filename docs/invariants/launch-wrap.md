@@ -54,6 +54,10 @@ no starter line.
 The tab says hardened only when the starter passed the check and every part the check judged belongs to root (the
 answer of invariant B26), every interpreter its `#!` line leads to (and theirs in turn, as deep as Linux follows)
 passes the same check with every part root's, and the daemon does not run as root.
+Judged in a user namespace (box mode, B26), the check inside never finds a part root's, so there the tab says hardened
+only when the daemon's environment names, as `AGENT_VAULT_BOX_STARTER_HARDENED`, the same file the check inside
+resolved the starter to: box mode's starter sets it only for a starter it found hardened by this same rule outside the
+namespace, as the host user (BM15). Without a namespace that variable counts for nothing.
 Otherwise a starter that passed the check shows the Stage 1 boundary; a refused one shows the refusal in the danger
 tone.
 
@@ -62,7 +66,9 @@ tone.
 - "LW4: a starter that passed the check with a part of the daemon's user shows the Stage 1 boundary, not hardened",
   "LW4: the host mode from the variable and the check's answer: hardened only when every part is root's", "LW4: for
   any variable, check answer and facts, the tab says hardened exactly when the check passed with every part root's,
-  the interpreters too, and the daemon is not root", "LW4: a starter that is a script is hardened only when every
+  the interpreters too, and the daemon is not root; in a namespace exactly when the check outside found the same
+  starter hardened", "LW4: in a user namespace the starter is hardened only when the daemon's starter found that same
+  file hardened outside it, never by the check inside", "LW4: a starter that is a script is hardened only when every
   interpreter its #! line leads to passes the check with every part root's" (`test/launch-wrap.test.ts`)
 - "LW4: the tab's starter line: hardened or the Stage 1 boundary calm, a refused starter in the danger tone, none
   without a starter" (`test/boxes.view.test.ts`)

@@ -283,8 +283,9 @@ is independent of it: either, both or neither may be set.
 
 Before each start the starter goes through the program check (invariant B26), with the daemon's `PATH`; a starter it
 refuses starts nothing, and the daemon log says why (invariant LW2). When the *Boxes* tab says *Hardened* and when it
-shows the Stage 1 boundary: invariant LW4. In box mode the daemon gets a clean environment, so the variable does not
-reach it there and nothing is wrapped.
+shows the Stage 1 boundary: invariant LW4. In box mode set the variable in the unit of box mode's starter
+(`box-mode/paseo-daemon.sh`): it passes it on to the daemon's clean environment, an absolute path only, and checks the
+starter before the daemon starts, so the tab can say *Hardened* there too (invariant BM15).
 
 Behind the wrap, every agent that opens to work gets instructions for its box appended to its system prompt, when its
 provider applies appended texts (Claude Code and Codex do): the proxy and its CA, Git without credentials, the
@@ -390,8 +391,8 @@ starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the
 error, and you update Paseo yourself (steps 2 and 3).
 
 A port script runs only behind the plugin's wrap, which the [hardened starter](#hardened-starter-optional) gives
-(`AGENT_VAULT_BOX_STARTER` in the daemon's environment). Box mode's starter gives the daemon a fixed environment
-without that variable, so today every port script is refused in box mode, with the error shown in the app.
+(`AGENT_VAULT_BOX_STARTER` in the environment of box mode's starter, which passes it on). Without it every port
+script is refused in box mode, with the error shown in the app.
 
 ## Box mode: Podman over its socket
 
