@@ -1,13 +1,15 @@
 import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
+import { NO_BOX } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import { BOX_COMMAND_ENV } from "./box-command";
-import { JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
-import { boxStateFolder, transcriptsInBox, type BuiltInBoxes } from "./built-in-boxes";
+import { BOX_ACTION_TIMEOUT_MS, type BoxActions } from "./box-actions";
+import { CREATE_MISSING, CREATING_FILE, creationMark, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
+import { boxStateFolder, transcriptsInBox, type BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { BOX_USER, boxHomesFolder, containerName, PODMAN, podmanOwnVariables } from "./podman-boxes";
+import { BOX_HOME, BOX_USER, boxHomesFolder, containerName, PODMAN, podmanOwnVariables } from "./podman-boxes";
 import { checkProgram, type FileFacts } from "./program-check";
 import { RpcError } from "./stop";
 
@@ -21,6 +23,9 @@ import { RpcError } from "./stop";
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>`, then reads `<state>/job`. A job of a live
  *    process there (*Set Up Again*, *Stop* or *Delete* under way, `server/box-lock.ts`) refuses the start. Each side
  *    writes before it reads, so one of the two always sees the other.
+ * 1b. A box being created (`CREATING_FILE` holds the pid of the daemon's creation job, server/box-lock.ts): it says so
+ *    once on its error output and waits until the job ends, at most `CREATE_WAIT_MS` from its own start and from the
+ *    mark's. A creation that failed, or whose job is gone, or a wait past the limit starts nothing.
  * 2. `podman start` of the box (nothing when it runs); a box that does not start, or whose image is missing, starts
  *    nothing.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command in the box as its user, in the
@@ -122,6 +127,12 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
   ];
 }
 
+/**
+ * How long a start waits for its box's creation, from its own start and from the creation's: longer than a creation
+ * job may run (`BOX_ACTION_TIMEOUT_MS.new`), whose own limit ends it first.
+ */
+export const CREATE_WAIT_MS = BOX_ACTION_TIMEOUT_MS.new + 60_000;
+
 /** Where the shell in the box notes its pid, before the session id. */
 export const SESSION_PID_PREFIX = "/tmp/agent-vault-session-";
 
@@ -132,6 +143,9 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   lock: "the box's lock could not be taken, so nothing starts.",
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
+  creating: "the box is being created. The first start waits for it, which takes a few minutes.",
+  created: "the box could not be created, so nothing starts. The Boxes tab says why.",
+  waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
 });
 
 /** The starter's program text, as written to `OWN_STARTER_FILE`. */
@@ -139,7 +153,7 @@ export const OWN_STARTER_SOURCE = `// The own starter of the Paseo plugin "Agent
 // Changes here are lost: the plugin writes this file anew before each start.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -148,6 +162,10 @@ const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
 const SESSION_PID_PREFIX = ${JSON.stringify(SESSION_PID_PREFIX)};
 const SESSIONS_FOLDER = ${JSON.stringify(SESSIONS_FOLDER)};
 const JOB_FILE = ${JSON.stringify(JOB_FILE)};
+const CREATING_FILE = ${JSON.stringify(CREATING_FILE)};
+const CREATE_MISSING = ${JSON.stringify(CREATE_MISSING)};
+const CREATE_WAIT_MS = ${JSON.stringify(CREATE_WAIT_MS)};
+const CREATE_POLL_MS = 250;
 const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
 const SAY = ${JSON.stringify(OWN_STARTER_SENTENCES)};
 const GRACE_MS = 5000;
@@ -233,6 +251,54 @@ try {
 }
 if (job !== null && alive(Number(job.trim()))) fail("busy");
 
+/** The parent's pid as the kernel has it now (\`process.ppid\` is read once at start). */
+function parentNow() {
+  try {
+    const stat = readFileSync("/proc/self/stat", "utf8");
+    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+  } catch {
+    return null;
+  }
+}
+const parent = process.ppid;
+const parentGone = () => {
+  const now = parentNow();
+  return (now !== null && now !== parent) || !alive(parent);
+};
+
+// 1b. A box being created: said once, then waited for, within the fixed limit.
+{
+  const SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"];
+  const quit = () => {
+    leave();
+    process.exit(1);
+  };
+  for (const signal of SIGNALS) process.on(signal, quit);
+  const mark = join(state, CREATING_FILE);
+  const since = Date.now();
+  let told = false;
+  for (;;) {
+    let content;
+    let markedAt;
+    try {
+      content = readFileSync(mark, "utf8").trim();
+      markedAt = statSync(mark).mtimeMs;
+    } catch (error) {
+      if (error.code === "ENOENT") break;
+      fail("lock");
+    }
+    if (content === CREATE_MISSING || !alive(Number(content))) fail("created");
+    if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
+    if (!told) {
+      process.stderr.write("Agent Vault: " + SAY.creating + "\\n");
+      told = true;
+    }
+    if (parentGone()) quit();
+    await new Promise((resolve) => setTimeout(resolve, CREATE_POLL_MS));
+  }
+  for (const signal of SIGNALS) process.off(signal, quit);
+}
+
 // 2. The box runs, or is started; a box that does not start starts nothing.
 const started = spawnSync(podman, ["start", container], { env: podmanEnv, stdio: "ignore", timeout: STEP_MS });
 if (started.error !== undefined && started.error.code === "ENOENT") fail("podman");
@@ -282,19 +348,8 @@ function end() {
 }
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, end);
 
-/** The parent's pid as the kernel has it now (\`process.ppid\` is read once at start). */
-function parentNow() {
-  try {
-    const stat = readFileSync("/proc/self/stat", "utf8");
-    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-  } catch {
-    return null;
-  }
-}
-const parent = process.ppid;
 setInterval(() => {
-  const now = parentNow();
-  if ((now !== null && now !== parent) || !alive(parent)) end();
+  if (parentGone()) end();
 }, PARENT_POLL_MS);
 
 // 5. New transcripts readable for the daemon user, inside the box (outside box mode only).
@@ -323,19 +378,23 @@ child.on("exit", (code, signal) => {
 
 /** What Paseo hears when a start in built-in mode is refused, each after "Agent Vault: "; the log says more. */
 export const BUILT_IN_REFUSED = Object.freeze({
-  noProject: logLine`Agent Vault: built-in boxes start only in a project for now, and this start has none, so nothing starts.`,
-  noBox: logLine`Agent Vault: this project has no box yet, so nothing starts. Create it in the Boxes tab first.`,
+  noName: logLine`Agent Vault: this project's folder name can't be a box name, so nothing starts.`,
+  otherBox: logLine`Agent Vault: the box of this name was made for another project folder, so nothing starts.`,
+  busy: logLine`Agent Vault: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
+  notCreated: logLine`Agent Vault: the box could not be created, so nothing starts. The daemon log says why.`,
   outside: logLine`Agent Vault: this start's folder lies outside its project, so it can't run in the project's box.`,
   podman: logLine`Agent Vault: Podman did not pass the check, so nothing starts. The daemon log says why.`,
   account: logLine`Agent Vault: the Claude account name is not one the plugin takes, so nothing starts.`,
   failed: logLine`Agent Vault: the box start could not be prepared, so nothing starts. The daemon log says why.`,
 });
 
-/** One start the own starter is prepared for: its working folder and how to find its project's folder. */
+/** One start the own starter is prepared for: its working folder and how to find its project. */
 export interface BuiltInStart {
   cwd: string;
-  /** The folder of the start's Paseo project; null without a workspace, a project or a folder Paseo lists. */
-  projectFolder: () => Promise<string | null>;
+  /** The start's Paseo project with its folder; null without a workspace, a project or a folder Paseo lists. */
+  project: () => Promise<ProjectFolder | null>;
+  /** Paseo's projects, for the creation of a missing box (`BuiltInBoxes.create`). */
+  projects: () => Promise<readonly ProjectFolder[]>;
 }
 
 /**
@@ -348,7 +407,9 @@ export type FinishWrap = ((env: Readonly<Record<string, string>>) => PluginLaunc
 export interface OwnStarterOptions {
   data: DataFolder;
   daemonEnv: NodeJS.ProcessEnv;
-  boxes: Pick<BuiltInBoxes, "projectFolderOf">;
+  boxes: Pick<BuiltInBoxes, "recordOf">;
+  /** Starts the creation of a missing box, or joins the one under way (`BoxActions.ensure`). */
+  create: BoxActions["ensure"];
   log: (line: LogText) => void;
   /** The daemon's user ID; by default `process.getuid()`. */
   uid?: number | undefined;
@@ -363,9 +424,11 @@ export class OwnStarter {
   constructor(private readonly options: OwnStarterOptions) {}
 
   /**
-   * Everything of the wrap but the variables, checked now: the start's project and its box (made, for this project
-   * folder), its working folder inside the project folder, Podman through the program check, and the starter written.
-   * Throws an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
+   * Everything of the wrap but the variables, checked now: the start's project and its box, its working folder inside
+   * the project folder, Podman through the program check, and the starter written. A start without a project goes
+   * into the neutral box (`NO_BOX`), in its home. A missing box (no record, or marked missing) gets the creation job
+   * of *Create Box* (`create`), and the wrap comes once its mark is written: the own starter waits for the job. Throws
+   * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
    */
   async prepare(hook: string, start: BuiltInStart): Promise<FinishWrap> {
     const { data, daemonEnv, boxes, log } = this.options;
@@ -373,14 +436,20 @@ export class OwnStarter {
       log(logLine`${outside(hook)}: nothing starts in a built-in box: ${why}`);
       throw new RpcError(sentence);
     };
-    const project = await start.projectFolder();
-    if (project === null) return refuse(BUILT_IN_REFUSED.noProject, logLine`no project folder`);
-    const box = boxNameOf(project);
-    if (box === null || (await boxes.projectFolderOf(box)) !== project)
-      return refuse(BUILT_IN_REFUSED.noBox, logLine`no box ${outside(box ?? "")} for ${outside(project)}`);
-    const workdir = resolve(project, start.cwd);
-    if (workdir !== project && !workdir.startsWith(`${project}/`))
-      return refuse(BUILT_IN_REFUSED.outside, logLine`${outside(start.cwd)} lies outside ${outside(project)}`);
+    const project = await start.project();
+    const folder = project?.rootPath ?? null;
+    let box: string = NO_BOX;
+    let workdir: string = BOX_HOME;
+    if (folder !== null) {
+      const name = boxNameOf(folder);
+      // The neutral box's name is never a project's box: it serves the starts without one.
+      if (name === null || name === NO_BOX)
+        return refuse(BUILT_IN_REFUSED.noName, logLine`${outside(folder)} names no box`);
+      box = name;
+      workdir = resolve(folder, start.cwd);
+      if (workdir !== folder && !workdir.startsWith(`${folder}/`))
+        return refuse(BUILT_IN_REFUSED.outside, logLine`${outside(start.cwd)} lies outside ${outside(folder)}`);
+    }
     const uid = "uid" in this.options ? this.options.uid : process.getuid?.();
     const pathValue = daemonEnv.PATH;
     const podman = await checkProgram(
@@ -394,6 +463,27 @@ export class OwnStarter {
           ? logLine`${outside(podman.path)} ${outside(podman.reason)}`
           : logLine`podman cannot start (${outside(podman.code)})`,
       );
+    const state = boxStateFolder(data, box);
+    const record = await boxes.recordOf(box);
+    if (record !== null && record.project !== folder)
+      return refuse(
+        BUILT_IN_REFUSED.otherBox,
+        logLine`the box ${outside(box)} was made for ${outside(record.project ?? "no project")}`,
+      );
+    const mark = await creationMark(state);
+    if (record === null || mark === "missing") {
+      const made = await this.options.create(box, project?.id ?? null, start.projects);
+      if (!made.ok)
+        return refuse(
+          made.reason === "busy"
+            ? BUILT_IN_REFUSED.busy
+            : made.reason === "otherProject"
+              ? BUILT_IN_REFUSED.otherBox
+              : BUILT_IN_REFUSED.notCreated,
+          logLine`the box ${outside(box)} could not be created: ${outside(made.reason)}`,
+        );
+      log(logLine`${outside(hook)}: the box ${outside(box)} is being created, the start waits for it`);
+    }
     const script = join(data.dir, OWN_STARTER_FILE);
     try {
       await data.write(script, OWN_STARTER_SOURCE, 0o600);
@@ -405,10 +495,10 @@ export class OwnStarter {
       script,
       podman: podman.path,
       box,
-      state: boxStateFolder(data, box),
+      state,
       workdir,
-      // In box mode the daemon owns the transcripts: nothing to open for it.
-      transcripts: boxHomesFolder(daemonEnv) === null ? transcriptsInBox(project) : null,
+      // In box mode the daemon owns the transcripts: nothing to open for it; the neutral box keeps none for Paseo.
+      transcripts: boxHomesFolder(daemonEnv) === null && folder !== null ? transcriptsInBox(folder) : null,
       containerHost: podmanOwnVariables(daemonEnv).includes("CONTAINER_HOST"),
     };
     const finish = (env: Readonly<Record<string, string>>) => {

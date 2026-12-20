@@ -232,9 +232,12 @@ Without a box starter (`AGENT_VAULT_BOX_STARTER`) every agent, terminal and work
 starts in the project's box, behind the plugin's own starter: a small program the plugin writes into its
 [data folder](reference.md#files-the-plugin-keeps) and starts with the daemon's Node. It starts a stopped box, runs
 the command there as the box's user in the start's folder, passes the session's variables by name only, and ends the
-session in the box when Paseo ends it. A start without a project, of a project without its box, or from a folder
-outside the project's folder starts nothing for now and says why in one sentence; so does a box that does not start.
-Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS6).
+session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
+does, and waits for it (a few minutes); a terminal shows that the box is being created. A start without
+a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
+working folder is the box's home. A start from a folder outside the project's folder starts nothing and says why in
+one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
+Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS7, B33).
 
 It needs Podman 4.2.0 or later: the image build passes `--pull=newer`, which `podman build` takes from that
 version on; an older Podman refuses it and every build fails.

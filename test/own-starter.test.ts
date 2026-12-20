@@ -9,12 +9,17 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { containerName } from "../server/podman-boxes";
+import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
+import { CREATE_MISSING, CREATING_FILE } from "../server/box-lock";
 import {
+  CREATE_WAIT_MS,
   OWN_STARTER_SENTENCES,
   OWN_STARTER_SOURCE,
   ownStarterWrap,
@@ -346,4 +351,96 @@ test("OS6: the variables passed by name: the plugin's list only, present ones on
   assert.equal(wrapEnvNames({ [ACCOUNT_ENV]: "Work; rm" }), null);
   for (const own of ["PATH", "HOME", "PASEO_HOME", "LANG", "CONTAINER_HOST"])
     assert.ok(!(WRAP_ENV as readonly string[]).includes(own), own);
+});
+
+/** The creation marker of `b`'s box (`server/box-lock.ts`), as the creation job writes it: its pid, or `missing`. */
+function creating(b: Box, content: string, ageMs = 0): void {
+  mkdirSync(b.state, { recursive: true });
+  const file = join(b.state, CREATING_FILE);
+  writeFileSync(file, content);
+  if (ageMs > 0) {
+    const then = new Date(Date.now() - ageMs);
+    utimesSync(file, then, then);
+  }
+}
+
+/** A starter run in the background, with its error output collected. */
+function background(b: Box, args: string[]): { child: ChildProcess; stderr: () => string } {
+  const child = spawn(process.execPath, args, { env: b.env, stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+  return { child, stderr: () => stderr };
+}
+
+test("OS7: while the box is being created, two starters each say so once, wait for the job and run nothing; once it ends done both go in", async () => {
+  const b = box();
+  creating(b, String(process.pid));
+  const starters = [background(b, argv(b, ["true"])), background(b, argv(b, ["true"]))];
+  const said = `Agent Vault: ${OWN_STARTER_SENTENCES.creating}\n`;
+  await until(() => starters.every((s) => s.stderr() === said), "both say the box is being created");
+  assert.deepEqual(b.runs(), [], "no Podman while the job runs");
+  assert.equal(sessions(b).length, 2, "each holds the box shared while it waits");
+  rmSync(join(b.state, CREATING_FILE));
+  for (const s of starters) assert.equal(await ended(s.child), 0, s.stderr());
+  assert.deepEqual(
+    b
+      .runs()
+      .map((r) => r.argv[0])
+      .sort(),
+    ["exec", "exec", "start", "start"],
+  );
+  for (const s of starters) assert.equal(s.stderr(), said, "said once");
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS7: a creation that fails while starters wait refuses both: the one sentence, nothing run in the box", async () => {
+  const b = box();
+  creating(b, String(process.pid));
+  const starters = [background(b, argv(b, ["true"])), background(b, argv(b, ["true"]))];
+  await until(() => starters.every((s) => s.stderr() !== ""), "both wait");
+  creating(b, CREATE_MISSING);
+  for (const s of starters) {
+    assert.equal(await ended(s.child), 1);
+    assert.equal(
+      s.stderr(),
+      `Agent Vault: ${OWN_STARTER_SENTENCES.creating}\nAgent Vault: ${OWN_STARTER_SENTENCES.created}\n`,
+    );
+  }
+  assert.deepEqual(b.runs(), []);
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS7: a creation that failed before, or whose job is gone, refuses the start at once", () => {
+  const b = box();
+  creating(b, CREATE_MISSING);
+  for (const content of [CREATE_MISSING, "999999999", ""]) {
+    creating(b, content);
+    const out = run(b, argv(b, ["true"]));
+    assert.equal(out.status, 1, content);
+    assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.created}\n`, content);
+  }
+  assert.deepEqual(b.runs(), []);
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS7: the wait has a fixed limit: a job that runs past it refuses the start", () => {
+  const b = box();
+  creating(b, String(process.pid), CREATE_WAIT_MS + 1000);
+  const out = run(b, argv(b, ["true"]));
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.waited}\n`);
+  assert.deepEqual(b.runs(), []);
+  assert.ok(CREATE_WAIT_MS > BOX_ACTION_TIMEOUT_MS.new, "longer than the job may run");
+  assert.ok(CREATE_WAIT_MS <= BOX_ACTION_TIMEOUT_MS.new + 5 * 60_000, "and not much longer");
+});
+
+test("OS7: a starter that waits for the box and loses its parent, or gets a signal, ends without a session", async () => {
+  const b = box();
+  creating(b, String(process.pid));
+  const s = background(b, argv(b, ["true"]));
+  await until(() => s.stderr() !== "", "it waits");
+  s.child.kill("SIGTERM");
+  assert.notEqual(await ended(s.child), 0);
+  assert.deepEqual(sessions(b), []);
+  assert.deepEqual(b.runs(), []);
 });

@@ -168,7 +168,7 @@ export class LaunchWrap {
    * `bound` holds the check to the hook's time limit: a check it ends counts as a failure too. `given` is the wrap the
    * request came with: one an earlier plugin set. With a starter named or in built-in mode such a start is refused
    * (`WrapConflictError`): Paseo keeps the first wrap, so the box would not be used. `start` is what built-in mode
-   * needs of the start; without it a start there is refused as one without a project.
+   * needs of the start; without it a start there goes into the neutral box, as one without a project.
    */
   async wrapFor(
     hook: string,
@@ -199,7 +199,10 @@ export class LaunchWrap {
     if (given !== undefined) throw conflict();
     const own = this.options.ownStarter;
     if (own === undefined) return undefined;
-    const prepared = own.prepare(hook, start ?? { cwd: "/", projectFolder: () => Promise.resolve(null) });
+    const prepared = own.prepare(
+      hook,
+      start ?? { cwd: "/", project: () => Promise.resolve(null), projects: () => Promise.resolve([]) },
+    );
     // Past the bound the start is refused; what the preparation ends with then is no one's to hear.
     prepared.catch(() => undefined);
     try {

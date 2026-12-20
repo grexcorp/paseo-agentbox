@@ -570,7 +570,7 @@ reason in plain words; while a build runs, the list is read every 2 s.
 
 Creating and deleting a box in built-in mode (`server/built-in-boxes.ts`, Podman's arguments in
 `server/podman-boxes.ts`), through B27's runner. A `new` without `project` is refused at once (`noProject`); a box
-command never gets the project. The job looks the id up in Paseo's project list: a project that is not there, whose
+command never gets the project (the neutral box `none` alone is made without one, for a start: B33). The job looks the id up in Paseo's project list: a project that is not there, whose
 folder's last part is not the box name, that is reached through a link, is no folder or holds `:`, `,` or a control
 character, or that (links resolved, the own folders too) is the daemon user's home, Paseo's home or the plugin's data
 folder or lies above one, lies inside Paseo's home or the data folder, or lies in a hidden folder directly in the
@@ -766,3 +766,27 @@ While such a job runs its job file stands, so no own starter goes in (invariant 
 - "B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a
   session that is gone counts for nothing", "B32: while Set Up Again runs, the box's job file names the daemon, so no
   own starter goes in; it goes with the job" (`test/built-in-boxes.test.ts`)
+
+### B33
+
+In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) first writes
+`<data folder>/boxes/<box>/creating` with the daemon's pid; once the box is made the mark goes, a creation that ends
+otherwise leaves `missing` in it, unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
+fails leaves a box to start, never one to create again. *Delete Box* without data marks the box `missing` too (the
+next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's
+folder. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
+second; one under way for another project is refused as `otherProject`, another job on the box as `busy`, and without
+the built-in way it is `unavailable`. A `new` with a project for the name `none` is refused (`invalid`).
+The neutral box `none` is made only for a start without a project, never from the tab's *New Box*: no project folder
+mounted, the box home its working folder (`--workdir=/home/node`), the home given to the box's user, no rights step
+and no history link; its record keeps the project as null. *Set Up Again* makes it the same way.
+
+**Test:**
+
+- "B33: a start without a project makes the neutral box: no project folder, its home the working folder, no rights
+  step and no history link; Set Up Again keeps it so", "B33: the tab's New Box never makes the neutral box without a
+  project", "B33: a creation marks the box while it runs and leaves `missing` when it fails; Delete Box without data
+  marks it missing, with data the mark goes", "B33: while another job runs on the box, a start's creation is refused as
+  busy; a creation without the built-in way is unavailable", "B33: a start never joins a creation of its box name for
+  another project folder; the tab never makes `none` for a project", "B33: Set Up Again of a box deleted without its
+  data clears its missing mark; a creation that fails once its box runs leaves no mark" (`test/built-in-boxes.test.ts`)

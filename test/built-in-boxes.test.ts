@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
-import { JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
+import { CREATE_MISSING, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
@@ -26,6 +26,7 @@ import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
 import { BOX_OPTIONS, CA_COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
+import { NO_BOX } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
@@ -432,7 +433,7 @@ test("B29: in built-in mode a box is made only for a Paseo project: New Box with
     assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], `${name} ${project}`);
   }
   assert.deepEqual(w.podmanRuns(), []);
-  assert.ok(!existsSync(join(w.dataDir, "boxes")));
+  onlyMissingMarks(w.dataDir, ["api", "linked", "web"]);
 });
 
 test("B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own", async () => {
@@ -627,6 +628,19 @@ test("B29: in the daemon user's home a project folder may lie anywhere but in a 
   }
   assert.deepEqual(w.podmanRuns(), []);
 });
+
+/**
+ * Asserts that a creation that failed before any step made nothing in the data folder's `boxes/` but the creation mark
+ * of each of `names`, saying `missing` (invariant B33): no record, no home, no lock file.
+ */
+function onlyMissingMarks(dataDir: string, names: readonly string[]): void {
+  const boxes = join(dataDir, "boxes");
+  assert.deepEqual(readdirSync(boxes).sort(), [...names].sort());
+  for (const name of names) {
+    assert.deepEqual(readdirSync(join(boxes, name)), [CREATING_FILE], name);
+    assert.equal(readFileSync(join(boxes, name, CREATING_FILE), "utf8"), CREATE_MISSING, name);
+  }
+}
 
 /** The sources of the `--volume` options of a `run`. */
 function volumeSources(run: readonly string[]): string[] {
@@ -978,7 +992,7 @@ test("B29 box mode: a box homes' folder that is no absolute folder reached witho
     const job = await w.act({ action: "new", name: "web", project: "prj_web" });
     assert.deepEqual([job.state, job.reason], ["failed", "could not start"], which);
     assert.deepEqual(w.podmanRuns(), [], which);
-    assert.ok(!existsSync(join(w.dataDir, "boxes")), which);
+    onlyMissingMarks(w.dataDir, ["web"]);
   }
 });
 
@@ -1244,4 +1258,131 @@ test("B29 box mode: Set Up Again under a box homes' folder that names the projec
   // The project folder now lies in the box homes' folder, which no project may.
   assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
   assert.deepEqual(w.podmanRuns(), []);
+});
+
+test("B33: a start without a project makes the neutral box: no project folder, its home the working folder, no rights step and no history link; Set Up Again keeps it so", async () => {
+  const w = world();
+  w.project("web");
+  assert.deepEqual(await w.actions.ensure(NO_BOX, null, async () => w.projects), { ok: true });
+  await w.actions.settled();
+  assert.deepEqual(
+    w.actions.list().map((j) => [j.action, j.name, j.state]),
+    [["new", NO_BOX, "done"]],
+  );
+  const home = w.boxHome(NO_BOX);
+  const runs = w.podmanRuns();
+  assert.deepEqual(
+    runs.map((argv) => argv[0]),
+    ["image", "unshare", "run"],
+  );
+  assert.deepEqual(runs[1], ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", home]);
+  const run = runs[2]!;
+  assert.deepEqual(volumeSources(run), [home, join(w.paseoHome, "uploads"), w.ca]);
+  assert.ok(run.includes("--workdir=/home/node"), run.join(" "));
+  assert.ok(run.includes(`--name=${containerName(NO_BOX)}`));
+  assert.deepEqual(JSON.parse(readFileSync(w.record(NO_BOX), "utf8")), { port: 47100, project: null });
+  assert.ok(!existsSync(join(w.home, ".claude")), "no history link");
+  assert.ok(!existsSync(join(w.dataDir, "boxes", NO_BOX, CREATING_FILE)), "the mark goes once the box is made");
+
+  assert.equal((await w.act({ action: "renew", name: NO_BOX })).state, "done");
+  const renewRun = w.podmanRuns().find((argv) => argv[0] === "run")!;
+  assert.deepEqual(volumeSources(renewRun), [home, join(w.paseoHome, "uploads"), w.ca]);
+  // Only the neutral box goes without a project.
+  assert.deepEqual(await w.actions.ensure("web", null, async () => w.projects), { ok: false, reason: "noProject" });
+});
+
+test("B33: the tab's New Box never makes the neutral box without a project", async () => {
+  const w = world();
+  assert.deepEqual(w.actions.start({ action: "new", name: NO_BOX }), { ok: false, reason: "noProject" });
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
+test("B33: a creation marks the box while it runs and leaves `missing` when it fails; Delete Box without data marks it missing, with data the mark goes", async () => {
+  const w = world();
+  w.project("web");
+  const mark = join(w.dataDir, "boxes", "web", CREATING_FILE);
+  writeFileSync(join(w.run, "podman-images"), "");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.equal(job.state, "refused");
+  assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING);
+  writeFileSync(join(w.run, "podman-images"), `${BOX_IMAGE}\n`);
+  // A running creation is joined, never a second one started; its mark names the daemon while it runs.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const slow = async () => {
+    await held;
+    return w.projects;
+  };
+  assert.deepEqual(await w.actions.ensure("web", "prj_web", slow), { ok: true });
+  assert.equal(readFileSync(mark, "utf8"), String(process.pid));
+  assert.deepEqual(await w.actions.ensure("web", "prj_web", slow), { ok: true });
+  assert.deepEqual(w.actions.start({ action: "stop", name: "web" }), { ok: false, reason: "busy" });
+  release();
+  await w.actions.settled();
+  assert.equal(w.podmanRuns().filter((argv) => argv[0] === "run").length, 1, "one creation");
+  assert.ok(!existsSync(mark));
+  assert.equal((await w.act({ action: "rm", name: "web" })).state, "done");
+  assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING);
+  assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web")), "the state folder goes, the mark with it");
+});
+
+test("B33: while another job runs on the box, a start's creation is refused as busy; a creation without the built-in way is unavailable", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-build"), "gate");
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  assert.deepEqual(await w.actions.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "busy" });
+  writeFileSync(join(w.run, "podman-build-go"), "");
+  await w.actions.settled();
+  const command = new BoxCommand({
+    daemonEnv: { ...w.daemonEnv, AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs") },
+    lifetime: new Lifetime(),
+  });
+  const other = new BoxActions({ command, log: () => undefined });
+  assert.deepEqual(await other.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "unavailable" });
+});
+
+test("B33: a start never joins a creation of its box name for another project folder; the tab never makes `none` for a project", async () => {
+  const w = world();
+  w.project("web");
+  const other = join(w.root, "other", "web");
+  mkdirSync(other, { recursive: true });
+  w.projects.push({ id: "prj_other_web", rootPath: other });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const slow = async () => {
+    await held;
+    return w.projects;
+  };
+  assert.deepEqual(await w.actions.ensure("web", "prj_web", slow), { ok: true });
+  assert.deepEqual(await w.actions.ensure("web", "prj_other_web", slow), { ok: false, reason: "otherProject" });
+  assert.deepEqual(await w.actions.ensure("web", null, slow), { ok: false, reason: "otherProject" });
+  release();
+  await w.actions.settled();
+  w.project("none");
+  assert.deepEqual(w.actions.start({ action: "new", name: NO_BOX, project: "prj_none" }), {
+    ok: false,
+    reason: "invalid",
+  });
+});
+
+test("B33: Set Up Again of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark", async () => {
+  const w = world();
+  w.project("web");
+  const mark = join(w.dataDir, "boxes", "web", CREATING_FILE);
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  await w.act({ action: "rm", name: "web" });
+  assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING);
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.ok(!existsSync(mark), "the box runs again");
+
+  const v = world();
+  v.project("web");
+  // The rights step after `run` fails: the box runs, so no start must create it again.
+  writeFileSync(join(v.run, "podman-fail"), "exec\n");
+  assert.equal((await v.act({ action: "new", name: "web", project: "prj_web" })).state, "refused");
+  assert.ok(v.podmanRuns().some((argv) => argv[0] === "run"));
+  assert.ok(!existsSync(join(v.dataDir, "boxes", "web", CREATING_FILE)));
 });

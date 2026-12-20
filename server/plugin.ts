@@ -50,7 +50,7 @@ import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
 import { BoxActions } from "./box-actions";
-import { boxStateFolder, BuiltInBoxes } from "./built-in-boxes";
+import { boxStateFolder, BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
 import { BoxSource } from "./box-source";
@@ -275,7 +275,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const launchWrap = new LaunchWrap({
     daemonEnv,
     log,
-    ownStarter: new OwnStarter({ data, daemonEnv, boxes: builtInBoxes, log }),
+    ownStarter: new OwnStarter({
+      data,
+      daemonEnv,
+      boxes: builtInBoxes,
+      create: (name, projectId, projects) => boxActions.ensure(name, projectId, projects),
+      log,
+    }),
   });
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(host, {
@@ -692,11 +698,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    */
   const closedWhenStopped = () => launchWrap.wraps();
 
+  /** Paseo's projects with their folders, as a built-in box is made for one. */
+  async function projectFolders(paseo: PaseoCalls): Promise<ProjectFolder[]> {
+    return (await paseo.projects.list()).projects.map((p) => ({ id: p.projectId, rootPath: p.projectRootPath }));
+  }
+
   /**
-   * The folder of the workspace's Paseo project, for a start in a built-in box: null without a workspace, for one
+   * The workspace's Paseo project with its folder, for a start in a built-in box: null without a workspace, for one
    * Paseo does not know, and for a project Paseo does not list.
    */
-  async function projectFolderOf(paseo: PaseoCalls, workspaceId: string | null): Promise<string | null> {
+  async function projectOf(paseo: PaseoCalls, workspaceId: string | null): Promise<ProjectFolder | null> {
     if (!workspaceId) return null;
     let projectId: string;
     try {
@@ -705,8 +716,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (error instanceof VaultUnavailableError) return null;
       throw error;
     }
-    const { projects } = await paseo.projects.list();
-    return projects.find((p) => p.projectId === projectId)?.projectRootPath ?? null;
+    return (await projectFolders(paseo)).find((p) => p.id === projectId) ?? null;
   }
 
   /**
@@ -729,7 +739,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
             reject: () => new VaultUnavailableError(logLine`the check did not end in time`),
           }),
         request.wrap,
-        { cwd: request.cwd, projectFolder: () => projectFolderOf(paseo, request.workspaceId) },
+        {
+          cwd: request.cwd,
+          project: () => projectOf(paseo, request.workspaceId),
+          projects: () => projectFolders(paseo),
+        },
       );
     } catch (error) {
       if (error instanceof WrapConflictError && request.workspaceId)
@@ -994,11 +1008,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the argv
   // builder as it came, so the builder's check holds whether Paseo checked it or not.
-  host.handle(boxActionRpc, (input, { paseo }) =>
-    boxActions.start(input, async () =>
-      (await paseo.projects.list()).projects.map((p) => ({ id: p.projectId, rootPath: p.projectRootPath })),
-    ),
-  );
+  host.handle(boxActionRpc, (input, { paseo }) => boxActions.start(input, () => projectFolders(paseo)));
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
   host.handle(boxImageBuildRpc, () => boxImage.build());
