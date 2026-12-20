@@ -34,8 +34,12 @@ function forImage(argv: BoxCommandArgv): argv is typeof IMAGE_EXISTS_ARGV | Imag
   return argv[0] === "image-exists" || argv[0] === "image-build";
 }
 
-/** The variables the box command gets, when the daemon has them. Rootless Podman needs the last two. */
-const ALLOWED_ENV = ["PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] as const;
+/**
+ * The variables the box command gets, when the daemon has them; Podman gets the same, also from the own starter
+ * (`server/own-starter.ts`). Rootless Podman needs the last two.
+ */
+export const BOX_COMMAND_ENV = Object.freeze(["PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] as const);
+const ALLOWED_ENV = BOX_COMMAND_ENV;
 
 /** What Git gets to read the daemon user's own configuration: where it lives, and the PATH it was found on. */
 const GIT_ENV = ["PATH", "HOME", "XDG_CONFIG_HOME", "LANG"] as const;
