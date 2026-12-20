@@ -32,8 +32,9 @@ function pluginLog(): string {
   return daemon!
     .output()
     .split("\n")
-    .filter((line) => line.includes("agent-vault") && /starter|paseo cli|check|refus|fail/i.test(line))
-    .map((line) => line.slice(0, 600))
+    .filter((line) => line.includes("agent-vault") && !/Client connected|Loading plugin|Plugin ready/.test(line))
+    .slice(-25)
+    .map((line) => line.slice(0, 700))
     .join("\n");
 }
 
