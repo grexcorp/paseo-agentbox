@@ -49,7 +49,11 @@ async function diagnosis(): Promise<string> {
     .then((answer) => JSON.stringify(answer).slice(0, 2000))
     .catch((error: unknown) => `no boxes answer: ${String(error)}`);
   const containers = spawnSync("podman", ["ps", "--all", "--format", "{{.Names}} {{.Status}}"], { encoding: "utf8" });
-  return `the plugin logged:\n${pluginLog()}\nthe boxes tab:\n${boxes}\npodman ps:\n${containers.stdout}${containers.stderr}`;
+  // One line: the job's annotation of a failing test shows only its message's first line.
+  return `the plugin logged: ${pluginLog()} || the boxes tab: ${boxes} || podman ps: ${containers.stdout}${containers.stderr}`.replace(
+    /\n/g,
+    " | ",
+  );
 }
 
 function c(): Client {
@@ -128,7 +132,7 @@ test("built-in mode in box mode: the first agent creates the project's box and r
       initialPrompt: JSON.stringify({ out, steps: [] }),
     })
     .catch(async (error: unknown) => {
-      throw new Error(`${String(error)}\n${await diagnosis()}`);
+      throw new Error(`${String(error)} || ${await diagnosis()}`);
     })) as { id?: string; agentId?: string };
   const agentId = agent.id ?? agent.agentId;
   assert.ok(agentId, `${JSON.stringify(agent).slice(0, 300)}\n${pluginLog()}`);
@@ -164,7 +168,7 @@ test("built-in mode in box mode: a terminal runs in the project's box through th
     "the terminal's line",
     { timeoutMs: 60_000, everyMs: 250 },
   ).catch(async (error: unknown) => {
-    throw new Error(`${String(error)}; the terminal shows:\n${text}\n${await diagnosis()}`);
+    throw new Error(`${String(error)}; the terminal shows: ${text.replace(/\n/g, " | ")} || ${await diagnosis()}`);
   });
   assert.match(text, new RegExp(`in-box=yes uid=1000 pwd=${project}`));
   await c()
