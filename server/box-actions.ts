@@ -1,4 +1,5 @@
 import {
+  NO_BOX,
   BAD_ARGUMENTS,
   BUILD_FAILED,
   boxActionArgv,
@@ -9,7 +10,7 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
-import { aloneOnBox, IN_USE } from "./box-lock";
+import { aloneOnBox, endCreating, IN_USE, markCreating } from "./box-lock";
 import type { BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
 import { wallMs } from "./time";
@@ -71,8 +72,11 @@ export interface BoxActionsOptions {
  * refusal; it never reaches the log, an answer or a job. One log line per finished job.
  */
 export class BoxActions {
-  /** The latest job of each box, under way or finished; finished ones in the order they ended. */
-  private readonly jobs = new Map<string, { job: BoxJob; done: Promise<void> }>();
+  /**
+   * The latest job of each box, under way or finished; finished ones in the order they ended. `marked`: for a creation
+   * in built-in mode, once its creation mark is written (null) or could not be (why).
+   */
+  private readonly jobs = new Map<string, { job: BoxJob; done: Promise<void>; marked: Promise<RunResult | null> }>();
   private readonly now: () => number;
 
   constructor(private readonly options: BoxActionsOptions) {
@@ -84,6 +88,41 @@ export class BoxActions {
    * Never throws, never waits for the program.
    */
   start(input: unknown, projects: () => Promise<readonly ProjectFolder[]> = noProjects): BoxActionAnswer {
+    return this.begin(input, projects, false);
+  }
+
+  /**
+   * For a start in built-in mode whose box `name` is missing (spec S5, "Own starter", Nachtrag 2026-12-20): the same
+   * creation job as *Create Box*, for the Paseo project `projectId`, or for none the neutral box (`NO_BOX`). The job
+   * per box is the lock: a creation of the box under way is joined, never a second one started. Resolves once the
+   * job's creation mark is written (server/box-lock.ts), so the own starter that comes next waits for the job; `busy`
+   * while another job runs on the box, and why else no job could start. Never throws.
+   */
+  async ensure(
+    name: string,
+    projectId: string | null,
+    projects: () => Promise<readonly ProjectFolder[]>,
+  ): Promise<{ ok: true } | { ok: false; reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "lock" }> {
+    let entry = this.jobs.get(name);
+    if (entry?.job.state === "running" && entry.job.action !== "new") return { ok: false, reason: "busy" };
+    if (entry?.job.state !== "running") {
+      const program = this.options.command.program();
+      const { builtIn, stateFolder } = this.options;
+      if (!program.ok || program.way !== "builtIn" || builtIn === undefined || stateFolder === undefined)
+        return { ok: false, reason: "unavailable" };
+      const answer = this.begin(
+        { action: "new", name, ...(projectId === null ? {} : { project: projectId }) },
+        projects,
+        true,
+      );
+      if (!answer.ok) return answer;
+      entry = this.jobs.get(name);
+    }
+    const marked = await entry?.marked;
+    return marked === null ? { ok: true } : { ok: false, reason: "lock" };
+  }
+
+  private begin(input: unknown, projects: () => Promise<readonly ProjectFolder[]>, forStart: boolean): BoxActionAnswer {
     const { command, log } = this.options;
     if (command.stopping) return { ok: false, reason: "stopping" };
     const program = command.program();
@@ -94,8 +133,8 @@ export class BoxActions {
     const plan = boxActionArgv(input);
     if (!plan.ok) return { ok: false, reason: "invalid" };
     const builtIn = program.way === "builtIn" ? this.options.builtIn : undefined;
-    // The built-in way makes a box only for a Paseo project.
-    if (builtIn !== undefined && plan.action === "new" && plan.project === null)
+    // The built-in way makes a box only for a Paseo project; the neutral one only for a start without a project.
+    if (builtIn !== undefined && plan.action === "new" && plan.project === null && !(forStart && plan.name === NO_BOX))
       return { ok: false, reason: "noProject" };
     if (this.jobs.get(plan.name)?.job.state === "running") return { ok: false, reason: "busy" };
     if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
@@ -114,7 +153,7 @@ export class BoxActions {
         ? BUILT_IN_RENEW_TIMEOUT_MS
         : BOX_ACTION_TIMEOUT_MS[plan.action]);
     const act = () =>
-      builtIn !== undefined && plan.action === "new" && plan.project !== null
+      builtIn !== undefined && plan.action === "new"
         ? builtIn.create(plan.name, plan.project, projects, timeoutMs)
         : builtIn !== undefined && plan.action === "rm"
           ? builtIn.remove(plan.name, plan.data, timeoutMs)
@@ -123,7 +162,19 @@ export class BoxActions {
             : command.run(plan.argv, { timeoutMs, maxBytes: BOX_ACTION_OUTPUT_BYTES, whenOver: "cut", stderr: true });
     const stateFolder = this.options.stateFolder;
     const alone = program.way === "builtIn" && stateFolder !== undefined && ALONE.has(plan.action);
-    const run = alone ? aloneOnBox(stateFolder(plan.name), act) : act();
+    // A built-in creation marks the box as being created first: a start waits for it (server/box-lock.ts).
+    const creates = builtIn !== undefined && stateFolder !== undefined && plan.action === "new";
+    const marked = creates ? markCreating(stateFolder(plan.name)) : Promise.resolve(null);
+    const run = alone
+      ? aloneOnBox(stateFolder(plan.name), act)
+      : creates
+        ? marked.then(async (unmarked) => {
+            if (unmarked !== null) return unmarked;
+            const result = await act();
+            await endCreating(stateFolder(plan.name), result.ok && result.code === 0);
+            return result;
+          })
+        : act();
     const done = run.then((result) => {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
@@ -140,7 +191,7 @@ export class BoxActions {
       this.jobs.set(plan.name, entry);
       this.trim();
     });
-    const entry = { job, done };
+    const entry = { job, done, marked };
     this.jobs.delete(plan.name);
     this.jobs.set(plan.name, entry);
     this.trim();

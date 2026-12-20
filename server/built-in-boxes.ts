@@ -2,10 +2,10 @@ import { constants } from "node:fs";
 import { lstat, open, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
+import { BUILD_FAILED, NO_BOX, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
-import { JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
+import { CREATING_FILE, endCreating, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
@@ -52,9 +52,10 @@ import {
  */
 
 /** What the plugin keeps of a box, beside its home. */
-interface BoxRecord {
+export interface BoxRecord {
   port: number;
-  project: string;
+  /** The project folder the box was made for; null only for the neutral box (`NO_BOX`), made without one. */
+  project: string | null;
 }
 
 /** A Paseo project as the job looks it up: its id and folder. */
@@ -237,19 +238,20 @@ export class BuiltInBoxes {
     };
   }
 
-  /** The project folder the box `name` was made for, as its record keeps it; null without a record (no box made). */
-  async projectFolderOf(name: string): Promise<string | null> {
-    return (await this.record(name))?.project ?? null;
+  /** The record of the box `name`: its port and project folder; null without one (no box made). */
+  recordOf(name: string): Promise<BoxRecord | null> {
+    return this.record(name);
   }
 
   /**
-   * Creates the box `name` for the Paseo project `projectId`, which `projects` lists. Ends 0 when the box runs set up,
-   * 1 when Podman refused a step, `noProjectFolder` when the project is not there or its folder is not one a box
-   * takes. Never throws.
+   * Creates the box `name` for the Paseo project `projectId`, which `projects` lists; with `projectId` null the
+   * neutral box (`NO_BOX`, no other name), without a project folder: only its home, which is its working folder. Ends
+   * 0 when the box runs set up, 1 when Podman refused a step, `noProjectFolder` when the project is not there or its
+   * folder is not one a box takes. Never throws.
    */
   async create(
     name: string,
-    projectId: string,
+    projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
     timeoutMs: number,
   ): Promise<RunResult> {
@@ -265,25 +267,31 @@ export class BuiltInBoxes {
 
   private async make(
     name: string,
-    projectId: string,
+    projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
     left: Deadline,
   ): Promise<RunResult> {
     const { data, log } = this.options;
     const homesProblem = await this.boxHomesProblem();
     if (homesProblem !== null) return homesProblem;
-    let list: readonly ProjectFolder[];
-    try {
-      list = await left.run(left.ms, projects);
-    } catch {
-      return noFolder("the project list could not be read");
+    let project: string | null = null;
+    let ownedByDaemon = false;
+    if (projectId === null) {
+      if (name !== NO_BOX) return noFolder("no project");
+    } else {
+      let list: readonly ProjectFolder[];
+      try {
+        list = await left.run(left.ms, projects);
+      } catch {
+        return noFolder("the project list could not be read");
+      }
+      const found = list.find((p) => p.id === projectId);
+      if (found === undefined) return noFolder("no such project");
+      project = found.rootPath;
+      const checked = await this.projectFolder(name, project);
+      if (!checked.ok) return checked;
+      ownedByDaemon = checked.ownedByDaemon;
     }
-    const found = list.find((p) => p.id === projectId);
-    if (found === undefined) return noFolder("no such project");
-    const project = found.rootPath;
-    const checked = await this.projectFolder(name, project);
-    if (!checked.ok) return checked;
-    const { ownedByDaemon } = checked;
     // The profile first: without it nothing is run, no box made (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
@@ -308,7 +316,7 @@ export class BuiltInBoxes {
     // In box mode the daemon is the boxes' user: what it made is the box's already.
     const give: string[] = [];
     if (!this.boxMode && (await lstat(home)).uid === process.getuid?.()) give.push(home);
-    if (!this.boxMode && ownedByDaemon) give.push(project);
+    if (!this.boxMode && ownedByDaemon && project !== null) give.push(project);
     if (give.length > 0) {
       const chown = await this.step(podmanChownArgv(give), left);
       if (chown !== null) return chown;
@@ -320,6 +328,8 @@ export class BuiltInBoxes {
     const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
 
+    // The neutral box keeps no history of a project folder: Paseo has none to read for it.
+    if (project === null) return done();
     const history = this.historyLink(name, project);
     if (history === null) {
       log(logLine`box new: no history link for ${outside(name)}, the project path is too long`);
@@ -381,8 +391,10 @@ export class BuiltInBoxes {
     const record = await this.record(name);
     if (record === null) return noFolder("the box has no record");
     const { port, project } = record;
-    const checked = await this.projectFolder(name, project);
-    if (!checked.ok) return checked;
+    if (project !== null) {
+      const checked = await this.projectFolder(name, project);
+      if (!checked.ok) return checked;
+    }
     const home = this.homePath(name);
     try {
       // The home the box was made with, as a folder; one that is gone is not made again, as that would need its owner set.
@@ -471,7 +483,11 @@ export class BuiltInBoxes {
     if (homesProblem !== null) return homesProblem;
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
-    if (!withData) return done();
+    // The box is gone: the next start in it creates it again (server/box-lock.ts).
+    if (!withData) {
+      await endCreating(boxStateFolder(data, name), false);
+      return done();
+    }
     const record = await this.record(name);
     const home = this.homePath(name);
     if (this.boxMode) {
@@ -487,7 +503,7 @@ export class BuiltInBoxes {
       if (gone !== null) return gone;
     }
     try {
-      if (record !== null) {
+      if (record !== null && record.project !== null) {
         const history = this.historyLink(name, record.project);
         if (history !== null) await data.unlink(history.target, history.path);
       }
@@ -496,6 +512,7 @@ export class BuiltInBoxes {
       const state = boxStateFolder(data, name);
       await data.removeTree(join(state, SESSIONS_FOLDER), () => !left.passed);
       await data.remove(join(state, JOB_FILE));
+      await data.remove(join(state, CREATING_FILE));
       await data.removeFolder(state);
     } catch (error) {
       return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
@@ -522,7 +539,8 @@ export class BuiltInBoxes {
     try {
       const raw = JSON.parse(await readFile(this.recordPath(name), "utf8")) as Partial<BoxRecord>;
       const { port, project } = raw;
-      if (typeof port !== "number" || !Number.isInteger(port) || typeof project !== "string") return null;
+      if (typeof port !== "number" || !Number.isInteger(port)) return null;
+      if (typeof project !== "string" && !(project === null && name === NO_BOX)) return null;
       if (port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
       return { port, project };
     } catch {
@@ -534,7 +552,7 @@ export class BuiltInBoxes {
    * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
    * into its record with the project folder; null when all are taken or the record cannot be written.
    */
-  private port(name: string, project: string): Promise<number | null> {
+  private port(name: string, project: string | null): Promise<number | null> {
     const choice = this.ports.then(async () => {
       const own = await this.record(name);
       const used = new Set<number>();

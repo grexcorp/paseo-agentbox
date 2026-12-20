@@ -182,8 +182,11 @@ export interface ReadOnlyMount {
 /** What a new box mounts and publishes; every path passed `mountable`. */
 export interface BoxSetup {
   name: string;
-  /** The project folder, mounted on itself: the box's mount point is the folder, never one above it. */
-  project: string;
+  /**
+   * The project folder, mounted on itself: the box's mount point is the folder, never one above it. Null for the
+   * neutral box (`NO_BOX`), which has no project folder: its working folder is the box home.
+   */
+  project: string | null;
   /** The box's home on the host, mounted as `BOX_HOME`. */
   home: string;
   /**
@@ -199,7 +202,12 @@ export interface BoxSetup {
 /** Podman's argv that creates and starts the box `setup` names, from `BOX_IMAGE`. Pure. */
 export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
   const { name, project, home, readOnly, port, seccomp } = setup;
-  const paths = [project, home, seccomp, ...readOnly.flatMap(({ source, target }) => [source, target])];
+  const paths = [
+    ...(project === null ? [] : [project]),
+    home,
+    seccomp,
+    ...readOnly.flatMap(({ source, target }) => [source, target]),
+  ];
   for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
   if (previewAddress(port) === null) throw new Error("not a preview port");
   return podman([
@@ -214,10 +222,10 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     `--publish=127.0.0.1:${port}:${port}`,
     `--env=PREVIEW_URL=http://127.0.0.1:${port}`,
     `--env=HOME=${BOX_HOME}`,
-    `--volume=${project}:${project}`,
+    ...(project === null ? [] : [`--volume=${project}:${project}`]),
     `--volume=${home}:${BOX_HOME}`,
     ...readOnly.map(({ source, target }) => `--volume=${source}:${target}:ro`),
-    `--workdir=${project}`,
+    `--workdir=${project ?? BOX_HOME}`,
     BOX_IMAGE,
   ]);
 }

@@ -646,19 +646,81 @@ test("LW3: in built-in mode every start with a project runs behind the own start
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
 });
 
-test("LW3: in built-in mode a start without a project, or of a project without its box, starts nothing: one sentence, no session", async (t) => {
-  const { h } = builtIn(t);
-  for (const [hook, request] of STARTS.filter(([, r]) => !inProject(r)))
-    await assert.rejects(
-      h.runHook(hook, { request: structuredClone(request) }),
-      (error: Error) => error.message === BUILT_IN_REFUSED.noProject,
+test("LW3: in built-in mode a start without a project goes into the neutral box, in its home, and its first start creates it without a project folder", async (t) => {
+  const { h, data, logs } = builtIn(t);
+  const starts = STARTS.filter(([, r]) => !inProject(r));
+  for (const [hook, request] of starts) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const wrap: string[] = out.wrap;
+    assert.deepEqual(
+      wrap.slice(2, 10),
+      [
+        "--podman",
+        realpathSync(join(podmanFolder(), "podman")),
+        "--container",
+        "agent-vault-none",
+        "--state",
+        join(data, "boxes", "none"),
+        "--workdir",
+        "/home/node",
+      ],
       label(hook, request),
     );
-  const none = builtIn(t, { box: false });
+    assert.ok(
+      !wrap.includes("--transcripts"),
+      `the neutral box keeps no transcripts for Paseo: ${label(hook, request)}`,
+    );
+  }
+  await until(() => logs.some((l) => l.startsWith("box action: new none")), "the neutral box's creation ends");
+  assert.equal(
+    logs.filter((l) => l.startsWith("box action: new none")).length,
+    1,
+    `one creation while it runs: ${logs.join("\n")}`,
+  );
+  const creating = logs.filter((l) => l.includes("the box none is being created, the start waits for it"));
+  assert.ok(creating.length >= 1, logs.join("\n"));
+});
+
+test("LW3: in built-in mode the first starts of a project without its box start one creation job and wait for it; a creation that failed is tried again at the next start", async (t) => {
+  const { h, data, logs } = builtIn(t, { box: false });
+  // The creation's own read of Paseo's projects (the second read: the first is the start's) waits for `go`.
+  let reads = 0;
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  h.paced.by = async (call) => {
+    if (call.op === "projects.list" && reads++ === 1) await held;
+  };
+  const mark = join(data, "boxes", "a", "creating");
+  for (const [hook, request] of [
+    ["agent.open.before", openRequest()],
+    ["terminal.create.before", terminal()],
+  ] as const) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "agent-vault-a", hook);
+    assert.equal(readFileSync(mark, "utf8"), String(process.pid), `the starter finds the job's mark: ${hook}`);
+  }
+  const { jobs } = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  assert.deepEqual(
+    jobs.filter((j) => j.name === "a").map((j) => [j.action, j.state]),
+    [["new", "running"]],
+  );
+  go();
+  await until(() => logs.some((l) => l.startsWith("box action: new a")), "the creation ends");
+  assert.equal(logs.filter((l) => l.startsWith("box action: new a")).length, 1, logs.join("\n"));
+  // The project folder is not there, so the creation fails: the starters that wait refuse, and the mark says so.
+  assert.equal(readFileSync(mark, "utf8"), "missing");
+  await h.runHook("terminal.create.before", { request: terminal() });
+  await until(() => logs.filter((l) => l.startsWith("box action: new a")).length === 2, "tried again");
+});
+
+test("LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one sentence, no session", async (t) => {
+  const { h, data } = builtIn(t, { box: false });
+  mkdirSync(join(data, "boxes", "a"), { recursive: true });
+  writeFileSync(join(data, "boxes", "a", "box.json"), JSON.stringify({ port: 47100, project: "/elsewhere/a" }));
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
     await assert.rejects(
-      none.h.runHook(hook, { request: structuredClone(request) }),
-      (error: Error) => error.message === BUILT_IN_REFUSED.noBox,
+      h.runHook(hook, { request: structuredClone(request) }),
+      (error: Error) => error.message === BUILT_IN_REFUSED.otherBox,
       label(hook, request),
     );
   assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
