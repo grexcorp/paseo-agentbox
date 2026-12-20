@@ -101,8 +101,13 @@ async function inUse(state: string): Promise<boolean> {
   for (const name of names) {
     const file = join(state, SESSIONS_FOLDER, name);
     // A file no starter wrote (another name, or one that is no file) counts for nothing; a session that ended between
-    // the listing and the read is gone.
-    const content = /^[1-9][0-9]*$/.test(name) ? await readFile(file, "utf8").catch(() => "") : "";
+    // the listing and the read is gone. Any other error of the read throws: the lock is not taken from a session.
+    const content = /^[1-9][0-9]*$/.test(name)
+      ? await readFile(file, "utf8").catch((error: unknown) => {
+          if (["ENOENT", "EISDIR", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return "";
+          throw error;
+        })
+      : "";
     if (content.startsWith(`${name} `) && holds(content)) used = true;
     else await unlink(file).catch(() => undefined);
   }

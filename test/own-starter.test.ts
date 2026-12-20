@@ -216,10 +216,17 @@ test("OS2: the starter and the plugin read a job file and a creation mark alike:
     assert.equal(out.status === 1 && out.stderr.includes(OWN_STARTER_SENTENCES.busy), holds(content), content);
     rmSync(join(b.state, "job"));
     creating(b, content);
-    const mark = run(b, argv(b, ["true"]));
-    assert.equal(mark.stderr.includes(OWN_STARTER_SENTENCES.created), !holds(content), content);
     assert.equal(await creationMark(b.state), holds(content) ? "running" : "missing", content);
-    if (holds(content)) creating(b, CREATE_MISSING);
+    if (holds(content)) {
+      // A live mark: the starter waits for the creation, and ends once it failed.
+      const s = background(b, argv(b, ["true"]));
+      await until(() => s.stderr().includes(OWN_STARTER_SENTENCES.creating), `it waits: ${content}`);
+      creating(b, CREATE_MISSING);
+      assert.equal(await ended(s.child), 1, content);
+    } else {
+      const mark = run(b, argv(b, ["true"]));
+      assert.equal(mark.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.created}\n`, content);
+    }
     rmSync(join(b.state, CREATING_FILE));
   }
 });
