@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Box mode: `setup.sh off` trusts nothing the daemon wrote in `PASEO_HOME` while box mode was on. `on` copies the
+  whole `PASEO_HOME` into `~/.local/lib/paseo-box` first (and refuses when there is no room for it), and `off` moves
+  `PASEO_HOME` as box mode left it aside whole, as `<PASEO_HOME>-box-mode-<date>-<random>`, and puts the copy back:
+  before, a provider's command, a plugin's code, an agent's MCP servers or a schedule the boxes' user changed ran as
+  the host user after `off`. What changed in box mode, its chats included, is only in the folder aside, which `off`
+  names (Setup, "Box mode: set up and back"; invariants BM21 and BM22).
 - Box mode: setup also turns Paseo's agent tools off (`paseoTools.enabled` false) for each provider it puts behind
   the wrap, and the starter refuses to start while a provider behind the wrap has them on: `list_agents`,
   `get_agent_activity` and `send_agent_prompt` reached every agent on the host from inside a box. A host set up

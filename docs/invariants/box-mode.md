@@ -412,11 +412,15 @@ again; when that fails too, it says so and keeps what `off` needs. `off` puts ba
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
 the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. It runs only from a folder
-no one but root and the host user can change, and going back runs Paseo's config change only from the copy in LIB.
-`off` puts the plugin's `box-mode/` and program check in `PASEO_HOME` back from the copies in LIB, closing the folders
-on the way, and notes every folder of `PASEO_HOME` as handed (none outside it, and none a reader of its package.json
-can hang on); setup runs from a handed plugin folder only as `off` put it back, at the version `on` copied, below no
-handed folder open to others, and refuses otherwise before it reads anything beside it. On a real host, the daemon after `on`
+no one but root and the host user can change, and going back runs only the copy in LIB. `off` trusts nothing the
+daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
+refuses first when LIB has no room for it, `PASEO_HOME` is a mount point or the folder above it is not the host
+user's to write), and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name
+and closed to everyone but the host user, puts the copy in its place and names the folder aside, so the old daemon
+loads no plugin code, runs no command and starts no agent or schedule the boxes' user wrote. It notes every folder
+there as handed (none outside it), and drops the notes of folders in `PASEO_HOME`, the copy now; setup refuses to run
+from a handed plugin folder, or below a handed folder open to others, before it reads anything beside it. On a real
+host, the daemon after `on`
 runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
 as the host user with its data.
 
@@ -440,17 +444,21 @@ as the host user with its data.
   no copy in LIB yet, is refused with what to do about it", "setup: putting back after a failed start runs nothing
   from the plugin's folder, only the copy in LIB", "setup: off refuses, changing nothing, when Paseo was updated since
   the patch", "setup: off after Paseo was installed anew, unpatched, leaves it as it is and goes back", "setup: a
-  patch that fails halfway is put back", "setup: off puts the plugin's folder in PASEO_HOME back, so on again runs
-  nothing the boxes' user changed", "setup: on from a plugin folder made in box mode refuses with its sentence; a
-  plugin installed anew after off runs", "setup: on from the plugin's folder refuses with its sentence when its
-  version is no longer the one box mode put back", "setup: off closes a folder on the way to the plugin the boxes'
-  user opened, and puts the plugin back", "setup: on from a plugin installed anew below a folder the boxes' user left
-  open refuses with its sentence", "setup: off notes a folder in PASEO_HOME the boxes' user closed, and what lies in
-  it", "setup: off goes back when the boxes' user made the plugin's package.json a pipe", "setup: a folder name with a
-  line break in PASEO_HOME notes no folder outside it as handed", "setup: on, off and on again from the plugin's
-  folder below a folder open to the group", "setup: on drops what off put back before it hands PASEO_HOME over
-  again", "setup: off puts the setup files back also into a plugin folder of another version, and on from it
-  refuses" in `test/box-mode-setup.test.ts`
+  patch that fails halfway is put back", "setup: a PASEO_HOME with no room for its copy in LIB refuses with its
+  sentence, nothing changed", "setup: a folder above PASEO_HOME you cannot write refuses with its sentence, nothing
+  changed", "setup: off puts the plugin's folder in PASEO_HOME back, so on again runs nothing the boxes' user
+  changed", "setup: on from a plugin folder made in box mode refuses with its sentence; a plugin installed anew after
+  off runs", "setup: a version and a setup.sh the boxes' user wrote into the plugin's folder are gone after off, and
+  on from it runs", "setup: off puts back a folder on the way to the plugin the boxes' user opened as it was", "setup:
+  the PASEO_HOME off moved aside is closed to everyone but you, and on from a plugin below a folder there the boxes'
+  user left open refuses with its sentence", "setup: off notes a folder in PASEO_HOME the boxes' user closed, and
+  what lies in it", "setup: off goes back when the boxes' user made the plugin's package.json a pipe", "setup: a
+  folder name with a line break in PASEO_HOME notes no folder outside it as handed", "setup: on, off and on again from
+  the plugin's folder below a folder open to the group", "setup: off drops the notes of folders in PASEO_HOME an older
+  off left, since PASEO_HOME is the copy now", "setup: off puts Paseo's config back whole, also a provider's command
+  changed in box mode", "setup: off moves PASEO_HOME as box mode left it aside whole and puts back the copy on made,
+  so the old daemon runs nothing the boxes' user wrote", "setup: a failed on after PASEO_HOME was handed over moves it
+  aside too and names the folder" in `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
   `test/box-mode-apply-patch.test.ts`
 - "box mode setup: a data root below a folder the boxes' user may write is refused, nothing changed", "box mode
@@ -463,21 +471,18 @@ Box mode's setup makes each provider's command the way into the box (`<box start
 and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
 `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`), so Paseo's MCP server lists none to an
 agent; it copies the credential files the
-plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts back each value that still
-holds what setup set (a provider named twice once) and removes the copies, keeping the config's mode; a credential
+plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts the whole
+`PASEO_HOME` back as setup copied it before it changed anything (BM21), copies included; a credential
 file it cannot read stops it before anything changes, and setup's checks read the same.
 
 **Test:**
 
 - "setup config: on makes each provider's command the way into the box and turns off the two tools", "setup config:
-  on turns Paseo's agent tools off for each provider behind the wrap, and off turns them on again", "setup config:
-  --provider names the providers instead of claude and codex", "setup config: on twice changes nothing more, and off
-  puts every value back as it was", "setup config: off leaves a value the user changed in box mode", "setup config:
-  the credential files the settings name are copied into PASEO_HOME, 0600, and named there; off names the old ones
-  again", "setup config: without settings, or with empty paths, no credential file is copied", "setup config: a
+  on turns Paseo's agent tools off for each provider behind the wrap", "setup config: --provider names the providers
+  instead of claude and codex", "setup config: on twice changes nothing more", "setup config: the credential files
+  the settings name are copied into PASEO_HOME, 0600, and named there", "setup config: without settings, or with empty paths, no credential file is copied", "setup config: a
   credential file it cannot read stops it with its sentence before anything changes", "setup config: a config.json
-  that is no JSON object stops it with its sentence, nothing changed", "setup config: a provider named twice is put back
-  once, as it was", "setup config: a credential file in PASEO_HOME already is named as it is, not copied", "setup
+  that is no JSON object stops it with its sentence, nothing changed", "setup config: a provider named twice is wrapped once", "setup config: a credential file in PASEO_HOME already is named as it is, not copied", "setup
   config: check reads what on reads and changes nothing", "setup config: the config keeps its mode" in
   `test/box-mode-setup-config.test.ts`
 - "box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
