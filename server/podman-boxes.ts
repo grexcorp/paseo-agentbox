@@ -101,8 +101,8 @@ const podman = (args: readonly string[]): PodmanArgv => Object.freeze([...args])
 
 /**
  * Podman's argv for one of the box command's: the list, `stop` or `start` of a box, the image check and the build
- * (`server/box-image.ts`); null for what the built-in way does not offer through one call (the profile list; `new`
- * and `rm` run as steps, `server/built-in-boxes.ts`; `renew` until its ticket builds it). Pure.
+ * (`server/box-image.ts`); null for what the built-in way does not offer through one call (the profile list; `new`,
+ * `renew` and `rm` run as steps, `server/built-in-boxes.ts`). Pure.
  */
 export function podmanArgv(argv: BoxCommandArgv): PodmanArgv | null {
   if (argv[0] === "image-exists" || argv[0] === "image-build") return podman(podmanImageArgv(argv));
@@ -204,6 +204,35 @@ export function podmanRightsArgv(name: string, transcripts: string): PodmanArgv 
     `set -e; mkdir -p -- "$1"; chmod 711 -- ${BOX_HOME} ${BOX_HOME}/.claude; chmod 755 -- ${BOX_HOME}/.claude/projects "$1"`,
     "sh",
     transcripts,
+  ]);
+}
+
+/**
+ * The script of *Set Up Again*'s Git identity: for each pair of arguments, a key (`name` or `email`) and a value, it
+ * sets `user.<key>` with `git config --global` of the box home, or removes it for the value "" (an unset key also ends
+ * 0). Values come only as arguments, after `--`, so none is part of the script or reads as an option.
+ */
+export const GIT_IDENTITY_SCRIPT =
+  'set -e; while [ "$#" -ge 2 ]; do if [ -n "$2" ]; then git config --global -- "user.$1" "$2"; else git config --global --unset-all -- "user.$1" || [ "$?" -eq 5 ]; fi; shift 2; done';
+
+/**
+ * *Set Up Again*'s Git identity, inside the box as its user (B30): each of `changes` sets its key to its value, or
+ * removes it for null (no value, as at creation: no entry); a key not in `changes` and the rest of the box's Git
+ * configuration stay. The plugin never writes into the home itself once the box has had it. Pure.
+ */
+export function podmanGitIdentityArgv(
+  name: string,
+  changes: readonly { key: "name" | "email"; value: string | null }[],
+): PodmanArgv {
+  return podman([
+    "exec",
+    `--user=${BOX_USER}`,
+    containerName(name),
+    "sh",
+    "-c",
+    GIT_IDENTITY_SCRIPT,
+    "sh",
+    ...changes.flatMap(({ key, value }) => [key, value ?? ""]),
   ]);
 }
 

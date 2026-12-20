@@ -2352,6 +2352,45 @@ test("B28: the build dialog says what the build does and about how long it takes
   assert.ok(BOX_TEXTS.image.failed["timed out"].includes(`longer than ${minutes} minutes`));
 });
 
+test("B30: in built-in mode, the Set Up Again dialog says the image is built anew first and about how long that takes; a failed build is told by its fixed reason", () => {
+  const minutes = IMAGE_BUILD_TIMEOUT_MS / 60_000;
+  const own = setUpDialog("web-shop", true);
+  assert.deepEqual(
+    [own?.title, own?.confirm, own?.request],
+    ["Set up “web-shop” again?", "Set Up Again", { action: "renew", name: "web-shop" }],
+  );
+  for (const part of ["image", "10 to 20 minutes", `at most ${minutes}.`, "keeps running", "same preview address"]) {
+    assert.ok(own?.text.includes(part), part);
+  }
+  assert.ok(
+    own?.text.endsWith("Your files and chats stay. Programs you installed yourself inside the box are removed."),
+  );
+  // With a box command the image is the host's: the dialog says nothing of a build.
+  assert.ok(!setUpDialog("web-shop", false)?.text.includes("image"));
+
+  const failed = row(
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], {
+        image: { present: true, job: null },
+        jobs: [job("web-shop", { action: "renew", state: "failed", reason: "build failed" })],
+      }),
+      NOW,
+    ),
+    "Web shop",
+  ).notices;
+  assert.deepEqual(
+    failed.map((n) => [n.tone, n.text, n.details]),
+    [
+      [
+        "danger",
+        "Couldn't set up “web-shop”. Try again; if it keeps failing, ask whoever set up this computer.",
+        "build failed",
+      ],
+    ],
+  );
+});
+
 test("B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays", () => {
   const plain = deleteDialog("web-shop", false, "", true);
   assert.deepEqual(

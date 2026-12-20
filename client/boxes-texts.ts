@@ -1,5 +1,5 @@
-import { NO_BOX, STOPPED_WITH_PLUGIN, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
-import { BUILD_FAILED, IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
+import { BUILD_FAILED, NO_BOX, STOPPED_WITH_PLUGIN, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
+import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
 import type { StarterLine } from "../shared/rpc";
@@ -15,6 +15,8 @@ const quoted = (name: string) => `“${name}”`;
 
 /** The longest an image build may take, in minutes, from its constant. */
 const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
+/** How long an image build usually takes, in the build dialog and the built-in Set Up Again dialog. */
+const BUILD_USUALLY = "about 10 to 20 minutes";
 
 /** What setting a box up again keeps and what it takes away. */
 const KEEPS = "Your files and chats stay. Programs you installed yourself inside the box are removed.";
@@ -81,7 +83,7 @@ export const BOX_TEXTS = {
     title: "Build the box image?",
     what:
       "Podman builds the image boxes start from, on this computer: it downloads a Node base system, Git, Claude Code and Codex from the internet and puts them together. " +
-      `This takes about 10 to 20 minutes, at most ${BUILD_MINUTES}, and a few GB of disk space. Boxes and agents keep running meanwhile.`,
+      `This takes ${BUILD_USUALLY}, at most ${BUILD_MINUTES}, and a few GB of disk space. Boxes and agents keep running meanwhile.`,
     confirm: "Build Image",
     /** A refused build call, one sentence. */
     refusals: {
@@ -168,6 +170,10 @@ export const BOX_TEXTS = {
   remove: "Delete Box…",
   sharedNoDelete: "The shared box can't be deleted: other projects need it.",
   setUpWhat: `Sets the box up fresh from the latest version. ${KEEPS}`,
+  /** Where the plugin makes the boxes itself: Set Up Again builds the box image anew first. */
+  builtInSetUpWhat:
+    `First builds the box image anew, with current tools: ${BUILD_USUALLY}, at most ${BUILD_MINUTES}. The box keeps running meanwhile. ` +
+    `Then sets the box up fresh from it, with the same preview address. ${KEEPS}`,
   setUpLine: (what: string) => `Set Up Again: ${what}`,
 
   /** Profile and memory, under More. */
