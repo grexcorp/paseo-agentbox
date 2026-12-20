@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginLaunchWrap, PluginServerContext } from "@getpaseo/plugin/server";
 import {
   boxActionRpc,
   boxesRpc,
@@ -50,7 +50,7 @@ import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-acc
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxSource } from "./box-source";
-import { LaunchWrap, starterLine, type StarterMode } from "./launch-wrap";
+import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
@@ -659,17 +659,47 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * `grant` then ends by the same bound, so the check and the session together stay within it. Called only with a
    * starter named, so without one a start awaits nothing more than before (the hook budget starts as it did).
    */
-  function wrapOf(hook: string, deadline: Deadline) {
-    return launchWrap.wrapFor(hook, (work) =>
-      stop.wait(work, deadline, { reject: () => new VaultUnavailableError(logLine`the check did not end in time`) }),
-    );
+  async function wrapOf(
+    hook: string,
+    deadline: Deadline,
+    paseo: PaseoCalls,
+    request: { workspaceId: string | null; wrap?: PluginLaunchWrap | undefined },
+  ) {
+    try {
+      return await launchWrap.wrapFor(
+        hook,
+        (work) =>
+          stop.wait(work, deadline, {
+            reject: () => new VaultUnavailableError(logLine`the check did not end in time`),
+          }),
+        request.wrap,
+      );
+    } catch (error) {
+      if (error instanceof WrapConflictError && request.workspaceId)
+        await recordConflict(paseo, request.workspaceId, deadline);
+      throw error;
+    }
+  }
+
+  /**
+   * Notes another plugin's wrap as the last problem of the workspace's project, so the tab shows it under the
+   * project's row; within the hook's bound, and without a project known in time nothing is noted.
+   */
+  async function recordConflict(paseo: PaseoCalls, workspaceId: string, deadline: Deadline) {
+    const ws = await stop
+      .wait(resolveWorkspace(paseo, workspaceId), deadline, { resolve: null })
+      .catch((error: unknown) => {
+        log(logLine`could not note the wrap conflict for workspace ${outside(workspaceId)}: ${failure(error)}`);
+        return null;
+      });
+    if (ws) manager.recordError(ws.projectId, WRAP_CONFLICT_REASON);
   }
 
   host.addHook(
     "agent.open.before",
     async ({ request }, { paseo, deadline }) => {
       // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
-      const wrap = launchWrap.named ? await wrapOf("agent.open.before", deadline) : undefined;
+      const wrap = launchWrap.named ? await wrapOf("agent.open.before", deadline, paseo, request) : undefined;
       const wrapped = wrap ? { wrap } : {};
       if (request.purpose === "history") return wrap ? { ...request, ...wrapped } : undefined;
       // The Claude account and the session are decided side by side; neither waits for the other.
@@ -695,7 +725,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ request }, { paseo, deadline }) => {
       claude.seen(paseo);
       // A terminal without a command too: Paseo starts the daemon's shell behind the wrap.
-      const wrap = launchWrap.named ? await wrapOf("terminal.create.before", deadline) : undefined;
+      const wrap = launchWrap.named ? await wrapOf("terminal.create.before", deadline, paseo, request) : undefined;
       const wrapped = wrap ? { wrap } : {};
       const granted = await grant(paseo, request.workspaceId, request.env, launchWrap.named ? deadline : undefined);
       if (!granted) return wrap ? { ...request, ...wrapped } : undefined;
@@ -709,7 +739,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ request }, { paseo, deadline }) => {
       claude.seen(paseo);
       // A worktree's setup and teardown from `paseo.json`: Paseo starts the command's shell behind the wrap.
-      const wrap = launchWrap.named ? await wrapOf("command.run.before", deadline) : undefined;
+      const wrap = launchWrap.named ? await wrapOf("command.run.before", deadline, paseo, request) : undefined;
       const wrapped = wrap ? { wrap } : {};
       const granted = await grant(paseo, request.workspaceId, request.env, launchWrap.named ? deadline : undefined);
       if (!granted) return wrap ? { ...request, ...wrapped } : undefined;

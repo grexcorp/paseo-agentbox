@@ -246,6 +246,12 @@ refuses starts nothing, and the daemon log says why (invariant LW2). When the *B
 shows the Stage 1 boundary: invariant LW4. In box mode the daemon gets a clean environment, so the variable does not
 reach it there and nothing is wrapped.
 
+**Other plugins with a wrapper of their own.** Paseo lets one plugin wrap a start: the first plugin, by plugin ID, that
+sets a wrap owns it, and a later plugin that sets a different one fails the start. With a starter named, a plugin
+with its own wrapper therefore stops agents, terminals and worktree commands in either order; turn it off on this
+host. What Agent Vault refuses, where the tab shows it, and that a plugin without a wrap changes nothing: invariant
+LW5.
+
 ## Paseo CLI
 
 Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them (the
