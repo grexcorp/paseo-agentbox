@@ -221,6 +221,13 @@ export const BOX_TEXTS = {
   removeTypeNameLabel: "Box name to confirm",
   removeConfirm: "Delete Box",
   removeAllConfirm: "Delete Box, Files and Chats",
+  /** The same option where the plugin makes the boxes itself: the project folder always stays there. */
+  builtInRemove: {
+    option: "Also delete the box's chats and settings",
+    optionHint: "This can't be undone. The project folder and its files stay as they are.",
+    typeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,
+    confirm: "Delete Box and Chats",
+  },
 
   newTitle: "New Box",
   newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",

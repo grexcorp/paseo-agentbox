@@ -10,6 +10,7 @@ import {
   changeDialog,
   dialogShown,
   claudeProjectView,
+  builtInBoxes,
   deleteDialog,
   imageBuildDialog,
   imageLine,
@@ -59,7 +60,15 @@ import {
   NO_BOX,
   type BoxJob,
 } from "../shared/box-actions";
-import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, type Box } from "../shared/boxes";
+import {
+  BOX_MEMORIES,
+  boxNameOf,
+  BOX_NAME_MAX,
+  BOX_NAME_PATTERN,
+  MAX_BOXES,
+  MEMORY_SIZES,
+  type Box,
+} from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
@@ -236,7 +245,12 @@ test("one main button: Start when stopped, Stop when running, Create Box for a p
   };
   assert.deepEqual(main("Web shop"), ["Stop", "default", { action: "stop", name: "web-shop" }]);
   assert.deepEqual(main("Research notes"), ["Start", "primary", { action: "start", name: "research-notes" }]);
-  assert.deepEqual(main("Docs site"), ["Create Box", "primary", { action: "new", name: "docs-site" }]);
+  // The project by its id: the built-in way makes the box for exactly this project's folder (B29).
+  assert.deepEqual(main("Docs site"), [
+    "Create Box",
+    "primary",
+    { action: "new", name: "docs-site", project: "p-docs" },
+  ]);
   assert.deepEqual(main("old-prototype"), ["Start", "primary", { action: "start", name: "old-prototype" }]);
   const docs = row(view, "Docs site");
   assert.deepEqual([docs.name, docs.state, docs.hint], ["docs-site", null, "No box yet"]);
@@ -565,6 +579,11 @@ test("a refused call says in one sentence why, on its row, until closed", () => 
     [{ ok: false, reason: "stopping" }, "That didn't work. Refresh and try again.", null],
     [new Error("The plugin stopped"), "That didn't work. Refresh and try again.", "The plugin stopped"],
     [{ ok: false, reason: "invalid" }, "That didn't work. Refresh and try again.", null],
+    [
+      { ok: false, reason: "noProject" },
+      "Here a box is made only for a project: add its folder as a project in Paseo, then choose Create Box in the project's row.",
+      null,
+    ],
     [new Error("socket closed"), "That didn't work. Refresh and try again.", "socket closed"],
   ];
   for (const [result, text, details] of cases) {
@@ -1020,11 +1039,18 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
           assert.ok(plan.ok, `${from}: ${JSON.stringify(request)}`);
           assert.ok(Object.isFrozen(request), from);
           const keys = Object.keys(request).sort().join(",");
-          const expected =
-            { "delete with data": "action,data,name", profile: "action,name,profile", memory: "action,memory,name" }[
-              from
-            ] ?? "action,name";
+          // Create Box in a project's row also names that project, by its id (B29); New Box names none.
+          const create = from === "main" && plan.action === "new";
+          const expected = create
+            ? "action,name,project"
+            : ({ "delete with data": "action,data,name", profile: "action,name,profile", memory: "action,memory,name" }[
+                from
+              ] ?? "action,name");
           assert.equal(keys, expected, `${from}: ${keys}`);
+          if (create) {
+            const project = projects.find((p) => p.id === (request as { project: string }).project);
+            assert.ok(project && boxNameOf(project.rootPath) === plan.name, `Create Box for ${plan.name}`);
+          }
           assert.ok(!(["rm", "profile", "memory"].includes(plan.action) && plan.name === NO_BOX), from);
           if (from === "profile") {
             const chosen = (request as { profile: string | null }).profile;
@@ -2304,4 +2330,30 @@ test("B28: the build dialog says what the build does and about how long it takes
   // The limit the tab names is the build's own, from its constant.
   assert.ok(BOX_TEXTS.image.building.includes(`up to ${minutes} minutes`));
   assert.ok(BOX_TEXTS.image.failed["timed out"].includes(`longer than ${minutes} minutes`));
+});
+
+test("B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays", () => {
+  const plain = deleteDialog("web-shop", false, "", true);
+  assert.deepEqual(
+    [plain?.option, plain?.optionHint, plain?.confirm, plain?.request],
+    [
+      "Also delete the box's chats and settings",
+      "This can't be undone. The project folder and its files stay as they are.",
+      "Delete Box",
+      { action: "rm", name: "web-shop" },
+    ],
+  );
+  const asked = deleteDialog("web-shop", true, "", true);
+  assert.deepEqual(
+    [asked?.typeName?.hint, asked?.confirm, asked?.request],
+    ["Type “web-shop” to delete its chats and settings.", "Delete Box and Chats", null],
+  );
+  assert.deepEqual(deleteDialog("web-shop", true, "web-shop", true)?.request, {
+    action: "rm",
+    name: "web-shop",
+    data: true,
+  });
+  // Built-in mode is told by the image line, which only the built-in way's answer has.
+  assert.equal(builtInBoxes(answer([box("web-shop")])), false);
+  assert.equal(builtInBoxes(answer([box("web-shop")], { image: { present: true, job: null } })), true);
 });

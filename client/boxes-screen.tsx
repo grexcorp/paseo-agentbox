@@ -45,6 +45,7 @@ import {
   changeDialog,
   claudeProjectView,
   dialogShown,
+  builtInBoxes,
   deleteDialog,
   imageBuildDialog,
   imageLine,
@@ -273,6 +274,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         <DeleteModal
           key={dialog.name}
           name={dialog.name}
+          builtIn={builtInBoxes(answer)}
           theme={theme}
           close={() => setDialog(null)}
           send={rowProps.send}
@@ -819,10 +821,10 @@ function ImageModal({ theme, close, build }: { theme: PluginTheme; close(): void
  * until the box name is typed exactly (B25); switching the option clears what was typed, and closing unmounts the
  * dialog, so an old entry never unlocks a later delete.
  */
-function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }) {
+function DeleteModal({ name, builtIn, theme, close, send }: ModalProps & { name: string; builtIn: boolean }) {
   const [withData, setWithData] = useState(false);
   const [typed, setTyped] = useState("");
-  const dialog = deleteDialog(name, withData, typed);
+  const dialog = deleteDialog(name, withData, typed, builtIn);
   if (dialog === null) return null;
   const confirm = () => {
     if (dialog.request === null) return;
