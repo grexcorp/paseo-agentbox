@@ -198,9 +198,10 @@ as_box() {
   shift
   podman unshare setpriv --reuid "$box_uid" --regid "$box_gid" --clear-groups /bin/sh -c "$script" sh "$@"
 }
-# A box mounts its data root and runs as the boxes' user: could it write the folder above, it could rename the root
-# and put a link in its place, and the daemon's own nosymfollow mount would no longer be the root the starter checked.
-failed=$(as_box 'for root; do d=$root; while [ "$d" != / ]; do d=$(dirname "$d"); if [ -w "$d" ]; then echo "$d"; exit 1; fi; done; done' $roots) ||
+# A box mounts its data root and runs as the boxes' user: could it rename the root or a folder on the way to it, it
+# could put a link in its place, and the daemon's own nosymfollow mount would no longer be the root the starter
+# checked. It can rename an entry of a folder it may write, in a sticky folder (as /tmp) only an entry of its own.
+failed=$(as_box 'for root; do c=$root; while [ "$c" != / ]; do d=$(dirname "$c"); if [ -w "$d" ] && { [ ! -k "$d" ] || [ -O "$c" ] || [ -O "$d" ]; }; then echo "$d"; exit 1; fi; c=$d; done; done' $roots) ||
   no "the boxes' user can write the folder $failed above a data root, so a box could swap the data root for a link"
 # PASEO_HOME: a folder of yours, reached without links, in no data root, also not through a second path to one (a bind
 # mount): the starter compares paths, so device and inode are compared here.
