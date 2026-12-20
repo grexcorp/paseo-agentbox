@@ -122,9 +122,10 @@ machine's loopback, where the box's port is published.
 ### Seccomp profile of the boxes
 
 Every box the plugin makes or sets up again in built-in mode runs with the plugin's own seccomp profile
-(`server/box-seccomp.json`, invariant B31), not Podman's default. It is Podman's default profile of `containers-common` 0.70.0 (the file
-`common/pkg/seccomp/seccomp.json` of `containers/container-libs` at the tag `common/v0.70.0`, kept as
-`test/fixtures/podman-seccomp-common-v0.70.0.json`) with exactly three changes, measured on a host:
+(`server/box-seccomp.json`, invariant B31), not Podman's default. It is Podman's default profile of
+`containers-common` 0.70.0 (the file `common/pkg/seccomp/seccomp.json` of `containers/container-libs` at the tag
+`common/v0.70.0`, kept as `test/fixtures/podman-seccomp-common-v0.70.0.json`) with exactly three changes, measured on
+a host:
 
 - `unshare` fails with `EPERM` (`SCMP_ACT_ERRNO`, `errnoRet` 1).
 - `clone3` fails with `ENOSYS` (`errnoRet` 38), so the C library falls back to `clone`; its flags lie in a struct a
