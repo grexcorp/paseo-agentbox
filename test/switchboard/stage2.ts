@@ -94,18 +94,26 @@ export async function start(
 }
 
 /**
- * A port that was free a moment ago. Exported only for the request model (`request-model.ts`, and its seam in
- * `test/sb-request.model.test.ts`), which moves to another port itself (`onFreePort`): another test process can take it before the part binds it, so tests get a port only
- * through `listenOnFreePort`, `startOnFreePort` or `bindOnFreePort`, which move to another one then, or through
- * `heldPort` and `handedOverPort` for a port the test holds (docs/classes/free-port-race.md).
+ * A port that was free a moment ago. Another test process can take it before the part binds it, so tests get a port
+ * only through `listenOnFreePort`, `startOnFreePort` or `bindOnFreePort`, which move to another one then, or through
+ * `heldPort` and `handedOverPort` for a port the test holds (docs/classes/free-port-race.md). Not exported; the
+ * request model takes its first port through `firstListenPort`.
  */
-export async function freePort(): Promise<number> {
+async function freePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
   const { port } = probe.address() as AddressInfo;
   await new Promise<void>((resolve) => probe.close(() => resolve()));
   return port;
 }
+
+/**
+ * The first listen port of a caller that hands the part its settings itself and then moves to another port through
+ * `onFreePort` while the bind fails with EADDRINUSE: only the request model (`request-model.ts`, and its seam in
+ * `test/sb-request.model.test.ts`). Any other test takes its port through `listenOnFreePort`, `startOnFreePort` or
+ * `bindOnFreePort` (docs/classes/free-port-race.md).
+ */
+export const firstListenPort = (): Promise<number> => freePort();
 
 /** Settings with the listen port left to the helper. */
 type WithoutPort<S> = S & { listenPort?: never };

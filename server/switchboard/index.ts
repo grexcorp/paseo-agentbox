@@ -71,6 +71,12 @@ export interface SwitchboardDeps {
   log: (line: LogText) => void;
   /** Any of the part's limits (`limits.ts`); replaceable for tests. */
   limits?: Partial<Limits>;
+  /**
+   * For tests: gets the registration the part runs under (its `own` with the stop) and answers what sets the next try
+   * of a taken port (`later`), so a test tells those tries apart from any other timer; the registration's own `later`
+   * by default.
+   */
+  portRetry?: (registration: Registration) => Pick<Registration, "later">;
 }
 
 export interface Switchboard {
@@ -177,6 +183,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     assigned,
     active: doesTheJob,
     stop,
+    retry: deps.portRetry?.(stop) ?? stop,
     limits,
     log,
   });

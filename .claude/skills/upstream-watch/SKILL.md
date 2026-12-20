@@ -325,8 +325,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   question for the list's last run and that limit.
 - **Paseo, the launch wrap** (`server/launch-wrap.ts`, S5's hardened starter): the three launch hooks
   (`agent.open.before`, `terminal.create.before`, `command.run.before`) take a `wrap` (`PluginLaunchWrap`) and Paseo
-  starts `[...wrap, command, ...args]` without a shell, the first element an absolute path; a later hook that returns
-  another wrap fails the operation ("cannot change a wrap an earlier hook selected"); a provider whose snapshot entry
+  starts `[...wrap, command, ...args]` without a shell, the first element an absolute path; Paseo runs the plugins in
+  plugin-id order, so the first plugin by id that sets a wrap owns it (a start that reaches the vault with another
+  plugin's wrap is refused, LW5); a later hook that returns another wrap fails the operation ("cannot change a wrap
+  an earlier hook selected") and tells the earlier plugins nothing; a provider whose snapshot entry
   has no `launchWrap: true` fails the open (`LaunchWrapUnsupportedError`), so a wrapped start never runs unwrapped. A
   change to any of these is a question for the wrap's closed failure and the contract in docs/setup.md.
 - **Paseo, the daemon around the plugin** (since 0.21): a hook result or notification input with a field Paseo

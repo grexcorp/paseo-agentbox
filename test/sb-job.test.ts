@@ -17,7 +17,7 @@ import {
 import { settingsSchema, switchTo, turnOff, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
 import { manualClock } from "./manual-clock";
-import type { Clock } from "../server/time";
+import type { Registration } from "../server/lifetime";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import {
   createHost,
@@ -45,35 +45,41 @@ import { messageOf } from "../shared/one-line";
 
 const NOW = "2026-12-05T10:00:00.000Z";
 
-/** The port retry's time in these tests: no other timer of the part is set to it, so the retries can be told apart. */
+/** The port retry's time in these tests. */
 const RETRY_MS = 7_777;
 
 /**
- * The part's clock, moved by hand (the manual one), and its retries of a taken port, told apart by their time: those
- * due, and `runDue`, which moves the clock on by the retry time, so each retry due runs, and any other timer due by
- * then too.
+ * The part's clock, moved by hand (the manual one), and its retries of a taken port, told apart by the seam that sets
+ * them (`SwitchboardDeps.portRetry`), not by their time: those due, and `runDue`, which moves the clock on by the
+ * retry time, so each retry due runs, and any other timer due by then too. `deps` hands the part the seam and the
+ * retry time.
  */
 function retryClock() {
   const manual = manualClock({ wall: Date.parse(NOW) });
   const due = new Set<object>();
-  const clock: Clock = {
-    ...manual.clock,
-    timer(ms, fire) {
-      if (ms !== RETRY_MS) return manual.clock.timer(ms, fire);
-      const entry = {};
-      due.add(entry);
-      const cancel = manual.clock.timer(ms, () => {
-        due.delete(entry);
-        fire();
-      });
-      return () => {
-        due.delete(entry);
-        cancel();
-      };
-    },
+  /** The registrations the part handed the seam. */
+  const handed: Registration[] = [];
+  const portRetry = (registration: Registration): Pick<Registration, "later"> => {
+    handed.push(registration);
+    return {
+      later(ms, fire) {
+        const entry = {};
+        due.add(entry);
+        const cancel = registration.later(ms, () => {
+          due.delete(entry);
+          fire();
+        });
+        return () => {
+          due.delete(entry);
+          cancel();
+        };
+      },
+    };
   };
   return {
-    clock,
+    clock: manual.clock,
+    deps: { limits: { portRetryMs: RETRY_MS }, portRetry } satisfies PartOptions["deps"],
+    handed,
     get due(): number {
       return due.size;
     },
@@ -152,7 +158,7 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
         settings,
         runner: fake.runner,
         time: timer.clock,
-        deps: { limits: { portRetryMs: RETRY_MS } },
+        deps: timer.deps,
       });
       try {
         await until(() => timer.due > 0, "the first bind found the port taken and a retry is due");
@@ -222,6 +228,26 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
   );
 });
 
+test("TK4: the part sets its retries of a taken port under the registration `portRetry` is handed; the stop cancels the one due", async (t) => {
+  const other = await holdPort();
+  t.after(() => other.close().catch(() => undefined));
+  const timer = retryClock();
+  const host = createHost();
+  const part = await started(
+    t,
+    host,
+    { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port },
+    timer.deps,
+    { time: timer.clock },
+  );
+  await until(() => timer.due > 0, "a retry is due");
+  assert.equal(timer.handed.length, 1, "one registration for the retries");
+  assert.equal(timer.handed[0]!.begun, false);
+  await part.close();
+  assert.equal(timer.handed[0]!.begun, true, "a registration with the plugin's stop");
+  assert.equal(timer.due, 0, "the stop cancelled the retry due");
+});
+
 test("TK4: the waiting part logs the taken port once, not at every retry", async (t) => {
   const other = await holdPort();
   t.after(() => other.close().catch(() => undefined));
@@ -231,7 +257,7 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
     t,
     host,
     { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port },
-    { limits: { portRetryMs: RETRY_MS } },
+    timer.deps,
     { time: timer.clock },
   );
   await until(() => timer.due > 0, "a retry is due");
@@ -260,20 +286,14 @@ for (const held of [true, false]) {
       schedules: [{ scheduleId: "sched-1", push: true }],
       pairs: [{ fromProject: "prj-a", toProject: "prj-b", provider: "claude", model: "sonnet", mode: "plan" }],
     };
-    await started(
-      t,
-      host,
-      settings,
-      { limits: { portRetryMs: RETRY_MS } },
-      {
-        time: timer.clock,
-        seed: (data) => {
-          mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
-          writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
-          writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
-        },
+    await started(t, host, settings, timer.deps, {
+      time: timer.clock,
+      seed: (data) => {
+        mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+        writeFileSync(join(data, "switchboard", "secret"), "ab".repeat(32), { mode: 0o600 });
+        writeFileSync(join(data, "switchboard", "fingerprint"), "cd".repeat(32), { mode: 0o600 });
       },
-    );
+    });
     assert.deepEqual(await host.rpc(tokenStatusRpc.name, {}), { set: false, usable: false }, "the keys are refused");
     await until(
       async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening",
@@ -353,19 +373,13 @@ test("TK4: with the count of thread replies refused and a listen target set, the
     listenPort: port,
     schedules: [{ scheduleId: "sched-1", push: true }],
   };
-  await started(
-    t,
-    host,
-    settings,
-    { limits: { portRetryMs: RETRY_MS } },
-    {
-      time: timer.clock,
-      seed: (data) => {
-        mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
-        writeFileSync(join(data, "switchboard", "threads.json"), "not json", { mode: 0o600 });
-      },
+  await started(t, host, settings, timer.deps, {
+    time: timer.clock,
+    seed: (data) => {
+      mkdirSync(join(data, "switchboard"), { recursive: true, mode: 0o700 });
+      writeFileSync(join(data, "switchboard", "threads.json"), "not json", { mode: 0o600 });
     },
-  );
+  });
   await until(
     async () => (await host.rpc(listenerStatusRpc.name, {})).state === "not-listening",
     "the settings applied",

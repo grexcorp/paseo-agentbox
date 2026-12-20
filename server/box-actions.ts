@@ -72,7 +72,7 @@ export class BoxActions {
     if (command.stopping) return { ok: false, reason: "stopping" };
     const program = command.program();
     if (!program.ok) {
-      if (program.reason === "notAbsolute") log(logLine`box action: ${outside(NOT_ABSOLUTE)}`);
+      log(logLine`box action: ${outside(NOT_ABSOLUTE)}`);
       return { ok: false, reason: "unavailable" };
     }
     const plan = boxActionArgv(input);
@@ -157,6 +157,7 @@ export class BoxActions {
 /** The text of a failed run's kind, as a job keeps it. */
 const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
+  notOffered: "could not start",
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",

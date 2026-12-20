@@ -7,7 +7,7 @@ import { createPlugin, logSink, type PluginDeps } from "../server/plugin";
 import type { LogText } from "../server/log-text";
 import { LOG_LINE_MAX, LOG_PART_MAX, messageOf } from "../shared/one-line";
 import { settingsDefinition, type Settings } from "../shared/settings";
-import { timeoutSignal } from "../server/lifetime";
+import { timeoutSignal, type Registration } from "../server/lifetime";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
 import {
@@ -2462,4 +2462,32 @@ test("work that outlives its lease ends on the plugin's time: a session request 
   advance(1);
   assert.equal(asked.aborted, true, "given up once its 15 s passed on the time given");
   await settlesWithin(launch, "the launch", 1_000);
+});
+
+test("upkeep: runs under the registration `upkeep` is handed, every `pruneIntervalMs`, until the stop begins", async () => {
+  const handed: Registration[] = [];
+  const set: Array<{ ms: number; cancelled: boolean }> = [];
+  const { stop } = start(
+    {},
+    {
+      pruneIntervalMs: 12_345,
+      upkeep: (registration) => {
+        handed.push(registration);
+        return {
+          every: (ms) => {
+            const timer = { ms, cancelled: false };
+            set.push(timer);
+            return () => (timer.cancelled = true);
+          },
+        };
+      },
+    },
+  );
+  // The plugin sets its upkeep as it starts, before `createPlugin` returns.
+  assert.equal(handed.length, 1, "one registration for the upkeep");
+  assert.equal(nth(handed, 0).begun, false);
+  assert.deepEqual(set, [{ ms: 12_345, cancelled: false }]);
+  await stop();
+  assert.equal(nth(handed, 0).begun, true, "a registration with the plugin's stop");
+  assert.deepEqual(set, [{ ms: 12_345, cancelled: true }], "the stop ends the upkeep");
 });

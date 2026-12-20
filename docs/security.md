@@ -40,6 +40,11 @@ folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#box-overview-optional) lists, so no token, credential path or proxy variable reaches it. It can
 still read whatever the daemon user can, the plugin's credential files too, so name only a program you trust.
 
+Without the variable the plugin runs `podman` itself (the [built-in boxes](setup.md#built-in-boxes-no-box-command)),
+found on the `PATH` it hands on and held to the same check below, so no setting can make the daemon run another
+program. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
+(invariant B27).
+
 <a id="box-command-check"></a>
 
 Before each run, for the list and for every action, the plugin checks who can change the program, so that no other
@@ -304,6 +309,7 @@ What it does not close:
   anchors fit exactly; the box mode tests run it against the devDependency's Paseo, and the upstream watch reads
   each new version's changes to those files.
 - Another plugin's wrap. The patched allocator runs a port script behind any wrap a plugin gives, not only the way
-  into the box; a plugin runs in the daemon and is trusted as such.
+  into the box. With the hardened starter named, the plugin refuses a start another plugin wrapped first (invariant
+  LW5); without it, another plugin's wrap stands. A plugin runs in the daemon and is trusted as such.
 - A worker of the daemon that runs on after Paseo was changed on disk under it: Paseo's supervisor restarts a worker
   from the files on disk. Restart the daemon through the starter after every change to Paseo.

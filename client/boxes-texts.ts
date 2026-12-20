@@ -24,6 +24,13 @@ const TRY_AGAIN = "That didn't work. Refresh and try again.";
 /** A refused action call, by the daemon's reason, or `error` when the call itself failed. */
 export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"] | "error";
 
+/**
+ * The general note on a plugin with a wrapper of its own (S5, "Wrap conflict"): one Paseo runs after Agent Vault fails
+ * every open, and Agent Vault never learns of it, so the tab says it whenever agents start through the box starter.
+ */
+const OTHER_WRAPPER =
+  "If another plugin starts agents in its own wrapper, agents and terminals can't open here: turn that plugin off.";
+
 export const BOX_TEXTS = {
   tab: "Boxes",
   loading: "Reading the box list",
@@ -36,17 +43,18 @@ export const BOX_TEXTS = {
   starter: {
     hardened: {
       text: "Hardened: agents start through this computer's box starter",
-      hint: "The starter, every folder on its way and the program it runs with belong to the system (root), and Paseo does not run as root.",
+      hint: `The starter, every folder on its way and the program it runs with belong to the system (root), and Paseo does not run as root. ${OTHER_WRAPPER}`,
     },
     boundary: {
       text: "Stage 1: agents start in boxes, but this computer is not hardened",
-      hint: "The box starter, this plugin and Paseo belong to the same user, so a program running as that user could change them. Keys stay in the Agent Vault proxy either way.",
+      hint: `The box starter, this plugin and Paseo belong to the same user, so a program running as that user could change them. Keys stay in the Agent Vault proxy either way. ${OTHER_WRAPPER}`,
     },
     refused: {
       text: "Agents can't start: the box starter didn't pass the check",
       hint: "Nothing starts until whoever set up this computer fixes it. The daemon log says why.",
     },
   } satisfies Record<StarterLine, { text: string; hint: string }>,
+  otherWrapper: OTHER_WRAPPER,
   noBoxes: "No boxes yet",
   counts: (running: number, stopped: number, broken: number) =>
     [`${running} running`, `${stopped} stopped`, ...(broken > 0 ? [`${broken} not working`] : [])].join(" · "),
