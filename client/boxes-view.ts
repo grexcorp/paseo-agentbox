@@ -141,8 +141,8 @@ export function imageLine(answer: Known<BoxesResult>, sent: boolean): ImageLineV
  * Containerfile (`own`) also that it builds this computer's additions on top.
  */
 export function imageBuildDialog(own = false): { title: string; text: string; confirm: string } {
-  const { title, what, ownWhat, confirm } = BOX_TEXTS.image;
-  return { title, text: own ? `${what} ${ownWhat}` : what, confirm };
+  const { what, ownWhat } = BOX_TEXTS.image;
+  return { title: BOX_TEXTS.image.title, text: own ? `${what} ${ownWhat}` : what, confirm: BOX_TEXTS.image.confirm };
 }
 
 export interface RowNotice {
