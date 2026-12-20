@@ -368,7 +368,8 @@ test("request model: a file access that outlasts 200,000 turns of the event loop
       });
       released = (async () => {
         for (let turn = 0; turn < 250_000; turn++) await new Promise((resolve) => setImmediate(resolve));
-        closeSync(openSync(fifo, constants.O_WRONLY));
+        // Without blocking: with no read waiting this fails (ENXIO) rather than hanging the test.
+        closeSync(openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK));
       })();
     });
     assert.deepEqual(world.violations, []);
