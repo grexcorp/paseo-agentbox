@@ -158,16 +158,18 @@ The starter ends with the session's exit code.
 
 ### OS2
 
-The own starter holds the box shared (invariant B32): it writes `<state>/sessions/<its pid>` first and then reads
-`<state>/job`; a job file naming a live process refuses the start with one sentence and runs no Podman, a job file of
-a process that is gone counts for nothing.
+The own starter holds the box shared (invariant B32): it writes `<state>/sessions/<its pid>`, holding its pid and start
+time, first and then reads `<state>/job`; a job file naming a live process refuses the start with one sentence and
+runs no Podman. A file names a live process only while a process with its pid and start time runs, read as the plugin
+reads it (`HOLDER` and `START_TIME_FIELD` of `server/box-lock.ts`): a job file of a process that is gone, of a pid
+another process has now, or without a start time counts for nothing.
 The session file stands while the session runs and is gone after any end.
 
 **Test:**
 
 - "OS2: a job of a live process on the box refuses the start: the one sentence, no session, no Podman", "OS2: a job
-  file left by a process that is gone does not refuse the start", "OS2: the session file stands while the session
-  runs" (`test/own-starter.test.ts`)
+  file left by a process that is gone, or whose pid a live process of another start time has now, does not refuse the
+  start", "OS2: the session file stands while the session runs" (`test/own-starter.test.ts`)
 
 ### OS3
 
@@ -185,11 +187,15 @@ option, no command) start nothing (exit 2).
 The own starter stays the parent and ends the session in the box on any end of its own: on SIGTERM, SIGINT or SIGHUP,
 and once its parent is gone, it sends TERM to the session's process group in the box (`podman exec` of a kill, the
 session's pid noted by the shell in the box), KILL after a grace.
+An end it cannot handle (SIGKILL) its watcher handles: a shell in a session of its own that the starter starts with the
+session, reading a pipe only the starter holds. When the starter's process ends and its session file is still there,
+the watcher ends the session in the box the same way and removes the file.
 
 **Test:**
 
 - "OS4: SIGTERM to the starter ends the session in the box, and the starter with it", "OS4: a starter whose parent is
-  gone ends the session in the box" (`test/own-starter.test.ts`)
+  gone ends the session in the box", "OS4: a starter killed with SIGKILL leaves no session running in the box: its
+  watcher ends it and removes the session file" (`test/own-starter.test.ts`)
 
 ### OS5
 
@@ -216,17 +222,19 @@ variables, and Git's numbered entries up to `GIT_CONFIG_COUNT`; none of the daem
 
 ### OS7
 
-While the box is being created (`<state>/creating` holds the pid of a live process, invariant B33), the own starter
-holds the box shared, says once on its error output that the box is being created (`OWN_STARTER_SENTENCES.creating`),
-runs no Podman and waits; once the mark is gone it goes in as usual. A mark of `missing` (the creation failed), of a
-process that is gone, or one it cannot read, refuses the start with one sentence and runs nothing in the box. The wait
-has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit and one minute), from its own start and from the mark's:
-past it the start is refused. A signal or a lost parent while it waits ends it without a session.
+While the box is being created (`<state>/creating` names a live process by pid and start time, invariant B33), the own
+starter holds the box shared, says once on its error output that the box is being created
+(`OWN_STARTER_SENTENCES.creating`), runs no Podman and waits; once the mark is gone it goes in as usual. A mark of
+`missing` (the creation failed), of a process that is gone, of a pid another process has now, one without a start time,
+or one it cannot read, refuses the start with one sentence and runs nothing in the box; the plugin reads each such mark
+as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit and one minute), from its own start
+and from the mark's: past it the start is refused. A signal or a lost parent while it waits ends it without a session.
 
 **Test:**
 
 - "OS7: while the box is being created, two starters each say so once, wait for the job and run nothing; once it ends
   done both go in", "OS7: a creation that fails while starters wait refuses both: the one sentence, nothing run in the
-  box", "OS7: a creation that failed before, or whose job is gone, refuses the start at once", "OS7: the wait has a
+  box", "OS7: a creation that failed before, or whose job is gone or its pid used
+  again, refuses the start at once; the plugin reads each such mark as missing", "OS7: the wait has a
   fixed limit: a job that runs past it refuses the start", "OS7: a starter that waits for the box and loses its parent,
   or gets a signal, ends without a session" (`test/own-starter.test.ts`)

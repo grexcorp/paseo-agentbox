@@ -25,8 +25,9 @@
 - Built-in mode (no starter, no box command, Podman on the daemon's PATH): every agent, terminal and worktree command
   of a project runs in the project's built-in box, behind the plugin's own starter. It passes the session's variables
   by name only, starts a stopped box, ends the session in the box when it ends itself, and opens new transcripts for
-  reading outside box mode. While a session runs, *Set Up Again*, *Stop* and *Delete* answer "is in use", and a start
-  during one of them is refused. The first start of a project without its box creates it and waits for it; a start
+  reading outside box mode, also when the starter is killed hard. While a session runs, *Set Up Again*, *Stop* and
+  *Delete* answer "is in use", and a start during one of them is refused; a file a process killed hard left there no
+  longer counts once another process has its pid. The first start of a project without its box creates it and waits for it; a start
   without a project goes into the shared box `none`, made without a project folder. A box also mounts Paseo's
   worktrees folder of its project, so agents, terminals and setup and teardown commands in a worktree run in the box
   too; in box mode only when that folder lies in a data root. A box made before mounts none until *Set Up Again*.

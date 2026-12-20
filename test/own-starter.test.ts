@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { containerName } from "../server/podman-boxes";
 import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
-import { CREATE_MISSING, CREATING_FILE } from "../server/box-lock";
+import { CREATE_MISSING, CREATING_FILE, creationMark, holderOf } from "../server/box-lock";
 import {
   CREATE_WAIT_MS,
   OWN_STARTER_SENTENCES,
@@ -38,6 +38,11 @@ import { until } from "./harness";
  */
 
 const SECRET = "secret-value-5c1f";
+
+/** This test's process as a lock file names it (`holderOf`): it stands for the daemon's job or creation. */
+const ME = holderOf(process.pid)!;
+/** A live process whose pid a file names, with another start time: the pid of a process killed hard, used again. */
+const REUSED = `${process.pid} 1`;
 
 interface Box {
   dir: string;
@@ -180,7 +185,7 @@ test("OS1: with a terminal as its input the session gets `-t`", { skip: !existsS
 test("OS2: a job of a live process on the box refuses the start: the one sentence, no session, no Podman", () => {
   const b = box();
   mkdirSync(b.state, { recursive: true });
-  writeFileSync(join(b.state, "job"), String(process.pid));
+  writeFileSync(join(b.state, "job"), ME);
   const out = run(b, argv(b, ["true"]));
   assert.equal(out.status, 1);
   assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.busy}\n`);
@@ -188,12 +193,14 @@ test("OS2: a job of a live process on the box refuses the start: the one sentenc
   assert.deepEqual(sessions(b), []);
 });
 
-test("OS2: a job file left by a process that is gone does not refuse the start", () => {
+test("OS2: a job file left by a process that is gone, or whose pid a live process of another start time has now, does not refuse the start", () => {
   const b = box();
   mkdirSync(b.state, { recursive: true });
   const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
-  writeFileSync(join(b.state, "job"), gone.stdout);
-  assert.equal(run(b, argv(b, ["true"])).status, 0);
+  for (const content of [`${gone.stdout} 1`, REUSED, String(process.pid)]) {
+    writeFileSync(join(b.state, "job"), content);
+    assert.equal(run(b, argv(b, ["true"])).status, 0, content);
+  }
 });
 
 test("OS2: the session file stands while the session runs", async () => {
@@ -204,6 +211,10 @@ test("OS2: the session file stands while the session runs", async () => {
     stdio: "ignore",
   });
   await until(() => sessions(b).includes(String(child.pid)), "the session file is written");
+  await until(
+    () => readFileSync(join(b.state, "sessions", String(child.pid)), "utf8") === holderOf(child.pid!),
+    "the session file names the starter's pid and start time",
+  );
   writeFileSync(go, "");
   assert.equal(await ended(child), 0);
   assert.deepEqual(sessions(b), []);
@@ -305,6 +316,21 @@ test("OS4: a starter whose parent is gone ends the session in the box", async ()
   assert.ok(b.runs().some((r) => r.argv[0] === "exec" && r.argv.at(-1) === "TERM"));
 });
 
+test("OS4: a starter killed with SIGKILL leaves no session running in the box: its watcher ends it and removes the session file", async () => {
+  const b = box();
+  const pidFile = join(b.dir, "session-pid");
+  const child = spawn(process.execPath, argv(b, waiting(pidFile)), { env: b.env, stdio: "ignore" });
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"), "the session runs");
+  const session = Number(readFileSync(pidFile, "utf8"));
+  child.kill("SIGKILL");
+  await ended(child);
+  await until(() => !alive(session), "the session in the box ends", { timeoutMs: 10_000 });
+  await until(() => sessions(b).length === 0, "the session file goes", { timeoutMs: 10_000 });
+  const kill = b.runs().find((r) => r.argv[0] === "exec" && r.argv.at(-1) === "TERM");
+  assert.ok(kill, "the end runs in the box");
+  assert.deepEqual(kill.argv.slice(0, 3), ["exec", "--user=1000:1000", containerName("shop")]);
+});
+
 test("OS5: outside box mode the starter opens the transcripts folder and new transcripts in the box for reading while the session runs", async () => {
   const b = box();
   const go = join(b.dir, "go");
@@ -395,7 +421,7 @@ function background(b: Box, args: string[]): { child: ChildProcess; stderr: () =
 
 test("OS7: while the box is being created, two starters each say so once, wait for the job and run nothing; once it ends done both go in", async () => {
   const b = box();
-  creating(b, String(process.pid));
+  creating(b, ME);
   const starters = [background(b, argv(b, ["true"])), background(b, argv(b, ["true"]))];
   const said = `Agent Vault: ${OWN_STARTER_SENTENCES.creating}\n`;
   await until(() => starters.every((s) => s.stderr() === said), "both say the box is being created");
@@ -416,7 +442,7 @@ test("OS7: while the box is being created, two starters each say so once, wait f
 
 test("OS7: a creation that fails while starters wait refuses both: the one sentence, nothing run in the box", async () => {
   const b = box();
-  creating(b, String(process.pid));
+  creating(b, ME);
   const starters = [background(b, argv(b, ["true"])), background(b, argv(b, ["true"]))];
   await until(() => starters.every((s) => s.stderr() !== ""), "both wait");
   creating(b, CREATE_MISSING);
@@ -431,14 +457,17 @@ test("OS7: a creation that fails while starters wait refuses both: the one sente
   assert.deepEqual(sessions(b), []);
 });
 
-test("OS7: a creation that failed before, or whose job is gone, refuses the start at once", () => {
+test("OS7: a creation that failed before, or whose job is gone or its pid used again, refuses the start at once; the plugin reads each such mark as missing", async () => {
   const b = box();
-  creating(b, CREATE_MISSING);
-  for (const content of [CREATE_MISSING, "999999999", ""]) {
+  creating(b, ME);
+  assert.equal(await creationMark(b.state), "running", "the plugin and the starter read a live mark alike");
+  // A pid alone, or one a live process of another start time has now: the mark of a creation cut off, never one running.
+  for (const content of [CREATE_MISSING, "999999999 1", "", String(process.pid), REUSED]) {
     creating(b, content);
     const out = run(b, argv(b, ["true"]));
     assert.equal(out.status, 1, content);
     assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.created}\n`, content);
+    assert.equal(await creationMark(b.state), "missing", content);
   }
   assert.deepEqual(b.runs(), []);
   assert.deepEqual(sessions(b), []);
@@ -446,7 +475,7 @@ test("OS7: a creation that failed before, or whose job is gone, refuses the star
 
 test("OS7: the wait has a fixed limit: a job that runs past it refuses the start", () => {
   const b = box();
-  creating(b, String(process.pid), CREATE_WAIT_MS + 1000);
+  creating(b, ME, CREATE_WAIT_MS + 1000);
   const out = run(b, argv(b, ["true"]));
   assert.equal(out.status, 1);
   assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.waited}\n`);
@@ -457,7 +486,7 @@ test("OS7: the wait has a fixed limit: a job that runs past it refuses the start
 
 test("OS7: a starter that waits for the box and loses its parent, or gets a signal, ends without a session", async () => {
   const b = box();
-  creating(b, String(process.pid));
+  creating(b, ME);
   const s = background(b, argv(b, ["true"]));
   await until(() => s.stderr() !== "", "it waits");
   s.child.kill("SIGTERM");

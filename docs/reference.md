@@ -142,9 +142,9 @@ Paseo does not remove it when you uninstall the plugin.
   project folder, none for the shared box `none`) and its home, which belongs to the box's user (invariant B29). In box mode the home lies in the
   box homes' folder instead ([Setup](setup.md#box-mode-built-in-boxes)).
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
-  and one while *Set Up Again*, *Stop* or *Delete* runs (invariant B32).
-- `boxes/<name>/creating`: the daemon's pid while the box is being created, `missing` after a creation that failed
-  or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
+  and one while *Set Up Again*, *Stop* or *Delete* runs, each with its process's pid and start time (invariant B32).
+- `boxes/<name>/creating`: the daemon's pid and start time while the box is being created, `missing` after a
+  creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
   ([Setup](setup.md#built-in-boxes-no-box-command)).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).

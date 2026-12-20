@@ -5,7 +5,15 @@ import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import { BOX_COMMAND_ENV } from "./box-command";
 import { BOX_ACTION_TIMEOUT_MS, type BoxActions } from "./box-actions";
-import { CREATE_MISSING, CREATING_FILE, creationMark, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
+import {
+  CREATE_MISSING,
+  CREATING_FILE,
+  creationMark,
+  HOLDER,
+  JOB_FILE,
+  SESSIONS_FOLDER,
+  START_TIME_FIELD,
+} from "./box-lock";
 import { boxStateFolder, inside, transcriptsInBox, type BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
@@ -28,10 +36,11 @@ import { RpcError } from "./stop";
  * (`server/box-seccomp.ts`). It reads no setting: everything comes as arguments the plugin made (`ownStarterWrap`).
  *
  * What it does, in this order:
- * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>`, then reads `<state>/job`. A job of a live
- *    process there (*Set Up Again*, *Stop* or *Delete* under way, `server/box-lock.ts`) refuses the start. Each side
- *    writes before it reads, so one of the two always sees the other.
- * 1b. A box being created (`CREATING_FILE` holds the pid of the daemon's creation job, server/box-lock.ts): it says so
+ * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
+ *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Stop* or *Delete* under way,
+ *    `server/box-lock.ts`) refuses the start. Each side writes before it reads, so one of the two always sees the
+ *    other. Each file counts only while a process with its pid and start time lives (`holds`, server/box-lock.ts).
+ * 1b. A box being created (`CREATING_FILE` names the daemon of the creation job, server/box-lock.ts): it says so
  *    once on its error output and waits until the job ends, at most `CREATE_WAIT_MS` from its own start and from the
  *    mark's. A creation that failed, or whose job is gone, or a wait past the limit starts nothing.
  * 2. `podman start` of the box (nothing when it runs); a box that does not start, or whose image is missing, starts
@@ -42,7 +51,8 @@ import { RpcError } from "./stop";
  *    pid in `/tmp/agent-vault-session-<id>` and then becomes the command.
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
  *    (TERM to its process group, KILL after a grace) and exits with the session's code. Its session file goes on
- *    every exit.
+ *    every exit. A watcher of its own (a shell in a session of its own, reading a pipe only the starter holds) ends the
+ *    session in the box and removes the file when the starter ends without doing so (SIGKILL).
  * 5. Outside box mode, while the session runs, it opens the transcripts folder of its working folder (the project
  *    folder's, or a worktree's once Claude makes it) and new transcripts in the box for reading (`chmod o+rX` through
  *    `find -P`, in the box, never from the host), so the daemon user reads the history.
@@ -189,6 +199,8 @@ const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const HOLDER = new RegExp(${JSON.stringify(HOLDER.source)});
+const START_TIME_FIELD = ${JSON.stringify(START_TIME_FIELD)};
 
 let leave = () => {};
 function fail(key, code = 1) {
@@ -249,11 +261,40 @@ function alive(pid) {
   }
 }
 
+// A process as the lock files name it, pid and start time, read as the plugin reads it (server/box-lock.ts).
+function startTimeIn(stat) {
+  const field = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[START_TIME_FIELD - 3];
+  return field !== undefined && /^[0-9]+$/.test(field) ? field : null;
+}
+function holderOf(pid) {
+  let stat;
+  try {
+    stat = readFileSync("/proc/" + pid + "/stat", "utf8");
+  } catch {
+    return null;
+  }
+  const start = startTimeIn(stat);
+  return start === null ? null : pid + " " + start;
+}
+function holds(text) {
+  const match = HOLDER.exec(text.trim());
+  if (match === null) return false;
+  let stat;
+  try {
+    stat = readFileSync("/proc/" + match[1] + "/stat", "utf8");
+  } catch (error) {
+    return error.code !== "ENOENT" && error.code !== "ESRCH";
+  }
+  return startTimeIn(stat) === match[2];
+}
+
 // 1. The shared lock: the own file first, then the job.
 const mine = join(state, SESSIONS_FOLDER, String(process.pid));
 try {
+  const me = holderOf(process.pid);
+  if (me === null) throw new Error("no start time");
   mkdirSync(join(state, SESSIONS_FOLDER), { recursive: true, mode: 0o700 });
-  writeFileSync(mine, "", { mode: 0o600 });
+  writeFileSync(mine, me, { mode: 0o600 });
 } catch {
   fail("lock");
 }
@@ -265,7 +306,7 @@ try {
 } catch (error) {
   if (error.code !== "ENOENT") fail("lock");
 }
-if (job !== null && alive(Number(job.trim()))) fail("busy");
+if (job !== null && holds(job)) fail("busy");
 
 /** The parent's pid as the kernel has it now (\`process.ppid\` is read once at start). */
 function parentNow() {
@@ -303,7 +344,7 @@ const parentGone = () => {
       if (error.code === "ENOENT") break;
       fail("lock");
     }
-    if (content === CREATE_MISSING || !alive(Number(content))) fail("created");
+    if (content === CREATE_MISSING || !holds(content)) fail("created");
     if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
     if (!told) {
       process.stderr.write("Agent Vault: " + SAY.creating + "\\n");
@@ -345,13 +386,34 @@ child.on("error", () => fail("podman"));
 
 // 4. Ends the session in the box on any end of its own: a signal, or its parent gone.
 const KILL_SCRIPT = 'p=$(cat -- "$1" 2>/dev/null) || exit 0; kill -"$2" -- -"$p" 2>/dev/null || kill -"$2" "$p" 2>/dev/null; exit 0';
+const killArgs = (signal) => ["exec", "--user=" + BOX_USER, container, "sh", "-c", KILL_SCRIPT, "sh", pidFile, signal];
 function killInBox(signal) {
-  spawnSync(podman, ["exec", "--user=" + BOX_USER, container, "sh", "-c", KILL_SCRIPT, "sh", pidFile, signal], {
-    env: podmanEnv,
-    stdio: "ignore",
-    timeout: STEP_MS,
-  });
+  spawnSync(podman, killArgs(signal), { env: podmanEnv, stdio: "ignore", timeout: STEP_MS });
 }
+
+// 4b. The watcher, for an end the starter cannot handle (SIGKILL): a shell in a session of its own, reading a pipe
+// only the starter holds. Its read ends when the starter's process does, in any way; if the session file is still
+// there then, the starter did not end the session itself: the watcher ends it in the box and removes the file.
+const WATCH_SCRIPT = [
+  'f=$1 podman=$2; shift 2',
+  'read -r _ || :',
+  '[ -e "$f" ] || exit 0',
+  '"$podman" "$@" TERM >/dev/null 2>&1',
+  'sleep ' + GRACE_MS / 1000,
+  '"$podman" "$@" KILL >/dev/null 2>&1',
+  'rm -f -- "$f"',
+].join("\\n");
+try {
+  const watcher = spawn("/bin/sh", ["-c", WATCH_SCRIPT, "sh", mine, podman, ...killArgs("").slice(0, -1)], {
+    env: podmanEnv,
+    stdio: ["pipe", "ignore", "ignore"],
+    detached: true,
+  });
+  watcher.on("error", () => {});
+  watcher.stdin.on("error", () => {});
+  watcher.unref();
+  watcher.stdin.unref?.();
+} catch {}
 let ending = false;
 function end() {
   if (ending) return;

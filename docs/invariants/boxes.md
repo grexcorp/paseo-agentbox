@@ -806,9 +806,12 @@ In a real rootless Podman box made with these options, `unshare -U`, `-Ur`, `-m`
 ### B32
 
 In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
-`<data folder>/boxes/<box>/job` with the daemon's pid, then reads `sessions/`; while a session file names a live
-process the job runs no Podman step and ends as *is in use*, and the job file goes.
-A session file of a process that is gone is removed and counts for nothing.
+`<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
+`sessions/`; while a session file names a live process the job runs no Podman step and ends as *is in use*, and the job
+file goes.
+A file names a live process only while a process with its pid and its start time runs (`holds`), the same reading the
+own starter makes (invariant OS2). A session file of a process that is gone, of a pid another process has now (its
+starter killed hard, the pid used again), or without a start time is removed and counts for nothing.
 While such a job runs its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
 *Delete* removed the box's folder.
 *Create Box* and *Start* take nothing alone.
@@ -816,13 +819,17 @@ While such a job runs its job file stands, so no own starter goes in (invariant 
 **Test:**
 
 - "B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a
-  session that is gone counts for nothing", "B32: while Set Up Again runs, the box's job file names the daemon, so no
-  own starter goes in; it goes with the job" (`test/built-in-boxes.test.ts`)
+  session that is gone, or whose pid a process of another start time has now, counts for nothing", "B32: while Set Up
+  Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the
+  job" (`test/built-in-boxes.test.ts`)
 
 ### B33
 
 In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) first writes
-`<data folder>/boxes/<box>/creating` with the daemon's pid; once the box is made the mark goes, a creation that ends
+`<data folder>/boxes/<box>/creating` with the daemon's pid and start time (as B32's job file); a mark counts as a
+creation under way only while that process runs, read as B32 reads it; any other mark (`missing`, a pid alone, one
+whose process is gone or whose pid another process has now) counts as `missing`, never as a box made, as such a
+creation never got to `podman run`. Once the box is made the mark goes, a creation that ends
 otherwise leaves `missing` in it, unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
 fails leaves a box to start, never one to create again; its rights step and history link B30's *Set Up Again*
 makes up for. *Delete Box* without data marks the box `missing` too (the
@@ -836,10 +843,11 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
 
 **Test:**
 
-- "B33: a start without a project makes the neutral box: no project folder, its home the working folder, no rights
-  step and no history link; Set Up Again keeps it so", "B33: the tab's New Box never makes the neutral box without a
-  project", "B33: a creation marks the box while it runs and leaves `missing` when it fails; Delete Box without data
-  marks it missing, with data the mark goes", "B33: while another job runs on the box, a start's creation is refused as
-  busy; a creation without the built-in way is unavailable", "B33: a start never joins a creation of its box name for
-  another project folder; the tab never makes `none` for a project", "B33: Set Up Again of a box deleted without its
-  data clears its missing mark; a creation that fails once its box runs leaves no mark" (`test/built-in-boxes.test.ts`)
+- "B33: a start without a project makes the neutral box: no project folder, its home the working folder, no rights step
+  and no history link; Set Up Again keeps it so", "B33: the tab's New Box never makes the neutral box without a
+  project", "B33: a creation marks the box with the daemon's pid and start time while it runs and leaves `missing` when
+  it fails; Delete Box without data marks it missing, with data the mark goes", "B33: while another job runs on the box,
+  a start's creation is refused as busy; a creation without the built-in way is unavailable", "B33: a start never joins
+  a creation of its box name for another project folder; the tab never makes `none` for a project", "B33: Set Up Again
+  of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark"
+  (`test/built-in-boxes.test.ts`)
