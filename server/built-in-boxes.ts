@@ -318,15 +318,36 @@ export class BuiltInBoxes {
    * place (each a log line); a link that is there already stays. The rights to read it the own starter sets from
    * inside the box (outside box mode). Never throws.
    */
-  async linkHistory(name: string, folder: string): Promise<void> {
-    const { data, log } = this.options;
+  linkHistory(name: string, folder: string): Promise<void> {
+    return this.placeHistoryLink(name, folder, (why) =>
+      why === "too long"
+        ? logLine`box ${outside(name)}: no history link for a worktree, its path is too long`
+        : logLine`box ${outside(name)}: no history link for a worktree, something else is at its place`,
+    );
+  }
+
+  /**
+   * Makes the daemon user's history link of the folder `folder` into the box `name`'s home; a link that is there
+   * already stays. When there is none to make, as Claude's name for the folder is too long or something else is at its
+   * place, logs the line `said` gives for why. Never throws.
+   */
+  private async placeHistoryLink(
+    name: string,
+    folder: string,
+    said: (why: "too long" | "taken") => LogText,
+  ): Promise<void> {
     const history = this.historyLink(name, folder);
-    if (history === null) {
-      log(logLine`box ${outside(name)}: no history link for a worktree, its path is too long`);
-      return;
-    }
-    const linked = await data.link(history.target, history.path).catch(() => false);
-    if (!linked) log(logLine`box ${outside(name)}: no history link for a worktree, something else is at its place`);
+    if (history === null) return this.options.log(said("too long"));
+    const linked = await this.options.data.link(history.target, history.path).catch(() => false);
+    if (!linked) this.options.log(said("taken"));
+  }
+
+  /** The log line of a project folder's history link that `action` (`new`, `renew`) could not make. */
+  private projectLinkSaid(action: "new" | "renew", name: string): (why: "too long" | "taken") => LogText {
+    return (why) =>
+      why === "too long"
+        ? logLine`box ${outside(action)}: no history link for ${outside(name)}, the project path is too long`
+        : logLine`box ${outside(action)}: no history link for ${outside(name)}, something else is at its place`;
   }
 
   /**
@@ -448,13 +469,7 @@ export class BuiltInBoxes {
     if (project === null) return done();
     const rest = await this.historyRights(name, project, left);
     if (rest !== null) return rest;
-    const history = this.historyLink(name, project);
-    if (history === null) {
-      log(logLine`box new: no history link for ${outside(name)}, the project path is too long`);
-      return done();
-    }
-    const linked = await data.link(history.target, history.path).catch(() => false);
-    if (!linked) log(logLine`box new: no history link for ${outside(name)}, something else is at its place`);
+    await this.placeHistoryLink(name, project, this.projectLinkSaid("new", name));
     return done();
   }
 
@@ -574,9 +589,7 @@ export class BuiltInBoxes {
     if (project !== null) {
       const rights = await this.historyRights(name, project, left);
       if (rights !== null) return rights;
-      const history = this.historyLink(name, project);
-      if (history !== null && !(await this.options.data.link(history.target, history.path).catch(() => false)))
-        this.options.log(logLine`box renew: no history link for ${outside(name)}, something else is at its place`);
+      await this.placeHistoryLink(name, project, this.projectLinkSaid("renew", name));
     }
 
     const changes = await this.gitIdentity();

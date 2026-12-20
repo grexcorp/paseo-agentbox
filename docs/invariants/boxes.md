@@ -744,7 +744,7 @@ it now, and only when that differs from the record's is the record's `worktrees`
 the new box runs, and with a project folder, the rights `exec` of B29 runs when the mark
 `<data folder>/boxes/<box>/rights` is there, which creation writes before its `run` (outside box mode, with a project
 folder) and which goes once that `exec` ends 0, at creation or here; then a missing history link is made as B29 makes
-it, and a thing at its place that is no link to the box stays, with a log line. No owner, no other part of the record
+it, and a thing at its place that is no link to the box stays; each link it cannot make is a log line, as at creation. No owner, no other part of the record
 and no history link that is there changes, and no right once the rights `exec` ended 0: no `unshare` runs, and the
 plugin writes nothing into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity
 the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
@@ -775,7 +775,7 @@ built-in mode only, that the image is built anew first and about how long that t
 - "B30: Set Up Again of a box whose creation failed at the rights step runs that step in the box and adds the history
   link; a box with both keeps them as they are" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again adds a missing history link of a box made whole, leaves a thing at its place that is no link, and
-  runs no rights step" (`test/built-in-boxes.test.ts`)
+  runs no rights step; each link it cannot make is a log line, as at creation" (`test/built-in-boxes.test.ts`)
 - "B30: in built-in mode, the Set Up Again dialog says the image is built anew first and about how long that takes; a
   failed build is told by its fixed reason" (`test/boxes.view.test.ts`)
 

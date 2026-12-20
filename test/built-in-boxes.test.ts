@@ -1675,7 +1675,7 @@ test("B30: Set Up Again of a box whose creation failed at the rights step runs t
   assert.equal(readlinkSync(w.historyLink(web)), link);
 });
 
-test("B30: Set Up Again adds a missing history link of a box made whole, leaves a thing at its place that is no link, and runs no rights step", async () => {
+test("B30: Set Up Again adds a missing history link of a box made whole, leaves a thing at its place that is no link, and runs no rights step; each link it cannot make is a log line, as at creation", async () => {
   const w = world();
   const web = w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -1692,6 +1692,13 @@ test("B30: Set Up Again adds a missing history link of a box made whole, leaves 
   assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
   assert.ok(lstatSync(w.historyLink(web)).isDirectory());
   assert.ok(w.logs.includes("box renew: no history link for web, something else is at its place"), w.logs.join("\n"));
+
+  const v = world();
+  v.project(join("d".repeat(200), "web"), "prj_web");
+  await v.act({ action: "new", name: "web", project: "prj_web" });
+  v.logs.length = 0;
+  assert.equal((await v.act({ action: "renew", name: "web" })).state, "done");
+  assert.ok(v.logs.includes("box renew: no history link for web, the project path is too long"), v.logs.join("\n"));
 });
 
 /** Whether `path` is a link, also one that leads nowhere. */
