@@ -8,6 +8,7 @@ import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import {
   BOX_HOME,
+  BOX_HOMES_VAR,
   boxHomesFolder,
   dataRoots,
   mountable,
@@ -120,21 +121,34 @@ export class BuiltInBoxes {
   }
 
   /**
-   * In box mode, whether the box homes' folder may hold the homes: an absolute folder reached without links, one of the
-   * data roots, and neither the daemon user's home, Paseo's home or the plugin's data folder, nor in or above one.
+   * In box mode, whether the box homes' folder may hold the homes: an absolute folder reached without links, and
+   * neither the daemon user's home, Paseo's home, the plugin's data folder or another data root (box mode's starter
+   * names the box homes' folder as a data root of its own, left out of `dataRoots`), nor in or above one.
    */
   private async boxHomesUsable(): Promise<boolean> {
     const homes = boxHomesFolder(this.options.daemonEnv);
-    if (homes === null || !mountable(homes) || !dataRoots(this.options.daemonEnv).includes(homes)) return false;
+    if (homes === null || !mountable(homes)) return false;
     try {
       if (!(await lstat(homes)).isDirectory() || (await realpath(homes)) !== homes) return false;
     } catch {
       return false;
     }
-    for (const own of await this.ownFolders()) {
-      if (own === homes || inside(own, homes) || inside(homes, own)) return false;
+    for (const other of [...(await this.ownFolders()), ...dataRoots(this.options.daemonEnv)]) {
+      if (other === homes || inside(other, homes) || inside(homes, other)) return false;
     }
     return true;
+  }
+
+  /** In box mode, why the box homes' folder holds no homes, for the log; null when it may, and outside box mode. */
+  private async boxHomesProblem(): Promise<RunResult | null> {
+    if (!this.boxMode || (await this.boxHomesUsable())) return null;
+    return {
+      ok: false,
+      kind: "cannotStart",
+      reason: outside(
+        `${BOX_HOMES_VAR} names no folder for the box homes: see docs/setup.md, "Box mode: built-in boxes"`,
+      ),
+    };
   }
 
   /** The daemon user's home, Paseo's home and the plugin's data folder, each with its links resolved. */
@@ -156,16 +170,16 @@ export class BuiltInBoxes {
    * folder counts with its links resolved (as written, normalized, when it is not there).
    */
   private async mayHold(project: string): Promise<boolean> {
-    const [home, ...closed] = await this.ownFolders();
+    const [home = "", ...closed] = await this.ownFolders();
     const homes = boxHomesFolder(this.options.daemonEnv);
     if (homes !== null) {
       // Box mode: only in a data root, never in the box homes' folder (another box's home).
       if (!dataRoots(this.options.daemonEnv).some((root) => inside(project, root))) return false;
       closed.push(homes);
     }
-    for (const own of [home!, ...closed]) if (own === project || inside(own, project)) return false;
+    for (const own of [home, ...closed]) if (own === project || inside(own, project)) return false;
     if (closed.some((own) => inside(project, own))) return false;
-    return !(inside(project, home!) && project.slice(home!.length + 1).startsWith("."));
+    return !(inside(project, home) && project.slice(home.length + 1).startsWith("."));
   }
 
   /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
@@ -208,9 +222,8 @@ export class BuiltInBoxes {
     left: Deadline,
   ): Promise<RunResult> {
     const { data, log } = this.options;
-    if (this.boxMode && !(await this.boxHomesUsable())) {
-      return { ok: false, kind: "cannotStart", reason: outside("the box homes' folder box mode names is not one") };
-    }
+    const homesProblem = await this.boxHomesProblem();
+    if (homesProblem !== null) return homesProblem;
     let list: readonly ProjectFolder[];
     try {
       list = await left.run(left.ms, projects);
@@ -295,6 +308,9 @@ export class BuiltInBoxes {
 
   private async drop(name: string, withData: boolean, left: Deadline): Promise<RunResult> {
     const { data } = this.options;
+    // The home to remove is `<box homes>/<name>`: only under a folder that may hold homes, never under another.
+    const homesProblem = withData ? await this.boxHomesProblem() : null;
+    if (homesProblem !== null) return homesProblem;
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
     if (!withData) return done();
@@ -303,8 +319,9 @@ export class BuiltInBoxes {
     if (this.boxMode) {
       // The daemon owns the home: it removes it itself, following no link (and the data root follows none either).
       try {
-        await data.removeTree(home);
+        await data.removeTree(home, () => !left.passed);
       } catch (error) {
+        if (left.passed) return { ok: false, kind: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
         return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
       }
     } else if (await exists(home)) {
@@ -414,10 +431,14 @@ export class BuiltInBoxes {
     try {
       if (mountable(file) && (await stat(file)).isFile()) {
         if (!this.boxMode) return [file];
-        const paseoHome = await real(this.paseoHome());
+        // Box mode: not in Paseo's home, which no box mounts, nor where a box writes (a data root, the box homes).
+        const { daemonEnv } = this.options;
         const where = await real(file);
-        if (where !== paseoHome && !inside(where, paseoHome)) return [file];
-        this.options.log(logLine`box new: the proxy's CA file lies in Paseo's home, the box gets none in box mode`);
+        const closed = [this.paseoHome(), boxHomesFolder(daemonEnv) ?? "/", ...dataRoots(daemonEnv)];
+        if (!(await Promise.all(closed.map(real))).some((folder) => inside(where, folder))) return [file];
+        this.options.log(
+          logLine`box new: the proxy's CA file lies in Paseo's home or where a box can write, the box gets none in box mode`,
+        );
         return [];
       }
     } catch {

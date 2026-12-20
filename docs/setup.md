@@ -512,7 +512,7 @@ paseo-daemon.sh --home <PASEO_HOME> --root <projects> --root <box homes> --box-h
 ```
 
 The starter refuses (exit 78, one sentence, nothing started) a `--box-homes` that is not also a `--root`, is given
-twice, or lies in or above `PASEO_HOME` (the daemon's `HOME` in box mode). It passes the folder on to the daemon as
+twice, lies in or above `PASEO_HOME` (the daemon's `HOME` in box mode), or lies in or above another data root. It passes the folder on to the daemon as
 `AGENT_VAULT_BOX_HOMES`; by that variable the plugin knows it runs in box mode. Without `--box-homes` the plugin does
 not know it and *Create Box* fails, as the daemon cannot run Podman itself.
 
@@ -527,11 +527,13 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   No `podman unshare` runs, which does not work over the socket and is not needed: the daemon is the boxes' user, so
   what it makes is the box's already, and the project folder's owner stays as it is. The record with the preview
   port stays in the plugin's data folder.
-- **No rights step.** The daemon reads the box's transcripts as their owner: the box's `podman exec` that sets 711
-  and 755 does not run.
+- **No rights step.** The daemon reads the box's transcripts as their owner: the box's `podman exec` that sets the
+  rights (above) does not run.
+- **Git.** Paseo's git (the [git wrapper](security.md#box-mode-paseos-own-git)) may write in the data roots but not
+  in the box homes' folder.
 - **Chat history.** The link `~/.claude/projects/<folder name>` lies in the daemon's `HOME` (`PASEO_HOME` in box
   mode) and points into the box's home, as outside box mode.
-- **Not mounted:** Paseo's `uploads` folder, and a proxy CA file that lies in `PASEO_HOME` (the CA the plugin
-  fetched from the proxy lies in its data folder there), each with a line in the daemon log. A CA file named in the
-  settings outside `PASEO_HOME` is mounted as before. Files you attach in the app therefore do not reach a box in
-  box mode.
+- **Not mounted:** Paseo's `uploads` folder, and a proxy CA file that lies in `PASEO_HOME`, a data root or the box
+  homes' folder (the CA the plugin fetched from the proxy lies in its data folder in `PASEO_HOME`), each with a line
+  in the daemon log. A CA file named in the settings outside these is mounted as before. So in box mode files you
+  attach in the app do not reach a box, and without such a CA file HTTPS through the proxy fails in a box.

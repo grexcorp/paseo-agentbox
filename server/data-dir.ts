@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmod, lstat, mkdir, open, readlink, rename, rm, rmdir, symlink, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readdir, readlink, rename, rm, rmdir, symlink, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { logLine, outside } from "./log-text";
@@ -92,9 +92,13 @@ export class DataFolder {
     return this.landing.land(() => makeFolder(path));
   }
 
-  /** Removes the folder `path` with all in it, never following a link (a link itself is removed); a missing one is no error. */
-  removeTree(path: string): Promise<void> {
-    return this.landing.land(() => rm(path, { recursive: true, force: true }));
+  /**
+   * Removes the folder `path` with all in it, never following a link (a link itself is removed), also folders its owner
+   * made read-only (each gets 0700 first, as `rm -rf` of the owner could not empty it); a missing one is no error.
+   * Rejects with `ETIMEDOUT` once `inTime` says false, checked before each entry.
+   */
+  removeTree(path: string, inTime: () => boolean): Promise<void> {
+    return this.landing.land(() => removeAll(path, inTime));
   }
 
   /**
@@ -136,6 +140,27 @@ export class DataFolder {
       for (const path of paths) await rm(path, { force: true });
     });
   }
+}
+
+/** Removes `path` and all in it (see `DataFolder.removeTree`). */
+async function removeAll(path: string, inTime: () => boolean): Promise<void> {
+  if (!inTime()) throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+  let st;
+  try {
+    st = await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return;
+    throw error;
+  }
+  if (!st.isDirectory()) {
+    await rm(path, { force: true });
+    return;
+  }
+  // A folder, as lstat saw it: in box mode the data roots are mounted `nosymfollow`, so a link put in its place since
+  // is not followed by chmod either.
+  if ((st.mode & 0o700) !== 0o700) await chmod(path, 0o700);
+  for (const entry of await readdir(path)) await removeAll(join(path, entry), inTime);
+  await rmdir(path);
 }
 
 /** Makes the folder `path` (0700) in a folder that is there: true when made now, false when a real folder was there. */

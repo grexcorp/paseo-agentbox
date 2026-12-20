@@ -693,3 +693,21 @@ for (const [what, args] of [
     assert.equal(r.podmanArgs, null);
   });
 }
+
+for (const [what, args] of [
+  [
+    "holds another data root",
+    (dir: string) => ["--root", join(dir, "h"), "--root", join(dir, "h", "p"), "--box-homes", join(dir, "h")],
+  ],
+  [
+    "lies in another data root",
+    (dir: string) => ["--root", join(dir, "projects", "h"), "--box-homes", join(dir, "projects", "h")],
+  ],
+] as const) {
+  test(`starter: a --box-homes that ${what} refuses the start with its sentence, as a box home could be a project, nothing started`, () => {
+    const r = startWithEnv({}, undefined, args);
+    assert.equal(r.status, REFUSED);
+    assert.match(r.stderr, /^Box mode: --box-homes \S+ lies in or above the data root \S+; nothing was started\.\n$/);
+    assert.equal(r.podmanArgs, null);
+  });
+}

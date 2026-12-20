@@ -96,6 +96,18 @@ if [ "$box_homes_given" -eq 1 ]; then
   case "${box_homes%/}/" in
     "${home%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above PASEO_HOME $home, which boxes never mount; nothing was started." ;;
   esac
+  # Another data root in or above it would be a box's home, or hold one: a box would mount projects as its home.
+  while IFS= read -r root; do
+    [ -n "$root" ] && [ "$root" != "$box_homes" ] || continue
+    case "${root%/}/" in
+      "${box_homes%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above the data root $root; nothing was started." ;;
+    esac
+    case "${box_homes%/}/" in
+      "${root%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above the data root $root; nothing was started." ;;
+    esac
+  done <<ROOTS
+$root_list
+ROOTS
 fi
 
 # The kernel features, before podman is called.

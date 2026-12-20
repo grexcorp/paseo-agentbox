@@ -283,7 +283,7 @@ names nothing hardened, and the daemon starts.
   lies in a node_modules folder, as Paseo installs it", "starter: a check outside that fails prints its one line and
   nothing more" in `test/box-mode-starter.test.ts`
 - "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
-  box homes' folder" in `test/box-mode/files.test.ts`
+  box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
 
 ### BM16
 
@@ -341,8 +341,10 @@ user's unit with memory and task limits.
 
 The box homes' folder (`--box-homes`, docs/setup.md, "Box mode: built-in boxes") reaches the daemon as
 `AGENT_VAULT_BOX_HOMES` only when it is one of the data roots (`--root`), so it is mounted with `nosymfollow` and
-`noexec` for the daemon, given once, and neither `PASEO_HOME` nor in or above it; else the starter prints one
-sentence, exits 78 and starts nothing. Without `--box-homes` the daemon gets no such variable.
+`noexec` for the daemon, given once, neither `PASEO_HOME` nor in or above it, and neither in nor above another data
+root; else the starter prints one sentence, exits 78 and starts nothing. The git wrapper's roots
+(`BOX_MODE_GIT_ROOTS`) leave it out, so Paseo's git writes in no box's home. Without `--box-homes` the daemon gets
+no such variable.
 
 **Test:**
 
@@ -353,6 +355,8 @@ sentence, exits 78 and starts nothing. Without `--box-homes` the daemon gets no 
   sentence, nothing started", "starter: a --box-homes that is Paseo's home itself refuses the start with its
   sentence, nothing started", "starter: a --box-homes that is in Paseo's home refuses the start with its sentence,
   nothing started", "starter: a --box-homes that is above Paseo's home refuses the start with its sentence, nothing
-  started" in `test/box-mode-starter.test.ts`
+  started", "starter: a --box-homes that holds another data root refuses the start with its sentence, as a box home
+  could be a project, nothing started", "starter: a --box-homes that lies in another data root refuses the start
+  with its sentence, as a box home could be a project, nothing started" in `test/box-mode-starter.test.ts`
 - "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
-  box homes' folder" in `test/box-mode/files.test.ts`
+  box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`

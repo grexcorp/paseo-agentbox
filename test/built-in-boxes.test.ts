@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -77,7 +78,8 @@ function world(
     ...(boxMode
       ? {
           AGENT_VAULT_BOX_HOMES: boxHomes,
-          BOX_MODE_GIT_ROOTS: `${join(root, "code")}\n${boxHomes}\n`,
+          // The data roots box mode's starter names: without the box homes' folder, which Paseo's git may not write.
+          BOX_MODE_GIT_ROOTS: `${join(root, "code")}\n`,
           CONTAINER_HOST: `unix://${join(root, "podman.sock")}`,
         }
       : {}),
@@ -584,7 +586,11 @@ test("B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo
     assert.ok(!w.paseoHome.startsWith(`${source}/`), `${source} lies above PASEO_HOME`);
   }
   assert.ok(logs.includes("box new: no uploads folder to mount, boxes never mount Paseo's home in box mode"));
-  assert.ok(logs.includes("box new: the proxy's CA file lies in Paseo's home, the box gets none in box mode"));
+  assert.ok(
+    logs.includes(
+      "box new: the proxy's CA file lies in Paseo's home or where a box can write, the box gets none in box mode",
+    ),
+  );
 });
 
 test("B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare", async () => {
@@ -634,8 +640,17 @@ test("B29 box mode: a project folder outside every data root, or in the box home
   assert.deepEqual(w.podmanRuns(), []);
 });
 
-test("B29 box mode: a box homes' folder that is no absolute folder reached without links, or lies in or above Paseo's home, makes nothing and runs nothing", async () => {
-  for (const which of ["relative", "missing", "link", "in-paseo", "above-paseo", "no-root"] as const) {
+test("B29 box mode: a box homes' folder that is no absolute folder reached without links, lies in or above Paseo's home or another data root, makes nothing and runs nothing", async () => {
+  for (const which of [
+    "relative",
+    "missing",
+    "link",
+    "in-paseo",
+    "above-paseo",
+    "a-root",
+    "in-root",
+    "above-root",
+  ] as const) {
     const w = world(undefined, undefined, true);
     w.project("web");
     const linked = join(w.root, "homes-link");
@@ -646,13 +661,17 @@ test("B29 box mode: a box homes' folder that is no absolute folder reached witho
       link: linked,
       "in-paseo": join(w.paseoHome, "box-homes"),
       "above-paseo": w.root,
-      "no-root": w.boxHomes,
+      // The data root of the projects itself, a folder in it, and a folder above another data root.
+      "a-root": join(w.root, "code"),
+      "in-root": join(w.root, "code", "homes"),
+      "above-root": w.boxHomes,
     }[which];
-    if (which === "in-paseo") mkdirSync(value);
+    if (which === "in-paseo" || which === "in-root") mkdirSync(value);
+    if (which === "above-root") {
+      mkdirSync(join(w.boxHomes, "more"));
+      w.daemonEnv.BOX_MODE_GIT_ROOTS = `${join(w.root, "code")}\n${join(w.boxHomes, "more")}\n`;
+    }
     w.daemonEnv.AGENT_VAULT_BOX_HOMES = value;
-    // Box mode's starter names the box homes' folder only when it is one of its data roots.
-    const roots = which === "no-root" ? [join(w.root, "code")] : [join(w.root, "code"), value];
-    w.daemonEnv.BOX_MODE_GIT_ROOTS = `${roots.join("\n")}\n`;
     const job = await w.act({ action: "new", name: "web", project: "prj_web" });
     assert.deepEqual([job.state, job.reason], ["failed", "could not start"], which);
     assert.deepEqual(w.podmanRuns(), [], which);
@@ -677,6 +696,66 @@ test("B29: CONTAINER_HOST reaches the built-in Podman way only in box mode, and 
     assert.ok(
       w.podmanHosts().every((seen) => seen === null),
       host,
+    );
+  }
+});
+
+test("B29 box mode: Delete Box with data removes a home with read-only folders in it, as Go's module cache leaves them", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const mod = join(w.boxHome("web"), "go", "pkg", "mod", "example.com", "m@v1");
+  mkdirSync(mod, { recursive: true });
+  writeFileSync(join(mod, "go.mod"), "module m\n");
+  for (const folder of [mod, join(mod, ".."), join(mod, "..", "..")]) chmodSync(folder, 0o555);
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.ok(!existsSync(w.boxHome("web")));
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
+});
+
+test("B29 box mode: Delete Box with data under a box homes' folder that is not one removes nothing and runs nothing", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  // The variable now names the projects' data root: the "home" of web would be the project folder.
+  w.daemonEnv.AGENT_VAULT_BOX_HOMES = join(w.root, "code");
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["failed", "could not start"]);
+  assert.deepEqual(w.podmanRuns(), []);
+  assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
+  assert.ok(existsSync(join(w.boxHomes, "web")));
+  assert.ok(existsSync(w.record("web")));
+});
+
+test("B29 box mode: a CA file in a data root or in the box homes' folder is not mounted, as a box could change it", async () => {
+  for (const where of ["code", "box-homes"] as const) {
+    const w = world(undefined, undefined, true);
+    w.project("web");
+    const file = join(w.root, where, "ca.pem");
+    mkdirSync(join(w.root, where), { recursive: true });
+    writeFileSync(file, "not a real CA\n");
+    const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+    const data = new DataFolder(w.dataDir, { land: (write) => write() });
+    const logs: string[] = [];
+    const builtIn = new BuiltInBoxes({
+      command,
+      data,
+      daemonEnv: w.daemonEnv,
+      caFile: async () => file,
+      log: (m) => logs.push(m),
+    });
+    const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
+    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, where);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.ok(run, where);
+    assert.ok(!volumeSources(run).includes(file), where);
+    assert.ok(
+      logs.includes(
+        "box new: the proxy's CA file lies in Paseo's home or where a box can write, the box gets none in box mode",
+      ),
+      where,
     );
   }
 });

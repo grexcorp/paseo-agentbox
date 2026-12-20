@@ -81,7 +81,7 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
   inBox("rmdir /projects/p1/.paseo");
 });
 
-test("box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the box homes' folder", () => {
+test("box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the box homes' folder, which Paseo's git may not write", () => {
   assert.ok(daemon);
   const { home, boxHomes } = daemon;
   // The daemon's processes: each command line ends with `daemon run --home <home>`.
@@ -105,6 +105,9 @@ test("box mode: the daemon gets the box starter the unit names, no hardened path
     assert.equal(env.filter((line) => line.startsWith("AGENT_VAULT_BOX_STARTER_HARDENED=")).length, 0);
     // The plugin finds box mode by it and makes the built-in boxes' homes there.
     assert.ok(env.includes(`AGENT_VAULT_BOX_HOMES=${boxHomes}`), env.join(" "));
+    // Paseo's git may not write there: a repository one box set up must not lead it into another box's home.
+    const gitRoots = env.find((line) => line.startsWith("BOX_MODE_GIT_ROOTS="))?.slice("BOX_MODE_GIT_ROOTS=".length);
+    assert.equal(gitRoots, `${daemon.projects}\n${daemon.worktrees}\n`);
   }
 });
 
