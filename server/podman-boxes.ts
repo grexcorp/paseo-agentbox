@@ -133,7 +133,7 @@ export interface BoxSetup {
   /** Read-only on the same path: Paseo's uploads folder and the proxy's CA, those there are. */
   readOnly: readonly string[];
   port: number;
-  /** The box's seccomp profile as `server/box-seccomp.ts` wrote it; every box runs with it (B54). */
+  /** The box's seccomp profile as `server/box-seccomp.ts` wrote it; every box runs with it (B31). */
   seccomp: SeccompProfilePath;
 }
 

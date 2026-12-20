@@ -190,7 +190,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
   ]);
   // The fixed options, all of them, and nothing names paseo.json on its own.
   assert.equal(BOX_OPTIONS.length, 13);
-  // The seccomp profile the box runs with is the package's, as Podman reads it (B54).
+  // The seccomp profile the box runs with is the package's, as Podman reads it (B31).
   const profile = join(w.dataDir, SECCOMP_FILE);
   assert.equal(readFileSync(profile, "utf8"), SECCOMP_PROFILE_TEXT);
   assert.deepEqual(JSON.parse(readFileSync(profile, "utf8")), JSON.parse(readFileSync(SECCOMP_PACKAGE_FILE, "utf8")));
@@ -229,7 +229,7 @@ test("B29: no mount of a box lies above its project folder, and none names paseo
   assert.ok(volumes.includes(web));
 });
 
-test("B54: without the seccomp profile no box is made: Create Box and Set Up Again run no Podman step and end with the fixed sentence", async () => {
+test("B31: without the seccomp profile no box is made: Create Box and Set Up Again run no Podman step and end with the fixed sentence", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });

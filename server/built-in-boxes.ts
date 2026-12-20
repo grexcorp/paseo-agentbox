@@ -199,7 +199,7 @@ export class BuiltInBoxes {
     const checked = await this.projectFolder(name, project);
     if (!checked.ok) return checked;
     const { ownedByDaemon } = checked;
-    // The profile first: without it nothing is run, no box made (B54).
+    // The profile first: without it nothing is run, no box made (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
 
@@ -301,7 +301,7 @@ export class BuiltInBoxes {
       return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
 
-    // The profile before any step: without it the box is left as it was (B54).
+    // The profile before any step: without it the box is left as it was (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
 
@@ -394,7 +394,7 @@ export class BuiltInBoxes {
     return done();
   }
 
-  /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B54). */
+  /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */
   private async seccomp(): Promise<SeccompProfilePath | (RunResult & { ok: false })> {
     const path = await writeSeccompProfile(this.options.data);
     return path ?? { ok: false, kind: "cannotStart", reason: outside(SECCOMP_MISSING) };

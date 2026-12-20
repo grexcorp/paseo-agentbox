@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Boxes: every built-in box runs with the plugin's own seccomp profile, Podman's default with new namespaces blocked
+  (`unshare`, `clone3`, and `clone` with a namespace flag). A sandbox inside the box, Claude Code's `bwrap` among
+  them, no longer starts there: the box is the sandbox. Without the profile no box is made (Security, "Seccomp
+  profile of the boxes"; Limits, "Inside a built-in box"; invariant B31).
 - Boxes: a built-in box's preview shows in the Boxes tab and opens while the box runs, as
   `http://127.0.0.1:<port>/`. That is the one `http` address the tab opens: only on `127.0.0.1` and a box's preview
   port, at its root; every other preview stays `https://` only (Setup, "Built-in boxes"; Security, "Box overview

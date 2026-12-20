@@ -125,6 +125,18 @@ The launch wrap itself:
   later plugin sets a different one, the open fails, and no plugin is told: there is no
   event and no agent state for it.
 
+## Inside a built-in box
+
+A built-in box runs with a seccomp profile that blocks new namespaces (docs/security.md, "Seccomp profile of the
+boxes"). In such a box:
+
+- `unshare` in every form fails with "Operation not permitted", and a `clone` with a namespace flag fails too.
+- Sandboxes that need namespaces do not start: Claude Code's own sandbox (`bwrap`) and Bubblewrap in general, and
+  Podman or Buildah inside the box. Switch Claude Code's sandbox off in a box; the box is the sandbox.
+- Chromium's sandbox is unchecked (Chromium is not in the box image); it most likely runs only with `--no-sandbox`.
+- Codex's own sandbox on Linux is unchecked in a box.
+- Processes, threads (Python, Node workers) and `npm` run as before (measured, and checked by invariant B31's test).
+
 ## Box mode: what the kernel must offer
 
 The box mode starter (`box-mode/paseo-daemon.sh`) runs the daemon as the box's uid in the user's rootless user

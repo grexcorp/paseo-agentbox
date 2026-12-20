@@ -263,8 +263,10 @@ version on; an older Podman refuses it and every build fails.
     never changes owners or rights there. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
   - **Fixed options:** `--init --pull=never --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all
-    --security-opt no-new-privileges --memory 6g --pids-limit 4096`, the label and name above, from the image of
-    this plugin version; nothing from a setting or a name.
+    --security-opt no-new-privileges --memory 6g --pids-limit 4096`, then `--security-opt seccomp=<data
+    folder>/box-seccomp.json`, the plugin's profile that blocks new namespaces, written there before each start
+    ([Security](security.md#box-seccomp)), the label and name above, from the image of this plugin version; nothing
+    from a setting or a name.
   - **Mounts.** The project folder on its own path (the folder itself, never one above it), the home as `/home/node`,
     and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
     proxy's CA file launches get, each only when it is there when the box is made. `paseo.json` gets no mount of its

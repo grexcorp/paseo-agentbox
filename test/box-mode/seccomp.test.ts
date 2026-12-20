@@ -1,4 +1,4 @@
-// Invariant B54 with a real rootless Podman: a box made with the plugin's own argv (`podmanRunArgv`, the options of
+// Invariant B31 with a real rootless Podman: a box made with the plugin's own argv (`podmanRunArgv`, the options of
 // S5 07) and the seccomp profile as the plugin writes it (`writeSeccompProfile`) can make no new namespace, while
 // processes, threads and npm work in it; `podman exec` into it runs under the same profile. A box of the same image
 // without the profile shows that the runner itself allows user namespaces in a box, so the profile is what blocks
@@ -101,13 +101,13 @@ function cloneNewUser(): string {
   );
 }
 
-test("B54: a box without the profile may make a user namespace, so the runner allows it and the profile is what blocks it", () => {
+test("B31: a box without the profile may make a user namespace, so the runner allows it and the profile is what blocks it", () => {
   sh("podman", ["run", "--detach", `--name=${PLAIN}`, "--userns=nomap", `--user=${BOX_USER}`, "--cap-drop=all", IMAGE]);
   ok(PLAIN, "unshare -Ur true");
   assert.match(ok(PLAIN, cloneNewUser()), /^errno 0$/m);
 });
 
-test("B54: in a box with the plugin's profile and options no new namespace can be made, processes, threads and npm work, and podman exec runs under the same profile", async () => {
+test("B31: in a box with the plugin's profile and options no new namespace can be made, processes, threads and npm work, and podman exec runs under the same profile", async () => {
   const box = await makeBox();
   // The box's own first process (`--init`'s child) runs under a filter, as does every `podman exec`.
   assert.match(ok(box, "grep '^Seccomp:' /proc/1/status"), /^Seccomp:\s*2$/m);

@@ -117,6 +117,35 @@ exception is a built-in box's preview: an `http:` address opens only when URL pa
 address; no other host (not `localhost` or IPv6), port, path, query or user name gets through. It reaches only this
 machine's loopback, where the box's port is published.
 
+<a id="box-seccomp"></a>
+
+### Seccomp profile of the boxes
+
+Every box the plugin makes in built-in mode runs with the plugin's own seccomp profile (`server/box-seccomp.json`,
+invariant B31), not Podman's default. It is Podman's default profile of `containers-common` 0.70.0 (the file
+`common/pkg/seccomp/seccomp.json` of `containers/container-libs` at the tag `common/v0.70.0`, kept as
+`test/fixtures/podman-seccomp-common-v0.70.0.json`) with exactly three changes, measured on a host:
+
+- `unshare` fails with `EPERM` (`SCMP_ACT_ERRNO`, `errnoRet` 1).
+- `clone3` fails with `ENOSYS` (`errnoRet` 38), so the C library falls back to `clone`; its flags lie in a struct a
+  filter cannot read.
+- `clone` is allowed only without a `CLONE_NEW*` flag (argument 0 masked with `0x7E020000` equals 0); with one it
+  gets the profile's default answer, `ENOSYS`, as every call Podman's profile does not name.
+
+Why: a box and the daemon share one uid on disk in box mode, and with Podman's default a process in a box can make a
+user namespace and holds every capability inside it. That is the most common way an unprivileged process reaches
+kernel code that otherwise needs root. Without new namespaces the box itself is the sandbox: a sandbox inside the box
+does not start, Claude Code's (`bwrap`) among them, and is to be switched off there ([Limits](limits.md#inside-a-built-in-box)).
+
+The profile is part of the server bundle and written into the plugin's data folder before each `podman run` of a box
+(*Create Box*, *Set Up Again*); `--security-opt seccomp=<that file>` is one of the box's fixed options, its path from
+the data folder alone, never from a setting, a name or a request. When the file cannot be written, no Podman step
+runs and the job fails as *could not start*, with "the box's seccomp profile could not be written, so no box was made
+without it" in the daemon log: there is never a box without the profile. Every `podman exec` into the box (the git
+wrapper, a terminal, an agent) runs under the same filter.
+
+In wrap mode agentbox makes the boxes and sets the same profile; that is built in agentbox, not in this plugin.
+
 ## Hardened starter
 
 `AGENT_VAULT_BOX_STARTER` is read from the daemon's environment only; no setting names a program, a path or an

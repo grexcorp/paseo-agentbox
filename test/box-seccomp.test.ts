@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ROOT } from "./sources";
 
 /*
- * Invariant B54: the box's seccomp profile (`server/box-seccomp.json`) is Podman's default profile of the version
+ * Invariant B31: the box's seccomp profile (`server/box-seccomp.json`) is Podman's default profile of the version
  * `SECCOMP_BASE` names (test/fixtures, a copy of `common/pkg/seccomp/seccomp.json` of containers/container-libs at
  * that tag) with exactly the three changes the owner measured (docs/security.md, "Seccomp profile of the boxes"),
  * nothing else.
@@ -65,7 +65,7 @@ const ADDED: Rule[] = [
 /** The three syscalls Podman's default allows unconditionally and the box's profile takes out of that rule. */
 const TAKEN_OUT = new Set(["clone", "clone3", "unshare"]);
 
-test("B54: the box's seccomp profile is Podman's default of the named version with exactly the three measured changes", () => {
+test("B31: the box's seccomp profile is Podman's default of the named version with exactly the three measured changes", () => {
   const base = read(SECCOMP_BASE);
   // The base allows the three in one plain allow rule and names them nowhere else; a new base that differs here needs
   // the changes thought through again, not copied.
@@ -87,7 +87,7 @@ test("B54: the box's seccomp profile is Podman's default of the named version wi
   assert.deepEqual(read(PROFILE), expected);
 });
 
-test("B54: the box's profile answers every other call as Podman's does: ENOSYS for what it does not name", () => {
+test("B31: the box's profile answers every other call as Podman's does: ENOSYS for what it does not name", () => {
   const profile = read(PROFILE);
   assert.deepEqual([profile.defaultAction, profile.defaultErrnoRet], ["SCMP_ACT_ERRNO", 38]);
 });

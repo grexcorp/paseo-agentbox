@@ -669,3 +669,26 @@ built-in mode only, that the image is built anew first and about how long that t
   (`test/built-in-boxes.test.ts`)
 - "B30: in built-in mode, the Set Up Again dialog says the image is built anew first and about how long that takes; a
   failed build is told by its fixed reason" (`test/boxes.view.test.ts`)
+
+### B31
+
+Every built-in box runs with the plugin's seccomp profile (`server/box-seccomp.ts`).
+The profile `server/box-seccomp.json` is Podman's default of the version its test names with exactly three changes: `unshare` fails with `EPERM`, `clone3` with `ENOSYS`, and `clone` is allowed only without a `CLONE_NEW*` flag (else the default answer, `ENOSYS`).
+B29's and B30's `run` carries `--security-opt seccomp=<data folder>/box-seccomp.json` right after the fixed options; the plugin writes that file (mode 644) before each, after the project folder check and before any Podman step.
+When it cannot be written no Podman step runs: the job fails as *could not start*, with a fixed sentence in the log, and no box is made or replaced.
+In a real rootless Podman box made with these options, `unshare -U`, `-Ur`, `-m`, `-n` and `-p -f` fail with "Operation not permitted" and a `clone` with `CLONE_NEWUSER` with `ENOSYS`, while a box of the same image without the profile may do both; fork, Python threads, a Node worker and an offline `npm install` work, and `podman exec` shows `Seccomp: 2`.
+
+**Test:**
+
+- "B31: the box's seccomp profile is Podman's default of the named version with exactly the three measured changes"
+  (`test/box-seccomp.test.ts`)
+- "B31: the box's profile answers every other call as Podman's does: ENOSYS for what it does not name"
+  (`test/box-seccomp.test.ts`)
+- "B31: without the seccomp profile no box is made: Create Box and Set Up Again run no Podman step and end with the
+  fixed sentence" (`test/built-in-boxes.test.ts`)
+- "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on
+  itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (`test/built-in-boxes.test.ts`)
+- "B31: a box without the profile may make a user namespace, so the runner allows it and the profile is what blocks
+  it" (`test/box-mode/seccomp.test.ts`)
+- "B31: in a box with the plugin's profile and options no new namespace can be made, processes, threads and npm work,
+  and podman exec runs under the same profile" (`test/box-mode/seccomp.test.ts`)

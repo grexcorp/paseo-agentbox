@@ -3,13 +3,13 @@ import type { DataFolder } from "./data-dir";
 import PROFILE from "./box-seccomp.json";
 
 /*
- * The seccomp profile every built-in box runs with (invariant B54; docs/security.md, "Seccomp profile of the boxes"):
+ * The seccomp profile every built-in box runs with (invariant B31; docs/security.md, "Seccomp profile of the boxes"):
  * Podman's default profile with new namespaces blocked. The profile is `server/box-seccomp.json` of the package; it
  * comes into the server bundle, as Paseo loads the plugin from a bundle and the server knows no folder of its own
  * (like the Containerfile, `server/box-image.ts`). Before each `podman run` of a box this module writes it into the
- * plugin's data folder and names that file; Podman reads it there (also through the socket in box mode, where the
- * Podman service reads the path, as it reads the volumes of the data folder). The path comes from the data folder alone, never
- * from a setting, a name or a request. Without the file no box is made.
+ * plugin's data folder and names that file; Podman reads it there (in box mode the Podman service behind the socket
+ * reads the path, as it reads the volumes of the data folder). The path comes from the data folder alone, never from a
+ * setting, a name or a request. Without the file no box is made.
  */
 
 /** The profile's file in the plugin's data folder. */
