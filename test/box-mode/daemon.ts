@@ -84,6 +84,8 @@ export interface Setup {
   box?: (inBox: (script: string) => string, layout: Layout) => void;
   /** More keys of the daemon's config.json, also as a function of the layout. */
   config?: Record<string, unknown> | ((layout: Layout) => Record<string, unknown>);
+  /** More variables of the starter's environment, as the user unit would set them. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /** Makes the layout, starts the box and the daemon, and connects. `name` tells this file's box and folder apart. */
@@ -181,7 +183,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     daemon = spawn(
       STARTER,
       ["--home", home, "--root", projects, "--root", worktrees, "--paseo", PASEO, "--podman-socket", socket],
-      { stdio: ["ignore", "pipe", "pipe"] },
+      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...setup.env } },
     );
     daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     daemon.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
