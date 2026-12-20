@@ -100,7 +100,43 @@ export const POLL_MS = 60_000;
 export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   if (tab.pending.size > 0) return POLL_FAST_MS;
   if (answer.state !== "read") return POLL_MS;
+  if (answer.value.image?.job?.state === "running") return POLL_FAST_MS;
   return underWayNames(answer.value).length > 0 ? POLL_FAST_MS : POLL_MS;
+}
+
+/** The box image line of the built-in Podman way, under the top line. */
+export interface ImageLineView {
+  label: string;
+  hint: string;
+  tone: "neutral" | "warning" | "danger";
+  /** Opens the build dialog; disabled while a build runs or its call is under way. */
+  button: { label: string; disabled: boolean };
+}
+
+/**
+ * The image line: only with a box list read and an image line in it (built-in mode with Podman there). While a build
+ * runs or its call is under way (`sent`) it says so and its button is disabled; a failed build says why in plain words
+ * by its fixed reason; else whether the image of this plugin version is built.
+ */
+export function imageLine(answer: Known<BoxesResult>, sent: boolean): ImageLineView | null {
+  if (answer.state !== "read" || boxListState(answer) !== "read" || answer.value.image === null) return null;
+  const { present, job } = answer.value.image;
+  const words = BOX_TEXTS.image;
+  const label = words.label;
+  if (sent || job?.state === "running") {
+    return { label, hint: words.building, tone: "neutral", button: { label: words.buildingButton, disabled: true } };
+  }
+  const button: ImageLineView["button"] = { label: present === true ? words.buildAgain : words.build, disabled: false };
+  if (job?.state === "failed" && job.reason !== null) {
+    return { label, hint: words.failed[job.reason], tone: "danger", button };
+  }
+  if (present === true) return { label, hint: words.present, tone: "neutral", button };
+  return { label, hint: present === false ? words.missing : words.unknown, tone: "warning", button };
+}
+
+/** The build dialog: what the build does and about how long it takes, then Cancel or Build Image. */
+export function imageBuildDialog(): { title: string; text: string; confirm: string } {
+  return { title: BOX_TEXTS.image.title, text: BOX_TEXTS.image.what, confirm: BOX_TEXTS.image.confirm };
 }
 
 export interface RowNotice {

@@ -1,22 +1,38 @@
 #!/usr/bin/env node
 // A stand-in for Podman, started as `podman` from the PATH (test/box-fixtures.ts, `podmanFolder`). Every start is noted
 // as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment). `ps` prints the file
-// $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it); any other start prints a marker on both outputs and
-// behaves by how its last argument (the container) begins:
+// $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it). `image exists TAG` ends 0 when TAG is a line of
+// $XDG_RUNTIME_DIR/podman-images, else 1. `build` prints a marker on both outputs and behaves by the file
+// $XDG_RUNTIME_DIR/podman-build: `fail` exit 1, `hang` never ends, else it copies the Containerfile its `--file=` names
+// to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. Any other start prints the marker on both
+// outputs and behaves by how its last argument (the container) begins:
 //   agent-vault-refuse   exit 125, as Podman for a container it does not know
 //   agent-vault-hang     never ends
 //   anything else        exit 0
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
 const dir = process.env.XDG_RUNTIME_DIR;
+const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
+const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
+const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, cwd: process.cwd(), env: process.env }) + "\n");
 if (args[0] === "ps") {
-  const list = join(dir, "podman-ps.json");
-  process.stdout.write(existsSync(list) ? readFileSync(list, "utf8") : "[]");
+  process.stdout.write(read("podman-ps.json") ?? "[]");
+} else if (args[0] === "image" && args[1] === "exists") {
+  process.exitCode = (read("podman-images") ?? "").split("\n").includes(args[2]) ? 0 : 1;
+} else if (args[0] === "build") {
+  process.stdout.write(MARKER);
+  process.stderr.write(MARKER);
+  const behavior = (read("podman-build") ?? "").trim();
+  if (behavior === "fail") process.exitCode = 1;
+  else if (behavior === "hang") setInterval(() => undefined, 60_000);
+  else {
+    copyFileSync(option("file"), join(dir, "podman-built"));
+    appendFileSync(join(dir, "podman-images"), `${option("tag")}\n`);
+  }
 } else {
-  const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);
   const container = args.at(-1) ?? "";

@@ -23,7 +23,7 @@ import {
 } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
-import { boxActionRpc, statusRpc, type BoxesResult } from "../shared/rpc";
+import { boxActionRpc, boxImageBuildRpc, statusRpc, type BoxesResult } from "../shared/rpc";
 import { boxSent, useBoxList } from "./box-list";
 import {
   addCheck,
@@ -46,6 +46,8 @@ import {
   claudeProjectView,
   dialogShown,
   deleteDialog,
+  imageBuildDialog,
+  imageLine,
   newBoxCheck,
   NO_TAB_STATE,
   openPreview,
@@ -58,6 +60,7 @@ import {
   type ChoiceView,
   type ConfirmDialog,
   type GroupsState,
+  type ImageLineView,
   type Section,
   type TabProject,
   type TabRequest,
@@ -112,6 +115,8 @@ type Dialog =
   | { kind: "move"; group: string; title: string }
   | { kind: "groups" }
   | { kind: "clearGroups" }
+  /** The box image's build, asked before it starts. */
+  | { kind: "image" }
   | null;
 
 const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.less, dismiss: BOX_TEXTS.dismiss } as const;
@@ -126,6 +131,9 @@ function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K
 function Boxes({ theme, host }: PluginSurfaceProps) {
   const queryClient = useQueryClient();
   const act = useRpc(boxActionRpc);
+  const buildImage = useRpc(boxImageBuildRpc);
+  /** Whether the build call is under way, so the image line says so until the answer shows the build. */
+  const [imageSent, setImageSent] = useState(false);
   // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike.
   const [kept, setTab] = useState<Omit<TabState, "pending">>(NO_TAB_STATE);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -179,6 +187,20 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     boxSent(host.id, name, null);
     setTab((t) => ({ ...t, refusals: withEntry(t.refusals, name, refusal) }));
   }
+  /** The one place the image build is sent: only from the build dialog's confirm. A refusal shows as a toast. */
+  async function sendBuild() {
+    setImageSent(true);
+    let refusal: CallRefusal | null;
+    try {
+      refusal = refusalOf(await buildImage({}), ++calls.current);
+    } catch (error) {
+      refusal = refusalOf(error instanceof Error ? error : new Error(String(error)), ++calls.current);
+    }
+    if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
+    setImageSent(false);
+    if (refusal !== null) toast.error(BOX_TEXTS.image.refusals[refusal.reason]);
+  }
+  const image = imageLine(answer, imageSent);
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
   /**
@@ -225,6 +247,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         onNew={() => setDialog({ kind: "new" })}
         onGroups={() => setDialog({ kind: "groups" })}
       />
+      {image !== null ? <ImageLine line={image} theme={theme} onBuild={() => setDialog({ kind: "image" })} /> : null}
       {view.groupsNotice !== null ? (
         <GroupsNotice
           notice={view.groupsNotice}
@@ -278,6 +301,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       ) : null}
       {dialog?.kind === "clearGroups" && clearOffer !== null ? (
         <ClearGroupsModal offer={clearOffer} theme={theme} close={() => setDialog(null)} clear={clearGroups} />
+      ) : null}
+      {dialog?.kind === "image" ? (
+        <ImageModal theme={theme} close={() => setDialog(null)} build={() => void sendBuild()} />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (
         <GroupsModal saved={saved} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
@@ -343,6 +369,25 @@ function TopLine({
           {view.skipped}
         </Words>
       ) : null}
+    </View>
+  );
+}
+
+/** The box image line of the built-in Podman way: whether it is built, a build under way or why the last failed. */
+function ImageLine({ line, theme, onBuild }: { line: ImageLineView; theme: PluginTheme; onBuild(): void }) {
+  return (
+    <View style={{ marginBottom: 10 }}>
+      <AttentionCard theme={theme} lines="strong" tone={line.tone}>
+        <SettingsRow label={line.label} hint={line.hint}>
+          <Button
+            kind="plain"
+            label={line.button.label}
+            disabled={line.button.disabled}
+            onPress={onBuild}
+            theme={theme}
+          />
+        </SettingsRow>
+      </AttentionCard>
     </View>
   );
 }
@@ -736,6 +781,30 @@ function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: Con
             onPress={() => {
               close();
               send(dialog.request);
+            }}
+            theme={theme}
+          />
+        </Actions>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+/** The image build: what it does and about how long it takes, then Cancel or Build Image; only its confirm builds. */
+function ImageModal({ theme, close, build }: { theme: PluginTheme; close(): void; build(): void }) {
+  const dialog = imageBuildDialog();
+  return (
+    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
+      <Modal.Content>
+        <Body text={dialog.text} theme={theme} />
+        <Actions>
+          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+          <Button
+            kind="primary"
+            label={dialog.confirm}
+            onPress={() => {
+              close();
+              build();
             }}
             theme={theme}
           />

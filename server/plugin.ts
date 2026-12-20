@@ -9,6 +9,7 @@ import type { PluginLaunchWrap, PluginServerContext } from "@getpaseo/plugin/ser
 import {
   boxActionRpc,
   boxesRpc,
+  boxImageBuildRpc,
   catalogRpc,
   credentialsRpc,
   deleteCredentialsRpc,
@@ -49,6 +50,7 @@ import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
+import { BoxImage } from "./box-image";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
 import { PaseoCli } from "./paseo-cli";
@@ -248,6 +250,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
   const boxes = new BoxSource({ command: boxCommand, log, now });
   const boxActions = new BoxActions({ command: boxCommand, log, now });
+  const boxImage = new BoxImage({ command: boxCommand, data, log, now });
   // The hardened starter, from the daemon's environment only; decides the wrap of every start of the launch hooks.
   const launchWrap = new LaunchWrap({ daemonEnv, log });
   const workspaces = new Map<string, WorkspaceInfo>();
@@ -910,16 +913,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Never an error: without a box list the answer says it is not available, and the log says why.
   // The jobs are read after the list, so an action that ended shows with the list it left.
   host.handle(boxesRpc, async () => {
-    const [list, mode] = await Promise.all([
+    const [list, mode, image] = await Promise.all([
       boxes.read(),
       launchWrap.mode().catch((): StarterMode => ({ kind: "refused", reason: logLine`the check could not run` })),
+      boxImage.read(),
     ]);
-    return { ...list, jobs: boxActions.list(), starter: starterLine(mode) };
+    return { ...list, jobs: boxActions.list(), starter: starterLine(mode), image };
   });
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the argv
   // builder as it came, so the builder's check holds whether Paseo checked it or not.
   host.handle(boxActionRpc, (input) => boxActions.start(input));
+
+  // Answers at once; the build's progress comes with the boxes answer's image line.
+  host.handle(boxImageBuildRpc, () => boxImage.build());
 
   host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;

@@ -1,4 +1,5 @@
-import { NO_BOX, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
+import { NO_BOX, STOPPED_WITH_PLUGIN, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
+import { BUILD_FAILED, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
 import type { StarterLine } from "../shared/rpc";
@@ -55,6 +56,40 @@ export const BOX_TEXTS = {
     },
   } satisfies Record<StarterLine, { text: string; hint: string }>,
   otherWrapper: OTHER_WRAPPER,
+  /** The box image line of the built-in Podman way (`BoxesResult.image`) and its build dialog. */
+  image: {
+    label: "Box image",
+    present: "Built for this plugin version. Boxes set up from now on use it.",
+    missing: "Not built yet. Boxes on this computer start from it.",
+    unknown: "Podman couldn't say whether it is built. The daemon log may say why.",
+    building: "Building. This can take up to 30 minutes; boxes and agents keep running meanwhile.",
+    /** Why the last build failed, in plain words, by its fixed reason. */
+    failed: {
+      [BUILD_FAILED]:
+        "The last build didn't work. Check the internet connection and the free disk space, then try again.",
+      "timed out": "The last build took longer than 30 minutes and was stopped. Try again.",
+      "ended by a signal": "The last build was stopped before it finished. Try again.",
+      [STOPPED_WITH_PLUGIN]: "The last build was stopped before it finished. Try again.",
+      "could not start": "The last build couldn't start. The daemon log says why.",
+    } satisfies Record<ImageJobFailure, string>,
+    build: "Build Image…",
+    buildAgain: "Build Again…",
+    buildingButton: "Building…",
+    title: "Build the box image?",
+    what:
+      "Podman builds the image boxes start from, on this computer: it downloads a Node base system, Git, Claude Code and Codex from the internet and puts them together. " +
+      "This takes about 10 to 20 minutes, at most 30, and a few GB of disk space. Boxes and agents keep running meanwhile.",
+    confirm: "Build Image",
+    /** A refused build call, one sentence. */
+    refusals: {
+      busy: "The image is already being built.",
+      unavailable: "The box image can't be built on this computer.",
+      full: TRY_AGAIN,
+      stopping: TRY_AGAIN,
+      invalid: TRY_AGAIN,
+      error: TRY_AGAIN,
+    } satisfies Record<CallRefusalReason, string>,
+  },
   noBoxes: "No boxes yet",
   counts: (running: number, stopped: number, broken: number) =>
     [`${running} running`, `${stopped} stopped`, ...(broken > 0 ? [`${broken} not working`] : [])].join(" · "),

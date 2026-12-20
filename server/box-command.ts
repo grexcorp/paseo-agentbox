@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
+import type { IMAGE_EXISTS_ARGV, ImageBuildArgv } from "./box-image";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
@@ -13,8 +14,17 @@ export const BOX_LIST_ARGV = Object.freeze(["ls", "--json"] as const);
 /** The arguments of the profile list, read with each box list; always these. */
 export const PROFILES_ARGV = Object.freeze(["profiles", "--json"] as const);
 
-/** The only argv the box command gets: the box list's, the profile list's, or one the action builder made. */
-export type BoxCommandArgv = typeof BOX_LIST_ARGV | typeof PROFILES_ARGV | BoxActionArgv;
+/**
+ * The only argv a run takes: the box list's, the profile list's, one the action builder made, or the image check's
+ * and build's (`server/box-image.ts`), which only the built-in way answers and the box command never gets.
+ */
+export type BoxCommandArgv =
+  typeof BOX_LIST_ARGV | typeof PROFILES_ARGV | BoxActionArgv | typeof IMAGE_EXISTS_ARGV | ImageBuildArgv;
+
+/** Whether `argv` is the image check's or build's, which the box command never gets. */
+function forImage(argv: BoxCommandArgv): argv is typeof IMAGE_EXISTS_ARGV | ImageBuildArgv {
+  return argv[0] === "image-exists" || argv[0] === "image-build";
+}
 
 /** The variables the box command gets, when the daemon has them. Rootless Podman needs the last two. */
 const ALLOWED_ENV = ["PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] as const;
@@ -123,13 +133,17 @@ export class BoxCommand {
     const program = this.program();
     if (!program.ok) return Promise.resolve({ ok: false, kind: "unavailable", reason: outside(NOT_ABSOLUTE) });
     if (program.way === "builtIn") return this.runPodman(argv, limits);
+    // With a box command the image is the host's: nothing runs for it.
+    if (forImage(argv)) {
+      return Promise.resolve({ ok: false, kind: "notOffered", reason: logLine`the box command does not build images` });
+    }
     return this.start(program.path, argv, limits).then((end) => runResult(end, limits));
   }
 
   /**
    * The built-in way: Podman's argv for `argv` (`server/podman-boxes.ts`), run as the box command is, and its answer in
-   * the box command's form. The list comes as the box command's list; an action ends 0 when Podman's did, else 1
-   * (refused), and nothing Podman printed is kept. Podman not on the PATH is `unavailable`.
+   * the box command's form. The list comes as the box command's list; the image check keeps Podman's exit code; an
+   * action and the build end 0 when Podman's did, else 1, and nothing Podman printed is kept. Podman not on the PATH is `unavailable`.
    */
   private async runPodman(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
     const podman = podmanArgv(argv);
@@ -150,6 +164,8 @@ export class BoxCommand {
     const result = runResult(end, limits);
     if (!result.ok) return result;
     if (argv[0] === "ls") return result.code === 0 ? { ...result, stdout: boxListFromPodman(result.stdout) } : result;
+    // The image check's own code tells yes (0), no (1) and a failure (any other) apart; nothing printed is kept.
+    if (argv[0] === "image-exists") return { ok: true, code: result.code, stdout: "", stderr: "" };
     return { ok: true, code: result.code === 0 ? 0 : 1, stdout: "", stderr: "" };
   }
 
