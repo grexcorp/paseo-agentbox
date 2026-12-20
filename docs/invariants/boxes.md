@@ -442,6 +442,18 @@ same check by its bare name (PC8). An answer to start also says whether every pa
 folder and link on its way, each folder of the `PATH`) belongs to root; the hardened starter's line in the tab takes
 that answer in (LW4).
 
+In a user namespace (box mode, where the daemon runs as the box's uid in the host user's rootless namespace) a stat
+call gives each owner as the namespace sees it, so the module reads the namespace's uid map (`/proc/self/uid_map`, and
+the overflow uid in `/proc/sys/kernel/overflowuid`) and judges each owner as the host sees it. The namespace's root
+(the host user who made it) takes root's place in the rule, the sticky exception included; the daemon's user ID stays
+one that may own a part. An owner the map leaves out, shown as the overflow uid (root of the host, or another user of
+it: the namespace cannot tell them apart), may own a part too, but only one neither group nor others may write, the
+sticky bit no exception. The overflow uid counts as left out even where a range of the map covers it. Any other uid of
+the map (a sub-UID of some container) is another user. Only an owner the map gives as root of the host counts as
+root's, so in box mode the answer never says "all root's", and the answer says it was judged in a namespace. Without a
+namespace (the identity map, or no uid map on the system) the rule above holds unchanged; a map that cannot be read
+or makes no sense refuses every program as "owner cannot be checked on this system".
+
 **Test:**
 
 - "B26: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is
@@ -456,6 +468,15 @@ that answer in (LW4).
   belongs to root: the file, its folders, a link on the way and every PATH folder", "B26: the refusals are the
   documented fixed words" (`test/program-check.test.ts`, over
   a file system in memory)
+- "B26: in a user namespace an owner counts as the host sees it: root, the host user and the daemon's user (the box's
+  uid) may own a program, another sub-UID not, and none is all root's", "B26: in a user namespace an owner the map
+  leaves out may own a program only when neither group nor others may write it or a folder above it, a sticky folder
+  no exception", "B26: in a user namespace that maps root of the host, root's parts count as root's again", "B26:
+  without a namespace nothing changes: the identity map and no map at all judge alike, and a map that cannot be read
+  or makes no sense refuses every program", "B26: in a user namespace, for any owners and modes along /x/y/box, the
+  program starts exactly when every part belongs to the host user, the daemon's user or no uid of the map and neither
+  group nor others may write it (but a sticky folder of the host user), else the first such part from the top is
+  named" (`test/program-check.test.ts`, with the uid map put in)
 - "B26: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why
   once; once repaired the next read lists" (`test/box-source.test.ts`)
 - "B26: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs

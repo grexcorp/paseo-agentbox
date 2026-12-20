@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Box mode: `AGENT_VAULT_BOX_STARTER` set in the unit of box mode's starter reaches the daemon (an absolute path only),
+  so agents, terminals and port scripts start behind it there too. The program check judges owners as the host sees
+  them inside the daemon's user namespace, so Paseo, `podman` and a starter in `/usr` pass it there; the Boxes tab
+  says *Hardened* in box mode only when the starter checked the box starter before the daemon entered the namespace
+  (Security, "Hardened starter"; invariants B26, LW4 and BM15).
 - Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab lists the plugin's own Podman boxes and can stop and start
   them. `podman` comes from the daemon's `PATH`, through the same rights check as a box command, without a shell;
   there is no profile and memory block. With a box command nothing changes (Setup, "Built-in boxes"; invariant B27).
@@ -14,7 +19,7 @@
   stops agents and terminals (Setup, "Hardened starter"; invariant LW5).
 - Box mode: a `portScript` from `paseo.json` never runs in the daemon. Box mode now runs only a Paseo patched with
   `box-mode/apply-patch.mjs`, whose port allocator runs a port script only behind a plugin's wrap and refuses it
-  without one (box mode gives none yet, so port scripts are refused there); the starter checks the patched allocator
+  without one; the starter checks the patched allocator
   node loads and that only root or the host user can change the install, so Paseo's update button cannot undo the
   patch (it shows npm's error; update and patch Paseo yourself). A draft's slash commands and controls start the provider's command, the way into the box, and
   `worktree-include` copies nothing through a link. Pull request checkout into a worktree does not work in box mode
