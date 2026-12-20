@@ -2,7 +2,7 @@
 // Paseo to run it as a custom provider, and on each prompt runs the steps the prompt names, as the daemon's uid and in
 // the daemon's mount namespace, with the Paseo MCP server Paseo handed it in session/new. It needs no provider account.
 // The prompt is JSON: { "out": <file>, "steps": [ ... ] }; the result of each step goes to `out` as JSON. A step is
-// { "tool": <name>, "args": {...} }: it calls a Paseo MCP tool.
+// { "tool": <name>, "args": {...} }: it calls a Paseo MCP tool; { "list": true } lists the tools.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -43,6 +43,7 @@ async function mcpCall(method, params) {
 async function step(s) {
   try {
     if (s.tool) return await mcpCall("tools/call", { name: s.tool, arguments: s.args ?? {} });
+    if (s.list) return await mcpCall("tools/list", {});
     return { error: "unknown step" };
   } catch (error) {
     return { error: error.code ?? String(error) };

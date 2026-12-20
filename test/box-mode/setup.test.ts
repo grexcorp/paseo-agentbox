@@ -14,6 +14,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { until } from "../harness";
+import { AGENT_PROVIDER } from "./boxwrap";
 import { daemonPids, NS_UID_OF_BOX_USER, sh } from "./daemon";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -28,6 +29,8 @@ const unitDir = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), 
 /** How long a daemon may take to answer after its unit started, a fresh CI machine included. */
 const ANSWER_MS = 90_000;
 const BOX = `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`;
+/** The two tools of Paseo's MCP server setup turns off for agents. */
+const OFF_TOOLS = ["start_workspace_script", "create_workspace"];
 
 let base = "";
 let user = "";
@@ -38,6 +41,8 @@ let boxHomes = "";
 let paseo = "";
 let starter = "";
 let credential = "";
+let results = "";
+let agentFile = "";
 const port = 20_000 + Math.floor(Math.random() * 20_000);
 
 const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });
@@ -74,6 +79,8 @@ function onArgs(root = projects): string[] {
     OLD_UNIT,
     "--box-starter",
     starter,
+    "--provider",
+    AGENT_PROVIDER,
   ];
 }
 
@@ -151,6 +158,13 @@ before(() => {
   writeFileSync(join(project, "secret.txt"), "secret\n", { mode: 0o600 });
   sh("podman", ["unshare", "chown", "-R", BOX, projects, boxHomes]);
 
+  // The stand-in agent in a folder of the host user's, and a folder for its results the boxes' user may write.
+  agentFile = join(user, "fake-acp-agent.mjs");
+  writeFileSync(agentFile, readFileSync(join(import.meta.dirname, "fake-acp-agent.mjs")), { mode: 0o644 });
+  results = join(base, "results");
+  mkdirSync(results);
+  sh("podman", ["unshare", "chown", BOX, results]);
+
   // PASEO_HOME of the old daemon, with the plugin's settings naming a credential file outside it.
   paseoHome = join(user, ".paseo");
   mkdirSync(join(paseoHome, "plugin-settings", "agent-vault"), { recursive: true });
@@ -160,6 +174,12 @@ before(() => {
       version: 1,
       daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
+      // The stand-in agent (fake-acp-agent.mjs), a provider setup changes like any other.
+      agents: {
+        providers: {
+          [AGENT_PROVIDER]: { extends: "acp", label: "Fake ACP (test)", command: [process.execPath, agentFile] },
+        },
+      },
     }),
   );
   writeFileSync(join(paseoHome, "kept.txt"), "the old daemon's data\n");
@@ -170,8 +190,11 @@ before(() => {
     join(paseoHome, "plugin-settings", "agent-vault", "agent-vault.json"),
     JSON.stringify({ version: 1, values: { clientIdFile: credential } }),
   );
+  // The way into the box stands in for a hardened starter: it runs what follows `--wrap --` (here: in the daemon).
   starter = join(user, "box-enter");
-  writeFileSync(starter, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  writeFileSync(starter, '#!/bin/sh\n[ "$1" = --wrap ] && [ "$2" = -- ] || exit 64\nshift 2\nexec "$@"\n', {
+    mode: 0o755,
+  });
 
   // The old unit: the daemon as the host user.
   mkdirSync(unitDir, { recursive: true });
@@ -235,6 +258,24 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
     assert.ok(opened.workspace, JSON.stringify(opened));
     const file = await inBoxMode.readFile(project, "secret.txt");
     assert.equal(Buffer.from(file.bytes).toString(), "secret\n");
+    // An agent starts through the way into the box, and Paseo's MCP server lists neither of the two tools to it.
+    const out = join(results, "tools.json");
+    const agent = (await inBoxMode.createAgent({
+      provider: AGENT_PROVIDER as never,
+      cwd: project,
+      workspaceId: opened.workspace.id,
+      initialPrompt: JSON.stringify({ out, steps: [{ list: true }] }),
+    })) as { id?: string; agentId?: string };
+    const agentId = agent.id ?? agent.agentId;
+    assert.ok(agentId, JSON.stringify(agent).slice(0, 300));
+    await inBoxMode.waitForFinish(agentId, 120_000);
+    const ran = JSON.parse(sh("podman", ["unshare", "cat", out])) as {
+      uid: number;
+      results: { result?: { tools?: { name: string }[] } }[];
+    };
+    const names = (ran.results[0]?.result?.tools ?? []).map((tool) => tool.name);
+    assert.ok(names.length > 0, JSON.stringify(ran).slice(0, 600));
+    for (const name of OFF_TOOLS) assert.equal(names.includes(name), false, `${name} in ${names.join(", ")}`);
   } finally {
     await inBoxMode.close();
   }
