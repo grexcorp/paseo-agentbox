@@ -602,7 +602,9 @@ folder above it.
 It is made before the box's port is chosen when it is not there, and the record names it (`worktrees`, null when the
 box mounts none). It is not mounted, with a log line, when it or the nearest folder above it that is there is reached
 through a link (nothing is made then), it is the project folder or above it, it is or lies above the daemon's `HOME`,
-Paseo's home or the data folder, it lies in the data folder, or `config.json` is there but no JSON object.
+Paseo's home or the data folder, it lies in the data folder or (outside Paseo's home) in a hidden folder directly in
+the daemon's `HOME`, or `config.json` is there but no JSON object (a leading byte order mark dropped, as Paseo does).
+Paseo's home is Paseo's own: `PASEO_HOME` (also when empty), else `~/.paseo`, `~` the daemon's `HOME`, resolved.
 
 In box mode (`AGENT_VAULT_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
 Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and
@@ -635,8 +637,12 @@ in it too, within the job's limit.
   worktrees.root, relative to Paseo's home or absolute), made when missing, never the folder above it"
   (`test/built-in-boxes.test.ts`)
 - "B29: a worktrees folder reached through a link, in the plugin's data folder, or of a config.json that is no object
-  is not mounted: a log line, and the box is made"
+  is not mounted: a log line, and the box is made" (`test/built-in-boxes.test.ts`)
+- "B29: without PASEO_HOME, Paseo's default worktrees folder in ~/.paseo is mounted, though a hidden folder of the home"
   (`test/built-in-boxes.test.ts`)
+- "B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOME with ~ or empty, worktrees.root
+  trimmed, with ~, relative or absolute, a config with a byte order mark" (`test/paseo-worktrees.test.ts`)
+- "B29: the folder name of a project's worktrees is Paseo's" (`test/paseo-worktrees.test.ts`)
 - "B29: a second box gets the next port; Delete Box with data frees it and removes the home, the history link and the
   record, never the project folder" (`test/built-in-boxes.test.ts`)
 - "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port"
@@ -720,7 +726,7 @@ user's `user.name` and `user.email`, read again with `git config --global --get`
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
 1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
 with a log line, and with neither key to change no `exec` runs. The box mounts Paseo's worktrees folder as B29 finds
-it now, and only when that differs from the record's is the record's `worktrees` written anew (before the `rm`). No
+it now, and only when that differs from the record's is the record's `worktrees` written anew, once the new box runs. No
 owner, no right, no other part of the record and no history link changes: no `unshare` and no rights `exec` run,
 and the plugin writes nothing
 into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity

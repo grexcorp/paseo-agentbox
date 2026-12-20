@@ -234,6 +234,9 @@ export class BuiltInBoxes {
     for (const own of [home, paseoHome, dataDir])
       if (own === folder || inside(own, folder)) return { why: "it holds the daemon's own" };
     if (inside(folder, dataDir)) return { why: "it lies in the plugin's data folder" };
+    // As for a project folder: nothing in a hidden folder directly in the home, but in Paseo's home (its default).
+    if (inside(folder, home) && folder.slice(home.length + 1).startsWith(".") && !inside(folder, paseoHome))
+      return { why: "it lies in a hidden folder of the daemon user's home" };
     const homes = boxHomesFolder(this.options.daemonEnv);
     if (homes !== null) {
       if (!dataRoots(this.options.daemonEnv).some((root) => inside(folder, root)))
@@ -246,20 +249,12 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Paseo's worktrees folder a box of the project folder `project` may get (`worktreesCheck`), or null. Makes nothing:
-   * for a start while the box is being created, whose creation makes it.
+   * The worktrees folder a box of the project folder `project` mounts: checked (`worktreesCheck`), made when it is not
+   * there (and the folders above it), then checked again to be a folder reached without links. Null with a log line
+   * when there is none to mount. The own starter takes it for a start while the box is being created, so it takes
+   * only a folder the creation can mount. Never throws.
    */
-  async worktreesOf(project: string): Promise<string | null> {
-    const checked = await this.worktreesCheck(project);
-    return "folder" in checked ? checked.folder : null;
-  }
-
-  /**
-   * The worktrees folder the box `project`'s box mounts: checked (`worktreesCheck`), made when it is not there (and the
-   * folders above it), then checked again to be a folder reached without links. Null with a log line when there is
-   * none to mount. Never throws.
-   */
-  private async worktreesFolder(project: string): Promise<string | null> {
+  async worktreesFolder(project: string): Promise<string | null> {
     const checked = await this.worktreesCheck(project);
     let why = "why" in checked ? checked.why : null;
     if ("folder" in checked) {
@@ -494,8 +489,13 @@ export class BuiltInBoxes {
     // The CA's copy before the box goes: a copy that fails leaves the box as it was.
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
-    // Paseo's worktrees folder as it is now; the record names it before the box mounts it.
+    // Paseo's worktrees folder as it is now; the record names it once the box mounts it.
     const worktrees = project === null ? null : await this.worktreesFolder(project);
+    const rm = await this.step(podmanRmArgv(name), left);
+    if (rm !== null) return rm;
+    const readOnly = [...(await this.uploads()), ...ca];
+    const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
+    if (run !== null) return run;
     if (worktrees !== record.worktrees) {
       try {
         await this.writeRecord(name, { port, project, worktrees });
@@ -503,11 +503,6 @@ export class BuiltInBoxes {
         return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
       }
     }
-    const rm = await this.step(podmanRmArgv(name), left);
-    if (rm !== null) return rm;
-    const readOnly = [...(await this.uploads()), ...ca];
-    const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
-    if (run !== null) return run;
     // The box runs again: one deleted without its data is no longer missing.
     await boxRuns(boxStateFolder(this.options.data, name));
 

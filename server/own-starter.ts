@@ -407,7 +407,7 @@ export type FinishWrap = ((env: Readonly<Record<string, string>>) => PluginLaunc
 export interface OwnStarterOptions {
   data: DataFolder;
   daemonEnv: NodeJS.ProcessEnv;
-  boxes: Pick<BuiltInBoxes, "recordOf" | "worktreesOf">;
+  boxes: Pick<BuiltInBoxes, "recordOf" | "worktreesFolder">;
   /** Starts the creation of a missing box, or joins the one under way (`BoxActions.ensure`). */
   create: BoxActions["ensure"];
   log: (line: LogText) => void;
@@ -426,7 +426,7 @@ export class OwnStarter {
   /**
    * Everything of the wrap but the variables, checked now: the start's project and its box, its working folder inside
    * the project folder or the worktrees folder the box mounts (its record's; while the box is being created, the one
-   * its creation mounts, `BuiltInBoxes.worktreesOf`), Podman through the program check, and the starter written. A start without a project goes
+   * its creation mounts, `BuiltInBoxes.worktreesFolder`), Podman through the program check, and the starter written. A start without a project goes
    * into the neutral box (`NO_BOX`), in its home. A missing box (no record, or marked missing) gets the creation job
    * of *Create Box* (`create`), and the wrap comes once its mark is written: the own starter waits for the job. Throws
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
@@ -455,7 +455,7 @@ export class OwnStarter {
     const missing = record === null || mark === "missing";
     if (folder !== null && !within(workdir, folder)) {
       // A worktree of the project: only in the one folder the box mounts, never another one or above it.
-      const worktrees = missing ? await boxes.worktreesOf(folder) : record.worktrees;
+      const worktrees = missing ? await boxes.worktreesFolder(folder) : record.worktrees;
       if (worktrees === null || !within(workdir, worktrees))
         return refuse(
           BUILT_IN_REFUSED.outside,

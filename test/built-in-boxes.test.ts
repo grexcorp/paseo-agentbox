@@ -285,8 +285,12 @@ test("B29: a box mounts Paseo's worktrees folder of its project on itself, the o
     const web = w.project("web");
     execFileSync("git", ["init", "-q", web]);
     const root = configured === "/WT" ? join(w.root, "wt") : configured;
+    // With a byte order mark, which Paseo drops.
     if (root !== undefined)
-      writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: `  ${root}  ` } }));
+      writeFileSync(
+        join(w.paseoHome, "config.json"),
+        `\uFEFF${JSON.stringify({ worktrees: { root: `  ${root}  ` } })}`,
+      );
     const worktrees = await paseosWorktrees(web, w.paseoHome, root);
     assert.ok(!existsSync(worktrees));
     const job = await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -312,6 +316,10 @@ test("B29: a worktrees folder reached through a link, in the plugin's data folde
       },
     ],
     ["it lies in the plugin's data folder", (w) => JSON.stringify({ worktrees: { root: w.dataDir } })],
+    [
+      "it lies in a hidden folder of the daemon user's home",
+      () => JSON.stringify({ worktrees: { root: "~/.config" } }),
+    ],
     ["Paseo's config.json could not be read", () => "[1, 2]"],
     ["Paseo's config.json could not be read", () => "{ not json"],
   ];
@@ -329,6 +337,17 @@ test("B29: a worktrees folder reached through a link, in the plugin's data folde
     // Nothing is made through the link.
     if (existsSync(join(w.root, "real"))) assert.deepEqual(readdirSync(join(w.root, "real")), [], why);
   }
+});
+
+test("B29: without PASEO_HOME, Paseo's default worktrees folder in ~/.paseo is mounted, though a hidden folder of the home", async () => {
+  const w = world();
+  const web = w.project("web");
+  delete w.daemonEnv.PASEO_HOME;
+  const worktrees = join(w.home, ".paseo", "worktrees", worktreesHash(web));
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run?.includes(`--volume=${worktrees}:${worktrees}`), run?.join(" "));
 });
 
 test("B29 box mode: Paseo's worktrees folder is mounted only where the data roots' rules hold: in a data root (nosymfollow), never in Paseo's home or the box homes' folder", async () => {
@@ -1249,6 +1268,13 @@ test("B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the re
   w.podmanRuns();
   const moved = join(w.root, "trees");
   writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: moved } }));
+  // A box that does not run again keeps the record of the box it was.
+  writeFileSync(join(w.run, "podman-fail"), "run\n");
+  const refused = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([refused.state, refused.reason], ["refused", null]);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, before);
+  rmSync(join(w.run, "podman-fail"));
+  w.podmanRuns();
   const job = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([job.state, job.reason], ["done", null]);
   const after = join(moved, worktreesHash(web));

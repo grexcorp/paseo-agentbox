@@ -305,11 +305,15 @@ version on; an older Podman refuses it and every build fails.
     mounts exactly that folder, never the base or one above it, and the plugin makes it when it is not there. It is
     not mounted, with a line in the daemon log, when it (or the nearest folder above it that is there) is reached
     through a link, holds the project folder or one of your home, Paseo's home or the plugin's data folder, lies in
-    the data folder, or Paseo's `config.json` is not a JSON object. Agents, terminals and worktree setup and teardown
-    commands start in the box only in the project folder and this folder; a start anywhere else is refused. A
-    project whose Git repository root lies above the project folder gets its worktrees from Paseo in another folder,
-    and starts there are refused. Changing `worktrees.root` reaches a box with *Set Up Again*, after a restart of
-    the daemon.
+    the data folder or (outside Paseo's home) in a hidden folder directly in your home, or Paseo's `config.json` is
+    not a JSON object. Its owner is not changed: it stays yours, and so do the worktrees Paseo makes in it, which
+    the box's user cannot write. As the project's Git belongs to the box's user, Paseo cannot make a worktree here
+    anyway; worktrees in a built-in box work in [box mode](#box-mode-built-in-boxes).
+    Agents, terminals and worktree setup and teardown commands start in the box only in the project folder and this
+    folder; a start anywhere else is refused. A project whose Git repository root lies above the project folder gets
+    its worktrees from Paseo in another folder, and starts there are refused. Changing `worktrees.root` reaches a box
+    with *Set Up Again*, after a restart of the daemon. A box made before this plugin version mounts no worktrees
+    folder until *Set Up Again*.
   - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
     log line.

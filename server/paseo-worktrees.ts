@@ -13,9 +13,18 @@ import { isAbsolute, join, resolve } from "node:path";
  * repository root lies above it gets its worktrees from Paseo in another folder, which its box does not mount.
  */
 
-/** Paseo's home: `PASEO_HOME`, else Paseo's default `~/.paseo`. Pure. */
+/**
+ * Paseo's home as Paseo resolves it (`resolvePaseoHome`, `dist/server/server/paseo-home.js`): `PASEO_HOME` (also when
+ * empty), else `~/.paseo`, `~` taken as the daemon's `HOME`, then resolved. Pure but for the working folder.
+ */
 export function paseoHomeOf(daemonEnv: NodeJS.ProcessEnv): string {
-  return daemonEnv.PASEO_HOME || join(daemonEnv.HOME || homedir(), ".paseo");
+  return resolve(expandHome(daemonEnv, daemonEnv.PASEO_HOME ?? "~/.paseo"));
+}
+
+/** `path` with a leading `~` or `~/` as the daemon's `HOME`, as Paseo expands it. Pure. */
+function expandHome(daemonEnv: NodeJS.ProcessEnv, path: string): string {
+  const home = daemonEnv.HOME || homedir();
+  return path === "~" ? home : path.startsWith("~/") ? join(home, path.slice(2)) : path;
 }
 
 /**
@@ -28,7 +37,8 @@ export function worktreesBase(daemonEnv: NodeJS.ProcessEnv, configText: string |
   if (configText !== null) {
     let config: unknown;
     try {
-      config = JSON.parse(configText);
+      // Paseo drops a leading byte order mark before it parses (`persisted-config.js`).
+      config = JSON.parse(configText.replace(/^\uFEFF/, ""));
     } catch {
       return null;
     }
@@ -38,8 +48,7 @@ export function worktreesBase(daemonEnv: NodeJS.ProcessEnv, configText: string |
   }
   const root = typeof configured === "string" ? configured.trim() : "";
   if (root === "") return join(paseoHome, "worktrees");
-  const home = daemonEnv.HOME || homedir();
-  const expanded = root === "~" ? home : root.startsWith("~/") ? home + root.slice(1) : root;
+  const expanded = expandHome(daemonEnv, root);
   return isAbsolute(expanded) ? resolve(expanded) : resolve(paseoHome, expanded);
 }
 
