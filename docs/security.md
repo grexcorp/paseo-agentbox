@@ -121,8 +121,8 @@ machine's loopback, where the box's port is published.
 
 ### Seccomp profile of the boxes
 
-Every box the plugin makes or sets up again in built-in mode runs with the plugin's own seccomp profile (`server/box-seccomp.json`,
-invariant B31), not Podman's default. It is Podman's default profile of `containers-common` 0.70.0 (the file
+Every box the plugin makes or sets up again in built-in mode runs with the plugin's own seccomp profile
+(`server/box-seccomp.json`, invariant B31), not Podman's default. It is Podman's default profile of `containers-common` 0.70.0 (the file
 `common/pkg/seccomp/seccomp.json` of `containers/container-libs` at the tag `common/v0.70.0`, kept as
 `test/fixtures/podman-seccomp-common-v0.70.0.json`) with exactly three changes, measured on a host:
 
@@ -135,7 +135,8 @@ invariant B31), not Podman's default. It is Podman's default profile of `contain
 Why: a box and the daemon share one uid on disk in box mode, and with Podman's default a process in a box can make a
 user namespace and holds every capability inside it. That is the most common way an unprivileged process reaches
 kernel code that otherwise needs root. Without new namespaces the box itself is the sandbox: a sandbox inside the box
-does not start, Claude Code's (`bwrap`) among them, and is to be switched off there ([Limits](limits.md#inside-a-built-in-box)).
+does not start, Claude Code's (`bwrap`) among them, and is to be switched off there
+([Limits](limits.md#inside-a-built-in-box)).
 
 The profile is part of the server bundle and written into the plugin's data folder before each `podman run` of a box
 (*Create Box*, *Set Up Again*); `--security-opt seccomp=<that file>` is one of the box's fixed options. Its path comes
