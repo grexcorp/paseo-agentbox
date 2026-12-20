@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, lstat, realpath, stat } from "node:fs/promises";
+import { access, lstat, open, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, posix } from "node:path";
 
 /*
@@ -18,6 +18,16 @@ import { isAbsolute, posix } from "node:path";
  * call refuses is a refusal with its error code; only a program that is not there is no refusal, it cannot start as
  * before. An answer to start also says whether every part it judged (the file, each folder, each link, each PATH
  * folder) belongs to root: S5's hardened starter is called hardened only then, by this one judge.
+ *
+ * In a user namespace (box mode: the daemon runs in the host user's rootless namespace as the box's uid, PN07) a stat
+ * call gives each owner as the namespace sees it, so the module reads the namespace's uid map and judges by the owner
+ * on the host. The namespace's root (the host user who made it) stands in for root, sticky exception included, and
+ * the daemon's user stays one as before; an owner the map leaves out (root of the host or another user of it, which
+ * the namespace cannot tell apart, all shown as the overflow uid) may own a part too, but only one neither group nor
+ * others may write, the sticky bit no exception; any other uid of the map is another user. Only a part of an owner the
+ * map gives as root of the host counts as root's, so in box mode "all root's" never holds inside: the hardened starter
+ * is judged outside (`checkStarter`). Without a namespace (the identity map, or no map on this system) the rule above
+ * holds unchanged.
  */
 
 /** Why a program is refused, in the fixed words the daemon log gives after the path. */
@@ -48,7 +58,14 @@ export interface ProgramRequest {
  * found on PATH (`found`, the program's argv[0]); a refusal naming the part and why; or a program that is not there.
  */
 export type ProgramCheck =
-  | { ok: true; path: string; found: string; allRoot: boolean }
+  | {
+      ok: true;
+      path: string;
+      found: string;
+      allRoot: boolean;
+      /** Judged in a user namespace, by the owners on the host (box mode). */
+      namespace: boolean;
+    }
   | { ok: false; kind: "refused"; path: string; reason: string }
   | { ok: false; kind: "notFound"; code: string };
 
@@ -66,6 +83,45 @@ export interface FileFacts {
   realpath(path: string): Promise<{ ok: true; path: string } | { ok: false; code: string }>;
   /** Whether the daemon may execute `path` (execvp's test). */
   executable(path: string): Promise<boolean>;
+  /** The daemon's user namespace: its uid map and the overflow uid. A reader without it reads no namespace. */
+  idMap?(): Promise<IdMapFacts>;
+}
+
+/** The text of `/proc/self/uid_map` and of `/proc/sys/kernel/overflowuid`, or the code reading the map failed with. */
+export type IdMapFacts = { ok: true; uidMap: string; overflowUid: string } | { ok: false; code: string };
+
+/** One line of a uid map: `count` uids from `inside` in the namespace are `outside` and on, one level out. */
+interface IdRange {
+  inside: number;
+  outside: number;
+  count: number;
+}
+
+/** How the check tells owners apart: as they are (no namespace), or by the host's view of the namespace's map. */
+type Owners = { namespace: false } | { namespace: true; ranges: readonly IdRange[]; overflow: number };
+
+const UID_COUNT = 4294967295;
+const uidField = (word: string | undefined): number | null =>
+  word !== undefined && /^[0-9]{1,10}$/.test(word) && Number(word) <= UID_COUNT ? Number(word) : null;
+
+/**
+ * The owners' view from what reading the uid map gave: no namespace for the identity map (the initial namespace) or
+ * no map on this system (`ENOENT`), null when it cannot be read or makes no sense.
+ */
+function ownersOf(facts: IdMapFacts): Owners | null {
+  if (!facts.ok) return facts.code === "ENOENT" ? { namespace: false } : null;
+  const ranges: IdRange[] = [];
+  for (const line of facts.uidMap.split("\n")) {
+    if (line.trim() === "") continue;
+    const [inside, outside, count, ...rest] = line.trim().split(/\s+/).map(uidField);
+    if (inside == null || outside == null || count == null || count === 0 || rest.length > 0) return null;
+    ranges.push({ inside, outside, count });
+  }
+  const overflow = uidField(facts.overflowUid.trim());
+  if (ranges.length === 0 || overflow === null) return null;
+  const only = ranges.length === 1 ? ranges[0]! : null;
+  if (only && only.inside === 0 && only.outside === 0 && only.count === UID_COUNT) return { namespace: false };
+  return { namespace: true, ranges, overflow };
 }
 
 /** Refused, or ok to go on. */
@@ -85,23 +141,47 @@ const absent = (code: string) => code === "ENOENT" || code === "ENOTDIR";
 const partFailed = (path: string, code: string): ProgramCheck =>
   absent(code) ? { ok: false, kind: "notFound", code } : refused(path, cannotBeChecked(code));
 
-/** Who the check runs for, and whether every part it judged so far belongs to root. */
+/** Who the check runs for, how it tells owners apart, and whether every part it judged so far belongs to root. */
 interface Judge {
   /** The daemon's user ID. */
   uid: number;
+  owners: Owners;
   allRoot: boolean;
 }
 
-/** Whether a part of `owner` may be one: root or the daemon's user. Notes an owner other than root. */
-function ownerOk(owner: number, judge: Judge): boolean {
-  if (owner !== 0) judge.allRoot = false;
-  return owner === 0 || owner === judge.uid;
+/**
+ * Who `owner` is: root of the host; the namespace's root, the host user who made it; the daemon's user; an owner the
+ * map leaves out (or the overflow uid, which stands for one); or another user.
+ */
+type OwnerClass = "root" | "namespaceRoot" | "daemon" | "unmapped" | "other";
+
+function ownerClass(owner: number, judge: Judge): OwnerClass {
+  const { owners } = judge;
+  if (!owners.namespace) return owner === 0 ? "root" : owner === judge.uid ? "daemon" : "other";
+  if (owner === owners.overflow) return "unmapped";
+  const range = owners.ranges.find((r) => owner >= r.inside && owner - r.inside < r.count);
+  if (range === undefined) return "unmapped";
+  if (range.outside + (owner - range.inside) === 0) return "root";
+  return owner === 0 ? "namespaceRoot" : owner === judge.uid ? "daemon" : "other";
 }
+
+/** Whether a part of `owner` may be one (see ownerClass). Notes an owner other than root. */
+function ownerOk(owner: number, judge: Judge): boolean {
+  const kind = ownerClass(owner, judge);
+  if (kind !== "root") judge.allRoot = false;
+  return kind !== "other";
+}
+
+/** Whether a folder of `owner` that others may write passes with the sticky bit: root's, or the namespace's root's. */
+const stickyOwner = (owner: number, judge: Judge) => {
+  const kind = ownerClass(owner, judge);
+  return kind === "root" || kind === "namespaceRoot";
+};
 
 /** The rule for one folder: owner, and no write for group or others unless sticky and root's. */
 function judgeFolder(path: string, facts: Extract<PartFacts, { ok: true }>, judge: Judge): Verdict {
   if (!ownerOk(facts.uid, judge)) return refuse(path, REFUSAL.otherUser);
-  if ((facts.mode & 0o022) !== 0 && !((facts.mode & 0o1000) !== 0 && facts.uid === 0))
+  if ((facts.mode & 0o022) !== 0 && !((facts.mode & 0o1000) !== 0 && stickyOwner(facts.uid, judge)))
     return refuse(path, REFUSAL.writable);
   return OK;
 }
@@ -208,7 +288,9 @@ async function checkFile(path: string, judge: Judge, facts: FileFacts): Promise<
   const file = await facts.lstat(real.path);
   if (!file.ok) return partFailed(real.path, file.code);
   const judged = judgeFile(real.path, file, judge);
-  return judged.ok ? { ok: true, path: real.path, found: path, allRoot: judge.allRoot } : judged.check;
+  return judged.ok
+    ? { ok: true, path: real.path, found: path, allRoot: judge.allRoot, namespace: judge.owners.namespace }
+    : judged.check;
 }
 
 /** Whether `name` names a program on PATH: no folder, not empty. */
@@ -222,7 +304,9 @@ export async function checkProgram(request: ProgramRequest, facts: FileFacts = d
   const { program } = request;
   if (request.uid === undefined || !Number.isSafeInteger(request.uid) || request.uid < 0)
     return { ok: false, kind: "refused", path: program, reason: REFUSAL.ownerUnknown };
-  const judge: Judge = { uid: request.uid, allRoot: true };
+  const owners = facts.idMap ? ownersOf(await facts.idMap()) : { namespace: false as const };
+  if (owners === null) return { ok: false, kind: "refused", path: program, reason: REFUSAL.ownerUnknown };
+  const judge: Judge = { uid: request.uid, owners, allRoot: true };
   // An empty PATH is one empty entry, as execvp reads it.
   const entries = request.pathValue === undefined ? [] : request.pathValue.split(":");
   for (const entry of entries) {
@@ -239,6 +323,82 @@ export async function checkProgram(request: ProgramRequest, facts: FileFacts = d
     }
   }
   return { ok: false, kind: "notFound", code: "ENOENT" };
+}
+
+/** What decides "hardened" besides the check's answer for the starter itself (S5's hardened starter, LW4). */
+export interface HardenedFacts {
+  /** The daemon runs as root: then a part of root is one the daemon's user can change, so nothing is hardened. */
+  daemonRoot: boolean;
+  /**
+   * The interpreters the kernel runs for the starter (its `#!` line, and theirs in turn) passed the same check with
+   * every part root's; true for a starter that is no script.
+   */
+  interpretersRoot: boolean;
+}
+
+/**
+ * Whether a starter the check let start is hardened where it was judged: every part root's, its interpreters too, and
+ * the daemon not root. Never in a user namespace, where root of the host looks like any other user of it; there only
+ * the check outside, made by this same function, says so.
+ */
+export function hardenedHere(check: Extract<ProgramCheck, { ok: true }>, facts: HardenedFacts): boolean {
+  return check.allRoot && !check.namespace && !facts.daemonRoot && facts.interpretersRoot;
+}
+
+/** How many interpreters deep a `#!` line is followed; Linux follows at most 4 more (BINPRM_MAX_RECURSION). */
+const MAX_INTERPRETERS = 5;
+
+/** The interpreter a `#!` line names (its first word), null for a file that is no script. */
+export function interpreterOf(head: string): string | null {
+  if (!head.startsWith("#!")) return null;
+  const line = head.slice(2).split("\n", 1)[0]!;
+  const word = line.trim().split(/[ \t]/, 1)[0];
+  return word === undefined || word === "" ? "" : word;
+}
+
+/** The first 256 bytes of `path`, as text. */
+async function diskHead(path: string): Promise<string> {
+  const file = await open(path, "r");
+  try {
+    const buffer = Buffer.alloc(256);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    return buffer.subarray(0, bytesRead).toString("latin1");
+  } finally {
+    await file.close();
+  }
+}
+
+/**
+ * The check of a hardened starter (S5) and the facts "hardened" needs besides it: whether the daemon is root, and
+ * whether every interpreter the kernel runs for the checked file (its `#!` line, and theirs in turn) passes the same
+ * check, with the same PATH, with every part root's. Only "hardened" hangs on the interpreters: the check judges the
+ * file started, as for every program the plugin starts (B26). An interpreter that is no absolute path, a chain deeper
+ * than Linux follows, or a file that cannot be read counts as not root's. The daemon asks it at each start; box mode's
+ * starter asks it once outside the namespace (`box-mode/check-starter.mjs`).
+ */
+export async function checkStarter(
+  request: ProgramRequest,
+  facts: FileFacts = diskFacts,
+  readHead: (path: string) => Promise<string> = diskHead,
+): Promise<{ check: ProgramCheck; facts: HardenedFacts }> {
+  const check = await checkProgram(request, facts);
+  const hardened: HardenedFacts = { daemonRoot: request.uid === 0, interpretersRoot: true };
+  if (!check.ok || !check.allRoot || hardened.daemonRoot) return { check, facts: hardened };
+  let file = check.path;
+  for (let depth = 0; ; depth++) {
+    if (depth === MAX_INTERPRETERS) return { check, facts: { ...hardened, interpretersRoot: false } };
+    let head: string;
+    try {
+      head = await readHead(file);
+    } catch {
+      return { check, facts: { ...hardened, interpretersRoot: false } };
+    }
+    const interpreter = interpreterOf(head);
+    if (interpreter === null) return { check, facts: hardened };
+    const next = isAbsolute(interpreter) ? await checkProgram({ ...request, program: interpreter }, facts) : null;
+    if (next === null || !next.ok || !next.allRoot) return { check, facts: { ...hardened, interpretersRoot: false } };
+    file = next.path;
+  }
 }
 
 /** The code of a failed fs call, or `unknown`. */
@@ -277,5 +437,16 @@ export const diskFacts: FileFacts = {
     } catch {
       return false;
     }
+  },
+  idMap: async () => {
+    let uidMap: string;
+    try {
+      uidMap = await readFile("/proc/self/uid_map", "utf8");
+    } catch (error) {
+      return { ok: false, code: codeOf(error) };
+    }
+    // An overflow uid that cannot be read leaves it empty, which no map passes with: never "no namespace".
+    const overflowUid = await readFile("/proc/sys/kernel/overflowuid", "utf8").catch(() => "");
+    return { ok: true, uidMap, overflowUid };
   },
 };
