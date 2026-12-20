@@ -48,8 +48,8 @@
   it. The box gets the project's folder, its own home in the plugin's data folder, Paseo's uploads and the proxy's CA
   read-only, a preview port from 47100 to 47199 on `127.0.0.1`, your Git name and email and a link for the chat
   history; the fixed options as on agentbox. *New Box…* with a name of your own is refused there, and deleting with
-  the chats never deletes the project folder. Rewind does not work in such a box yet (Setup, "Built-in boxes";
-  Security, "Box overview and actions"; invariant B29).
+  the chats never deletes the project folder. Rewind works in such a box only in box mode (Setup, "Built-in boxes"
+  and "Box mode: built-in boxes"; Security, "Box overview and actions"; invariants B29 and BM19).
 - Box mode: `AGENT_VAULT_BOX_STARTER` set in the unit of box mode's starter reaches the daemon (an absolute path only),
   so agents, terminals and port scripts start behind it there too. The program check judges owners as the host sees
   them inside the daemon's user namespace, so Paseo, `podman` and a starter in `/usr` pass it there; the Boxes tab
