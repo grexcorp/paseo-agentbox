@@ -278,17 +278,17 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
 
 - **`portScript` runs only behind a plugin's wrap.** Box mode runs only a Paseo patched with
   `box-mode/apply-patch.mjs` ([Setup](setup.md#box-mode-a-paseo-patched-for-it)): its port allocator, the one place
-  that runs a `portScript`, asks the plugins' `command.run.before` for a wrap and runs the script behind it, in the
-  box; with no wrap it refuses ("box mode: a port script runs only behind a plugin's launch wrap"), and the service
-  shows that error in the app. A `portScript` that names the shell, `perl`, `python3` or `node` with a file of the box
-  as the service's name runs that file in the box too, not in the daemon. The way into the box is the plugin's
-  hardened starter (`AGENT_VAULT_BOX_STARTER`, [Setup](setup.md#hardened-starter-optional)); without it the plugin gives no
-  wrap, and every port script is refused. The patch also checks that no other file of Paseo's server code names
-  `portScript`, so a Paseo that runs it from a second place is not patched.
-- **The starter starts only that Paseo**: the sha256 of its port allocator must be in `box-mode/allocator-sha256.txt`,
-  and the allocator and every folder above it must be root's or yours alone to change. Paseo's own update button runs
-  npm as the daemon, so it cannot put an unpatched Paseo in place; it shows npm's error instead. Update Paseo
-  yourself, patch it, and restart the daemon.
+  that runs a `portScript`, asks the plugins' `command.run.before` for a wrap and runs the script behind it; with no
+  wrap it refuses, and the service shows that error in the app. So a `portScript` that names the shell, `perl`,
+  `python3` or `node` with a file of the box as the service's name never runs that file in the daemon. The plugin's
+  wrap is its hardened starter (`AGENT_VAULT_BOX_STARTER`,
+  [Setup](setup.md#hardened-starter-optional)), the way into the box; box mode's starter does not pass that variable
+  to the daemon, so today every port script is refused in box mode. The patch also refuses a Paseo where another
+  file of the package's code names `portScript`.
+- **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
+  or you may change it, the CLI, and every folder above them (invariant BM14). Paseo's own update button runs npm as
+  the daemon, so it cannot put an unpatched Paseo in place; it shows npm's error instead. Update Paseo yourself, patch
+  it, and restart the daemon.
 - **The data roots are `noexec` for the daemon**: a program the box wrote does not run there as a program, also not
   through Paseo's git ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)).
 - **Draft lists** start the provider's command, which in box mode is the way into the box (as `box-enter` on a
@@ -301,6 +301,9 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
 What it does not close:
 
 - A Paseo version that runs a `portScript` from a place that does not name it as such. The patch fits only when its
-  anchors in five files fit exactly; the upstream watch and the box mode tests check each new version.
+  anchors fit exactly; the box mode tests run it against the devDependency's Paseo, and the upstream watch reads
+  each new version's changes to those files.
+- Another plugin's wrap. The patched allocator runs a port script behind any wrap a plugin gives, not only the way
+  into the box; a plugin runs in the daemon and is trusted as such.
 - A worker of the daemon that runs on after Paseo was changed on disk under it: Paseo's supervisor restarts a worker
   from the files on disk. Restart the daemon through the starter after every change to Paseo.

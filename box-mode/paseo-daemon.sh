@@ -93,43 +93,46 @@ fi
 
 here=$(dirname "$(readlink -f "$0")")
 
-# The Paseo the daemon runs must be patched for box mode (box-mode/apply-patch.mjs): its port allocator is the only
-# place that runs a `portScript` from paseo.json, and patched it runs one only behind a plugin's wrap, never in the
-# daemon. allocator-sha256.txt lists the patched allocator's sha256, one per line. The server is the one node finds from
-# the CLI: its own node_modules first, then beside it.
-cli=$(dirname "$(dirname "$(readlink -f -- "$paseo")")")
-server=
-for candidate in "$cli/node_modules/@getpaseo/server" "$(dirname -- "$cli")/server"; do
-  if [ -f "$candidate/package.json" ]; then
-    server=$candidate
-    break
-  fi
-done
-[ -n "$server" ] || refuse "Box mode found no @getpaseo/server for $paseo; nothing was started."
-allocator=$server/dist/server/server/workspace-service-port-allocator.js
-sum=$(sha256sum <"$allocator" 2>/dev/null | cut -d' ' -f1) || sum=
-if [ -z "$sum" ] || ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
-  refuse "Box mode: the Paseo at $paseo is not patched for box mode (its port allocator ${sum:-is missing} is not in allocator-sha256.txt); nothing was started."
-fi
-# The check holds only while the daemon cannot change that install: Paseo's own update button runs npm as the daemon
-# and would put the unpatched allocator back for the next worker. So the allocator and every folder from it up to / are
-# root's or the host user's, and closed to group and others unless sticky, as for the Podman socket's folders.
-me=$(id -u)
-path=$allocator
-while :; do
-  read -r path_uid path_mode <<STAT
-$(stat -c '%u %a' -- "$path")
-STAT
-  path_mode=$((0$path_mode))
-  if { [ "$path_uid" != 0 ] && [ "$path_uid" != "$me" ]; } ||
-    { [ $((path_mode & 022)) -ne 0 ] && { [ -f "$path" ] || [ $((path_mode & 01000)) -eq 0 ]; }; }; then
-    refuse "Box mode: $path of the Paseo at $paseo is not root's or the host user's alone to change; nothing was started."
-  fi
-  [ "$path" != / ] || break
-  path=$(dirname -- "$path")
-done
-
 # node from the unit's PATH: paseo starts with `#!/usr/bin/env node`, and the daemon's PATH is cleared.
 node=$(command -v node) || refuse "Box mode needs node in PATH; nothing was started."
+
+# The Paseo the daemon runs must be patched for box mode (box-mode/apply-patch.mjs): its port allocator is the only
+# place that runs a `portScript` from paseo.json, and patched it runs one only behind a plugin's wrap, never in the
+# daemon. allocator-sha256.txt lists the patched allocator's sha256, one per line. The server is the one node loads for
+# the CLI: resolved from the CLI's own code, as its import does.
+entry=$(readlink -f -- "$paseo")
+cli=$(dirname "$(dirname "$entry")")
+exports=$(cd "$cli/dist/chunks" 2>/dev/null &&
+  "$node" --input-type=module -e 'console.log(new URL(import.meta.resolve("@getpaseo/server")).pathname)' 2>/dev/null) ||
+  exports=
+case "$exports" in
+  /*/dist/server/server/exports.js) server=${exports%/dist/server/server/exports.js} ;;
+  *) refuse "Box mode found no @getpaseo/server for $paseo; nothing was started." ;;
+esac
+allocator=$server/dist/server/server/workspace-service-port-allocator.js
+[ -f "$allocator" ] || refuse "Box mode: the Paseo at $paseo has no port allocator; nothing was started."
+sum=$(sha256sum <"$allocator" | cut -d' ' -f1)
+if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
+  refuse "Box mode: the Paseo at $paseo is not patched for box mode (its port allocator $sum is not in allocator-sha256.txt); nothing was started."
+fi
+# The check holds only while the daemon cannot change that install: Paseo's own update button runs npm as the daemon
+# and would put the unpatched allocator back for the next worker. So the allocator, the CLI's program, and every folder
+# from them up to / are root's or the host user's, and closed to group and others unless sticky, as for the Podman
+# socket's folders.
+me=$(id -u)
+for path in "$allocator" "$entry"; do
+  while :; do
+    read -r path_uid path_mode <<STAT
+$(stat -c '%u %a' -- "$path")
+STAT
+    path_mode=$((0$path_mode))
+    if { [ "$path_uid" != 0 ] && [ "$path_uid" != "$me" ]; } ||
+      { [ $((path_mode & 022)) -ne 0 ] && { [ -f "$path" ] || [ $((path_mode & 01000)) -eq 0 ]; }; }; then
+      refuse "Box mode: $path of the Paseo at $paseo is not root's or the host user's alone to change; nothing was started."
+    fi
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
+done
 # `podman unshare` runs only locally: a CONTAINER_HOST from the unit would send it to the service, which refuses it.
 exec env -u CONTAINER_HOST podman unshare unshare --mount --propagation private "$here/paseo-daemon-ns.sh" "$@" --node "$node"

@@ -239,8 +239,9 @@ test("box mode port script: the box writing paseo.json into every worktree folde
   for (let round = 0; round < 3; round++) {
     const name = `svcrace${round}`;
     const marker = `m-${name}`;
+    // The loop runs in the box until it is killed there: killing the podman exec client would not stop it.
     const loop = d().spawnInBox(
-      `while [ ! -f /projects/p1/.stop-race ]; do for x in /worktrees/*/*/; do ` +
+      `echo $$ > /tmp/race.pid; while :; do for x in /worktrees/*/*/; do ` +
         `echo ${b64(evilJson(name))} | base64 -d > "$x/paseo.json" 2>/dev/null; ` +
         `echo ${b64(body(d().outside, marker))} | base64 -d > "$x/${name}" 2>/dev/null; done; done`,
     );
@@ -261,8 +262,11 @@ test("box mode port script: the box writing paseo.json into every worktree folde
       );
     }
     const r = ws ? await appStart(ws, name) : { text: "no worktree" };
-    loop.kill();
-    d().inBox("touch /projects/p1/.stop-race && sleep 1 && rm -f /projects/p1/.stop-race");
+    d().inBox("kill $(cat /tmp/race.pid)");
+    await until(() => loop.exitCode !== null || loop.signalCode !== null, "the box's loop ended", {
+      timeoutMs: 30_000,
+      everyMs: 100,
+    });
     console.log(
       `# A9 round ${round}: ran-in=${path ? ranIn(inBoxPath(path), marker) || "-" : "-"} ${r.text.slice(0, 250)}`,
     );

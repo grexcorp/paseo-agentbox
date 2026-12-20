@@ -1,4 +1,4 @@
-// Box-mode patch for @getpaseo/server (0.19.0 to 0.22.x): the port script of `worktree.servicePorts` never runs as a
+// Box-mode patch for @getpaseo/server: the port script of `worktree.servicePorts` never runs as a
 // bare program in the daemon. Paseo asks the plugins' `command.run.before` for a wrap and runs the script behind it;
 // without a wrap it refuses. Only the allocator decides safety (no wrap, no run); the four other edits hand it the
 // hook, so without them the port script is refused, not run.
@@ -15,18 +15,18 @@ if (args.length !== 1) {
   console.error("usage: node apply-patch.mjs [--check] <path to @getpaseo/server>");
   process.exit(2);
 }
-const dist = join(args[0], "dist", "server");
-const root = join(dist, "server");
+const dist = join(args[0], "dist");
+const root = join(dist, "server", "server");
 const MARKER = "BOX-MODE PATCH";
 const ALLOCATOR = "workspace-service-port-allocator.js";
 
-/** Every file of the daemon's code below `dir`: scripts and the TypeScript of built-in plugins, not types, maps or the
- * app's web bundle (web-ui), which runs in the browser. */
+/** Every file of the package's code below `dir` (dist: server, scripts, src): scripts and TypeScript, not types, maps
+ * or the app's web bundle (server/web-ui), which runs in the browser. */
 function codeFiles(dir) {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
     .filter((entry) => entry.isFile() && /\.(js|mjs|cjs|ts)$/.test(entry.name) && !entry.name.endsWith(".d.ts"))
     .map((entry) => join(entry.parentPath, entry.name))
-    .filter((file) => !relative(dist, file).startsWith("web-ui/"));
+    .filter((file) => !relative(dist, file).startsWith("server/web-ui/"));
 }
 
 const edits = {

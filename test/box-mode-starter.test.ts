@@ -11,6 +11,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -57,23 +58,37 @@ function makeSocket(path: string): string {
   return path;
 }
 
-/**
- * A Paseo install under `dir` as npm -g lays it out (lib/node_modules/@getpaseo/{cli,server}), its server holding the
- * files the patch changes, patched with apply-patch.mjs unless `patched` is false. Returns the `paseo` program.
- */
-function paseoInstall(dir: string, patched = true): string {
-  const scope = join(dir, "lib", "node_modules", "@getpaseo");
-  const server = join(scope, "server");
+/** The server package's files the starter and node read: its package.json (exports) and the module it names. */
+function serverPackage(server: string): void {
+  writeFileSync(
+    join(server, "package.json"),
+    JSON.stringify({ name: "@getpaseo/server", type: "module", exports: { ".": "./dist/server/server/exports.js" } }),
+  );
+  writeFileSync(join(server, "dist", "server", "server", "exports.js"), "export {};\n");
+}
+
+/** Copies of the files the patch changes into `server`, patched with apply-patch.mjs unless `patched` is false. */
+function serverFiles(server: string, patched: boolean): void {
   for (const file of PATCHED_FILES) {
     const to = join(server, "dist", "server", "server", file);
     mkdirSync(dirname(to), { recursive: true });
     copyFileSync(join(ROOT, "node_modules", "@getpaseo", "server", "dist", "server", "server", file), to);
   }
-  writeFileSync(join(server, "package.json"), "{}\n");
+  serverPackage(server);
   if (patched) {
     const r = spawnSync(process.execPath, [APPLY_PATCH, server], { encoding: "utf8" });
     assert.equal(r.status, 0, r.stdout + r.stderr);
   }
+}
+
+/**
+ * A Paseo install under `dir` as npm -g lays it out (lib/node_modules/@getpaseo/{cli,server}), its server holding the
+ * files the patch changes, patched unless `patched` is false. Returns the `paseo` program.
+ */
+function paseoInstall(dir: string, patched = true): string {
+  const scope = join(dir, "lib", "node_modules", "@getpaseo");
+  serverFiles(join(scope, "server"), patched);
+  mkdirSync(join(scope, "cli", "dist", "chunks"), { recursive: true });
   const paseo = join(scope, "cli", "bin", "paseo");
   mkdirSync(dirname(paseo), { recursive: true });
   writeFileSync(paseo, "#!/bin/sh\nexit 1\n");
@@ -114,7 +129,7 @@ function start(
     ["--home", join(dir, "home"), "--root", join(dir, "projects"), "--paseo", paseoAt(dir), ...socket],
     {
       encoding: "utf8",
-      env: { PATH: `${bin}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys },
+      env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys },
     },
   );
   return { status: r.status, stderr: r.stderr, podmanCalled: existsSync(marker) };
@@ -276,17 +291,56 @@ test("starter: a paseo with no @getpaseo/server beside it refuses the start, not
   assert.equal(r.podmanCalled, false);
 });
 
+test("starter: an unpatched server node finds before a patched one refuses the start, as node would load it, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    // Node looks in node_modules beside the CLI's code first: a server left there is the one the daemon would run.
+    serverFiles(
+      join(dir, "lib", "node_modules", "@getpaseo", "cli", "dist", "node_modules", "@getpaseo", "server"),
+      false,
+    );
+    return paseo;
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(r.stderr, /^Box mode: the Paseo at \S+ is not patched for box mode \(its port allocator [0-9a-f]{64} /m);
+  assert.equal(r.podmanCalled, false);
+});
+
+test("starter: a Paseo whose server has no port allocator refuses the start with its sentence alone, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    rmSync(
+      join(
+        dir,
+        "lib",
+        "node_modules",
+        "@getpaseo",
+        "server",
+        "dist",
+        "server",
+        "server",
+        "workspace-service-port-allocator.js",
+      ),
+    );
+    return paseo;
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(r.stderr, /^Box mode: the Paseo at \S+ has no port allocator; nothing was started\.\n$/);
+  assert.equal(r.podmanCalled, false);
+});
+
 for (const [what, at] of [
   ["the port allocator", "dist/server/server/workspace-service-port-allocator.js"],
   ["its folder", "dist/server/server"],
   ["the folder of the package", "."],
   ["the folder the packages lie in", ".."],
+  ["the CLI's program", "../cli/bin/paseo"],
 ] as const) {
   test(`starter: a patched Paseo where others may change ${what} refuses the start, as Paseo's update would undo the patch, nothing started`, () => {
     const r = start(GOOD, A_SOCKET, (dir) => {
       const paseo = paseoInstall(dir);
       const path = join(dir, "lib", "node_modules", "@getpaseo", "server", at);
-      chmodSync(path, at.endsWith(".js") ? 0o646 : 0o757);
+      chmodSync(path, 0o757);
       return paseo;
     });
     assert.equal(r.status, REFUSED);

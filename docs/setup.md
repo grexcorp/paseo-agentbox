@@ -228,7 +228,9 @@ Environment=AGENT_VAULT_BOX_STARTER=/usr/local/bin/box-enter
 
 The value is an absolute path. With it, the plugin starts every agent (each open, also to read the history), every
 terminal (also the scripts and services of `paseo.json`, which Paseo starts as terminals, and a terminal without a
-command, where Paseo starts the daemon's shell) and every worktree setup and teardown command of `paseo.json` as:
+command, where Paseo starts the daemon's shell), every worktree setup and teardown command of `paseo.json`, and, with
+Paseo patched for box mode ([Box mode: a Paseo patched for it](#box-mode-a-paseo-patched-for-it)), every
+`portScript` with the service's name, the workspace ID, the branch and the folder as its arguments, as:
 
 ```text
 <starter> --wrap -- <command> <args>...
@@ -331,11 +333,15 @@ the patch as `box-mode/apply-patch.mjs`:
 3. Restart the daemon through box mode's starter.
 
 The patch changes five files of `@getpaseo/server` (the allocator, and four that hand it the hook) and writes nothing
-unless every anchor fits exactly and the allocator is the only file of the server's code that names `portScript`. It
-fits Paseo 0.19.0 to 0.22.x. The starter checks the allocator's sha256 against `box-mode/allocator-sha256.txt` at each
-start and otherwise prints "Box mode: the Paseo at <paseo> is not patched for box mode (…); nothing was started." and
-exits 78. Paseo's update button cannot update a Paseo the daemon cannot change: it shows npm's error, and you update
-Paseo yourself (steps 2 and 3).
+unless every anchor fits exactly and the allocator is the only file of the package's code that names `portScript`. It
+fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
+`box-mode/allocator-sha256.txt`, and who may change it and the CLI; otherwise it prints one sentence, exits 78 and
+starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: it shows npm's
+error, and you update Paseo yourself (steps 2 and 3).
+
+A port script runs only behind the plugin's wrap, which the [hardened starter](#hardened-starter-optional) gives
+(`AGENT_VAULT_BOX_STARTER` in the daemon's environment). Box mode's starter gives the daemon a fixed environment
+without that variable, so today every port script is refused in box mode, with the error shown in the app.
 
 ## Box mode: Podman over its socket
 

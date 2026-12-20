@@ -20,7 +20,7 @@ const FILES = [
   "bootstrap.js",
 ];
 
-/** A copy of the five files under a fresh @getpaseo/server folder; `extra` adds files below dist/server. */
+/** A copy of the five files under a fresh @getpaseo/server folder; `extra` adds files below dist. */
 function server(extra: Record<string, string> = {}): string {
   const dir = mkdtempSync(join(tmpdir(), "apply-patch-"));
   for (const file of FILES) {
@@ -29,7 +29,7 @@ function server(extra: Record<string, string> = {}): string {
     copyFileSync(join(ROOT, "node_modules", "@getpaseo", "server", "dist", "server", "server", file), to);
   }
   for (const [file, text] of Object.entries(extra)) {
-    const to = join(dir, "dist", "server", file);
+    const to = join(dir, "dist", file);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, text);
   }
@@ -53,8 +53,8 @@ function allocatorSum(dir: string): string {
 
 test("apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows", () => {
   const dir = server({
-    "web-ui/bundle.js": "const s = { portScript: 1 };\n",
-    "server/types.d.ts": "portScript: string;\n",
+    "server/web-ui/bundle.js": "const s = { portScript: 1 };\n",
+    "server/server/types.d.ts": "portScript: string;\n",
   });
   const r = patch(dir);
   assert.equal(r.status, 0, r.out);
@@ -63,7 +63,13 @@ test("apply-patch: it fits the devDependency's Paseo, and the patched allocator 
 });
 
 test("apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written", () => {
-  for (const file of ["utils/run-port.js", "builtin-plugins/x/index.server.ts", "server/other.mjs"]) {
+  for (const file of [
+    "server/utils/run-port.js",
+    "server/builtin-plugins/x/index.server.ts",
+    "server/server/other.mjs",
+    "scripts/supervisor.js",
+    "src/server/run-port.ts",
+  ]) {
     const dir = server({ [file]: "export const run = (o) => exec(o.portScript);\n" });
     const before = texts(dir);
     const r = patch(dir);

@@ -181,8 +181,8 @@ holds for a program of the project or a worktree, for the shell, `perl`, `python
 named like the service, in the project, a worktree (also of a branch that carries it), a folder of the box opened as a
 project, after the box swapped `paseo.json` (rename, link, hard link, the worktree folder itself, while a worktree is
 made, after the app saved it), and for an agent that makes a workspace and starts the service through Paseo's tools.
-A legitimate port script still runs, in the box, and its port reaches the service; worktrees are made, archived and
-restored as before.
+Behind a wrap into the box (in the tests a stand-in plugin's; in box mode the plugin's hardened starter), a legitimate
+port script runs there and its port reaches the service; worktrees are made, archived and restored as before.
 
 **Test:**
 
@@ -191,9 +191,9 @@ restored as before.
   refused, and the program never runs", "box mode project code: a service whose portScript is the shell is refused,
   and the project's file named like the service never runs" in `test/box-mode/project-code.test.ts`
 - "box mode port script: a legitimate portScript runs in the box and its port reaches the service", "box mode port
-  script: a service without portScript still starts", and for each of `sh`, `/bin/sh`, `/bin/bash`, `perl`, `python3`
-  and node "box mode port script: <it> as portScript with a project file named like the service never runs it in the
-  daemon" in `test/box-mode/portscript.test.ts`
+  script: a service without portScript still starts", "box mode port script: sh as portScript with a project file
+  named like the service never runs it in the daemon" (also abs-sh, abs-bash, perl, python3 and node in place of sh)
+  in `test/box-mode/portscript.test.ts`
 - In `test/box-mode/portscript-paths.test.ts`: "box mode port script: an agent that starts the service itself through
   start_workspace_script never runs it in the daemon", "box mode port script: a worktree of a branch with a committed
   attack never runs it in the daemon", "box mode port script: an agent's create_workspace worktree of that branch and
@@ -231,18 +231,25 @@ linked folder: no link on a data root is followed.
 ### BM14
 
 The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
-its port allocator is in `box-mode/allocator-sha256.txt`, and the allocator and every folder above it are root's or the
-host user's, closed to group and others unless sticky. Otherwise, and when it finds no `@getpaseo/server` for the
-`paseo` it is given, it prints one sentence, exits 78 and starts nothing (podman is not called). The patch writes
-nothing unless all its anchors fit and the allocator is the only file of the server's code that names `portScript`.
+the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`, and the allocator, the CLI's program
+and every folder above them are root's or the host user's, closed to group and others unless sticky. Otherwise, and
+when it finds no `@getpaseo/server` or no allocator for the `paseo` it is given, it prints one sentence, exits 78 and
+starts nothing (podman is not called). The patch writes nothing unless all its anchors fit and the allocator is the
+only file of the package's code (`dist`, without types and the app's web bundle) that names `portScript`.
 
 **Test:**
 
 - "starter: a Paseo whose port allocator is not patched for box mode refuses the start with its sentence, nothing
-  started", "starter: a paseo with no @getpaseo/server beside it refuses the start, nothing started" in
+  started", "starter: a paseo with no @getpaseo/server beside it refuses the start, nothing started", "starter: an
+  unpatched server node finds before a patched one refuses the start, as node would load it, nothing started",
+  "starter: a Paseo whose server has no port allocator refuses the start with its sentence alone, nothing started" in
   `test/box-mode-starter.test.ts`
 - "starter: a patched Paseo where others may change the port allocator refuses the start, as Paseo's update would undo
-  the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in) in
-  `test/box-mode-starter.test.ts`
+  the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in, the CLI's
+  program) in `test/box-mode-starter.test.ts`
+- "apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows",
+  "apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written",
+  "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written" in
+  `test/box-mode-apply-patch.test.ts`
 - "starter: a CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally" in
   `test/box-mode-starter.test.ts` (a patched Paseo starts)
