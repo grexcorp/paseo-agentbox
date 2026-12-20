@@ -614,8 +614,9 @@ made only where nothing else is and not for a name Claude would shorten (each a 
 leaves its link, which still points only into the box's home, until *Delete Box* with data.
 
 In box mode (`AGENT_VAULT_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
-Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and
-outside box mode never; the box command never gets it. *Create Box*, and *Delete Box* with data, first check the box
+Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and with
+it the daemon's `HOME` (`BOX_MODE_PODMAN_ENV`: rootless Podman fails without a folder for its configuration), and
+outside box mode neither; the box command never gets it. *Create Box*, and *Delete Box* with data, first check the box
 homes' folder: an absolute folder reached without links, neither the daemon's `HOME`, Paseo's home, the data folder
 nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes' folder out), nor in or above one; else the
 job ends as *could not start* with nothing made, removed or run. A project folder must lie inside a data root and
@@ -687,7 +688,7 @@ in it too, within the job's limit.
 - "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step;
-  Podman gets CONTAINER_HOST" (`test/built-in-boxes.test.ts`)
+  Podman gets CONTAINER_HOST and HOME" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo's uploads nor a CA file in it"
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Paseo's worktrees folder is mounted only where the data roots' rules hold: in a data root
@@ -720,8 +721,8 @@ in it too, within the job's limit.
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Set Up Again under a box homes' folder that names the projects' root mounts no project folder as the
   home and runs nothing" (`test/built-in-boxes.test.ts`)
-- "B29: CONTAINER_HOST reaches the built-in Podman way only in box mode, and only as unix:// with an absolute path"
-  (`test/built-in-boxes.test.ts`)
+- "B29: CONTAINER_HOST and HOME reach the built-in Podman way only in box mode, and only with CONTAINER_HOST as
+  unix:// with an absolute path" (`test/built-in-boxes.test.ts`)
 - "B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays"
   (`test/boxes.view.test.ts`)
 

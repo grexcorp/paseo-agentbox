@@ -48,6 +48,9 @@ export const PASEO =
   moved?.paseo ?? join(ROOT, "node_modules", ".box-mode-paseo", "node_modules", "@getpaseo", "cli", "bin", "paseo");
 // A small image, pinned by digest (busybox 1.37, its multi-platform index) so a new push under the tag changes nothing.
 const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
+/** node 22 on Alpine, its multi-platform index, pinned by digest: for a box the stand-in agent runs in, with the box's node. */
+export const NODE_IMAGE =
+  "docker.io/library/node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400";
 // `--user 1000` in a `--userns=nomap` box: on disk subuid start + 1000. Only the setup of these tests names it; the
 // starter is never told a uid and derives it from the owner on disk.
 export const BOX_USER = "1000:1000";

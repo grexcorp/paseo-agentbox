@@ -69,7 +69,8 @@ environment names lists and manages the boxes
 contract); without one, the plugin lists its own rootless Podman boxes and builds their image from its own
 Containerfile after asking
 ([Built-in boxes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#built-in-boxes-no-box-command),
-also which agents are tested in it).
+also which agents are tested in it). Built-in boxes are tested on Linux with rootless Podman only; other systems are
+untested.
 
 ## Box mode
 

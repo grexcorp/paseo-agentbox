@@ -1003,7 +1003,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       launchWrap.mode().catch((): StarterMode => ({ kind: "refused", reason: logLine`the check could not run` })),
       boxImage.read(),
     ]);
-    return { ...list, jobs: boxActions.list(), starter: starterLine(mode), image };
+    // In built-in mode the Stage 1 line shows only with the box list, which runs the same Podman check as each start:
+    // with a Podman the check refuses nothing starts, and the tab says there is no box overview instead.
+    const starter = mode.kind === "builtIn" && !list.available ? null : starterLine(mode);
+    return { ...list, jobs: boxActions.list(), starter, image };
   });
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the argv

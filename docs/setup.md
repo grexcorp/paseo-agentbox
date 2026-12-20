@@ -237,7 +237,12 @@ does, and waits for it (a few minutes); a terminal shows that the box is being c
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
 working folder is the box's home. A start from a folder outside the project's folder starts nothing and says why in
 one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
-Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS7, B33).
+Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS7, B33). With it, the *Boxes* tab
+shows the Stage 1 boundary along with the box list: the own starter, the plugin and Paseo belong to the same user
+(invariant LW4). Other plugins with a wrapper of their own: [below](#hardened-starter-optional).
+
+Built-in boxes are tested on Linux with rootless Podman only; other systems (macOS, Windows, Podman Desktop) are
+untested.
 
 It needs Podman 4.2.0 or later: the image build passes `--pull=newer`, which `podman build` takes from that
 version on; an older Podman refuses it and every build fails.
@@ -335,7 +340,6 @@ version on; an older Podman refuses it and every build fails.
   fails ends it as *build failed* and leaves the box as it was. The whole job may take the build's 30 minutes and a
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.
-- **Not yet:** a running agent or terminal does not stop a *Set Up Again* or a *Delete Box* yet.
 - **No profile and memory** block: the built-in way has no profiles.
 
 Without `podman` on the `PATH` the tab says *No box overview on this host*, with no log line. With
@@ -381,10 +385,10 @@ variables, never their values (invariants AI1 to AI3, `server/agent-instructions
 `PREVIEW_URL` and leaves the port to the host, so a starter that gives a box a preview sets that variable.
 
 **Other plugins with a wrapper of their own.** Paseo lets one plugin wrap a start: the first plugin, by plugin ID, that
-sets a wrap owns it, and a later plugin that sets a different one fails the start. With a starter named, a plugin
-with its own wrapper therefore stops agents, terminals and worktree commands in either order; turn it off on this
-host. What Agent Vault refuses, where the tab shows it, and that a plugin without a wrap changes nothing: invariant
-LW5.
+sets a wrap owns it, and a later plugin that sets a different one fails the start. With a starter named, and in
+built-in mode, a plugin with its own wrapper therefore stops agents, terminals and worktree commands in either order;
+turn it off on this host. What Agent Vault refuses, where the tab shows it, and that a plugin without a wrap changes
+nothing: invariant LW5.
 
 ## Paseo CLI
 
@@ -571,9 +575,11 @@ twice, lies in or above `PASEO_HOME` (the daemon's `HOME` in box mode), or lies 
 `AGENT_VAULT_BOX_HOMES`; by that variable the plugin knows it runs in box mode. Without `--box-homes` the plugin does
 not know it and *Create Box* fails, as the daemon cannot run Podman itself.
 
-- **Podman.** The plugin's own Podman calls get `CONTAINER_HOST` from the daemon's environment, only in box mode and
-  only as `unix://` with an absolute path, so the box list, the actions and the image build go over the socket
-  ([Box mode: Podman over its socket](#box-mode-podman-over-its-socket)). Outside box mode they never get it.
+- **Podman.** The plugin's own Podman calls, and its own starter's, get `CONTAINER_HOST` from the daemon's
+  environment, only in box mode and only as `unix://` with an absolute path, so the box list, the actions, the image
+  build and every start go over the socket
+  ([Box mode: Podman over its socket](#box-mode-podman-over-its-socket)). With it they get the daemon's `HOME`
+  (Paseo's home), below which rootless Podman looks for its configuration. Outside box mode they get neither.
 - **The project folder** must lie in a data root (not be one), and not in the box homes' folder; else *Create Box*
   fails as *no project folder*. The other rules for the folder stay.
 - **Worktrees.** Paseo's worktrees folder of a project is mounted only under the rules of the data roots: it lies in

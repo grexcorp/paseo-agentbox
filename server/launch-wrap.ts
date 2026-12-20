@@ -96,9 +96,13 @@ export function starterMode(
   return { kind: "refused", reason: logLine`${outside(value)} cannot start (${outside(check.code)})` };
 }
 
-/** The line the Boxes tab shows for a mode: null without a starter. */
+/**
+ * The line the Boxes tab shows for a mode: null without a starter. Built-in mode shows the Stage 1 boundary: its own
+ * starter is the plugin's, the daemon user's, never hardened.
+ */
 export function starterLine(mode: StarterMode): StarterLine | null {
-  if (mode.kind === "none" || mode.kind === "builtIn") return null;
+  if (mode.kind === "none") return null;
+  if (mode.kind === "builtIn") return "boundary";
   if (mode.kind === "refused") return "refused";
   return mode.hardened ? "hardened" : "boundary";
 }

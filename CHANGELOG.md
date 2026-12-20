@@ -33,7 +33,9 @@
   Each start in a worktree links the chat history of its working folder, so Paseo shows, resumes and rewinds those
   chats too; *Delete Box* with the chats removes every history link into the box's home.
   A start from a folder outside the project and that worktrees folder starts nothing (invariants LW3, OS1 to OS7,
-  B29, B30, B32, B33). Without Podman on the PATH nothing changes.
+  B29, B30, B32, B33). Without Podman on the PATH nothing changes. The *Boxes* tab shows the Stage 1 boundary in
+  built-in mode, with the note on plugins with a wrapper of their own (invariant LW4). Built-in boxes are tested on
+  Linux with rootless Podman only; other systems are untested.
 - Box mode: `box-mode/setup.sh on` sets up box mode in one call, as the host user and without root: it checks the
   host first and changes nothing when a check fails, then copies the starter and the CLI wrapper into a folder of
   the host user's, patches Paseo, writes the user units (daemon, Podman service, updater), stops the old unit, makes
@@ -54,7 +56,8 @@
 - Box mode: *Create Box* and *Delete Box* work without a box command. The starter's new `--box-homes <data root>`
   names the folder for the boxes' homes (one of its `--root`s, never in or above `PASEO_HOME` or another root, and
   never writable by Paseo's git) and tells the plugin
-  it runs in box mode; the plugin's own Podman calls then go over the socket (`CONTAINER_HOST`, only as `unix://`).
+  it runs in box mode; the plugin's own Podman calls then go over the socket (`CONTAINER_HOST`, only as `unix://`),
+  with the daemon's `HOME`, without which rootless Podman fails.
   The daemon makes and removes a box's home itself, with no `podman unshare` and no rights step; a project folder
   must lie in a data root; boxes get neither Paseo's uploads (Paseo keeps them only in `PASEO_HOME`) nor a CA file
   where a box writes. The proxy's CA reaches a box as a copy of the host user's beside the Podman socket, written by a

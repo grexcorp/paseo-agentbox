@@ -43,8 +43,9 @@ export const BOX_TEXTS = {
   noOverview: "No box overview on this host",
   noOverviewHint: "The daemon has no box command set, or it did not answer; the daemon log says which.",
   /**
-   * The line about the hardened starter (`AGENT_VAULT_BOX_STARTER`), by `BoxesResult.starter`: what the boxes protect
-   * on this computer in plain words first, the reason behind it as the hint.
+   * The line about the box starter (`AGENT_VAULT_BOX_STARTER`, or the plugin's own in built-in mode), by
+   * `BoxesResult.starter`: what the boxes protect on this computer in plain words first, the reason behind it as the
+   * hint.
    */
   starter: {
     hardened: {

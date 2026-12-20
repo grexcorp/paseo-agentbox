@@ -441,8 +441,9 @@ What it does not close:
   anchors fit exactly; the box mode tests run it against the devDependency's Paseo, and the upstream watch reads
   each new version's changes to those files.
 - Another plugin's wrap. The patched allocator runs a port script behind any wrap a plugin gives, not only the way
-  into the box. With the hardened starter named, the plugin refuses a start another plugin wrapped first (invariant
-  LW5); without it, another plugin's wrap stands. A plugin runs in the daemon and is trusted as such.
+  into the box. With the hardened starter named, and in built-in mode, the plugin refuses a start another plugin
+  wrapped first (invariant LW5); otherwise another plugin's wrap stands. A plugin runs in the daemon and is trusted as
+  such.
 - A worker of the daemon that runs on after Paseo was changed on disk under it: Paseo's supervisor restarts a worker
   from the files on disk. Restart the daemon through the starter after every change to Paseo.
 

@@ -9,7 +9,15 @@ import { CREATE_MISSING, CREATING_FILE, creationMark, JOB_FILE, SESSIONS_FOLDER 
 import { boxStateFolder, inside, transcriptsInBox, type BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { BOX_HOME, BOX_USER, boxHomesFolder, containerName, PODMAN, podmanOwnVariables } from "./podman-boxes";
+import {
+  BOX_HOME,
+  BOX_MODE_PODMAN_ENV,
+  BOX_USER,
+  boxHomesFolder,
+  containerName,
+  PODMAN,
+  podmanOwnVariables,
+} from "./podman-boxes";
 import { checkProgram, type FileFacts } from "./program-check";
 import { RpcError } from "./stop";
 
@@ -105,7 +113,10 @@ export interface OwnStarterStart {
    * in a worktree); null otherwise.
    */
   transcripts: string | null;
-  /** In box mode: Podman reaches the host user's service over `CONTAINER_HOST` (`podmanOwnVariables`). */
+  /**
+   * In box mode: Podman reaches the host user's service over `CONTAINER_HOST` and gets `HOME`
+   * (`BOX_MODE_PODMAN_ENV`, `podmanOwnVariables`).
+   */
   containerHost: boolean;
 }
 
@@ -163,6 +174,7 @@ import { isAbsolute, join } from "node:path";
 
 const BOX_USER = ${JSON.stringify(BOX_USER)};
 const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
+const BOX_MODE_ENV = ${JSON.stringify(BOX_MODE_PODMAN_ENV)};
 const SESSION_PID_PREFIX = ${JSON.stringify(SESSION_PID_PREFIX)};
 const SESSIONS_FOLDER = ${JSON.stringify(SESSIONS_FOLDER)};
 const JOB_FILE = ${JSON.stringify(JOB_FILE)};
@@ -219,9 +231,9 @@ const options = parse(process.argv.slice(2));
 if (options === null) fail("usage", 2);
 const { podman, container, state, workdir, transcripts, command } = options;
 
-/** Podman's own environment: only the variables the box command gets, and CONTAINER_HOST in box mode. */
+/** Podman's own environment: only the variables the box command gets, and in box mode the socket and HOME. */
 const podmanEnv = {};
-for (const name of [...PODMAN_ENV, ...(options.containerHost ? ["CONTAINER_HOST"] : [])])
+for (const name of [...PODMAN_ENV, ...(options.containerHost ? BOX_MODE_ENV : [])])
   if (process.env[name] !== undefined) podmanEnv[name] = process.env[name];
 /** The session's: Podman's, and the named variables, which \`--env=NAME\` takes from it into the box. */
 const sessionEnv = { ...podmanEnv };

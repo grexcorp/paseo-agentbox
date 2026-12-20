@@ -85,7 +85,11 @@ function box(): Box {
 }
 
 /** The starter's arguments for `b`, as the plugin makes them, then `command`. */
-function argv(b: Box, command: string[], over: { env?: string[]; transcripts?: string | null } = {}): string[] {
+function argv(
+  b: Box,
+  command: string[],
+  over: { env?: string[]; transcripts?: string | null; containerHost?: boolean } = {},
+): string[] {
   const wrap = ownStarterWrap({
     node: process.execPath,
     script: b.script,
@@ -95,7 +99,7 @@ function argv(b: Box, command: string[], over: { env?: string[]; transcripts?: s
     workdir: b.work,
     env: over.env ?? ["AGENT_VAULT_PROXY"],
     transcripts: over.transcripts ?? null,
-    containerHost: false,
+    containerHost: over.containerHost ?? false,
   });
   return [...wrap.slice(1), ...command];
 }
@@ -140,6 +144,24 @@ test("OS1: the session runs in the box with Podman's fixed options, in the worki
   assert.equal(runs[1]!.env.AGENT_VAULT_PROXY, SECRET, "Podman takes the named value from its environment");
   assert.equal(runs[0]!.env.AGENT_VAULT_PROXY, undefined, "`start` gets no session variable");
   assert.deepEqual(sessions(b), [], "the session file is gone after the end");
+});
+
+test("OS1: in box mode Podman gets the socket and the daemon's HOME, where rootless Podman finds its configuration, and no other of the daemon's own", () => {
+  const b = box();
+  const socket = `unix://${join(b.dir, "podman.sock")}`;
+  const out = spawnSync(process.execPath, argv(b, ["true"], { containerHost: true }), {
+    env: { ...b.env, CONTAINER_HOST: socket },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.equal(out.status, 0, out.stderr);
+  const runs = b.runs();
+  assert.ok(runs.length >= 2);
+  for (const { env } of runs) {
+    assert.equal(env.CONTAINER_HOST, socket);
+    assert.equal(env.HOME, b.env.HOME);
+    assert.equal(env.PASEO_HOME, undefined);
+  }
 });
 
 test("OS1: with a terminal as its input the session gets `-t`", { skip: !existsSync("/usr/bin/script") }, () => {
