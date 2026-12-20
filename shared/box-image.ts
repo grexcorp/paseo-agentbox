@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "./box-actions";
+import { BUILD_FAILED, OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, STOPPED_WITH_PLUGIN } from "./box-actions";
 
 /*
  * The box image of the built-in Podman way, as the boxes answer shows it: whether the image of this plugin version
@@ -19,6 +19,8 @@ export const IMAGE_JOB_FAILURES = [
   "ended by a signal",
   "could not start",
   STOPPED_WITH_PLUGIN,
+  OWN_CONTAINERFILE_INVALID,
+  OWN_BUILD_FAILED,
 ] as const;
 export type ImageJobFailure = (typeof IMAGE_JOB_FAILURES)[number];
 
@@ -34,11 +36,13 @@ export const imageJobSchema = z.object({
 export type ImageJob = z.output<typeof imageJobSchema>;
 
 /**
- * The image line of the boxes answer, only in built-in mode with Podman on the PATH: `present` whether the image of
- * this plugin version exists (null when Podman could not say), `job` the latest build since the plugin started.
+ * The image line of the boxes answer, only in built-in mode with Podman on the PATH: `present` whether the image boxes
+ * start from exists (null when Podman could not say), `own` whether that is the image of the host's own Containerfile
+ * built on the plugin's, `job` the latest build since the plugin started.
  */
 export const boxImageSchema = z.object({
   present: z.boolean().nullable(),
+  own: z.boolean(),
   job: imageJobSchema.nullable(),
 });
 export type BoxImageLine = z.output<typeof boxImageSchema>;

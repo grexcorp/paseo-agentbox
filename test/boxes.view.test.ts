@@ -2309,23 +2309,23 @@ test("B28: the image line shows only in built-in mode with a list, says whether 
     answer([box("web-shop")], { image, ...patch });
   // A box command (no image line), no list, or still reading: no line.
   assert.equal(imageLine(withImage(null), false), null);
-  assert.equal(imageLine(withImage({ present: true, job: null }, { available: false }), false), null);
+  assert.equal(imageLine(withImage({ present: true, own: false, job: null }, { available: false }), false), null);
   assert.equal(imageLine(READING, false), null);
   assert.equal(imageLine(FAILED, false), null);
 
-  assert.deepEqual(imageLine(withImage({ present: false, job: null }), false), {
+  assert.deepEqual(imageLine(withImage({ present: false, own: false, job: null }), false), {
     label: T.label,
     hint: T.missing,
     tone: "warning",
     button: { label: T.build, disabled: false },
   });
-  assert.deepEqual(imageLine(withImage({ present: true, job: null }), false), {
+  assert.deepEqual(imageLine(withImage({ present: true, own: false, job: null }), false), {
     label: T.label,
     hint: T.present,
     tone: "neutral",
     button: { label: T.buildAgain, disabled: false },
   });
-  assert.equal(imageLine(withImage({ present: null, job: null }), false)?.hint, T.unknown);
+  assert.equal(imageLine(withImage({ present: null, own: false, job: null }), false)?.hint, T.unknown);
 });
 
 test("B28: while a build runs or its call is under way the line says so and its button is disabled; the list is read fast meanwhile", () => {
@@ -2337,11 +2337,11 @@ test("B28: while a build runs or its call is under way the line says so and its 
     tone: "neutral",
     button: { label: T.buildingButton, disabled: true },
   };
-  assert.deepEqual(imageLine(answer([], { image: { present: false, job: running } }), false), building);
-  assert.deepEqual(imageLine(answer([], { image: { present: true, job: null } }), true), building);
-  assert.equal(pollMs(answer([], { image: { present: false, job: running } }), NO_TAB_STATE), 2_000);
+  assert.deepEqual(imageLine(answer([], { image: { present: false, own: false, job: running } }), false), building);
+  assert.deepEqual(imageLine(answer([], { image: { present: true, own: false, job: null } }), true), building);
+  assert.equal(pollMs(answer([], { image: { present: false, own: false, job: running } }), NO_TAB_STATE), 2_000);
   const done = { ...running, state: "done" as const, endedAt: iso(CHECKED) };
-  assert.equal(pollMs(answer([], { image: { present: true, job: done } }), NO_TAB_STATE), 60_000);
+  assert.equal(pollMs(answer([], { image: { present: true, own: false, job: done } }), NO_TAB_STATE), 60_000);
 });
 
 test("B28: a failed build says why in plain words by its fixed reason, in the danger tone, and offers the build again", () => {
@@ -2349,7 +2349,7 @@ test("B28: a failed build says why in plain words by its fixed reason, in the da
   for (const reason of IMAGE_JOB_FAILURES) {
     const job = { state: "failed" as const, reason, startedAt: iso(CHECKED), endedAt: iso(CHECKED) };
     for (const present of [true, false, null]) {
-      const line = imageLine(answer([], { image: { present, job } }), false);
+      const line = imageLine(answer([], { image: { present, own: false, job } }), false);
       assert.equal(line?.hint, T.failed[reason]);
       assert.equal(line?.tone, "danger");
       assert.deepEqual(line?.button, { label: present === true ? T.buildAgain : T.build, disabled: false });
@@ -2391,7 +2391,7 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
     boxesView(
       PROJECTS,
       answer([box("web-shop")], {
-        image: { present: true, job: null },
+        image: { present: true, own: false, job: null },
         jobs: [job("web-shop", { action: "renew", state: "failed", reason: "build failed" })],
       }),
       NOW,
@@ -2433,5 +2433,5 @@ test("B29: in built-in mode, Delete's option names the box's chats and settings 
   });
   // Built-in mode is told by the image line, which only the built-in way's answer has.
   assert.equal(builtInBoxes(answer([box("web-shop")])), false);
-  assert.equal(builtInBoxes(answer([box("web-shop")], { image: { present: true, job: null } })), true);
+  assert.equal(builtInBoxes(answer([box("web-shop")], { image: { present: true, own: false, job: null } })), true);
 });

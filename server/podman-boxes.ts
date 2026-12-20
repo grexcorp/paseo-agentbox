@@ -3,7 +3,7 @@ import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import { previewAddress } from "../shared/boxes";
 import type { BoxCommandArgv } from "./box-command";
-import { BOX_IMAGE, IMAGE_EXISTS_ARGV, podmanImageArgv } from "./box-image";
+import { BOX_IMAGE, boxImageName, IMAGE_EXISTS_ARGV, OWN_CONTAINERFILE_NAME, podmanImageArgv } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 
 /*
@@ -209,11 +209,14 @@ export interface BoxSetup {
   port: number;
   /** The box's seccomp profile as `server/box-seccomp.ts` wrote it; every box runs with it (B31). */
   seccomp: SeccompProfilePath;
+  /** The image the box starts from: `BOX_IMAGE`, or the own image built on it (`ownImageName`). */
+  image: string;
 }
 
-/** Podman's argv that creates and starts the box `setup` names, from `BOX_IMAGE`. Pure. */
+/** Podman's argv that creates and starts the box `setup` names, from its image. Pure. */
 export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
-  const { name, project, worktrees, home, readOnly, port, seccomp } = setup;
+  const { name, project, worktrees, home, readOnly, port, seccomp, image } = setup;
+  if (!boxImageName(image)) throw new Error("not a box image");
   const paths = [
     ...(project === null ? [] : [project]),
     ...(worktrees === null ? [] : [worktrees]),
@@ -240,7 +243,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     `--volume=${home}:${BOX_HOME}`,
     ...readOnly.map(({ source, target }) => `--volume=${source}:${target}:ro`),
     `--workdir=${project ?? BOX_HOME}`,
-    BOX_IMAGE,
+    image,
   ]);
 }
 
@@ -307,18 +310,26 @@ export function podmanRemoveHomeArgv(home: string): PodmanArgv {
 }
 
 /*
- * Box mode's copy of the proxy's CA (docs/setup.md, "Box mode: built-in boxes"): no box mounts anything in Paseo's
- * home, where the plugin keeps the CA it fetched, and the daemon, the boxes' user, may change all it owns. So a short
- * helper container over the socket, as the host user (uid 0 in it), copies the CA into `proxy-ca/` beside the Podman
- * socket: a folder of the host user's that the box mode starter checks (no data root, group and others may not write
- * it, nor any folder above it). The copy is the host user's, 0644 in a folder 0755, and boxes mount it read-only.
+ * Box mode's copies of the proxy's CA and of the host's agent rules (docs/setup.md, "Box mode: built-in boxes"): no box
+ * mounts anything in Paseo's home, where the plugin keeps the CA it fetched, the daemon, the boxes' user, may change all
+ * it owns, and it may not even read the host user's own files. So a short helper container over the socket, as the
+ * host user (uid 0 in it), reads a rules file (`podmanOwnReadArgv`) and copies each text into `proxy-ca/` beside the
+ * Podman socket: a folder of the host user's that the box mode starter checks (no data root, group and others may not
+ * write it, nor any folder above it). Each copy is the host user's, 0644 in a folder 0755, and boxes mount it read-only.
  */
 
 /** The file name of the CA's copy in `caCopyFolder`. */
 export const CA_COPY_FILE = "proxy-ca.pem";
+/** The file names of the agent rules' copies there (`server/own-files.ts`). */
+export const RULES_COPY_FILES = Object.freeze({
+  claudeSettings: "claude-managed-settings.json",
+  codexRequirements: "codex-requirements.toml",
+} as const);
+/** A copy's file name: only these, so a copy never lands under a name of its own choosing. */
+export type CopyFile = typeof CA_COPY_FILE | (typeof RULES_COPY_FILES)[keyof typeof RULES_COPY_FILES];
 
 /**
- * In box mode, the folder of the CA's copy: `proxy-ca` in the folder of the Podman socket `CONTAINER_HOST` names (as
+ * In box mode, the folder of the copies: `proxy-ca` in the folder of the Podman socket `CONTAINER_HOST` names (as
  * `podmanOwnVariables` takes it), unless that folder is `/`; else null. Pure.
  */
 export function caCopyFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
@@ -329,19 +340,19 @@ export function caCopyFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
 
 /**
  * The helper's script: makes the folder `$1` (0755), writes the text `$2` into a file of its own there (`mktemp`: two
- * helpers at once never share one, as `$$` is 1 in every container), 0644, and renames it to the copy, so a box being
- * made never mounts a half-written copy. The text and the folder come only as
- * arguments, never as part of the script.
+ * helpers at once never share one, as `$$` is 1 in every container), 0644, and renames it to the copy `$3`, so a box
+ * being made never mounts a half-written copy. The text, the folder and the name come only as arguments, never as part
+ * of the script.
  */
-export const CA_COPY_SCRIPT = `set -e; umask 022; mkdir -p -- "$1"; chmod 755 -- "$1"; t=$(mktemp -- "$1/.${CA_COPY_FILE}.XXXXXX"); printf '%s' "$2" > "$t"; chmod 644 -- "$t"; mv -f -- "$t" "$1/${CA_COPY_FILE}"`;
+export const COPY_SCRIPT = `set -e; umask 022; mkdir -p -- "$1"; chmod 755 -- "$1"; t=$(mktemp -- "$1/.$3.XXXXXX"); printf '%s' "$2" > "$t"; chmod 644 -- "$t"; mv -f -- "$t" "$1/$3"`;
 
 /**
- * The helper container that writes the CA text `pem` as the copy into `folder` (`caCopyFolder`): removed when done,
- * from the plugin's image, never pulled, without network, as uid 0 (the host user), with only the folder above
+ * The helper container that writes the text `text` as the copy `file` into `folder` (`caCopyFolder`): removed when
+ * done, from the plugin's image, never pulled, without network, as uid 0 (the host user), with only the folder above
  * `folder` mounted, on its own path: the socket's folder, as `proxy-ca/` may not be there yet, so the helper could
  * reach the socket too; it runs only the fixed script. Pure.
  */
-export function podmanCaCopyArgv(folder: string, pem: string): PodmanArgv {
+export function podmanCopyArgv(folder: string, file: CopyFile, text: string): PodmanArgv {
   const parent = posix.dirname(folder);
   if (!mountable(folder) || !mountable(parent)) throw new Error("not a mountable path");
   return podman([
@@ -354,16 +365,67 @@ export function podmanCaCopyArgv(folder: string, pem: string): PodmanArgv {
     `--volume=${parent}:${parent}`,
     BOX_IMAGE,
     "-c",
-    CA_COPY_SCRIPT,
+    COPY_SCRIPT,
     "sh",
     folder,
-    pem,
+    text,
+    file,
   ]);
 }
 
-/** Whether the image of this plugin version is there: exit 0 yes, 1 no. Pure. */
-export function podmanImageExistsArgv(): PodmanArgv {
-  return podman(podmanImageArgv(IMAGE_EXISTS_ARGV));
+/** The helper container that writes the CA text `pem` as its copy into `folder` (`podmanCopyArgv`). Pure. */
+export function podmanCaCopyArgv(folder: string, pem: string): PodmanArgv {
+  return podmanCopyArgv(folder, CA_COPY_FILE, pem);
+}
+
+/**
+ * The helper container that prints the host user's file `file` (box mode: the daemon may not read it), at most
+ * `maxBytes` and one byte more, so a larger file shows as one: removed when done, from the plugin's image, never
+ * pulled, without network, as uid 0 (the host user), with only that one file mounted, read-only, on its own path; it
+ * runs only the fixed script, the path an argument. Pure.
+ */
+export function podmanOwnReadArgv(file: string, maxBytes: number): PodmanArgv {
+  if (!mountable(file)) throw new Error("not a mountable path");
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new Error("not a size");
+  return podman([
+    "run",
+    "--rm",
+    "--pull=never",
+    "--network=none",
+    "--user=0:0",
+    "--entrypoint=/bin/sh",
+    `--volume=${file}:${file}:ro`,
+    BOX_IMAGE,
+    "-c",
+    `head -c ${maxBytes + 1} -- "$1"`,
+    "sh",
+    file,
+  ]);
+}
+
+/**
+ * Podman's build of the own image `image` (`ownImageName`) from the Containerfile in `folder`, on the image of this
+ * plugin version (`--build-arg=BOX_IMAGE`), with the options of the plugin's own build (`podmanImageArgv`). Pure.
+ */
+export function podmanOwnBuildArgv(folder: string, image: string): PodmanArgv {
+  if (!mountable(folder)) throw new Error("not a mountable path");
+  if (image === BOX_IMAGE || !boxImageName(image)) throw new Error("not an own image");
+  return podman([
+    "build",
+    "--no-cache",
+    "--pull=newer",
+    `--file=${posix.join(folder, OWN_CONTAINERFILE_NAME)}`,
+    `--build-arg=BOX_IMAGE=${BOX_IMAGE}`,
+    `--tag=${image}`,
+    folder,
+  ]);
+}
+
+/** Whether the image `image` (this plugin version's, else an own one) is there: exit 0 yes, 1 no. Pure. */
+export function podmanImageExistsArgv(image: string = BOX_IMAGE): PodmanArgv {
+  if (image === BOX_IMAGE) return podman(podmanImageArgv(IMAGE_EXISTS_ARGV));
+  if (!boxImageName(image)) throw new Error("not a box image");
+  return podman(["image", "exists", image]);
 }
 
 /** Removes the box's container, also a running one. Pure. */
@@ -376,8 +438,9 @@ export function podmanRmArgv(name: string): PodmanArgv {
  * (`docs/setup.md`, "What it prints"), or null for a container that is not a box (no label, or a name that is not
  * `containerName` of it), which the list's check then counts as skipped. Output that is not a JSON array is passed on
  * as it is, so the check refuses it as it would the box command's. Never throws; names no part of the output itself.
+ * `image` is the image boxes start from now (`BoxImage.target`), or null when that cannot be told: then none is up to date.
  */
-export function boxListFromPodman(stdout: string): string {
+export function boxListFromPodman(stdout: string, image: string | null = BOX_IMAGE): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -385,11 +448,14 @@ export function boxListFromPodman(stdout: string): string {
     return stdout;
   }
   if (!Array.isArray(parsed)) return stdout;
-  return JSON.stringify(parsed.map(boxFromContainer));
+  return JSON.stringify(parsed.map((container) => boxFromContainer(container, image)));
 }
 
-/** One container as a box entry, or null when it is not a built-in box. */
-function boxFromContainer(container: unknown): unknown {
+/**
+ * One container as a box entry, or null when it is not a built-in box; up to date when it runs from `image`, the image
+ * boxes start from now (none when that cannot be told).
+ */
+function boxFromContainer(container: unknown, image: string | null): unknown {
   if (typeof container !== "object" || container === null) return null;
   const { Labels, Names, State, Image } = container as Record<string, unknown>;
   const labels = typeof Labels === "object" && Labels !== null ? (Labels as Record<string, unknown>) : {};
@@ -400,7 +466,7 @@ function boxFromContainer(container: unknown): unknown {
     name,
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
-    imageCurrent: Image === BOX_IMAGE,
+    imageCurrent: image !== null && Image === image,
     preview: previewOf(labels[PREVIEW_PORT_LABEL]),
     role: null,
     profile: null,

@@ -178,6 +178,12 @@ export const BAD_ARGUMENTS = "bad arguments";
 export const STOPPED_WITH_PLUGIN = "stopped with the plugin";
 /** Podman's image build ended with an exit code other than 0: of the image build, and of *Set Up Again*'s first step. */
 export const BUILD_FAILED = "build failed";
+/** Built-in way: the host's own Containerfile (`AGENT_VAULT_BOX_CONTAINERFILE`) cannot be used; nothing of it built. */
+export const OWN_CONTAINERFILE_INVALID = "own Containerfile not usable";
+/** Built-in way: Podman's build of the own image from the host's Containerfile ended with an exit code other than 0. */
+export const OWN_BUILD_FAILED = "own build failed";
+/** Built-in way: an agent rules file of the host (`AGENT_VAULT_BOX_CLAUDE_SETTINGS`, ..._CODEX_REQUIREMENTS) cannot be used. */
+export const OWN_RULES_INVALID = "agent rules not usable";
 
 /** Why a job failed: a fixed text, never anything the program printed. */
 export const BOX_JOB_FAILURES = [
@@ -193,6 +199,10 @@ export const BOX_JOB_FAILURES = [
   "no project folder",
   /** Built-in way: *Set Up Again*'s image build failed; the box is left as it was. */
   BUILD_FAILED,
+  OWN_CONTAINERFILE_INVALID,
+  OWN_BUILD_FAILED,
+  /** Built-in way: *Create Box* and *Set Up Again* start no box without the host's agent rules. */
+  OWN_RULES_INVALID,
 ] as const;
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */

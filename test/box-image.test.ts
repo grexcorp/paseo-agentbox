@@ -74,7 +74,7 @@ test("B28: the Containerfile brings Claude Code and Codex and runs as the box us
 test("B28: the build writes the Containerfile into the plugin's data folder and runs Podman's build with fixed arguments, as a job that ends done", async () => {
   const dir = runDir();
   const { image, logs, dataDir } = parts(env(dir));
-  assert.deepEqual(await image.read(), { present: false, job: null });
+  assert.deepEqual(await image.read(), { present: false, own: false, job: null });
   // The build waits for its go, so the line is read while it surely runs, however fast the stand-in would build.
   writeFileSync(join(dir, "podman-build"), "gate");
   assert.deepEqual(image.build(), { ok: true });
@@ -199,7 +199,7 @@ test("B28: through the plugin, the boxes answer carries the image line and the b
     time: manualClock().clock,
   });
   const read = async () => boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
-  assert.deepEqual((await read()).image, { present: false, job: null });
+  assert.deepEqual((await read()).image, { present: false, own: false, job: null });
   assert.deepEqual(await h.rpc("agent-vault.boxes.image.build", {}), { ok: true });
   await until(async () => (await read()).image?.job?.state === "done", "the build is done");
   assert.equal((await read()).image?.present, true);
