@@ -11,6 +11,7 @@
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
 #          [--box-starter <starter> [--box-starter-hardened <path>]] [--box-homes <data root>]
+#          [--box-command <box command>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -61,6 +62,7 @@ daemon_path=
 starter=
 starter_hardened=
 box_homes=
+box_command=
 owner=
 owner_kind=
 roots=
@@ -76,6 +78,7 @@ while [ $# -gt 0 ]; do
     --box-starter) starter=$2 ;;
     --box-starter-hardened) starter_hardened=$2 ;;
     --box-homes) box_homes=$2 ;;
+    --box-command) box_command=$2 ;;
     --root)
       mount_root "$2"
       first=$owner
@@ -223,6 +226,17 @@ if [ -n "$box_homes" ]; then
   printf '%s' "$roots" | grep -Fxq -- "$box_homes" ||
     refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
   set -- "$@" AGENT_VAULT_BOX_HOMES="$box_homes"
+fi
+# The box command paseo-daemon.sh checked, as the plugin reads it (server/box-command.ts): a box command the boxes'
+# user cannot run would fail at every call, so it is refused now.
+if [ -n "$box_command" ]; then
+  case "$box_command" in
+    /*) ;;
+    *) refuse "Box mode: the box command $box_command is not an absolute path; nothing was started." ;;
+  esac
+  setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$box_command" ||
+    refuse "Box mode: the box's user cannot run the box command $box_command; nothing was started."
+  set -- "$@" AGENT_VAULT_BOX_COMMAND="$box_command"
 fi
 if [ -n "$starter" ]; then
   case "$starter" in

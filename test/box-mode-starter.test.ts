@@ -711,3 +711,74 @@ for (const [what, args] of [
     assert.equal(r.podmanArgs, null);
   });
 }
+
+/** A box command in a fresh folder of the test user's: a file `box` with `mode`, its folder with `folderMode`. */
+function boxCommand(mode = 0o755, folderMode = 0o755): string {
+  const dir = mkdtempSync(join(tmpdir(), "pn06-box-command-"));
+  chmodSync(dir, folderMode);
+  const command = join(dir, "box");
+  writeFileSync(command, "#!/bin/sh\nexit 0\n");
+  chmodSync(command, mode);
+  return command;
+}
+
+test("starter: --box-command, an absolute path no one but the host user can change, reaches the daemon's half", () => {
+  const command = boxCommand();
+  const r = startWithEnv({}, undefined, () => ["--box-command", command]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  assert.equal(after(r.podmanArgs, "--box-command"), command);
+  assert.equal(r.stderr, "");
+});
+
+test("starter: without --box-command no box command reaches the daemon's half, and the unit's AGENT_VAULT_BOX_COMMAND neither", () => {
+  const r = startWithEnv({ AGENT_VAULT_BOX_COMMAND: boxCommand() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  assert.equal(r.podmanArgs.includes("--box-command"), false);
+});
+
+for (const [what, args, sentence] of [
+  [
+    "no absolute path",
+    () => ["--box-command", "box"],
+    /^Box mode: the box command box is not an absolute path; nothing was started\.$/m,
+  ],
+  [
+    "a link",
+    () => {
+      const command = boxCommand();
+      const link = join(dirname(command), "link");
+      symlinkSync(command, link);
+      return ["--box-command", link];
+    },
+    /^Box mode: the box command \S+\/link is no file reached without links; nothing was started\.$/m,
+  ],
+  [
+    "missing",
+    () => ["--box-command", join(dirname(boxCommand()), "missing")],
+    /^Box mode: the box command \S+\/missing is no file reached without links; nothing was started\.$/m,
+  ],
+  [
+    "writable by others",
+    () => ["--box-command", boxCommand(0o757)],
+    /^Box mode: the box command \S+\/box is not root's or the host user's alone to change; nothing was started\.$/m,
+  ],
+  [
+    "in a folder the group may write",
+    () => ["--box-command", boxCommand(0o755, 0o775)],
+    /^Box mode: the box command \S+\/box is not root's or the host user's alone to change; nothing was started\.$/m,
+  ],
+  [
+    "given twice",
+    () => ["--box-command", boxCommand(), "--box-command", boxCommand()],
+    /^Box mode: --box-command is given more than once; nothing was started\.$/m,
+  ],
+] as const) {
+  test(`starter: a --box-command that is ${what} refuses the start with its sentence, nothing started`, () => {
+    const r = startWithEnv({}, undefined, args);
+    assert.equal(r.status, REFUSED);
+    assert.match(r.stderr, sentence);
+    assert.equal(r.podmanArgs, null);
+  });
+}

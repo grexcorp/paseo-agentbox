@@ -95,6 +95,10 @@ variable to the daemon's unit and restart the daemon:
 Environment=AGENT_VAULT_BOX_COMMAND=/usr/local/bin/box
 ```
 
+In box mode a variable of the unit does not reach the daemon, whose environment the starter sets anew: give the
+program to box mode's starter as `--box-command /usr/local/bin/box` instead
+([Box mode: the box command](#box-mode-the-box-command)).
+
 Without the variable the plugin uses its own Podman way instead ([Built-in boxes](#built-in-boxes-no-box-command)).
 When the program fails, or without the variable and without Podman, the tab says *No box overview on this host* and
 still shows the projects; the daemon log says why it failed (nothing when there is just no Podman).
@@ -560,3 +564,13 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   `<PASEO_HOME>/uploads` and offers no other folder for them (Paseo 0.21.6, `file-upload/index.js` of
   `@getpaseo/server`), and boxes never mount `PASEO_HOME`. So in box mode files you attach in the app do not reach
   a box ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
+
+## Box mode: the box command
+
+In box mode the starter (`box-mode/paseo-daemon.sh`) starts the daemon with an environment of its own, so the
+[box command](#box-overview-optional) reaches it only as the starter's argument `--box-command <program>`, which the
+starter passes on as `AGENT_VAULT_BOX_COMMAND`; a variable of that name in the unit reaches nothing. The program runs
+as the boxes' user and drives every box, so the starter checks it before the daemon starts: an absolute path to a file
+reached without links, root's or yours, closed to group and others, and every folder above it too, and the boxes' user
+must be able to run it. Otherwise it prints one sentence, exits 78 and starts nothing (invariant BM20). The plugin
+checks it again before each call, as outside box mode.

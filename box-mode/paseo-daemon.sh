@@ -9,6 +9,7 @@
 #          --podman-socket <socket of the host user's `podman system service`>
 #          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
 #          [--box-homes <the data root the plugin makes its built-in boxes' homes in>]
+#          [--box-command <the box command, AGENT_VAULT_BOX_COMMAND of the daemon>]
 # Takes nothing from the plugin's settings. Starts only a Paseo patched for box mode (apply-patch.mjs) that no one but
 # root and the host user can change. Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts
 # nothing.
@@ -41,19 +42,21 @@ STAT
     { [ $((alone_mode & 022)) -eq 0 ] || { [ -d "$1" ] && [ ! -L "$1" ] && [ $((alone_mode & 01000)) -ne 0 ]; }; }
 }
 
-# The arguments: only these six, each with a value. They are passed on unchanged once known.
+# The arguments: only these seven, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
 update_socket=
 box_homes=
 box_homes_given=0
+box_command=
+box_command_given=0
 roots=0
 root_list=
 n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
-    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes) ;;
+    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --box-command) ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
   [ "$n" -ge 2 ] || refuse "Box mode: $1 needs a value; nothing was started."
@@ -65,6 +68,10 @@ while [ "$n" -gt 0 ]; do
     --box-homes)
       box_homes=$2
       box_homes_given=$((box_homes_given + 1))
+      ;;
+    --box-command)
+      box_command=$2
+      box_command_given=$((box_command_given + 1))
       ;;
     --root)
       roots=$((roots + 1))
@@ -182,6 +189,30 @@ check_socket "$socket" "Podman socket" "start the host user's podman system serv
 [ -z "$update_socket" ] || check_socket "$update_socket" "update socket" "start the host user's paseo-box-updater.socket"
 
 here=$(dirname "$(readlink -f "$0")")
+
+# The box command (docs/setup.md, "Box mode: the box command"): the daemon gets it only from this argument, as
+# AGENT_VAULT_BOX_COMMAND, since its environment is set anew. It runs as the boxes' user and drives every box, so it
+# is checked as the program it is: an absolute path to a file reached without links that no one but root and the host
+# user can change, nor any folder above it. paseo-daemon-ns.sh checks that the boxes' user can run it.
+if [ "$box_command_given" -gt 1 ]; then
+  refuse "Box mode: --box-command is given more than once; nothing was started."
+fi
+if [ "$box_command_given" -eq 1 ]; then
+  case "$box_command" in
+    /*) ;;
+    *) refuse "Box mode: the box command $box_command is not an absolute path; nothing was started." ;;
+  esac
+  if [ ! -f "$box_command" ] || [ -L "$box_command" ] || [ "$(realpath -e -- "$box_command")" != "$box_command" ]; then
+    refuse "Box mode: the box command $box_command is no file reached without links; nothing was started."
+  fi
+  path=$box_command
+  while :; do
+    alone_to_change "$path" ||
+      refuse "Box mode: the box command $box_command is not root's or the host user's alone to change; nothing was started."
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
+fi
 
 # node from the unit's PATH: paseo starts with `#!/usr/bin/env node`, and the daemon's PATH is cleared.
 node=$(command -v node) || refuse "Box mode needs node in PATH; nothing was started."
