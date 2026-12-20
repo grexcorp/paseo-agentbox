@@ -227,27 +227,34 @@ test("box mode update: the updater runs as a unit with memory and task limits, i
   assert.equal(systemctl("is-active", `${UNIT}.service`).stdout.trim(), "active", "the socket did not start the unit");
 });
 
-test("box mode update: the updater takes nothing but a version from the boxes' uid, nothing changes, no stage left", () => {
+test("box mode update: the updater takes nothing but a version from the boxes' uid, refuses each for its own reason, nothing changes, no stage left", () => {
   const before = sha(allocator());
-  const lines = [
-    "install ../../evil",
-    "install file:/tmp/evil.tgz",
-    "install https://example.com/evil.tgz",
-    "install 1.2.3;touch /tmp/pwn",
-    "install latest --prefix /tmp",
-    "install @getpaseo/cli@1.0.0",
-    "install 0.22.2-nightly.20261219.1",
-    "install 0.18.0",
-    "install 0.21.0",
-    "install 99.0.0",
-    `install ${"9".repeat(200)}`,
-    "rm -rf /",
+  const notASpec = 'the updater installs only "latest" or a release x.y.z';
+  const notARequest = 'the updater takes only "ls" or "install <version>"';
+  // Each line with the reason it is refused for; one refused for another reason (a timeout) fails the test.
+  const lines: [string, string][] = [
+    ["install ../../evil", notASpec],
+    ["install file:/tmp/evil.tgz", notASpec],
+    ["install https://example.com/evil.tgz", notASpec],
+    ["install 1.2.3;touch /tmp/pwn", notASpec],
+    ["install latest --prefix /tmp", notARequest],
+    ["install @getpaseo/cli@1.0.0", notASpec],
+    [
+      "install 0.22.2-nightly.20261219.1",
+      "Paseo 0.22.2-nightly.20261219.1 is a nightly, which this updater does not take",
+    ],
+    ["install 0.18.0", "Paseo 0.18.0 is older than 0.19.0, the oldest box mode fits"],
+    ["install 0.21.0", `Paseo 0.21.0 is older than the installed ${FROM}, no downgrade`],
+    ["install 99.0.0", "the registry names no Paseo 99.0.0 ("],
+    [`install ${"9".repeat(200)}`, "a request is longer than 64 bytes"],
+    ["rm -rf /", notARequest],
   ];
-  for (const line of lines) {
+  for (const [line, reason] of lines) {
     const r = askAs(NS_UID_OF_BOX_USER, line);
     const reply = JSON.parse(r.out) as { code: number; stderr: string };
     assert.equal(reply.code, 1, `${line}: ${r.out}`);
     assert.match(reply.stderr, /^Box mode: .*; nothing was changed\.\n$/, line);
+    assert.ok(reply.stderr.startsWith(`Box mode: ${reason}`), `${line}: ${reply.stderr}`);
   }
   assert.equal(installed(), FROM);
   assert.equal(sha(allocator()), before);
