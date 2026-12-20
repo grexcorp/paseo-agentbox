@@ -650,8 +650,12 @@ yours alone or the boxes' user cannot pass it; and when `~/.local/bin` does not 
 5. stops the old unit, and disables it if it was enabled;
 6. changes Paseo's `config.json`: each provider's command (`agents.providers.<id>.command`; `claude` and `codex`
    unless `--provider` names others) becomes `<box starter> --wrap -- <the command before, or the provider's id>`,
-   and `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so
-   agents start no services and take no folder over as a workspace (in the app both still work); and copies the
+   `agents.providers.<id>.paseoTools.enabled` becomes `false`, so its agents get none of Paseo's agent tools
+   (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others reach every agent on the host), and
+   `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so
+   agents start no services and take no folder over as a workspace should the tools be turned on again (in the app
+   all of it still works). The starter refuses to start while a provider whose command is `<program> --wrap ...` has
+   the tools on (invariant BM26); and copies the
    credential files the plugin's settings name (client ID, client secret, CA) into `PASEO_HOME/box-mode-credentials`
    (mode 0600) and names the copies there: the daemon, as the boxes' user, cannot read your files (a file in
    `PASEO_HOME` already stays where it is);

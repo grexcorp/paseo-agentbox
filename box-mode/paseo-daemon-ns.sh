@@ -176,6 +176,16 @@ case "$paseo" in
   *) refuse "Box mode: paseo $paseo is not an absolute path; nothing was started." ;;
 esac
 
+# Paseo's agent tools reach every agent on the host: a provider behind the wrap must have them off, as box mode's
+# setup writes it (paseo-tools.mjs). Checked here before each start, since the config lies in PASEO_HOME.
+tools_status=0
+tools_on=$("$node" "$here/paseo-tools.mjs" "$home/config.json" 2>/dev/null) || tools_status=$?
+case "$tools_status" in
+  0) ;;
+  1) refuse "Box mode: the provider $tools_on runs behind the wrap with Paseo's agent tools on (set agents.providers.$tools_on.paseoTools.enabled to false in $home/config.json); nothing was started." ;;
+  *) refuse "Box mode could not check Paseo's agent tools in $home/config.json; nothing was started." ;;
+esac
+
 # The git wrapper (bin/git) goes first in the daemon's PATH. What it lets Landlock execute is fixed here, once: the
 # real git as /usr/local/bin, /usr/bin or /bin has it, git's own copy in its exec path, and the loader git names.
 setpriv=$(command -v setpriv) || refuse "Box mode needs setpriv in PATH; nothing was started."

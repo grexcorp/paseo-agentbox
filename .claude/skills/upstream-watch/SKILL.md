@@ -159,7 +159,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   and back", as of 0.21.6): Paseo ships no service unit (the user names the unit that runs the daemon,
   `--old-unit`); a global npm install lays out `<prefix>/lib/node_modules/@getpaseo/cli` with `@getpaseo/server`
   resolvable from `cli/dist/chunks`; `config.json` takes `agents.providers.<id>.command` (an argv array) and
-  `agents.providers.<id>.paseoTools.disabledTools` (tool names; `paseo-tool-policy.ts`), and the MCP tools
+  `agents.providers.<id>.paseoTools.disabledTools` (tool names; `paseo-tool-policy.ts`) and
+  `agents.providers.<id>.paseoTools.enabled` (false turns every Paseo tool of that provider's agents off but `speak`,
+  `isPaseoToolPolicyEnabled`; `box-mode/paseo-tools.mjs` relies on it), and the MCP tools
   `start_workspace_script` and `create_workspace` keep these names; plugin settings lie in
   `plugin-settings/<plugin id>/<settings id>.json` as `{ version, values }` (`plugins/settings/index.ts`); a terminal
   without a command starts the daemon's `SHELL`, which the starter sets to `/bin/sh` and the launch hook wraps. A

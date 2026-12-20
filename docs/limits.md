@@ -97,6 +97,13 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
   same way. In box mode no link on a data root is followed (`nosymfollow`), so nothing outside is copied.
 
+Paseo's agent tools (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others) reach every agent on
+the host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<id>.paseoTools.enabled`) or for the
+whole daemon (`daemon.tools.enabled`), not per agent (upstream getpaseo/paseo#10925): box mode turns them off for each
+provider behind the wrap, so no agent of those providers has them, also one outside a box. In built-in mode without
+box mode the plugin turns nothing off: an agent in a built-in box has them unless you turn them off
+([Recommended hardening](hardening.md#simple-agent-tools-off)).
+
 In box mode, files attached in the app do not reach a built-in box: Paseo 0.21.6 keeps them only at
 `<PASEO_HOME>/uploads` (`file-upload/index.js` of `@getpaseo/server`, no setting for another folder), and boxes never
 mount `PASEO_HOME` (docs/setup.md, "Box mode: built-in boxes").
