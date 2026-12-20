@@ -9,6 +9,7 @@ import {
   BOX_HOME,
   mountable,
   podmanChownArgv,
+  podmanImageExistsArgv,
   podmanRemoveHomeArgv,
   podmanRightsArgv,
   podmanRmArgv,
@@ -24,8 +25,8 @@ import {
  * What the plugin keeps per box lies in `boxes/<name>/` of its data folder: the box's home (`home/`) and a record
  * (`box.json`: the preview port and the project folder), so *Set Up Again* keeps the port and *Delete Box* with data
  * frees it and removes the history link. Owners change once, when the box is made (`podman unshare chown`): the home
- * only when it was made now, the project folder only while it is the daemon user's; after that the plugin changes no
- * owner and no rights there. The rights the daemon user reads the history through the box sets itself.
+ * and the project folder each only while it is the daemon user's, and only after the image check; after that the
+ * plugin changes no owner and no rights there. The rights the daemon user reads the history through the box sets itself.
  */
 
 /** What the plugin keeps of a box, beside its home. */
@@ -109,6 +110,12 @@ export class BuiltInBoxes {
     return daemonEnv.PASEO_HOME || join(daemonEnv.HOME || homedir(), ".paseo");
   }
 
+  /** The daemon user's home, Paseo's home and the plugin's data folder, which no box may get. */
+  private ownFolders(): string[] {
+    const { daemonEnv, data } = this.options;
+    return [daemonEnv.HOME || homedir(), this.paseoHome(), data.dir];
+  }
+
   /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
   private historyLink(name: string, project: string): { path: string; target: string; inBox: string } | null {
     const slug = transcriptsSlug(project);
@@ -135,6 +142,8 @@ export class BuiltInBoxes {
     const deadline = this.options.command.deadline(timeoutMs);
     try {
       return await this.make(name, projectId, projects, deadline);
+    } catch (error) {
+      return { ok: false, kind: "cannotStart", reason: logLine`box new: ${outside(errorCode(error))}` };
     } finally {
       deadline.release();
     }
@@ -157,6 +166,11 @@ export class BuiltInBoxes {
     if (found === undefined) return noFolder("no such project");
     const project = found.rootPath;
     if (!mountable(project) || basename(project) !== name) return noFolder("the project folder is not the box's");
+    // Never the daemon user's own folders, nor one above them: the box would get them, and its user their owner.
+    for (const own of this.ownFolders()) {
+      if (own === project || own.startsWith(`${project}/`))
+        return noFolder("the project folder holds the daemon's own");
+    }
     let ownedByDaemon: boolean;
     try {
       // The folder itself, reached without links, is the box's mount point.
@@ -168,6 +182,10 @@ export class BuiltInBoxes {
       return noFolder("the project folder is not there");
     }
 
+    // Without the image no box can run: nothing is given to the box's user then.
+    const image = await this.step(podmanImageExistsArgv(), left);
+    if (image !== null) return image;
+
     const port = await this.port(name, project);
     if (port === null) return { ok: false, kind: "cannotStart", reason: outside("no free preview port") };
 
@@ -178,12 +196,11 @@ export class BuiltInBoxes {
     } catch (error) {
       return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
-    // Owners change once: the home only when it was made now, the project folder only while it is the daemon user's.
+    // Owners change once: the home and the project folder each only while it is still the daemon user's (so a step
+    // that failed before is made up for), never once the box's user has had it.
+    if (fresh) await this.writeGitIdentity(home);
     const give: string[] = [];
-    if (fresh) {
-      await this.writeGitIdentity(home);
-      give.push(home);
-    }
+    if ((await lstat(home)).uid === process.getuid?.()) give.push(home);
     if (ownedByDaemon) give.push(project);
     if (give.length > 0) {
       const chown = await this.step(podmanChownArgv(give), left);
@@ -214,6 +231,8 @@ export class BuiltInBoxes {
     const deadline = this.options.command.deadline(timeoutMs);
     try {
       return await this.drop(name, withData, deadline);
+    } catch (error) {
+      return { ok: false, kind: "cannotStart", reason: logLine`box rm: ${outside(errorCode(error))}` };
     } finally {
       deadline.release();
     }
@@ -255,8 +274,10 @@ export class BuiltInBoxes {
   private async record(name: string): Promise<BoxRecord | null> {
     try {
       const raw = JSON.parse(await readFile(this.recordPath(name), "utf8")) as Partial<BoxRecord>;
-      if (typeof raw.port !== "number" || typeof raw.project !== "string") return null;
-      return { port: raw.port, project: raw.project };
+      const { port, project } = raw;
+      if (typeof port !== "number" || !Number.isInteger(port) || typeof project !== "string") return null;
+      if (port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
+      return { port, project };
     } catch {
       return null;
     }

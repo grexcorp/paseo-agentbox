@@ -46,7 +46,7 @@ export const boxActionInputSchema = z.discriminatedUnion("action", [
     .object({ action: z.enum(["renew", "stop", "start"]), name: nameSchema, data: z.literal(false).optional() })
     .strict(),
   /**
-   * `project`: the Paseo project the box is for, by its id; the built-in way needs it (`NO_PROJECT`), a box command
+   * `project`: the Paseo project the box is for, by its id; the built-in way needs it (else `noProject`), a box command
    * never gets it.
    */
   z

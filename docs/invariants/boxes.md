@@ -564,12 +564,15 @@ Creating and deleting a box in built-in mode (`server/built-in-boxes.ts`, Podman
 `server/podman-boxes.ts`), through B27's runner. A `new` without `project` is refused at once (`noProject`); a box
 command never gets the project. The job looks the id up in Paseo's project list: a project that is not there, whose
 folder's last part is not the box name, that is reached through a link, is no folder or holds `:`, `,` or a control
-character fails as `no project folder` with nothing run. Then, in this order: a preview port of 47100 to 47199 (the
-box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds), the home
+character, or that is the daemon user's home, Paseo's home or the plugin's data folder or lies above one, fails as
+`no project folder` with nothing run. Then, in this order: exactly `image exists <image>` (a missing image ends the
+job `refused` before any owner changes), a preview port of 47100 to 47199 (the
+box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
+outside the range counts as none), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
 escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
-`unshare chown -R -P -h 1001:1001 -- <paths>` for the home only when it was made now and the project folder only
-while it is the daemon user's, then exactly `run --detach --name=agent-vault-<name> --label=paseo-agent-vault.box=<name>`,
+`unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
+user's (so a creation that failed before is made up for), then exactly `run --detach --name=agent-vault-<name> --label=paseo-agent-vault.box=<name>`,
 the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
@@ -577,7 +580,8 @@ the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder
 of the script), and the daemon user's history link, which is made only where nothing else is. Delete runs exactly
 `rm --force --ignore agent-vault-<name>`; with data also `unshare rm -rf -- <home>` and removes the history link while
 it points into that home, the record and the folder; never the project folder. Exit 0 of every step is `done`; a step
-that ends otherwise ends the job `refused` and runs no later step; the job's limit holds for all its steps together.
+that ends otherwise ends the job `refused` and runs no later step; the job's limit holds for all its steps together,
+and an error of the job's own ends it as *could not start*, never leaves it running.
 Nothing Podman prints is kept.
 
 **Test:**
@@ -588,8 +592,8 @@ Nothing Podman prints is kept.
   (`test/built-in-boxes.test.ts`)
 - "B29: a second box gets the next port; Delete Box with data frees it and removes the home, the history link and the
   record, never the project folder" (`test/built-in-boxes.test.ts`)
-- "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port and gives the
-  home to no one again" (`test/built-in-boxes.test.ts`)
+- "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port"
+  (`test/built-in-boxes.test.ts`)
 - "B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a
   folder of the user's own stays in place of the history link" (`test/built-in-boxes.test.ts`)
 - "B29: in built-in mode a box is made only for a Paseo project: New Box without one is refused, and a project that is
@@ -602,6 +606,14 @@ Nothing Podman prints is kept.
 - "B29: through the plugin, Create Box makes the box for the project Paseo lists under that id"
   (`test/built-in-boxes.test.ts`)
 - "B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it"
+  (`test/built-in-boxes.test.ts`)
+- "B29: without the image nothing is given to the box's user and nothing runs but the image check"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a project folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one,
+  fails as no project folder with nothing run" (`test/built-in-boxes.test.ts`)
+- "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
   (`test/built-in-boxes.test.ts`)
 - "B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays"
   (`test/boxes.view.test.ts`)

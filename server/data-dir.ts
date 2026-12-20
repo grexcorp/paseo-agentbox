@@ -84,7 +84,7 @@ export class DataFolder {
         await mkdir(path, { mode: 0o700 });
         return true;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        if ((error as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw error;
       }
       const st = await lstat(path);
       if (st.isSymbolicLink() || !st.isDirectory()) throw new RpcError(logLine`${outside(path)} is not a folder`);
@@ -103,7 +103,7 @@ export class DataFolder {
         await symlink(target, path);
         return true;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        if ((error as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw error;
       }
       return (await readlink(path).catch(() => null)) === target;
     });

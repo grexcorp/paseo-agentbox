@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import type { BoxCommandArgv } from "./box-command";
-import { BOX_IMAGE, podmanImageArgv } from "./box-image";
+import { BOX_IMAGE, IMAGE_EXISTS_ARGV, podmanImageArgv } from "./box-image";
 
 /*
  * The built-in Podman way: what the box command's argv means when the daemon names no box command, as Podman's argv,
@@ -191,6 +191,11 @@ export function podmanRemoveHomeArgv(home: string): PodmanArgv {
   return podman(["unshare", "rm", "-rf", "--", home]);
 }
 
+/** Whether the image of this plugin version is there: exit 0 yes, 1 no. Pure. */
+export function podmanImageExistsArgv(): PodmanArgv {
+  return podman(podmanImageArgv(IMAGE_EXISTS_ARGV));
+}
+
 /** Removes the box's container, also a running one. Pure. */
 export function podmanRmArgv(name: string): PodmanArgv {
   return podman(["rm", "--force", "--ignore", containerName(name)]);
@@ -225,7 +230,7 @@ function boxFromContainer(container: unknown): unknown {
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
     imageCurrent: Image === BOX_IMAGE,
-    // A built-in box's preview port is S5 07's; there is none yet.
+    // The preview port (B29) is not shown: the tab opens only https addresses, and it is http on 127.0.0.1.
     preview: null,
     role: null,
     profile: null,

@@ -253,9 +253,10 @@ version on; an older Podman refuses it and every build fails.
   made only for a project"): add the folder as a project in Paseo first. A project folder reached through a link,
   one whose last folder is not the box name, or one whose path holds `:` or `,` fails as *no project folder*. What
   it sets up, once, as agentbox does:
-  - **Folders.** The box's home is `boxes/<name>/home` in the plugin's
-    [data folder](reference.md#files-the-plugin-keeps). The home (when it was made now) and the project folder (while
-    it is still yours) are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
+  - **Folders.** The box image has to be built first; without it nothing changes and the job ends refused. The
+    project folder may not be your home, Paseo's home or the plugin's data folder, nor lie above one. The box's
+    home is `boxes/<name>/home` in the plugin's [data folder](reference.md#files-the-plugin-keeps). The home and the
+    project folder, each while it is still yours, are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
     box): the project's files become the box's, and you read them but no longer write them. After that the plugin
     never changes owners or rights there. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
