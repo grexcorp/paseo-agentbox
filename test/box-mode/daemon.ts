@@ -105,6 +105,8 @@ export interface Setup {
   starterArgs?: string[];
   /** More variables of the starter's environment, as the user unit would set them. */
   env?: NodeJS.ProcessEnv;
+  /** Another image for the box than busybox, pinned by digest (one with node, to run the stand-in agent in it). */
+  image?: string;
   /** A box home's name: `box-homes/<name>` is made and mounted into the box at its home (BOX_HOME). */
   boxHome?: string;
 }
@@ -168,7 +170,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   ]);
 
   const box = `${name}-${process.pid}`;
-  sh("podman", ["pull", "--quiet", IMAGE]);
+  const image = setup.image ?? IMAGE;
+  sh("podman", ["pull", "--quiet", image]);
   sh("podman", [
     "run",
     "-d",
@@ -184,7 +187,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     "-v",
     `${worktrees}:/worktrees`,
     ...(setup.boxHome === undefined ? [] : ["-v", `${join(boxHomes, setup.boxHome)}:${BOX_HOME}`]),
-    IMAGE,
+    image,
     "sleep",
     "86400",
   ]);

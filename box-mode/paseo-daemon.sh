@@ -201,8 +201,10 @@ for path in "$allocator" "$entry"; do
     path=$(dirname -- "$path")
   done
 done
-# The PATH the daemon and everything it starts get: the git wrapper first (paseo-daemon-ns.sh), node for paseo's `#!`.
-daemon_path="$here/bin:$(dirname "$node"):/usr/bin:/bin"
+# The PATH the daemon and everything it starts get: the git wrapper first (paseo-daemon-ns.sh), node for paseo's `#!`,
+# and paseo's folder, where the plugin's calls of Paseo's CLI look for it (a global npm install puts it beside node
+# only when npm's prefix is node's).
+daemon_path="$here/bin:$(dirname "$node"):$(dirname "$paseo"):/usr/bin:/bin"
 
 # The hardened starter, checked here as the host user (invariant BM15): only a starter this check finds hardened is
 # named to the daemon as such. A check that cannot run says so and leaves the starter as one at the Stage 1 boundary.
