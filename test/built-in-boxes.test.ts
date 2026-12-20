@@ -135,15 +135,17 @@ function world(
     seen = all.length;
     return fresh;
   };
-  /** The `CONTAINER_HOST` every Podman start got so far, null where it got none. */
-  const podmanHosts = (): Array<string | null> => {
+  /** The variable `name` every Podman start got so far, null where it got none. */
+  const podmanVariable = (name: string): Array<string | null> => {
     const file = join(run, "podman-runs");
     if (!existsSync(file)) return [];
     return readFileSync(file, "utf8")
       .split("\n")
       .filter(Boolean)
-      .map((line) => (JSON.parse(line) as { env: Record<string, string> }).env.CONTAINER_HOST ?? null);
+      .map((line) => (JSON.parse(line) as { env: Record<string, string> }).env[name] ?? null);
   };
+  /** The `CONTAINER_HOST` every Podman start got so far, null where it got none. */
+  const podmanHosts = () => podmanVariable("CONTAINER_HOST");
   const boxHome = (name: string) => (boxMode ? join(boxHomes, name) : join(dataDir, "boxes", name, "home"));
   const record = (name: string) => join(dataDir, "boxes", name, "box.json");
   const historyLink = (folder: string) => join(home, ".claude", "projects", transcriptsSlug(folder));
@@ -163,6 +165,7 @@ function world(
     act,
     podmanRuns,
     podmanHosts,
+    podmanVariable,
     logs,
     boxHome,
     record,
@@ -887,7 +890,7 @@ const caCopyRun = (root: string, pem = CA_PEM) => [
   pem,
 ];
 
-test("B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step; Podman gets CONTAINER_HOST", async () => {
+test("B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step; Podman gets CONTAINER_HOST and HOME", async () => {
   const w = world(undefined, undefined, true);
   const web = w.project("web");
   const job = await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -914,6 +917,9 @@ test("B29 box mode: Create Box makes the home in the box homes' folder itself an
   // Paseo's worktrees folder lies in Paseo's home by default: box mode mounts none there.
   assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web, worktrees: null });
   assert.deepEqual(w.podmanHosts(), Array(3).fill(w.daemonEnv.CONTAINER_HOST));
+  // Rootless Podman finds its configuration below HOME and fails without it: Paseo's home, the daemon's in box mode.
+  assert.ok(w.daemonEnv.HOME);
+  assert.deepEqual(w.podmanVariable("HOME"), Array(3).fill(w.daemonEnv.HOME));
 });
 
 test("B29 box mode: the proxy's CA reaches the box as a copy the host user's helper container makes beside the Podman socket, read-only on the path the launches name", async () => {
@@ -1217,13 +1223,14 @@ test("B29 box mode: a box homes' folder that is no absolute folder reached witho
   }
 });
 
-test("B29: CONTAINER_HOST reaches the built-in Podman way only in box mode, and only as unix:// with an absolute path", async () => {
+test("B29: CONTAINER_HOST and HOME reach the built-in Podman way only in box mode, and only with CONTAINER_HOST as unix:// with an absolute path", async () => {
   const plain = world();
   plain.daemonEnv.CONTAINER_HOST = `unix://${join(plain.root, "podman.sock")}`;
   plain.project("web");
   await plain.act({ action: "new", name: "web", project: "prj_web" });
   assert.ok(plain.podmanHosts().length > 0);
   assert.ok(plain.podmanHosts().every((host) => host === null));
+  assert.ok(plain.podmanVariable("HOME").every((home) => home === null));
 
   for (const host of ["tcp://127.0.0.1:8080", "unix://podman.sock", "ssh://user@host/run/podman.sock", "unix://"]) {
     const w = world(undefined, undefined, true);

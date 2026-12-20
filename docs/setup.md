@@ -575,9 +575,11 @@ twice, lies in or above `PASEO_HOME` (the daemon's `HOME` in box mode), or lies 
 `AGENT_VAULT_BOX_HOMES`; by that variable the plugin knows it runs in box mode. Without `--box-homes` the plugin does
 not know it and *Create Box* fails, as the daemon cannot run Podman itself.
 
-- **Podman.** The plugin's own Podman calls get `CONTAINER_HOST` from the daemon's environment, only in box mode and
-  only as `unix://` with an absolute path, so the box list, the actions and the image build go over the socket
-  ([Box mode: Podman over its socket](#box-mode-podman-over-its-socket)). Outside box mode they never get it.
+- **Podman.** The plugin's own Podman calls, and its own starter's, get `CONTAINER_HOST` from the daemon's
+  environment, only in box mode and only as `unix://` with an absolute path, so the box list, the actions, the image
+  build and every start go over the socket
+  ([Box mode: Podman over its socket](#box-mode-podman-over-its-socket)). With it they get the daemon's `HOME`
+  (Paseo's home), below which rootless Podman looks for its configuration. Outside box mode they get neither.
 - **The project folder** must lie in a data root (not be one), and not in the box homes' folder; else *Create Box*
   fails as *no project folder*. The other rules for the folder stay.
 - **Worktrees.** Paseo's worktrees folder of a project is mounted only under the rules of the data roots: it lies in

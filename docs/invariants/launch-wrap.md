@@ -142,15 +142,18 @@ another plugin's wrap goes through as it is.
 
 The own starter runs the command in the box as `podman exec -i [-t] --user=1000:1000 --workdir=<folder> --env=NAME…
 <container> sh -c …`, `-t` only when its own input is a terminal, after `podman start` of the box.
-Podman gets only the box command's variables (and `CONTAINER_HOST` with `--container-host`) and the named ones,
-whose values it takes from its environment; no argument carries a value, and the daemon's own variables (`HOME`,
-`PASEO_HOME`) never reach it.
+Podman gets only the box command's variables (and with `--container-host`, in box mode, `CONTAINER_HOST` and the
+daemon's `HOME`, `BOX_MODE_PODMAN_ENV`) and the named ones, whose values it takes from its environment; no argument
+carries a value, the daemon's own variables (`HOME` outside box mode, `PASEO_HOME`) never reach Podman, and none of
+them reaches the box.
 The starter ends with the session's exit code.
 
 **Test:**
 
 - "OS1: the session runs in the box with Podman's fixed options, in the working folder, the variables by name only,
-  and ends with the command's code", "OS1: with a terminal as its input the session gets `-t`"
+  and ends with the command's code", "OS1: in box mode Podman gets the socket and the daemon's HOME, where rootless
+  Podman finds its configuration, and no other of the daemon's own", "OS1: with a terminal as its input the session
+  gets `-t`"
   (`test/own-starter.test.ts`)
 
 ### OS2

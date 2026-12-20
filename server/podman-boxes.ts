@@ -86,14 +86,21 @@ export function dataRoots(daemonEnv: NodeJS.ProcessEnv): string[] {
 }
 
 /**
+ * What Podman gets in box mode beside the box command's variables: the socket, and `HOME` (Paseo's home there), below
+ * which rootless Podman looks for its configuration; without `HOME` or `XDG_CONFIG_HOME` it fails at once, and box
+ * mode's daemon has no `XDG_RUNTIME_DIR` to fall back on. The built-in way and the own starter both pass these.
+ */
+export const BOX_MODE_PODMAN_ENV = Object.freeze(["CONTAINER_HOST", "HOME"] as const);
+
+/**
  * The variables of the daemon's environment the built-in way passes to Podman beside the box command's: in box mode
- * `CONTAINER_HOST`, when it is `unix://` with an absolute path; else none, so Podman never talks to another service.
- * Pure.
+ * `BOX_MODE_PODMAN_ENV`, when `CONTAINER_HOST` is `unix://` with an absolute path; else none, so Podman never talks
+ * to another service. Pure.
  */
 export function podmanOwnVariables(daemonEnv: NodeJS.ProcessEnv): readonly string[] {
   if (boxHomesFolder(daemonEnv) === null) return [];
   const host = daemonEnv.CONTAINER_HOST ?? "";
-  return host.startsWith("unix://") && mountable(host.slice("unix://".length)) ? ["CONTAINER_HOST"] : [];
+  return host.startsWith("unix://") && mountable(host.slice("unix://".length)) ? BOX_MODE_PODMAN_ENV : [];
 }
 
 /** The container name of the box `box` (a name of the box name pattern, so never an option). */
