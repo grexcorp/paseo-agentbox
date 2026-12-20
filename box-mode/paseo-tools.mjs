@@ -3,8 +3,9 @@
 // `get_agent_activity`, `send_agent_prompt` and the others) reach every agent on the host, and Paseo hands them to an
 // agent unless its provider's `paseoTools.enabled` is false (Paseo 0.21.6, `agent/paseo-tool-policy.js`): an agent in a
 // box would read other projects' chats and prompt their agents. Box mode's setup sets it (setup-config.mjs).
-// A provider is behind the wrap when its command (`agents.providers.<id>.command`) is `<program> --wrap ...`, as setup
-// writes it.
+// A provider is behind the wrap when the command it runs (`agents.providers.<id>.command`, or without one that of the
+// configured provider it extends) is `<program> --wrap ...`, as setup writes it. One in Paseo's old command form
+// (`{ mode: "replace", argv }`) always counts as having the tools on: Paseo drops its `paseoTools` when it reads it.
 //
 // Usage: node paseo-tools.mjs <config.json>. Exits 0 when each provider behind the wrap has `paseoTools.enabled`
 // false (a missing config.json has none), 1 printing the first other provider's id (in JSON quotes unless of letters,
@@ -36,9 +37,33 @@ if (!isObject(config)) {
   process.exit(2);
 }
 const providers = isObject(config.agents) && isObject(config.agents.providers) ? config.agents.providers : {};
+
+/** A provider's own command as Paseo reads it: an argv array, or the old form `{ mode: "replace", argv }`. */
+function ownCommand(provider) {
+  if (Array.isArray(provider.command)) return { argv: provider.command, old: false };
+  if (isObject(provider.command) && Array.isArray(provider.command.argv))
+    return { argv: provider.command.argv, old: true };
+  return undefined;
+}
+
+/** The command a provider runs: its own, else that of the configured provider it extends (Paseo's
+ * `mergeRuntimeSettings`, `override?.command ?? base?.command`), followed once around a loop at most. */
+function commandOf(id, seen = new Set()) {
+  const provider = providers[id];
+  if (!isObject(provider) || seen.has(id)) return undefined;
+  seen.add(id);
+  const own = ownCommand(provider);
+  if (own) return own;
+  if (typeof provider.extends !== "string" || !Object.hasOwn(providers, provider.extends)) return undefined;
+  const base = commandOf(provider.extends, seen);
+  return base && { argv: base.argv, old: false };
+}
+
 for (const [id, provider] of Object.entries(providers)) {
-  if (!isObject(provider) || !Array.isArray(provider.command) || provider.command[1] !== "--wrap") continue;
-  if (isObject(provider.paseoTools) && provider.paseoTools.enabled === false) continue;
+  const command = commandOf(id);
+  if (!command || command.argv[1] !== "--wrap") continue;
+  // Paseo keeps only `command` and `env` of an entry in the old form: its `paseoTools` never reach the policy.
+  if (!command.old && isObject(provider.paseoTools) && provider.paseoTools.enabled === false) continue;
   // The id goes into the starter's one sentence: a key the daemon wrote, so only a plain one is named as it is.
   process.stdout.write(`${/^[A-Za-z0-9._-]+$/.test(id) ? id : JSON.stringify(id)}\n`);
   process.exit(1);

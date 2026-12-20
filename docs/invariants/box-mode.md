@@ -531,8 +531,10 @@ first step runs: its body stands in functions and its last line is `main "$@"; e
 ### BM26
 
 In box mode the starter starts the daemon only while every provider behind the wrap (its command `<program> --wrap
-...` in `PASEO_HOME/config.json`) has Paseo's agent tools off (`paseoTools.enabled` false); a config.json it cannot
-read as a JSON object, a link or no plain file, refuses too. Otherwise it prints one sentence, exits 78 and starts
+...` in `PASEO_HOME/config.json`, or without a command of its own that of the configured provider it extends) has
+Paseo's agent tools off (`paseoTools.enabled` false); a provider behind the wrap in Paseo's old command form
+(`{ mode: "replace", argv }`) refuses always, as Paseo drops its `paseoTools`, and a config.json it cannot read as a
+JSON object, a link or no plain file, refuses too. Otherwise it prints one sentence, exits 78 and starts
 nothing. No config.json passes.
 
 **Test:**
@@ -541,6 +543,8 @@ nothing. No config.json passes.
   every provider behind the wrap with Paseo's agent tools off passes", "paseo tools: a provider not behind the wrap,
   a config without providers and no config.json pass", "paseo tools: a config.json that is no JSON object cannot be
   checked and fails apart", "paseo tools: a config.json that is a link or a pipe is not read, and fails apart", "paseo
-  tools: a provider id of other characters is named in JSON quotes" in `test/box-mode-paseo-tools.test.ts`
+  tools: a provider id of other characters is named in JSON quotes", "paseo tools: a provider that extends one behind
+  the wrap, without a command of its own, is behind the wrap too", "paseo tools: a provider behind the wrap in Paseo's
+  old command form is named even with the tools off, as Paseo drops them" in `test/box-mode-paseo-tools.test.ts`
 - "box mode: a provider behind the wrap with Paseo's agent tools on starts nothing", "box mode: a provider behind the
   wrap with Paseo's agent tools off starts the daemon" in `test/box-mode/paseo-tools.test.ts`

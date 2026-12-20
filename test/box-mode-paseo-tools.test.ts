@@ -84,3 +84,32 @@ test("paseo tools: a provider id of other characters is named in JSON quotes", (
   assert.equal(r.status, 1);
   assert.equal(r.stdout, '"a b\\nc"\n');
 });
+
+test("paseo tools: a provider that extends one behind the wrap, without a command of its own, is behind the wrap too", () => {
+  const off = { enabled: false };
+  const r = check(
+    providers({
+      claude: { command: WRAP, paseoTools: off },
+      fast: { extends: "claude" },
+      faster: { extends: "fast", paseoTools: off },
+    }),
+  );
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, "fast\n");
+  const own = check(
+    providers({ claude: { command: WRAP, paseoTools: off }, mine: { extends: "claude", command: ["/opt/x"] } }),
+  );
+  assert.equal(own.status, 0, own.stderr);
+  const loop = check(providers({ a: { extends: "b" }, b: { extends: "a" } }));
+  assert.equal(loop.status, 0, loop.stderr);
+});
+
+test("paseo tools: a provider behind the wrap in Paseo's old command form is named even with the tools off, as Paseo drops them", () => {
+  const r = check(
+    providers({
+      claude: { command: { mode: "replace", argv: WRAP }, paseoTools: { enabled: false } },
+    }),
+  );
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, "claude\n");
+});

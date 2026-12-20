@@ -100,7 +100,9 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
 Paseo's agent tools (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others) reach every agent on
 the host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<id>.paseoTools.enabled`) or for the
 whole daemon (`daemon.tools.enabled`), not per agent (upstream getpaseo/paseo#10925): box mode turns them off for each
-provider behind the wrap, so no agent of those providers has them, also one outside a box. In built-in mode without
+provider behind the wrap, so no agent of those providers has them, also one outside a box. The starter checks that
+only at each start: Paseo takes a provider's settings changed while it runs, so tools turned on again then reach the
+agents started after it until the next start refuses. In built-in mode without
 box mode the plugin turns nothing off: an agent in a built-in box has them unless you turn them off
 ([Recommended hardening](hardening.md#simple-agent-tools-off)).
 
