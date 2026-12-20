@@ -540,7 +540,16 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   in the box homes' folder.
 - **Chat history.** The link `~/.claude/projects/<folder name>` lies in the daemon's `HOME` (`PASEO_HOME` in box
   mode) and points into the box's home, as outside box mode.
-- **Not mounted:** Paseo's `uploads` folder, and a proxy CA file that lies in `PASEO_HOME`, a data root or the box
-  homes' folder (the CA the plugin fetched from the proxy lies in its data folder in `PASEO_HOME`), each with a line
-  in the daemon log. A CA file named in the settings outside these is mounted as before. So in box mode files you
-  attach in the app do not reach a box, and without such a CA file HTTPS through the proxy fails in a box.
+- **The proxy's CA** reaches the box as a copy that belongs to you: at *Create Box* and at *Set Up Again*, before
+  the box runs, a short helper container over the socket (`podman run --rm`, uid 0 in it is you, no network, from
+  the plugin's image) writes the CA the launches get now into `proxy-ca/proxy-ca.pem` in the folder of the Podman
+  socket (folder 755, file 644; the starter has checked that folder: yours, no data root, closed to others). The box
+  mounts that copy read-only on the path the launches' variables name, so the CA the plugin fetched from the proxy
+  works although it lies in `PASEO_HOME`. A CA that changes later reaches a box with *Set Up Again*. A helper that
+  fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
+  when the CA file lies in a data root or the box homes' folder (a box could have changed it), and when the socket's
+  folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
+- **Not mounted: Paseo's `uploads` folder**, with a line in the daemon log. Paseo keeps uploads only at
+  `<PASEO_HOME>/uploads` and offers no other folder for them (Paseo 0.21.6, `file-upload/index.js` of
+  `@getpaseo/server`), and boxes never mount `PASEO_HOME`. So in box mode files you attach in the app do not reach
+  a box ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).

@@ -874,7 +874,10 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
       where,
     );
     assert.ok(!runs[1]!.some((a) => a.includes(file)), where);
-    assert.ok(logs.includes("box new: the proxy's CA file lies where a box can write, the box gets none in box mode"), where);
+    assert.ok(
+      logs.includes("box new: the proxy's CA file lies where a box can write, the box gets none in box mode"),
+      where,
+    );
   }
 });
 

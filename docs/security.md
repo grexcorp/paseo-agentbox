@@ -77,6 +77,15 @@ the box homes' folder is a data root of its own, apart from the others, and Pase
 starter mounts it, as every data root, with `nosymfollow` for the daemon, so Paseo follows no link a box puts into
 its home: there the boundary of the history link above is closed.
 
+The proxy's CA reaches a box in box mode only as the host user's copy beside the Podman socket, mounted read-only:
+the daemon is the boxes' user, so a CA file of its own (the one fetched from the proxy lies in `PASEO_HOME`) could be
+changed by whatever controls the daemon, and a CA file in a data root or the box homes' folder by a box. The copy is
+written by a helper container as the host user, from the CA text the daemon hands it as one argument (at most
+64 KiB, printable ASCII and line ends only), never from a path, so no link the daemon could put in place leads the
+helper to another of the host user's files. A CA file in a data root or the box homes' folder is neither copied nor
+mounted. What the daemon hands over is still the CA the boxes trust: whoever controls the daemon controls Podman over
+its socket anyway ([Box mode: Podman socket](#box-mode-podman-socket)).
+
 <a id="box-command-check"></a>
 
 Before each run, for the list and for every action, the plugin checks who can change the program, so that no other

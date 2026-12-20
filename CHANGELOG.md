@@ -7,7 +7,9 @@
   never writable by Paseo's git) and tells the plugin
   it runs in box mode; the plugin's own Podman calls then go over the socket (`CONTAINER_HOST`, only as `unix://`).
   The daemon makes and removes a box's home itself, with no `podman unshare` and no rights step; a project folder
-  must lie in a data root; boxes get neither Paseo's uploads nor a CA file in `PASEO_HOME` or where a box writes
+  must lie in a data root; boxes get neither Paseo's uploads (Paseo keeps them only in `PASEO_HOME`) nor a CA file
+  where a box writes. The proxy's CA reaches a box as a copy of the host user's beside the Podman socket, written by a
+  short helper container at *Create Box* and *Set Up Again* and mounted read-only on the launches' path
   (invariants B29 and BM18;
   Setup, "Box mode: built-in boxes"; Security, "Box overview and actions").
 - Boxes: a built-in box's preview shows in the Boxes tab and opens while the box runs, as

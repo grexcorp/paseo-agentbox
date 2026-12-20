@@ -60,7 +60,6 @@ if (args[0] === "ps") {
     const image = args.findIndex((a, i) => i > 0 && !a.startsWith("--"));
     const env = { PATH: "/usr/local/bin:/usr/bin:/bin" };
     process.exitCode = spawnSync(option("entrypoint"), args.slice(image + 1), { stdio: "ignore", env }).status ?? 1;
-  }
-  else if (container.startsWith("agent-vault-refuse")) process.exitCode = 125;
+  } else if (container.startsWith("agent-vault-refuse")) process.exitCode = 125;
   else if (container.startsWith("agent-vault-hang")) setInterval(() => undefined, 60_000);
 }
