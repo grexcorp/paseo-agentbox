@@ -565,3 +565,20 @@ nothing. No config.json passes.
   old command form is named even with the tools off, as Paseo drops them" in `test/box-mode-paseo-tools.test.ts`
 - "box mode: a provider behind the wrap with Paseo's agent tools on starts nothing", "box mode: a provider behind the
   wrap with Paseo's agent tools off starts the daemon" in `test/box-mode/paseo-tools.test.ts`
+
+### BM27
+
+In box mode in built-in mode (neither a box starter nor a box command named, Podman on the daemon's `PATH`), with the
+plugin itself as the daemon's plugin, the first agent of a project creates the project's built-in box over the Podman
+socket and runs in it behind the plugin's own starter, as the box's user; a terminal and a legitimate `portScript` run
+in that box the same way, and a `portScript` of an interpreter with a project file named like the service does not run
+in the daemon. BM23 holds the same with a hardened
+starter.
+
+**Test:**
+
+- "built-in mode in box mode: the first agent creates the project's box and runs in it through the own starter",
+  "built-in mode in box mode: a terminal runs in the project's box through the own starter", "built-in mode in box
+  mode: a legitimate portScript runs in the box through the own starter and its port reaches the service", "built-in
+  mode in box mode: a portScript of an interpreter with a project file named like the service never runs in the
+  daemon" in `test/box-mode/own-starter.test.ts`

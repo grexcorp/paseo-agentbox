@@ -14,12 +14,19 @@ import { packageCopy } from "../../scripts/package-copy.mjs";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../mock-infisical";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
-import { BOX_USER, nodeFolder, removeNodeFolder, sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
+import {
+  BOX_USER,
+  NODE_IMAGE,
+  nodeFolder,
+  removeNodeFolder,
+  sh,
+  startBoxDaemon,
+  type BoxDaemon,
+  type Client,
+} from "./daemon";
 
 const NAME = "pnplug";
 const BOX = `${NAME}-${process.pid}`; // the name startBoxDaemon gives the box
-// node 22 on Alpine, its multi-platform index, pinned by digest: the stand-in agent runs with the box's node.
-const NODE_IMAGE = "docker.io/library/node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400";
 const IN_BOX = "/projects/p1";
 
 let daemon: BoxDaemon | undefined;

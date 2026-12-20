@@ -99,12 +99,13 @@ only when the daemon's environment names, as `AGENT_VAULT_BOX_STARTER_HARDENED`,
 resolved the starter to: box mode's starter sets it only for a starter it found hardened by this same rule outside the
 namespace, as the host user (BM15). Without a namespace that variable counts for nothing.
 Otherwise a starter that passed the check shows the Stage 1 boundary; a refused one shows the refusal in the danger
-tone.
+tone. Built-in mode shows the Stage 1 boundary too: its own starter belongs to the daemon's user, as the plugin does.
 
 **Test:**
 
 - "LW4: a starter that passed the check with a part of the daemon's user shows the Stage 1 boundary, not hardened",
-  "LW4: the host mode from the variable and the check's answer: hardened only when every part is root's", "LW4: for
+  "LW4: the host mode from the variable and the check's answer: hardened only when every part is root's, built-in
+  mode at the Stage 1 boundary", "LW4: for
   any variable, check answer and facts, the tab says hardened exactly when the check passed with every part root's,
   the interpreters too, and the daemon is not root; in a namespace exactly when the check outside found the same
   starter hardened", "LW4: in a user namespace the starter is hardened only when the daemon's starter found that same

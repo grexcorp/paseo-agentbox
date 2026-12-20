@@ -302,7 +302,7 @@ const ok = (allRoot: boolean, namespace = false): ProgramCheck => ({
 /** A daemon that is not root, and a starter that is no script (or whose interpreters are all root's). */
 const PLAIN: DaemonHardenedFacts = { daemonRoot: false, interpretersRoot: true };
 
-test("LW4: the host mode from the variable and the check's answer: hardened only when every part is root's", () => {
+test("LW4: the host mode from the variable and the check's answer: hardened only when every part is root's, built-in mode at the Stage 1 boundary", () => {
   assert.deepEqual(starterMode(undefined, null, PLAIN), { kind: "none" });
   assert.deepEqual(starterMode("", null, PLAIN), { kind: "none" });
   assert.deepEqual(starterMode("box-enter", null, PLAIN), {
@@ -324,6 +324,8 @@ test("LW4: the host mode from the variable and the check's answer: hardened only
     reason: "/x cannot start (ENOENT)",
   });
   assert.equal(starterLine({ kind: "none" }), null);
+  // Built-in mode starts behind the plugin's own starter, the daemon user's like the plugin: Stage 1, never hardened.
+  assert.equal(starterLine({ kind: "builtIn" }), "boundary");
   assert.equal(starterLine(starterMode("/x", ok(true), PLAIN)), "hardened");
   assert.equal(starterLine(starterMode("/x", ok(false), PLAIN)), "boundary");
   assert.equal(starterLine(starterMode("box-enter", null, PLAIN)), "refused");
