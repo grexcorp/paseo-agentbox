@@ -31,10 +31,23 @@ export type BoxMemory = Exclude<MemorySize, typeof STANDARD_MEMORY>;
 export const BOX_MEMORIES = MEMORY_SIZES.filter((size): size is BoxMemory => size !== STANDARD_MEMORY);
 
 /**
- * The preview address to open, or null when it is not one to open: only an `https:` address that
- * URL parsing accepts, without user name or password, at most 2048 characters. Gives the address
- * as URL parsing writes it (scheme and host in lower case), so what is opened is what was checked.
- * The app checks again with this before it opens a link.
+ * The preview ports of built-in boxes, one per box, published only on 127.0.0.1 (`docs/setup.md`, "Built-in boxes").
+ * The one home of the range: the daemon hands a box one of them, and `safePreview` opens http only on one of them.
+ */
+export const PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
+
+/** The preview address of a built-in box's preview port, as URL parsing writes it; null for any other number. */
+export function previewAddress(port: number): string | null {
+  if (!Number.isInteger(port) || port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
+  return `http://127.0.0.1:${port}/`;
+}
+
+/**
+ * The preview address to open, or null when it is not one to open: an `https:` address that URL
+ * parsing accepts, without user name or password, at most 2048 characters; or, the one exception,
+ * a built-in box's preview, exactly `previewAddress` of a port (http on 127.0.0.1, at its root, no
+ * user, query or fragment). Gives the address as URL parsing writes it (scheme and host in lower
+ * case), so what is opened is what was checked. The app checks again with this before it opens a link.
  */
 export function safePreview(value: unknown): string | null {
   if (typeof value !== "string" || value.length > MAX_PREVIEW_LENGTH) return null;
@@ -43,6 +56,10 @@ export function safePreview(value: unknown): string | null {
     url = new URL(value);
   } catch {
     return null;
+  }
+  if (url.protocol === "http:") {
+    // The whole address is compared, so no host spelling, user, path, query or fragment gets through.
+    return url.port !== "" && url.href === previewAddress(Number(url.port)) ? url.href : null;
   }
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return null;
   return url.href.length <= MAX_PREVIEW_LENGTH ? url.href : null;
@@ -83,7 +100,7 @@ export const boxSchema = z.object({
     .transform((value, ctx) => {
       if (value === null) return null;
       const safe = safePreview(value);
-      if (safe === null) ctx.addIssue({ code: "custom", message: "not a safe https address" });
+      if (safe === null) ctx.addIssue({ code: "custom", message: "not a safe preview address" });
       return safe;
     }),
   // An empty role is no role.

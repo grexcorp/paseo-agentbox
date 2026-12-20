@@ -10,6 +10,8 @@ import {
   MAX_BOXES,
   MEMORY_SIZES,
   parseBoxList,
+  PREVIEW_PORTS,
+  previewAddress,
   PROFILE_NAME_PATTERN,
   safePreview,
   STANDARD_MEMORY,
@@ -26,13 +28,17 @@ import { propertyOptions } from "./property";
 
 const params = propertyOptions({ seed: 20261212, numRuns: 400 });
 
-test("B2: only https previews without credentials survive", () => {
+test("B2: only https previews without credentials and a built-in box's loopback preview survive", () => {
   const kept: Array<[string, string]> = [
     ["https://example.com/box-a", "https://example.com/box-a"],
     ["https://box-a.example.com:8443/path?q=1#top", "https://box-a.example.com:8443/path?q=1#top"],
     // URL parsing lower-cases the scheme and the host; the normalized address is what is kept.
     ["HTTPS://Example.COM", "https://example.com/"],
     [" https://example.com/x ", "https://example.com/x"],
+    // The one http exception: 127.0.0.1 on a port of PREVIEW_PORTS, at its root, written as URL parsing writes it.
+    ["http://127.0.0.1:47100", "http://127.0.0.1:47100/"],
+    ["http://127.0.0.1:47199/", "http://127.0.0.1:47199/"],
+    ["HTTP://127.0.0.1:47150", "http://127.0.0.1:47150/"],
   ];
   for (const [input, expected] of kept) assert.equal(safePreview(input), expected, input);
 
@@ -57,11 +63,89 @@ test("B2: only https previews without credentials survive", () => {
     undefined,
     {},
     ["https://example.com/"],
+    // http: anything but 127.0.0.1 on a preview port at its root.
+    "http://127.0.0.1:47099/",
+    "http://127.0.0.1:47200/",
+    "http://127.0.0.1/",
+    "http://127.0.0.1:80/",
+    "http://127.0.0.2:47100/",
+    "http://localhost:47100/",
+    "http://LOCALHOST:47100/",
+    "http://[::1]:47100/",
+    "http://[::ffff:127.0.0.1]:47100/",
+    "http://0.0.0.0:47100/",
+    "http://example.com:47100/",
+    "http://127.0.0.1.example.com:47100/",
+    "http://127.0.0.1:47100/x",
+    "http://127.0.0.1:47100/?",
+    "http://127.0.0.1:47100/?q=1",
+    "http://127.0.0.1:47100/#",
+    "http://127.0.0.1:47100/#top",
+    "http://u:p@127.0.0.1:47100/",
+    "http://u@127.0.0.1:47100/",
+    "http://:p@127.0.0.1:47100/",
+    "ws://127.0.0.1:47100/",
   ];
   for (const input of refused) assert.equal(safePreview(input), null, JSON.stringify(input));
 });
 
-test("B2: a kept preview is an https address without credentials, and checking it again keeps it", () => {
+test("B2: an http preview survives only as 127.0.0.1 on a preview port at its root, whatever host, port, path or user it names", () => {
+  const host = fc.oneof(
+    fc.constantFrom(
+      "127.0.0.1",
+      "127.0.0.2",
+      "127.1",
+      "0x7f.0.0.1",
+      "2130706433",
+      "0.0.0.0",
+      "localhost",
+      "LocalHost",
+      "[::1]",
+      "[::ffff:127.0.0.1]",
+      "[::]",
+      "example.com",
+      "127.0.0.1.example.com",
+    ),
+    fc.domain(),
+    fc.ipV4(),
+    fc.ipV6().map((ip) => `[${ip}]`),
+  );
+  const port = fc.oneof(
+    fc.integer({ min: PREVIEW_PORTS.first - 2, max: PREVIEW_PORTS.last + 2 }),
+    fc.integer({ min: 0, max: 65535 }),
+  );
+  const user = fc.constantFrom("", "u@", "u:p@", ":p@", "127.0.0.1@");
+  const tail = fc.oneof(
+    fc.constantFrom("", "/", "/x", "/?", "/?q=1", "/#", "/#top", "//", "/./", "/%2e/", "/a/../"),
+    fc.webPath(),
+    fc.string(),
+  );
+  const scheme = fc.constantFrom("http://", "HTTP://", "Http://");
+  fc.assert(
+    fc.property(scheme, user, host, port, tail, (s, u, h, p, t) => {
+      const out = safePreview(`${s}${u}${h}:${p}${t}`);
+      if (out === null || out.startsWith("https:")) return;
+      const url = new URL(out);
+      assert.equal(url.hostname, "127.0.0.1", out);
+      const kept = Number(url.port);
+      assert.ok(kept >= PREVIEW_PORTS.first && kept <= PREVIEW_PORTS.last, out);
+      assert.equal(out, `http://127.0.0.1:${kept}/`);
+      assert.equal(safePreview(out), out);
+    }),
+    params,
+  );
+  // Every preview port's address is kept as it is, and is the one previewAddress gives; no other port has one.
+  for (let p = PREVIEW_PORTS.first - 1; p <= PREVIEW_PORTS.last + 1; p++) {
+    const inRange = p >= PREVIEW_PORTS.first && p <= PREVIEW_PORTS.last;
+    assert.equal(safePreview(`http://127.0.0.1:${p}/`), inRange ? `http://127.0.0.1:${p}/` : null, String(p));
+    assert.equal(previewAddress(p), inRange ? `http://127.0.0.1:${p}/` : null, String(p));
+  }
+  for (const bad of [NaN, 47100.5, -47100, Infinity]) assert.equal(previewAddress(bad), null, String(bad));
+  assert.deepEqual(PREVIEW_PORTS, { first: 47100, last: 47199 });
+  assert.ok(Object.isFrozen(PREVIEW_PORTS));
+});
+
+test("B2: a kept preview is an https address without credentials or a loopback preview, and checking it again keeps it", () => {
   const candidate = fc.oneof(
     fc.string(),
     fc.webUrl({
@@ -82,6 +166,11 @@ test("B2: a kept preview is an https address without credentials, and checking i
       const out = safePreview(input);
       if (out === null) return;
       const url = new URL(out);
+      if (url.protocol === "http:") {
+        assert.match(out, /^http:\/\/127\.0\.0\.1:471\d\d\/$/);
+        assert.equal(safePreview(out), out);
+        return;
+      }
       assert.equal(url.protocol, "https:");
       assert.equal(url.username, "");
       assert.equal(url.password, "");

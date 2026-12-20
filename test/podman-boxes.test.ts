@@ -9,7 +9,7 @@ import { BoxSource } from "../server/box-source";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
 import { BOX_IMAGE } from "../server/box-image";
-import { BOX_LABEL, containerName, PODMAN_LIST_ARGV } from "../server/podman-boxes";
+import { BOX_LABEL, containerName, PODMAN_LIST_ARGV, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import { boxesRpc } from "../shared/rpc";
 import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
@@ -69,11 +69,20 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
 
 test("B27: without a box command, the list is Podman's boxes in the box command's form, with no profiles and no log line", async () => {
   const dir = runDir();
+  const port = (box: string, value: unknown) => ({ Labels: { [BOX_LABEL]: box, [PREVIEW_PORT_LABEL]: value } });
   writeFileSync(
     join(dir, "podman-ps.json"),
     JSON.stringify([
-      container("web"),
-      container("db", { State: "exited", Image: "localhost/paseo-agent-vault-box:old" }),
+      container("web", port("web", "47100")),
+      container("db", { State: "exited", Image: "localhost/paseo-agent-vault-box:old", ...port("db", "47199") }),
+      // A preview port label outside PREVIEW_PORTS, or not written as the plugin writes one, gives no preview.
+      container("low", port("low", "47099")),
+      container("high", port("high", "47200")),
+      container("zero", port("zero", "047100")),
+      container("space", port("space", " 47100")),
+      container("num", port("num", 47100)),
+      container("text", port("text", "4710a")),
+      container("none"),
       // Not a built-in box: a name that is not the label's container, no label, a state the list does not take.
       container("odd", { Names: ["odd"] }),
       container("two", { Names: [containerName("two"), "alias"] }),
@@ -86,8 +95,33 @@ test("B27: without a box command, the list is Podman's boxes in the box command'
   const answer = await boxes.read();
   assert.equal(answer.available, true);
   assert.deepEqual(answer.boxes, [
-    { name: "web", state: "running", imageCurrent: true, preview: null, role: null, profile: null, memory: null },
-    { name: "db", state: "exited", imageCurrent: false, preview: null, role: null, profile: null, memory: null },
+    {
+      name: "web",
+      state: "running",
+      imageCurrent: true,
+      preview: "http://127.0.0.1:47100/",
+      role: null,
+      profile: null,
+      memory: null,
+    },
+    {
+      name: "db",
+      state: "exited",
+      imageCurrent: false,
+      preview: "http://127.0.0.1:47199/",
+      role: null,
+      profile: null,
+      memory: null,
+    },
+    ...["low", "high", "zero", "space", "num", "text", "none"].map((name) => ({
+      name,
+      state: "running",
+      imageCurrent: true,
+      preview: null,
+      role: null,
+      profile: null,
+      memory: null,
+    })),
   ]);
   assert.equal(answer.skipped, 5);
   // No profile and memory block: the built-in way offers none, which is no fault.
