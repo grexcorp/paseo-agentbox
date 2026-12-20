@@ -766,3 +766,22 @@ While such a job runs its job file stands, so no own starter goes in (invariant 
 - "B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a
   session that is gone counts for nothing", "B32: while Set Up Again runs, the box's job file names the daemon, so no
   own starter goes in; it goes with the job" (`test/built-in-boxes.test.ts`)
+
+### B33
+
+In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) first writes
+`<data folder>/boxes/<box>/creating` with the daemon's pid; once the box is made the mark goes, a creation that ends
+otherwise leaves `missing` in it. *Delete Box* without data marks the box `missing` too (the next start creates it
+again); with data the mark goes with the box's folder. A start's creation joins one under way, never starts a second;
+it is refused as `busy` while another job runs on the box, and as `unavailable` without the built-in way.
+The neutral box `none` is made only for a start without a project, never from the tab's *New Box*: no project folder
+mounted, the box home its working folder (`--workdir=/home/node`), the home given to the box's user, no rights step
+and no history link; its record keeps the project as null. *Set Up Again* makes it the same way.
+
+**Test:**
+
+- "B33: a start without a project makes the neutral box: no project folder, its home the working folder, no rights
+  step and no history link; Set Up Again keeps it so", "B33: the tab's New Box never makes the neutral box without a
+  project", "B33: a creation marks the box while it runs and leaves `missing` when it fails; Delete Box without data
+  marks it missing, with data the mark goes", "B33: while another job runs on the box, a start's creation is refused as
+  busy; a creation without the built-in way is unavailable" (`test/built-in-boxes.test.ts`)

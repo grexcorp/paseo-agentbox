@@ -44,18 +44,26 @@ A provider that cannot start behind a wrap fails the open in Paseo.
 ### LW3
 
 Without a starter (the variable unset or empty) and without a box command, with `podman` on the daemon's PATH
-(built-in mode), every start of the three hooks with a project runs behind the own starter:
+(built-in mode), every start of the three hooks runs behind the own starter:
 `[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container agent-vault-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
 (outside box mode), --container-host (in box mode), --]`.
-The box is the one of the project's folder (its last segment), made for that folder; the names are those of the
+The box is the one of the project's folder (its last segment); the names are those of the
 plugin's list (`WRAP_ENV`, and Git's numbered entries up to their count) present in the start's final variables,
 never a value; the starter file is written anew before each start.
 As the box has none of the daemon's own variables, the session's Git entries there are numbered from 0, never after
 the daemon's `GIT_CONFIG_COUNT`.
-A start without a project (no workspace, one Paseo does not know, a project Paseo does not list), of a project without
-its box, from a folder outside the project's folder, or with an account name the account name rule refuses, starts
-nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no session is made.
+A start without a project (no workspace, one Paseo does not know, a project Paseo does not list) runs in the neutral
+box `none`, with the box home `/home/node` as its folder and no `--transcripts`.
+A box that is missing (no record, or marked missing, invariant B33) gets the creation job of *Create Box* for the
+project, or for `none` without a project folder; the hook returns the wrap once the job's creation mark is written, so
+the own starter waits for the job (invariant OS7), and logs `<hook>: the box <box> is being created, the start waits for
+it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
+start.
+A start of a project whose box name is taken by a box made for another folder, from a folder outside the project's
+folder, with a folder name that is no box name, while another job runs on the missing box, or with an account name the
+account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
+session is made.
 With a box command, or without Podman on the PATH, nothing is wrapped; the setup checklist closes the second case
 (S5 11). In built-in mode, as without a starter, the tab shows no starter line.
 
@@ -63,8 +71,11 @@ With a box command, or without Podman on the PATH, nothing is wrapped; the setup
 
 - "LW3: without a starter and without Podman on the PATH nothing is wrapped, with or without a box command, and the
   tab shows no starter line", "LW3: in built-in mode every start with a project runs behind the own starter in the
-  project's box, the variables by name only", "LW3: in built-in mode a start without a project, or of a project
-  without its box, starts nothing: one sentence, no session", "LW3: in built-in mode a start outside its project's
+  project's box, the variables by name only", "LW3: in built-in mode a start without a project goes into the neutral
+  box, in its home, and its first start creates it without a project folder", "LW3: in built-in mode the first starts
+  of a project without its box start one creation job and wait for it; a creation that failed is tried again at the
+  next start", "LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one
+  sentence, no session", "LW3: in built-in mode a start outside its project's
   folder, or with an account name the rule refuses, starts nothing", "LW3: with a box command, or without Podman on
   the PATH, built-in mode wraps nothing", "LW3: in built-in mode Git's entries are numbered from 0, as the box does
   not have the daemon's own" (`test/launch-wrap.test.ts`)
@@ -186,3 +197,20 @@ variables, and Git's numbered entries up to `GIT_CONFIG_COUNT`; none of the daem
 
 - "OS6: the variables passed by name: the plugin's list only, present ones only, Git's entries up to their count, the
   account name only checked" (`test/own-starter.test.ts`)
+
+### OS7
+
+While the box is being created (`<state>/creating` holds the pid of a live process, invariant B33), the own starter
+holds the box shared, says once on its error output that the box is being created (`OWN_STARTER_SENTENCES.creating`),
+runs no Podman and waits; once the mark is gone it goes in as usual. A mark of `missing` (the creation failed), of a
+process that is gone, or one it cannot read, refuses the start with one sentence and runs nothing in the box. The wait
+has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit and one minute), from its own start and from the mark's:
+past it the start is refused. A signal or a lost parent while it waits ends it without a session.
+
+**Test:**
+
+- "OS7: while the box is being created, two starters each say so once, wait for the job and run nothing; once it ends
+  done both go in", "OS7: a creation that fails while starters wait refuses both: the one sentence, nothing run in the
+  box", "OS7: a creation that failed before, or whose job is gone, refuses the start at once", "OS7: the wait has a
+  fixed limit: a job that runs past it refuses the start", "OS7: a starter that waits for the box and loses its parent,
+  or gets a signal, ends without a session" (`test/own-starter.test.ts`)
