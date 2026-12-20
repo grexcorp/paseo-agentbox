@@ -226,12 +226,11 @@ command (the file and every `PATH` folder, see [What rights it needs](#box-overv
 
 - **Which containers are boxes.** Only a container with the label `paseo-agent-vault.box=NAME` whose one name is
   `agent-vault-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
-  container is left alone and counted as skipped. The list runs
-  `podman ps --all --filter label=paseo-agent-vault.box --format json`.
+  container is left alone and counted as skipped. The exact Podman calls: invariant B27.
 - **Up to date** means the box runs the plugin's own image. The plugin does not build it yet, so for now no box shows
   as up to date.
-- **Stop** and **Start** run `podman stop agent-vault-NAME` and `podman start agent-vault-NAME`, as jobs with the
-  limits of [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
+- **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as jobs with the limits of
+  [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
   shown or logged. A running agent or terminal does not stop a *Stop* yet.
 - **Not yet:** *New Box*, *Create Box*, *Set Up Again*, *Delete Box* fail as *could not start* and run nothing.
 - **No profile and memory** block: the built-in way has no profiles.

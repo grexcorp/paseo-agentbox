@@ -3,7 +3,7 @@ import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
-import { boxListFromPodman, PODMAN, podmanArgv } from "./podman-boxes";
+import { boxListFromPodman, PODMAN, podmanArgv, podmanOnPath } from "./podman-boxes";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -136,10 +136,17 @@ export class BoxCommand {
     if (podman === null) {
       return { ok: false, kind: "notOffered", reason: logLine`the built-in way does not offer ${outside(argv[0])}` };
     }
+    const notOnPath: RunResult = {
+      ok: false,
+      kind: "unavailable",
+      reason: logLine`${outside(PODMAN)} is not on the PATH`,
+    };
+    // No Podman at all is a host without built-in boxes, before the program check could refuse a folder of the PATH.
+    if (!(await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH))) return notOnPath;
+    // The stop may have begun while the PATH was looked at: nothing starts then.
+    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
     const end = await this.start(PODMAN, podman, limits);
-    if (end.kind === "cannotStart" && end.code === "ENOENT") {
-      return { ok: false, kind: "unavailable", reason: logLine`${outside(PODMAN)} is not on the PATH` };
-    }
+    if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     const result = runResult(end, limits);
     if (!result.ok) return result;
     if (argv[0] === "ls") return result.code === 0 ? { ...result, stdout: boxListFromPodman(result.stdout) } : result;

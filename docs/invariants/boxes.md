@@ -481,15 +481,16 @@ state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`), no preview, 
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. No profile list runs
 and `profiles` is null, without a log line. *Stop* and *Start* run exactly `stop` or `start` with the box's container
 name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. Every other action starts nothing
-and fails as *could not start*, until its own ticket builds it. Without `podman` on the `PATH` the list is "not
-available" without a log line and an action fails as *could not start*. With the variable set, `podman` is never run
-by this way.
+and fails as *could not start*, until its own ticket builds it. Without an executable `podman` on the `PATH` (looked
+for before the check, so a `PATH` folder the check would refuse adds no log line then) the list is "not available"
+without a log line and an action fails as *could not start*. With the variable set, `podman` is never run by this way.
 
 **Test:**
 
 - "B27: without a box command, the list is Podman's boxes in the box command's form, with no profiles and no log line"
 - "B27: without Podman on the PATH there is no box list and no log line; a Podman that fails gives one without its
   output"
+- "B27: without Podman, a PATH folder the program check would refuse gives no log line either"
 - "B27: a Podman the program check refuses starts nothing, and the log names its path and why"
 - "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output"
 - "B27: what the built-in way does not offer yet fails as could not start and runs nothing; busy and full hold as for a

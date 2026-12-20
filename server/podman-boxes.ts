@@ -1,8 +1,11 @@
+import { constants } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { posix } from "node:path";
 import type { BoxCommandArgv } from "./box-command";
 
 /*
- * The built-in Podman way: what the box command's argv means when the daemon names no box command, as Podman's argv, as Podman's argv, and Podman's answer as the box command would give it. One home for how the plugin knows its
- * boxes in Podman: a container carries the label `BOX_LABEL` with the box name and is named `containerName(box)`; only
+ * The built-in Podman way: what the box command's argv means when the daemon names no box command, as Podman's argv,
+ * and Podman's answer as the box command would give it. One home for how the plugin knows its boxes in Podman: a container carries the label `BOX_LABEL` with the box name and is named `containerName(box)`; only
  * a container with both is a box. `server/box-command.ts` runs `podman` from the daemon's PATH through the one process
  * runner and the program check, without a shell; the list (`server/box-source.ts`) and the actions
  * (`server/box-actions.ts`) do not see which way answered. No profile and memory: the built-in way offers none.
@@ -22,6 +25,27 @@ export const BOX_IMAGE = "localhost/paseo-agent-vault-box:unbuilt";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
 export const PODMAN = "podman";
+
+/**
+ * Whether any entry of `pathValue` holds an executable regular file `podman`, entries read from `/`, the folder Podman
+ * runs in. Without one the built-in way is off (no box list, no log line), whatever the program check would say of
+ * the PATH's folders; with one, the program check judges it before each start. Never throws.
+ */
+export async function podmanOnPath(pathValue: string | undefined): Promise<boolean> {
+  if (pathValue === undefined) return false;
+  for (const entry of pathValue.split(":")) {
+    const candidate = posix.resolve("/", entry, PODMAN);
+    try {
+      if ((await stat(candidate)).isFile()) {
+        await access(candidate, constants.X_OK);
+        return true;
+      }
+    } catch {
+      // Not there, or not executable: the next entry.
+    }
+  }
+  return false;
+}
 
 /** The container name of the box `box` (a name of the box name pattern, so never an option). */
 export function containerName(box: string): string {

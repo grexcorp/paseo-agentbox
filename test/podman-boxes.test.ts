@@ -123,6 +123,21 @@ test("B27: without Podman on the PATH there is no box list and no log line; a Po
   assert.deepEqual(failing.logs, ["box command: output is not a JSON array"]);
 });
 
+test("B27: without Podman, a PATH folder the program check would refuse gives no log line either", async () => {
+  const dir = runDir();
+  const open = mkdtempSync(join(tmpdir(), "av-podman-open-"));
+  chmodSync(open, 0o777);
+  const { boxes, actions, logs } = parts({ PATH: `${open}:${nodeFolder()}`, XDG_RUNTIME_DIR: dir });
+  assert.equal((await boxes.read()).available, false);
+  assert.deepEqual(logs, []);
+  assert.deepEqual(actions.start({ action: "stop", name: "web" }), { ok: true });
+  await actions.settled();
+  assert.deepEqual(
+    actions.list().map((j) => [j.state, j.reason]),
+    [["failed", "could not start"]],
+  );
+});
+
 test("B27: a Podman the program check refuses starts nothing, and the log names its path and why", async () => {
   const dir = runDir();
   const unsafe = mkdtempSync(join(tmpdir(), "av-podman-unsafe-"));

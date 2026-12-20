@@ -42,8 +42,8 @@ still read whatever the daemon user can, the plugin's credential files too, so n
 
 Without the variable the plugin runs `podman` itself (the [built-in boxes](setup.md#built-in-boxes-no-box-command)),
 found on the `PATH` it hands on and held to the same check below, so no setting can make the daemon run another
-program. Its arguments are fixed: the list, and `stop` or `start` with the container name `agent-vault-NAME`, where
-`NAME` matches the box name pattern and so is never an option.
+program. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
+(invariant B27).
 
 <a id="box-command-check"></a>
 
