@@ -176,7 +176,7 @@ stopped box. The box command gets no `CONTAINER_HOST` from the daemon: it sets i
 ### BM11
 
 A `worktree.servicePorts.portScript` from `paseo.json` never runs in the daemon, whatever the box writes and whoever
-starts the service: the patched Paseo runs it only behind a plugin's wrap, in the box, and refuses it without one. That
+starts the service: the patched Paseo runs it only behind a plugin's wrap and refuses it without one. That
 holds for a program of the project or a worktree, for the shell, `perl`, `python3` or `node` with a file of the box
 named like the service, in the project, a worktree (also of a branch that carries it), a folder of the box opened as a
 project, after the box swapped `paseo.json` (rename, link, hard link, the worktree folder itself, while a worktree is

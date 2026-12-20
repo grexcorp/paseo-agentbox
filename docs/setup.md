@@ -349,12 +349,12 @@ It prints one sentence, exits 78 and runs nothing when:
 ## Box mode: a Paseo patched for it
 
 Paseo runs `worktree.servicePorts.portScript` from a project's `paseo.json` without asking any plugin, and in box mode
-a box can write that file. So box mode runs only a Paseo whose port allocator runs a port script behind a plugin's
-wrap, in the box, and refuses it without one ([Security](security.md#box-mode-what-a-project-names)). The plugin ships
+a box can write that file. So box mode runs only a Paseo whose port allocator runs a port script only behind a plugin's
+wrap and refuses it without one ([Security](security.md#box-mode-what-a-project-names)). The plugin ships
 the patch as `box-mode/apply-patch.mjs`:
 
 1. Install Paseo as your own user, so that only you (or root) can change it: the starter refuses a Paseo whose port
-   allocator, or any folder above it, group or others may write.
+   allocator or the CLI's program, or any folder above them, group or others may write.
 2. Patch it, after every install and every update of Paseo:
    `node <plugin>/box-mode/apply-patch.mjs <the folder of @getpaseo/server>`. That folder lies beside or inside the
    folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
@@ -363,7 +363,7 @@ the patch as `box-mode/apply-patch.mjs`:
 The patch changes five files of `@getpaseo/server` (the allocator, and four that hand it the hook) and writes nothing
 unless every anchor fits exactly and the allocator is the only file of the package's code that names `portScript`. It
 fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
-`box-mode/allocator-sha256.txt`, and who may change it and the CLI; otherwise it prints one sentence, exits 78 and
+`box-mode/allocator-sha256.txt`, and who may change it and the CLI's program; otherwise it prints one sentence, exits 78 and
 starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: it shows npm's
 error, and you update Paseo yourself (steps 2 and 3).
 

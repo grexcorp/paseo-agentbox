@@ -266,7 +266,7 @@ What holds the line:
 - Boxes never get the socket: a box runs as the same uid on disk, so a socket in a data root would hand it to every
   box. The starter refuses a socket below any data root, and one below a folder of the boxes' user.
 - Nothing from a box runs in the daemon: Paseo is patched so that a `portScript` from `paseo.json` runs only behind a
-  plugin's wrap, in the box ([Box mode: what a project names](#box-mode-what-a-project-names)), the data roots are
+  plugin's wrap and is refused without one ([Box mode: what a project names](#box-mode-what-a-project-names)), the data roots are
   mounted `noexec` and `nosymfollow` for the daemon, and Paseo's git runs under Landlock
   ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)). What runs in the daemon's place enters a box through the
   socket; whatever runs in the box has no socket.
@@ -291,7 +291,7 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   to the daemon, so today every port script is refused in box mode. The patch also refuses a Paseo where another
   file of the package's code names `portScript`.
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
-  or you may change it, the CLI, and every folder above them (invariant BM14). Paseo's own update button runs npm as
+  or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as
   the daemon, so it cannot put an unpatched Paseo in place; it shows npm's error instead. Update Paseo yourself, patch
   it, and restart the daemon.
 - **The data roots are `noexec` for the daemon**: a program the box wrote does not run there as a program, also not

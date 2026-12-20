@@ -103,7 +103,7 @@ node=$(command -v node) || refuse "Box mode needs node in PATH; nothing was star
 entry=$(readlink -f -- "$paseo")
 cli=$(dirname "$(dirname "$entry")")
 exports=$(cd "$cli/dist/chunks" 2>/dev/null &&
-  "$node" --input-type=module -e 'console.log(new URL(import.meta.resolve("@getpaseo/server")).pathname)' 2>/dev/null) ||
+  "$node" --input-type=module -e 'import { fileURLToPath } from "node:url"; console.log(fileURLToPath(import.meta.resolve("@getpaseo/server")))' 2>/dev/null) ||
   exports=
 case "$exports" in
   /*/dist/server/server/exports.js) server=${exports%/dist/server/server/exports.js} ;;
