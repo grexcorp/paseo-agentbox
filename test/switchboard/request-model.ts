@@ -74,6 +74,7 @@ import {
   listenerStatusRpc,
   setTokenRpc,
 } from "../../shared/switchboard/rpc";
+import { UNTIL_TIMEOUT_MS } from "../harness";
 import { inProcessPaseo, type InProcessAnswer, type InProcessCall, type InProcessPaseo } from "./fake-paseo";
 import { createHost, openPart, wallAt, type FakeAgent, type Host, type PacedCall } from "./harness";
 import {
@@ -1640,12 +1641,15 @@ export class World {
 
   /**
    * Resolves once nothing outside the scheduler is under way: no request on the wire, no server opening or closing,
-   * no file access of the process.
+   * no file access of the process. Waits up to `UNTIL_TIMEOUT_MS` of real time, not a count of turns: while the
+   * process only waits on the disk (a write's `fsync`) a turn is short, so a count ran out on a busy CI disk though
+   * the access ended (ticket B75).
    */
   private async quiet(): Promise<void> {
     let last = "";
     let stable = 0;
-    for (let i = 0; i < 200_000; i++) {
+    const started = Date.now();
+    while (Date.now() - started < UNTIL_TIMEOUT_MS) {
       await new Promise((resolve) => setImmediate(resolve));
       // A started part reads its keys and thread counters from real files before it reads the settings; quiet while
       // such a read is under way, and real time decides whether its `settings.read` waits on the scheduler yet.
@@ -1663,7 +1667,8 @@ export class World {
       for (const { line } of this.answers.splice(0).sort((a, b) => a.n - b.n)) this.note(line);
       return;
     }
-    throw new Error(`the model did not go quiet:\n${this.story.join("\n")}`);
+    const open = process.getActiveResourcesInfo().join(", ");
+    throw new Error(`the model did not go quiet in ${UNTIL_TIMEOUT_MS} ms (open: ${open}):\n${this.story.join("\n")}`);
   }
 
   private violate(inv: Violation["inv"], message: string): void {

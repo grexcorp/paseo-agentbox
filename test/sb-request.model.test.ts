@@ -7,9 +7,12 @@
 // exactly, alone (node --import tsx --test test/sb-request.model.test.ts) and next to other processes, unless
 // one of them takes the listen port (the story then says so).
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { close, closeSync, constants, mkdtempSync, open, openSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import net from "node:net";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import fc from "fast-check";
 import { requestText } from "../server/switchboard/texts";
@@ -344,6 +347,35 @@ test("request model: the same inputs with a restart tell the same story twice", 
       first.digest(),
       `input ${i}, first story:\n${first.story.join("\n")}\nsecond story:\n${second.story.join("\n")}`,
     );
+  }
+});
+
+// Ticket B75: the model waited for a file access for a fixed count of turns of the event loop, 200,000. While the
+// process only waits on the disk a turn is short, so a slow `fsync` on a busy CI disk outlasted the count ("the model
+// did not go quiet") though the access ended. A file access that ends must be waited for however many turns it takes;
+// the wait is bounded by real time, as `until` is. Here a read of a FIFO stays open until 250,000 turns have passed.
+test("request model: a file access that outlasts 200,000 turns of the event loop is still waited for", async () => {
+  const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
+  const dir = mkdtempSync(join(tmpdir(), "av-slow-read-"));
+  const fifo = join(dir, "slow-read");
+  execFileSync("mkfifo", [fifo]);
+  let released: Promise<void> = Promise.resolve();
+  try {
+    const world = await runModel(s!, [], { paseo: [], cli: [] }, () => {
+      // The read waits in the thread pool until a writer opens the FIFO.
+      open(fifo, constants.O_RDONLY, (error, fd) => {
+        if (!error) close(fd, () => undefined);
+      });
+      released = (async () => {
+        for (let turn = 0; turn < 250_000; turn++) await new Promise((resolve) => setImmediate(resolve));
+        closeSync(openSync(fifo, constants.O_WRONLY));
+      })();
+    });
+    assert.deepEqual(world.violations, []);
+    assert.ok(world.story.includes("plugin stopped #1"), world.story.join("\n"));
+  } finally {
+    await released;
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
