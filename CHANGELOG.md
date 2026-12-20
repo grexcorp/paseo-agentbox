@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Box mode: setup also turns Paseo's agent tools off (`paseoTools.enabled` false) for each provider it puts behind
+  the wrap, and the starter refuses to start while a provider behind the wrap has them on: `list_agents`,
+  `get_agent_activity` and `send_agent_prompt` reached every agent on the host from inside a box. A host set up
+  before refuses to start until `off`, a new install of the plugin and `on` again (Setup, "Box mode: set up and
+  back"; Security, "Box mode: the boundary between daemon and boxes"; invariants BM22 and BM26).
 - Built-in mode (no starter, no box command, Podman on the daemon's PATH): every agent, terminal and worktree command
   of a project runs in the project's built-in box, behind the plugin's own starter. It passes the session's variables
   by name only, starts a stopped box, ends the session in the box when it ends itself, and opens new transcripts for

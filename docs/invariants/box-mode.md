@@ -460,8 +460,9 @@ as the host user with its data.
 ### BM22
 
 Box mode's setup makes each provider's command the way into the box (`<box starter> --wrap -- <the command before>`)
-and turns off Paseo's tools `start_workspace_script` and `create_workspace` for its agents
-(`paseoTools.disabledTools`), so Paseo's MCP server lists neither to an agent; it copies the credential files the
+and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
+`start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`), so Paseo's MCP server lists none to an
+agent; it copies the credential files the
 plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts back each value that still
 holds what setup set (a provider named twice once) and removes the copies, keeping the config's mode; a credential
 file it cannot read stops it before anything changes, and setup's checks read the same.
@@ -469,6 +470,7 @@ file it cannot read stops it before anything changes, and setup's checks read th
 **Test:**
 
 - "setup config: on makes each provider's command the way into the box and turns off the two tools", "setup config:
+  on turns Paseo's agent tools off for each provider behind the wrap, and off turns them on again", "setup config:
   --provider names the providers instead of claude and codex", "setup config: on twice changes nothing more, and off
   puts every value back as it was", "setup config: off leaves a value the user changed in box mode", "setup config:
   the credential files the settings name are copied into PASEO_HOME, 0600, and named there; off names the old ones
@@ -525,3 +527,24 @@ first step runs: its body stands in functions and its last line is `main "$@"; e
 - "box mode: the scripts that hand PASEO_HOME over are found, setup.sh among them", "box mode: a script that hands
   PASEO_HOME over is read whole before its first step runs", "the read-whole check refuses a step at the top level, a
   last line without exit, and no main; passes the form" in `test/box-mode-read-whole.test.ts`
+
+### BM26
+
+In box mode the starter starts the daemon only while every provider behind the wrap (its command `<program> --wrap
+...` in `PASEO_HOME/config.json`, or without a command of its own that of the configured provider it extends) has
+Paseo's agent tools off (`paseoTools.enabled` false); a provider behind the wrap in Paseo's old command form
+(`{ mode: "replace", argv }`) refuses always, as Paseo drops its `paseoTools`, and a config.json it cannot read as a
+JSON object, a link or no plain file, refuses too. Otherwise it prints one sentence, exits 78 and starts
+nothing. No config.json passes.
+
+**Test:**
+
+- "paseo tools: a provider behind the wrap with Paseo's agent tools on is named, the check fails", "paseo tools:
+  every provider behind the wrap with Paseo's agent tools off passes", "paseo tools: a provider not behind the wrap,
+  a config without providers and no config.json pass", "paseo tools: a config.json that is no JSON object cannot be
+  checked and fails apart", "paseo tools: a config.json that is a link or a pipe is not read, and fails apart", "paseo
+  tools: a provider id of other characters is named in JSON quotes", "paseo tools: a provider that extends one behind
+  the wrap, without a command of its own, is behind the wrap too", "paseo tools: a provider behind the wrap in Paseo's
+  old command form is named even with the tools off, as Paseo drops them" in `test/box-mode-paseo-tools.test.ts`
+- "box mode: a provider behind the wrap with Paseo's agent tools on starts nothing", "box mode: a provider behind the
+  wrap with Paseo's agent tools off starts the daemon" in `test/box-mode/paseo-tools.test.ts`

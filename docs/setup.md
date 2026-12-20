@@ -653,14 +653,22 @@ yours alone or the boxes' user cannot pass it; and when `~/.local/bin` does not 
 5. stops the old unit, and disables it if it was enabled;
 6. changes Paseo's `config.json`: each provider's command (`agents.providers.<id>.command`; `claude` and `codex`
    unless `--provider` names others) becomes `<box starter> --wrap -- <the command before, or the provider's id>`,
-   and `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so
-   agents start no services and take no folder over as a workspace (in the app both still work); and copies the
-   credential files the plugin's settings name (client ID, client secret, CA) into `PASEO_HOME/box-mode-credentials`
+   `agents.providers.<id>.paseoTools.enabled` becomes `false`, so its agents get none of Paseo's agent tools
+   (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others reach every agent on the host), and
+   `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so
+   agents start no services and take no folder over as a workspace should the tools be turned on again (in the app
+   all of it still works); and copies the credential files the plugin's settings name (client ID, client secret, CA) into `PASEO_HOME/box-mode-credentials`
    (mode 0600) and names the copies there: the daemon, as the boxes' user, cannot read your files (a file in
    `PASEO_HOME` already stays where it is);
 7. hands `PASEO_HOME` to the boxes' user (`podman unshare chown -R`); `PASEO_HOME` is also the daemon's `HOME` in
    box mode, its own;
 8. enables and starts the sockets and the daemon's unit, and waits ten seconds for it to stay up.
+
+At each start the starter refuses, with one sentence, while a provider behind the wrap has Paseo's agent tools on: one
+whose command is `<program> --wrap ...`, or that extends such a provider without a command of its own, and whose
+`paseoTools.enabled` is not `false`, and one in Paseo's old command form (`{ "mode": "replace", "argv": [...] }`),
+whose `paseoTools` Paseo drops (invariant BM26). A host set up before setup turned the tools off refuses too: run
+`off`, install the plugin anew and run `on` from that install.
 
 What it changed, and the values before, it keeps in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
 mode is set up already and changes nothing; after an update of the plugin, run `off`, install the plugin anew and run

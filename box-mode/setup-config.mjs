@@ -10,7 +10,9 @@
 //
 // on: each provider's command (`agents.providers.<id>.command` in config.json; claude and codex unless --provider
 // names others) becomes the way into the box, `<box entry> --wrap -- <the command before, or the id>`, and its agents
-// lose Paseo's tools `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The credential files
+// lose Paseo's agent tools (`paseoTools.enabled` false: `list_agents`, `send_agent_prompt` and the others reach every
+// agent on the host; the starter refuses a provider behind the wrap with them on, paseo-tools.mjs) and, should they be
+// turned on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The credential files
 // the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600), which lies in
 // PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host user's files. A
 // file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named twice counts once.
@@ -121,9 +123,15 @@ function on(given) {
       command: was(provider, "command"),
       hadPaseoTools: "paseoTools" in provider,
       disabledTools: was(tools, "disabledTools"),
-      set: { command, disabledTools: [...disabled, ...TOOLS.filter((tool) => !disabled.includes(tool))] },
+      enabled: was(tools, "enabled"),
+      set: {
+        command,
+        disabledTools: [...disabled, ...TOOLS.filter((tool) => !disabled.includes(tool))],
+        enabled: false,
+      },
     };
     tools.disabledTools = state.providers[id].set.disabledTools;
+    tools.enabled = false;
     config.agents.providers[id] = { ...provider, command, paseoTools: tools };
   }
 
@@ -160,8 +168,13 @@ function off(given) {
     if (isObject(tools) && same(tools.disabledTools, saved.set.disabledTools)) {
       if (saved.disabledTools.had) tools.disabledTools = saved.disabledTools.value;
       else delete tools.disabledTools;
-      if (!saved.hadPaseoTools && Object.keys(tools).length === 0) delete provider.paseoTools;
     }
+    // A state an older `on` wrote holds no `enabled`: it did not set it.
+    if (isObject(tools) && saved.enabled && tools.enabled === saved.set.enabled) {
+      if (saved.enabled.had) tools.enabled = saved.enabled.value;
+      else delete tools.enabled;
+    }
+    if (isObject(tools) && !saved.hadPaseoTools && Object.keys(tools).length === 0) delete provider.paseoTools;
     if (!saved.had && Object.keys(provider).length === 0) delete providers[id];
   }
   if (isObject(providers) && !state.hadProviders && Object.keys(providers).length === 0) delete config.agents.providers;
