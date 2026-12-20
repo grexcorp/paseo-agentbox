@@ -197,6 +197,7 @@ export class BoxImage {
 const FAILURES: Record<RunFailure, ImageJobFailure> = {
   unavailable: "could not start",
   notOffered: "could not start",
+  noProjectFolder: "could not start",
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",

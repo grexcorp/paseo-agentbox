@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { chmod, lstat, mkdir, open, rename, rm } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readlink, rename, rm, rmdir, symlink, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { logLine, outside } from "./log-text";
@@ -70,6 +70,58 @@ export class DataFolder {
           throw error;
         }
       }
+    });
+  }
+
+  /**
+   * Creates the folder `path` (mode 0700) in a private folder of the plugin's, the parents as `write` makes them;
+   * true when it made it now, false when a real folder was there already. Refuses anything else at `path`.
+   */
+  newFolder(path: string): Promise<boolean> {
+    return this.landing.land(async () => {
+      await ensureFolders(this.dir, dirname(path));
+      try {
+        await mkdir(path, { mode: 0o700 });
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw error;
+      }
+      const st = await lstat(path);
+      if (st.isSymbolicLink() || !st.isDirectory()) throw new RpcError(logLine`${outside(path)} is not a folder`);
+      return false;
+    });
+  }
+
+  /**
+   * Makes `path` a link to `target`, in a folder of the daemon user's outside the plugin's (made 0700 when missing);
+   * true when the link is there now, false when something else is at `path`, which stays as it is.
+   */
+  link(target: string, path: string): Promise<boolean> {
+    return this.landing.land(async () => {
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+      try {
+        await symlink(target, path);
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw error;
+      }
+      return (await readlink(path).catch(() => null)) === target;
+    });
+  }
+
+  /** Removes the link `path` when it is a link to `target`; anything else at `path` stays. */
+  unlink(target: string, path: string): Promise<void> {
+    return this.landing.land(async () => {
+      if ((await readlink(path).catch(() => null)) === target) await unlink(path);
+    });
+  }
+
+  /** Removes the empty folder `path` of the plugin's; a missing one is no error. */
+  removeFolder(path: string): Promise<void> {
+    return this.landing.land(async () => {
+      await rmdir(path).catch((error: unknown) => {
+        if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") throw error;
+      });
     });
   }
 

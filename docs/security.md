@@ -48,6 +48,26 @@ into the plugin's data folder, and Podman's arguments are fixed, with the data f
 B28). It downloads the base system and the tools from Docker Hub and npm at build time; the image is only as
 trustworthy as those sources.
 
+<a id="built-in-create"></a>
+
+*Create Box* in built-in mode takes a Paseo project id with the box name; the id is only looked up in Paseo's own
+project list and never reaches a program. The box gets exactly that project's folder, reached without links, as its
+own mount point, and every other path and option is the plugin's (invariant B29). A project folder that is the daemon
+user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home or the data folder,
+or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. Owners change once, when the box
+is made and only once its image is there: the box's home and the project folder, each while it is still the daemon
+user's, go to the box's user, recursively but without following a link (`chown -R -P -h`). After that the plugin changes no owner and no rights in a box's
+folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the
+daemon user reads the history through the box sets itself, from inside. Deleting a box with its chats removes its
+home with `rm -rf`, which removes a link and never what it points to, and the history link only while it still
+points into that home; the project folder is never deleted. Of the daemon user's Git configuration only `user.name`
+and `user.email` go into the box, never the file, which may hold credential helpers, includes or addresses with
+tokens. The preview port is published on `127.0.0.1` only.
+
+The history link is a boundary of Stage 1, as on agentbox: the daemon user's `~/.claude/projects/<folder name>`
+points into the box's home, which the box's user owns, so the box can put a link of its own there, and Paseo then
+reads (and on a rewind writes) where that link points, as the daemon user.
+
 <a id="box-command-check"></a>
 
 Before each run, for the list and for every action, the plugin checks who can change the program, so that no other
@@ -60,7 +80,8 @@ repaired program runs again without a restart; it does not close the moment betw
 <a id="box-command-arguments"></a>
 
 The lists always run as `ls --json` and `profiles --json`. An action from the tab runs with exactly two
-arguments, the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name), or three:
+arguments, the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name; the project id a
+*Create Box* names is for the built-in way only and never reaches the box command), or three:
 `rm NAME --data`, `profile NAME PROFILE` or `profile NAME -`, `memory NAME SIZE` or `memory NAME -`. One function
 builds these arguments; the request can bring nothing else: no path, no further argument, no setting. The name
 has to match the box name pattern, the profile the profile name pattern (so never `-` or an option, which only
@@ -73,7 +94,7 @@ only with `profile` and a size only with `memory`. `rm none` is never run, with 
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's
 password can create, rebuild, stop and delete boxes, change their profile and memory (each sets the box up
 again), and with *Also delete files and chats* delete a box's
-project folder and home for good. The box command itself refuses `renew`, `stop`, `rm`, `profile` and `memory`
+project folder and home for good (in built-in mode only its home and history link: the project folder stays). The box command itself refuses `renew`, `stop`, `rm`, `profile` and `memory`
 while a chat or terminal runs in the box.
 With that option on, the app unlocks *Delete Box, Files and Chats* only once the box name is typed exactly
 (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the

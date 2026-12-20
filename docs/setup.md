@@ -248,7 +248,43 @@ version on; an older Podman refuses it and every build fails.
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as jobs with the limits of
   [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
   shown or logged. A running agent or terminal does not stop a *Stop* yet.
-- **Not yet:** *New Box*, *Create Box*, *Set Up Again*, *Delete Box* fail as *could not start* and run nothing.
+- **Create Box** makes the box for one Paseo project, the one in whose row you press it, named by its project id;
+  the box is called like the project's last folder. *New Box…* with a name of your own is refused here ("Here a box is
+  made only for a project"): add the folder as a project in Paseo first. A project folder reached through a link,
+  one whose last folder is not the box name, or one whose path holds `:` or `,` fails as *no project folder*. What
+  it sets up, once, as agentbox does:
+  - **Folders.** The box image has to be built first; without it nothing changes and the job ends refused. The
+    project folder may not be your home, Paseo's home or the plugin's data folder, nor lie above one, nor inside
+    Paseo's home, the data folder or a hidden folder of your home (`~/.config`, `~/.claude`, …), links resolved;
+    `~/code/shop` is fine. The box's
+    home is `boxes/<name>/home` in the plugin's [data folder](reference.md#files-the-plugin-keeps). The home and the
+    project folder, each while it is still yours, are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
+    box): the project's files become the box's, and you read them but no longer write them. After that the plugin
+    never changes owners or rights there. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
+    and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
+  - **Fixed options:** `--init --pull=never --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all
+    --security-opt no-new-privileges --memory 6g --pids-limit 4096`, the label and name above, from the image of
+    this plugin version; nothing from a setting or a name.
+  - **Mounts.** The project folder on its own path (the folder itself, never one above it), the home as `/home/node`,
+    and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
+    proxy's CA file launches get, each only when it is there when the box is made. `paseo.json` gets no mount of its
+    own.
+  - **Preview.** One port per box from 47100 to 47199, published only on `127.0.0.1` with the same port inside the
+    box, and `PREVIEW_URL=http://127.0.0.1:<port>` in the box. The box keeps its port until *Delete Box* with its
+    chats; all 100 taken, a new box fails as *could not start*. The tab does not show it as a preview address, which
+    it opens only as `https://`.
+  - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder,
+    so Paseo shows the history. Where something else is already there (your own history of the folder from before),
+    it stays, no link is made, and the daemon log says so. Rewinding a conversation fails in a built-in box for now:
+    Paseo writes its fork file there as you and is refused (EACCES), as on agentbox.
+  - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
+    box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
+    log line.
+- **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings*
+  it also removes its home (`podman unshare rm -rf`), the history link and its record, which frees the preview port.
+  The project folder and its files always stay, unlike a box command's `rm --data`.
+- **Not yet:** *Set Up Again* fails as *could not start* and runs nothing. A running agent or terminal does not stop
+  a *Delete Box* yet.
 - **No profile and memory** block: the built-in way has no profiles.
 
 Without `podman` on the `PATH` the tab says *No box overview on this host*, with no log line. With

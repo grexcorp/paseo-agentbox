@@ -1166,6 +1166,11 @@ function folderWrites(folder: DataFolder, path: string): Record<string, () => Pr
   return {
     write: () => folder.write(path, "after\n", 0o600),
     writeTogether: () => folder.writeTogether([{ path, content: "after\n", mode: 0o600 }]),
+    newFolder: () => folder.newFolder(join(dirname(path), "made")),
+    removeFolder: () => folder.removeFolder(join(dirname(path), "made")),
+    link: () => folder.link(path, join(dirname(path), "linked")),
+    unlink: () => folder.unlink(path, join(dirname(path), "linked")),
+    // Last, so the file is gone once every write landed.
     remove: () => folder.remove(path),
   };
 }
