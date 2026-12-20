@@ -39,7 +39,7 @@ export interface BuiltEnv {
 }
 
 /** A proxy URL with this plugin's user in it, so a session token. */
-function carriesToken(value: string | undefined): boolean {
+export function carriesToken(value: string | undefined): boolean {
   return value !== undefined && value.includes(`//${PROXY_USER}:`);
 }
 

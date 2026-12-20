@@ -246,6 +246,12 @@ refuses starts nothing, and the daemon log says why (invariant LW2). When the *B
 shows the Stage 1 boundary: invariant LW4. In box mode the daemon gets a clean environment, so the variable does not
 reach it there and nothing is wrapped.
 
+Behind the wrap, every agent that opens to work gets instructions for its box appended to its system prompt, when its
+provider applies appended texts (Claude Code and Codex do): the proxy and its CA, Git without credentials, the
+session's services by name, the preview, files the user attaches, and what does not work in a box. They name
+variables, never their values (invariants AI1 to AI3, `server/agent-instructions.ts`). The preview part names
+`PREVIEW_URL` and leaves the port to the host, so a starter that gives a box a preview sets that variable.
+
 ## Paseo CLI
 
 Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them (the
