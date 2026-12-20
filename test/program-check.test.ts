@@ -481,6 +481,11 @@ test("B26: without a namespace nothing changes: the identity map and no map at a
     await nsCheck(optTree({ "/opt/box": file(OTHER) }), "/opt/box", IDENTITY, undefined, ME),
     refused("/opt/box", REFUSAL.otherUser),
   );
+  // The identity map with an overflow uid that cannot be read (a masked /proc/sys): still no namespace.
+  assert.deepEqual(
+    await nsCheck(optTree(), "/opt/box", { ...IDENTITY, overflowUid: "" }, undefined, ME),
+    started("/opt/box"),
+  );
   // No uid map on this system (no /proc, or a kernel without user namespaces): no namespace.
   assert.deepEqual(
     await nsCheck(optTree(), "/opt/box", { ok: false, code: "ENOENT" }, undefined, ME),

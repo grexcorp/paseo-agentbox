@@ -117,10 +117,11 @@ function ownersOf(facts: IdMapFacts): Owners | null {
     if (inside == null || outside == null || count == null || count === 0 || rest.length > 0) return null;
     ranges.push({ inside, outside, count });
   }
-  const overflow = uidField(facts.overflowUid.trim());
-  if (ranges.length === 0 || overflow === null) return null;
   const only = ranges.length === 1 ? ranges[0]! : null;
   if (only && only.inside === 0 && only.outside === 0 && only.count === UID_COUNT) return { namespace: false };
+  // Only a namespace needs the overflow uid: the initial one never shows it.
+  const overflow = uidField(facts.overflowUid.trim());
+  if (ranges.length === 0 || overflow === null) return null;
   return { namespace: true, ranges, overflow };
 }
 

@@ -180,11 +180,20 @@ if [ -n "$starter" ]; then
     /*) ;;
     *) refuse "Box mode: AGENT_VAULT_BOX_STARTER $starter is not an absolute path; nothing was started." ;;
   esac
-  hardened=$("$node" --experimental-strip-types --disable-warning=ExperimentalWarning "$here/check-starter.mjs" \
-    "$starter" "$daemon_path") || {
+  # node strips no types from a .ts file below a node_modules folder, where Paseo installs the plugin: the check and
+  # the rule it imports run from a copy in a fresh folder of the host user's, laid out as in the plugin. Its own
+  # output on stderr (a stack trace) stays out of the unit's log; the one line below says it failed.
+  copy=$(mktemp -d) || copy=
+  if [ -n "$copy" ] && mkdir -- "$copy/box-mode" "$copy/server" &&
+    cp -- "$here/check-starter.mjs" "$copy/box-mode/" && cp -- "$here/../server/program-check.ts" "$copy/server/" &&
+    hardened=$("$node" --experimental-strip-types --disable-warning=ExperimentalWarning \
+      "$copy/box-mode/check-starter.mjs" "$starter" "$daemon_path" 2>/dev/null); then
+    :
+  else
     printf '%s\n' "Box mode could not check the box starter $starter outside the namespace; it is not called hardened." >&2
     hardened=
-  }
+  fi
+  [ -z "$copy" ] || rm -rf -- "$copy"
   set -- "$@" --box-starter "$starter"
   [ -z "$hardened" ] || set -- "$@" --box-starter-hardened "$hardened"
 fi

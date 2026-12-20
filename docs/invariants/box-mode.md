@@ -266,7 +266,9 @@ only as an absolute path: one that is not refuses the start with one sentence, e
 empty, the daemon gets no starter. Before the daemon enters the namespace, the starter checks it as the host user with
 the plugin's own rule (`box-mode/check-starter.mjs` runs `checkStarter` and `hardenedHere` of
 `server/program-check.ts`, B26 and LW4) and the `PATH` the daemon gets, and hands the daemon the resolved path as
-`AGENT_VAULT_BOX_STARTER_HARDENED` only when that check finds it hardened. A check that cannot run prints one line,
+`AGENT_VAULT_BOX_STARTER_HARDENED` only when that check finds it hardened. Node strips no types below a
+`node_modules` folder, where Paseo installs the plugin, so the check runs from a copy of the two files in a fresh
+folder of the host user's, removed afterwards. A check that cannot run prints one line (none of its own output),
 names nothing hardened, and the daemon starts.
 
 **Test:**
@@ -275,6 +277,8 @@ names nothing hardened, and the daemon starts.
   the check outside did not find hardened", "starter: without AGENT_VAULT_BOX_STARTER, or with it empty, no box
   starter reaches the daemon", "starter: AGENT_VAULT_BOX_STARTER that is no absolute path refuses the start with its
   sentence, nothing started", "starter: the path the check outside finds hardened reaches the daemon's half with the
-  starter, and a check that cannot run calls nothing hardened" in `test/box-mode-starter.test.ts`
+  starter, and a check that cannot run calls nothing hardened", "starter: the check outside runs also where the plugin
+  lies in a node_modules folder, as Paseo installs it", "starter: a check outside that fails prints its one line and
+  nothing more" in `test/box-mode-starter.test.ts`
 - "box mode: the daemon gets the box starter the unit names, and no hardened path the check outside did not find" in
   `test/box-mode/files.test.ts`

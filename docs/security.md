@@ -107,6 +107,13 @@ the starter once more before the daemon enters the namespace, as you, by the sam
 only for the file that check found hardened (invariants LW4 and BM15). That check runs the plugin's
 `server/program-check.ts` beside `box-mode/`, as you: keep both where only you or root can change them.
 
+What the check inside the namespace cannot tell apart: every owner your namespace does not map shows as the overflow
+uid (usually 65534), and so does the sub-UID that Podman's usual map puts at that place (a container's `nobody`, on
+disk your first sub-UID plus 65533). It lets such an owner own a program or folder only when neither group nor others
+may write it. A box cannot take that uid (no capabilities, one fixed user); another container of yours that runs as
+`nobody` and writes onto the daemon's way to a program could. Files a box wrote never start in the daemon for another
+reason: the data roots are mounted `noexec` in its view.
+
 ## Paseo CLI
 
 <a id="paseo-cli-start"></a>

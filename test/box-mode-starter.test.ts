@@ -461,6 +461,7 @@ const after = (args: string[], flag: string) => {
 function boxModeCopy(check: string): string {
   const dir = mkdtempSync(join(tmpdir(), "pn07-box-mode-"));
   cpSync(join(ROOT, "box-mode"), join(dir, "box-mode"), { recursive: true });
+  cpSync(join(ROOT, "server"), join(dir, "server"), { recursive: true });
   writeFileSync(join(dir, "box-mode", "check-starter.mjs"), check);
   return join(dir, "box-mode");
 }
@@ -522,5 +523,33 @@ test("starter: the path the check outside finds hardened reaches the daemon's ha
   assert.match(
     failing.stderr,
     /^Box mode could not check the box starter \/usr\/local\/bin\/box-enter outside the namespace; it is not called hardened\.$/m,
+  );
+});
+
+test("starter: the check outside runs also where the plugin lies in a node_modules folder, as Paseo installs it", () => {
+  // The plugin's box-mode/ and server/ under node_modules, where node strips no types from a .ts file.
+  const dir = mkdtempSync(join(tmpdir(), "pn07-installed-"));
+  const pkg = join(dir, "node_modules", "paseo-infisical-agent-vault");
+  cpSync(join(ROOT, "box-mode"), join(pkg, "box-mode"), { recursive: true });
+  cpSync(join(ROOT, "server"), join(pkg, "server"), { recursive: true });
+  const starter = join(dir, "box-enter");
+  writeFileSync(starter, "#!/bin/sh\nexit 0\n");
+  chmodSync(starter, 0o755);
+  const r = startWithEnv({ AGENT_VAULT_BOX_STARTER: starter }, join(pkg, "box-mode"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  assert.ok(r.podmanArgs);
+  assert.equal(after(r.podmanArgs, "--box-starter"), starter);
+});
+
+test("starter: a check outside that fails prints its one line and nothing more", () => {
+  const r = startWithEnv(
+    { AGENT_VAULT_BOX_STARTER: "/usr/local/bin/box-enter" },
+    boxModeCopy("throw new Error('a stack trace\\nover lines');\n"),
+  );
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(
+    r.stderr,
+    "Box mode could not check the box starter /usr/local/bin/box-enter outside the namespace; it is not called hardened.\n",
   );
 });
