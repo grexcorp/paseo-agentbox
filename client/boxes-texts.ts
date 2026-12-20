@@ -90,6 +90,8 @@ export const BOX_TEXTS = {
       full: TRY_AGAIN,
       stopping: TRY_AGAIN,
       invalid: TRY_AGAIN,
+      // Only a new box is refused so; a build never is.
+      noProject: TRY_AGAIN,
       error: TRY_AGAIN,
     } satisfies Record<CallRefusalReason, string>,
   },
@@ -195,6 +197,8 @@ export const BOX_TEXTS = {
     // ("The plugin stopped") before the handler runs, which the tab shows as `error`.
     stopping: () => TRY_AGAIN,
     invalid: () => TRY_AGAIN,
+    noProject: () =>
+      "Here a box is made only for a project: add its folder as a project in Paseo, then choose Create Box in the project's row.",
     error: () => TRY_AGAIN,
   } satisfies Record<CallRefusalReason, (name: string) => string>,
   inUse: (name: string) =>

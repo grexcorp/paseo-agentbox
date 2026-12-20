@@ -1,0 +1,393 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BoxActions } from "../server/box-actions";
+import { BoxCommand } from "../server/box-command";
+import { BOX_IMAGE } from "../server/box-image";
+import { BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
+import { DataFolder } from "../server/data-dir";
+import { Lifetime } from "../server/lifetime";
+import { createPlugin } from "../server/plugin";
+import { BOX_OPTIONS, containerName } from "../server/podman-boxes";
+import { boxesRpc } from "../shared/rpc";
+import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
+import { workspace } from "./fake-host";
+import { boundChecked, createHarness, until } from "./harness";
+import { manualClock } from "./manual-clock";
+
+/*
+ * Invariant B29: creating and deleting a box in built-in mode (`server/built-in-boxes.ts`), at seam 1 with
+ * test/fixtures/podman.mjs as `podman` and test/fixtures/git.mjs as `git` on the PATH. The Podman stand-in notes every
+ * start in $XDG_RUNTIME_DIR/podman-runs and removes the folder `unshare rm -rf` names, as Podman in the host user's
+ * namespace would; it changes no owner. Every folder lies in a fresh temp folder of the test.
+ */
+
+const PATH = `${podmanFolder()}:${nodeFolder()}`;
+
+/** A host with one project folder `code/web`, Paseo's uploads, a CA file, and the daemon user's Git identity. */
+function world(
+  identity: { name?: string; email?: string } = { name: "Ada Example", email: "ada@example.com" },
+  timeoutMs?: number,
+) {
+  const root = mkdtempSync(join(tmpdir(), "av-built-in-"));
+  const run = join(root, "run");
+  const home = join(root, "home");
+  const paseoHome = join(root, "paseo");
+  const dataDir = join(root, "data");
+  const ca = join(root, "ca.pem");
+  for (const dir of [run, home, join(paseoHome, "uploads")]) mkdirSync(dir, { recursive: true });
+  writeFileSync(ca, "not a real CA\n");
+  if (identity.name !== undefined) writeFileSync(join(home, "git-user.name"), `${identity.name}\n`);
+  if (identity.email !== undefined) writeFileSync(join(home, "git-user.email"), `${identity.email}\n`);
+  const projects: ProjectFolder[] = [];
+  const project = (name: string, id = `prj_${name}`): string => {
+    const folder = join(root, "code", name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "README.md"), "work not pushed\n");
+    projects.push({ id, rootPath: folder });
+    return folder;
+  };
+  const daemonEnv: NodeJS.ProcessEnv = {
+    PATH,
+    XDG_RUNTIME_DIR: run,
+    LANG: "C.UTF-8",
+    HOME: home,
+    PASEO_HOME: paseoHome,
+  };
+  const logs: string[] = [];
+  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const data = new DataFolder(dataDir, { land: (write) => write() });
+  const builtIn = new BuiltInBoxes({ command, data, daemonEnv, caFile: async () => ca, log: (m) => logs.push(m) });
+  const actions = new BoxActions({
+    command,
+    builtIn,
+    log: (m) => logs.push(m),
+    ...(timeoutMs === undefined ? {} : { timeoutMs: { new: timeoutMs, rm: timeoutMs } }),
+  });
+  const list = async (): Promise<readonly ProjectFolder[]> => projects;
+  /** Runs the action to its end; the job as it ended. */
+  const act = async (request: Record<string, unknown>) => {
+    assert.deepEqual(actions.start(request, list), { ok: true }, JSON.stringify(request));
+    await actions.settled();
+    const job = actions.list().find((j) => j.name === request.name);
+    assert.ok(job);
+    return job;
+  };
+  /** What Podman was started with since the last call, one argv per start. */
+  let seen = 0;
+  const podmanRuns = (): string[][] => {
+    const file = join(run, "podman-runs");
+    if (!existsSync(file)) return [];
+    const all = readFileSync(file, "utf8").split("\n").filter(Boolean);
+    const fresh = all.slice(seen).map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+    seen = all.length;
+    return fresh;
+  };
+  const boxHome = (name: string) => join(dataDir, "boxes", name, "home");
+  const record = (name: string) => join(dataDir, "boxes", name, "box.json");
+  const historyLink = (folder: string) => join(home, ".claude", "projects", transcriptsSlug(folder));
+  return {
+    root,
+    run,
+    home,
+    paseoHome,
+    dataDir,
+    ca,
+    project,
+    projects,
+    actions,
+    act,
+    podmanRuns,
+    logs,
+    boxHome,
+    record,
+    historyLink,
+    daemonEnv,
+  };
+}
+
+test("B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1", async () => {
+  const w = world();
+  const web = w.project("web");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  const home = w.boxHome("web");
+  const uploads = join(w.paseoHome, "uploads");
+  const slug = transcriptsSlug(web);
+  assert.deepEqual(w.podmanRuns(), [
+    ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", home, web],
+    [
+      "run",
+      "--detach",
+      `--name=${containerName("web")}`,
+      "--label=paseo-agent-vault.box=web",
+      "--init",
+      "--pull=never",
+      "--http-proxy=false",
+      "--userns=nomap",
+      "--user",
+      "1000:1000",
+      "--cap-drop=all",
+      "--security-opt",
+      "no-new-privileges",
+      "--memory",
+      "6g",
+      "--pids-limit",
+      "4096",
+      "--publish=127.0.0.1:47100:47100",
+      "--env=PREVIEW_URL=http://127.0.0.1:47100",
+      "--env=HOME=/home/node",
+      `--volume=${web}:${web}`,
+      `--volume=${home}:/home/node`,
+      `--volume=${uploads}:${uploads}:ro`,
+      `--volume=${w.ca}:${w.ca}:ro`,
+      `--workdir=${web}`,
+      BOX_IMAGE,
+    ],
+    [
+      "exec",
+      "--user=1000:1000",
+      containerName("web"),
+      "sh",
+      "-c",
+      'set -e; mkdir -p -- "$1"; chmod 711 -- /home/node /home/node/.claude; chmod 755 -- /home/node/.claude/projects "$1"',
+      "sh",
+      `/home/node/.claude/projects/${slug}`,
+    ],
+  ]);
+  // The fixed options, all of them, and nothing names paseo.json on its own.
+  assert.equal(BOX_OPTIONS.length, 13);
+  // The Git identity: only the two values, quoted, never the daemon user's file.
+  assert.equal(
+    readFileSync(join(home, ".gitconfig"), "utf8"),
+    '[user]\n\tname = "Ada Example"\n\temail = "ada@example.com"\n',
+  );
+  const gitRuns = readFileSync(join(w.home, "git-runs"), "utf8").split("\n").filter(Boolean);
+  assert.deepEqual(
+    gitRuns.map((line) => (JSON.parse(line) as { argv: string[] }).argv),
+    [
+      ["config", "--global", "--get", "user.name"],
+      ["config", "--global", "--get", "user.email"],
+    ],
+  );
+  // The daemon user's history link points at the box's transcripts folder of this project.
+  assert.equal(readlinkSync(w.historyLink(web)), join(home, ".claude", "projects", slug));
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web });
+  assert.deepEqual(w.logs, ["box action: new web: done"]);
+});
+
+test("B29: no mount of a box lies above its project folder, and none names paseo.json on its own", async () => {
+  const w = world();
+  const web = w.project("web");
+  writeFileSync(join(web, "paseo.json"), "{}\n");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run);
+  const volumes = run.filter((a) => a.startsWith("--volume=")).map((a) => a.slice("--volume=".length).split(":")[0]!);
+  for (const source of volumes) {
+    assert.ok(!web.startsWith(`${source}/`), `${source} lies above the project folder`);
+    assert.ok(!source.endsWith("paseo.json"), `${source} names paseo.json`);
+  }
+  assert.ok(volumes.includes(web));
+});
+
+test("B29: a second box gets the next port; Delete Box with data frees it and removes the home, the history link and the record, never the project folder", async () => {
+  const w = world();
+  const web = w.project("web");
+  const api = w.project("api");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  await w.act({ action: "new", name: "api", project: "prj_api" });
+  assert.equal(JSON.parse(readFileSync(w.record("api"), "utf8")).port, 47101);
+  w.podmanRuns();
+
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.deepEqual(w.podmanRuns(), [
+    ["rm", "--force", "--ignore", containerName("web")],
+    ["unshare", "rm", "-rf", "--", w.boxHome("web")],
+  ]);
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
+  assert.ok(!existsSync(w.historyLink(web)));
+  // The project folder and its files stay, whatever the box did with them.
+  assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
+  // The other box keeps its port and link; a new box takes the port that became free.
+  assert.ok(lstatSync(w.historyLink(api)).isSymbolicLink());
+  const shop = w.project("shop");
+  await w.act({ action: "new", name: "shop", project: "prj_shop" });
+  assert.deepEqual(JSON.parse(readFileSync(w.record("shop"), "utf8")), { port: 47100, project: shop });
+});
+
+test("B29: Delete Box without data removes only the container; Create Box again keeps the home and the port and gives the home to no one again", async () => {
+  const w = world();
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  await w.act({ action: "rm", name: "web" });
+  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web")]]);
+  assert.ok(existsSync(join(w.boxHome("web"), ".gitconfig")));
+  assert.ok(lstatSync(w.historyLink(web)).isSymbolicLink());
+
+  const again = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.equal(again.state, "done");
+  const runs = w.podmanRuns();
+  // The home was made before: no owner changes there. (The project folder is still the daemon user's in this test, as
+  // the stand-in changes no owner; on a host it is the box's after the first creation and is left out too.)
+  const chown = runs.find((argv) => argv[0] === "unshare");
+  assert.deepEqual(chown, ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", web]);
+  assert.ok(runs.find((argv) => argv[0] === "run")?.includes("--publish=127.0.0.1:47100:47100"));
+});
+
+test("B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a folder of the user's own stays in place of the history link", async () => {
+  const w = world();
+  const web = w.project("web");
+  // The user's own Claude history of this folder from before: the plugin makes no link over it.
+  const own = w.historyLink(web);
+  mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, "chat.jsonl"), "mine\n");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.ok(lstatSync(own).isDirectory());
+  assert.ok(w.logs.includes("box new: no history link for web, something else is at its place"));
+
+  // The box puts links in its home to the daemon user's files: deleting with data removes the links, not their targets.
+  const victim = join(w.root, "victim");
+  mkdirSync(victim);
+  writeFileSync(join(victim, "secret"), "keep\n");
+  symlinkSync(victim, join(w.boxHome("web"), "linked-folder"));
+  symlinkSync(join(victim, "secret"), join(w.boxHome("web"), "linked-file"));
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.equal(job.state, "done");
+  assert.equal(readFileSync(join(victim, "secret"), "utf8"), "keep\n");
+  assert.equal(readFileSync(join(own, "chat.jsonl"), "utf8"), "mine\n");
+  assert.ok(existsSync(web));
+});
+
+test("B29: in built-in mode a box is made only for a Paseo project: New Box without one is refused, and a project that is gone, of another folder name or behind a link fails as no project folder with nothing run", async () => {
+  const w = world();
+  w.project("web");
+  assert.deepEqual(w.actions.start({ action: "new", name: "web" }), { ok: false, reason: "noProject" });
+
+  const other = w.project("other");
+  const linked = join(w.root, "linked");
+  symlinkSync(other, linked);
+  w.projects.push({ id: "prj_linked", rootPath: join(linked) });
+  const behind = join(w.root, "via", "api");
+  mkdirSync(join(w.root, "via"));
+  symlinkSync(other, behind);
+  w.projects.push({ id: "prj_behind", rootPath: behind });
+  for (const [name, project] of [
+    ["web", "prj_gone"],
+    ["web", "prj_other"],
+    ["linked", "prj_linked"],
+    ["api", "prj_behind"],
+  ] as const) {
+    const job = await w.act({ action: "new", name, project });
+    assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], `${name} ${project}`);
+  }
+  assert.deepEqual(w.podmanRuns(), []);
+  assert.ok(!existsSync(join(w.dataDir, "boxes")));
+});
+
+test("B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own", async () => {
+  const w = world({ email: 'a"b\\c@example.com' });
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.equal(
+    readFileSync(join(w.boxHome("web"), ".gitconfig"), "utf8"),
+    '[user]\n\temail = "a\\"b\\\\c@example.com"\n',
+  );
+  assert.ok(w.logs.includes("box new: the daemon user's Git user.name is not set, the box gets none"));
+
+  const none = world({});
+  none.project("web");
+  await none.act({ action: "new", name: "web", project: "prj_web" });
+  assert.ok(!existsSync(join(none.boxHome("web"), ".gitconfig")));
+  assert.ok(none.logs.includes("box new: the daemon user's Git user.email is not set, the box gets none"));
+});
+
+test("B29: a Podman step that fails ends the job refused, never with Podman's output; with a box command the steps never run and it gets no project", async () => {
+  const w = world();
+  w.project("web");
+  writeFileSync(join(w.run, "podman-fail"), "run\n");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["refused", null]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["unshare", "run"],
+  );
+
+  const commandRun = mkdtempSync(join(tmpdir(), "av-built-in-cmd-"));
+  const daemonEnv = { ...w.daemonEnv, XDG_RUNTIME_DIR: commandRun, AGENT_VAULT_BOX_COMMAND: boxFixture("box-act.mjs") };
+  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const data = new DataFolder(join(w.root, "data2"), { land: (write) => write() });
+  const builtIn = new BuiltInBoxes({ command, data, daemonEnv, caFile: async () => "", log: () => undefined });
+  const actions = new BoxActions({ command, builtIn, log: () => undefined });
+  assert.deepEqual(actions.start({ action: "new", name: "web" }), { ok: true });
+  await actions.settled();
+  assert.deepEqual(actions.start({ action: "rm", name: "web", data: true }), { ok: true });
+  await actions.settled();
+  const argvs = readFileSync(join(commandRun, "runs"), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+  assert.deepEqual(argvs, [
+    ["new", "web"],
+    ["rm", "web", "--data"],
+  ]);
+  assert.ok(!existsSync(join(commandRun, "podman-runs")));
+  rmSync(commandRun, { recursive: true, force: true });
+});
+
+test("B29: through the plugin, Create Box makes the box for the project Paseo lists under that id", async () => {
+  const w = world();
+  const web = w.project("web");
+  const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
+  h.workspaces.set("ws-web", workspace("ws-web", "prj_web", "web", { cwd: web }));
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: w.daemonEnv,
+    log: boundChecked(() => undefined),
+    dataDir: join(w.root, "plugin-data"),
+    time: manualClock().clock,
+  });
+  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "web", project: "prj_web" }), {
+    ok: true,
+  });
+  await until(async () => {
+    const jobs = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).jobs;
+    return jobs.some((j) => j.name === "web" && j.state !== "running");
+  }, "the new job ended");
+  const jobs = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).jobs;
+  assert.deepEqual(
+    jobs.map((j) => [j.action, j.name, j.state]),
+    [["new", "web", "done"]],
+  );
+  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "web" }), {
+    ok: false,
+    reason: "noProject",
+  });
+  await stop();
+  assert.ok(w.podmanRuns().some((argv) => argv[0] === "run" && argv.includes(`--volume=${web}:${web}`)));
+});
+
+test("B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it", async () => {
+  const w = world(undefined, 1_500);
+  w.project("hang");
+  const job = await w.act({ action: "new", name: "hang", project: "prj_hang" });
+  assert.deepEqual([job.state, job.reason], ["failed", "timed out"]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["unshare", "run"],
+  );
+});

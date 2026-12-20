@@ -2,9 +2,10 @@ import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
 import type { IMAGE_EXISTS_ARGV, ImageBuildArgv } from "./box-image";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
+import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
-import { boxListFromPodman, PODMAN, podmanArgv, podmanOnPath } from "./podman-boxes";
+import { boxListFromPodman, PODMAN, podmanArgv, podmanOnPath, type PodmanArgv } from "./podman-boxes";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -28,6 +29,11 @@ function forImage(argv: BoxCommandArgv): argv is typeof IMAGE_EXISTS_ARGV | Imag
 
 /** The variables the box command gets, when the daemon has them. Rootless Podman needs the last two. */
 const ALLOWED_ENV = ["PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] as const;
+
+/** What Git gets to read the daemon user's own configuration: where it lives, and the PATH it was found on. */
+const GIT_ENV = ["PATH", "HOME", "XDG_CONFIG_HOME", "LANG"] as const;
+const GIT_TIMEOUT_MS = 5_000;
+const GIT_OUTPUT_BYTES = 4 * 1024;
 
 /** The box command's environment: only the allowed variables the daemon has set, nothing else. */
 export function boxCommandEnv(daemonEnv: NodeJS.ProcessEnv): Record<string, string> {
@@ -62,6 +68,8 @@ export type RunFailure =
   | "unavailable"
   /** The built-in way does not offer this argv (the profile list, an action not built yet): nothing started. */
   | "notOffered"
+  /** Built-in way, a new box: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
+  | "noProjectFolder"
   | "cannotStart"
   /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"
@@ -120,6 +128,11 @@ export class BoxCommand {
     return { ok: true, way: "command", path };
   }
 
+  /** A deadline `ms` from now on the plugin's clock, for a job of several runs (`server/built-in-boxes.ts`). */
+  deadline(ms: number): Deadline {
+    return this.lifetime.deadline(ms);
+  }
+
   /** Kills the process group of every run under way; no run starts after it. */
   stop(): void {
     this.stopped = true;
@@ -137,7 +150,7 @@ export class BoxCommand {
     if (forImage(argv)) {
       return Promise.resolve({ ok: false, kind: "notOffered", reason: logLine`the box command does not build images` });
     }
-    return this.start(program.path, argv, limits).then((end) => runResult(end, limits));
+    return this.start(program.path, argv, ALLOWED_ENV, limits).then((end) => runResult(end, limits));
   }
 
   /**
@@ -150,6 +163,25 @@ export class BoxCommand {
     if (podman === null) {
       return { ok: false, kind: "notOffered", reason: logLine`the built-in way does not offer ${outside(argv[0])}` };
     }
+    const result = await this.podman(podman, limits);
+    if (!result.ok) return result;
+    if (argv[0] === "ls") return result.code === 0 ? { ...result, stdout: boxListFromPodman(result.stdout) } : result;
+    // The image check's own code tells yes (0), no (1) and a failure (any other) apart, and the build's names in the
+    // log why it failed; nothing printed is kept.
+    if (forImage(argv)) return { ok: true, code: result.code, stdout: "", stderr: "" };
+    return { ok: true, code: result.code === 0 ? 0 : 1, stdout: "", stderr: "" };
+  }
+
+  /**
+   * Runs Podman with `argv` as the built-in way does (the steps of `server/built-in-boxes.ts` too): only in built-in
+   * mode, never after the stop; Podman not on the PATH is `unavailable`. Its output as read, for the caller only.
+   */
+  async podman(argv: PodmanArgv, limits: RunLimits): Promise<RunResult> {
+    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+    const program = this.program();
+    if (!program.ok || program.way !== "builtIn") {
+      return { ok: false, kind: "notOffered", reason: logLine`a box command is set` };
+    }
     const notOnPath: RunResult = {
       ok: false,
       kind: "unavailable",
@@ -159,19 +191,36 @@ export class BoxCommand {
     if (!(await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH))) return notOnPath;
     // The stop may have begun while the PATH was looked at: nothing starts then.
     if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
-    const end = await this.start(PODMAN, podman, limits);
+    const end = await this.start(PODMAN, argv, ALLOWED_ENV, limits);
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
-    const result = runResult(end, limits);
-    if (!result.ok) return result;
-    if (argv[0] === "ls") return result.code === 0 ? { ...result, stdout: boxListFromPodman(result.stdout) } : result;
-    // The image check's own code tells yes (0), no (1) and a failure (any other) apart, and the build's names in the
-    // log why it failed; nothing printed is kept.
-    if (forImage(argv)) return { ok: true, code: result.code, stdout: "", stderr: "" };
-    return { ok: true, code: result.code === 0 ? 0 : 1, stdout: "", stderr: "" };
+    return runResult(end, limits);
+  }
+
+  /**
+   * One value of the daemon user's own Git configuration, as `git config --global --get KEY` gives it (built-in way,
+   * the Git identity a new box gets): the value without its line end, or null when it is not set, Git fails or does
+   * not start. Git from the daemon's PATH through the program check, no shell, with only `GIT_ENV`. Never throws.
+   */
+  async gitGlobal(key: "user.name" | "user.email"): Promise<string | null> {
+    if (this.stopped) return null;
+    const limits: RunLimits = {
+      timeoutMs: GIT_TIMEOUT_MS,
+      maxBytes: GIT_OUTPUT_BYTES,
+      whenOver: "fail",
+      stderr: false,
+    };
+    const result = runResult(await this.start("git", ["config", "--global", "--get", key], GIT_ENV, limits), limits);
+    if (!result.ok || result.code !== 0) return null;
+    return result.stdout.replace(/\r?\n$/, "");
   }
 
   /** Starts `program` with `argv` under the run's deadline, kept among the runs a stop kills; its end. */
-  private async start(program: string, argv: readonly string[], limits: RunLimits): Promise<GroupRunEnd> {
+  private async start(
+    program: string,
+    argv: readonly string[],
+    allowedEnv: readonly string[],
+    limits: RunLimits,
+  ): Promise<GroupRunEnd> {
     // The run itself, its group and its pipes: server/child-run.ts. The group is killed at the deadline, at the
     // stop, at too much output of a list and at an error of the run, never after a normal end (B23).
     const deadline = this.lifetime.deadline(limits.timeoutMs);
@@ -179,7 +228,7 @@ export class BoxCommand {
       program,
       argv,
       daemonEnv: this.options.daemonEnv,
-      allowedEnv: ALLOWED_ENV,
+      allowedEnv,
       stderr: limits.stderr,
       deadline,
       maxBytes: limits.maxBytes,

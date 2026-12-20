@@ -422,7 +422,8 @@ function boxRow(
       };
     }
   } else if (base.projectId !== null) {
-    const create = request({ action: "new", name });
+    // The project by its id: the built-in way makes the box for exactly this project's folder.
+    const create = request({ action: "new", name, project: base.projectId });
     if (create !== null) main = { label: BOX_TEXTS.create, kind: "primary", request: create };
   }
   if (busy !== null) {

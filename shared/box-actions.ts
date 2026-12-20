@@ -26,6 +26,16 @@ export const STANDARD_ARG = "-";
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
 
 /**
+ * A Paseo project id as a request may carry it (Paseo makes `prj_<hex>`; older ones may differ): 1 to 512 characters,
+ * none a control character. It is only compared with Paseo's own list, never passed to a program.
+ */
+const projectIdSchema = z
+  .string()
+  .min(1)
+  .max(512)
+  .refine((id) => [...id].every((char) => char.charCodeAt(0) >= 0x20 && char.charCodeAt(0) !== 0x7f));
+
+/**
  * What the app sends: an action and a box name; to remove a box, whether its data goes too
  * (`data`, only with `rm`); to change a box's profile, the profile (`profile`, only and always with
  * `profile`); to change its memory, the size (`memory`, only and always with `memory`). Null in
@@ -33,7 +43,19 @@ const nameSchema = z.string().regex(BOX_NAME_PATTERN);
  */
 export const boxActionInputSchema = z.discriminatedUnion("action", [
   z
-    .object({ action: z.enum(["new", "renew", "stop", "start"]), name: nameSchema, data: z.literal(false).optional() })
+    .object({ action: z.enum(["renew", "stop", "start"]), name: nameSchema, data: z.literal(false).optional() })
+    .strict(),
+  /**
+   * `project`: the Paseo project the box is for, by its id; the built-in way needs it (`NO_PROJECT`), a box command
+   * never gets it.
+   */
+  z
+    .object({
+      action: z.literal("new"),
+      name: nameSchema,
+      data: z.literal(false).optional(),
+      project: projectIdSchema.optional(),
+    })
     .strict(),
   /** `data`: also delete the box's files and chats. */
   z.object({ action: z.literal("rm"), name: nameSchema, data: z.boolean().optional() }).strict(),
@@ -65,7 +87,16 @@ export type BoxActionArgv = (
 };
 
 export type BoxActionPlan =
-  { ok: true; action: BoxAction; name: string; data: boolean; argv: BoxActionArgv } | { ok: false };
+  | {
+      ok: true;
+      action: BoxAction;
+      name: string;
+      data: boolean;
+      /** The Paseo project id a `new` names, else null; never part of the argv. */
+      project: string | null;
+      argv: BoxActionArgv;
+    }
+  | { ok: false };
 
 /**
  * The arguments for a request, or a refusal. Accepts only a plain object of one of the shapes of
@@ -105,7 +136,8 @@ export function boxActionArgv(input: unknown): BoxActionPlan {
           ? ["rm", name, "--data"]
           : [action, name];
   const argv = Object.freeze(args) as unknown as BoxActionArgv;
-  return { ok: true, action, name, data, argv };
+  const project = request.action === "new" ? (request.project ?? null) : null;
+  return { ok: true, action, name, data, project, argv };
 }
 
 /** Why an action was not started; the call answers at once either way. */
@@ -114,6 +146,8 @@ export const BOX_ACTION_REFUSALS = [
   "unavailable",
   /** The request is not one `boxActionArgv` accepts. */
   "invalid",
+  /** The built-in way makes a box only for a Paseo project: a `new` without `project`. */
+  "noProject",
   /** The box has a job under way. */
   "busy",
   /** As many jobs as may run at once are under way, for other boxes. */
@@ -153,6 +187,8 @@ export const BOX_JOB_FAILURES = [
   "could not start",
   "too much output",
   STOPPED_WITH_PLUGIN,
+  /** Built-in way: the project is gone, its last folder is not the box name, or its folder is not one a box takes. */
+  "no project folder",
 ] as const;
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
