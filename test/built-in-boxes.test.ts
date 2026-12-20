@@ -443,3 +443,32 @@ test("B29: a box record that is not one of the plugin's ends the job, never leav
   assert.notEqual(job.state, "running");
   assert.ok(!w.podmanRuns().some((argv) => argv.includes("--publish=127.0.0.1:8080:8080")));
 });
+
+test("B29: the daemon's own folders count as they really are: a home reached through a link, and a project folder inside an own folder, fail as no project folder", async () => {
+  // HOME names a link (as /home on some systems); the project is the real folder behind it.
+  const linked = world();
+  const real = join(linked.root, "var", "u");
+  mkdirSync(real, { recursive: true });
+  symlinkSync(real, join(linked.root, "u"));
+  linked.daemonEnv.HOME = join(linked.root, "u");
+  linked.projects.push({ id: "prj_u", rootPath: real });
+  const viaLink = await linked.act({ action: "new", name: "u", project: "prj_u" });
+  assert.deepEqual([viaLink.state, viaLink.reason], ["failed", "no project folder"]);
+  assert.deepEqual(linked.podmanRuns(), []);
+
+  // Inside an own folder: Paseo's uploads, Claude's transcripts of the daemon user, the plugin's data.
+  for (const which of ["uploads", "projects", "boxes"] as const) {
+    const w = world();
+    const folder =
+      which === "uploads"
+        ? join(w.paseoHome, "uploads")
+        : which === "projects"
+          ? join(w.home, ".claude", "projects")
+          : join(w.dataDir, "boxes");
+    mkdirSync(folder, { recursive: true });
+    w.projects.push({ id: "prj_in", rootPath: folder });
+    const job = await w.act({ action: "new", name: which, project: "prj_in" });
+    assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], which);
+    assert.deepEqual(w.podmanRuns(), [], which);
+  }
+});

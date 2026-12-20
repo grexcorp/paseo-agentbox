@@ -1,6 +1,6 @@
 import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { BoxCommand, RunLimits, RunResult } from "./box-command";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
@@ -110,10 +110,14 @@ export class BuiltInBoxes {
     return daemonEnv.PASEO_HOME || join(daemonEnv.HOME || homedir(), ".paseo");
   }
 
-  /** The daemon user's home, Paseo's home and the plugin's data folder, which no box may get. */
-  private ownFolders(): string[] {
+  /**
+   * The daemon user's home, Paseo's home and the plugin's data folder, which no box may get, each with its links
+   * resolved (as written, normalized, when it is not there).
+   */
+  private async ownFolders(): Promise<string[]> {
     const { daemonEnv, data } = this.options;
-    return [daemonEnv.HOME || homedir(), this.paseoHome(), data.dir];
+    const folders = [daemonEnv.HOME || homedir(), this.paseoHome(), data.dir];
+    return Promise.all(folders.map((folder) => realpath(folder).catch(() => resolve(folder))));
   }
 
   /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
@@ -166,11 +170,6 @@ export class BuiltInBoxes {
     if (found === undefined) return noFolder("no such project");
     const project = found.rootPath;
     if (!mountable(project) || basename(project) !== name) return noFolder("the project folder is not the box's");
-    // Never the daemon user's own folders, nor one above them: the box would get them, and its user their owner.
-    for (const own of this.ownFolders()) {
-      if (own === project || own.startsWith(`${project}/`))
-        return noFolder("the project folder holds the daemon's own");
-    }
     let ownedByDaemon: boolean;
     try {
       // The folder itself, reached without links, is the box's mount point.
@@ -180,6 +179,13 @@ export class BuiltInBoxes {
       ownedByDaemon = st.uid === process.getuid?.();
     } catch {
       return noFolder("the project folder is not there");
+    }
+    // Never the daemon user's own folders, one above them or one inside them, each as it really is (links resolved):
+    // the box would get them, and its user their owner.
+    for (const own of await this.ownFolders()) {
+      if (own === project || own.startsWith(`${project}/`) || project.startsWith(`${own}/`)) {
+        return noFolder("the project folder holds or lies in the daemon's own");
+      }
     }
 
     // Without the image no box can run: nothing is given to the box's user then.
