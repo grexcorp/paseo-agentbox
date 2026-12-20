@@ -267,6 +267,27 @@ test("starter: a Podman socket below a folder of another host user refuses the s
   assert.equal(statSync(socket).mode & 0o777, 0o755);
 });
 
+test("starter: a Podman socket in a data root refuses the start with its sentence, before the owners of its folders, nothing started", () => {
+  const me = process.getuid?.();
+  assert.ok(me !== undefined && me !== 0, "this test needs a user other than root, whose folders are always allowed");
+  // As another host user, as the boxes' uid is outside the namespace: the folders on the way are not the starter's.
+  const r = start(
+    GOOD,
+    (dir) => {
+      mkdirSync(join(dir, "projects", ".podman"), { recursive: true });
+      return makeSocket(join(dir, "projects", ".podman", "podman.sock"));
+    },
+    () => "/bin/false",
+    me + 1,
+  );
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: the Podman socket \S+\/projects\/\.podman\/podman\.sock lies in the data root \S+\/projects, which boxes mount; nothing was started\.\n$/,
+  );
+  assert.equal(r.podmanCalled, false);
+});
+
 test("starter: a CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally", () => {
   assert.ok(existsSync(STARTER), `the starter ${STARTER} is missing`);
   const dir = mkdtempSync(join(tmpdir(), "pn03-starter-"));
