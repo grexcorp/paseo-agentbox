@@ -48,6 +48,26 @@ into the plugin's data folder, and Podman's arguments are fixed, with the data f
 B28). It downloads the base system and the tools from Docker Hub and npm at build time; the image is only as
 trustworthy as those sources.
 
+<a id="built-in-create"></a>
+
+*Create Box* in built-in mode takes a Paseo project id with the box name; the id is only looked up in Paseo's own
+project list and never reaches a program. The box gets exactly that project's folder, reached without links, as its
+own mount point, and every other path and option is the plugin's (invariant B29). A project folder that is the daemon
+user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home or the data folder,
+or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. Owners change once, when the box
+is made and only once its image is there: the box's home and the project folder, each while it is still the daemon
+user's, go to the box's user, recursively but without following a link (`chown -R -P -h`). After that the plugin changes no owner and no rights in a box's
+folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the
+daemon user reads the history through the box sets itself, from inside. Deleting a box with its chats removes its
+home with `rm -rf`, which removes a link and never what it points to, and the history link only while it still
+points into that home; the project folder is never deleted. Of the daemon user's Git configuration only `user.name`
+and `user.email` go into the box, never the file, which may hold credential helpers, includes or addresses with
+tokens. The preview port is published on `127.0.0.1` only.
+
+The history link is a boundary of Stage 1, as on agentbox: the daemon user's `~/.claude/projects/<folder name>`
+points into the box's home, which the box's user owns, so the box can put a link of its own there, and Paseo then
+reads (and on a rewind writes) where that link points, as the daemon user.
+
 <a id="box-command-check"></a>
 
 Before each run, for the list and for every action, the plugin checks who can change the program, so that no other
@@ -60,7 +80,8 @@ repaired program runs again without a restart; it does not close the moment betw
 <a id="box-command-arguments"></a>
 
 The lists always run as `ls --json` and `profiles --json`. An action from the tab runs with exactly two
-arguments, the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name), or three:
+arguments, the action and the box name (`new`, `renew`, `stop`, `start` or `rm`, then the name; the project id a
+*Create Box* names is for the built-in way only and never reaches the box command), or three:
 `rm NAME --data`, `profile NAME PROFILE` or `profile NAME -`, `memory NAME SIZE` or `memory NAME -`. One function
 builds these arguments; the request can bring nothing else: no path, no further argument, no setting. The name
 has to match the box name pattern, the profile the profile name pattern (so never `-` or an option, which only
@@ -73,7 +94,7 @@ only with `profile` and a size only with `memory`. `rm none` is never run, with 
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's
 password can create, rebuild, stop and delete boxes, change their profile and memory (each sets the box up
 again), and with *Also delete files and chats* delete a box's
-project folder and home for good. The box command itself refuses `renew`, `stop`, `rm`, `profile` and `memory`
+project folder and home for good (in built-in mode only its home and history link: the project folder stays). The box command itself refuses `renew`, `stop`, `rm`, `profile` and `memory`
 while a chat or terminal runs in the box.
 With that option on, the app unlocks *Delete Box, Files and Chats* only once the box name is typed exactly
 (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
@@ -99,6 +120,20 @@ that broke out of a box onto the host) could swap the starter; the tab says *Har
 provider command, so a hardened host has to make sure on its own that no agent starts outside a box (for example
 with the starter as Paseo's provider command). Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
 what Paseo runs on the host"); the wrap does not reach those.
+
+In box mode the daemon runs in your rootless user namespace, where root's files and those of every other user of the
+host show the same overflow owner, and yours show as root's. The program check reads the namespace's map and judges
+each owner as the host sees it (invariant B26), so it never calls a part root's there. So box mode's starter checks
+the starter once more before the daemon enters the namespace, as you, by the same rule, and the tab says *Hardened*
+only for the file that check found hardened (invariants LW4 and BM15). That check runs the plugin's
+`server/program-check.ts` beside `box-mode/`, as you: keep both where only you or root can change them.
+
+What the check inside the namespace cannot tell apart: every owner your namespace does not map shows as the overflow
+uid (usually 65534), and so does the sub-UID that Podman's usual map puts at that place (a container's `nobody`, on
+disk your first sub-UID plus 65533). It lets such an owner own a program or folder only when neither group nor others
+may write it. A box cannot take that uid (no capabilities, one fixed user); another container of yours that runs as
+`nobody` and writes onto the daemon's way to a program could. Files a box wrote never start in the daemon for another
+reason: the data roots are mounted `noexec` in its view.
 
 ## Paseo CLI
 
@@ -324,8 +359,8 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   wrap it refuses, and the service shows that error in the app. So a `portScript` that names the shell, `perl`,
   `python3` or `node` with a file of the box as the service's name never runs that file in the daemon. The plugin's
   wrap is its hardened starter (`AGENT_VAULT_BOX_STARTER`,
-  [Setup](setup.md#hardened-starter-optional)), the way into the box; box mode's starter does not pass that variable
-  to the daemon, so today every port script is refused in box mode. The patch also refuses a Paseo where another
+  [Setup](setup.md#hardened-starter-optional)), the way into the box, which box mode's starter passes to the daemon
+  (invariant BM15); without it every port script is refused in box mode. The patch also refuses a Paseo where another
   file of the package's code names `portScript`.
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as

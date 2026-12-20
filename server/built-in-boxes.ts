@@ -1,0 +1,374 @@
+import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import type { BoxCommand, RunLimits, RunResult } from "./box-command";
+import type { DataFolder } from "./data-dir";
+import type { Deadline } from "./deadline";
+import { logLine, outside, type LogText } from "./log-text";
+import {
+  BOX_HOME,
+  mountable,
+  podmanChownArgv,
+  podmanImageExistsArgv,
+  podmanRemoveHomeArgv,
+  podmanRightsArgv,
+  podmanRmArgv,
+  podmanRunArgv,
+  PREVIEW_PORTS,
+  type PodmanArgv,
+} from "./podman-boxes";
+
+/*
+ * Creating and deleting a box in built-in mode (spec S5, "What `agentbox` sets up when creating a box"; invariant
+ * B29), as the steps of one job of `server/box-actions.ts`. A box is made only for a Paseo project, named by its id:
+ * its folder is that project's folder, never one the plugin makes, and deleting a box with its data never touches it.
+ * What the plugin keeps per box lies in `boxes/<name>/` of its data folder: the box's home (`home/`) and a record
+ * (`box.json`: the preview port and the project folder), so *Set Up Again* keeps the port and *Delete Box* with data
+ * frees it and removes the history link. Owners change once, when the box is made (`podman unshare chown`): the home
+ * and the project folder each only while it is the daemon user's, and only after the image check; after that the
+ * plugin changes no owner and no rights there. The rights the daemon user reads the history through the box sets itself.
+ */
+
+/** What the plugin keeps of a box, beside its home. */
+interface BoxRecord {
+  port: number;
+  project: string;
+}
+
+/** A Paseo project as the job looks it up: its id and folder. */
+export interface ProjectFolder {
+  id: string;
+  rootPath: string;
+}
+
+export interface BuiltInBoxesOptions {
+  /** The one runner of Podman; it holds the stop check. */
+  command: BoxCommand;
+  data: DataFolder;
+  daemonEnv: NodeJS.ProcessEnv;
+  /** The CA file launches get now (the setting, else the one fetched from the proxy), or "" for none. */
+  caFile: () => Promise<string>;
+  log: (text: LogText) => void;
+}
+
+/** What one Podman step may print, only read to drain it; its time is what is left of the job's. */
+const STEP_LIMITS: Omit<RunLimits, "timeoutMs"> = { maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
+
+/** Claude Code's folder name for the project folder `path`: every character but a letter or a digit becomes `-`. */
+export function transcriptsSlug(path: string): string {
+  return path.replace(/[^A-Za-z0-9]/g, "-");
+}
+
+/** Claude Code shortens longer names with a hash of its own; the plugin then makes no history link. */
+const SLUG_MAX = 200;
+
+/** One value of the Git identity as it may go into the box's Git configuration, or null. */
+function gitValue(value: string | null): string | null {
+  if (value === null || value === "" || value.length > 256) return null;
+  for (const char of value) {
+    const code = char.charCodeAt(0);
+    if (code < 0x20 || code === 0x7f) return null;
+  }
+  return value;
+}
+
+/** The two values as a Git configuration file, each quoted, `\` and `"` escaped. */
+function gitConfig(name: string | null, email: string | null): string {
+  const quoted = (value: string) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  const lines = ["[user]"];
+  if (name !== null) lines.push(`\tname = ${quoted(name)}`);
+  if (email !== null) lines.push(`\temail = ${quoted(email)}`);
+  return `${lines.join("\n")}\n`;
+}
+
+/** A run that ended with a code of 0 (done) or 1 (refused); the reason is the step's, for the log. */
+const refused = (): RunResult => ({ ok: true, code: 1, stdout: "", stderr: "" });
+const done = (): RunResult => ({ ok: true, code: 0, stdout: "", stderr: "" });
+const noFolder = (why: string): RunResult => ({ ok: false, kind: "noProjectFolder", reason: outside(why) });
+
+export class BuiltInBoxes {
+  /** One port choice at a time, so two new boxes never take the same port. */
+  private ports: Promise<unknown> = Promise.resolve();
+
+  constructor(private readonly options: BuiltInBoxesOptions) {}
+
+  private get boxes(): string {
+    return join(this.options.data.dir, "boxes");
+  }
+
+  private recordPath(name: string): string {
+    return join(this.boxes, name, "box.json");
+  }
+
+  private homePath(name: string): string {
+    return join(this.boxes, name, "home");
+  }
+
+  /** Paseo's home, where its uploads folder lies: `PASEO_HOME`, else Paseo's default. */
+  private paseoHome(): string {
+    const { daemonEnv } = this.options;
+    return daemonEnv.PASEO_HOME || join(daemonEnv.HOME || homedir(), ".paseo");
+  }
+
+  /**
+   * Whether a box may get the project folder `project` (links resolved): never the daemon user's home, Paseo's home or
+   * the plugin's data folder, nor a folder above one; nothing inside Paseo's home or the data folder; inside the home
+   * nothing in a hidden folder directly in it (`~/.claude`, `~/.ssh`, `~/.config`, …), so `~/code/shop` may. Each own
+   * folder counts with its links resolved (as written, normalized, when it is not there).
+   */
+  private async mayHold(project: string): Promise<boolean> {
+    const { daemonEnv, data } = this.options;
+    const real = (folder: string) => realpath(folder).catch(() => resolve(folder));
+    const home = await real(daemonEnv.HOME || homedir());
+    const closed = await Promise.all([this.paseoHome(), data.dir].map(real));
+    const inside = (folder: string, outer: string) => folder.startsWith(`${outer}/`);
+    for (const own of [home, ...closed]) if (own === project || inside(own, project)) return false;
+    if (closed.some((own) => inside(project, own))) return false;
+    return !(inside(project, home) && project.slice(home.length + 1).startsWith("."));
+  }
+
+  /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
+  private historyLink(name: string, project: string): { path: string; target: string; inBox: string } | null {
+    const slug = transcriptsSlug(project);
+    if (slug.length > SLUG_MAX) return null;
+    const home = this.options.daemonEnv.HOME || homedir();
+    return {
+      path: join(home, ".claude", "projects", slug),
+      target: join(this.homePath(name), ".claude", "projects", slug),
+      inBox: `${BOX_HOME}/.claude/projects/${slug}`,
+    };
+  }
+
+  /**
+   * Creates the box `name` for the Paseo project `projectId`, which `projects` lists. Ends 0 when the box runs set up,
+   * 1 when Podman refused a step, `noProjectFolder` when the project is not there or its folder is not one a box
+   * takes. Never throws.
+   */
+  async create(
+    name: string,
+    projectId: string,
+    projects: () => Promise<readonly ProjectFolder[]>,
+    timeoutMs: number,
+  ): Promise<RunResult> {
+    const deadline = this.options.command.deadline(timeoutMs);
+    try {
+      return await this.make(name, projectId, projects, deadline);
+    } catch (error) {
+      return { ok: false, kind: "cannotStart", reason: logLine`box new: ${outside(errorCode(error))}` };
+    } finally {
+      deadline.release();
+    }
+  }
+
+  private async make(
+    name: string,
+    projectId: string,
+    projects: () => Promise<readonly ProjectFolder[]>,
+    left: Deadline,
+  ): Promise<RunResult> {
+    const { data, log } = this.options;
+    let list: readonly ProjectFolder[];
+    try {
+      list = await left.run(left.ms, projects);
+    } catch {
+      return noFolder("the project list could not be read");
+    }
+    const found = list.find((p) => p.id === projectId);
+    if (found === undefined) return noFolder("no such project");
+    const project = found.rootPath;
+    if (!mountable(project) || basename(project) !== name) return noFolder("the project folder is not the box's");
+    let ownedByDaemon: boolean;
+    try {
+      // The folder itself, reached without links, is the box's mount point.
+      const st = await lstat(project);
+      if (!st.isDirectory() || (await realpath(project)) !== project)
+        return noFolder("the project folder is no folder");
+      ownedByDaemon = st.uid === process.getuid?.();
+    } catch {
+      return noFolder("the project folder is not there");
+    }
+    if (!(await this.mayHold(project))) return noFolder("the project folder holds or lies in the daemon's own");
+
+    // Without the image no box can run: nothing is given to the box's user then.
+    const image = await this.step(podmanImageExistsArgv(), left);
+    if (image !== null) return image;
+
+    const port = await this.port(name, project);
+    if (port === null) return { ok: false, kind: "cannotStart", reason: outside("no free preview port") };
+
+    const home = this.homePath(name);
+    let fresh: boolean;
+    try {
+      fresh = await data.newFolder(home);
+    } catch (error) {
+      return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
+    }
+    // Owners change once: the home and the project folder each only while it is still the daemon user's (so a step
+    // that failed before is made up for), never once the box's user has had it.
+    if (fresh) await this.writeGitIdentity(home);
+    const give: string[] = [];
+    if ((await lstat(home)).uid === process.getuid?.()) give.push(home);
+    if (ownedByDaemon) give.push(project);
+    if (give.length > 0) {
+      const chown = await this.step(podmanChownArgv(give), left);
+      if (chown !== null) return chown;
+    }
+
+    const readOnly = [...(await this.uploads()), ...(await this.ca())];
+    const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port }), left);
+    if (run !== null) return run;
+
+    const history = this.historyLink(name, project);
+    if (history === null) {
+      log(logLine`box new: no history link for ${outside(name)}, the project path is too long`);
+      return done();
+    }
+    const rights = await this.step(podmanRightsArgv(name, history.inBox), left);
+    if (rights !== null) return rights;
+    const linked = await data.link(history.target, history.path).catch(() => false);
+    if (!linked) log(logLine`box new: no history link for ${outside(name)}, something else is at its place`);
+    return done();
+  }
+
+  /**
+   * Removes the box `name`: its container; with `withData` also its home, its history link and its preview port.
+   * The project folder stays. Never throws.
+   */
+  async remove(name: string, withData: boolean, timeoutMs: number): Promise<RunResult> {
+    const deadline = this.options.command.deadline(timeoutMs);
+    try {
+      return await this.drop(name, withData, deadline);
+    } catch (error) {
+      return { ok: false, kind: "cannotStart", reason: logLine`box rm: ${outside(errorCode(error))}` };
+    } finally {
+      deadline.release();
+    }
+  }
+
+  private async drop(name: string, withData: boolean, left: Deadline): Promise<RunResult> {
+    const { data } = this.options;
+    const rm = await this.step(podmanRmArgv(name), left);
+    if (rm !== null) return rm;
+    if (!withData) return done();
+    const record = await this.record(name);
+    const home = this.homePath(name);
+    if (await exists(home)) {
+      const gone = await this.step(podmanRemoveHomeArgv(home), left);
+      if (gone !== null) return gone;
+    }
+    try {
+      if (record !== null) {
+        const history = this.historyLink(name, record.project);
+        if (history !== null) await data.unlink(history.target, history.path);
+      }
+      await data.remove(this.recordPath(name));
+      await data.removeFolder(join(this.boxes, name));
+    } catch (error) {
+      return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
+    }
+    return done();
+  }
+
+  /** Runs one Podman step: null when it ended 0, else how the job ends (1 for any other exit). */
+  private async step(argv: PodmanArgv, left: Deadline): Promise<RunResult | null> {
+    if (left.passed) return { ok: false, kind: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
+    const result = await this.options.command.podman(argv, { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) });
+    if (!result.ok) return result;
+    return result.code === 0 ? null : refused();
+  }
+
+  /** The box's record, or null when there is none or it is not one. */
+  private async record(name: string): Promise<BoxRecord | null> {
+    try {
+      const raw = JSON.parse(await readFile(this.recordPath(name), "utf8")) as Partial<BoxRecord>;
+      const { port, project } = raw;
+      if (typeof port !== "number" || !Number.isInteger(port) || typeof project !== "string") return null;
+      if (port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
+      return { port, project };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
+   * into its record with the project folder; null when all are taken or the record cannot be written.
+   */
+  private port(name: string, project: string): Promise<number | null> {
+    const choice = this.ports.then(async () => {
+      const own = await this.record(name);
+      const used = new Set<number>();
+      for (const other of await readdir(this.boxes).catch(() => [] as string[])) {
+        if (other === name) continue;
+        const record = await this.record(other);
+        if (record !== null) used.add(record.port);
+      }
+      let port: number | null = own !== null && !used.has(own.port) ? own.port : null;
+      for (let p = PREVIEW_PORTS.first; port === null && p <= PREVIEW_PORTS.last; p++) if (!used.has(p)) port = p;
+      if (port === null) return null;
+      const record: BoxRecord = { port, project };
+      try {
+        await this.options.data.write(this.recordPath(name), `${JSON.stringify(record)}\n`, 0o600);
+      } catch {
+        return null;
+      }
+      return port;
+    });
+    this.ports = choice.catch(() => undefined);
+    return choice.catch(() => null);
+  }
+
+  /**
+   * Writes the daemon user's Git name and email, each read with `git config --global --get`, into the new home's Git
+   * configuration; never the file itself. A missing value gets no entry and a log line.
+   */
+  private async writeGitIdentity(home: string): Promise<void> {
+    const { command, log } = this.options;
+    const name = gitValue(await command.gitGlobal("user.name"));
+    const email = gitValue(await command.gitGlobal("user.email"));
+    if (name === null) log(logLine`box new: the daemon user's Git user.name is not set, the box gets none`);
+    if (email === null) log(logLine`box new: the daemon user's Git user.email is not set, the box gets none`);
+    if (name === null && email === null) return;
+    // The home was made just now, by the plugin, and is still the daemon user's: no one else can have put a link here.
+    await writeFile(join(home, ".gitconfig"), gitConfig(name, email), { mode: 0o644, flag: "wx" }).catch(() =>
+      log(logLine`box new: the box's Git identity could not be written`),
+    );
+  }
+
+  /** Paseo's uploads folder, read-only on the same path, when it is a folder reached without links. */
+  private async uploads(): Promise<string[]> {
+    const folder = join(this.paseoHome(), "uploads");
+    try {
+      const st = await lstat(folder);
+      if (st.isDirectory() && mountable(folder) && (await realpath(folder)) === folder) return [folder];
+    } catch {
+      // Not there: no uploads mount.
+    }
+    this.options.log(logLine`box new: no uploads folder to mount`);
+    return [];
+  }
+
+  /** The proxy's CA, read-only on the same path, when launches get one and it is a file. */
+  private async ca(): Promise<string[]> {
+    const file = await this.options.caFile().catch(() => "");
+    if (file === "") return [];
+    try {
+      if (mountable(file) && (await stat(file)).isFile()) return [file];
+    } catch {
+      // Not there.
+    }
+    this.options.log(logLine`box new: the proxy's CA file is not there, the box gets none`);
+    return [];
+  }
+}
+
+async function exists(path: string): Promise<boolean> {
+  return lstat(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+function errorCode(error: unknown): string {
+  return (error as NodeJS.ErrnoException | null)?.code ?? "error";
+}

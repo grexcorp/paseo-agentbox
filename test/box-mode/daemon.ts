@@ -90,6 +90,8 @@ export interface Setup {
   paseo?: string;
   /** More arguments for the starter. */
   starterArgs?: string[];
+  /** More variables of the starter's environment, as the user unit would set them. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /** Makes the layout, starts the box and the daemon, and connects. `name` tells this file's box and folder apart. */
@@ -200,7 +202,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
         socket,
         ...(setup.starterArgs ?? []),
       ],
-      { stdio: ["ignore", "pipe", "pipe"] },
+      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...setup.env } },
     );
     daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     daemon.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));

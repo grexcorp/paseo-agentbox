@@ -7,8 +7,19 @@
   whose socket the starter's new `--update-socket` hands to the boxes' user alone. The updater takes only `latest` or
   a release, never a downgrade or a Paseo older than 0.19.0, installs it in a stage, patches it, checks the allocator
   against the allowlist and swaps it in with one rename; anything else changes nothing and the app shows why in one
-  sentence. One request at a time, with a deadline and a rate limit (invariants BM15 and BM16; Setup, "Box mode:
+  sentence. One request at a time, with a deadline and a rate limit (invariants BM16 and BM17; Setup, "Box mode:
   Paseo's update button"; Security, "Box mode: Paseo's update button").
+- Boxes: without `AGENT_VAULT_BOX_COMMAND`, *Create Box* makes a project's box with Podman and *Delete Box* removes
+  it. The box gets the project's folder, its own home in the plugin's data folder, Paseo's uploads and the proxy's CA
+  read-only, a preview port from 47100 to 47199 on `127.0.0.1`, your Git name and email and a link for the chat
+  history; the fixed options as on agentbox. *New Box…* with a name of your own is refused there, and deleting with
+  the chats never deletes the project folder. Rewind does not work in such a box yet (Setup, "Built-in boxes";
+  Security, "Box overview and actions"; invariant B29).
+- Box mode: `AGENT_VAULT_BOX_STARTER` set in the unit of box mode's starter reaches the daemon (an absolute path only),
+  so agents, terminals and port scripts start behind it there too. The program check judges owners as the host sees
+  them inside the daemon's user namespace, so Paseo, `podman` and a starter in `/usr` pass it there; the Boxes tab
+  says *Hardened* in box mode only when the starter checked the box starter before the daemon entered the namespace
+  (Security, "Hardened starter"; invariants B26, LW4 and BM15).
 - Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab shows whether the box image of this plugin version is built
   and builds it from the plugin's own Containerfile (Claude Code and Codex) after asking, as a job of at most 30
   minutes with a fixed reason when it fails. *Up to date* compares a box's image with this version's. No registry;
@@ -25,7 +36,7 @@
   stops agents and terminals (Setup, "Hardened starter"; invariant LW5).
 - Box mode: a `portScript` from `paseo.json` never runs in the daemon. Box mode now runs only a Paseo patched with
   `box-mode/apply-patch.mjs`, whose port allocator runs a port script only behind a plugin's wrap and refuses it
-  without one (box mode gives none yet, so port scripts are refused there); the starter checks the patched allocator
+  without one; the starter checks the patched allocator
   node loads and that only root or the host user can change the install, so Paseo's update button cannot undo the
   patch. A draft's slash commands and controls start the provider's command, the way into the box, and
   `worktree-include` copies nothing through a link. Pull request checkout into a worktree does not work in box mode

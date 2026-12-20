@@ -50,6 +50,7 @@ import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
 import { BoxActions } from "./box-actions";
+import { BuiltInBoxes } from "./built-in-boxes";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
 import { BoxSource } from "./box-source";
@@ -250,7 +251,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // lifetime's; the stop kills its runs under way and keeps new ones from starting.
   const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
   const boxes = new BoxSource({ command: boxCommand, log, now });
-  const boxActions = new BoxActions({ command: boxCommand, log, now });
+  // Creating and deleting a built-in box: the CA file is the one launches get now.
+  const builtInBoxes = new BuiltInBoxes({
+    command: boxCommand,
+    data,
+    daemonEnv,
+    caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
+    log,
+  });
+  const boxActions = new BoxActions({ command: boxCommand, builtIn: builtInBoxes, log, now });
   const boxImage = new BoxImage({ command: boxCommand, data, log, now });
   // The hardened starter, from the daemon's environment only; decides the wrap of every start of the launch hooks.
   const launchWrap = new LaunchWrap({ daemonEnv, log });
@@ -938,7 +947,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the argv
   // builder as it came, so the builder's check holds whether Paseo checked it or not.
-  host.handle(boxActionRpc, (input) => boxActions.start(input));
+  host.handle(boxActionRpc, (input, { paseo }) =>
+    boxActions.start(input, async () =>
+      (await paseo.projects.list()).projects.map((p) => ({ id: p.projectId, rootPath: p.projectRootPath })),
+    ),
+  );
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
   host.handle(boxImageBuildRpc, () => boxImage.build());

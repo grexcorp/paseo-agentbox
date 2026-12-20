@@ -75,9 +75,16 @@ test("B28: the build writes the Containerfile into the plugin's data folder and 
   const dir = runDir();
   const { image, logs, dataDir } = parts(env(dir));
   assert.deepEqual(await image.read(), { present: false, job: null });
+  // The build waits for its go, so the line is read while it surely runs, however fast the stand-in would build.
+  writeFileSync(join(dir, "podman-build"), "gate");
   assert.deepEqual(image.build(), { ok: true });
-  const running = await image.read();
-  assert.equal(running?.job?.state, "running");
+  try {
+    const running = await image.read();
+    assert.equal(running?.job?.state, "running");
+  } finally {
+    // Also when the read fails, so the stand-in never waits on and holds the file open.
+    writeFileSync(join(dir, "podman-build-go"), "");
+  }
   await image.settled();
   const folder = join(dataDir, "box-image");
   const file = join(folder, "Containerfile");

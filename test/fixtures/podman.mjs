@@ -3,13 +3,18 @@
 // as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment). `ps` prints the file
 // $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it). `image exists TAG` ends 0 when TAG is a line of
 // $XDG_RUNTIME_DIR/podman-images, else 1. `build` prints a marker on both outputs and behaves by the file
-// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `hang` never ends, else it copies the Containerfile its `--file=` names
+// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `hang` never ends, `gate`
+// waits for the file $XDG_RUNTIME_DIR/podman-build-go and then builds, else it copies the Containerfile its `--file=` names
 // to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. Any other start prints the marker on both
-// outputs and behaves by how its last argument (the container) begins:
+// outputs and behaves by how its container (the argument that begins `agent-vault-`, the `--name=` of `run`, else the
+// last argument) begins:
 //   agent-vault-refuse   exit 125, as Podman for a container it does not know
 //   agent-vault-hang     never ends
 //   anything else        exit 0
-import { appendFileSync, copyFileSync, existsSync, readFileSync } from "node:fs";
+// except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
+// `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
+// nothing.
+import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -29,13 +34,26 @@ if (args[0] === "ps") {
   if (behavior === "fail") process.exitCode = 125;
   else if (behavior === "hang") setInterval(() => undefined, 60_000);
   else {
-    copyFileSync(option("file"), join(dir, "podman-built"));
-    appendFileSync(join(dir, "podman-images"), `${option("tag")}\n`);
+    const build = () => {
+      copyFileSync(option("file"), join(dir, "podman-built"));
+      appendFileSync(join(dir, "podman-images"), `${option("tag")}\n`);
+    };
+    if (behavior !== "gate") build();
+    else {
+      const wait = setInterval(() => {
+        if (!existsSync(join(dir, "podman-build-go"))) return;
+        clearInterval(wait);
+        build();
+      }, 10);
+    }
   }
 } else {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);
-  const container = args.at(-1) ?? "";
-  if (container.startsWith("agent-vault-refuse")) process.exitCode = 125;
+  // The container: the argument naming one (`exec`, `rm`, `stop`, `start`), the name `run` gives it, else the last.
+  const container = args.find((a) => a.startsWith("agent-vault-")) ?? option("name") ?? args.at(-1) ?? "";
+  if ((read("podman-fail") ?? "").split("\n").includes(args[0])) process.exitCode = 125;
+  else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
+  else if (container.startsWith("agent-vault-refuse")) process.exitCode = 125;
   else if (container.startsWith("agent-vault-hang")) setInterval(() => undefined, 60_000);
 }

@@ -8,6 +8,7 @@ import {
   REFUSAL,
   cannotBeChecked,
   type FileFacts,
+  type IdMapFacts,
   type PartFacts,
   type ProgramCheck,
 } from "../server/program-check";
@@ -37,8 +38,11 @@ const dir = (uid = 0, mode = 0o755): Node => ({ type: "directory", uid, mode });
 const file = (uid = ME, mode = 0o755): Node => ({ type: "file", uid, mode });
 const link = (target: string, uid = ME): Node => ({ type: "symlink", uid, target });
 
-/** The file facts of `tree`, as the disk reader gives them: stat follows symlinks, lstat not in the last part. */
-function memoryFacts(tree: Tree): FileFacts {
+/**
+ * The file facts of `tree`, as the disk reader gives them: stat follows symlinks, lstat not in the last part. `idMap`
+ * is what reading the user namespace's uid map gives; without it the facts read none (no namespace).
+ */
+function memoryFacts(tree: Tree, idMap?: IdMapFacts): FileFacts {
   type Walk = { ok: true; path: string; node: Node } | { ok: false; code: string };
   const walk = (path: string, followLast: boolean): Walk => {
     let hops = 0;
@@ -83,6 +87,7 @@ function memoryFacts(tree: Tree): FileFacts {
       const w = walk(path, true);
       return Promise.resolve(w.ok && !("error" in w.node) && w.node.type === "file" && (w.node.mode & 0o111) !== 0);
     },
+    ...(idMap === undefined ? {} : { idMap: () => Promise.resolve(idMap) }),
   };
 }
 
@@ -97,7 +102,13 @@ const refused = (path: string, reason: string): ProgramCheck => ({ ok: false, ki
  * Started at `path`, with `found` (the path as written or as found on PATH, by default `path`) as its argv[0]; `allRoot`
  * when every part the check judged belongs to root.
  */
-const started = (path: string, found = path, allRoot = false): ProgramCheck => ({ ok: true, path, found, allRoot });
+const started = (path: string, found = path, allRoot = false, namespace = false): ProgramCheck => ({
+  ok: true,
+  path,
+  found,
+  allRoot,
+  namespace,
+});
 
 test("B26: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is started at its path", async () => {
   assert.deepEqual(await check(optTree(), "/opt/box"), started("/opt/box"));
@@ -364,6 +375,162 @@ test("B26: the answer says whether every part it judged belongs to root: the fil
   // A bare name: the file found on PATH counts too.
   assert.equal(await allRoot({ ...root, "/usr/box": file(0) }, "box", "/usr"), true);
   assert.equal(await allRoot({ ...root, "/usr/box": file(ME) }, "box", "/usr"), false);
+});
+
+/*
+ * In box mode the daemon runs in the host user's rootless user namespace (`podman unshare`) as the box's uid, and a
+ * stat call gives the owner as the namespace sees it: the host user as 0, a sub-UID as its place in the map, and every
+ * owner the map leaves out (root and every other user of the host) as the overflow uid.
+ */
+const HOST_USER = 0;
+const BOX = 1001;
+const SUB = 5;
+const OVERFLOW = 65534;
+/** A uid the map below leaves out, stat'ed by a kernel that does not munge it (the overflow uid is what stat gives). */
+const BEYOND = 70000;
+const UNSHARE: IdMapFacts = {
+  ok: true,
+  uidMap: "         0       1000          1\n         1     100000      65536\n",
+  overflowUid: "65534\n",
+};
+const IDENTITY: IdMapFacts = { ok: true, uidMap: "         0          0 4294967295\n", overflowUid: "65534\n" };
+
+const nsCheck = (tree: Tree, program: string, idMap: IdMapFacts = UNSHARE, pathValue?: string, uid = BOX) =>
+  checkProgram({ program, uid, ...(pathValue === undefined ? {} : { pathValue }) }, memoryFacts(tree, idMap));
+
+/** /usr/bin/box with /usr and /usr/bin of root (the overflow uid in the namespace), the file of `owner`. */
+const usrTree = (owner: number, mode = 0o755, folders = OVERFLOW): Tree => ({
+  "/usr": dir(folders),
+  "/usr/bin": dir(folders),
+  "/usr/bin/box": file(owner, mode),
+});
+
+test("B26: in a user namespace an owner counts as the host sees it: root, the host user and the daemon's user (the box's uid) may own a program, another sub-UID not, and none is all root's", async () => {
+  const ns = (path: string) => started(path, path, false, true);
+  // Root of the host, or another user of the host: the map leaves both out, so the owner is the overflow uid.
+  assert.deepEqual(await nsCheck(usrTree(OVERFLOW), "/usr/bin/box"), ns("/usr/bin/box"));
+  // The host user, who made the namespace: its root.
+  assert.deepEqual(await nsCheck(usrTree(HOST_USER), "/usr/bin/box"), ns("/usr/bin/box"));
+  assert.deepEqual(await nsCheck(usrTree(HOST_USER, 0o755, HOST_USER), "/usr/bin/box"), ns("/usr/bin/box"));
+  // The box's uid, the daemon's own, as outside a namespace.
+  assert.deepEqual(await nsCheck(usrTree(BOX), "/usr/bin/box"), ns("/usr/bin/box"));
+  assert.deepEqual(await nsCheck(usrTree(OVERFLOW, 0o755, BOX), "/usr/bin/box"), ns("/usr/bin/box"));
+  // Another sub-UID: some container's user.
+  assert.deepEqual(await nsCheck(usrTree(SUB), "/usr/bin/box"), refused("/usr/bin/box", REFUSAL.otherUser));
+  // A uid the map leaves out counts as the overflow uid, whatever number stat gives.
+  assert.deepEqual(await nsCheck(usrTree(BEYOND), "/usr/bin/box"), ns("/usr/bin/box"));
+  // The overflow uid counts as left out even where a range of the map covers it (here 1 to 65536).
+  assert.deepEqual(await nsCheck(usrTree(OVERFLOW), "/usr/bin/box", UNSHARE, undefined, OVERFLOW), ns("/usr/bin/box"));
+});
+
+test("B26: in a user namespace an owner the map leaves out may own a program only when neither group nor others may write it or a folder above it, a sticky folder no exception", async () => {
+  assert.deepEqual(await nsCheck(usrTree(OVERFLOW, 0o775), "/usr/bin/box"), refused("/usr/bin/box", REFUSAL.writable));
+  assert.deepEqual(
+    await nsCheck({ ...usrTree(OVERFLOW), "/usr/bin": dir(OVERFLOW, 0o757) }, "/usr/bin/box"),
+    refused("/usr/bin", REFUSAL.writable),
+  );
+  // Root's /tmp, or another user's sticky folder: the namespace cannot tell them apart.
+  assert.deepEqual(
+    await nsCheck({ "/tmp": dir(OVERFLOW, 0o1777), "/tmp/box": file(HOST_USER) }, "/tmp/box"),
+    refused("/tmp", REFUSAL.writable),
+  );
+  // The host user's sticky folder: the namespace's root stands in for root. The box's uid's: no exception.
+  assert.deepEqual(
+    await nsCheck({ "/tmp": dir(HOST_USER, 0o1777), "/tmp/box": file(HOST_USER) }, "/tmp/box"),
+    started("/tmp/box", "/tmp/box", false, true),
+  );
+  assert.deepEqual(
+    await nsCheck({ "/tmp": dir(BOX, 0o1777), "/tmp/box": file(HOST_USER) }, "/tmp/box"),
+    refused("/tmp", REFUSAL.writable),
+  );
+  // The same tree outside a namespace: root's sticky folder passes, as before.
+  assert.deepEqual(
+    await nsCheck({ "/tmp": dir(0, 0o1777), "/tmp/box": file(ME) }, "/tmp/box", IDENTITY, undefined, ME),
+    started("/tmp/box"),
+  );
+  // A PATH entry of root's is held to the same rule.
+  const tree: Tree = { ...usrTree(OVERFLOW), "/opt": dir(OVERFLOW, 0o775) };
+  assert.deepEqual(await nsCheck(tree, "/usr/bin/box", UNSHARE, "/usr/bin:/opt"), refused("/opt", REFUSAL.writable));
+  assert.deepEqual(
+    await nsCheck(tree, "/usr/bin/box", UNSHARE, "/usr/bin"),
+    started("/usr/bin/box", "/usr/bin/box", false, true),
+  );
+});
+
+test("B26: in a user namespace that maps root of the host, root's parts count as root's again", async () => {
+  const rootMapped: IdMapFacts = { ok: true, uidMap: "0 0 1\n1 100000 65536\n", overflowUid: "65534" };
+  const tree: Tree = {
+    "/usr": dir(0),
+    "/usr/bin": dir(0),
+    "/usr/bin/box": file(0),
+    "/tmp": dir(0, 0o1777),
+    "/tmp/box": file(0),
+  };
+  assert.deepEqual(
+    await nsCheck(tree, "/usr/bin/box", rootMapped),
+    started("/usr/bin/box", "/usr/bin/box", true, true),
+  );
+  assert.deepEqual(await nsCheck(tree, "/tmp/box", rootMapped), started("/tmp/box", "/tmp/box", true, true));
+});
+
+test("B26: without a namespace nothing changes: the identity map and no map at all judge alike, and a map that cannot be read or makes no sense refuses every program", async () => {
+  const tree = optTree({ "/opt/box": file(0) });
+  assert.deepEqual(await nsCheck(tree, "/opt/box", IDENTITY, undefined, ME), started("/opt/box", "/opt/box", true));
+  assert.deepEqual(await nsCheck(optTree(), "/opt/box", IDENTITY, undefined, ME), started("/opt/box"));
+  assert.deepEqual(
+    await nsCheck(optTree({ "/opt/box": file(OTHER) }), "/opt/box", IDENTITY, undefined, ME),
+    refused("/opt/box", REFUSAL.otherUser),
+  );
+  // The identity map with an overflow uid that cannot be read (a masked /proc/sys): still no namespace.
+  assert.deepEqual(
+    await nsCheck(optTree(), "/opt/box", { ...IDENTITY, overflowUid: "" }, undefined, ME),
+    started("/opt/box"),
+  );
+  // No uid map on this system (no /proc, or a kernel without user namespaces): no namespace.
+  assert.deepEqual(
+    await nsCheck(optTree(), "/opt/box", { ok: false, code: "ENOENT" }, undefined, ME),
+    started("/opt/box"),
+  );
+  for (const idMap of [
+    { ok: false, code: "EACCES" },
+    { ok: true, uidMap: "", overflowUid: "65534" },
+    { ok: true, uidMap: "0 1000\n", overflowUid: "65534" },
+    { ok: true, uidMap: "0 1000 x\n", overflowUid: "65534" },
+    { ok: true, uidMap: "0 1000 1\n", overflowUid: "" },
+  ] as IdMapFacts[])
+    assert.deepEqual(
+      await nsCheck(optTree(), "/opt/box", idMap, undefined, ME),
+      refused("/opt/box", REFUSAL.ownerUnknown),
+      JSON.stringify(idMap),
+    );
+});
+
+/** A part's owner and mode in the namespace of UNSHARE. */
+const nsPartArb = fc.record({
+  uid: fc.constantFrom(HOST_USER, BOX, SUB, OVERFLOW, BEYOND),
+  mode: fc.constantFrom(0o700, 0o755, 0o775, 0o757, 0o777, 0o1777, 0o1755),
+});
+
+test("B26: in a user namespace, for any owners and modes along /x/y/box, the program starts exactly when every part belongs to the host user, the daemon's user or no uid of the map and neither group nor others may write it (but a sticky folder of the host user), else the first such part from the top is named", async () => {
+  await fc.assert(
+    fc.asyncProperty(nsPartArb, nsPartArb, nsPartArb, async (x, y, box) => {
+      const tree: Tree = { "/x": dir(x.uid, x.mode), "/x/y": dir(y.uid, y.mode), "/x/y/box": file(box.uid, box.mode) };
+      const result = await nsCheck(tree, "/x/y/box");
+      for (const [path, facts, folder] of [
+        ["/x", x, true],
+        ["/x/y", y, true],
+        ["/x/y/box", box, false],
+      ] as const) {
+        const owner = facts.uid !== SUB;
+        const sticky = folder && facts.uid === HOST_USER && (facts.mode & 0o1000) !== 0;
+        if (owner && ((facts.mode & 0o022) === 0 || sticky)) continue;
+        assert.deepEqual(result, refused(path, owner ? REFUSAL.writable : REFUSAL.otherUser));
+        return;
+      }
+      assert.deepEqual(result, started("/x/y/box", "/x/y/box", false, true));
+    }),
+    params,
+  );
 });
 
 test("B26: the refusals are the documented fixed words", () => {

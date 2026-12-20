@@ -1,6 +1,6 @@
 # Boxes
 
-Code: `shared/boxes.ts`, `shared/box-profiles.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/box-image.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
+Code: `shared/boxes.ts`, `shared/box-profiles.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
 
 The box overview and the box actions run the program named by `AGENT_VAULT_BOX_COMMAND` in the daemon's
 environment, started only in `server/box-command.ts`; without the variable, the built-in Podman way answers behind the
@@ -253,8 +253,9 @@ A job under way is killed with its process group and ends `failed` with `stopped
 Every request the tab can send (a row's main button, the Set Up Again, Delete and change dialogs behind *More*, *New
 Box*), for any box list, profile list, jobs, projects and state of the tab, and for any value a select hands over, is
 one `boxActionArgv` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
-`data: true`, for a change dialog also `profile` or `memory`; `data` comes from nothing else, and `profile` and `memory`
-only from a change dialog.
+`data: true`, for a change dialog also `profile` or `memory`, for *Create Box* in a project's row also `project`, the
+id of the project whose box name it is (B29); `data` comes from nothing else, and `profile` and `memory` only from a
+change dialog.
 A profile is null (Standard) or a name the profile list offers; a memory size is null (Standard, also for 6 GB) or `4g`,
 `8g` or `10g`; choosing the box's current value, a value the select does not offer, or a disabled select opens no
 dialog.
@@ -442,6 +443,18 @@ same check by its bare name (PC8). An answer to start also says whether every pa
 folder and link on its way, each folder of the `PATH`) belongs to root; the hardened starter's line in the tab takes
 that answer in (LW4).
 
+In a user namespace (box mode, where the daemon runs as the box's uid in the host user's rootless namespace) a stat
+call gives each owner as the namespace sees it, so the module reads the namespace's uid map (`/proc/self/uid_map`, and
+the overflow uid in `/proc/sys/kernel/overflowuid`) and judges each owner as the host sees it. The namespace's root
+(the host user who made it) takes root's place in the rule, the sticky exception included; the daemon's user ID stays
+one that may own a part. An owner the map leaves out, shown as the overflow uid (root of the host, or another user of
+it: the namespace cannot tell them apart), may own a part too, but only one neither group nor others may write, the
+sticky bit no exception. The overflow uid counts as left out even where a range of the map covers it. Any other uid of
+the map (a sub-UID of some container) is another user. Only an owner the map gives as root of the host counts as
+root's, so in box mode the answer never says that every part belongs to root, and the answer says it was judged in a
+namespace. Without a namespace (the identity map, or no uid map on the system) the rule above holds unchanged; a map
+that cannot be read or makes no sense refuses every program with the reason for a missing user ID.
+
 **Test:**
 
 - "B26: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is
@@ -456,6 +469,15 @@ that answer in (LW4).
   belongs to root: the file, its folders, a link on the way and every PATH folder", "B26: the refusals are the
   documented fixed words" (`test/program-check.test.ts`, over
   a file system in memory)
+- "B26: in a user namespace an owner counts as the host sees it: root, the host user and the daemon's user (the box's
+  uid) may own a program, another sub-UID not, and none is all root's", "B26: in a user namespace an owner the map
+  leaves out may own a program only when neither group nor others may write it or a folder above it, a sticky folder
+  no exception", "B26: in a user namespace that maps root of the host, root's parts count as root's again", "B26:
+  without a namespace nothing changes: the identity map and no map at all judge alike, and a map that cannot be read
+  or makes no sense refuses every program", "B26: in a user namespace, for any owners and modes along /x/y/box, the
+  program starts exactly when every part belongs to the host user, the daemon's user or no uid of the map and neither
+  group nor others may write it (but a sticky folder of the host user), else the first such part from the top is
+  named" (`test/program-check.test.ts`, with the uid map put in)
 - "B26: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why
   once; once repaired the next read lists" (`test/box-source.test.ts`)
 - "B26: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs
@@ -480,8 +502,8 @@ that label and its one name is `agent-vault-<label value>`, and becomes an entry
 state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), no preview, no role, no profile and no memory;
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. No profile list runs
 and `profiles` is null, without a log line. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. Every other action starts nothing
-and fails as *could not start*, until its own ticket builds it. Without an executable `podman` on the `PATH` (looked
+name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. *New Box* and *Delete Box* run
+as B29's steps; every other action starts nothing and fails as *could not start*, until its own ticket builds it. Without an executable `podman` on the `PATH` (looked
 for before the check, so a `PATH` folder the check would refuse adds no log line then) the list is "not available"
 without a log line and an action fails as *could not start*. With the variable set, `podman` is never run by this way.
 
@@ -536,3 +558,67 @@ reason in plain words; while a build runs, the list is read every 2 s.
 - "B28: the build dialog says what the build does and about how long it takes before anything starts"
   (`test/boxes.view.test.ts`)
 
+### B29
+
+Creating and deleting a box in built-in mode (`server/built-in-boxes.ts`, Podman's arguments in
+`server/podman-boxes.ts`), through B27's runner. A `new` without `project` is refused at once (`noProject`); a box
+command never gets the project. The job looks the id up in Paseo's project list: a project that is not there, whose
+folder's last part is not the box name, that is reached through a link, is no folder or holds `:`, `,` or a control
+character, or that (links resolved, the own folders too) is the daemon user's home, Paseo's home or the plugin's data
+folder or lies above one, lies inside Paseo's home or the data folder, or lies in a hidden folder directly in the
+home, fails as `no project folder` with nothing run. Then, in this order: exactly `image exists <image>` (a missing image ends the
+job `refused` before any owner changes), a preview port of 47100 to 47199 (the
+box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
+outside the range counts as none), the home
+`boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
+escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
+`unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
+user's (so a creation that failed before is made up for), then exactly `run --detach --name=agent-vault-<name> --label=paseo-agent-vault.box=<name>`,
+the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` and `HOME`, the project folder on itself, the home
+as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
+the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
+the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
+of the script), and the daemon user's history link, which is made only where nothing else is. Delete runs exactly
+`rm --force --ignore agent-vault-<name>`; with data also `unshare rm -rf -- <home>` and removes the history link while
+it points into that home, the record and the folder; never the project folder. Exit 0 of every step is `done`; a step
+that ends otherwise ends the job `refused` and runs no later step; the job's limit holds for all its steps together,
+and an error of the job's own ends it as *could not start*, never leaves it running.
+Nothing Podman prints is kept.
+
+**Test:**
+
+- "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on
+  itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (`test/built-in-boxes.test.ts`)
+- "B29: no mount of a box lies above its project folder, and none names paseo.json on its own"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a second box gets the next port; Delete Box with data frees it and removes the home, the history link and the
+  record, never the project folder" (`test/built-in-boxes.test.ts`)
+- "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a
+  folder of the user's own stays in place of the history link" (`test/built-in-boxes.test.ts`)
+- "B29: in built-in mode a box is made only for a Paseo project: New Box without one is refused, and a project that is
+  gone, of another folder name or behind a link fails as no project folder with nothing run"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a Podman step that fails ends the job refused, never with Podman's output; with a box command the steps never
+  run and it gets no project" (`test/built-in-boxes.test.ts`)
+- "B29: through the plugin, Create Box makes the box for the project Paseo lists under that id"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it"
+  (`test/built-in-boxes.test.ts`)
+- "B29: without the image nothing is given to the box's user and nothing runs but the image check"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a project folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one,
+  fails as no project folder with nothing run" (`test/built-in-boxes.test.ts`)
+- "B29: the daemon's own folders count as they really are: a home reached through a link, and a project folder inside
+  an own folder, fail as no project folder" (`test/built-in-boxes.test.ts`)
+- "B29: in the daemon user's home a project folder may lie anywhere but in a hidden folder directly in it"
+  (`test/built-in-boxes.test.ts`)
+- "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
+  (`test/built-in-boxes.test.ts`)
+- "B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays"
+  (`test/boxes.view.test.ts`)

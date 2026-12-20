@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import type { BoxCommandArgv } from "./box-command";
-import { BOX_IMAGE, podmanImageArgv } from "./box-image";
+import { BOX_IMAGE, IMAGE_EXISTS_ARGV, podmanImageArgv } from "./box-image";
 
 /*
  * The built-in Podman way: what the box command's argv means when the daemon names no box command, as Podman's argv,
@@ -57,19 +57,148 @@ export const PODMAN_LIST_ARGV = Object.freeze([
   "json",
 ] as const);
 
+declare const builtHere: unique symbol;
+/** An argv for Podman; only this module makes one, so no other code hands Podman arguments of its own. */
+export type PodmanArgv = readonly string[] & { readonly [builtHere]: true };
+
+/** `args`, frozen, as a Podman argv. */
+const podman = (args: readonly string[]): PodmanArgv => Object.freeze([...args]) as unknown as PodmanArgv;
+
 /**
  * Podman's argv for one of the box command's: the list, `stop` or `start` of a box, the image check and the build
- * (`server/box-image.ts`); null for what the built-in way does not offer (the profile list, and the other actions
- * until their tickets build them). Pure.
+ * (`server/box-image.ts`); null for what the built-in way does not offer through one call (the profile list; `new`
+ * and `rm` run as steps, `server/built-in-boxes.ts`; `renew` until its ticket builds it). Pure.
  */
-export function podmanArgv(argv: BoxCommandArgv): readonly string[] | null {
-  if (argv[0] === "image-exists" || argv[0] === "image-build") return podmanImageArgv(argv);
+export function podmanArgv(argv: BoxCommandArgv): PodmanArgv | null {
+  if (argv[0] === "image-exists" || argv[0] === "image-build") return podman(podmanImageArgv(argv));
   const [action, name] = argv;
-  if (action === "ls") return PODMAN_LIST_ARGV;
-  if (argv.length === 2 && (action === "stop" || action === "start")) {
-    return Object.freeze([action, containerName(name)]);
-  }
+  if (action === "ls") return podman(PODMAN_LIST_ARGV);
+  if (argv.length === 2 && (action === "stop" || action === "start")) return podman([action, containerName(name)]);
   return null;
+}
+
+/*
+ * Creating and removing a built-in box (spec S5, "What `agentbox` sets up when creating a box"), as the steps
+ * `server/built-in-boxes.ts` runs. Every option is fixed here; from outside come only the box name (of the box name
+ * pattern), the folders the plugin chose and checked (`mountable`), and a port of `PREVIEW_PORTS`.
+ */
+
+/** The box user inside the box, and the box's home there (the image's user 1000 is `node`). */
+export const BOX_USER = "1000:1000";
+export const BOX_HOME = "/home/node";
+/** The box user as the host user's rootless namespace has it (`--userns=nomap` leaves out the host user, uid 0 there). */
+export const BOX_USER_IN_NAMESPACE = "1001:1001";
+
+/** The fixed options of every built-in box; nothing from a setting or a name. */
+export const BOX_OPTIONS = Object.freeze([
+  "--init",
+  "--pull=never",
+  "--http-proxy=false",
+  "--userns=nomap",
+  "--user",
+  BOX_USER,
+  "--cap-drop=all",
+  "--security-opt",
+  "no-new-privileges",
+  "--memory",
+  "6g",
+  "--pids-limit",
+  "4096",
+] as const);
+
+/** The preview ports, one per box, published only on 127.0.0.1 (`docs/setup.md`, "Built-in boxes"). */
+export const PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
+
+/**
+ * Whether `path` may be a mount's source or target: absolute and normalized, with no `:` or `,` (which `--volume`
+ * reads as separators) and no control character. Pure.
+ */
+export function mountable(path: string): boolean {
+  if (!posix.isAbsolute(path) || posix.normalize(path) !== path || path === "/") return false;
+  for (const char of path) {
+    const code = char.charCodeAt(0);
+    if (char === ":" || char === "," || code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
+}
+
+/** What a new box mounts and publishes; every path passed `mountable`. */
+export interface BoxSetup {
+  name: string;
+  /** The project folder, mounted on itself: the box's mount point is the folder, never one above it. */
+  project: string;
+  /** The box's home on the host, mounted as `BOX_HOME`. */
+  home: string;
+  /** Read-only on the same path: Paseo's uploads folder and the proxy's CA, those there are. */
+  readOnly: readonly string[];
+  port: number;
+}
+
+/** Podman's argv that creates and starts the box `setup` names, from `BOX_IMAGE`. Pure. */
+export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
+  const { name, project, home, readOnly, port } = setup;
+  for (const path of [project, home, ...readOnly]) if (!mountable(path)) throw new Error("not a mountable path");
+  if (!Number.isInteger(port) || port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) {
+    throw new Error("not a preview port");
+  }
+  return podman([
+    "run",
+    "--detach",
+    `--name=${containerName(name)}`,
+    `--label=${BOX_LABEL}=${name}`,
+    ...BOX_OPTIONS,
+    `--publish=127.0.0.1:${port}:${port}`,
+    `--env=PREVIEW_URL=http://127.0.0.1:${port}`,
+    `--env=HOME=${BOX_HOME}`,
+    `--volume=${project}:${project}`,
+    `--volume=${home}:${BOX_HOME}`,
+    ...readOnly.map((path) => `--volume=${path}:${path}:ro`),
+    `--workdir=${project}`,
+    BOX_IMAGE,
+  ]);
+}
+
+/**
+ * The box's own setup, once at creation, inside the box as its user: the rights the daemon user reads the history
+ * through (home and `~/.claude` 711, `~/.claude/projects` and the project's transcripts folder 755). The folder comes
+ * as an argument, never as part of the script. Pure.
+ */
+export function podmanRightsArgv(name: string, transcripts: string): PodmanArgv {
+  return podman([
+    "exec",
+    `--user=${BOX_USER}`,
+    containerName(name),
+    "sh",
+    "-c",
+    `set -e; mkdir -p -- "$1"; chmod 711 -- ${BOX_HOME} ${BOX_HOME}/.claude; chmod 755 -- ${BOX_HOME}/.claude/projects "$1"`,
+    "sh",
+    transcripts,
+  ]);
+}
+
+/**
+ * Gives `paths` to the box user, once, at creation: `podman unshare chown` in the host user's namespace, recursive
+ * and never through a link (`-R -P`: no link is followed, a link itself is changed). Pure.
+ */
+export function podmanChownArgv(paths: readonly string[]): PodmanArgv {
+  for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
+  return podman(["unshare", "chown", "-R", "-P", "-h", BOX_USER_IN_NAMESPACE, "--", ...paths]);
+}
+
+/** Removes the box home `home` the box user owns, inside the host user's namespace; `rm` follows no link. Pure. */
+export function podmanRemoveHomeArgv(home: string): PodmanArgv {
+  if (!mountable(home)) throw new Error("not a mountable path");
+  return podman(["unshare", "rm", "-rf", "--", home]);
+}
+
+/** Whether the image of this plugin version is there: exit 0 yes, 1 no. Pure. */
+export function podmanImageExistsArgv(): PodmanArgv {
+  return podman(podmanImageArgv(IMAGE_EXISTS_ARGV));
+}
+
+/** Removes the box's container, also a running one. Pure. */
+export function podmanRmArgv(name: string): PodmanArgv {
+  return podman(["rm", "--force", "--ignore", containerName(name)]);
 }
 
 /**
@@ -101,7 +230,7 @@ function boxFromContainer(container: unknown): unknown {
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
     imageCurrent: Image === BOX_IMAGE,
-    // A built-in box's preview port is S5 07's; there is none yet.
+    // The preview port (B29) is not shown: the tab opens only https addresses, and it is http on 127.0.0.1.
     preview: null,
     role: null,
     profile: null,

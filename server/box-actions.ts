@@ -7,6 +7,7 @@ import {
   type BoxJob,
 } from "../shared/box-actions";
 import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
+import type { BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
 import { wallMs } from "./time";
 
@@ -36,6 +37,8 @@ const IN_USE = "is in use";
 export interface BoxActionsOptions {
   /** The one runner of the box command, shared with the list; it holds the stop check. */
   command: BoxCommand;
+  /** Creating and deleting a box in built-in mode; without it they fail there as *could not start*. */
+  builtIn?: BuiltInBoxes;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replace the deadlines of `BOX_ACTION_TIMEOUT_MS`, for tests. */
@@ -66,8 +69,11 @@ export class BoxActions {
     this.now = options.now ?? wallMs;
   }
 
-  /** Starts the action `input` asks for, or says why not. Never throws, never waits for the program. */
-  start(input: unknown): BoxActionAnswer {
+  /**
+   * Starts the action `input` asks for, or says why not. `projects` lists Paseo's projects, for a new built-in box.
+   * Never throws, never waits for the program.
+   */
+  start(input: unknown, projects: () => Promise<readonly ProjectFolder[]> = noProjects): BoxActionAnswer {
     const { command, log } = this.options;
     if (command.stopping) return { ok: false, reason: "stopping" };
     const program = command.program();
@@ -77,6 +83,10 @@ export class BoxActions {
     }
     const plan = boxActionArgv(input);
     if (!plan.ok) return { ok: false, reason: "invalid" };
+    const builtIn = program.way === "builtIn" ? this.options.builtIn : undefined;
+    // The built-in way makes a box only for a Paseo project.
+    if (builtIn !== undefined && plan.action === "new" && plan.project === null)
+      return { ok: false, reason: "noProject" };
     if (this.jobs.get(plan.name)?.job.state === "running") return { ok: false, reason: "busy" };
     if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
     const job: BoxJob = {
@@ -88,12 +98,13 @@ export class BoxActions {
       startedAt: new Date(this.now()).toISOString(),
       endedAt: null,
     };
-    const run = command.run(plan.argv, {
-      timeoutMs: this.options.timeoutMs?.[plan.action] ?? BOX_ACTION_TIMEOUT_MS[plan.action],
-      maxBytes: BOX_ACTION_OUTPUT_BYTES,
-      whenOver: "cut",
-      stderr: true,
-    });
+    const timeoutMs = this.options.timeoutMs?.[plan.action] ?? BOX_ACTION_TIMEOUT_MS[plan.action];
+    const run =
+      builtIn !== undefined && plan.action === "new" && plan.project !== null
+        ? builtIn.create(plan.name, plan.project, projects, timeoutMs)
+        : builtIn !== undefined && plan.action === "rm"
+          ? builtIn.remove(plan.name, plan.data, timeoutMs)
+          : command.run(plan.argv, { timeoutMs, maxBytes: BOX_ACTION_OUTPUT_BYTES, whenOver: "cut", stderr: true });
     const done = run.then((result) => {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
@@ -154,10 +165,13 @@ export class BoxActions {
   }
 }
 
+const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
+
 /** The text of a failed run's kind, as a job keeps it. */
 const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
   notOffered: "could not start",
+  noProjectFolder: "no project folder",
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",

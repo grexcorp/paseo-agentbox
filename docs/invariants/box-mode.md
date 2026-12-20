@@ -2,7 +2,7 @@
 
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
-`box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/paseo-box-updater.socket`,
+`box-mode/check-starter.mjs`, `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/paseo-box-updater.socket`,
 `box-mode/paseo-box-updater.service`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
@@ -263,6 +263,30 @@ only file of the package's code (`dist`, without types and the app's web bundle)
 
 ### BM15
 
+The hardened starter reaches the daemon in box mode only as `AGENT_VAULT_BOX_STARTER` of the unit's environment, and
+only as an absolute path: one that is not refuses the start with one sentence, exit 78, podman not called; unset or
+empty, the daemon gets no starter. Before the daemon enters the namespace, the starter checks it as the host user with
+the plugin's own rule (`box-mode/check-starter.mjs` runs `checkStarter` and `hardenedHere` of
+`server/program-check.ts`, B26 and LW4) and the `PATH` the daemon gets, and hands the daemon the resolved path as
+`AGENT_VAULT_BOX_STARTER_HARDENED` only when that check finds it hardened. Node strips no types below a
+`node_modules` folder, where Paseo installs the plugin, so the check runs from a copy of the two files in a fresh
+folder of the host user's, removed afterwards. A check that cannot run prints one line (none of its own output),
+names nothing hardened, and the daemon starts.
+
+**Test:**
+
+- "starter: AGENT_VAULT_BOX_STARTER, set to an absolute path, reaches the daemon's half in the namespace, and no path
+  the check outside did not find hardened", "starter: without AGENT_VAULT_BOX_STARTER, or with it empty, no box
+  starter reaches the daemon", "starter: AGENT_VAULT_BOX_STARTER that is no absolute path refuses the start with its
+  sentence, nothing started", "starter: the path the check outside finds hardened reaches the daemon's half with the
+  starter, and a check that cannot run calls nothing hardened", "starter: the check outside runs also where the plugin
+  lies in a node_modules folder, as Paseo installs it", "starter: a check outside that fails prints its one line and
+  nothing more" in `test/box-mode-starter.test.ts`
+- "box mode: the daemon gets the box starter the unit names, and no hardened path the check outside did not find" in
+  `test/box-mode/files.test.ts`
+
+### BM16
+
 Box mode's updater changes Paseo's install only to the exact release the registry names for `latest` or a release
 `x.y.z` (a nightly only when the unit allows it), not below the oldest Paseo the patch fits and not below the
 installed one, and only once that version is installed in a stage, patched, and its patched allocator's sha256 is on
@@ -289,7 +313,7 @@ at a time, a line of at most 64 bytes, a number of requests a minute.
   changes", "box mode update: the button updates through the unit, the daemon runs the patched new version, the
   starter starts it" in `test/box-mode/paseo-update.test.ts`
 
-### BM16
+### BM17
 
 Only Paseo's two update calls reach the updater, and only from the boxes' uid: the daemon's `npm` (the shim, first in
 its `PATH`) sends `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@<spec>` as one line each to the socket

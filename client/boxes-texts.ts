@@ -90,6 +90,8 @@ export const BOX_TEXTS = {
       full: TRY_AGAIN,
       stopping: TRY_AGAIN,
       invalid: TRY_AGAIN,
+      // Only a new box is refused so; a build never is.
+      noProject: TRY_AGAIN,
       error: TRY_AGAIN,
     } satisfies Record<CallRefusalReason, string>,
   },
@@ -195,6 +197,8 @@ export const BOX_TEXTS = {
     // ("The plugin stopped") before the handler runs, which the tab shows as `error`.
     stopping: () => TRY_AGAIN,
     invalid: () => TRY_AGAIN,
+    noProject: () =>
+      "Here a box is made only for a project: add its folder as a project in Paseo, then choose Create Box in the project's row.",
     error: () => TRY_AGAIN,
   } satisfies Record<CallRefusalReason, (name: string) => string>,
   inUse: (name: string) =>
@@ -217,6 +221,13 @@ export const BOX_TEXTS = {
   removeTypeNameLabel: "Box name to confirm",
   removeConfirm: "Delete Box",
   removeAllConfirm: "Delete Box, Files and Chats",
+  /** The same option where the plugin makes the boxes itself: the project folder always stays there. */
+  builtInRemove: {
+    option: "Also delete the box's chats and settings",
+    optionHint: "This can't be undone. The project folder and its files stay as they are.",
+    typeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,
+    confirm: "Delete Box and Chats",
+  },
 
   newTitle: "New Box",
   newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",
