@@ -30,19 +30,34 @@ export interface InstructionFacts {
 const NAME_MAX = 64;
 const NAMES_MAX = 40;
 
-/** A service name as the text shows it: one line, no backtick that would end its code span, cut to `NAME_MAX`. */
+/** Invisible format characters (zero width, tag characters and the like), which could hide text in a name. */
+const FORMAT_CHARACTERS = /\p{Cf}+/gu;
+
+/**
+ * A service name as the text shows it: one line, no invisible format character, no backtick that would end its code
+ * span, cut to `NAME_MAX`.
+ */
 function shownName(name: string): string {
-  return oneLine(name.replaceAll("`", " ")).replace(/ {2,}/g, " ").slice(0, NAME_MAX).trim();
+  return oneLine(name.replaceAll("`", " "))
+    .replace(FORMAT_CHARACTERS, "")
+    .replace(/ {2,}/g, " ")
+    .slice(0, NAME_MAX)
+    .trim();
 }
 
 /** Whether the variables hold a Git entry this plugin made: an `http.<address>.proxy` key with the session's token. */
 function hasGitEntry(env: Readonly<Record<string, string>>): boolean {
   const count = parseGitConfigCount(env.GIT_CONFIG_COUNT) ?? 0;
-  for (let i = 0; i < count; i++) {
-    if (/^http\..+\.proxy$/.test(env[`GIT_CONFIG_KEY_${i}`] ?? "") && carriesToken(env[`GIT_CONFIG_VALUE_${i}`]))
-      return true;
-  }
-  return false;
+  // Over the entries there are, never up to the count: an open's variables may name any count.
+  return Object.keys(env).some((name) => {
+    const index = /^GIT_CONFIG_KEY_(\d+)$/.exec(name)?.[1];
+    return (
+      index !== undefined &&
+      Number(index) < count &&
+      /^http\..+\.proxy$/.test(env[name] ?? "") &&
+      carriesToken(env[`GIT_CONFIG_VALUE_${index}`])
+    );
+  });
 }
 
 /**
@@ -131,7 +146,7 @@ function previewPart(port: number | null): string {
   return [
     "## Preview",
     "",
-    `${where} Show a page only that way. If \`PREVIEW_URL\` is empty, the project has no preview: say so.`,
+    `${where} Show a page only that way. If \`PREVIEW_URL\` is empty or not set, the project has no preview: say so.`,
   ].join("\n");
 }
 
@@ -151,7 +166,7 @@ function notHerePart(preview: boolean): string {
     "- No root and no `sudo`: install what you need for the project without root (a virtual environment, " +
       "`npm install`, a program in your home).",
     "- No container runtime (Docker, Podman) inside the box.",
-    `- Nothing in the box is reachable from outside${preview ? " but the preview" : ""}: open no other ports and ` +
+    `- Nothing in the box is reachable from outside${preview ? " but the preview, if it has one" : ""}: open no other ports and ` +
       "no tunnels, and deploy nowhere to show something.",
   ].join("\n");
 }
