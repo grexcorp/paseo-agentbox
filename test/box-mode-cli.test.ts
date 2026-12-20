@@ -194,7 +194,9 @@ test("paseo cli: a second half or its checks that others may write are refused, 
       });
       assert.equal(r.status, REFUSED, `${file} ${mode.toString(8)}`);
       assert.ok(
-        r.stderr.includes(`paseo (box mode): ${join(own, file)} must be yours and writable by no one else; nothing was run.`),
+        r.stderr.includes(
+          `paseo (box mode): ${join(own, file)} must be yours and writable by no one else; nothing was run.`,
+        ),
         r.stderr,
       );
     }
