@@ -1,4 +1,5 @@
-import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
@@ -13,8 +14,11 @@ import {
   BOX_HOME,
   BOX_HOMES_VAR,
   boxHomesFolder,
+  CA_COPY_FILE,
+  caCopyFolder,
   dataRoots,
   mountable,
+  podmanCaCopyArgv,
   podmanChownArgv,
   podmanGitIdentityArgv,
   podmanImageExistsArgv,
@@ -23,6 +27,7 @@ import {
   podmanRmArgv,
   podmanRunArgv,
   type PodmanArgv,
+  type ReadOnlyMount,
 } from "./podman-boxes";
 
 /*
@@ -40,7 +45,8 @@ import {
  * folder box mode's starter names (a data root, mounted without following links, outside Paseo's home), and the
  * daemon makes it and removes it itself, as the owner of what the box writes; no owner changes and no rights step are
  * needed. The project folder must lie in a data root. No box mounts anything in Paseo's home (spec PN, point 2): not
- * its uploads, not a CA file in it.
+ * its uploads (Paseo keeps them only at `<PASEO_HOME>/uploads`), and the CA only as the host user's copy
+ * (`caCopyFolder`), made anew at each creation and *Set Up Again*.
  */
 
 /** What the plugin keeps of a box, beside its home. */
@@ -66,6 +72,9 @@ export interface BuiltInBoxesOptions {
   caFile: () => Promise<string>;
   log: (text: LogText) => void;
 }
+
+/** The largest CA file box mode copies: its text goes to the helper container as one argument. */
+const CA_MAX_BYTES = 64 * 1024;
 
 /** What one Podman step may print, only read to drain it; its time is what is left of the job's. */
 const STEP_LIMITS: Omit<RunLimits, "timeoutMs"> = { maxBytes: 64 * 1024, whenOver: "cut", stderr: false };
@@ -282,7 +291,9 @@ export class BuiltInBoxes {
       if (chown !== null) return chown;
     }
 
-    const readOnly = [...(await this.uploads()), ...(await this.ca())];
+    const ca = await this.ca(left);
+    if (!Array.isArray(ca)) return ca;
+    const readOnly = [...(await this.uploads()), ...ca];
     const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port }), left);
     if (run !== null) return run;
 
@@ -367,9 +378,12 @@ export class BuiltInBoxes {
       return { ok: false, kind: BUILD_FAILURES[failure], reason };
     }
 
+    // The CA's copy before the box goes: a copy that fails leaves the box as it was.
+    const ca = await this.ca(left);
+    if (!Array.isArray(ca)) return ca;
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
-    const readOnly = [...(await this.uploads()), ...(await this.ca())];
+    const readOnly = [...(await this.uploads()), ...ca];
     const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port }), left);
     if (run !== null) return run;
 
@@ -525,7 +539,7 @@ export class BuiltInBoxes {
   }
 
   /** Paseo's uploads folder, read-only on the same path, when it is a folder reached without links. */
-  private async uploads(): Promise<string[]> {
+  private async uploads(): Promise<ReadOnlyMount[]> {
     if (this.boxMode) {
       this.options.log(logLine`box new: no uploads folder to mount, boxes never mount Paseo's home in box mode`);
       return [];
@@ -533,7 +547,8 @@ export class BuiltInBoxes {
     const folder = join(this.paseoHome(), "uploads");
     try {
       const st = await lstat(folder);
-      if (st.isDirectory() && mountable(folder) && (await realpath(folder)) === folder) return [folder];
+      if (st.isDirectory() && mountable(folder) && (await realpath(folder)) === folder)
+        return [{ source: folder, target: folder }];
     } catch {
       // Not there: no uploads mount.
     }
@@ -541,28 +556,63 @@ export class BuiltInBoxes {
     return [];
   }
 
-  /** The proxy's CA, read-only on the same path, when launches get one and it is a file. */
-  private async ca(): Promise<string[]> {
+  /**
+   * The proxy's CA, read-only on the path the launches name, when they get one and it is a file. In box mode the box
+   * mounts the host user's copy (`caCopyFolder`) instead, which a helper container writes now; a CA file where a box
+   * can write (a data root, the box homes) is neither copied nor mounted. Ends with the mounts, or with the helper's
+   * step when it did not end 0. Never throws.
+   */
+  private async ca(left: Deadline): Promise<ReadOnlyMount[] | RunResult> {
+    const { daemonEnv, log } = this.options;
     const file = await this.options.caFile().catch(() => "");
     if (file === "") return [];
+    let text: string | null;
     try {
-      if (mountable(file) && (await stat(file)).isFile()) {
-        if (!this.boxMode) return [file];
-        // Box mode: not in Paseo's home, which no box mounts, nor where a box writes (a data root, the box homes).
-        const { daemonEnv } = this.options;
-        const where = await real(file);
-        const closed = [this.paseoHome(), boxHomesFolder(daemonEnv) ?? "/", ...dataRoots(daemonEnv)];
-        if (!(await Promise.all(closed.map(real))).some((folder) => inside(where, folder))) return [file];
-        this.options.log(
-          logLine`box new: the proxy's CA file lies in Paseo's home or where a box can write, the box gets none in box mode`,
-        );
-        return [];
-      }
+      text = mountable(file) ? await readCa(file) : null;
     } catch {
-      // Not there.
+      text = null;
     }
-    this.options.log(logLine`box new: the proxy's CA file is not there, the box gets none`);
-    return [];
+    if (text === null) {
+      log(logLine`box new: the proxy's CA file is not there, the box gets none`);
+      return [];
+    }
+    if (!this.boxMode) return [{ source: file, target: file }];
+    const closed = await Promise.all([boxHomesFolder(daemonEnv) ?? "/", ...dataRoots(daemonEnv)].map(real));
+    const where = await real(file);
+    if (closed.some((folder) => inside(where, folder))) {
+      log(logLine`box new: the proxy's CA file lies where a box can write, the box gets none in box mode`);
+      return [];
+    }
+    // The copy's folder: neither Paseo's home nor a folder a box writes, nor in one.
+    const folder = caCopyFolder(daemonEnv);
+    const own = [await real(this.paseoHome()), ...closed];
+    const at = folder === null ? null : await real(folder);
+    if (folder === null || at === null || own.some((c) => c === at || inside(at, c))) {
+      log(logLine`box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
+      return [];
+    }
+    const copy = await this.step(podmanCaCopyArgv(folder, text), left);
+    if (copy !== null) return copy;
+    return [{ source: join(folder, CA_COPY_FILE), target: file }];
+  }
+}
+
+/**
+ * The text of the CA file `file` (followed if a link, as the launches follow it), or null when it is no regular file,
+ * is larger than `CA_MAX_BYTES` or holds other than printable ASCII and line ends, as a PEM file does.
+ */
+async function readCa(file: string): Promise<string | null> {
+  // Without blocking: a FIFO in its place is refused below, never waited on.
+  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!(await handle.stat()).isFile()) return null;
+    const buffer = Buffer.alloc(CA_MAX_BYTES + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > CA_MAX_BYTES) return null;
+    const text = buffer.subarray(0, bytesRead).toString("latin1");
+    return /^[\t\r\n\x20-\x7e]*$/.test(text) ? text : null;
+  } finally {
+    await handle.close();
   }
 }
 

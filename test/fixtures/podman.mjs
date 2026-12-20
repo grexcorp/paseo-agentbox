@@ -13,7 +13,9 @@
 //   anything else        exit 0
 // except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
-// nothing.
+// nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
+// the arguments after the image here, with the image's PATH, ending as it ends.
+import { spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -54,6 +56,11 @@ if (args[0] === "ps") {
   const container = args.find((a) => a.startsWith("agent-vault-")) ?? option("name") ?? args.at(-1) ?? "";
   if ((read("podman-fail") ?? "").split("\n").includes(args[0])) process.exitCode = 125;
   else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
+  else if (args[0] === "run" && args.includes("--rm")) {
+    const image = args.findIndex((a, i) => i > 0 && !a.startsWith("--"));
+    const env = { PATH: "/usr/local/bin:/usr/bin:/bin" };
+    process.exitCode = spawnSync(option("entrypoint"), args.slice(image + 1), { stdio: "ignore", env }).status ?? 1;
+  }
   else if (container.startsWith("agent-vault-refuse")) process.exitCode = 125;
   else if (container.startsWith("agent-vault-hang")) setInterval(() => undefined, 60_000);
 }

@@ -21,7 +21,7 @@ import { BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/bui
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
-import { BOX_OPTIONS, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
+import { BOX_OPTIONS, CA_COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
@@ -37,6 +37,8 @@ import { manualClock } from "./manual-clock";
  */
 
 const PATH = `${podmanFolder()}:${nodeFolder()}`;
+/** The CA file's text in every world. */
+const CA_PEM = "-----BEGIN CERTIFICATE-----\nnot a real CA\n-----END CERTIFICATE-----\n";
 /** What the Podman stand-in prints on both outputs of every step but the list. */
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
 
@@ -59,7 +61,7 @@ function world(
   const dataDir = join(root, "data");
   const ca = join(root, "ca.pem");
   for (const dir of [run, home, join(paseoHome, "uploads")]) mkdirSync(dir, { recursive: true });
-  writeFileSync(ca, "not a real CA\n");
+  writeFileSync(ca, CA_PEM);
   // The image of this plugin version is built.
   writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);
   if (identity.name !== undefined) writeFileSync(join(home, "git-user.name"), `${identity.name}\n`);
@@ -542,6 +544,26 @@ function volumeSources(run: readonly string[]): string[] {
   return run.filter((a) => a.startsWith("--volume=")).map((a) => a.slice("--volume=".length).split(":")[0]!);
 }
 
+/**
+ * Box mode's helper container that copies the CA `pem` into `proxy-ca/` beside the Podman socket, which lies in the
+ * world's temp folder `root`: as the host user (uid 0 in it), without network, the socket's folder on its own path.
+ */
+const caCopyRun = (root: string, pem = CA_PEM) => [
+  "run",
+  "--rm",
+  "--pull=never",
+  "--network=none",
+  "--user=0:0",
+  "--entrypoint=/bin/sh",
+  `--volume=${root}:${root}`,
+  BOX_IMAGE,
+  "-c",
+  CA_COPY_SCRIPT,
+  "sh",
+  join(root, "proxy-ca"),
+  pem,
+];
+
 test("B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step; Podman gets CONTAINER_HOST", async () => {
   const w = world(undefined, undefined, true);
   const web = w.project("web");
@@ -551,13 +573,12 @@ test("B29 box mode: Create Box makes the home in the box homes' folder itself an
   const runs = w.podmanRuns();
   assert.deepEqual(
     runs.map((argv) => argv[0]),
-    ["image", "run"],
+    ["image", "run", "run"],
   );
   assert.ok(!runs.some((argv) => argv.includes("unshare")));
-  const run = runs[1]!;
+  const run = runs[2]!;
   assert.ok(run.includes(`--volume=${web}:${web}`));
   assert.ok(run.includes(`--volume=${home}:/home/node`));
-  assert.ok(run.includes(`--volume=${w.ca}:${w.ca}:ro`));
   assert.ok(run.includes("--publish=127.0.0.1:47100:47100"));
   assert.ok(lstatSync(home).isDirectory());
   assert.equal(
@@ -568,7 +589,59 @@ test("B29 box mode: Create Box makes the home in the box homes' folder itself an
   const slug = transcriptsSlug(web);
   assert.equal(readlinkSync(w.historyLink(web)), join(home, ".claude", "projects", slug));
   assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web });
-  assert.deepEqual(w.podmanHosts(), Array(2).fill(w.daemonEnv.CONTAINER_HOST));
+  assert.deepEqual(w.podmanHosts(), Array(3).fill(w.daemonEnv.CONTAINER_HOST));
+});
+
+test("B29 box mode: the proxy's CA reaches the box as a copy the host user's helper container makes beside the Podman socket, read-only on the path the launches name", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  const [, helper, run] = w.podmanRuns();
+  assert.deepEqual(helper, caCopyRun(w.root));
+  const copy = join(w.root, "proxy-ca", "proxy-ca.pem");
+  assert.equal(readFileSync(copy, "utf8"), CA_PEM);
+  assert.equal(lstatSync(copy).mode & 0o777, 0o644);
+  assert.equal(lstatSync(join(w.root, "proxy-ca")).mode & 0o777, 0o755);
+  // Mounted read-only on the path the launches' variables name, never from where it lies itself.
+  assert.ok(run!.includes(`--volume=${copy}:${w.ca}:ro`), JSON.stringify(run));
+  assert.ok(!volumeSources(run!).includes(w.ca));
+
+  // Set Up Again copies the CA the launches get now, before it replaces the box.
+  const renewed = "-----BEGIN CERTIFICATE-----\nrenewed\n-----END CERTIFICATE-----\n";
+  writeFileSync(w.ca, renewed);
+  const again = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([again.state, again.reason], ["done", null]);
+  const runs = w.podmanRuns();
+  assert.deepEqual(
+    runs.map((argv) => argv[0]),
+    ["build", "run", "rm", "run", "exec"],
+  );
+  assert.deepEqual(runs[1], caCopyRun(w.root, renewed));
+  assert.equal(readFileSync(copy, "utf8"), renewed);
+  assert.deepEqual(runs[3], run);
+});
+
+test("B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the box left as it was", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  writeFileSync(join(w.run, "podman-fail"), "run\n");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["refused", null]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["image", "run"],
+  );
+  rmSync(join(w.run, "podman-fail"));
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  writeFileSync(join(w.run, "podman-fail"), "run\n");
+  const again = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([again.state, again.reason], ["refused", null]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["build", "run"],
+  );
 });
 
 test("B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo's uploads nor a CA file in it", async () => {
@@ -577,7 +650,7 @@ test("B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo
   // The CA the plugin fetched from the proxy lies in its data folder, inside Paseo's home.
   const fetched = join(w.paseoHome, "plugin-data", "agent-vault", "proxy-ca.pem");
   mkdirSync(join(fetched, ".."), { recursive: true });
-  writeFileSync(fetched, "not a real CA\n");
+  writeFileSync(fetched, CA_PEM);
   const data = new DataFolder(w.dataDir, { land: (write) => write() });
   const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
   const logs: string[] = [];
@@ -591,20 +664,49 @@ test("B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo
   });
   const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
   assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" });
-  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
   assert.ok(run);
   const sources = volumeSources(run);
-  assert.deepEqual(sources, [web, join(w.boxHomes, "web")]);
+  const copy = join(w.root, "proxy-ca", "proxy-ca.pem");
+  assert.deepEqual(sources, [web, join(w.boxHomes, "web"), copy]);
   for (const source of sources) {
     assert.ok(!source.startsWith(`${w.paseoHome}/`) && source !== w.paseoHome, `${source} lies in PASEO_HOME`);
     assert.ok(!w.paseoHome.startsWith(`${source}/`), `${source} lies above PASEO_HOME`);
   }
+  assert.ok(run.includes(`--volume=${copy}:${fetched}:ro`));
   assert.ok(logs.includes("box new: no uploads folder to mount, boxes never mount Paseo's home in box mode"));
-  assert.ok(
-    logs.includes(
-      "box new: the proxy's CA file lies in Paseo's home or where a box can write, the box gets none in box mode",
-    ),
-  );
+});
+
+test("B29 box mode: without a folder for the CA's copy outside Paseo's home and the data roots, the box gets no CA and no helper runs", async () => {
+  for (const socket of ["paseo/podman.sock", "code/podman.sock", "box-homes/podman.sock"]) {
+    const w = world(undefined, undefined, true);
+    w.project("web");
+    w.daemonEnv.CONTAINER_HOST = `unix://${join(w.root, socket)}`;
+    const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+    const data = new DataFolder(w.dataDir, { land: (write) => write() });
+    const logs: string[] = [];
+    const builtIn = new BuiltInBoxes({
+      image: new BoxImage({ command, data, log: () => undefined }),
+      command,
+      data,
+      daemonEnv: w.daemonEnv,
+      caFile: async () => w.ca,
+      log: (m) => logs.push(m),
+    });
+    const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
+    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, socket);
+    const runs = w.podmanRuns();
+    assert.deepEqual(
+      runs.map((argv) => argv[0]),
+      ["image", "run"],
+      socket,
+    );
+    assert.ok(!runs[1]!.some((a) => a.endsWith(`:${w.ca}:ro`)), socket);
+    assert.ok(
+      logs.includes("box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode"),
+      socket,
+    );
+  }
 });
 
 test("B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare", async () => {
@@ -626,7 +728,8 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   assert.ok(!existsSync(w.historyLink(web)));
   assert.equal(readFileSync(join(victim, "secret"), "utf8"), "keep\n");
   assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
-  assert.deepEqual(w.podmanHosts(), Array(3).fill(w.daemonEnv.CONTAINER_HOST));
+  // image check, the CA's helper, run, rm: every call over the socket.
+  assert.deepEqual(w.podmanHosts(), Array(4).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
 test("B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder with nothing run", async () => {
@@ -749,7 +852,7 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
     w.project("web");
     const file = join(w.root, where, "ca.pem");
     mkdirSync(join(w.root, where), { recursive: true });
-    writeFileSync(file, "not a real CA\n");
+    writeFileSync(file, CA_PEM);
     const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
     const data = new DataFolder(w.dataDir, { land: (write) => write() });
     const logs: string[] = [];
@@ -763,15 +866,15 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
     assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, where);
-    const run = w.podmanRuns().find((argv) => argv[0] === "run");
-    assert.ok(run, where);
-    assert.ok(!volumeSources(run).includes(file), where);
-    assert.ok(
-      logs.includes(
-        "box new: the proxy's CA file lies in Paseo's home or where a box can write, the box gets none in box mode",
-      ),
+    // Neither mounted nor copied: a box could have changed it before the copy.
+    const runs = w.podmanRuns();
+    assert.deepEqual(
+      runs.map((argv) => argv[0]),
+      ["image", "run"],
       where,
     );
+    assert.ok(!runs[1]!.some((a) => a.includes(file)), where);
+    assert.ok(logs.includes("box new: the proxy's CA file lies where a box can write, the box gets none in box mode"), where);
   }
 });
 
