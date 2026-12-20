@@ -416,10 +416,11 @@ no one but root and the host user can change, and going back runs only the copy 
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
 user's to write, or a file or folder in it is not the host user's to read, naming it), refuses when Paseo's config
-sets no `worktrees.root` or it lies in `PASEO_HOME` (also through a second path: device and inode),, and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name
-and closed to everyone but the host user, puts the copy in its place and names the folder aside (and says when it
-holds the clear-text credential copies, to delete it once nothing in it is needed), so the old daemon
-loads no plugin code, runs no command and starts no agent or schedule the boxes' user wrote. It notes every folder
+sets no `worktrees.root` or it lies in `PASEO_HOME` (also through a link on the way or a second path: device and
+inode), and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name and
+closed to everyone but the host user, puts the copy in its place and names the folder aside (and says when it holds
+the clear-text credential copies, to delete it once nothing in it is needed), so the old daemon loads no plugin code,
+runs no command and starts no agent or schedule the boxes' user wrote. It notes every folder
 there as handed (none outside it), and drops the notes of folders in `PASEO_HOME`, the copy now; setup refuses to run
 from a handed plugin folder, or below a handed folder open to others, before it reads anything beside it. On a real
 host, the daemon after `on`
@@ -464,6 +465,7 @@ as the host user with its data.
   changed", "setup: a worktrees.root in PASEO_HOME refuses with its sentence, nothing changed", "setup: a
   worktrees.root of ~, the box mode daemon's HOME, which is PASEO_HOME refuses with its sentence, nothing changed",
   "setup: a worktrees.root reaching PASEO_HOME through a second path refuses with its sentence, nothing changed",
+  "setup: a worktrees.root below a link to a folder in PASEO_HOME refuses with its sentence, nothing changed",
   "setup: a file in PASEO_HOME it cannot read refuses with its sentence, nothing changed", "setup: off says the
   folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed" in
   `test/box-mode-setup.test.ts`

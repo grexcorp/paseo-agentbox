@@ -396,11 +396,12 @@ STAT
   # Paseo's config and the plugin's settings as `on` will read them, and the folder Paseo makes worktrees in.
   worktrees=$("$node" "$here/setup-config.mjs" check --home "$home")
   # Without worktrees.root Paseo makes worktrees in PASEO_HOME, which `off` moves aside: the worktrees, also those made
-  # in box mode, must lie outside it, also not through a second path (a link, a bind mount), so device and inode are
-  # compared from the folder (or the first one above it that exists) up to /, following each link.
+  # in box mode, must lie outside it, also not through a second path: the path with every link resolved (a link on the
+  # way may lead into a folder in PASEO_HOME), then device and inode (a bind mount) from the folder, or the first one
+  # above it that exists, up to /.
   [ -n "$worktrees" ] ||
     no "Paseo's config sets no worktrees.root, so Paseo makes worktrees in PASEO_HOME $home, which off moves aside; set worktrees.root to a folder outside it"
-  path=$worktrees
+  path=$(realpath -m -- "$worktrees")
   while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
   while :; do
     [ "$(stat -L -c %d:%i -- "$path")" != "$home_id" ] ||

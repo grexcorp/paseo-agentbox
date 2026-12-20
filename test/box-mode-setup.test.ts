@@ -539,6 +539,15 @@ refuses(
   },
 );
 refuses(
+  "a worktrees.root below a link to a folder in PASEO_HOME",
+  /^Box mode setup: the worktrees root \S+\/sub-link\/wt \(worktrees\.root in Paseo's config\) lies in PASEO_HOME \S+, which off moves aside; set worktrees\.root to a folder outside it; nothing was changed\.$/m,
+  (m) => {
+    mkdirSync(join(m.paseoHome, "sub"));
+    symlinkSync(join(m.paseoHome, "sub"), join(m.dir, "sub-link"));
+    setWorktrees(m, { root: join(m.dir, "sub-link", "wt") });
+  },
+);
+refuses(
   "a file in PASEO_HOME it cannot read",
   /^Box mode setup: cannot read \S+\/\.paseo\/agents\/closed\.json in PASEO_HOME, which on copies whole; make it readable \(chmod u\+r, a folder u\+rx\) or remove it; nothing was changed\.$/m,
   (m) => {

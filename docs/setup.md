@@ -626,9 +626,9 @@ root and without other steps. It needs:
 - the way into the box (`--box-starter`, the [hardened starter](#hardened-starter-optional), such as `box-enter`);
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`),
   already the boxes' user's;
-- `~/.local/bin` before Paseo's `paseo` on your `PATH`.
-- `worktrees.root` in Paseo's `config.json`, a folder outside `PASEO_HOME` (the worktrees stay where `off` leaves
-  them).
+- `~/.local/bin` before Paseo's `paseo` on your `PATH`;
+- `worktrees.root` in Paseo's `config.json`, a folder outside `PASEO_HOME`, so the worktrees stay where `off` leaves
+  them; in a data root, so built-in boxes mount it ([Box mode: built-in boxes](#box-mode-built-in-boxes)).
 
 ```bash
 <plugin>/box-mode/setup.sh on --home ~/.paseo --root ~/projects --root ~/box-homes --box-homes ~/box-homes \
@@ -664,11 +664,12 @@ daemon's `PATH`, and the plugin's program check would refuse every start: GitHub
 which others may write); when the boxes' user cannot read `paseo`,
 `node`, Paseo's server, the box starter or the box command, or pass a folder on the way (in CI a home folder of mode
 750 needed `chmod o+x`); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
-yours alone or the boxes' user cannot pass it; and when `~/.local/bin` does not come before Paseo's `paseo` on your
+yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your
 `PATH`; when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
-sets no `worktrees.root`, or that folder lies in `PASEO_HOME`, also through a second path such as a link or a bind
-mount (it compares device and inode; `~` is `PASEO_HOME`, the daemon's `HOME` in box mode, and a relative path lies
-in it too): without it Paseo makes worktrees in `PASEO_HOME`, which `off` moves aside.
+sets no `worktrees.root`, or that folder lies in `PASEO_HOME`, also through a link on the way or a second path such
+as a bind mount (it resolves every link and compares device and inode; `~` is `PASEO_HOME`, the daemon's `HOME` in
+box mode, and a relative path lies in it too): without it Paseo makes worktrees in `PASEO_HOME`, which `off` moves
+aside.
 
 **Then `on`**, in this order:
 
@@ -720,9 +721,10 @@ anything there, a provider's command, a plugin's code, an agent's MCP servers, a
 run it as you. So right after handing it back, `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, as
 `<PASEO_HOME>-box-mode-<date>-<random>` (closed to everyone but you; nothing loads or runs from it), and puts the copy
 `on` made in its place. `PASEO_HOME` is then as it was before `on`, plugins included; what changed in box mode is
-lost there, also what you changed. It names the folder aside: the chats of box mode are only there; copy nothing of
-it back unchecked. When the folder aside holds `box-mode-credentials`, the clear-text copies of the credential files
-`on` made, `off` says so too: delete the folder aside once nothing in it is needed. It
-notes each folder there in `~/.local/lib/paseo-box/handed` (yours, kept after `off`; it gives each folder its owner's
+lost there, also what you changed. It names the folder aside: the chats of box mode, and worktrees Paseo made in
+`PASEO_HOME` (`on` refuses a `worktrees.root` there, but the boxes' user can change the config in box mode), are only
+there; copy nothing of it back unchecked. When the folder aside holds `box-mode-credentials`, the clear-text copies
+of the credential files `on` made, `off` says so too: delete the folder aside once nothing in it is needed. It notes
+each folder there in `~/.local/lib/paseo-box/handed` (yours, kept after `off`; it gives each folder its owner's
 rights first, in case the boxes' user closed one). Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.
