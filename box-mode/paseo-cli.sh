@@ -4,7 +4,8 @@
 # `paseo` as that uid instead: it enters the user's own rootless user namespace (`podman unshare`), where
 # paseo-cli-ns.sh derives the uid from the owner of PASEO_HOME and starts `paseo` as it.
 #
-# Usage: paseo-cli.sh <paseo's arguments>, or linked or copied as `paseo` first in PATH (paseo-cli-ns.sh beside it).
+# Usage: paseo-cli.sh <paseo's arguments>, or linked or copied as `paseo` first in PATH (paseo-cli-ns.sh and checks.sh
+# beside it).
 # What it passes on and when it refuses: docs/setup.md, "In your terminal, in box mode", and invariant BM5.
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and runs nothing.
 set -eu
@@ -19,10 +20,11 @@ self=$(readlink -f "$0")
 here=$(dirname "$self")
 second=$here/paseo-cli-ns.sh
 
-# The second half runs as root of the namespace, that is as the host user: it and its folder must be the caller's and
-# writable by no one else, so that no box's user (who owns PASEO_HOME and the plugin installed there) can change it.
+# The second half and the checks it reads (checks.sh) run as root of the namespace, that is as the host user: they and
+# their folder must be the caller's and writable by no one else, so that no box's user (who owns PASEO_HOME and the
+# plugin installed there) can change them.
 me=$(id -u)
-for file in "$here" "$second"; do
+for file in "$here" "$second" "$here/checks.sh"; do
   [ -e "$file" ] || refuse "paseo (box mode): $file is missing; nothing was run."
   mode=$(stat -L -c %u:%a -- "$file")
   owner=${mode%%:*}

@@ -12,6 +12,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -172,25 +173,31 @@ test("paseo cli: with PASEO_HOST set it refuses, as the CLI refuses PASEO_HOST n
   assert.equal(r.saw, undefined);
 });
 
-test("paseo cli: a second half that others may write is refused, as it runs as the host user", () => {
+test("paseo cli: a second half or its checks that others may write are refused, as they run as the host user", () => {
   const m = machine();
   const own = join(m.dir, "own");
   mkdirSync(own, { mode: 0o755 });
   copyFileSync(WRAPPER, join(own, "paseo-cli.sh"));
-  copyFileSync(join(dirname(WRAPPER), "paseo-cli-ns.sh"), join(own, "paseo-cli-ns.sh"));
   chmodSync(join(own, "paseo-cli.sh"), 0o755);
-  // 0o003: no bit for owner and group, so `stat %a` prints a single digit.
-  for (const mode of [0o757, 0o775, 0o003]) {
-    chmodSync(join(own, "paseo-cli-ns.sh"), mode);
-    const r = spawnSync(join(own, "paseo-cli.sh"), ["ls"], {
-      encoding: "utf8",
-      env: { PATH: `${m.bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: m.dir, PASEO_HOME: m.home },
-    });
-    assert.equal(r.status, REFUSED, mode.toString(8));
-    assert.match(
-      r.stderr,
-      /^paseo \(box mode\): .*paseo-cli-ns\.sh must be yours and writable by no one else; nothing was run\.$/m,
-    );
+  for (const file of ["paseo-cli-ns.sh", "checks.sh"]) {
+    for (const other of ["paseo-cli-ns.sh", "checks.sh"]) {
+      rmSync(join(own, other), { force: true });
+      copyFileSync(join(dirname(WRAPPER), other), join(own, other));
+      chmodSync(join(own, other), 0o644);
+    }
+    // 0o003: no bit for owner and group, so `stat %a` prints a single digit.
+    for (const mode of [0o757, 0o775, 0o003]) {
+      chmodSync(join(own, file), mode);
+      const r = spawnSync(join(own, "paseo-cli.sh"), ["ls"], {
+        encoding: "utf8",
+        env: { PATH: `${m.bin}:${dirname(process.execPath)}:/usr/bin:/bin`, HOME: m.dir, PASEO_HOME: m.home },
+      });
+      assert.equal(r.status, REFUSED, `${file} ${mode.toString(8)}`);
+      assert.ok(
+        r.stderr.includes(`paseo (box mode): ${join(own, file)} must be yours and writable by no one else; nothing was run.`),
+        r.stderr,
+      );
+    }
   }
   assert.equal(existsSync(m.record), false);
 });
@@ -233,12 +240,13 @@ test("paseo cli: linked as paseo first in PATH, it skips itself and runs the pas
   assert.deepEqual((JSON.parse(readFileSync(m.record, "utf8")) as { argv: string[] }).argv, ["ls", "--json"]);
 });
 
-test("paseo cli: copied as paseo first in PATH, with its second half beside it, it skips itself too", () => {
+test("paseo cli: copied as paseo first in PATH, with its second half and its checks beside it, it skips itself too", () => {
   const m = machine();
   const front = join(m.dir, "front");
   mkdirSync(front);
   copyFileSync(WRAPPER, join(front, "paseo"));
   copyFileSync(join(dirname(WRAPPER), "paseo-cli-ns.sh"), join(front, "paseo-cli-ns.sh"));
+  copyFileSync(join(dirname(WRAPPER), "checks.sh"), join(front, "checks.sh"));
   const r = spawnSync(join(front, "paseo"), ["ls", "--json"], {
     encoding: "utf8",
     timeout: 10_000,

@@ -407,7 +407,8 @@ boxes' user, as for the daemon.
 
 It prints one sentence, exits 78 and runs nothing when:
 
-- its folder or `paseo-cli-ns.sh` is not yours, or group or others may write it;
+- its folder, `paseo-cli-ns.sh` or `checks.sh` (the checks it shares with box mode's starter) is not yours, or group or
+  others may write it;
 - `PASEO_HOST` is set (Paseo's CLI refuses it next to `PASEO_HOME`; for another daemon run `paseo` itself);
 - the command starts the daemon (`start`, `onboard`, `daemon start`, `daemon run`, and `paseo` alone or with a first
   `--relay` or `--no-relay`, which Paseo runs as `onboard`): in box mode the daemon starts
