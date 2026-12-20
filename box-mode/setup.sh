@@ -177,13 +177,21 @@ STAT
     if [ -d "$home" ]; then
       podman unshare chown -R -h 0:0 "$home"
     fi
+    # Only from the copy in LIB: the plugin's own folder may lie in PASEO_HOME, which the boxes' user had. `on` makes the
+    # copy before it changes the config; without the copy, the config is as it was. Once PASEO_HOME was handed over,
+    # the config, the plugins' settings and the schedules come back whole as `on` kept them, and what the boxes' user
+    # left of them and the plugins goes aside (aside, the folder it went to): the old daemon runs as you.
+    aside=
+    if [ -f "$state/config.json" ]; then
+      if [ -f "$state/handed" ] && [ -d "$home" ]; then
+        aside=$("$node" "$lib/box-mode/setup-config.mjs" off --home "$home" --state "$state/config.json" --keep "$state/kept" --handed)
+      else
+        "$node" "$lib/box-mode/setup-config.mjs" off --home "$home" --state "$state/config.json" --keep "$state/kept"
+      fi
+    fi
+    # After the move aside, so the folders there are noted as handed too.
     if [ -f "$state/handed" ] && [ -d "$home" ]; then
       restore_plugin
-    fi
-    # Only from the copy in LIB: the plugin's own folder may lie in PASEO_HOME, which the boxes' user had. `on` makes the
-    # copy before it changes the config; without the copy, the config is as it was.
-    if [ -f "$state/config.json" ]; then
-      "$node" "$lib/box-mode/setup-config.mjs" off --home "$home" --state "$state/config.json"
     fi
     if [ -d "$state/patch-backup" ]; then
       [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
@@ -195,6 +203,8 @@ STAT
     # The old unit as it was: enabled again only if it was, started in any case.
     [ "${old_enabled:-0}" != 1 ] || systemctl --user enable "$old_unit"
     systemctl --user start "$old_unit"
+    [ -z "$aside" ] ||
+      printf '%s\n' "Paseo's config, the plugins' settings and the schedules are as before box mode; what box mode left of them and of the plugins lies in $aside; install the plugins anew (paseo plugin install mygrexit/infisical-agent-vault for this one)."
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
     rm -rf -- "$state" "$lib/server" "$lib/box-mode"
   }
@@ -514,7 +524,8 @@ STAT
 
   step="change Paseo's config and the plugin's settings"
   # shellcheck disable=SC2086
-  "$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" --box-entry "$box_starter" \
+  "$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" --keep "$state/kept" \
+    --box-entry "$box_starter" \
     --creds "$home/box-mode-credentials" $(for id in $providers; do printf ' --provider %s' "$id"; done)
 
   step="hand PASEO_HOME to the boxes' user"

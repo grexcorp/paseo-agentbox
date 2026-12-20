@@ -16,6 +16,7 @@ interface Place {
   dir: string;
   home: string;
   state: string;
+  keep: string;
   creds: string;
   config: string;
   settings: string;
@@ -33,6 +34,7 @@ function place(config: unknown, values?: Record<string, unknown>): Place {
     dir,
     home,
     state: join(dir, "state.json"),
+    keep: join(dir, "kept"),
     creds: join(home, "box-mode-credentials"),
     config: configPath,
     settings,
@@ -42,8 +44,21 @@ function place(config: unknown, values?: Record<string, unknown>): Place {
 function run(p: Place, how: "on" | "off", more: string[] = []) {
   const args =
     how === "on"
-      ? ["on", "--home", p.home, "--state", p.state, "--box-entry", ENTRY, "--creds", p.creds, ...more]
-      : ["off", "--home", p.home, "--state", p.state];
+      ? [
+          "on",
+          "--home",
+          p.home,
+          "--state",
+          p.state,
+          "--keep",
+          p.keep,
+          "--box-entry",
+          ENTRY,
+          "--creds",
+          p.creds,
+          ...more,
+        ]
+      : ["off", "--home", p.home, "--state", p.state, "--keep", p.keep, ...more];
   return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 30_000 });
 }
 
@@ -106,16 +121,34 @@ test("setup config: on twice changes nothing more, and off puts every value back
   assert.deepEqual(json(p.config), before);
 });
 
-test("setup config: off leaves a value the user changed in box mode", () => {
+test("setup config: off puts the config back whole as on kept it, also a value changed in box mode", () => {
   const p = place({ version: 1 });
+  const before = readFileSync(p.config, "utf8");
   assert.equal(run(p, "on").status, 0);
   const changed = json(p.config);
   changed.agents.providers.claude.command = ["/elsewhere"];
   writeFileSync(p.config, JSON.stringify(changed));
   assert.equal(run(p, "off").status, 0);
-  const providers = json(p.config).agents.providers;
-  assert.deepEqual(providers.claude.command, ["/elsewhere"]);
-  assert.equal(providers.codex, undefined);
+  assert.equal(readFileSync(p.config, "utf8"), before);
+  assert.equal(existsSync(p.keep), false);
+});
+
+test("setup config: off --handed moves what the boxes' user left aside, also a folder it closed, and prints where", () => {
+  const p = place({ version: 1 });
+  const plugins = join(p.home, "plugins");
+  mkdirSync(join(plugins, "agent-vault"), { recursive: true });
+  assert.equal(run(p, "on").status, 0);
+  writeFileSync(join(p.home, "plugin-settings", "agent-vault", "agent-vault.json"), "{}");
+  chmodSync(plugins, 0o000);
+  const r = run(p, "off", ["--handed"]);
+  assert.equal(r.status, 0, r.stderr);
+  const aside = r.stdout.trim();
+  assert.ok(aside.startsWith(`${p.home}/box-mode-left-`), aside);
+  assert.equal(existsSync(plugins), false);
+  assert.ok(existsSync(join(aside, "plugins", "agent-vault")));
+  assert.ok(existsSync(join(aside, "plugin-settings", "agent-vault", "agent-vault.json")));
+  assert.equal(existsSync(p.settings), false);
+  assert.deepEqual(json(p.config), { version: 1 });
 });
 
 test("setup config: the credential files the settings name are copied into PASEO_HOME, 0600, and named there; off names the old ones again", () => {
