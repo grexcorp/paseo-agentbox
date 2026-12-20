@@ -590,11 +590,13 @@ in the daemon. BM23 holds the same with a hardened starter.
 In box mode a built-in box sees of `PASEO_HOME` only Paseo's two attachment folders, `uploads` and
 `paseo-attachments`, read-only on their own paths and without a list: never `PASEO_HOME` itself or another folder in
 it.
+Paseo's server, as of 0.21.6, hands an agent an attachment only as a path in one of them, and writes an image for Codex
+only into a folder of the daemon closed to group and others, so the mode is `0300` (premise `attachment-folders`).
 *Create Box* and *Set Up Again* make each folder that is missing, the daemon's, and set it to mode `0300` exactly; a
 link, no folder or another owner's folder in its place is neither followed nor changed nor mounted, with one log line.
-Before each start behind the own starter the plugin sets a mode other than `0300` back, with a log line, and when a
-folder is not the one the box was set up with (device and inode), or the box was set up before it mounted them, a log
-line and the box's row in the tab say to set it up again.
+Before each start behind the own starter (not while the box is being created) the plugin sets a mode other than
+`0300` back, with a log line, and when a folder is not the one the box was set up with (its inode), or the box was set
+up before it mounted them, a log line and the box's row in the tab say to set it up again.
 Outside box mode nothing of this runs.
 In a real box in box mode `ls`, `touch`, `chmod`, `ln -s`, `unshare -r` and an inotify watch on either folder fail, a
 file there is read by its path, and Paseo's own code writes a Codex image into the folder of mode `0300`.
@@ -611,7 +613,8 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
   "B29: outside box mode the attachment folders are neither made nor changed nor checked, and no box is asked to be
   set up again" in `test/built-in-boxes.test.ts`
 - "LW3: in box mode every start in a built-in box sets Paseo's attachment folders back to mode 0300 first, and the tab
-  names a box that does not mount them as they are", "LW3: outside box mode the tab names no box to set up again for
+  names a box that does not mount them as they are", "LW3: in box mode a start while its box is being created does not
+  check the attachment folders, which the creation sets up itself", "LW3: outside box mode the tab names no box to set up again for
   attachments" in `test/launch-wrap.test.ts`
 - "a box the answer names as mounting old attachment folders says on its row to set it up again; none while a job
   runs" in `test/boxes.view.test.ts`

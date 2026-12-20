@@ -192,7 +192,7 @@ test("built-in mode in box mode: a box reads an attachment by its path, but list
     assert.deepEqual([st.status, mode, owner], [0, "300", uid], `${folder}: ${st.stderr} || ${pluginLog()}`);
   }
   // A file attached in the app, as Paseo keeps it: the box reads it by the path the prompt names.
-  const known = join(folders[0]!, "upload_b81test", "note.txt");
+  const known = join(folders[0]!, "upload_bm28test", "note.txt");
   const wrote = daemon!.asDaemon(`mkdir -p -- '${dirname(known)}' && printf known > '${known}'`);
   assert.equal(wrote.status, 0, wrote.stderr);
   assert.equal(inBuiltInBox(`cat -- '${known}'`), "known");

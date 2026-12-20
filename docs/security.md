@@ -462,13 +462,12 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   box writes in its mounts the daemon reads without following a link out of them (`nosymfollow`) and never runs
   (`noexec`, the [git wrapper](#box-mode-paseos-own-git) and the [patched allocator](#box-mode-what-a-project-names));
   setup refuses data roots a box could rename and swap for a link, also below a folder it may write.
-- **Attachments:** Paseo keeps files attached in the app in `PASEO_HOME/uploads` and images for Codex in
-  `PASEO_HOME/paseo-attachments`, and hands an agent only their path. A box mounts both read-only on their own paths,
-  each folder of mode `0300` (the owner's exception to box mode's rule that no box mounts anything in `PASEO_HOME`).
-  On disk the box has the daemon's uid, but it runs without capabilities, the mount is read-only and the
-  [seccomp profile](#seccomp-profile-of-the-boxes) allows it no user namespace of its own: so it opens a file only
-  when it knows its path, lists neither folder, watches neither (inotify needs read) and changes nothing there. The
-  plugin keeps the mode before each start (invariant BM28). With Paseo's agent tools on, a box could read the upload
+- **Attachments:** Paseo hands an agent a file attached in the app, or an image for Codex, only as a path in
+  `PASEO_HOME/uploads` or `PASEO_HOME/paseo-attachments`, so a box mounts these two folders (the owner's exception to
+  box mode's rule that no box mounts anything in `PASEO_HOME`; what the plugin keeps there: invariant BM28). It is
+  safe because of the mode `0300`: on disk the box has the daemon's uid, but it runs without capabilities, the mount
+  is read-only and the [seccomp profile](#seccomp-profile-of-the-boxes) allows it no user namespace of its own, so
+  the missing read right holds for it too. With Paseo's agent tools on, a box could read the upload
   paths of other projects' chats; box mode turns them off (next point). Two limits stay: old uploads stay readable to
   a box that knows their path, and a box can test whether an image it knows was attached
   ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).

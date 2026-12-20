@@ -472,14 +472,14 @@ export class BuiltInBoxes {
 
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
-    const uploads = await this.uploads();
-    const readOnly = [...uploads.mounts, ...ca];
+    const paseo = await this.paseoMounts();
+    const readOnly = [...paseo.mounts, ...ca];
     // The rights step is due from before the box runs, so a creation cut off after `run` leaves it to Set Up Again.
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
     const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
-    await this.writeAttachments(name, uploads.ids);
+    await this.writeAttachments(name, paseo.ids);
     // The box runs: a step after this that fails leaves it to start, never to be created again.
     await boxRuns(boxStateFolder(data, name));
 
@@ -590,11 +590,11 @@ export class BuiltInBoxes {
     const worktrees = project === null ? null : await this.worktreesFolder(project);
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
-    const uploads = await this.uploads();
-    const readOnly = [...uploads.mounts, ...ca];
+    const paseo = await this.paseoMounts();
+    const readOnly = [...paseo.mounts, ...ca];
     const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
-    await this.writeAttachments(name, uploads.ids);
+    await this.writeAttachments(name, paseo.ids);
     if (worktrees !== record.worktrees) {
       try {
         await this.writeRecord(name, { port, project, worktrees });
@@ -785,7 +785,7 @@ export class BuiltInBoxes {
    * Paseo's attachment folders, made and closed to mode 0300 first (`prepareAttachmentFolders`), with their identities
    * for `ATTACHMENTS_FILE`; null outside box mode.
    */
-  private async uploads(): Promise<{ mounts: ReadOnlyMount[]; ids: AttachmentIds | null }> {
+  private async paseoMounts(): Promise<{ mounts: ReadOnlyMount[]; ids: AttachmentIds | null }> {
     if (this.boxMode) return prepareAttachmentFolders(this.attachmentOptions());
     const folder = join(this.paseoHome(), "uploads");
     try {
@@ -803,19 +803,21 @@ export class BuiltInBoxes {
     return { paseoHome: this.paseoHome(), uid: process.getuid?.(), log: this.options.log };
   }
 
+  private attachmentsFile(name: string): string {
+    return join(boxStateFolder(this.options.data, name), ATTACHMENTS_FILE);
+  }
+
   /** In box mode, keeps the attachment folders' identities `ids` the box `name` now mounts; a failure is a log line. */
   private async writeAttachments(name: string, ids: AttachmentIds | null): Promise<void> {
     if (ids === null) return;
-    const file = join(boxStateFolder(this.options.data, name), ATTACHMENTS_FILE);
-    await this.options.data.write(file, `${JSON.stringify(ids)}\n`, 0o600).catch(() => {
+    await this.options.data.write(this.attachmentsFile(name), `${JSON.stringify(ids)}\n`, 0o600).catch(() => {
       this.options.log(logLine`box new: the box's attachment folders could not be noted`);
     });
   }
 
   /** The attachment folders' identities the box `name` was set up with; null without them. Never throws. */
   private async attachmentsOf(name: string): Promise<AttachmentIds | null> {
-    const file = join(boxStateFolder(this.options.data, name), ATTACHMENTS_FILE);
-    return readFile(file, "utf8").then(attachmentIdsOf, () => null);
+    return readFile(this.attachmentsFile(name), "utf8").then(attachmentIdsOf, () => null);
   }
 
   /**
@@ -839,7 +841,7 @@ export class BuiltInBoxes {
    */
   async attachmentsOld(names: readonly string[]): Promise<string[]> {
     if (!this.boxMode) return [];
-    const now = await attachmentIds(this.paseoHome(), process.getuid?.());
+    const now = await attachmentIds(this.attachmentOptions());
     const old: string[] = [];
     for (const name of names) if (!sameAttachments(await this.attachmentsOf(name), now)) old.push(name);
     return old;

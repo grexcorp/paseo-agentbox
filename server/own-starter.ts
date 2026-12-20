@@ -581,7 +581,7 @@ export class OwnStarter {
     // Claude keeps a worktree's transcripts under its working folder's name: Paseo finds them through this link.
     if (inWorktree) await boxes.linkHistory(box, workdir);
     // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
-    if (!missing) await boxes.checkAttachments(box, hook);
+    if (!missing && mark !== "running") await boxes.checkAttachments(box, hook);
     const script = join(data.dir, OWN_STARTER_FILE);
     try {
       await data.write(script, OWN_STARTER_SOURCE, 0o600);

@@ -23,9 +23,10 @@ export type AttachmentFolder = (typeof ATTACHMENT_FOLDERS)[number];
 export const ATTACHMENT_FOLDER_MODE = 0o300;
 
 /**
- * Each folder as a box mounts it: its device and inode (`<dev>:<ino>`), or null where it is not one a box mounts (a
- * link, no folder, another owner, missing). A box set up with other values than the folders have now mounts what is
- * no longer Paseo's folder.
+ * Each folder as a box mounts it: its inode (as a string), or null where it is not one a box mounts (a link, no
+ * folder, another owner, missing). A box set up with other values than the folders have now mounts what is no longer
+ * Paseo's folder: while it runs its mount keeps the old folder, so the new one cannot get the same inode. The device
+ * is left out, as some file systems (btrfs, device mapper) number it anew at each boot.
  */
 export type AttachmentIds = Readonly<Record<AttachmentFolder, string | null>>;
 
@@ -47,11 +48,15 @@ async function look(paseoHome: string, name: AttachmentFolder, uid: number | und
   if (st.uid !== uid) return { ok: false, why: "another owner's" };
   const real = await realpath(folder).catch(() => null);
   if (!mountable(folder) || real !== folder) return { ok: false, why: "reached through a link" };
-  return { ok: true, id: `${st.dev}:${st.ino}`, mode: st.mode & 0o7777 };
+  return { ok: true, id: String(st.ino), mode: st.mode & 0o7777 };
 }
 
-/** The mode as a log line writes it: four octal digits. */
-const octal = (mode: number) => outside(mode.toString(8).padStart(4, "0"));
+/** A mode as a log line writes it: four octal digits. */
+export const octalMode = (mode: number): string => mode.toString(8).padStart(4, "0");
+const octal = (mode: number) => outside(octalMode(mode));
+
+/** No folder a box mounts. */
+const noIds = (): Record<AttachmentFolder, string | null> => ({ uploads: null, "paseo-attachments": null });
 
 export interface AttachmentFoldersOptions {
   /** Paseo's home: `PASEO_HOME`, else Paseo's default. */
@@ -71,7 +76,7 @@ export async function prepareAttachmentFolders(
 ): Promise<{ mounts: ReadOnlyMount[]; ids: AttachmentIds }> {
   const { paseoHome, uid, log } = options;
   const mounts: ReadOnlyMount[] = [];
-  const ids: Record<AttachmentFolder, string | null> = { uploads: null, "paseo-attachments": null };
+  const ids = noIds();
   for (const name of ATTACHMENT_FOLDERS) {
     const folder = join(paseoHome, name);
     let seen = await look(paseoHome, name, uid);
@@ -102,7 +107,7 @@ export async function prepareAttachmentFolders(
  */
 export async function checkAttachmentFolders(options: AttachmentFoldersOptions, hook: string): Promise<AttachmentIds> {
   const { paseoHome, uid, log } = options;
-  const ids: Record<AttachmentFolder, string | null> = { uploads: null, "paseo-attachments": null };
+  const ids = noIds();
   for (const name of ATTACHMENT_FOLDERS) {
     const seen = await look(paseoHome, name, uid);
     if (!seen.ok) {
@@ -117,20 +122,21 @@ export async function checkAttachmentFolders(options: AttachmentFoldersOptions, 
     );
     log(
       reset
-        ? logLine`${outside(hook)}: Paseo's ${outside(name)} folder had mode ${octal(seen.mode)}, set back to 0300`
-        : logLine`${outside(hook)}: Paseo's ${outside(name)} folder has mode ${octal(seen.mode)} and could not be set back to 0300`,
+        ? logLine`${outside(hook)}: Paseo's ${outside(name)} folder had mode ${octal(seen.mode)}, set back to ${octal(ATTACHMENT_FOLDER_MODE)}`
+        : logLine`${outside(hook)}: Paseo's ${outside(name)} folder has mode ${octal(seen.mode)} and could not be set back to ${octal(ATTACHMENT_FOLDER_MODE)}`,
     );
   }
   return ids;
 }
 
 /** The folders' identities now, changing nothing. Never throws. */
-export async function attachmentIds(paseoHome: string, uid: number | undefined): Promise<AttachmentIds> {
-  const [uploads, images] = await Promise.all(ATTACHMENT_FOLDERS.map((name) => look(paseoHome, name, uid)));
-  return {
-    uploads: uploads?.ok ? uploads.id : null,
-    "paseo-attachments": images?.ok ? images.id : null,
-  };
+export async function attachmentIds(options: Omit<AttachmentFoldersOptions, "log">): Promise<AttachmentIds> {
+  const ids = noIds();
+  for (const name of ATTACHMENT_FOLDERS) {
+    const seen = await look(options.paseoHome, name, options.uid);
+    if (seen.ok) ids[name] = seen.id;
+  }
+  return ids;
 }
 
 /** Whether a box set up with the folders `recorded` (null: before it mounted them) mounts them as they are `now`. */
@@ -142,10 +148,10 @@ export function sameAttachments(recorded: AttachmentIds | null, now: AttachmentI
 export function attachmentIdsOf(text: string): AttachmentIds | null {
   try {
     const raw = JSON.parse(text) as Record<string, unknown>;
-    const ids: Record<AttachmentFolder, string | null> = { uploads: null, "paseo-attachments": null };
+    const ids = noIds();
     for (const name of ATTACHMENT_FOLDERS) {
       const value = raw[name];
-      if (value !== null && (typeof value !== "string" || !/^[0-9]{1,20}:[0-9]{1,20}$/.test(value))) return null;
+      if (value !== null && (typeof value !== "string" || !/^[0-9]{1,20}$/.test(value))) return null;
       ids[name] = value;
     }
     return ids;

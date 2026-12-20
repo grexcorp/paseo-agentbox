@@ -624,7 +624,8 @@ not in the box homes' folder, else `no project folder`. Paseo's worktrees folder
 not in Paseo's home and not in, at or above the box homes' folder; else none, with a log line.
 The home is `<box homes>/<name>`, made by the daemon itself
 (0700); no `unshare` runs and no rights `exec`; of Paseo's home only its two attachment folders are mounted (invariant
-BM28). The launches' CA file
+BM28).
+The launches' CA file
 is never mounted itself: when it is a regular file that (links resolved) lies outside every data root and the box
 homes' folder, read there without following a link, of at most 64 KiB of printable ASCII and line ends, and the folder
 `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root

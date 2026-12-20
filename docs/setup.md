@@ -612,17 +612,14 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
   when the CA file lies in a data root or the box homes' folder (a box could have changed it), and when the socket's
   folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
-- **Attachments.** Paseo hands an agent a file you attach in the app as a path in `<PASEO_HOME>/uploads`, and an
-  image for Codex (for pi and omp too, with a model without image input) as a path in
-  `<PASEO_HOME>/paseo-attachments`; it keeps them nowhere else (Paseo 0.21.6). Each box mounts both folders read-only
-  on their own paths, never `PASEO_HOME` itself or another folder in it. At *Create Box* and *Set Up Again* the
-  plugin makes each folder that is missing and sets it to mode `0300` exactly: the daemon writes and enters it, a box
-  opens a file only by the path its prompt names and lists nothing ([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)).
-  A link, no folder or another owner's folder in their place is neither followed nor changed nor mounted, with a line
-  in the daemon log. Before each start in a box the plugin sets a mode other than `0300` back, with a log line. When
-  a folder was made anew since the box was set up (Paseo makes `paseo-attachments` again when it is gone), the box
-  still mounts the old one: the box's row in the tab says to set it up again, as it does for a box set up before it
-  mounted the folders. Limits: [Limits](limits.md#boxes-what-paseo-runs-on-the-host).
+- **Attachments.** Paseo's server hands an agent a file you attach in the app as a path in
+  `<PASEO_HOME>/uploads`, and an image for Codex (for pi and omp too, with a model without image input) as a path in
+  `<PASEO_HOME>/paseo-attachments`. Each box mounts these two folders read-only on their own paths, so the agent finds
+  them; the plugin keeps both at mode `0300`, so a box opens a file only by the path its prompt names and lists nothing
+  (invariant BM28, [Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). When the box's row in the
+  tab says files attached in the app don't reach it, choose *Set Up Again*: the box was set up before it mounted the
+  folders, or a folder was made anew since. The daemon log says when a folder is not mounted and why. Limits:
+  [Limits](limits.md#boxes-what-paseo-runs-on-the-host).
 
 ## Box mode: the box command
 

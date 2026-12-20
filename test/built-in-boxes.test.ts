@@ -21,7 +21,7 @@ import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "..
 import { BoxCommand } from "../server/box-command";
 import { CREATE_MISSING, CREATING_FILE, holderOf, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
-import { ATTACHMENT_FOLDERS } from "../server/attachment-folders";
+import { ATTACHMENT_FOLDER_MODE, ATTACHMENT_FOLDERS, octalMode } from "../server/attachment-folders";
 import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
@@ -378,7 +378,7 @@ test("B29 box mode: Paseo's worktrees folder is mounted only where the data root
     assert.equal(run.includes(`--volume=${worktrees}:${worktrees}`), mounted, `${String(label)}: ${run.join(" ")}`);
     assert.equal(existsSync(worktrees), mounted, `${String(label)}: made only when mounted`);
     for (const source of volumesOf(run)) {
-      // Of PASEO_HOME only Paseo's two attachment folders, as the owner decided (B81).
+      // Of PASEO_HOME only Paseo's two attachment folders (invariant BM28).
       if (ATTACHMENT_FOLDERS.some((name) => source === join(w.paseoHome, name))) continue;
       assert.ok(!source.startsWith(`${w.paseoHome}/`) && source !== w.paseoHome, `${source} lies in PASEO_HOME`);
       assert.ok(!w.paseoHome.startsWith(`${source}/`), `${source} lies above PASEO_HOME`);
@@ -1080,7 +1080,9 @@ test("B29 box mode: before each start the attachment folders get mode 0300 back 
   await w.builtIn.checkAttachments("web", "terminal.create.before");
   assert.equal(lstatSync(uploads).mode & 0o7777, 0o300);
   assert.ok(
-    w.logs.includes("terminal.create.before: Paseo's uploads folder had mode 0755, set back to 0300"),
+    w.logs.includes(
+      `terminal.create.before: Paseo's uploads folder had mode 0755, set back to ${octalMode(ATTACHMENT_FOLDER_MODE)}`,
+    ),
     w.logs.join("\n"),
   );
   assert.deepEqual(await w.builtIn.attachmentsOld(["web"]), []);

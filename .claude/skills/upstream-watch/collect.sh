@@ -157,6 +157,9 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-explorer.diff packages/server/src/server/file-explorer/service.ts \
     packages/server/src/server/path-utils.ts packages/server/src/server/session/files/workspace-files-session.ts \
     || return 1
+  diff_to paseo "$from" "$newest" paseo-attachments.diff packages/server/src/server/file-upload/index.ts \
+    packages/server/src/server/agent/prompt-attachments.ts \
+    packages/server/src/server/agent/providers/provider-image-output.ts || return 1
   hits "$PASEO_ANY" "$PASEO_REMOVED" "$run"/paseo-*.diff > "$run/paseo-hits.txt"
   printf '  %-24s %6s lines\n' paseo-hits.txt "$(wc -l < "$run/paseo-hits.txt")"
   notes getpaseo/paseo "$run/paseo-new.txt" paseo-notes
