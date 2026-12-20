@@ -91,8 +91,9 @@ jobs:
         run: npm run build:check
 
   # Box mode (box-mode/paseo-daemon.sh): the real daemon in a real rootless Podman box, spoken to with Paseo's own
-  # client (test/box-mode/*.test.ts). On every pull request and push, never skipped: a runner without a kernel
-  # feature box mode needs fails it. The label stays ubuntu-26.04 (util-linux 2.40 or later for setpriv's Landlock),
+  # client, and a built-in box's seccomp profile in a real box (test/box-mode/*.test.ts). On every pull request and
+  # push, never skipped: a runner without a kernel feature box mode needs, or without user namespaces in a box, fails
+  # it. The label stays ubuntu-26.04 (util-linux 2.40 or later for setpriv's Landlock),
   # not ubuntu-latest, so a move of latest does not change this job unseen.
   box-mode:
     if: github.event_name != 'schedule'

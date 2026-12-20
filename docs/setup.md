@@ -244,7 +244,8 @@ version on; an older Podman refuses it and every build fails.
 - **Up to date** means the box runs the image of this plugin version: its name is
   `localhost/paseo-agent-vault-box:<plugin version>`, so after an update of the plugin every box shows *Update
   available* until it is set up again from the new image.
-- **Agents in the box:** Claude Code and Codex are tested; other providers are untested.
+- **Agents in the box:** Claude Code and Codex are tested; other providers are untested. Claude Code's own sandbox
+  does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as jobs with the limits of
   [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
   shown or logged. A running agent or terminal does not stop a *Stop* yet.
@@ -263,8 +264,10 @@ version on; an older Podman refuses it and every build fails.
     never changes owners or rights there. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
   - **Fixed options:** `--init --pull=never --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all
-    --security-opt no-new-privileges --memory 6g --pids-limit 4096`, the label and name above, from the image of
-    this plugin version; nothing from a setting or a name.
+    --security-opt no-new-privileges --memory 6g --pids-limit 4096`, then `--security-opt seccomp=<data
+    folder>/box-seccomp.json`, the plugin's profile that blocks new namespaces, written there before each start
+    ([Security](security.md#box-seccomp)), the label and name above, from the image of this plugin version; nothing
+    from a setting or a name.
   - **Mounts.** The project folder on its own path (the folder itself, never one above it), the home as `/home/node`,
     and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
     proxy's CA file launches get, each only when it is there when the box is made. `paseo.json` gets no mount of its
@@ -534,6 +537,9 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   No `podman unshare` runs, which does not work over the socket and is not needed: the daemon is the boxes' user, so
   what it makes is the box's already, and the project folder's owner stays as it is. The record with the preview
   port stays in the plugin's data folder.
+- **Seccomp profile.** As outside box mode, the plugin writes the box's
+  [seccomp profile](security.md#box-seccomp) into its data folder in `PASEO_HOME` before each `podman run`; the
+  Podman service reads it there through the socket. It is not mounted into the box.
 - **No rights step.** The daemon reads the box's transcripts as their owner: the box's `podman exec` that sets the
   rights (above) does not run.
 - **Git.** Paseo's git (the [git wrapper](security.md#box-mode-paseos-own-git)) may write in the data roots but not

@@ -22,6 +22,7 @@ import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
 import { BOX_OPTIONS, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
+import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
@@ -37,6 +38,8 @@ import { manualClock } from "./manual-clock";
  */
 
 const PATH = `${podmanFolder()}:${nodeFolder()}`;
+/** The profile as the package holds it. */
+const SECCOMP_PACKAGE_FILE = join(import.meta.dirname, "..", "server", "box-seccomp.json");
 /** What the Podman stand-in prints on both outputs of every step but the list. */
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
 
@@ -189,6 +192,8 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "6g",
       "--pids-limit",
       "4096",
+      "--security-opt",
+      `seccomp=${join(w.dataDir, SECCOMP_FILE)}`,
       "--publish=127.0.0.1:47100:47100",
       "--env=PREVIEW_URL=http://127.0.0.1:47100",
       "--env=HOME=/home/node",
@@ -212,6 +217,11 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
   ]);
   // The fixed options, all of them, and nothing names paseo.json on its own.
   assert.equal(BOX_OPTIONS.length, 13);
+  // The seccomp profile the box runs with is the package's, as Podman reads it (B31).
+  const profile = join(w.dataDir, SECCOMP_FILE);
+  assert.equal(readFileSync(profile, "utf8"), SECCOMP_PROFILE_TEXT);
+  assert.deepEqual(JSON.parse(readFileSync(profile, "utf8")), JSON.parse(readFileSync(SECCOMP_PACKAGE_FILE, "utf8")));
+  assert.equal(lstatSync(profile).mode & 0o777, 0o644);
   // The Git identity: only the two values, quoted, never the daemon user's file.
   assert.equal(
     readFileSync(join(home, ".gitconfig"), "utf8"),
@@ -244,6 +254,33 @@ test("B29: no mount of a box lies above its project folder, and none names paseo
     assert.ok(!source.endsWith("paseo.json"), `${source} names paseo.json`);
   }
   assert.ok(volumes.includes(web));
+});
+
+test("B31: without the seccomp profile no box is made: Create Box and Set Up Again run no Podman step and end with the fixed sentence", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const before = w.podmanRuns();
+  assert.ok(before.some((argv) => argv[0] === "run"));
+  // A folder where the profile goes: it cannot be written, as on a full or read-only disk.
+  const profile = join(w.dataDir, SECCOMP_FILE);
+  rmSync(profile);
+  mkdirSync(profile);
+  w.logs.length = 0;
+  w.project("api");
+  for (const request of [
+    { action: "new", name: "api", project: "prj_api" },
+    { action: "renew", name: "web" },
+  ]) {
+    const job = await w.act(request);
+    assert.deepEqual([job.state, job.reason], ["failed", "could not start"], request.action);
+  }
+  assert.deepEqual(w.podmanRuns(), []);
+  assert.deepEqual(w.logs.sort(), [
+    `box action: new api: failed (${SECCOMP_MISSING})`,
+    `box action: renew web: failed (${SECCOMP_MISSING})`,
+  ]);
+  assert.ok(!existsSync(w.boxHome("api")));
 });
 
 test("B29: a second box gets the next port; Delete Box with data frees it and removes the home, the history link and the record, never the project folder", async () => {
