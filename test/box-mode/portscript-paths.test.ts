@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { until } from "../harness";
 import { sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
 import { makePluginDir, pluginConfig, resultsDir, runAgent, toolText, writeBoxRun } from "./boxwrap";
 
@@ -251,7 +252,14 @@ test("box mode port script: the box writing paseo.json into every worktree folde
     }
     const ws = findWs(created);
     const path = findPath(created);
-    await new Promise((r) => setTimeout(r, 1500));
+    // The box's loop has reached the new worktree: its paseo.json there names this round's service.
+    if (path) {
+      await until(
+        () => spawnSync("podman", ["exec", d().box, "grep", "-q", name, `${inBoxPath(path)}/paseo.json`]).status === 0,
+        "the box wrote into the new worktree",
+        { timeoutMs: 30_000, everyMs: 200 },
+      );
+    }
     const r = ws ? await appStart(ws, name) : { text: "no worktree" };
     loop.kill();
     d().inBox("touch /projects/p1/.stop-race && sleep 1 && rm -f /projects/p1/.stop-race");
