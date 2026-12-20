@@ -7,6 +7,8 @@ import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import {
   BOX_HOME,
+  boxHomesFolder,
+  dataRoots,
   mountable,
   podmanChownArgv,
   podmanImageExistsArgv,
@@ -27,6 +29,13 @@ import {
  * frees it and removes the history link. Owners change once, when the box is made (`podman unshare chown`): the home
  * and the project folder each only while it is the daemon user's, and only after the image check; after that the
  * plugin changes no owner and no rights there. The rights the daemon user reads the history through the box sets itself.
+ *
+ * Box mode (`boxHomesFolder`; docs/setup.md, "Box mode: built-in boxes") differs where the daemon runs as the boxes'
+ * user and reaches Podman only over its socket, where `podman unshare` does not work: the home lies in the box homes'
+ * folder box mode's starter names (a data root, mounted without following links, outside Paseo's home), and the
+ * daemon makes it and removes it itself, as the owner of what the box writes; no owner changes and no rights step are
+ * needed. The project folder must lie in a data root. No box mounts anything in Paseo's home (spec PN, point 2): not
+ * its uploads, not a CA file in it.
  */
 
 /** What the plugin keeps of a box, beside its home. */
@@ -101,7 +110,37 @@ export class BuiltInBoxes {
   }
 
   private homePath(name: string): string {
-    return join(this.boxes, name, "home");
+    const homes = boxHomesFolder(this.options.daemonEnv);
+    return homes === null ? join(this.boxes, name, "home") : join(homes, name);
+  }
+
+  /** Whether the daemon runs in box mode. */
+  private get boxMode(): boolean {
+    return boxHomesFolder(this.options.daemonEnv) !== null;
+  }
+
+  /**
+   * In box mode, whether the box homes' folder may hold the homes: an absolute folder reached without links, one of the
+   * data roots, and neither the daemon user's home, Paseo's home or the plugin's data folder, nor in or above one.
+   */
+  private async boxHomesUsable(): Promise<boolean> {
+    const homes = boxHomesFolder(this.options.daemonEnv);
+    if (homes === null || !mountable(homes) || !dataRoots(this.options.daemonEnv).includes(homes)) return false;
+    try {
+      if (!(await lstat(homes)).isDirectory() || (await realpath(homes)) !== homes) return false;
+    } catch {
+      return false;
+    }
+    for (const own of await this.ownFolders()) {
+      if (own === homes || inside(own, homes) || inside(homes, own)) return false;
+    }
+    return true;
+  }
+
+  /** The daemon user's home, Paseo's home and the plugin's data folder, each with its links resolved. */
+  private ownFolders(): Promise<string[]> {
+    const { daemonEnv, data } = this.options;
+    return Promise.all([daemonEnv.HOME || homedir(), this.paseoHome(), data.dir].map(real));
   }
 
   /** Paseo's home, where its uploads folder lies: `PASEO_HOME`, else Paseo's default. */
@@ -117,14 +156,16 @@ export class BuiltInBoxes {
    * folder counts with its links resolved (as written, normalized, when it is not there).
    */
   private async mayHold(project: string): Promise<boolean> {
-    const { daemonEnv, data } = this.options;
-    const real = (folder: string) => realpath(folder).catch(() => resolve(folder));
-    const home = await real(daemonEnv.HOME || homedir());
-    const closed = await Promise.all([this.paseoHome(), data.dir].map(real));
-    const inside = (folder: string, outer: string) => folder.startsWith(`${outer}/`);
-    for (const own of [home, ...closed]) if (own === project || inside(own, project)) return false;
+    const [home, ...closed] = await this.ownFolders();
+    const homes = boxHomesFolder(this.options.daemonEnv);
+    if (homes !== null) {
+      // Box mode: only in a data root, never in the box homes' folder (another box's home).
+      if (!dataRoots(this.options.daemonEnv).some((root) => inside(project, root))) return false;
+      closed.push(homes);
+    }
+    for (const own of [home!, ...closed]) if (own === project || inside(own, project)) return false;
     if (closed.some((own) => inside(project, own))) return false;
-    return !(inside(project, home) && project.slice(home.length + 1).startsWith("."));
+    return !(inside(project, home!) && project.slice(home!.length + 1).startsWith("."));
   }
 
   /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
@@ -167,6 +208,9 @@ export class BuiltInBoxes {
     left: Deadline,
   ): Promise<RunResult> {
     const { data, log } = this.options;
+    if (this.boxMode && !(await this.boxHomesUsable())) {
+      return { ok: false, kind: "cannotStart", reason: outside("the box homes' folder box mode names is not one") };
+    }
     let list: readonly ProjectFolder[];
     try {
       list = await left.run(left.ms, projects);
@@ -199,16 +243,17 @@ export class BuiltInBoxes {
     const home = this.homePath(name);
     let fresh: boolean;
     try {
-      fresh = await data.newFolder(home);
+      fresh = this.boxMode ? await data.newFolderOutside(home) : await data.newFolder(home);
     } catch (error) {
       return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
     // Owners change once: the home and the project folder each only while it is still the daemon user's (so a step
     // that failed before is made up for), never once the box's user has had it.
     if (fresh) await this.writeGitIdentity(home);
+    // In box mode the daemon is the boxes' user: what it made is the box's already.
     const give: string[] = [];
-    if ((await lstat(home)).uid === process.getuid?.()) give.push(home);
-    if (ownedByDaemon) give.push(project);
+    if (!this.boxMode && (await lstat(home)).uid === process.getuid?.()) give.push(home);
+    if (!this.boxMode && ownedByDaemon) give.push(project);
     if (give.length > 0) {
       const chown = await this.step(podmanChownArgv(give), left);
       if (chown !== null) return chown;
@@ -223,8 +268,11 @@ export class BuiltInBoxes {
       log(logLine`box new: no history link for ${outside(name)}, the project path is too long`);
       return done();
     }
-    const rights = await this.step(podmanRightsArgv(name, history.inBox), left);
-    if (rights !== null) return rights;
+    // In box mode the daemon reads the history as its owner: no rights to set.
+    if (!this.boxMode) {
+      const rights = await this.step(podmanRightsArgv(name, history.inBox), left);
+      if (rights !== null) return rights;
+    }
     const linked = await data.link(history.target, history.path).catch(() => false);
     if (!linked) log(logLine`box new: no history link for ${outside(name)}, something else is at its place`);
     return done();
@@ -252,7 +300,14 @@ export class BuiltInBoxes {
     if (!withData) return done();
     const record = await this.record(name);
     const home = this.homePath(name);
-    if (await exists(home)) {
+    if (this.boxMode) {
+      // The daemon owns the home: it removes it itself, following no link (and the data root follows none either).
+      try {
+        await data.removeTree(home);
+      } catch (error) {
+        return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
+      }
+    } else if (await exists(home)) {
       const gone = await this.step(podmanRemoveHomeArgv(home), left);
       if (gone !== null) return gone;
     }
@@ -337,6 +392,10 @@ export class BuiltInBoxes {
 
   /** Paseo's uploads folder, read-only on the same path, when it is a folder reached without links. */
   private async uploads(): Promise<string[]> {
+    if (this.boxMode) {
+      this.options.log(logLine`box new: no uploads folder to mount, boxes never mount Paseo's home in box mode`);
+      return [];
+    }
     const folder = join(this.paseoHome(), "uploads");
     try {
       const st = await lstat(folder);
@@ -353,13 +412,30 @@ export class BuiltInBoxes {
     const file = await this.options.caFile().catch(() => "");
     if (file === "") return [];
     try {
-      if (mountable(file) && (await stat(file)).isFile()) return [file];
+      if (mountable(file) && (await stat(file)).isFile()) {
+        if (!this.boxMode) return [file];
+        const paseoHome = await real(this.paseoHome());
+        const where = await real(file);
+        if (where !== paseoHome && !inside(where, paseoHome)) return [file];
+        this.options.log(logLine`box new: the proxy's CA file lies in Paseo's home, the box gets none in box mode`);
+        return [];
+      }
     } catch {
       // Not there.
     }
     this.options.log(logLine`box new: the proxy's CA file is not there, the box gets none`);
     return [];
   }
+}
+
+/** `folder` with its links resolved; as written, normalized, when it is not there. */
+function real(folder: string): Promise<string> {
+  return realpath(folder).catch(() => resolve(folder));
+}
+
+/** Whether `folder` lies inside `outer`. */
+function inside(folder: string, outer: string): boolean {
+  return folder.startsWith(`${outer}/`);
 }
 
 async function exists(path: string): Promise<boolean> {

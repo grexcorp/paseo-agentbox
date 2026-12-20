@@ -80,16 +80,21 @@ export class DataFolder {
   newFolder(path: string): Promise<boolean> {
     return this.landing.land(async () => {
       await ensureFolders(this.dir, dirname(path));
-      try {
-        await mkdir(path, { mode: 0o700 });
-        return true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw error;
-      }
-      const st = await lstat(path);
-      if (st.isSymbolicLink() || !st.isDirectory()) throw new RpcError(logLine`${outside(path)} is not a folder`);
-      return false;
+      return makeFolder(path);
     });
+  }
+
+  /**
+   * Creates the folder `path` (mode 0700) in a folder outside the plugin's that is there already and stays as it is;
+   * true when it made it now, false when a real folder was there already. Refuses anything else at `path`.
+   */
+  newFolderOutside(path: string): Promise<boolean> {
+    return this.landing.land(() => makeFolder(path));
+  }
+
+  /** Removes the folder `path` with all in it, never following a link (a link itself is removed); a missing one is no error. */
+  removeTree(path: string): Promise<void> {
+    return this.landing.land(() => rm(path, { recursive: true, force: true }));
   }
 
   /**
@@ -131,6 +136,19 @@ export class DataFolder {
       for (const path of paths) await rm(path, { force: true });
     });
   }
+}
+
+/** Makes the folder `path` (0700) in a folder that is there: true when made now, false when a real folder was there. */
+async function makeFolder(path: string): Promise<boolean> {
+  try {
+    await mkdir(path, { mode: 0o700 });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== "EEXIST") throw error;
+  }
+  const st = await lstat(path);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new RpcError(logLine`${outside(path)} is not a folder`);
+  return false;
 }
 
 /** The plugin's folder `root` and `dir` in it, both private. */

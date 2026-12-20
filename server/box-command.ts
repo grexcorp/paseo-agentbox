@@ -5,7 +5,14 @@ import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
-import { boxListFromPodman, PODMAN, podmanArgv, podmanOnPath, type PodmanArgv } from "./podman-boxes";
+import {
+  boxListFromPodman,
+  PODMAN,
+  podmanArgv,
+  podmanOnPath,
+  podmanOwnVariables,
+  type PodmanArgv,
+} from "./podman-boxes";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -191,7 +198,9 @@ export class BoxCommand {
     if (!(await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH))) return notOnPath;
     // The stop may have begun while the PATH was looked at: nothing starts then.
     if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
-    const end = await this.start(PODMAN, argv, ALLOWED_ENV, limits);
+    // In box mode Podman reaches the host user's service only over the socket; the box command sets that itself.
+    const allowed = [...ALLOWED_ENV, ...podmanOwnVariables(this.options.daemonEnv)];
+    const end = await this.start(PODMAN, argv, allowed, limits);
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     return runResult(end, limits);
   }
