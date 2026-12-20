@@ -585,9 +585,19 @@ const PROJECT = "/projects/a";
  */
 function builtIn(
   t: TestContext,
-  { box = true, env = {}, other }: { box?: boolean; env?: NodeJS.ProcessEnv; other?: Parameters<typeof start>[3] } = {},
+  {
+    box = true,
+    env = {},
+    settings = {},
+    other,
+  }: {
+    box?: boolean;
+    env?: NodeJS.ProcessEnv;
+    settings?: Record<string, unknown>;
+    other?: Parameters<typeof start>[3];
+  } = {},
 ) {
-  const started = start(t, { ...BUILT_IN_ENV, ...env }, {}, other);
+  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other);
   started.h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: PROJECT }));
   const data = join(started.h.dir, "data");
   if (box) {
@@ -670,6 +680,20 @@ test("LW3: in built-in mode a start outside its project's folder, or with an acc
     h.runHook("terminal.create.before", { request: terminal({ env: { CLAUDE_GATEWAY_ACCOUNT: "Work; rm" } }) }),
     (error: Error) => error.message === BUILT_IN_REFUSED.account,
   );
+  await assert.rejects(
+    h.runHook("command.run.before", { request: command({ env: { CLAUDE_GATEWAY_ACCOUNT: "Work; rm" } }) }),
+    (error: Error) => error.message === BUILT_IN_REFUSED.account,
+  );
+  assert.equal(mock.sessions.length, 1, "a refused start gets no session of its own");
+});
+
+test("LW3: in built-in mode Git's entries are numbered from 0, as the box does not have the daemon's own", async (t) => {
+  const { h } = builtIn(t, { env: { GIT_CONFIG_COUNT: "1" }, settings: { gitUrls: ["https://postman-echo.com/"] } });
+  const out = await h.runHook("terminal.create.before", { request: terminal() });
+  assert.equal(out.env.GIT_CONFIG_COUNT, "3");
+  assert.equal(out.env.GIT_CONFIG_KEY_0, "http.https://postman-echo.com/.proxy");
+  for (const name of ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_2"])
+    assert.ok(out.wrap.includes(name), name);
 });
 
 test("LW3: with a box command, or without Podman on the PATH, built-in mode wraps nothing", async (t) => {

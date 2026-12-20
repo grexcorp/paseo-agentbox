@@ -1,9 +1,10 @@
 import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
-import { boxNameOf } from "../shared/boxes";
+import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import { BOX_COMMAND_ENV } from "./box-command";
-import { transcriptsInBox, type BuiltInBoxes } from "./built-in-boxes";
+import { JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
+import { boxStateFolder, transcriptsInBox, type BuiltInBoxes } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BOX_USER, boxHomesFolder, containerName, PODMAN, podmanOwnVariables } from "./podman-boxes";
@@ -35,11 +36,6 @@ import { RpcError } from "./stop";
 
 /** The starter's file in the plugin's data folder. */
 export const OWN_STARTER_FILE = "own-starter.mjs";
-
-/** The box's state folder in the plugin's data folder: its record, its home outside box mode, its lock files. */
-export function boxStateFolder(data: Pick<DataFolder, "dir">, box: string): string {
-  return join(data.dir, "boxes", box);
-}
 
 /**
  * The variables a start in a built-in box gets by name, when the request's environment has them: what `grant` sets
@@ -150,6 +146,9 @@ import { isAbsolute, join } from "node:path";
 const BOX_USER = ${JSON.stringify(BOX_USER)};
 const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
 const SESSION_PID_PREFIX = ${JSON.stringify(SESSION_PID_PREFIX)};
+const SESSIONS_FOLDER = ${JSON.stringify(SESSIONS_FOLDER)};
+const JOB_FILE = ${JSON.stringify(JOB_FILE)};
+const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
 const SAY = ${JSON.stringify(OWN_STARTER_SENTENCES)};
 const GRACE_MS = 5000;
 const PARENT_POLL_MS = 1000;
@@ -187,7 +186,7 @@ function parse(argv) {
   options.command = argv.slice(i + 1);
   const { podman, container, state, workdir, transcripts, command } = options;
   if (i >= argv.length || command.length === 0) return null;
-  if (!podman || !state || !workdir || !container || !/^agent-vault-[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(container))
+  if (!podman || !state || !workdir || !container || !CONTAINER.test(container))
     return null;
   for (const path of [podman, state, workdir, ...(transcripts === null ? [] : [transcripts])])
     if (!isAbsolute(path)) return null;
@@ -217,9 +216,9 @@ function alive(pid) {
 }
 
 // 1. The shared lock: the own file first, then the job.
-const mine = join(state, "sessions", String(process.pid));
+const mine = join(state, SESSIONS_FOLDER, String(process.pid));
 try {
-  mkdirSync(join(state, "sessions"), { recursive: true, mode: 0o700 });
+  mkdirSync(join(state, SESSIONS_FOLDER), { recursive: true, mode: 0o700 });
   writeFileSync(mine, "", { mode: 0o600 });
 } catch {
   fail("lock");
@@ -228,7 +227,7 @@ leave = () => rmSync(mine, { force: true });
 process.on("exit", () => leave());
 let job = null;
 try {
-  job = readFileSync(join(state, "job"), "utf8");
+  job = readFileSync(join(state, JOB_FILE), "utf8");
 } catch (error) {
   if (error.code !== "ENOENT") fail("lock");
 }
@@ -339,8 +338,12 @@ export interface BuiltInStart {
   projectFolder: () => Promise<string | null>;
 }
 
-/** Makes the own starter's wrap from the final variables of the start; throws the account sentence. */
-export type FinishWrap = (env: Readonly<Record<string, string>>) => PluginLaunchWrap;
+/**
+ * Makes the wrap from the final variables of the start; the own starter's throws the account sentence. `inBox`: the
+ * command starts in a fresh environment of the box, which has none of the daemon's own variables, so the session's
+ * variables must not build on them (Git's numbered entries start at 0).
+ */
+export type FinishWrap = ((env: Readonly<Record<string, string>>) => PluginLaunchWrap) & { readonly inBox: boolean };
 
 export interface OwnStarterOptions {
   data: DataFolder;
@@ -408,10 +411,11 @@ export class OwnStarter {
       transcripts: boxHomesFolder(daemonEnv) === null ? transcriptsInBox(project) : null,
       containerHost: podmanOwnVariables(daemonEnv).includes("CONTAINER_HOST"),
     };
-    return (env) => {
+    const finish = (env: Readonly<Record<string, string>>) => {
       const names = wrapEnvNames(env);
       if (names === null) return refuse(BUILT_IN_REFUSED.account, logLine`the account name fails the rule`);
       return ownStarterWrap({ ...fixed, env: names });
     };
+    return Object.assign(finish, { inBox: true });
   }
 }

@@ -194,7 +194,7 @@ export class LaunchWrap {
     }
     if (mode.kind === "starter") {
       const wrap: PluginLaunchWrap = [mode.path, ...STARTER_ARGS];
-      return () => wrap;
+      return Object.assign(() => wrap, { inBox: false });
     }
     if (given !== undefined) throw conflict();
     const own = this.options.ownStarter;

@@ -20,10 +20,9 @@ import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "..
 import { BoxCommand } from "../server/box-command";
 import { JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
-import { BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
+import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
-import { boxStateFolder } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { BOX_OPTIONS, CA_COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";

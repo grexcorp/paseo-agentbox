@@ -50,12 +50,12 @@ import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
 import { BoxActions } from "./box-actions";
-import { BuiltInBoxes } from "./built-in-boxes";
+import { boxStateFolder, BuiltInBoxes } from "./built-in-boxes";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
-import { boxStateFolder, OwnStarter } from "./own-starter";
+import { OwnStarter } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
@@ -619,6 +619,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     workspaceId: string | null,
     incoming: Record<string, string>,
     sooner?: Deadline,
+    inBox = false,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
     const limit = limitOf(hookBudget, "start", sooner);
@@ -670,7 +671,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           hostKeys: result.session.hostKeys,
         },
         incoming,
-        daemonEnv,
+        // In a built-in box the command does not inherit the daemon's variables: nothing to build on.
+        inBox ? {} : daemonEnv,
       );
       if (built.warning) manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
@@ -765,7 +767,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
           return null;
         }),
-        grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined),
+        grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox),
       ]);
       if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
       else manager.untrackAgent(request.agentId);
@@ -804,7 +806,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       // A terminal without a command too: Paseo starts the daemon's shell behind the wrap.
       const wraps = launchWrap.wraps();
       const wrap = wraps ? await wrapOf("terminal.create.before", deadline, paseo, request) : undefined;
-      const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined);
+      const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox);
       if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
       const wrapped = wrap ? { wrap: wrap(granted.env) } : {};
       manager.trackTerminal(granted.projectId, granted.session.id);
@@ -819,7 +821,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       // A worktree's setup and teardown from `paseo.json`: Paseo starts the command's shell behind the wrap.
       const wraps = launchWrap.wraps();
       const wrap = wraps ? await wrapOf("command.run.before", deadline, paseo, request) : undefined;
-      const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined);
+      const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox);
       if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
       return { ...request, env: granted.env, ...(wrap ? { wrap: wrap(granted.env) } : {}) };
     },

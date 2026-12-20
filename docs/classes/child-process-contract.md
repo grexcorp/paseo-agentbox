@@ -21,6 +21,9 @@ Each CLI command of the Switchboard part has one function that runs it and decid
 succeeded: `readListed` in `server/switchboard/reads.ts` for the list, `createSchedule` and `deleteInPaseo` in
 `server/switchboard/writes.ts` for the create and the delete; the CLI's runner is named only in those two files and in
 `server/switchboard/index.ts`, which hands it on (SC5).
+One exception runs outside the daemon: the own starter of built-in boxes (`server/own-starter.ts`) is a program of
+its own that Paseo starts, so it cannot use `runInGroup`; it starts only Podman, by the path the plugin's program
+check found, without a shell, with only the box command's variables and the named ones (invariants OS1 to OS6).
 
 **Covered by:**
 
