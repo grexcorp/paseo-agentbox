@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -83,5 +83,17 @@ test("paseo-patch-check: an allocator with another hash after the patch is red, 
   assert.match(
     r.errors[0] ?? "",
     /^::error title=Paseo 9\.9\.9%3A the patched allocator is not allowed::workspace-service-port-allocator\.js patched has sha256 [0-9a-f]{64}, which box-mode\/allocator-sha256\.txt does not list/,
+  );
+});
+
+test("paseo-patch-check: a patched file that moved away is red, its annotation names the version and that file", () => {
+  const dir = server();
+  rmSync(join(dir, "dist", "server", "server", "session.js"));
+  const r = check(dir);
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.errors.length, 1, r.out);
+  assert.match(
+    r.errors[0] ?? "",
+    /^::error title=Paseo 9\.9\.9%3A the box-mode patch check failed::.*ENOENT.*dist\/server\/server\/session\.js/,
   );
 });

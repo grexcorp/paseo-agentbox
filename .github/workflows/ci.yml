@@ -7,7 +7,7 @@ on:
   # The merge queue's runs: every job of a pull request runs there too, under
   # the same name.
   merge_group:
-  # Every night, for the stress job only: new seeds find failures without any change.
+  # Every night, for the stress job (new seeds find failures without any change) and the job paseo-upstream only.
   schedule:
     - cron: "17 3 * * *"
 
@@ -159,7 +159,8 @@ jobs:
       - name: Podman, if the image lacks it
         run: command -v podman || { sudo apt-get update && sudo apt-get install -y podman; }
       - run: npm run setup
-      # In place of the devDependency, for this job only: package.json and the lock file stay as they are.
+      # In place of the devDependencies (the client the tests speak with too, so no version mix fails them), for this job
+      # only: package.json and the lock file stay as they are.
       - name: Paseo's newest ${{ matrix.tag }}
         env:
           TAG: ${{ matrix.tag }}
@@ -167,7 +168,8 @@ jobs:
           version=$(npm view "@getpaseo/server@$TAG" version)
           echo "Paseo $TAG is $version"
           echo "PASEO_VERSION=$version" >> "$GITHUB_ENV"
-          npm install --no-save "@getpaseo/server@$version" "@getpaseo/cli@$version"
+          npm install --no-save "@getpaseo/server@$version" "@getpaseo/cli@$version" \
+            "@getpaseo/client@$version" "@getpaseo/plugin@$version"
       - name: The patch fits, the patched allocator is allowed
         run: node scripts/paseo-patch-check.mjs node_modules/@getpaseo/server
       # As in the job box-mode: the box's uid must reach the checkout's node_modules.

@@ -40,7 +40,10 @@ const misfits = fit.stdout
   .map((line) => line.slice("MISFIT ".length));
 if (fit.status !== 0) {
   for (const misfit of misfits) red("the box-mode patch does not fit", misfit);
-  if (!misfits.length) red("the box-mode patch check failed", `apply-patch.mjs --check exited ${fit.status}`);
+  // An error the check did not report as a misfit (a patched file that moved away): its error line names the cause.
+  const error = fit.stderr.split("\n").find((line) => /^\w*Error\b/.test(line));
+  if (!misfits.length)
+    red("the box-mode patch check failed", `apply-patch.mjs --check exited ${fit.status}${error ? `: ${error}` : ""}`);
   process.exit(1);
 }
 
