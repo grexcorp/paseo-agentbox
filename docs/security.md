@@ -48,11 +48,26 @@ into the plugin's data folder, and Podman's arguments are fixed, with the data f
 B28). It downloads the base system and the tools from Docker Hub and npm at build time; the image is only as
 trustworthy as those sources.
 
+<a id="own-files"></a>
+
+The host's own Containerfile and agent rules for every built-in box (docs: [Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules))
+come from the admin of the host through the daemon's environment alone (`AGENT_VAULT_BOX_CONTAINERFILE`,
+`AGENT_VAULT_BOX_CLAUDE_SETTINGS`, `AGENT_VAULT_BOX_CODEX_REQUIREMENTS`; in box mode the starter's arguments), for the
+same reason as the box command: a path in the settings would let any connected app mount a file of its choice, such
+as a private key, into every box, or start a build with `RUN` lines of its choice. Each file has to be one no box can
+change: reached without links, root's or the host user's alone to change with every folder above it (the rule of the
+program check), and neither in Paseo's home, the plugin's data folder nor (box mode) a data root or the box homes'
+folder. The build copies only the Containerfile's text into a folder of its own in the data folder, so `COPY` reaches
+nothing of the host, and it must build on the plugin's image (`FROM ${BOX_IMAGE}`). The rules files are mounted
+read-only, so the agents in a box cannot change their own admin's rules (invariants B28 and B29).
+
 <a id="built-in-create"></a>
 
 *Create Box* in built-in mode takes a Paseo project id with the box name; the id is only looked up in Paseo's own
 project list and never reaches a program. The box gets exactly that project's folder, reached without links, as its
-own mount point, and every other path and option is the plugin's (invariant B29). A project folder that is the daemon
+own mount point, and every other path and option is the plugin's, but for the two agent rules files and the own
+Containerfile, which the admin of the host names through the daemon's environment ([above](#own-files); invariant
+B29). A project folder that is the daemon
 user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home or the data folder,
 or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. Owners change once, when the box
 is made and only once its image is there: the box's home and the project folder, each while it is still the daemon

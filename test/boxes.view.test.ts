@@ -2358,6 +2358,21 @@ test("B28: a failed build says why in plain words by its fixed reason, in the da
   assert.equal(new Set(Object.values(T.failed)).size >= 4, true);
 });
 
+test("B28: the image line with an own Containerfile adds that this computer's additions are in it, and the build dialog says so", () => {
+  const T = BOX_TEXTS.image;
+  const line = imageLine(answer([], { image: { present: true, own: true, job: null } }), false);
+  assert.equal(line?.hint, `${T.present} ${T.own}`);
+  assert.equal(
+    imageLine(answer([], { image: { present: false, own: true, job: null } }), false)?.hint,
+    `${T.missing} ${T.own}`,
+  );
+  assert.equal(imageLine(answer([], { image: { present: true, own: false, job: null } }), false)?.hint, T.present);
+  // The details stand behind the build button's click: the dialog names the daemon's variable.
+  assert.equal(imageBuildDialog(false).text, T.what);
+  assert.equal(imageBuildDialog(true).text, `${T.what} ${T.ownWhat}`);
+  assert.ok(T.ownWhat.includes("AGENT_VAULT_BOX_CONTAINERFILE"));
+});
+
 test("B28: the build dialog says what the build does and about how long it takes before anything starts", () => {
   const dialog = imageBuildDialog();
   assert.equal(dialog.title, "Build the box image?");
