@@ -30,17 +30,7 @@ import {
   start as startStage1,
   turnAfter,
 } from "./switchboard/runs";
-import {
-  TOKEN,
-  addAgent,
-  badgeOf,
-  duringCreate,
-  freePort,
-  listenOnFreePort,
-  send,
-  start,
-  waitFor,
-} from "./switchboard/stage2";
+import { TOKEN, addAgent, badgeOf, duringCreate, send, start, startOnFreePort, waitFor } from "./switchboard/stage2";
 import { ALPHA, ALPHA_ON, VALID, alphaWith, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
 
 // ---- stage 1 ----
@@ -139,13 +129,11 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: P
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: await freePort(),
     pairs: [A_TO_B],
     rateLimitPerHour: 100,
     ...over,
   };
-  const { host } = await start(t, initial, deps);
-  const settings = await listenOnFreePort(host, initial);
+  const { host, settings } = await startOnFreePort(t, initial, deps);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const p of [ALPHA, BETA]) host.projects.set(p.projectId, p);

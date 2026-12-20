@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import type { FakeProject, Host } from "./switchboard/harness";
-import { TOKEN, addAgent, badgeOf, freePort, listenOnFreePort, send, start } from "./switchboard/stage2";
+import { TOKEN, addAgent, badgeOf, send, start, startOnFreePort } from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -32,10 +32,9 @@ const SWITCH_ON = { [ALPHA.projectId]: true };
  * agent-2 in Beta. The rate limit is raised unless the test sets it.
  */
 async function ready(t: TestContext, over: Record<string, unknown> = {}) {
-  const base = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), rateLimitPerHour: 100 };
+  const base = { stage2Enabled: true, listenAddress: "127.0.0.1", rateLimitPerHour: 100 };
   const initial = { ...base, ...over };
-  const { host } = await start(t, initial);
-  const settings = await listenOnFreePort(host, initial);
+  const { host, settings } = await startOnFreePort(t, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const project of [ALPHA, BETA]) host.projects.set(project.projectId, project);
@@ -61,7 +60,7 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}) {
       body: JSON.stringify({ to: "Alpha", text: "x" }),
     });
   /** Replaces the whole settings document, keeping the listener where it is. */
-  const settle = (next: Record<string, unknown>) => host.setSettings({ ...base, ...next });
+  const settle = (next: Record<string, unknown>) => host.setSettings({ ...base, listenPort: port, ...next });
   return { host, message, reply, refusal, settle };
 }
 

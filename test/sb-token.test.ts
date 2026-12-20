@@ -5,9 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
+import { listenerStatusRpc, setTokenRpc, tokenStatusRpc } from "../shared/switchboard/rpc";
 import type { Host, PacedCall } from "./switchboard/harness";
-import { TOKEN, assertNoSecrets, dataDir, freePort, listenOnFreePort, sha256, start } from "./switchboard/stage2";
+import { TOKEN, assertNoSecrets, bindOnFreePort, dataDir, sha256, start, startOnFreePort } from "./switchboard/stage2";
 
 const hashFile = (host: Host) => join(dataDir(host), "token-sha256");
 
@@ -101,27 +101,54 @@ test("with the private folder refused, the token cannot be set and the screen is
 // Right after a start the part has not tried its listen port yet: the port counts as not its own until that first
 // bind, which is no sign that Switchboard holds it. The token set then waits for the bind instead of refusing.
 test("right after a start with the job here and a listen target, setting the token waits for the first bind and stores it", async (t) => {
-  const { host } = await start(t, { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort() });
-  assert.deepEqual(await host.rpc(setTokenRpc.name, { token: TOKEN }), { set: true });
-  assert.equal(readFileSync(hashFile(host), "utf8"), sha256(TOKEN));
+  // Each try is a new start; a try whose port another process took is left for a start on another port.
+  let host: Host | undefined;
+  let set: unknown;
+  await bindOnFreePort(
+    { stage2Enabled: true, listenAddress: "127.0.0.1" },
+    {
+      begin: async (first) => {
+        ({ host } = await start(t, first));
+        // A port another process took refuses the token; the status read below then moves to another port.
+        set = await host.rpc(setTokenRpc.name, { token: TOKEN }).catch((error: unknown) => error);
+      },
+      status: () => host!.rpc(listenerStatusRpc.name, {}),
+    },
+  );
+  assert.deepEqual(set, { set: true });
+  assert.equal(readFileSync(hashFile(host!), "utf8"), sha256(TOKEN));
 });
 
 // The check in the keys' queue counts only a switch: a listen port saved meanwhile is the part's to bind, so the port
 // is left to the first check, made once the applies under way settled (SL5).
 test("SL5: a listen port saved right before the token's write has its turn in the keys' queue still lets the token be stored", async (t) => {
-  const first = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort() };
-  const { host } = await start(t, first);
-  const settled = await listenOnFreePort(host, first);
-  const listenPort = await freePort();
+  // Each try is a new start whose second port is saved during the token's write; a try whose second port another
+  // process took is left for a start with another one.
+  let host: Host | undefined;
   let reads = 0;
-  host.paced.by = async (call: PacedCall) => {
-    if (call.op !== "settings.read") return;
-    // The second read of token.set is its check in the keys' queue. Paseo tells the part of a save without waiting
-    // for what the part does with it.
-    if (++reads === 2) void host.setSettings({ ...settled, listenPort });
-  };
-  assert.deepEqual(await host.rpc(setTokenRpc.name, { token: TOKEN }), { set: true });
-  host.paced.by = null;
+  let set: unknown;
+  await bindOnFreePort(
+    { stage2Enabled: true, listenAddress: "127.0.0.1" },
+    {
+      begin: async (moved) => {
+        let settled: { listenPort: number };
+        ({ host, settings: settled } = await startOnFreePort(t, { stage2Enabled: true, listenAddress: "127.0.0.1" }));
+        const on = host;
+        reads = 0;
+        on.paced.by = async (call: PacedCall) => {
+          if (call.op !== "settings.read") return;
+          // The second read of token.set is its check in the keys' queue. Paseo tells the part of a save without
+          // waiting for what the part does with it.
+          if (++reads === 2) void on.setSettings({ ...settled, listenPort: moved.listenPort });
+        };
+        // A second port another process took refuses the token; the status read below then moves to another port.
+        set = await on.rpc(setTokenRpc.name, { token: TOKEN }).catch((error: unknown) => error);
+        on.paced.by = null;
+      },
+      status: () => host!.rpc(listenerStatusRpc.name, {}),
+    },
+  );
+  assert.deepEqual(set, { set: true });
   assert.ok(reads >= 2, "the token's check in the queue read the settings");
-  assert.equal(readFileSync(hashFile(host), "utf8"), sha256(TOKEN));
+  assert.equal(readFileSync(hashFile(host!), "utf8"), sha256(TOKEN));
 });

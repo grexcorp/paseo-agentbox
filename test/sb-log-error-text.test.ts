@@ -18,7 +18,7 @@ import {
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
 import { createHost, type Host } from "./switchboard/harness";
-import { TOKEN, dataDir, freePort, start, type Started } from "./switchboard/stage2";
+import { TOKEN, bindOnFreePort, dataDir, heldPort, start, type Started } from "./switchboard/stage2";
 
 /** The log lines that carry `canary`; a test expects none. */
 const carrying = (host: Host, canary: string) => host.logs.filter((line) => line.includes(canary));
@@ -76,7 +76,8 @@ test("settings that cannot be applied: the log line gives the error's code, not 
   }) as typeof host.server.registerSettings;
   await settled(t, host);
   broken.on = true;
-  await host.setSettings({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort() });
+  // The part never binds with the settings unreadable; the test holds the port, so no other process takes it either.
+  await host.setSettings({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await heldPort(t) });
   assert.equal(
     lineWith(host, "the settings could not be applied"),
     "switchboard: the settings could not be applied, stage 2 is off: error (E_STATE)",
@@ -95,7 +96,8 @@ for (const [what, code, logged] of [
   ["no code", undefined, "error (Error)"],
 ] as const) {
   test(`a bind that fails with ${what}: the log line ends in "${logged}"`, async (t) => {
-    const port = await freePort();
+    // Every bind fails below, so the port is never bound.
+    const port = 8787;
     const { host } = await settled(t);
     // Every bind in this process fails while the settings are applied.
     const listen = t.mock.method(Server.prototype, "listen", function (this: Server) {
@@ -113,16 +115,25 @@ for (const [what, code, logged] of [
 }
 
 test("an error of the running listener: the log line gives the error's code, not its message", async (t) => {
-  const port = await freePort();
   const { host } = await settled(t);
-  // The servers that start to listen while the settings are applied: the part's listener.
+  // The servers that start to listen while the settings with the port the part listens on are applied: the part's
+  // listener.
   const servers: Server[] = [];
   const realListen = Server.prototype.listen;
   const listen = t.mock.method(Server.prototype, "listen", function (this: Server, ...args: unknown[]) {
     servers.push(this);
     return Reflect.apply(realListen, this, args);
   });
-  await host.setSettings(on(port));
+  const { listenPort: port } = await bindOnFreePort(
+    { stage2Enabled: true, listenAddress: "127.0.0.1" },
+    {
+      begin: (settings) => {
+        servers.length = 0;
+        return host.setSettings(settings);
+      },
+      status: () => host.rpc(listenerStatusRpc.name, {}),
+    },
+  );
   listen.mock.restore();
   assert.equal(servers.length, 1, "the part's listener");
   lineWith(host, `listening on 127.0.0.1:${port}`);

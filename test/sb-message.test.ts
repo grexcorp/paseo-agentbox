@@ -13,19 +13,18 @@ import { wallAt, type FakeProject, type PartOptions } from "./switchboard/harnes
 import {
   NOW,
   TOKEN,
+  type Reply,
+  type StartOptions,
   addAgent,
   assertNoSecrets,
   badgeOf,
   clock,
   duringCreate,
-  freePort,
-  listenOnFreePort,
   send,
   start,
+  startOnFreePort,
   stored,
   waitFor,
-  type Reply,
-  type StartOptions,
 } from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
@@ -56,12 +55,10 @@ async function ready(
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: await freePort(),
     pairs: [A_TO_B],
     ...over,
   };
-  const { host } = await start(t, initial, deps, options);
-  const settings = await listenOnFreePort(host, initial);
+  const { host, settings } = await startOnFreePort(t, initial, deps, options);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const project of [ALPHA, BETA, GAMMA]) host.projects.set(project.projectId, project);

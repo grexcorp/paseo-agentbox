@@ -8,13 +8,12 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
-import { jobStatusRpc } from "../shared/switchboard/rpc";
+import { jobStatusRpc, listenerStatusRpc } from "../shared/switchboard/rpc";
 import { inProcessPaseo, fakePaseo, type CliAnswer, type InProcessAnswer } from "./switchboard/fake-paseo";
 import { createHost, wallAt } from "./switchboard/harness";
 import { until } from "./harness";
-import { NOW, addAgent, badgeOf, send, start } from "./switchboard/stage2";
+import { NOW, addAgent, badgeOf, bindOnFreePort, heldPort, send, start, type Started } from "./switchboard/stage2";
 import {
   ALPHA,
   ALPHA_ON,
@@ -644,10 +643,7 @@ test("while the job is turned off, the settings screen lists agent schedules but
 test("MT1, A-N1: a delete refused while another program holds the listen port names no Switchboard, and deletes nothing", async (t) => {
   const { host, create, settle, cli } = await ready(t);
   assert.equal((await create()).status, 202);
-  const other = createServer();
-  await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>((resolve) => other.close(() => resolve())));
-  await settle({ listenPort: (other.address() as AddressInfo).port });
+  await settle({ listenPort: await heldPort(t) });
   await until(async () => (await host.rpc(jobStatusRpc.name, {})).state === "starting", "the part waits for the port");
   await assert.rejects(host.rpc(DELETE_RPC, { id: "a0000001" }), (error: Error) => {
     assert.doesNotMatch(error.message, /Switchboard/);
@@ -665,15 +661,27 @@ test("right after a restart, the settings screen's delete waits for the first bi
   const first = await ready(t, {}, {}, { runner });
   assert.equal((await first.create()).status, 202);
   await first.stop();
-  const settings = {
-    stage2Enabled: true,
-    listenAddress: "127.0.0.1",
-    listenPort: first.port,
-    rateLimitPerHour: 100,
-    agentSchedules: ALPHA_ON,
-  };
-  await start(t, settings, {}, { host: first.host, env: first.env, runner, time: wallAt(first.time.now) });
-  assert.deepEqual(await first.host.rpc(DELETE_RPC, { id: "a0000001" }), { deleted: true });
+  // Each try is a restart on a free port, the delete right after it; a try whose port another process took (the
+  // delete refused then) is left for a restart on another port.
+  let restarted: Started | undefined;
+  let deleted: unknown;
+  await bindOnFreePort(
+    { stage2Enabled: true, listenAddress: "127.0.0.1", rateLimitPerHour: 100, agentSchedules: ALPHA_ON },
+    {
+      begin: async (settings) => {
+        await restarted?.stop();
+        restarted = await start(
+          t,
+          settings,
+          {},
+          { host: first.host, env: first.env, runner, time: wallAt(first.time.now) },
+        );
+        deleted = await first.host.rpc(DELETE_RPC, { id: "a0000001" }).catch((error: unknown) => error);
+      },
+      status: () => first.host.rpc(listenerStatusRpc.name, {}),
+    },
+  );
+  assert.deepEqual(deleted, { deleted: true });
   assert.deepEqual(
     paseo.schedules.map((s) => s.id),
     [],

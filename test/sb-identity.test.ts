@@ -13,11 +13,10 @@ import {
   addAgent,
   assertNoSecrets,
   badgeOf,
-  freePort,
-  listenOnFreePort,
   openRequest,
   send,
   start,
+  startOnFreePort,
   stored,
   type Reply,
 } from "./switchboard/stage2";
@@ -28,9 +27,11 @@ const BETA = { id: "prj_bbbbbbbbbbbbbbbb", name: "Beta" };
 
 /** Stage 2 on and listening, a token set, the Paseo API handed over, agent-1 in Alpha and agent-2 in Beta. */
 async function ready(t: TestContext, deps: PartOptions["deps"] = {}, over: Record<string, unknown> = {}) {
-  const first = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), ...over };
-  const { host, stop } = await start(t, first, deps);
-  const { listenPort: port } = await listenOnFreePort(host, first);
+  const {
+    host,
+    stop,
+    settings: { listenPort: port },
+  } = await startOnFreePort(t, { stage2Enabled: true, listenAddress: "127.0.0.1", ...over }, deps);
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   await host.open(openRequest("agent-1"));
   addAgent(host, "agent-1", ALPHA);
@@ -158,9 +159,10 @@ test("every refusal gets the same 404 body as an identified request", async (t) 
 });
 
 test("with no service token set, a request with a valid badge is refused", async (t) => {
-  const first = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort() };
-  const { host } = await start(t, first);
-  const { listenPort: port } = await listenOnFreePort(host, first);
+  const {
+    host,
+    settings: { listenPort: port },
+  } = await startOnFreePort(t, { stage2Enabled: true, listenAddress: "127.0.0.1" });
   await host.open(openRequest("agent-1"));
   addAgent(host, "agent-1", ALPHA);
   const reply = await send(port, {
