@@ -3,8 +3,8 @@
 ## Unreleased
 
 - Boxes: a built-in box's preview shows in the Boxes tab and opens while the box runs, as
-  `http://127.0.0.1:<port>/`. That is the one `http` address the tab opens: only on `127.0.0.1` and a port from 47100
-  to 47199, at its root; every other preview stays `https://` only (Setup, "Built-in boxes"; Security, "Box overview
+  `http://127.0.0.1:<port>/`. That is the one `http` address the tab opens: only on `127.0.0.1` and a box's preview
+  port, at its root; every other preview stays `https://` only (Setup, "Built-in boxes"; Security, "Box overview
   and actions"; invariants B2 and B27).
 - Boxes: without `AGENT_VAULT_BOX_COMMAND`, *Create Box* makes a project's box with Podman and *Delete Box* removes
   it. The box gets the project's folder, its own home in the plugin's data folder, Paseo's uploads and the proxy's CA

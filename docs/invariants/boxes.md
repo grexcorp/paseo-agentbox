@@ -33,9 +33,11 @@ name, at most the first 1000 are kept, and kept plus skipped is the number of en
 ### B2
 
 A preview survives only as an `https:` address that URL parsing accepts, without user name or password, at most 2048
-characters, or as a built-in box's preview: exactly `http://127.0.0.1:<port>/` with a port of `PREVIEW_PORTS` (47100
-to 47199, `shared/boxes.ts`, the one home of the range), no other host or spelling of one (`localhost`, IPv6), no
-path, query, fragment, user name or password. It is written as URL parsing writes it; checking it again keeps it.
+characters, or as a built-in box's preview: an `http:` address survives only when URL parsing writes it exactly as
+`http://127.0.0.1:<port>/` with a port of `PREVIEW_PORTS` (`shared/boxes.ts`, the one home of the range), so no other
+host (`localhost`, IPv6, `127.0.0.2`), port, path, query, fragment, user name or password gets through; another
+spelling of that same address (`127.1`, `047100`, `/a/..`) is kept as that address. A kept preview is written as URL
+parsing writes it; checking it again keeps it.
 
 **Test:**
 

@@ -132,7 +132,7 @@ works again, without a restart.
 | `name` | The box name: lower-case letters, digits and hyphens, starting with a letter or digit, at most 63 characters |
 | `state` | 1 to 16 lower-case letters, such as `running` or `exited` |
 | `imageCurrent` | `true` or `false`: whether the box runs the newest image |
-| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null`; also `http://127.0.0.1:<port>/` with a port from 47100 to 47199 and nothing after the `/` (a built-in box's preview), no other `http` address |
+| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null`; also `http://127.0.0.1:<port>/` with a [preview port](#built-in-boxes-no-box-command) and nothing after the `/` (a built-in box's preview), no other `http` address |
 | `role` | At most 64 characters of [plain text](reference.md#plain-text), or `null`; an empty role counts as `null` |
 | `profile` | Optional: the box's profile, a name of the profile list ([Profiles](#profiles)), or `null` for Standard |
 | `memory` | Optional: the box's memory, `"4g"`, `"8g"` or `"10g"`, or `null` for Standard (6 GB) |
