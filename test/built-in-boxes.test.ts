@@ -13,14 +13,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BoxActions } from "../server/box-actions";
+import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
-import { BOX_IMAGE } from "../server/box-image";
+import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
-import { BOX_OPTIONS, containerName } from "../server/podman-boxes";
+import { BOX_OPTIONS, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
+import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
 import { workspace } from "./fake-host";
@@ -35,6 +36,8 @@ import { manualClock } from "./manual-clock";
  */
 
 const PATH = `${podmanFolder()}:${nodeFolder()}`;
+/** What the Podman stand-in prints on both outputs of every step but the list. */
+const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
 
 /** A host with one project folder `code/web`, Paseo's uploads, a CA file, and the daemon user's Git identity. */
 function world(
@@ -71,12 +74,20 @@ function world(
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
   const data = new DataFolder(dataDir, { land: (write) => write() });
-  const builtIn = new BuiltInBoxes({ command, data, daemonEnv, caFile: async () => ca, log: (m) => logs.push(m) });
+  const image = new BoxImage({ command, data, log: (m) => logs.push(m) });
+  const builtIn = new BuiltInBoxes({
+    command,
+    data,
+    image,
+    daemonEnv,
+    caFile: async () => ca,
+    log: (m) => logs.push(m),
+  });
   const actions = new BoxActions({
     command,
     builtIn,
     log: (m) => logs.push(m),
-    ...(timeoutMs === undefined ? {} : { timeoutMs: { new: timeoutMs, rm: timeoutMs } }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs: { new: timeoutMs, rm: timeoutMs, renew: timeoutMs } }),
   });
   const list = async (): Promise<readonly ProjectFolder[]> => projects;
   /** Runs the action to its end; the job as it ended. */
@@ -109,6 +120,7 @@ function world(
     ca,
     project,
     projects,
+    image,
     actions,
     act,
     podmanRuns,
@@ -337,7 +349,8 @@ test("B29: a Podman step that fails ends the job refused, never with Podman's ou
   const daemonEnv = { ...w.daemonEnv, XDG_RUNTIME_DIR: commandRun, AGENT_VAULT_BOX_COMMAND: boxFixture("box-act.mjs") };
   const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
   const data = new DataFolder(join(w.root, "data2"), { land: (write) => write() });
-  const builtIn = new BuiltInBoxes({ command, data, daemonEnv, caFile: async () => "", log: () => undefined });
+  const image = new BoxImage({ command, data, log: () => undefined });
+  const builtIn = new BuiltInBoxes({ command, data, image, daemonEnv, caFile: async () => "", log: () => undefined });
   const actions = new BoxActions({ command, builtIn, log: () => undefined });
   assert.deepEqual(actions.start({ action: "new", name: "web" }), { ok: true });
   await actions.settled();
@@ -495,4 +508,170 @@ test("B29: in the daemon user's home a project folder may lie anywhere but in a 
     assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], project);
   }
   assert.deepEqual(w.podmanRuns(), []);
+});
+
+/** Podman's build argv for the plugin's image, from `box-image/` of the data folder `dataDir`. */
+const buildArgv = (dataDir: string) => [
+  "build",
+  "--no-cache",
+  "--pull=newer",
+  `--file=${join(dataDir, "box-image", "Containerfile")}`,
+  `--tag=${BOX_IMAGE}`,
+  join(dataDir, "box-image"),
+];
+
+/** The one `exec` of Set Up Again that writes the Git identity inside the box: key and value pairs as arguments. */
+const gitIdentityExec = (name: string, ...pairs: string[]) => [
+  "exec",
+  "--user=1000:1000",
+  containerName(name),
+  "sh",
+  "-c",
+  GIT_IDENTITY_SCRIPT,
+  "sh",
+  ...pairs,
+];
+
+test("B30: Set Up Again builds the image anew, then replaces the box with the same port, folders and history link and writes the Git identity again inside the box, changing no owner and no right", async () => {
+  const w = world();
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const created = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(created);
+  const record = readFileSync(w.record("web"), "utf8");
+  const link = readlinkSync(w.historyLink(web));
+  const gitconfig = readFileSync(join(w.boxHome("web"), ".gitconfig"), "utf8");
+  // The daemon user's identity changed since the box was made; the email is gone.
+  writeFileSync(join(w.home, "git-user.name"), 'Ada "the" Example\n');
+  rmSync(join(w.home, "git-user.email"));
+  w.logs.length = 0;
+
+  const job = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.deepEqual(w.podmanRuns(), [
+    buildArgv(w.dataDir),
+    ["rm", "--force", "--ignore", containerName("web")],
+    created,
+    gitIdentityExec("web", "name", 'Ada "the" Example', "email", ""),
+  ]);
+  // Port, record, link and the home's files stay as they were; the plugin wrote nothing into the home.
+  assert.equal(readFileSync(w.record("web"), "utf8"), record);
+  assert.equal(readlinkSync(w.historyLink(web)), link);
+  assert.equal(readFileSync(join(w.boxHome("web"), ".gitconfig"), "utf8"), gitconfig);
+  // The image line shows the build Set Up Again ran.
+  assert.equal((await w.image.read())?.job?.state, "done");
+  assert.deepEqual(w.logs.sort(), [
+    "box action: renew web: done",
+    "box image: build: done",
+    "box renew: the daemon user's Git user.email is not set, the box gets none",
+  ]);
+});
+
+test("B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that fails ends it refused", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  writeFileSync(join(w.run, "podman-build"), "fail\n");
+  const job = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([job.state, job.reason], ["failed", "build failed"]);
+  assert.deepEqual(w.podmanRuns(), [buildArgv(w.dataDir)]);
+  assert.ok(w.logs.includes("box action: renew web: failed (image build: build failed)"));
+  assert.ok(!JSON.stringify(w.actions.list()).includes(MARKER));
+
+  rmSync(join(w.run, "podman-build"));
+  writeFileSync(join(w.run, "podman-fail"), "run\n");
+  const refused = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([refused.state, refused.reason], ["refused", null]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["build", "rm", "run"],
+  );
+});
+
+test("B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no project folder with nothing run", async () => {
+  const w = world();
+  const web = w.project("web");
+  const none = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([none.state, none.reason], ["failed", "no project folder"]);
+  assert.deepEqual(w.podmanRuns(), []);
+
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  const elsewhere = join(w.root, "elsewhere");
+  mkdirSync(elsewhere);
+  rmSync(web, { recursive: true });
+  symlinkSync(elsewhere, web);
+  const linked = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([linked.state, linked.reason], ["failed", "no project folder"]);
+  rmSync(web);
+  const gone = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([gone.state, gone.reason], ["failed", "no project folder"]);
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
+test("B30: a build under way is joined, never a second one started, and Set Up Again goes on once it is done", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  writeFileSync(join(w.run, "podman-build"), "gate\n");
+  assert.deepEqual(w.image.build(), { ok: true });
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  await until(() => existsSync(join(w.run, "podman-runs")) && w.podmanRuns().length === 1, "the build started");
+  assert.deepEqual(w.image.build(), { ok: false, reason: "busy" });
+  writeFileSync(join(w.run, "podman-build-go"), "");
+  await w.actions.settled();
+  const job = w.actions.list().find((j) => j.name === "web");
+  assert.deepEqual([job?.state, job?.reason], ["done", null]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["rm", "run", "exec"],
+  );
+});
+
+test("B30: a build that outlasts Set Up Again's limit ends it as timed out, and no step starts after it", async () => {
+  const w = world(undefined, 1_500);
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  writeFileSync(join(w.run, "podman-build"), "hang\n");
+  const job = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([job.state, job.reason], ["failed", "timed out"]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["build"],
+  );
+});
+
+test("B30: Set Up Again in built-in mode may take the image build's limit and then a set up's", () => {
+  assert.equal(BUILT_IN_RENEW_TIMEOUT_MS, IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew);
+});
+
+test("B30: a Git value that cannot be read, or that the box would not take, leaves the box's own as it is", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  // Git cannot read the daemon user's configuration: neither key is touched, so no exec runs.
+  writeFileSync(join(w.home, "git-fail"), "");
+  w.logs.length = 0;
+  const unread = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([unread.state, unread.reason], ["done", null]);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["build", "rm", "run"],
+  );
+  assert.ok(w.logs.includes("box renew: the daemon user's Git user.name could not be read, the box keeps its own"));
+  assert.ok(w.logs.includes("box renew: the daemon user's Git user.email could not be read, the box keeps its own"));
+
+  // A name with a line break is not one the box takes: only the email is set.
+  rmSync(join(w.home, "git-fail"));
+  writeFileSync(join(w.home, "git-user.name"), "Ada\nExample\n");
+  w.logs.length = 0;
+  await w.act({ action: "renew", name: "web" });
+  assert.deepEqual(w.podmanRuns().at(-1), gitIdentityExec("web", "email", "ada@example.com"));
+  assert.ok(
+    w.logs.includes("box renew: the daemon user's Git user.name is not a value the box takes, the box keeps its own"),
+  );
 });

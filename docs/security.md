@@ -63,6 +63,9 @@ home with `rm -rf`, which removes a link and never what it points to, and the hi
 points into that home; the project folder is never deleted. Of the daemon user's Git configuration only `user.name`
 and `user.email` go into the box, never the file, which may hold credential helpers, includes or addresses with
 tokens. The preview port is published on `127.0.0.1` only.
+*Set Up Again* runs the same steps from the box's record, checking its project folder anew, and changes no owner,
+no right and no link; the Git identity it writes again goes in from inside the box, as two arguments to
+`git config --global`, so the plugin never writes into a home the box's user has had (invariant B30).
 
 The history link is a boundary of Stage 1, as on agentbox: the daemon user's `~/.claude/projects/<folder name>`
 points into the box's home, which the box's user owns, so the box can put a link of its own there, and Paseo then

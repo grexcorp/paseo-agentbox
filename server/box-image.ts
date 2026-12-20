@@ -1,12 +1,6 @@
 import { isAbsolute, join } from "node:path";
-import { STOPPED_WITH_PLUGIN, type BoxActionAnswer } from "../shared/box-actions";
-import {
-  BUILD_FAILED,
-  IMAGE_BUILD_TIMEOUT_MS,
-  type BoxImageLine,
-  type ImageJob,
-  type ImageJobFailure,
-} from "../shared/box-image";
+import { BUILD_FAILED, STOPPED_WITH_PLUGIN, type BoxActionAnswer } from "../shared/box-actions";
+import { IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine, type ImageJob, type ImageJobFailure } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import type { BoxCommand, RunFailure, RunResult } from "./box-command";
 import type { DataFolder } from "./data-dir";
@@ -142,13 +136,31 @@ export class BoxImage {
     const program = command.program();
     if (!program.ok || program.way !== "builtIn") return { ok: false, reason: "unavailable" };
     if (this.latest?.job.state === "running") return { ok: false, reason: "busy" };
+    this.begin(this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS);
+    return { ok: true };
+  }
+
+  /**
+   * The image built anew for *Set Up Again* (B30), as the image line's job: a build under way is joined, never a second
+   * one started beside it; else one starts with at most `timeoutMs` (and never more than a build's own limit). Null
+   * once it is done, else its fixed reason. Never throws.
+   */
+  async fresh(timeoutMs: number): Promise<ImageJobFailure | null> {
+    const running = this.latest?.job.state === "running" ? this.latest : null;
+    const { job, done } = running ?? this.begin(Math.min(timeoutMs, this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS));
+    await done;
+    return job.reason;
+  }
+
+  /** Starts a build of at most `timeoutMs` as the latest job; the job and when it has ended. */
+  private begin(timeoutMs: number): { job: ImageJob; done: Promise<void> } {
     const job: ImageJob = {
       state: "running",
       reason: null,
       startedAt: new Date(this.now()).toISOString(),
       endedAt: null,
     };
-    const done = this.run().then(({ failure, detail }) => {
+    const done = this.run(timeoutMs).then(({ failure, detail }) => {
       Object.assign(job, {
         state: failure === null ? "done" : "failed",
         reason: failure,
@@ -159,7 +171,7 @@ export class BoxImage {
       );
     });
     this.latest = { job, done };
-    return { ok: true };
+    return this.latest;
   }
 
   /** Resolves once no build is under way. */
@@ -168,7 +180,7 @@ export class BoxImage {
   }
 
   /** Writes the Containerfile and runs the build; how it ended. Never throws. */
-  private async run(): Promise<{ failure: ImageJob["reason"]; detail: LogText }> {
+  private async run(timeoutMs: number): Promise<{ failure: ImageJob["reason"]; detail: LogText }> {
     const { command, data } = this.options;
     const folder = join(data.dir, IMAGE_FOLDER);
     // An absolute folder, so the last argument can never read as an option.
@@ -182,7 +194,7 @@ export class BoxImage {
       return { failure: "could not start", detail: logLine`cannot write the Containerfile (${outside(code)})` };
     }
     const result: RunResult = await command.run(argv, {
-      timeoutMs: this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS,
+      timeoutMs,
       maxBytes: BUILD_OUTPUT_BYTES,
       whenOver: "cut",
       stderr: false,
@@ -198,6 +210,7 @@ const FAILURES: Record<RunFailure, ImageJobFailure> = {
   unavailable: "could not start",
   notOffered: "could not start",
   noProjectFolder: "could not start",
+  imageBuildFailed: BUILD_FAILED,
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",

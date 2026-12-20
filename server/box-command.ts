@@ -68,8 +68,10 @@ export type RunFailure =
   | "unavailable"
   /** The built-in way does not offer this argv (the profile list, an action not built yet): nothing started. */
   | "notOffered"
-  /** Built-in way, a new box: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
+  /** Built-in way, a new box or *Set Up Again*: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
   | "noProjectFolder"
+  /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
+  | "imageBuildFailed"
   | "cannotStart"
   /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"
@@ -198,10 +200,11 @@ export class BoxCommand {
 
   /**
    * One value of the daemon user's own Git configuration, as `git config --global --get KEY` gives it (built-in way,
-   * the Git identity a new box gets): the value without its line end, or null when it is not set, Git fails or does
-   * not start. Git from the daemon's PATH through the program check, no shell, with only `GIT_ENV`. Never throws.
+   * the Git identity a box gets): `value` without its line end, or null when it is not set (Git's exit 1); null for
+   * no answer at all, when Git fails otherwise or does not start. Git from the daemon's PATH through the program
+   * check, no shell, with only `GIT_ENV`. Never throws.
    */
-  async gitGlobal(key: "user.name" | "user.email"): Promise<string | null> {
+  async gitGlobal(key: "user.name" | "user.email"): Promise<{ value: string | null } | null> {
     if (this.stopped) return null;
     const limits: RunLimits = {
       timeoutMs: GIT_TIMEOUT_MS,
@@ -210,8 +213,8 @@ export class BoxCommand {
       stderr: false,
     };
     const result = runResult(await this.start("git", ["config", "--global", "--get", key], GIT_ENV, limits), limits);
-    if (!result.ok || result.code !== 0) return null;
-    return result.stdout.replace(/\r?\n$/, "");
+    if (!result.ok || (result.code !== 0 && result.code !== 1)) return null;
+    return { value: result.code === 1 ? null : result.stdout.replace(/\r?\n$/, "") };
   }
 
   /** Starts `program` with `argv` under the run's deadline, kept among the runs a stop kills; its end. */

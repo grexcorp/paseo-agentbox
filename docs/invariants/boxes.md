@@ -511,7 +511,7 @@ entry kept), no role, no profile and no memory;
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. No profile list runs
 and `profiles` is null, without a log line. *Stop* and *Start* run exactly `stop` or `start` with the box's container
 name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. *New Box* and *Delete Box* run
-as B29's steps; every other action starts nothing and fails as *could not start*, until its own ticket builds it. Without an executable `podman` on the `PATH` (looked
+as B29's steps, *Set Up Again* as B30's; a profile or memory change starts nothing and fails as *could not start*. Without an executable `podman` on the `PATH` (looked
 for before the check, so a `PATH` folder the check would refuse adds no log line then) the list is "not available"
 without a log line and an action fails as *could not start*. With the variable set, `podman` is never run by this way.
 
@@ -631,3 +631,41 @@ Nothing Podman prints is kept.
   (`test/built-in-boxes.test.ts`)
 - "B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays"
   (`test/boxes.view.test.ts`)
+
+### B30
+
+*Set Up Again* in built-in mode (`BuiltInBoxes.renew` in `server/built-in-boxes.ts`), one job through B27's runner,
+of at most the image build's limit and then a set up's (`BUILT_IN_RENEW_TIMEOUT_MS`) for all its steps together. A
+box without its record, or whose recorded project folder is now not one B29 takes (gone, reached through a link, no
+folder, or one of the daemon's own), fails as `no project folder` with nothing run. Then, in this order: the image
+built anew as the image line's job (B28's exact `build`; a build under way is joined, never a second one started
+beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
+and leaves the box as it was; exactly `rm --force --ignore agent-vault-<name>`; then the same `run` as B29's, with the
+port and project folder of the record and the same home; then one `exec` as the box user that sets the daemon
+user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
+box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
+1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
+with a log line, and with neither key to change no `exec` runs. No owner,
+no right, no record and no history link changes: no `unshare` and no rights `exec` run, and the plugin writes nothing
+into the home. A later step that ends other than 0 ends the job `refused` and runs no step after it; a Git identity
+the box does not take is a log line. Nothing Podman prints is kept. The *Boxes* tab's Set Up Again dialog says, in
+built-in mode only, that the image is built anew first and about how long that takes.
+
+**Test:**
+
+- "B30: Set Up Again builds the image anew, then replaces the box with the same port, folders and history link and
+  writes the Git identity again inside the box, changing no owner and no right" (`test/built-in-boxes.test.ts`)
+- "B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that
+  fails ends it refused" (`test/built-in-boxes.test.ts`)
+- "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
+  project folder with nothing run" (`test/built-in-boxes.test.ts`)
+- "B30: a build under way is joined, never a second one started, and Set Up Again goes on once it is done"
+  (`test/built-in-boxes.test.ts`)
+- "B30: a build that outlasts Set Up Again's limit ends it as timed out, and no step starts after it"
+  (`test/built-in-boxes.test.ts`)
+- "B30: Set Up Again in built-in mode may take the image build's limit and then a set up's"
+  (`test/built-in-boxes.test.ts`)
+- "B30: a Git value that cannot be read, or that the box would not take, leaves the box's own as it is"
+  (`test/built-in-boxes.test.ts`)
+- "B30: in built-in mode, the Set Up Again dialog says the image is built anew first and about how long that takes; a
+  failed build is told by its fixed reason" (`test/boxes.view.test.ts`)
