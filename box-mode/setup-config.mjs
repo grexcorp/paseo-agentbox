@@ -6,7 +6,8 @@
 //   on    --home <PASEO_HOME> --state <file> --box-entry <program> --creds <folder> [--provider <id>]...
 //
 // check: reads what `on` reads (config.json, the settings, each credential file) and changes nothing; setup.sh runs it
-// with its other checks, before it changes anything.
+// with its other checks, before it changes anything. Prints the folder Paseo makes worktrees in (`worktrees.root`,
+// resolved as Paseo does for the daemon in box mode), or nothing when the config sets none.
 //
 // on: each provider's command (`agents.providers.<id>.command` in config.json; claude and codex unless --provider
 // names others) becomes the way into the box, `<box entry> --wrap -- <the command before, or the id>`, and its agents
@@ -20,7 +21,7 @@
 // changes nothing.
 // Every refusal prints one sentence on stderr and exits 78, before anything changed.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 
 const TOOLS = ["start_workspace_script", "create_workspace"];
 const CREDENTIAL_KEYS = ["clientIdFile", "clientSecretFile", "caFile"];
@@ -131,6 +132,20 @@ function on(given) {
   if (copies.length > 0) writeJson(settingsPath, settings);
 }
 
+/**
+ * `worktrees.root` as Paseo resolves it (resolveWorktreesRoot in its config.js): trimmed, `~` the daemon's HOME, which
+ * is PASEO_HOME in box mode (paseo-daemon.sh), a relative path below PASEO_HOME. Undefined when the config sets none.
+ */
+function worktreesRoot(config, home) {
+  const root =
+    isObject(config.worktrees) && typeof config.worktrees.root === "string" ? config.worktrees.root.trim() : "";
+  if (root === "") return undefined;
+  const expanded = root === "~" ? home : root.startsWith("~/") ? home + root.slice(1) : root;
+  return isAbsolute(expanded) ? resolve(expanded) : resolve(home, expanded);
+}
+
 const given = parse(process.argv.slice(2));
-if (given.how === "check") read(given);
-else on(given);
+if (given.how === "check") {
+  const root = worktreesRoot(read(given).config, given.home);
+  if (root !== undefined) process.stdout.write(`${root}\n`);
+} else on(given);

@@ -193,6 +193,8 @@ export function prepareHost(name: string): Host {
       version: 1,
       daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
+      // Outside PASEO_HOME, in a data root, as setup requires.
+      worktrees: { root: join(projects, "worktrees") },
       // The stand-in agent (fake-acp-agent.mjs), a provider setup changes like any other.
       agents: {
         providers: {

@@ -414,9 +414,11 @@ the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. It runs only from a folder
 no one but root and the host user can change, and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
-refuses first when LIB has no room for it, `PASEO_HOME` is a mount point or the folder above it is not the host
-user's to write), and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name
-and closed to everyone but the host user, puts the copy in its place and names the folder aside, so the old daemon
+refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
+user's to write, or a file or folder in it is not the host user's to read, naming it), refuses when Paseo's config
+sets no `worktrees.root` or it lies in `PASEO_HOME` (also through a second path: device and inode),, and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name
+and closed to everyone but the host user, puts the copy in its place and names the folder aside (and says when it
+holds the clear-text credential copies, to delete it once nothing in it is needed), so the old daemon
 loads no plugin code, runs no command and starts no agent or schedule the boxes' user wrote. It notes every folder
 there as handed (none outside it), and drops the notes of folders in `PASEO_HOME`, the copy now; setup refuses to run
 from a handed plugin folder, or below a handed folder open to others, before it reads anything beside it. On a real
@@ -458,7 +460,13 @@ as the host user with its data.
   off left, since PASEO_HOME is the copy now", "setup: off puts Paseo's config back whole, also a provider's command
   changed in box mode", "setup: off moves PASEO_HOME as box mode left it aside whole and puts back the copy on made,
   so the old daemon runs nothing the boxes' user wrote", "setup: a failed on after PASEO_HOME was handed over moves it
-  aside too and names the folder" in `test/box-mode-setup.test.ts`
+  aside too and names the folder", "setup: a Paseo config without worktrees.root refuses with its sentence, nothing
+  changed", "setup: a worktrees.root in PASEO_HOME refuses with its sentence, nothing changed", "setup: a
+  worktrees.root of ~, the box mode daemon's HOME, which is PASEO_HOME refuses with its sentence, nothing changed",
+  "setup: a worktrees.root reaching PASEO_HOME through a second path refuses with its sentence, nothing changed",
+  "setup: a file in PASEO_HOME it cannot read refuses with its sentence, nothing changed", "setup: off says the
+  folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed" in
+  `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
   `test/box-mode-apply-patch.test.ts`
 - "box mode setup: a data root below a folder the boxes' user may write is refused, nothing changed", "box mode
