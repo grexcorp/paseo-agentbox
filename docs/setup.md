@@ -224,6 +224,9 @@ daemon's `PATH` (with the variables above), never named by a setting, through th
 command (the file and every `PATH` folder, see [What rights it needs](#box-overview-optional)), without a shell, in
 `/`, with the same time and output limits. The tab looks the same: the same states, sections, jobs and messages.
 
+It needs Podman 4.2.0 or later: the image build passes `--pull=newer`, which `podman build` takes from that
+version on; an older Podman refuses it and every build fails.
+
 - **Which containers are boxes.** Only a container with the label `paseo-agent-vault.box=NAME` whose one name is
   `agent-vault-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
   container is left alone and counted as skipped. The exact Podman calls: invariant B27.
