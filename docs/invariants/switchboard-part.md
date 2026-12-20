@@ -139,6 +139,8 @@ listening there and does not hold it back.
 
 - "TK4: while another server holds the port, nothing of the part acts, whatever happens; it does the job within one
   retry after that server closes" (property over random event sequences)
+- "TK4: the part sets its retries of a taken port under the registration `portRetry` is handed; the stop cancels the
+  one due"
 - "TK4: the waiting part logs the taken port once, not at every retry"
 - "TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port held by
   another program)" and the same with the port free, "TK4: with the count of thread replies refused and

@@ -53,7 +53,8 @@ outside the real time adapter (`REAL_CLOCK` in `server/time.ts`, with `afterTurn
 a difference with a clock reading. The plugin takes no other time than that clock (`PluginDeps.time` is its only time
 dependency; the Infisical client and the credential store get its wall clock). A test may also hand in
 `PluginDeps.upkeep`: it gets the registration the upkeep runs under and sets the upkeep's timer, so the session model
-runs the upkeep on its own events.
+runs the upkeep on its own events. Likewise `SwitchboardDeps.portRetry` gets the part's registration and sets the
+retry of a taken port, so `test/sb-job.test.ts` tells those retries apart from any other timer, not by their length.
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line
