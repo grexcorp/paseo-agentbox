@@ -131,7 +131,7 @@ function makeProjects(l: Layout, box: string): void {
     join(l.base, ENTER),
     [
       "#!/bin/sh",
-      `export CONTAINER_HOST='unix://${join(l.base, "podman.sock")}'`,
+      `export CONTAINER_HOST='unix://${l.socket}'`,
       `exec podman exec -i --user ${BOX_USER} ${box} sh -c 'echo "$(hostname) $0 $*" >> /projects/entered; exit 1' "$PWD" "$@"`,
       "",
     ].join("\n"),

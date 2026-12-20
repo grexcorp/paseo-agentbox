@@ -134,6 +134,8 @@ export interface Layout {
   boxHomes: string;
   /** PASEO_HOME, which is also the daemon's HOME. */
   home: string;
+  /** The Podman socket the starter is given: in `base`, or after CI's move the one of box mode's setup. */
+  socket: string;
 }
 
 export interface Setup {
@@ -187,7 +189,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const home = join(base, "home");
   for (const dir of [project, worktrees, outside, boxHomes, home]) mkdirSync(dir, { recursive: true });
   if (setup.boxHome !== undefined) mkdirSync(join(boxHomes, setup.boxHome));
-  const layout: Layout = { base, projects, project, worktrees, outside, boxHomes, home };
+  const socket = moved?.socket ?? join(base, "podman.sock");
+  const layout: Layout = { base, projects, project, worktrees, outside, boxHomes, home, socket };
   const port = 20_000 + Math.floor(Math.random() * 20_000);
   writeFileSync(
     join(home, "config.json"),
@@ -240,7 +243,6 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
 
   // The host user's Podman service, as its user unit runs it: on a socket of its own, without an idle timeout; after
   // CI's move, the one box mode's setup installed (its socket unit starts it on the first call).
-  const socket = moved?.socket ?? join(base, "podman.sock");
   const service = moved
     ? undefined
     : spawn("podman", ["system", "service", "--time=0", `unix://${socket}`], { stdio: ["ignore", "ignore", "pipe"] });
