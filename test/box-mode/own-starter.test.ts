@@ -1,14 +1,16 @@
 // Box mode in built-in mode, end to end at Paseo's protocol: the real plugin (a copy of its package files, as npm
 // publishes them) as the daemon's plugin, with neither a box starter nor a box command, so every start runs behind the
 // plugin's own starter (server/own-starter.ts) in the project's built-in box, which the first start creates over the
-// Podman socket. The box image is a node image tagged as the plugin version's (BOX_IMAGE), so no build runs and the
-// stand-in agent (fake-acp-agent.mjs) runs with the box's node. The project folder is mounted on its own path, so the
+// Podman socket. The box image is a small one built from a node image under the plugin version's name (BOX_IMAGE), so
+// the plugin's own build (10 to 20 minutes) does not run, and the stand-in agent (fake-acp-agent.mjs) runs with the
+// box's node. The project folder is mounted on its own path, so the
 // agent's command and every folder are the same inside and outside. Not part of `npm test`: `npm run test:box-mode`,
 // and CI's job `box-mode`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
 import { BOX_IMAGE } from "../../server/box-image";
@@ -77,8 +79,14 @@ before(async () => {
   // gets its name back afterwards.
   if (spawnSync("podman", ["image", "exists", BOX_IMAGE]).status === 0)
     builtBefore = sh("podman", ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE]).trim();
-  // Built by hand from a node image, not by the plugin's build (10 to 20 minutes): the image check passes.
-  sh("podman", ["tag", NODE_IMAGE, BOX_IMAGE]);
+  // As the plugin's Containerfile: the box user, and a first process that runs on (node's own would end at once).
+  const build = mkdtempSync(join(tmpdir(), "pnown-image-"));
+  writeFileSync(
+    join(build, "Containerfile"),
+    `FROM ${NODE_IMAGE}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`,
+  );
+  sh("podman", ["build", "--quiet", "--pull=never", `--tag=${BOX_IMAGE}`, build]);
+  sh("rm", ["-rf", build]);
   tagged = true;
   const plugin = await packageCopy(join(import.meta.dirname, "..", ".."));
   sh("chmod", ["-R", "a+rX,go-w", plugin]);
@@ -117,7 +125,7 @@ before(async () => {
 after(async () => {
   spawnSync("podman", ["rm", "--force", "--time=0", CONTAINER]);
   await daemon?.stop();
-  if (tagged) spawnSync("podman", ["untag", BOX_IMAGE, BOX_IMAGE]);
+  if (tagged) spawnSync("podman", ["rmi", BOX_IMAGE]);
   if (builtBefore !== "") spawnSync("podman", ["tag", builtBefore, BOX_IMAGE]);
   removeNodeFolder();
 });
