@@ -51,7 +51,9 @@ the retry of a taken port), so it has no clock of its own to replace; the lint r
 outside the real time adapter (`REAL_CLOCK` in `server/time.ts`, with `afterTurn` for a turn of the event loop;
 `test/time.test.ts` runs its contract against it and the tests' manual clock), and `Math.max(<number literal>, …)` of
 a difference with a clock reading. The plugin takes no other time than that clock (`PluginDeps.time` is its only time
-dependency; the Infisical client and the credential store get its wall clock).
+dependency; the Infisical client and the credential store get its wall clock). A test may also hand in
+`PluginDeps.upkeep`: it gets the registration the upkeep runs under and sets the upkeep's timer, so the session model
+runs the upkeep on its own events.
 A handler's bound is measured: `PluginStop.host` starts a deadline over each hook handler's `boundMs` (handed to it in
 its context) and logs one line naming the hook when it still runs `BOUND_SLACK_MS` after it (`boundPassedText` in
 `server/stop.ts`, through the plugin's log), and the test harnesses fail any test whose plugin logs that line

@@ -8,17 +8,7 @@ import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import type { PartOptions } from "./switchboard/harness";
 import type { FakeProject, Host } from "./switchboard/harness";
-import {
-  TOKEN,
-  addAgent,
-  badgeOf,
-  duringCreate,
-  freePort,
-  listenOnFreePort,
-  send,
-  start,
-  waitFor,
-} from "./switchboard/stage2";
+import { TOKEN, addAgent, badgeOf, duringCreate, send, start, startOnFreePort, waitFor } from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -41,17 +31,15 @@ async function ready(t: TestContext, deps: PartOptions["deps"] = {}, on?: Host) 
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: await freePort(),
     pairs: [A_TO_B],
     rateLimitPerHour: 100,
   };
-  const { host, part, stop } = await start(
+  const { host, part, stop, settings } = await startOnFreePort(
     t,
     initial,
     { limits: { paseoCallMs: LIMIT_MS }, ...deps },
     on === undefined ? {} : { host: on },
   );
-  const settings = await listenOnFreePort(host, initial);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const p of [ALPHA, BETA]) host.projects.set(p.projectId, p);

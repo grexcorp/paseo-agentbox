@@ -95,8 +95,9 @@ variable to the daemon's unit and restart the daemon:
 Environment=AGENT_VAULT_BOX_COMMAND=/usr/local/bin/box
 ```
 
-Without the variable, or when the program fails, the tab says *No box overview on this host* and still shows
-the projects; the daemon log says why it failed.
+Without the variable the plugin uses its own Podman way instead ([Built-in boxes](#built-in-boxes-no-box-command)).
+When the program fails, or without the variable and without Podman, the tab says *No box overview on this host* and
+still shows the projects; the daemon log says why it failed (nothing when there is just no Podman).
 
 **How the program is called.** Each time the tab asks (when it opens, every minute while it is open, every 2
 seconds while one of its actions runs, and on *Refresh*), the daemon runs, at the same time:
@@ -216,6 +217,27 @@ once. A finished job shows for 10 minutes, or until the next job for that box; a
 kept, the oldest go first. The daemon log gets one line per
 finished job, with the action, the box and how it went.
 
+### Built-in boxes (no box command)
+
+Without `AGENT_VAULT_BOX_COMMAND` the plugin runs rootless Podman itself for the tab: `podman`, found on the
+daemon's `PATH` (with the variables above), never named by a setting, through the same check of its rights as a box
+command (the file and every `PATH` folder, see [What rights it needs](#box-overview-optional)), without a shell, in
+`/`, with the same time and output limits. The tab looks the same: the same states, sections, jobs and messages.
+
+- **Which containers are boxes.** Only a container with the label `paseo-agent-vault.box=NAME` whose one name is
+  `agent-vault-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
+  container is left alone and counted as skipped. The exact Podman calls: invariant B27.
+- **Up to date** means the box runs the plugin's own image. The plugin does not build it yet, so for now no box shows
+  as up to date.
+- **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as jobs with the limits of
+  [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
+  shown or logged. A running agent or terminal does not stop a *Stop* yet.
+- **Not yet:** *New Box*, *Create Box*, *Set Up Again*, *Delete Box* fail as *could not start* and run nothing.
+- **No profile and memory** block: the built-in way has no profiles.
+
+Without `podman` on the `PATH` the tab says *No box overview on this host*, with no log line. With
+`AGENT_VAULT_BOX_COMMAND` set, Podman is never run this way and the box command answers as before.
+
 ## Hardened starter (optional)
 
 On a host that puts every agent into a box with a starter of its own, name that starter in the daemon's
@@ -251,6 +273,12 @@ provider applies appended texts (Claude Code and Codex do): the proxy and its CA
 session's services by name, the preview, files the user attaches, and what does not work in a box. They name
 variables, never their values (invariants AI1 to AI3, `server/agent-instructions.ts`). The preview part names
 `PREVIEW_URL` and leaves the port to the host, so a starter that gives a box a preview sets that variable.
+
+**Other plugins with a wrapper of their own.** Paseo lets one plugin wrap a start: the first plugin, by plugin ID, that
+sets a wrap owns it, and a later plugin that sets a different one fails the start. With a starter named, a plugin
+with its own wrapper therefore stops agents, terminals and worktree commands in either order; turn it off on this
+host. What Agent Vault refuses, where the tab shows it, and that a plugin without a wrap changes nothing: invariant
+LW5.
 
 ## Paseo CLI
 

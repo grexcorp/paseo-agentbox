@@ -12,11 +12,10 @@ import {
   addAgent,
   badgeOf,
   duringCreate,
-  freePort,
-  listenOnFreePort,
   listening,
   send,
   start,
+  startOnFreePort,
   waitFor,
 } from "./switchboard/stage2";
 import { ANY_BUT_LS, creates, ready as readyStage3, refusedWithoutCli } from "./switchboard/stage3";
@@ -40,9 +39,8 @@ const lookups = (host: Host, agentId: string) => host.ops("agent.refresh").filte
 // Regression test from the issue body: a message queued behind a slow one must not be delivered once
 // stage 2 is turned off.
 test("no message is delivered once the owner turned stage 2 off", async (t) => {
-  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: await freePort(), pairs: [A_TO_B] };
-  const { host } = await start(t, initial, { limits: { paseoCreateMs: 500 } });
-  const settings = await listenOnFreePort(host, initial);
+  const initial = { stage2Enabled: true, listenAddress: "127.0.0.1", pairs: [A_TO_B] };
+  const { host, settings } = await startOnFreePort(t, initial, { limits: { paseoCreateMs: 500 } });
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const p of [ALPHA, BETA]) host.projects.set(p.projectId, p);
@@ -87,13 +85,11 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: P
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: await freePort(),
     pairs: [A_TO_B],
     rateLimitPerHour: 100,
     ...over,
   };
-  const { host } = await start(t, initial, deps);
-  const settings = await listenOnFreePort(host, initial);
+  const { host, settings } = await startOnFreePort(t, initial, deps);
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const p of [ALPHA, BETA]) host.projects.set(p.projectId, p);

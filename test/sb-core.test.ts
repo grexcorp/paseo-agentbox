@@ -39,7 +39,7 @@ import { manualClock } from "./manual-clock";
 import { allowed, answer, createHost, prompt, startPart, wallAt, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { hostReads, paseoOf } from "./switchboard/host-reads";
-import { freePort } from "./switchboard/stage2";
+import { assertNoBind } from "./switchboard/stage2";
 import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
 
 /** How many TCP servers the process listens with now. */
@@ -138,8 +138,8 @@ test("the plugin's part registers the messages document and opens its keys in th
 });
 
 /**
- * The part's settings while the job is turned off, with every stage switched on: stage 2 on a port
- * that was free a moment before, so a part that ignored where the job is would open a listener on it.
+ * The part's settings while the job is turned off, with every stage switched on: stage 2 on a fixed port, so a part
+ * that ignored where the job is would try a bind; its status tells, whether the port is free or taken (`assertNoBind`).
  */
 const switchboardDoesTheJob = (listenPort: number) => ({
   activeIn: "not-here",
@@ -290,9 +290,8 @@ async function inactiveStart(
   t: TestContext,
   seed: (dataDir: string) => void,
 ): Promise<{ dir: string; seeded: Record<string, Entry> }> {
-  // Counted before the free port is found: the probe that finds it is still listed a moment after it closed.
   const before = listeners();
-  const settings = switchboardDoesTheJob(await freePort());
+  const settings = switchboardDoesTheJob(8787);
   assert.ok(settingsDefinition.schema.safeParse(settings).success, "a valid document");
   const fake = inProcessPaseo({ now: () => new Date().toISOString(), begin: async () => undefined });
   fake.schedules.push({
@@ -374,6 +373,7 @@ async function inactiveStart(
   });
   assert.deepEqual(opened.env, { KEPT: "1" }, "an agent's start is left as it is");
   assert.equal(listeners(), before, "no listener while the part runs");
+  await assertNoBind(host);
   await started.close();
   assert.equal(listeners(), before, "no listener after the stop");
 

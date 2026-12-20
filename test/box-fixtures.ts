@@ -39,6 +39,22 @@ export function nodeFolder(): string {
   return nodeFolderPath;
 }
 
+let podmanFolderPath: string | undefined;
+
+/**
+ * A fresh folder of its own (0700, under the temp folder) holding `podman`, a copy of `test/fixtures/podman.mjs`
+ * (0755), for the PATH of the built-in Podman way (`server/podman-boxes.ts`), safe by B26's rule.
+ */
+export function podmanFolder(): string {
+  if (podmanFolderPath === undefined) {
+    const made = mkdtempSync(join(tmpdir(), "av-podman-"));
+    copyFileSync(join(import.meta.dirname, "fixtures", "podman.mjs"), join(made, "podman"));
+    chmodSync(join(made, "podman"), 0o755);
+    podmanFolderPath = made;
+  }
+  return podmanFolderPath;
+}
+
 /** The path of a copy of `test/fixtures/<name>`, safe by B26's rule. */
 export function boxFixture(name: string): string {
   folder ??= mkdtempSync(join(tmpdir(), "av-box-fixtures-"));

@@ -93,7 +93,12 @@ export async function start(
   return { host, part, stop: part.close };
 }
 
-/** A port that was free a moment ago. */
+/**
+ * A port that was free a moment ago. Exported only for the request model (`request-model.ts`, and its seam in
+ * `test/sb-request.model.test.ts`), which moves to another port itself (`onFreePort`): another test process can take it before the part binds it, so tests get a port only
+ * through `listenOnFreePort`, `startOnFreePort` or `bindOnFreePort`, which move to another one then, or through
+ * `heldPort` and `handedOverPort` for a port the test holds (docs/classes/free-port-race.md).
+ */
 export async function freePort(): Promise<number> {
   const probe = createServer();
   await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
@@ -102,21 +107,140 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
+/** Settings with the listen port left to the helper. */
+type WithoutPort<S> = S & { listenPort?: never };
+
+/** The listener's status as the part reports it. */
+const bindStatus = (host: Host): Promise<BindStatus> => host.rpc(listenerStatusRpc.name, {});
+
 /**
- * Applies `settings` and returns them as applied, with `listenPort` moved to another free port while the part's
- * bind fails with EADDRINUSE. Another test process can take a port between `freePort()` and the part's bind; this
- * test's requests would then reach that process's listener and get its 404.
+ * The bind status as the part's log tells it: a failed bind with EADDRINUSE on `127.0.0.1:<port>`, else listening.
+ * For a test that must make no RPC call before its requests (an RPC call hands the part the Paseo API).
  */
-export async function listenOnFreePort<S extends { listenPort: number }>(host: Host, settings: S): Promise<S> {
-  await host.setSettings(settings);
+export function loggedBindStatus(host: Host): (port: number) => Promise<BindStatus> {
+  return async (port) =>
+    host.logs.some((line) => line.includes(`cannot listen on 127.0.0.1:${port},`) && line.includes("EADDRINUSE"))
+      ? { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE" }
+      : { state: "listening" };
+}
+
+/** How `bindOnFreePort` hands the settings to the part and reads its bind. */
+export interface BindSteps<S> {
+  /** Hands the part the settings with the first port (a start, or a settings change). */
+  begin(first: S): Promise<void>;
+  /** Hands the part the settings with a port moved to; `begin` by default. */
+  apply?(moved: S): Promise<void>;
+  /** The part's bind status for these settings. */
+  status(settings: S): Promise<BindStatus>;
+}
+
+/**
+ * Hands the part `settings` with a free `listenPort` and returns them as the part listens with them, with
+ * `listenPort` moved to another free port while the part's bind fails with EADDRINUSE (`onFreePort`). Another test
+ * process can take a port between `freePort()` and the part's bind; this test's requests would then reach that
+ * process's listener and get its 404.
+ */
+export async function bindOnFreePort<S extends object>(
+  settings: WithoutPort<S>,
+  steps: BindSteps<S & { listenPort: number }>,
+): Promise<S & { listenPort: number }> {
+  let applied = { ...settings, listenPort: await freePort() } as S & { listenPort: number };
+  await steps.begin(applied);
+  const apply = steps.apply ?? steps.begin;
   return onFreePort(
-    settings,
-    () => host.rpc(listenerStatusRpc.name, {}),
-    (moved) => host.setSettings(moved),
+    applied,
+    () => steps.status(applied),
+    async (moved) => {
+      applied = moved;
+      await apply(moved);
+    },
   );
 }
 
-/** The part's listener status as `listenOnFreePort` reads it. */
+/**
+ * Applies `settings` with a free `listenPort` through `host.setSettings` (`bindOnFreePort`). The bind status comes
+ * from the status RPC unless `status` reads it otherwise (`loggedBindStatus`).
+ */
+export function listenOnFreePort<S extends object>(
+  host: Host,
+  settings: WithoutPort<S>,
+  status: (port: number) => Promise<BindStatus> = () => bindStatus(host),
+): Promise<S & { listenPort: number }> {
+  return bindOnFreePort<S>(settings, {
+    begin: (first) => host.setSettings(first),
+    status: (now) => status(now.listenPort),
+  });
+}
+
+/**
+ * Starts the part as `start` does with `settings` and a free `listenPort` in them, so the start binds it, and moves
+ * `listenPort` through `host.setSettings` while the bind fails with EADDRINUSE (`bindOnFreePort`).
+ */
+export async function startOnFreePort<S extends object>(
+  t: TestContext,
+  settings: WithoutPort<S>,
+  deps: PartOptions["deps"] = {},
+  options: StartOptions = {},
+): Promise<Started & { settings: S & { listenPort: number } }> {
+  let started: Started | undefined;
+  const applied = await bindOnFreePort<S>(settings, {
+    begin: async (first) => {
+      started = await start(t, first, deps, options);
+    },
+    apply: (moved) => started!.host.setSettings(moved),
+    status: () => bindStatus(started!.host),
+  });
+  return { ...started!, settings: applied };
+}
+
+/**
+ * A port this test holds bound on 127.0.0.1 until it ends, for a test that needs a port in use or a port the part
+ * must never try: no other process can take it meanwhile, and a bind of the part there fails with EADDRINUSE.
+ */
+export async function heldPort(t: TestContext): Promise<number> {
+  const holder = createServer((socket) => socket.destroy());
+  await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => holder.close(() => resolve())));
+  return (holder.address() as AddressInfo).port;
+}
+
+/**
+ * A port this test holds bound on 127.0.0.1 until it calls `release`, for a test that catches the part's own bind of
+ * it. `release` frees the port at once (the socket closes before it returns), so a bind in the same tick gets it; no
+ * other process can take it in between, as it could after `freePort()`. Released after the test at the latest.
+ */
+export async function handedOverPort(t: TestContext): Promise<{ port: number; release(): void }> {
+  const holder = createServer();
+  await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", resolve));
+  const release = () => {
+    if (holder.listening) holder.close();
+  };
+  t.after(release);
+  return { port: (holder.address() as AddressInfo).port, release };
+}
+
+/** Binds 127.0.0.1:port exclusively and closes again; resolves to whether the bind succeeded. */
+export async function bindable(port: number): Promise<boolean> {
+  const probe = createServer();
+  const bound = await new Promise<boolean>((resolve) => {
+    probe.once("error", () => resolve(false));
+    probe.listen({ host: "127.0.0.1", port, exclusive: true }, () => resolve(true));
+  });
+  if (bound) await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return bound;
+}
+
+/**
+ * Asserts that the part neither listens nor tried a bind: its status is not listening, and not a failed bind (a bind
+ * on a `heldPort` fails with EADDRINUSE).
+ */
+export async function assertNoBind(host: Host): Promise<void> {
+  const now = await bindStatus(host);
+  assert.notEqual(now.state, "listening", "the part listens");
+  assert.notEqual(now.reason, "bind-failed", `the part tried a bind (${String(now.code)})`);
+}
+
+/** The part's listener status as `bindOnFreePort` reads it. */
 export interface BindStatus {
   state: string;
   reason?: string;

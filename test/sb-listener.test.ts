@@ -4,37 +4,51 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
-import { Server as NetServer, connect, createServer } from "node:net";
+import { Server as NetServer, connect } from "node:net";
 import { join } from "node:path";
 import { tokenStatusRpc } from "../shared/switchboard/rpc";
 import { addRun, archivedAgents, turnAfter } from "./switchboard/runs";
-import { freePort, listening, openRequest, send, start, waitFor } from "./switchboard/stage2";
+import {
+  assertNoBind,
+  bindable,
+  handedOverPort,
+  heldPort,
+  listenOnFreePort,
+  listening,
+  loggedBindStatus,
+  openRequest,
+  send,
+  start,
+  startOnFreePort,
+  waitFor,
+} from "./switchboard/stage2";
 
-const on = (port: number, address = "127.0.0.1") => ({ stage2Enabled: true, listenAddress: address, listenPort: port });
+/** Stage 2 on at `address`, the port left to `listenOnFreePort` or `startOnFreePort`. */
+const at = (address = "127.0.0.1") => ({ stage2Enabled: true, listenAddress: address });
+const on = (port: number, address = "127.0.0.1") => ({ ...at(address), listenPort: port });
 
 test("no port is open while stage 2 is off, even with address and port set", async (t) => {
-  const port = await freePort();
+  const port = await heldPort(t);
   const settings = { stage2Enabled: false, listenAddress: "127.0.0.1", listenPort: port };
   const { host } = await start(t, settings);
   await host.setSettings(settings);
-  assert.equal(await listening(port), false);
+  await assertNoBind(host);
 });
 
 test("nothing listens while the job is turned off, also with stage 2 on; turning it on starts the listener, turning it off again closes it", async (t) => {
-  const port = await freePort();
-  const { host } = await start(t, { ...on(port), activeIn: "not-here" });
-  await host.setSettings({ ...on(port), activeIn: "not-here" });
-  assert.equal(await listening(port), false);
-  await host.setSettings(on(port));
+  const held = await heldPort(t);
+  const { host } = await start(t, { ...on(held), activeIn: "not-here" });
+  await host.setSettings({ ...on(held), activeIn: "not-here" });
+  await assertNoBind(host);
+  const { listenPort: port } = await listenOnFreePort(host, at());
   assert.equal(await listening(port), true);
   await host.setSettings({ ...on(port), activeIn: "not-here" });
   assert.equal(await listening(port), false);
 });
 
 test("switching stage 2 on starts the listener on the configured address and port", async (t) => {
-  const port = await freePort();
   const { host } = await start(t);
-  await host.setSettings(on(port));
+  const { listenPort: port } = await listenOnFreePort(host, at());
   assert.equal(await listening(port), true);
   assert.ok(
     host.logs.some((line) => line.includes(`127.0.0.1:${port}`)),
@@ -43,58 +57,65 @@ test("switching stage 2 on starts the listener on the configured address and por
 });
 
 test("stage 2 on in the settings at start starts the listener", async (t) => {
-  const port = await freePort();
-  await start(t, on(port));
-  await waitFor(() => listening(port), "the listener");
+  const { settings } = await startOnFreePort(t, at());
+  await waitFor(() => listening(settings.listenPort), "the listener");
 });
 
 test("changing the port moves the listener", async (t) => {
-  const first = await freePort();
-  const { host } = await start(t, on(first));
-  await host.setSettings(on(first));
-  const second = await freePort();
-  await host.setSettings(on(second));
+  const {
+    host,
+    settings: { listenPort: first },
+  } = await startOnFreePort(t, at());
+  const { listenPort: second } = await listenOnFreePort(host, at());
   assert.equal(await listening(first), false);
   assert.equal(await listening(second), true);
 });
 
 test("switching stage 2 off closes the listener", async (t) => {
-  const port = await freePort();
-  const { host } = await start(t, on(port));
-  await host.setSettings(on(port));
+  const {
+    host,
+    settings: { listenPort: port },
+  } = await startOnFreePort(t, at());
   await host.setSettings({ ...on(port), stage2Enabled: false });
   assert.equal(await listening(port), false);
 });
 
 test("an invalid settings document closes the listener", async (t) => {
-  const port = await freePort();
-  const { host } = await start(t, on(port));
-  await host.setSettings(on(port));
+  const {
+    host,
+    settings: { listenPort: port },
+  } = await startOnFreePort(t, at());
   await host.setSettings({ ...on(port), listenPort: "not a number" });
   assert.equal(await listening(port), false);
 });
 
 test("stopping the plugin closes the listener", async (t) => {
-  const port = await freePort();
-  const { host, stop } = await start(t, on(port));
-  await host.setSettings(on(port));
+  const {
+    host,
+    stop,
+    settings: { listenPort: port },
+  } = await startOnFreePort(t, at());
   await stop();
   assert.equal(await listening(port), false);
 });
 
 test("the listener closes when the plugin's stop begins, before the part's close() is called", async (t) => {
-  const port = await freePort();
-  const { host, part } = await start(t, on(port));
-  await host.setSettings(on(port));
+  const {
+    host,
+    part,
+    settings: { listenPort: port },
+  } = await startOnFreePort(t, at());
   assert.equal(await listening(port), true);
   part.stop.begin();
   await waitFor(async () => !(await listening(port)), "the listener closed by the stop's begin");
 });
 
 test("stopping the plugin while a connection is open still closes the listener", async (t) => {
-  const port = await freePort();
-  const { host, stop } = await start(t, on(port));
-  await host.setSettings(on(port));
+  const {
+    host,
+    stop,
+    settings: { listenPort: port },
+  } = await startOnFreePort(t, at());
   const idle = connect(port, "127.0.0.1");
   await new Promise((resolve) => idle.once("connect", resolve));
   t.after(() => idle.destroy());
@@ -102,19 +123,9 @@ test("stopping the plugin while a connection is open still closes the listener",
   assert.equal(await listening(port), false);
 });
 
-/** Binds 127.0.0.1:port exclusively and closes again; resolves to whether the bind succeeded. */
-async function bindable(port: number): Promise<boolean> {
-  const probe = createServer();
-  const bound = await new Promise<boolean>((resolve) => {
-    probe.once("error", () => resolve(false));
-    probe.listen({ host: "127.0.0.1", port, exclusive: true }, () => resolve(true));
-  });
-  if (bound) await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return bound;
-}
-
 test("a stop while the listener is opening resolves only once the port is free: a new bind succeeds and no connection is accepted", async (t) => {
-  const port = await freePort();
+  // The test holds the port until the part's bind of it, so no other process takes it before.
+  const { port, release } = await handedOverPort(t);
   // The plugin is stopped the moment its listener calls `listen` on the port. The bind goes ahead; the part
   // hears of it only once the stop has ended, so a bind under way is still under way when the stop begins.
   const listen = NetServer.prototype.listen;
@@ -130,6 +141,7 @@ test("a stop while the listener is opening resolves only once the port is free: 
     if (stopping === null && options?.port === port && typeof done === "function") {
       NetServer.prototype.listen = listen;
       stopping = stop();
+      release();
       args[args.length - 1] = (...a: unknown[]) => {
         heard = () => (done as (...b: unknown[]) => void)(...a);
       };
@@ -149,36 +161,34 @@ test("a stop while the listener is opening resolves only once the port is free: 
 });
 
 test("a busy port leaves the listener off with a log entry; the part keeps running", async (t) => {
-  const port = await freePort();
-  const busy = createServer();
-  await new Promise<void>((resolve) => busy.listen(port, "127.0.0.1", resolve));
-  t.after(() => busy.close());
+  const port = await heldPort(t);
   const { host } = await start(t);
   await host.setSettings(on(port));
   assert.ok(
     host.logs.some((line) => line.includes(`127.0.0.1:${port}`) && line.includes("EADDRINUSE")),
     "the busy port is logged",
   );
+  assert.equal((await loggedBindStatus(host)(port)).code, "EADDRINUSE", "loggedBindStatus reads the logged failure");
   // Still running: a free port works afterwards, and hooks still answer.
-  const next = await freePort();
-  await host.setSettings(on(next));
+  const { listenPort: next } = await listenOnFreePort(host, at());
   assert.equal(await listening(next), true);
   assert.ok((await host.open(openRequest("agent-1"))).env.SWITCHBOARD_BADGE);
 });
 
 for (const address of ["not-an-address", "localhost", "0.0.0.0", "::", ""]) {
   test(`the invalid address ${JSON.stringify(address)} leaves the listener off with a log entry`, async (t) => {
-    const port = await freePort();
+    const port = await heldPort(t);
     const { host } = await start(t);
     const before = host.logs.length;
     await host.setSettings(on(port, address));
-    assert.equal(await listening(port), false);
+    await assertNoBind(host);
     assert.ok(host.logs.length > before, "the refusal is logged");
   });
 }
 
 test("an address that is not on this host leaves the listener off with a log entry", async (t) => {
-  const port = await freePort();
+  // The bind fails on that address whatever the port.
+  const port = 8787;
   const { host } = await start(t);
   await host.setSettings(on(port, "192.0.2.1"));
   assert.ok(
@@ -197,11 +207,11 @@ for (const port of [0, -1, 65536, 1.5, null]) {
 }
 
 test("a port that is not a whole number only keeps the listener off: the rest of the settings stays valid and stage 1 keeps archiving", async (t) => {
-  const port = await freePort();
+  const port = await heldPort(t);
   const settings = { schedules: [{ scheduleId: "sched-1", push: true }], ...on(port), listenPort: port + 0.5 };
   const { host } = await start(t, settings);
   await host.setSettings(settings);
-  assert.equal(await listening(port), false);
+  await assertNoBind(host);
   assert.ok(
     host.logs.some((line) => line.includes("the listen port is not a number from 1 to 65535")),
     "the bad port is logged",
@@ -224,13 +234,12 @@ test(
   "request and header timeouts are set: a client that never finishes its headers is cut off",
   { timeout: 10_000 },
   async (t) => {
-    const port = await freePort();
     const { host } = await start(
       t,
       {},
       { limits: { headersTimeoutMs: 100, requestTimeoutMs: 200, checkIntervalMs: 20 } },
     );
-    await host.setSettings(on(port));
+    const { listenPort: port } = await listenOnFreePort(host, at());
     const socket = connect(port, "127.0.0.1");
     t.after(() => socket.destroy());
     await new Promise((resolve) => socket.once("connect", resolve));
@@ -241,13 +250,12 @@ test(
 );
 
 test("a client that never finishes its body is cut off", { timeout: 10_000 }, async (t) => {
-  const port = await freePort();
   const { host } = await start(
     t,
     {},
     { limits: { headersTimeoutMs: 100, requestTimeoutMs: 200, checkIntervalMs: 20 } },
   );
-  await host.setSettings(on(port));
+  const { listenPort: port } = await listenOnFreePort(host, at());
   await host.open(openRequest("agent-1"));
   const socket = connect(port, "127.0.0.1");
   t.after(() => socket.destroy());
@@ -260,9 +268,8 @@ test("a client that never finishes its body is cut off", { timeout: 10_000 }, as
 });
 
 test("until a hook handed the part a Paseo API, every request gets 503", async (t) => {
-  const port = await freePort();
   const { host } = await start(t);
-  await host.setSettings(on(port));
+  const { listenPort: port } = await listenOnFreePort(host, at(), loggedBindStatus(host));
   for (const request of [{}, { method: "GET", path: "/" }, { path: "/reply" }]) {
     assert.equal((await send(port, request)).status, 503);
   }
@@ -271,17 +278,15 @@ test("until a hook handed the part a Paseo API, every request gets 503", async (
 });
 
 test("an RPC call hands the part the Paseo API too", async (t) => {
-  const port = await freePort();
   const { host } = await start(t);
-  await host.setSettings(on(port));
+  const { listenPort: port } = await listenOnFreePort(host, at(), loggedBindStatus(host));
   await host.rpc(tokenStatusRpc.name, {});
   assert.equal((await send(port)).status, 404);
 });
 
 test("only POST /message, POST /reply, POST /schedules, GET /schedules and DELETE /schedules/<id> are routed; every other method and path gets the same 404", async (t) => {
-  const port = await freePort();
   const { host } = await start(t);
-  await host.setSettings(on(port));
+  const { listenPort: port } = await listenOnFreePort(host, at());
   await host.open(openRequest("agent-1"));
   const routed = await Promise.all([
     send(port, { path: "/message" }),
@@ -325,7 +330,7 @@ test("only POST /message, POST /reply, POST /schedules, GET /schedules and DELET
 });
 
 test("with the private folder refused, stage 2 on opens no port", async (t) => {
-  const port = await freePort();
+  const port = await heldPort(t);
   const { host } = await start(
     t,
     on(port),
@@ -338,5 +343,5 @@ test("with the private folder refused, stage 2 on opens no port", async (t) => {
     },
   );
   await host.setSettings(on(port));
-  assert.equal(await listening(port), false);
+  await assertNoBind(host);
 });
