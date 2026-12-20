@@ -399,7 +399,8 @@ otherwise the starter prints one sentence, exits 78 and starts nothing.
 
 Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fails (docs/setup.md, "Box mode: set up
 and back", lists them): it prints one sentence and exits 78. `on` takes its steps in the order that section names;
-run again, it changes nothing. A step that fails puts back everything `on` did and starts the old unit again. `off`
+run again, it changes nothing. A step that fails puts back everything `on` did and starts the old unit again; when that fails too, it says so
+and keeps what `off` needs. `off`
 puts back what `on` did (`PASEO_HOME` the host user's again, config and settings, Paseo's patched files, the CLI link
 and the copies gone) and starts the old unit; run again, it changes nothing. On a real host, the daemon after `on`
 runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
@@ -409,7 +410,7 @@ as the host user with its data.
 
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box
   mode, in that order", "setup: on twice changes nothing the second time; off puts everything back, and off twice
-  changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again",
+  changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
   refuses with its sentence, nothing changed", "setup: a path with a space refuses with its sentence, nothing
   changed", "setup: a --box-homes that is no data root refuses with its sentence, nothing changed", "setup: a Paseo

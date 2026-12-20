@@ -259,7 +259,14 @@ on_exit() {
   [ "$code" -ne 0 ] || return 0
   trap - EXIT
   printf '%s\n' "Box mode setup failed at: $step. Putting everything back." >&2
-  if do_off >&2; then
+  # In a subshell of its own, not as a condition: there `set -e` holds, and the first step of `off` that fails ends it.
+  set +e
+  (
+    set -e
+    do_off
+  ) >&2
+  undone=$?
+  if [ "$undone" -eq 0 ]; then
     printf '%s\n' "Box mode setup: everything is back; the daemon runs as $old_unit again." >&2
   else
     printf '%s\n' "Box mode setup: putting it back failed too; run setup.sh off." >&2

@@ -80,6 +80,7 @@ printf 'systemctl %s\\n' "$*" >> '${log}'
 case "$2" in
   cat) [ "$3" = '${OLD_UNIT}' ] ;;
   is-active) [ ! -e '${join(dir, "daemon-fails")}' ] ;;
+  enable) case "$*" in *'${OLD_UNIT}'*) [ ! -e '${join(dir, "old-fails")}' ] ;; esac ;;
   *) exit 0 ;;
 esac
 `,
@@ -338,3 +339,14 @@ refuses(
     m.env.PATH = [rest[0], own, ...rest.slice(1)].join(":");
   },
 );
+
+test("setup: when putting back fails too, it says so and keeps what off needs", () => {
+  const m = machine();
+  writeFileSync(join(m.dir, "daemon-fails"), "");
+  writeFileSync(join(m.dir, "old-fails"), "");
+  const r = setup(m, onArgs(m));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^Box mode setup: putting it back failed too; run setup\.sh off\.$/m);
+  assert.doesNotMatch(r.stderr, /everything is back/);
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state", "setup.env")), true);
+});
