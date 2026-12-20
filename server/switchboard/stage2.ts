@@ -74,10 +74,12 @@ export interface Stage2Deps {
   /** Whether the part does the job under `settings`: not turned off, and the port is the part's (`portFor`). */
   active(settings: Settings): boolean;
   /**
-   * The part's registration with the plugin's lifetime: its clock, the deadline of the agent instructions' reads, the
-   * next try of a taken port (`later`), and its stop: once that has begun, the listener closes and no move opens it.
+   * The part's registration with the plugin's lifetime: its clock, the deadline of the agent instructions' reads, and
+   * its stop: once that has begun, the listener closes and no move opens it.
    */
-  stop: Pick<Registration, "begun" | "signal" | "time" | "deadline" | "later">;
+  stop: Pick<Registration, "begun" | "signal" | "time" | "deadline">;
+  /** Sets the next try of a taken port: the part's registration (`SwitchboardDeps.portRetry`). */
+  retry: Pick<Registration, "later">;
   limits: Stage2Limits;
   /** The part's log; the lines are built in `texts.ts`. */
   log(line: LogText): void;
@@ -229,7 +231,7 @@ export function createStage2(deps: Stage2Deps) {
         port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
         // The port is in use: try again, until the server holding it has stopped.
         if (port?.taken === true && !stopped() && closing === null)
-          cancelRetry = deps.stop.later(deps.limits.portRetryMs, () => void applySaved());
+          cancelRetry = deps.retry.later(deps.limits.portRetryMs, () => void applySaved());
       })
       .catch(async (error: unknown) => {
         enabled = false;
