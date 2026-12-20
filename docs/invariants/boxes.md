@@ -550,9 +550,11 @@ With an own Containerfile (`AGENT_VAULT_BOX_CONTAINERFILE` of the daemon, `serve
 rules; in box mode through a helper container) and builds a second image on it: its first two instructions, after
 blank lines and comments, have to be `ARG BOX_IMAGE` and `FROM ${BOX_IMAGE}`, else nothing of it is built and the job
 fails as `own Containerfile not usable`, the log naming the path and why, never the text. The text goes as
-`box-image/own/Containerfile` of the data folder (0644), and exactly `build --no-cache --pull=newer
+`box-image/own/Containerfile` of the data folder (0644), and exactly `build --no-cache --pull=missing
 --file=<folder>/Containerfile --build-arg=BOX_IMAGE=<plugin image> --tag=<own image> <folder>` runs within what is left
-of the same 30 minutes; an exit other than 0 fails as `own build failed`. The own image is
+of the same 30 minutes (`--pull=missing`: the base is the plugin's image, which lies only on this host, so no
+registry is asked for it; the real Podman test builds so on a `localhost/` base); an exit other than 0 fails as `own
+build failed`. The own image is
 `localhost/paseo-agent-vault-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
 box is up to date exactly when it runs from the own image of the file's text now (in box mode read for the list at
 most every 30 s); without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
@@ -668,7 +670,8 @@ The host's own files (`server/own-files.ts`) come only from the daemon's environ
 only through the starter's `--box-containerfile`, `--box-claude-settings` and `--box-codex-requirements`. Outside box
 mode the plugin checks each before every use: an absolute path a box can mount, reached without links, of a regular
 file of at most 64 KiB, neither in Paseo's home nor in the data folder (links resolved), and B26's rule for the file
-and every folder above it (root's or the daemon user's, no write for group or others). In box mode the starter checks
+and every folder above it (root's or the daemon user's, no write for group or others); a rules file, which the box
+mounts as it is, also readable by others, every folder above it passable by them. In box mode the starter checks
 them as the host user (exit 78, one sentence, nothing started): an absolute path to a file reached without links,
 neither in `PASEO_HOME` nor in a data root (the box homes' folder is one), root's or the host user's alone to change
 with every folder above it (so never the boxes' uid's); there a helper container reads each, as the host user,

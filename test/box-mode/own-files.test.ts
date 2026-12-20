@@ -1,7 +1,7 @@
 // B76 with a real rootless Podman, in box mode's way: over the host user's Podman socket (`CONTAINER_HOST`), a helper
 // container reads the host's own Containerfile and Claude Code's managed settings as the host user
 // (`server/own-files.ts`), the own image is built with the plugin's argv on the image of this plugin version
-// (`podmanOwnBuildArgv`, `--pull=newer` on a `localhost/` base), the settings' copy is written beside the socket and
+// (`podmanOwnBuildArgv`, `--pull=missing` on a `localhost/` base), the settings' copy is written beside the socket and
 // a box made with the plugin's argv mounts it read-only. The box has the package the own Containerfile installs, and
 // cannot write its managed settings. The image of this plugin version is a small stand-in under its name (as in
 // own-starter.test.ts), so the plugin's own build does not run. Fails, never skips, without Podman. Not part of
@@ -122,7 +122,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "Containerfile"), containerfile.text);
   const built = await command.podman(podmanOwnBuildArgv(folder, image), LIMITS);
-  assert.deepEqual(built.ok ? built.code : built, 0, "the own build, --pull=newer on the localhost/ base");
+  assert.deepEqual(built.ok ? built.code : built, 0, "the own build, --pull=missing on the localhost/ base");
 
   // The settings' copy beside the socket, then the box from the own image with the copy read-only.
   const copies = caCopyFolder(daemonEnv);

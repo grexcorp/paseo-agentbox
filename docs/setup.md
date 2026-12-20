@@ -446,7 +446,8 @@ connected app may change, see [Security](security.md#own-files)). Each is option
 
 - **The files.** Each an absolute path to a regular file of at most 64 KiB, reached without links, that only root or
   you can change, nor any folder above it (the rule of the program check); not in Paseo's home or the plugin's data
-  folder. Otherwise *Create Box* and *Set Up Again* start no box and fail with a fixed reason (*own Containerfile not
+  folder. Outside box mode the box reads a rules file itself, so it has to be readable by others (`chmod o+r`, and
+  `o+x` on every folder above it). Otherwise *Create Box* and *Set Up Again* start no box and fail with a fixed reason (*own Containerfile not
   usable*, *agent rules not usable*); the daemon log names the variable, the path and why, never the file's text.
   Claude Code's file must be a JSON object: Claude Code does not start with one it cannot read. Codex's file is not
   checked. Codex's `/etc/codex/managed_config.toml` is not offered: a user can change those defaults during a run.
@@ -461,14 +462,16 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   ```
 
   Each image build (*Build Image…* and *Set Up Again*) builds the plugin's image first, then this one on it with
-  `--build-arg=BOX_IMAGE=<the plugin's image>`, both within the build's 30 minutes. The plugin copies only the text to
+  `--build-arg=BOX_IMAGE=<the plugin's image>` and `--pull=missing` (the plugin's image is only on this computer),
+  both within the build's 30 minutes. The plugin copies only the text to
   `box-image/own/` in its data folder and builds there, so `COPY` and `ADD` reach no file of yours. The image is
   `localhost/paseo-agent-vault-box-own:<plugin version>-<first 12 characters of the text's sha256>`; boxes start from it
   and are *Up to date* only on it, so a changed Containerfile shows every box as *Update available*. A failed own
   build shows *own build failed*; Podman's output is not shown or logged. The *Box image* line says that this
   computer's additions are built in; the build dialog says it too.
 - **Changes** reach a box with *Set Up Again*: the Containerfile through the new image; a rules file outside box mode
-  at once (the box mounts the file itself), in box mode with the next copy (*Create Box*, *Set Up Again*).
+  at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
+  Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*).
 - The exact calls and rules: invariants B28 and B29.
 ### In your terminal, in box mode
 

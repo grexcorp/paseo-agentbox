@@ -405,15 +405,17 @@ export function podmanOwnReadArgv(file: string, maxBytes: number): PodmanArgv {
 
 /**
  * Podman's build of the own image `image` (`ownImageName`) from the Containerfile in `folder`, on the image of this
- * plugin version (`--build-arg=BOX_IMAGE`), with the options of the plugin's own build (`podmanImageArgv`). Pure.
+ * plugin version (`--build-arg=BOX_IMAGE`), with the options of the plugin's own build (`podmanImageArgv`) but for the
+ * pull, which takes an image that is here as it is. Pure.
  */
 export function podmanOwnBuildArgv(folder: string, image: string): PodmanArgv {
   if (!mountable(folder)) throw new Error("not a mountable path");
   if (image === BOX_IMAGE || !boxImageName(image)) throw new Error("not an own image");
+  // `--pull=missing`: the base is the plugin's image, which lies only here; no registry is asked for it.
   return podman([
     "build",
     "--no-cache",
-    "--pull=newer",
+    "--pull=missing",
     `--file=${posix.join(folder, OWN_CONTAINERFILE_NAME)}`,
     `--build-arg=BOX_IMAGE=${BOX_IMAGE}`,
     `--tag=${image}`,

@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
-import { open, realpath } from "node:fs/promises";
-import { resolve } from "node:path";
+import { open, realpath, stat } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import type { BoxCommand, RunResult } from "./box-command";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
@@ -33,6 +33,10 @@ export const OWN_FILE_MAX_BYTES = 64 * 1024;
 export const OWN_LIST_CACHE_MS = 30_000;
 /** How long the helper that reads a file in box mode may take, at most. */
 const READ_TIMEOUT_MS = 30_000;
+/** How long the read for the box list may take, so the boxes answer stays within Paseo's time for a request. */
+const LIST_READ_TIMEOUT_MS = 5_000;
+/** Why a file is over `OWN_FILE_MAX_BYTES`, in the log. */
+const TOO_LARGE = `is larger than ${OWN_FILE_MAX_BYTES / 1024} KiB`;
 
 /** The path the daemon names for `file`, or null when it names none. Pure. */
 export function ownFilePath(file: OwnFile, daemonEnv: NodeJS.ProcessEnv): string | null {
@@ -97,7 +101,7 @@ export class OwnFiles {
     if (boxHomesFolder(this.options.daemonEnv) === null) return this.read("containerfile");
     const now = this.now();
     if (this.listed === null || now - this.listed.at >= OWN_LIST_CACHE_MS) {
-      this.listed = { at: now, read: this.read("containerfile") };
+      this.listed = { at: now, read: this.read("containerfile", undefined, LIST_READ_TIMEOUT_MS) };
     }
     return this.listed.read;
   }
@@ -107,7 +111,7 @@ export class OwnFiles {
    * the rules (`pathProblem`) and the plugin reads it, following no link; in box mode the starter has checked the path
    * and a helper container reads it as the host user, within `left` when given. Never throws.
    */
-  async read(file: OwnFile, left?: Deadline): Promise<OwnRead | null> {
+  async read(file: OwnFile, left?: Deadline, capMs = READ_TIMEOUT_MS): Promise<OwnRead | null> {
     const path = ownFilePath(file, this.options.daemonEnv);
     if (path === null) return null;
     const fail = (detail: LogText, run: (RunResult & { ok: false }) | null = null): OwnRead => ({
@@ -118,23 +122,23 @@ export class OwnFiles {
     });
     let text: string;
     if (boxHomesFolder(this.options.daemonEnv) === null) {
-      const problem = await this.pathProblem(path).catch(() => "cannot be checked");
+      const problem = await this.pathProblem(path, file !== "containerfile").catch(() => "cannot be checked");
       if (problem !== null) return fail(outside(problem));
       const read = await readFile(path).catch(() => null);
       if (read === null) return fail(outside("cannot be read"));
-      if (read.length > OWN_FILE_MAX_BYTES) return fail(outside("is larger than 64 KiB"));
+      if (read.length > OWN_FILE_MAX_BYTES) return fail(outside(TOO_LARGE));
       text = read.toString("utf8");
     } else {
       if (!mountable(path)) return fail(outside("is not an absolute path a box can mount"));
       if (left?.passed) return fail(logLine`timeout`, { ok: false, kind: "timeout", reason: logLine`timeout` });
-      const timeoutMs = left === undefined ? READ_TIMEOUT_MS : left.limit(READ_TIMEOUT_MS);
+      const timeoutMs = left === undefined ? capMs : left.limit(capMs);
       const run = await this.options.command.podman(podmanOwnReadArgv(path, OWN_FILE_MAX_BYTES), {
         timeoutMs,
         maxBytes: OWN_FILE_MAX_BYTES,
         whenOver: "fail",
         stderr: false,
       });
-      if (!run.ok && run.kind === "tooMuchOutput") return fail(outside("is larger than 64 KiB"));
+      if (!run.ok && run.kind === "tooMuchOutput") return fail(outside(TOO_LARGE));
       if (!run.ok) return fail(logLine`the helper container: ${run.reason}`, run);
       if (run.code !== 0) return fail(logLine`the helper container could not read it (exit ${outside(run.code)})`);
       text = run.stdout;
@@ -149,9 +153,11 @@ export class OwnFiles {
    * Outside box mode, why `path` may not be an own file, or null: an absolute path a box can mount, reached without
    * links, of a regular file; neither in Paseo's home nor in the plugin's data folder (links resolved), which hold
    * what boxes write; and nobody but root and the daemon's user may change it or a folder above it, by the rule of
-   * `server/program-check.ts` (B26). In box mode the starter's check outside the namespace stands for it.
+   * `server/program-check.ts` (B26). A rules file (`boxReads`), which the box mounts as it is and reads as another
+   * user, has to be readable by others, and every folder above it passable. In box mode the starter's check outside
+   * the namespace stands for it, and the box reads a copy.
    */
-  private async pathProblem(path: string): Promise<string | null> {
+  private async pathProblem(path: string, boxReads: boolean): Promise<string | null> {
     if (!mountable(path)) return "is not an absolute path a box can mount";
     const real = await realpath(path).catch(() => null);
     if (real === null) return "is not there";
@@ -162,9 +168,18 @@ export class OwnFiles {
       if (path === folder || path.startsWith(`${folder}/`)) return "lies in Paseo's home or the plugin's data folder";
     }
     const check = await checkProgram({ program: path, uid: process.getuid?.() });
-    if (check.ok) return null;
-    if (check.kind === "notFound") return "is not there";
-    return check.path === path ? check.reason : `${check.path} ${check.reason}`;
+    if (!check.ok) {
+      if (check.kind === "notFound") return "is not there";
+      return check.path === path ? check.reason : `${check.path} ${check.reason}`;
+    }
+    if (boxReads) {
+      if (((await stat(path)).mode & 0o004) === 0) return "is not readable by others, as the box reads it";
+      for (let folder = dirname(path); ; folder = dirname(folder)) {
+        if (((await stat(folder)).mode & 0o001) === 0) return "is not readable by others, as the box reads it";
+        if (folder === "/") break;
+      }
+    }
+    return null;
   }
 }
 

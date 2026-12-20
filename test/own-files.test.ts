@@ -40,6 +40,8 @@ const CODEX = 'approval_policy = "on-request"\n';
 /** A host with one project folder, the plugin's parts, and the own files in a folder of their own (`etc`). */
 function world(own: { containerfile?: string; claude?: string; codex?: string } = {}, boxMode = false) {
   const root = mkdtempSync(join(tmpdir(), "av-own-"));
+  // Passable by others, as a box reads the rules files below it.
+  chmodSync(root, 0o755);
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
   const dataDir = join(root, "data");
@@ -153,7 +155,7 @@ test("B28 B76: a build builds the plugin's image, then the own one on it with fi
       [
         "build",
         "--no-cache",
-        "--pull=newer",
+        "--pull=missing",
         `--file=${join(ownFolder, "Containerfile")}`,
         `--build-arg=BOX_IMAGE=${BOX_IMAGE}`,
         `--tag=${ownImage}`,
@@ -300,7 +302,8 @@ test("B29 B76: Create Box mounts the agent rules read-only where Claude Code and
 });
 
 test("B29 B76: a rules file or Containerfile whose path breaks a rule starts nothing; the log names only the path and why", async () => {
-  const cases: Array<{ what: string; make(w: ReturnType<typeof world>): string; why: string }> = [
+  // `rules`: only a rules file has to be one the box reads itself (outside box mode it is mounted as it is).
+  const cases: Array<{ what: string; make(w: ReturnType<typeof world>): string; why: string; rules?: true }> = [
     {
       what: "a link",
       make: (w) => {
@@ -351,11 +354,36 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
       },
       why: "lies in Paseo's home or the plugin's data folder",
     },
+    {
+      what: "not readable by the box",
+      make: (w) => {
+        const file = join(w.etc, "private.json");
+        writeFileSync(file, CLAUDE);
+        chmodSync(file, 0o600);
+        return file;
+      },
+      why: "is not readable by others, as the box reads it",
+      rules: true,
+    },
+    {
+      what: "in a folder the box cannot pass",
+      make: (w) => {
+        const closed = join(w.etc, "closed");
+        mkdirSync(closed);
+        const file = join(closed, "rules.json");
+        writeFileSync(file, CLAUDE);
+        chmodSync(closed, 0o700);
+        return file;
+      },
+      why: "is not readable by others, as the box reads it",
+      rules: true,
+    },
   ];
-  for (const { what, make, why } of cases) {
+  for (const { what, make, why, rules } of cases) {
     const base = world({ claude: CLAUDE });
     const path = make(base);
     for (const variable of ["AGENT_VAULT_BOX_CLAUDE_SETTINGS", "AGENT_VAULT_BOX_CONTAINERFILE"] as const) {
+      if (rules && variable === "AGENT_VAULT_BOX_CONTAINERFILE") continue;
       const w = world();
       const own = new OwnFiles({
         command: w.command,
