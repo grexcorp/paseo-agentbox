@@ -97,6 +97,10 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
   same way. In box mode no link on a data root is followed (`nosymfollow`), so nothing outside is copied.
 
+In box mode, files attached in the app do not reach a built-in box: Paseo 0.21.6 keeps them only at
+`<PASEO_HOME>/uploads` (`file-upload/index.js` of `@getpaseo/server`, no setting for another folder), and boxes never
+mount `PASEO_HOME` (docs/setup.md, "Box mode: built-in boxes").
+
 In box mode, checking a pull request out into a worktree does not work: Paseo needs the GitHub CLI (`gh`) for it,
 and the git wrapper allows no transport (docs/security.md, "Box mode: Paseo's own Git").
 

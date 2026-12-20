@@ -155,6 +155,12 @@ export function mountable(path: string): boolean {
   return true;
 }
 
+/** A read-only mount: `source` on the host at `target` in the box. */
+export interface ReadOnlyMount {
+  source: string;
+  target: string;
+}
+
 /** What a new box mounts and publishes; every path passed `mountable`. */
 export interface BoxSetup {
   name: string;
@@ -162,8 +168,11 @@ export interface BoxSetup {
   project: string;
   /** The box's home on the host, mounted as `BOX_HOME`. */
   home: string;
-  /** Read-only on the same path: Paseo's uploads folder and the proxy's CA, those there are. */
-  readOnly: readonly string[];
+  /**
+   * Read-only: Paseo's uploads folder and the proxy's CA, those there are, each on the path the launches name (in box
+   * mode the CA from its copy, `caCopyFolder`).
+   */
+  readOnly: readonly ReadOnlyMount[];
   port: number;
   /** The box's seccomp profile as `server/box-seccomp.ts` wrote it; every box runs with it (B31). */
   seccomp: SeccompProfilePath;
@@ -172,8 +181,8 @@ export interface BoxSetup {
 /** Podman's argv that creates and starts the box `setup` names, from `BOX_IMAGE`. Pure. */
 export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
   const { name, project, home, readOnly, port, seccomp } = setup;
-  for (const path of [project, home, seccomp, ...readOnly])
-    if (!mountable(path)) throw new Error("not a mountable path");
+  const paths = [project, home, seccomp, ...readOnly.flatMap(({ source, target }) => [source, target])];
+  for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
   if (previewAddress(port) === null) throw new Error("not a preview port");
   return podman([
     "run",
@@ -189,7 +198,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     `--env=HOME=${BOX_HOME}`,
     `--volume=${project}:${project}`,
     `--volume=${home}:${BOX_HOME}`,
-    ...readOnly.map((path) => `--volume=${path}:${path}:ro`),
+    ...readOnly.map(({ source, target }) => `--volume=${source}:${target}:ro`),
     `--workdir=${project}`,
     BOX_IMAGE,
   ]);
@@ -255,6 +264,61 @@ export function podmanChownArgv(paths: readonly string[]): PodmanArgv {
 export function podmanRemoveHomeArgv(home: string): PodmanArgv {
   if (!mountable(home)) throw new Error("not a mountable path");
   return podman(["unshare", "rm", "-rf", "--", home]);
+}
+
+/*
+ * Box mode's copy of the proxy's CA (docs/setup.md, "Box mode: built-in boxes"): no box mounts anything in Paseo's
+ * home, where the plugin keeps the CA it fetched, and the daemon, the boxes' user, may change all it owns. So a short
+ * helper container over the socket, as the host user (uid 0 in it), copies the CA into `proxy-ca/` beside the Podman
+ * socket: a folder of the host user's that the box mode starter checks (no data root, group and others may not write
+ * it, nor any folder above it). The copy is the host user's, 0644 in a folder 0755, and boxes mount it read-only.
+ */
+
+/** The file name of the CA's copy in `caCopyFolder`. */
+export const CA_COPY_FILE = "proxy-ca.pem";
+
+/**
+ * In box mode, the folder of the CA's copy: `proxy-ca` in the folder of the Podman socket `CONTAINER_HOST` names (as
+ * `podmanOwnVariables` takes it), unless that folder is `/`; else null. Pure.
+ */
+export function caCopyFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
+  if (podmanOwnVariables(daemonEnv).length === 0) return null;
+  const socketFolder = posix.dirname((daemonEnv.CONTAINER_HOST ?? "").slice("unix://".length));
+  return mountable(socketFolder) ? posix.join(socketFolder, "proxy-ca") : null;
+}
+
+/**
+ * The helper's script: makes the folder `$1` (0755), writes the text `$2` into a file of its own there (`mktemp`: two
+ * helpers at once never share one, as `$$` is 1 in every container), 0644, and renames it to the copy, so a box being
+ * made never mounts a half-written copy. The text and the folder come only as
+ * arguments, never as part of the script.
+ */
+export const CA_COPY_SCRIPT = `set -e; umask 022; mkdir -p -- "$1"; chmod 755 -- "$1"; t=$(mktemp -- "$1/.${CA_COPY_FILE}.XXXXXX"); printf '%s' "$2" > "$t"; chmod 644 -- "$t"; mv -f -- "$t" "$1/${CA_COPY_FILE}"`;
+
+/**
+ * The helper container that writes the CA text `pem` as the copy into `folder` (`caCopyFolder`): removed when done,
+ * from the plugin's image, never pulled, without network, as uid 0 (the host user), with only the folder above
+ * `folder` mounted, on its own path: the socket's folder, as `proxy-ca/` may not be there yet, so the helper could
+ * reach the socket too; it runs only the fixed script. Pure.
+ */
+export function podmanCaCopyArgv(folder: string, pem: string): PodmanArgv {
+  const parent = posix.dirname(folder);
+  if (!mountable(folder) || !mountable(parent)) throw new Error("not a mountable path");
+  return podman([
+    "run",
+    "--rm",
+    "--pull=never",
+    "--network=none",
+    "--user=0:0",
+    "--entrypoint=/bin/sh",
+    `--volume=${parent}:${parent}`,
+    BOX_IMAGE,
+    "-c",
+    CA_COPY_SCRIPT,
+    "sh",
+    folder,
+    pem,
+  ]);
 }
 
 /** Whether the image of this plugin version is there: exit 0 yes, 1 no. Pure. */
