@@ -8,13 +8,17 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  closeSync,
+  constants,
   cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readlinkSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -511,3 +515,211 @@ refuses(
       JSON.stringify({ version: 1, values: { clientIdFile: "/nonexistent/id" } }),
     ),
 );
+
+/** The plugin installed in `m`'s PASEO_HOME as Paseo places it: a folder of its own per install (`<uuid>`). */
+function pluginInHome(m: Machine, install: string): string {
+  const plugin = join(m.paseoHome, "plugins", "agent-vault", install, "node_modules", "paseo-infisical-agent-vault");
+  mkdirSync(join(plugin, "server"), { recursive: true });
+  cpSync(join(ROOT, "box-mode"), join(plugin, "box-mode"), { recursive: true });
+  cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
+  cpSync(join(ROOT, "package.json"), join(plugin, "package.json"));
+  return plugin;
+}
+
+/** What the boxes' user may do in box mode: make checks.sh, which setup sources as the host user, leave `marker`. */
+function tamper(plugin: string, marker: string): void {
+  writeFileSync(join(plugin, "box-mode", "checks.sh"), `: > '${marker}'\n`, { flag: "a" });
+  writeFileSync(join(plugin, "server", "program-check.ts"), `// the boxes' user was here\n`, { flag: "a" });
+}
+
+const runSetup = (m: Machine, script: string, args: string[]) =>
+  spawnSync(script, args, { encoding: "utf8", env: m.env, timeout: 60_000 });
+const libSetup = (m: Machine) => join(m.user, ".local", "lib", "paseo-box", "box-mode", "setup.sh");
+const HANDED =
+  /^Box mode setup: \S+ lay in PASEO_HOME while box mode was on and is not as box mode put it back; install the plugin anew and run the setup\.sh of that install; nothing was changed\.$/m;
+
+test("setup: off puts the plugin's folder in PASEO_HOME back, so on again runs nothing the boxes' user changed", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  const marker = join(m.dir, "ran-as-host");
+  const on = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(on.status, 0, on.stderr);
+  tamper(plugin, marker);
+  const off = runSetup(m, libSetup(m), ["off"]);
+  assert.equal(off.status, 0, off.stderr);
+  assert.equal(
+    readFileSync(join(plugin, "box-mode", "checks.sh"), "utf8"),
+    readFileSync(join(ROOT, "box-mode", "checks.sh"), "utf8"),
+  );
+  assert.equal(
+    readFileSync(join(plugin, "server", "program-check.ts"), "utf8"),
+    readFileSync(join(ROOT, "server", "program-check.ts"), "utf8"),
+  );
+  const again = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(existsSync(marker), false);
+  assert.equal(
+    readFileSync(join(m.user, ".local", "lib", "paseo-box", "server", "program-check.ts"), "utf8"),
+    readFileSync(join(ROOT, "server", "program-check.ts"), "utf8"),
+  );
+});
+
+test("setup: on from a plugin folder made in box mode refuses with its sentence; a plugin installed anew after off runs", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  const marker = join(m.dir, "ran-as-host");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  // An update of the plugin in box mode: the daemon, as the boxes' user, writes a folder of its own.
+  const updated = pluginInHome(m, "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d");
+  tamper(updated, marker);
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  const calls = m.calls().length;
+  const r = runSetup(m, join(updated, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(r.status, REFUSED, r.stdout + r.stderr);
+  assert.match(r.stderr, HANDED);
+  assert.equal(existsSync(marker), false);
+  assert.deepEqual(m.calls().slice(calls), []);
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state")), false);
+  // Installed anew as the host user, after off: a folder box mode never handed over.
+  const anew = pluginInHome(m, "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f");
+  const on = runSetup(m, join(anew, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(on.status, 0, on.stderr);
+});
+
+test("setup: on from the plugin's folder refuses with its sentence when its version is no longer the one box mode put back", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  const manifest = join(plugin, "package.json");
+  writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/"version": "[^"]*"/, '"version": "99.0.0"'));
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  const r = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(r.status, REFUSED, r.stdout + r.stderr);
+  assert.match(r.stderr, HANDED);
+});
+
+test("setup: off closes a folder on the way to the plugin the boxes' user opened, and puts the plugin back", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  // Opened by the boxes' user: chown gives the folder back and keeps its mode.
+  const open = join(m.paseoHome, "plugins", "agent-vault");
+  chmodSync(open, 0o777);
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  assert.equal(lstatSync(open).mode & 0o022, 0);
+  const again = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(again.status, 0, again.stderr);
+});
+
+test("setup: on from a plugin installed anew below a folder the boxes' user left open refuses with its sentence", () => {
+  const m = machine();
+  // The plugin's own folder lies outside PASEO_HOME: off has nothing to put back, and leaves the folder as it is.
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  const open = join(m.paseoHome, "plugins");
+  mkdirSync(open);
+  chmodSync(open, 0o777);
+  assert.equal(setup(m, ["off"]).status, 0);
+  const anew = pluginInHome(m, "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f");
+  const r = runSetup(m, join(anew, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(r.status, REFUSED, r.stdout + r.stderr);
+  assert.match(
+    r.stderr,
+    new RegExp(
+      `^Box mode setup: the folder ${open} above the plugin was the boxes' user's and is not yours alone to change now; make it yours and run chmod go-w on it; nothing was changed\\.$`,
+      "m",
+    ),
+  );
+});
+
+test("setup: off notes a folder in PASEO_HOME the boxes' user closed, and what lies in it", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  const updated = pluginInHome(m, "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d");
+  const marker = join(m.dir, "ran-as-host");
+  tamper(updated, marker);
+  const closed = join(m.paseoHome, "plugins", "agent-vault", "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d");
+  chmodSync(closed, 0o000);
+  const off = runSetup(m, libSetup(m), ["off"]);
+  assert.equal(off.status, 0, off.stderr);
+  const r = runSetup(m, join(updated, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(r.status, REFUSED, r.stdout + r.stderr);
+  assert.match(r.stderr, HANDED);
+  assert.equal(existsSync(marker), false);
+});
+
+test("setup: off goes back when the boxes' user made the plugin's package.json a pipe", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  const pipe = join(plugin, "package.json");
+  rmSync(pipe);
+  assert.equal(spawnSync("mkfifo", [pipe]).status, 0);
+  // Output into a file, not a pipe: a reader left blocked on the pipe would keep the test waiting for its output.
+  const out = openSync(join(m.dir, "off.out"), "w");
+  const off = spawnSync(libSetup(m), ["off"], {
+    env: m.env,
+    timeout: 20_000,
+    killSignal: "SIGKILL",
+    stdio: ["ignore", out, out],
+  });
+  closeSync(out);
+  // Frees a reader still blocked on the pipe; without one, opening it fails at once (ENXIO).
+  try {
+    closeSync(openSync(pipe, constants.O_WRONLY | constants.O_NONBLOCK));
+  } catch {
+    // No reader left.
+  }
+  assert.equal(off.status, 0, readFileSync(join(m.dir, "off.out"), "utf8"));
+  assert.equal(m.calls().at(-1), `systemctl --user start ${OLD_UNIT}`);
+});
+
+test("setup: a folder name with a line break in PASEO_HOME notes no folder outside it as handed", () => {
+  const m = machine();
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  // Listed line by line, the name reads as the folder at the top of the repository's path, which is root's.
+  mkdirSync(`${m.paseoHome}/x\n/${ROOT.split("/")[1]}`, { recursive: true });
+  assert.equal(setup(m, ["off"]).status, 0);
+  const r = setup(m, onArgs(m));
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("setup: on, off and on again from the plugin's folder below a folder open to the group", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  chmodSync(join(m.paseoHome, "plugins"), 0o775);
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  const again = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(again.status, 0, again.stderr);
+});
+
+test("setup: on drops what off put back before it hands PASEO_HOME over again", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  const restored = join(m.user, ".local", "lib", "paseo-box", "restored");
+  assert.equal(existsSync(restored), true);
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  assert.equal(existsSync(restored), false);
+});
+
+test("setup: off puts the setup files back also into a plugin folder of another version, and on from it refuses", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  const manifest = join(plugin, "package.json");
+  writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/"version": "[^"]*"/, '"version": "99.0.0"'));
+  const marker = join(m.dir, "ran-as-host");
+  writeFileSync(join(plugin, "box-mode", "setup.sh"), `#!/bin/sh\n: > '${marker}'\n`);
+  assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
+  assert.equal(
+    readFileSync(join(plugin, "box-mode", "setup.sh"), "utf8"),
+    readFileSync(join(ROOT, "box-mode", "setup.sh"), "utf8"),
+  );
+  const r = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(r.status, REFUSED, r.stdout + r.stderr);
+  assert.match(r.stderr, HANDED);
+  assert.equal(existsSync(marker), false);
+});

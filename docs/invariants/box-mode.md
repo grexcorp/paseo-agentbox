@@ -412,7 +412,11 @@ again; when that fails too, it says so and keeps what `off` needs. `off` puts ba
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
 the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. It runs only from a folder
-no one but root and the host user can change, and going back runs Paseo's config change only from the copy in LIB. On a real host, the daemon after `on`
+no one but root and the host user can change, and going back runs Paseo's config change only from the copy in LIB.
+`off` puts the plugin's `box-mode/` and program check in `PASEO_HOME` back from the copies in LIB, closing the folders
+on the way, and notes every folder of `PASEO_HOME` as handed (none outside it, and none a reader of its package.json
+can hang on); setup runs from a handed plugin folder only as `off` put it back, at the version `on` copied, below no
+handed folder open to others, and refuses otherwise before it reads anything beside it. On a real host, the daemon after `on`
 runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
 as the host user with its data.
 
@@ -436,7 +440,17 @@ as the host user with its data.
   no copy in LIB yet, is refused with what to do about it", "setup: putting back after a failed start runs nothing
   from the plugin's folder, only the copy in LIB", "setup: off refuses, changing nothing, when Paseo was updated since
   the patch", "setup: off after Paseo was installed anew, unpatched, leaves it as it is and goes back", "setup: a
-  patch that fails halfway is put back" in `test/box-mode-setup.test.ts`
+  patch that fails halfway is put back", "setup: off puts the plugin's folder in PASEO_HOME back, so on again runs
+  nothing the boxes' user changed", "setup: on from a plugin folder made in box mode refuses with its sentence; a
+  plugin installed anew after off runs", "setup: on from the plugin's folder refuses with its sentence when its
+  version is no longer the one box mode put back", "setup: off closes a folder on the way to the plugin the boxes'
+  user opened, and puts the plugin back", "setup: on from a plugin installed anew below a folder the boxes' user left
+  open refuses with its sentence", "setup: off notes a folder in PASEO_HOME the boxes' user closed, and what lies in
+  it", "setup: off goes back when the boxes' user made the plugin's package.json a pipe", "setup: a folder name with a
+  line break in PASEO_HOME notes no folder outside it as handed", "setup: on, off and on again from the plugin's
+  folder below a folder open to the group", "setup: on drops what off put back before it hands PASEO_HOME over
+  again", "setup: off puts the setup files back also into a plugin folder of another version, and on from it
+  refuses" in `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
   `test/box-mode-apply-patch.test.ts`
 - "box mode setup: a data root below a folder the boxes' user may write is refused, nothing changed", "box mode
