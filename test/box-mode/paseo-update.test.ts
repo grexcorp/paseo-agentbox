@@ -9,7 +9,7 @@
 // else through, so a new Paseo release does not change this test (the nightly job paseo-upstream watches those).
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -60,13 +60,16 @@ const stages = () => readdirSync(prefix).filter((name) => name.startsWith(".pase
 const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });
 const serverVersion = () => daemon?.client.getLastServerInfoMessage()?.version ?? null;
 
-/** One line to the updater's socket as `uid` of the user namespace (the box's uid: NS_UID_OF_BOX_USER). */
-function askAs(uid: string, line: string): { status: number | null; out: string } {
+/**
+ * One line to the updater's socket as `uid` of the user namespace (the box's uid: NS_UID_OF_BOX_USER). Not blocking:
+ * the updater may ask the stand-in registry, which answers from this process.
+ */
+function askAs(uid: string, line: string): Promise<{ status: number | null; out: string }> {
   const script = `const c = require("node:net").connect(process.argv[1]); let b = "";
 c.on("data", (d) => (b += d)); c.on("end", () => process.stdout.write(b));
 c.on("error", (e) => { process.stdout.write(JSON.stringify({ error: e.code })); });
 c.end(process.argv[2]);`;
-  const r = spawnSync(
+  const child = spawn(
     "podman",
     [
       "unshare",
@@ -82,9 +85,15 @@ c.end(process.argv[2]);`;
       sock(),
       `${line}\n`,
     ],
-    { encoding: "utf8" },
+    { stdio: ["ignore", "pipe", "pipe"] },
   );
-  return { status: r.status, out: r.stdout + r.stderr };
+  let out = "";
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
+  return new Promise((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, out }));
+  });
 }
 
 /** A stand-in for the registry in front of the real one: names TO as `latest` of @getpaseo/cli, passes the rest. */
@@ -203,7 +212,7 @@ after(async () => {
   for (const dir of [prefix, lib, sockDir]) if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-test("box mode update: the updater runs as a unit with memory and task limits, its socket only the boxes' uid reaches", () => {
+test("box mode update: the updater runs as a unit with memory and task limits, its socket only the boxes' uid reaches", async () => {
   const limits = systemctl("show", "-p", "MemoryMax", "-p", "TasksMax", `${UNIT}.service`);
   assert.match(limits.stdout, /^MemoryMax=1610612736$/m);
   assert.match(limits.stdout, /^TasksMax=256$/m);
@@ -218,36 +227,43 @@ test("box mode update: the updater runs as a unit with memory and task limits, i
     { encoding: "utf8" },
   );
   assert.equal(host.stdout.trim(), "EACCES", "the host user, outside the namespace, may open the handed socket");
-  const other = askAs(String(Number(NS_UID_OF_BOX_USER) + 1), "ls");
+  const other = await askAs(String(Number(NS_UID_OF_BOX_USER) + 1), "ls");
   assert.match(other.out, /"error":"EACCES"/, `another uid of the namespace may open the socket: ${other.out}`);
-  const box = askAs(NS_UID_OF_BOX_USER, "ls");
+  const box = await askAs(NS_UID_OF_BOX_USER, "ls");
   const reply = JSON.parse(box.out) as { code: number; stdout: string };
   assert.equal(reply.code, 0, box.out);
   assert.match(reply.stdout, new RegExp(`"version":"${FROM.replaceAll(".", "\\.")}"`));
   assert.equal(systemctl("is-active", `${UNIT}.service`).stdout.trim(), "active", "the socket did not start the unit");
 });
 
-test("box mode update: the updater takes nothing but a version from the boxes' uid, nothing changes, no stage left", () => {
+test("box mode update: the updater takes nothing but a version from the boxes' uid, refuses each for its own reason, nothing changes, no stage left", async () => {
   const before = sha(allocator());
-  const lines = [
-    "install ../../evil",
-    "install file:/tmp/evil.tgz",
-    "install https://example.com/evil.tgz",
-    "install 1.2.3;touch /tmp/pwn",
-    "install latest --prefix /tmp",
-    "install @getpaseo/cli@1.0.0",
-    "install 0.22.2-nightly.20261219.1",
-    "install 0.18.0",
-    "install 0.21.0",
-    "install 99.0.0",
-    `install ${"9".repeat(200)}`,
-    "rm -rf /",
+  const notASpec = 'the updater installs only "latest" or a release x.y.z';
+  const notARequest = 'the updater takes only "ls" or "install <version>"';
+  // Each line with the reason it is refused for; one refused for another reason (a timeout) fails the test.
+  const lines: [string, string][] = [
+    ["install ../../evil", notASpec],
+    ["install file:/tmp/evil.tgz", notASpec],
+    ["install https://example.com/evil.tgz", notASpec],
+    ["install 1.2.3;touch /tmp/pwn", notARequest],
+    ["install latest --prefix /tmp", notARequest],
+    ["install @getpaseo/cli@1.0.0", notASpec],
+    [
+      "install 0.22.2-nightly.20261219.1",
+      "Paseo 0.22.2-nightly.20261219.1 is a nightly, which this updater does not take",
+    ],
+    ["install 0.18.0", "Paseo 0.18.0 is older than 0.19.0, the oldest box mode fits"],
+    ["install 0.21.0", `Paseo 0.21.0 is older than the installed ${FROM}, no downgrade`],
+    ["install 99.0.0", "the registry names no Paseo 99.0.0 ("],
+    [`install ${"9".repeat(200)}`, "a request is longer than 64 bytes"],
+    ["rm -rf /", notARequest],
   ];
-  for (const line of lines) {
-    const r = askAs(NS_UID_OF_BOX_USER, line);
+  for (const [line, reason] of lines) {
+    const r = await askAs(NS_UID_OF_BOX_USER, line);
     const reply = JSON.parse(r.out) as { code: number; stderr: string };
     assert.equal(reply.code, 1, `${line}: ${r.out}`);
     assert.match(reply.stderr, /^Box mode: .*; nothing was changed\.\n$/, line);
+    assert.ok(reply.stderr.startsWith(`Box mode: ${reason}`), `${line}: ${reply.stderr}`);
   }
   assert.equal(installed(), FROM);
   assert.equal(sha(allocator()), before);

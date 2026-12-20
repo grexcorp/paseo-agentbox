@@ -308,8 +308,8 @@ at a time, a line of at most 64 bytes, a number of requests a minute.
   gets a refusal", "updater: a stage left by a stop in between is removed when it starts", "updater: a program of the
   install that leaves npm's process group holds neither the deadline nor the next request", "updater: connections left
   half-open after their answer do not use up the connection limit" in `test/box-mode-updater.test.ts`
-- "box mode update: the updater takes nothing but a version from the boxes' uid, nothing changes, no stage left",
-  "box mode update: the button with a patched allocator off the allowlist shows the refusal in one sentence, nothing
+- "box mode update: the updater takes nothing but a version from the boxes' uid, refuses each for its own reason,
+  nothing changes, no stage left", "box mode update: the button with a patched allocator off the allowlist shows the refusal in one sentence, nothing
   changes", "box mode update: the button updates through the unit, the daemon runs the patched new version, the
   starter starts it" in `test/box-mode/paseo-update.test.ts`
 

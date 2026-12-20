@@ -47,7 +47,8 @@ test fail is only for a new test that guards a rule, and only in the code that t
 
 When CI fails, reproduce the failure locally and fix it there. `npm test` names each failing test also as an error
 annotation of its job (`scripts/gh-annotations.mjs`), which the checks API returns where the job log cannot be read; for a red random test it also names the seed, the
-stress round and the first violation. Once a pull request is ready to merge, add follow-ups
+stress round and the first violation. `npm run test:box-mode` also names each test's time in one notice annotation
+(`scripts/gh-durations.mjs`). Once a pull request is ready to merge, add follow-ups
 as a new pull request rather than pushing to it.
 
 Everything on GitHub (issues, pull requests, comments, reports) is written in English, whatever language the

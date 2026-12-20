@@ -1,4 +1,4 @@
-// Run through `node --test` by test/gh-annotations.test.ts and test/file-lines.test.ts: a passing test, a failing one, and a failing subtest.
+// Run through `node --test` by test/gh-annotations.test.ts, test/gh-durations.test.ts and test/file-lines.test.ts: a passing test, a failing one, and a failing subtest.
 import { test } from "node:test";
 
 test("passes", () => {});

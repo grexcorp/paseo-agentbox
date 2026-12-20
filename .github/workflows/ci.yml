@@ -97,8 +97,9 @@ jobs:
   box-mode:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-26.04
-    # 14 minutes on a pull request since the update test installs Paseo twice from the registry.
-    timeout-minutes: 30
+    # About 4 minutes on a pull request, most of it the 3 minutes of the git test's fetch rounds; the run names each
+    # test's time in one notice annotation (scripts/gh-durations.mjs).
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
