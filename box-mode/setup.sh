@@ -173,7 +173,7 @@ for path in "$entry" "$server/dist/server/server/workspace-service-port-allocato
 done
 # The folders of node and paseo go on the daemon's PATH (paseo-daemon.sh), and the plugin's program check refuses every
 # start while a folder of that PATH, or one above it, is anyone's but root's or the host user's to write
-# (docs/invariants/boxes.md, B26).
+# (invariant B26).
 for program in node:"$node" paseo:"$paseo"; do
   path=$(dirname -- "${program#*:}")
   # The PATH entry itself: no sticky bit lets group or others write it (they could add a program of that name).
