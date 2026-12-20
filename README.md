@@ -75,8 +75,8 @@ also which agents are tested in it).
 
 In box mode the Paseo daemon runs as the boxes' user, so it reads and saves a box's files (0600 ones too) and runs
 nothing a box wrote; it needs no root. `box-mode/setup.sh on` moves a host into box mode in one call, as you, and
-`~/.local/lib/paseo-box/box-mode/setup.sh off` (the copy `on` makes) brings the old daemon back with its data, its
-config as before box mode and without its plugins, to install anew
+`~/.local/lib/paseo-box/box-mode/setup.sh off` (the copy `on` makes) brings the old daemon back with
+`PASEO_HOME` as it was before `on`, and puts the one of box mode aside
 ([Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#box-mode-set-up-and-back)). Your own
 `paseo` in a terminal keeps working through a wrapper setup links ahead of Paseo's
 ([Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#in-your-terminal-in-box-mode)).

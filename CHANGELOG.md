@@ -2,13 +2,12 @@
 
 ## Unreleased
 
-- Box mode: `setup.sh off` trusts nothing the daemon could write in `PASEO_HOME` while box mode was on. It puts
-  Paseo's `config.json`, the plugins' settings and the schedules back whole as `on` copied them (a change made in box
-  mode is lost), moves what box mode left of them and the plugins (`plugins/`) aside into
-  `PASEO_HOME/box-mode-left-<random>`, and drops from the config each plugin in `PASEO_HOME`: before, a provider's
-  command, a plugin's code or a schedule the boxes' user changed ran as the host user after `off`. The old daemon
-  starts without those plugins; `off` names the folder and the command to install them anew (Setup, "Box mode: set
-  up and back"; invariants BM21 and BM22).
+- Box mode: `setup.sh off` trusts nothing the daemon wrote in `PASEO_HOME` while box mode was on. `on` copies the
+  whole `PASEO_HOME` into `~/.local/lib/paseo-box` first (and refuses when there is no room for it), and `off` moves
+  `PASEO_HOME` as box mode left it aside whole, as `<PASEO_HOME>-box-mode-<date>-<random>`, and puts the copy back:
+  before, a provider's command, a plugin's code, an agent's MCP servers or a schedule the boxes' user changed ran as
+  the host user after `off`. What changed in box mode, its chats included, is only in the folder aside, which `off`
+  names (Setup, "Box mode: set up and back"; invariants BM21 and BM22).
 - Box mode: setup also turns Paseo's agent tools off (`paseoTools.enabled` false) for each provider it puts behind
   the wrap, and the starter refuses to start while a provider behind the wrap has them on: `list_agents`,
   `get_agent_activity` and `send_agent_prompt` reached every agent on the host from inside a box. A host set up
