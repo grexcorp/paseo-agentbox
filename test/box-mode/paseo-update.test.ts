@@ -236,7 +236,7 @@ test("box mode update: the updater takes nothing but a version from the boxes' u
     ["install ../../evil", notASpec],
     ["install file:/tmp/evil.tgz", notASpec],
     ["install https://example.com/evil.tgz", notASpec],
-    ["install 1.2.3;touch /tmp/pwn", notASpec],
+    ["install 1.2.3;touch /tmp/pwn", notARequest],
     ["install latest --prefix /tmp", notARequest],
     ["install @getpaseo/cli@1.0.0", notASpec],
     [
