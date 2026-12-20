@@ -501,13 +501,14 @@ without a log line and an action fails as *could not start*. With the variable s
 ### B28
 
 The box image of the built-in Podman way (`server/box-image.ts`). Its name is `localhost/paseo-agent-vault-box:` with
-the plugin version from `package.json` as the tag (characters a tag cannot hold become `-`), so a box is up to date
+the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
+characters a tag cannot hold become `-`), so a box is up to date
 exactly when its image is this one. The Containerfile is part of the server bundle and copies nothing of the host in.
 A build starts only through `agent-vault.boxes.image.build`, which the tab sends only from its build dialog, and
 answers at once: one build at a time (`busy`), none with a box command set (`unavailable`, the image is the host's) or
 once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
-for at most 30 minutes; Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
+for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
 log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null with
 a box command or without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null) and the
 latest build. The *Boxes* tab shows the image line (`imageLine`) only then, with its build button, which opens the
@@ -522,7 +523,8 @@ reason in plain words; while a build runs, the list is read every 2 s.
   as a job that ends done"
 - "B28: a failed build, one past its limit and one the plugin's stop ends each fail with a fixed reason, never Podman's
   output"
-- "B28: a second build while one runs is busy; without Podman the image line is null and a build cannot start"
+- "B28: a second build while one runs is busy; without Podman the image line is null and a build fails as could not
+  start"
 - "B28: with a box command set, the image comes from the host: no image line, no build, Podman never runs"
 - "B28: through the plugin, the boxes answer carries the image line and the build call starts the job"
 - "B28: the image line shows only in built-in mode with a list, says whether this version's image is built, and offers

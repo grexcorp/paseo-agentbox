@@ -6,6 +6,9 @@ import { STOPPED_WITH_PLUGIN } from "./box-actions";
  * exists and how its latest build went. The build itself: `server/box-image.ts`.
  */
 
+/** How long a build may take; then its process group is killed. The tab's texts say it from here. */
+export const IMAGE_BUILD_TIMEOUT_MS = 30 * 60_000;
+
 /** Where the image build is: under way, done (Podman ended 0) or failed (see `IMAGE_JOB_FAILURES`). */
 export const IMAGE_JOB_STATES = ["running", "done", "failed"] as const;
 

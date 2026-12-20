@@ -142,8 +142,8 @@ export class BoxCommand {
 
   /**
    * The built-in way: Podman's argv for `argv` (`server/podman-boxes.ts`), run as the box command is, and its answer in
-   * the box command's form. The list comes as the box command's list; the image check keeps Podman's exit code; an
-   * action and the build end 0 when Podman's did, else 1, and nothing Podman printed is kept. Podman not on the PATH is `unavailable`.
+   * the box command's form. The list comes as the box command's list; the image check and the build keep Podman's
+   * exit code; an action ends 0 when Podman's did, else 1, and nothing Podman printed is kept. Podman not on the PATH is `unavailable`.
    */
   private async runPodman(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
     const podman = podmanArgv(argv);
@@ -164,8 +164,9 @@ export class BoxCommand {
     const result = runResult(end, limits);
     if (!result.ok) return result;
     if (argv[0] === "ls") return result.code === 0 ? { ...result, stdout: boxListFromPodman(result.stdout) } : result;
-    // The image check's own code tells yes (0), no (1) and a failure (any other) apart; nothing printed is kept.
-    if (argv[0] === "image-exists") return { ok: true, code: result.code, stdout: "", stderr: "" };
+    // The image check's own code tells yes (0), no (1) and a failure (any other) apart, and the build's names in the
+    // log why it failed; nothing printed is kept.
+    if (forImage(argv)) return { ok: true, code: result.code, stdout: "", stderr: "" };
     return { ok: true, code: result.code === 0 ? 0 : 1, stdout: "", stderr: "" };
   }
 

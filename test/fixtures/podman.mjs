@@ -3,7 +3,7 @@
 // as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment). `ps` prints the file
 // $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it). `image exists TAG` ends 0 when TAG is a line of
 // $XDG_RUNTIME_DIR/podman-images, else 1. `build` prints a marker on both outputs and behaves by the file
-// $XDG_RUNTIME_DIR/podman-build: `fail` exit 1, `hang` never ends, else it copies the Containerfile its `--file=` names
+// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `hang` never ends, else it copies the Containerfile its `--file=` names
 // to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. Any other start prints the marker on both
 // outputs and behaves by how its last argument (the container) begins:
 //   agent-vault-refuse   exit 125, as Podman for a container it does not know
@@ -26,7 +26,7 @@ if (args[0] === "ps") {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);
   const behavior = (read("podman-build") ?? "").trim();
-  if (behavior === "fail") process.exitCode = 1;
+  if (behavior === "fail") process.exitCode = 125;
   else if (behavior === "hang") setInterval(() => undefined, 60_000);
   else {
     copyFileSync(option("file"), join(dir, "podman-built"));

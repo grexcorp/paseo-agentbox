@@ -6,11 +6,12 @@ import { join } from "node:path";
 import fc from "fast-check";
 import pkg from "../package.json" with { type: "json" };
 import { BoxCommand } from "../server/box-command";
-import { BOX_IMAGE, BoxImage, CONTAINERFILE, IMAGE_BUILD_TIMEOUT_MS, imageTag } from "../server/box-image";
+import { BOX_IMAGE, BoxImage, CONTAINERFILE, imageTag } from "../server/box-image";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
 import { IMAGE_JOB_FAILURES } from "../shared/box-image";
+import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { boxesRpc } from "../shared/rpc";
 import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
@@ -47,6 +48,8 @@ function parts(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
 }
 
 test("B28: the image name carries the plugin version, as a tag Podman takes", () => {
+  // The code's copy of the version is package.json's, so a release that raises one without the other fails here.
+  assert.equal(PLUGIN_VERSION, pkg.version);
   assert.equal(BOX_IMAGE, `localhost/paseo-agent-vault-box:${pkg.version}`);
   assert.equal(imageTag("2.0.0-rc.1"), "2.0.0-rc.1");
   assert.equal(imageTag("2.0.0+build.7"), "2.0.0-build.7");
@@ -118,7 +121,7 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
   await failing.image.settled();
   const failed = await failing.image.read();
   assert.deepEqual([failed?.job?.state, failed?.job?.reason, failed?.present], ["failed", "build failed", false]);
-  assert.deepEqual(failing.logs, ["box image: build: failed (exit 1)"]);
+  assert.deepEqual(failing.logs, ["box image: build: failed (exit 125)"]);
 
   writeFileSync(join(dir, "podman-build"), "hang");
   const late = parts(env(dir), 300);
@@ -142,7 +145,7 @@ test("B28: a failed build, one past its limit and one the plugin's stop ends eac
   }
 });
 
-test("B28: a second build while one runs is busy; without Podman the image line is null and a build cannot start", async () => {
+test("B28: a second build while one runs is busy; without Podman the image line is null and a build fails as could not start", async () => {
   const dir = runDir();
   writeFileSync(join(dir, "podman-build"), "hang");
   const { image, command } = parts(env(dir));
@@ -168,7 +171,6 @@ test("B28: with a box command set, the image comes from the host: no image line,
   assert.equal(image.job(), null);
   assert.deepEqual(runs(dir), []);
   assert.deepEqual(logs, []);
-  assert.ok(IMAGE_BUILD_TIMEOUT_MS === 30 * 60_000);
 });
 
 test("B28: through the plugin, the boxes answer carries the image line and the build call starts the job", async () => {

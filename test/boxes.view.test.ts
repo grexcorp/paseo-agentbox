@@ -60,7 +60,7 @@ import {
   type BoxJob,
 } from "../shared/box-actions";
 import { BOX_MEMORIES, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, MEMORY_SIZES, type Box } from "../shared/boxes";
-import { IMAGE_JOB_FAILURES } from "../shared/box-image";
+import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import { sourcesIn } from "./sources";
@@ -2297,7 +2297,11 @@ test("B28: the build dialog says what the build does and about how long it takes
   const dialog = imageBuildDialog();
   assert.equal(dialog.title, "Build the box image?");
   assert.equal(dialog.confirm, "Build Image");
-  for (const part of ["Podman", "Claude Code", "Codex", "internet", "10 to 20 minutes", "at most 30"]) {
+  const minutes = IMAGE_BUILD_TIMEOUT_MS / 60_000;
+  for (const part of ["Podman", "Claude Code", "Codex", "internet", "10 to 20 minutes", `at most ${minutes},`]) {
     assert.ok(dialog.text.includes(part), part);
   }
+  // The limit the tab names is the build's own, from its constant.
+  assert.ok(BOX_TEXTS.image.building.includes(`up to ${minutes} minutes`));
+  assert.ok(BOX_TEXTS.image.failed["timed out"].includes(`longer than ${minutes} minutes`));
 });

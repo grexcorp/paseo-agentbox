@@ -1019,7 +1019,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "STOPPED_WITH_PLUGIN",
       "boxActionArgv",
     ],
-    "shared/box-image.ts": ["BUILD_FAILED", "ImageJobFailure"],
+    "shared/box-image.ts": ["BUILD_FAILED", "IMAGE_BUILD_TIMEOUT_MS", "ImageJobFailure"],
     "shared/box-groups.ts": [
       "BoxGroup",
       "BoxGroups",

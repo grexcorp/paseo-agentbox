@@ -100,7 +100,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 ## Releasing
 
 1. Raise `version` in `package.json` (and `package-lock.json`, `npm version <x.y.z> --no-git-tag-version`) and
-   add a section to `CHANGELOG.md`, in a pull request.
+   `PLUGIN_VERSION` in `shared/plugin-version.ts` (the box image's tag; a test holds the two equal), and add a
+   section to `CHANGELOG.md`, in a pull request.
 2. After the merge, tag the merge commit `v<x.y.z>` and create a GitHub release from it.
 3. The tag runs `.github/workflows/publish.yml`: `npm run check`, then `npm stage publish` through npm's trusted
    publishing (no token). A maintainer approves the staged version on npmjs.com (*Staged Packages*, 2FA); only

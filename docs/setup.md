@@ -231,12 +231,13 @@ command (the file and every `PATH` folder, see [What rights it needs](#box-overv
   Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. A line *Box image* above the list says
   whether the image of this plugin version is built; its button *Build Image…* (or *Build Again…*) asks first, saying
   what the build does and how long it takes, and only then builds. The build runs as a job of at most 30 minutes
-  (usually 10 to 20): the plugin writes the Containerfile into `box-image/` of its data folder
-  (`$PASEO_HOME/plugin-data/agent-vault`) and runs `podman build --no-cache --pull=newer` there, with the variables
+  (usually 10 to 20): the plugin writes the Containerfile into `box-image/` of its
+  [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
   above only, so the base system and the tools come from the internet directly (an HTTP proxy in the daemon's
   environment is not passed on). One build runs at a time; boxes and agents keep running meanwhile. A failed build
   shows one fixed reason (failed, took too long, stopped, could not start); Podman's output is not shown or logged.
-  No registry and no image from CI: the image is built on this computer only. The exact calls: invariant B28.
+  No registry and no image from CI: the image is built on this computer only. A build again leaves the earlier
+  image behind without a name; `podman image prune` removes it. The exact calls: invariant B28.
 - **Up to date** means the box runs the image of this plugin version: its name is
   `localhost/paseo-agent-vault-box:<plugin version>`, so after an update of the plugin every box shows *Update
   available* until it is set up again from the new image.

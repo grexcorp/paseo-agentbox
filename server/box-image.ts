@@ -1,7 +1,13 @@
 import { isAbsolute, join } from "node:path";
-import pkg from "../package.json" with { type: "json" };
 import { STOPPED_WITH_PLUGIN, type BoxActionAnswer } from "../shared/box-actions";
-import { BUILD_FAILED, type BoxImageLine, type ImageJob, type ImageJobFailure } from "../shared/box-image";
+import {
+  BUILD_FAILED,
+  IMAGE_BUILD_TIMEOUT_MS,
+  type BoxImageLine,
+  type ImageJob,
+  type ImageJobFailure,
+} from "../shared/box-image";
+import { PLUGIN_VERSION } from "../shared/plugin-version";
 import type { BoxCommand, RunFailure, RunResult } from "./box-command";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
@@ -40,7 +46,7 @@ export function imageTag(version: string): string {
 }
 
 /** The image of this plugin version: the one the build makes and a box is up to date with (`imageCurrent`). */
-export const BOX_IMAGE = `localhost/paseo-agent-vault-box:${imageTag(pkg.version)}`;
+export const BOX_IMAGE = `localhost/paseo-agent-vault-box:${imageTag(PLUGIN_VERSION)}`;
 
 /** The box command's argv for the image check; only the built-in way answers it (`server/podman-boxes.ts`). */
 export const IMAGE_EXISTS_ARGV = Object.freeze(["image-exists"] as const);
@@ -69,8 +75,6 @@ export function podmanImageArgv(argv: typeof IMAGE_EXISTS_ARGV | ImageBuildArgv)
   ]);
 }
 
-/** How long a build may take; then its process group is killed. */
-export const IMAGE_BUILD_TIMEOUT_MS = 30 * 60_000;
 /** How long the image check may take. */
 export const IMAGE_CHECK_TIMEOUT_MS = 5_000;
 /** The most read of the build's output, only to drain it; it is never kept. */

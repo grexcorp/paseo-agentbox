@@ -68,8 +68,8 @@ environment names lists and manages the boxes
 ([Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#box-overview-optional) has the
 contract); without one, the plugin lists its own rootless Podman boxes and builds their image from its own
 Containerfile after asking
-([Built-in boxes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#built-in-boxes-no-box-command)).
-In the plugin's image, Claude Code and Codex are tested; other providers are untested.
+([Built-in boxes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#built-in-boxes-no-box-command),
+also which agents are tested in it).
 
 ## Paseo CLI in box mode
 

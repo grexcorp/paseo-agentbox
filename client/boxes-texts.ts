@@ -1,5 +1,5 @@
 import { NO_BOX, STOPPED_WITH_PLUGIN, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
-import { BUILD_FAILED, type ImageJobFailure } from "../shared/box-image";
+import { BUILD_FAILED, IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
 import type { StarterLine } from "../shared/rpc";
@@ -12,6 +12,9 @@ import { asWritten } from "./ui-texts";
  */
 
 const quoted = (name: string) => `“${name}”`;
+
+/** The longest an image build may take, in minutes, from its constant. */
+const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
 
 /** What setting a box up again keeps and what it takes away. */
 const KEEPS = "Your files and chats stay. Programs you installed yourself inside the box are removed.";
@@ -61,13 +64,13 @@ export const BOX_TEXTS = {
     label: "Box image",
     present: "Built for this plugin version. Boxes set up from now on use it.",
     missing: "Not built yet. Boxes on this computer start from it.",
-    unknown: "Podman couldn't say whether it is built. The daemon log may say why.",
-    building: "Building. This can take up to 30 minutes; boxes and agents keep running meanwhile.",
+    unknown: "Podman couldn't say whether it is built. Refresh to check again.",
+    building: `Building. This can take up to ${BUILD_MINUTES} minutes; boxes and agents keep running meanwhile.`,
     /** Why the last build failed, in plain words, by its fixed reason. */
     failed: {
       [BUILD_FAILED]:
         "The last build didn't work. Check the internet connection and the free disk space, then try again.",
-      "timed out": "The last build took longer than 30 minutes and was stopped. Try again.",
+      "timed out": `The last build took longer than ${BUILD_MINUTES} minutes and was stopped. Try again.`,
       "ended by a signal": "The last build was stopped before it finished. Try again.",
       [STOPPED_WITH_PLUGIN]: "The last build was stopped before it finished. Try again.",
       "could not start": "The last build couldn't start. The daemon log says why.",
@@ -78,7 +81,7 @@ export const BOX_TEXTS = {
     title: "Build the box image?",
     what:
       "Podman builds the image boxes start from, on this computer: it downloads a Node base system, Git, Claude Code and Codex from the internet and puts them together. " +
-      "This takes about 10 to 20 minutes, at most 30, and a few GB of disk space. Boxes and agents keep running meanwhile.",
+      `This takes about 10 to 20 minutes, at most ${BUILD_MINUTES}, and a few GB of disk space. Boxes and agents keep running meanwhile.`,
     confirm: "Build Image",
     /** A refused build call, one sentence. */
     refusals: {
