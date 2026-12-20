@@ -210,6 +210,13 @@ while IFS=' ' read -r option file; do
 $home
 $root_list
 CLOSED
+  path=$file
+  while :; do
+    alone_to_change "$path" ||
+      refuse "Box mode: $option $file is not root's or the host user's alone to change; nothing was started."
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
 done <<OWN
 $own_files
 OWN

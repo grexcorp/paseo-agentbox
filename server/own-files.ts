@@ -6,6 +6,7 @@ import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { boxHomesFolder, dataRoots, mountable, podmanOwnReadArgv } from "./podman-boxes";
+import { checkProgram } from "./program-check";
 import { wallMs } from "./time";
 
 /*
@@ -167,7 +168,7 @@ export class OwnFiles {
     for (const folder of await Promise.all(closed.map((c) => realpath(c).catch(() => resolve(c))))) {
       if (path === folder || path.startsWith(`${folder}/`)) return "lies in Paseo's home or the plugin's data folder";
     }
-    const check = { ok: true } as const;
+    const check = await checkProgram({ program: path, uid: process.getuid?.() });
     if (!check.ok) {
       if (check.kind === "notFound") return "is not there";
       return check.path === path ? check.reason : `${check.path} ${check.reason}`;
