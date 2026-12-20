@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Box mode: `setup.sh on` refuses, before it changes anything, when Paseo's config sets no `worktrees.root` or that
+  folder lies in `PASEO_HOME` (also through a link or bind mount): `off` moves `PASEO_HOME` aside, and the worktrees
+  with it. It also refuses, naming it, a file or folder in `PASEO_HOME` it cannot read: before, the copy failed only
+  after the old unit was stopped. `off` says when the folder it moved aside holds the clear-text credential copies,
+  to delete it once nothing in it is needed (Setup, "Box mode: set up and back"; invariant BM21; Limits, a schedule
+  due in box mode runs once after `off`).
 - Box mode: `setup.sh off` trusts nothing the daemon wrote in `PASEO_HOME` while box mode was on. `on` copies the
   whole `PASEO_HOME` into `~/.local/lib/paseo-box` first (and refuses when there is no room for it), and `off` moves
   `PASEO_HOME` as box mode left it aside whole, as `<PASEO_HOME>-box-mode-<date>-<random>`, and puts the copy back:

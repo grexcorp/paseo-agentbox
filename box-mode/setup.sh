@@ -165,6 +165,9 @@ STAT
     systemctl --user start "$old_unit"
     [ -z "$aside" ] ||
       printf '%s\n' "PASEO_HOME is as before box mode; PASEO_HOME as box mode left it lies in $aside, the chats of box mode only there; the boxes' user could have changed anything in it, so copy nothing of it back unchecked."
+    # The credential files setup-config.mjs copied into PASEO_HOME, in clear text, go aside with it.
+    [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
+      printf '%s\n' "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
     rm -rf -- "$state" "$lib/server" "$lib/box-mode"
   }
@@ -340,6 +343,11 @@ STAT
   [ -w "$(dirname -- "$home")" ] || no "you cannot write the folder $(dirname -- "$home") above PASEO_HOME, where off moves it aside"
   [ "$(stat -c %d -- "$home")" = "$(stat -c %d -- "$(dirname -- "$home")")" ] ||
     no "PASEO_HOME $home is a mount point, which off cannot move aside"
+  # `on` copies PASEO_HOME whole (cp -a) only after the old unit stopped: every file and folder in it must be yours to
+  # read (and each folder to pass) now. Links, pipes and sockets cp makes anew without reading them.
+  unreadable=$(find "$home" \( -type f ! -readable -o -type d ! \( -readable -a -executable \) \) -print -quit 2>/dev/null) || :
+  [ -z "$unreadable" ] ||
+    no "cannot read $unreadable in PASEO_HOME, which on copies whole; make it readable (chmod u+r, a folder u+rx) or remove it"
   size=$(du -s -B1 -- "$home" 2>/dev/null) || no "cannot read all of PASEO_HOME $home to copy it"
   size=${size%%[!0-9]*}
   path=$lib
@@ -385,8 +393,22 @@ STAT
       path=$(dirname -- "$path")
     done
   done
-  # Paseo's config and the plugin's settings as `on` will read them.
-  "$node" "$here/setup-config.mjs" check --home "$home"
+  # Paseo's config and the plugin's settings as `on` will read them, and the folder Paseo makes worktrees in.
+  worktrees=$("$node" "$here/setup-config.mjs" check --home "$home")
+  # Without worktrees.root Paseo makes worktrees in PASEO_HOME, which `off` moves aside: the worktrees, also those made
+  # in box mode, must lie outside it, also not through a second path: the path with every link resolved (a link on the
+  # way may lead into a folder in PASEO_HOME), then device and inode (a bind mount) from the folder, or the first one
+  # above it that exists, up to /.
+  [ -n "$worktrees" ] ||
+    no "Paseo's config sets no worktrees.root, so Paseo makes worktrees in PASEO_HOME $home, which off moves aside; set worktrees.root to a folder outside it"
+  path=$(realpath -m -- "$worktrees")
+  while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
+  while :; do
+    [ "$(stat -L -c %d:%i -- "$path")" != "$home_id" ] ||
+      no "the worktrees root $worktrees (worktrees.root in Paseo's config) lies in PASEO_HOME $home, which off moves aside; set worktrees.root to a folder outside it"
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
   # The CLI wrapper's link takes the place of nothing of yours.
   if [ -e "$bin/paseo" ] || [ -L "$bin/paseo" ]; then
     [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ] ||
@@ -503,8 +525,6 @@ STAT
     --creds "$home/box-mode-credentials" $(for id in $providers; do printf ' --provider %s' "$id"; done)
 
   step="hand PASEO_HOME to the boxes' user"
-  # From here on `off` notes PASEO_HOME's folders as the boxes' user's and puts the plugin's folder back.
-  : >"$state/handed"
   podman unshare chown -R -h "$box_uid:$box_gid" "$home"
 
   step="start box mode"

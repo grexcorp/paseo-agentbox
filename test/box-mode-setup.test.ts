@@ -112,8 +112,11 @@ exit 0
   symlinkSync(paseo, join(prefix, "bin", "paseo"));
   const paseoHome = join(user, ".paseo");
   mkdirSync(join(paseoHome, "plugin-settings", "agent-vault"), { recursive: true });
-  writeFileSync(join(paseoHome, "config.json"), JSON.stringify({ version: 1, daemon: { listen: "127.0.0.1:1" } }));
   const data = join(dir, "data");
+  writeFileSync(
+    join(paseoHome, "config.json"),
+    JSON.stringify({ version: 1, daemon: { listen: "127.0.0.1:1" }, worktrees: { root: join(data, "worktrees") } }),
+  );
   const projects = join(data, "projects");
   const boxHomes = join(data, "box-homes");
   mkdirSync(projects, { recursive: true });
@@ -506,6 +509,52 @@ refuses(
     return [...args, "--root", inHome];
   },
 );
+/** `m`'s Paseo config with `worktrees` in place of its own (undefined: none). */
+function setWorktrees(m: Machine, worktrees: { root: string } | undefined): void {
+  const value = JSON.parse(config(m)) as Record<string, unknown>;
+  value.worktrees = worktrees;
+  writeFileSync(join(m.paseoHome, "config.json"), JSON.stringify(value));
+}
+refuses(
+  "a Paseo config without worktrees.root",
+  /^Box mode setup: Paseo's config sets no worktrees\.root, so Paseo makes worktrees in PASEO_HOME \S+, which off moves aside; set worktrees\.root to a folder outside it; nothing was changed\.$/m,
+  (m) => setWorktrees(m, undefined),
+);
+refuses(
+  "a worktrees.root in PASEO_HOME",
+  /^Box mode setup: the worktrees root \S+\/\.paseo\/wt \(worktrees\.root in Paseo's config\) lies in PASEO_HOME \S+, which off moves aside; set worktrees\.root to a folder outside it; nothing was changed\.$/m,
+  (m) => setWorktrees(m, { root: "wt" }),
+);
+refuses(
+  "a worktrees.root of ~, the box mode daemon's HOME, which is PASEO_HOME",
+  /^Box mode setup: the worktrees root \S+\/\.paseo\/worktrees \(worktrees\.root in Paseo's config\) lies in PASEO_HOME \S+, which off moves aside; set worktrees\.root to a folder outside it; nothing was changed\.$/m,
+  (m) => setWorktrees(m, { root: "~/worktrees" }),
+);
+refuses(
+  "a worktrees.root reaching PASEO_HOME through a second path",
+  /^Box mode setup: the worktrees root \S+\/home-link\/worktrees \(worktrees\.root in Paseo's config\) lies in PASEO_HOME \S+, which off moves aside; set worktrees\.root to a folder outside it; nothing was changed\.$/m,
+  (m) => {
+    symlinkSync(m.paseoHome, join(m.dir, "home-link"));
+    setWorktrees(m, { root: join(m.dir, "home-link", "worktrees") });
+  },
+);
+refuses(
+  "a worktrees.root below a link to a folder in PASEO_HOME",
+  /^Box mode setup: the worktrees root \S+\/sub-link\/wt \(worktrees\.root in Paseo's config\) lies in PASEO_HOME \S+, which off moves aside; set worktrees\.root to a folder outside it; nothing was changed\.$/m,
+  (m) => {
+    mkdirSync(join(m.paseoHome, "sub"));
+    symlinkSync(join(m.paseoHome, "sub"), join(m.dir, "sub-link"));
+    setWorktrees(m, { root: join(m.dir, "sub-link", "wt") });
+  },
+);
+refuses(
+  "a file in PASEO_HOME it cannot read",
+  /^Box mode setup: cannot read \S+\/\.paseo\/agents\/closed\.json in PASEO_HOME, which on copies whole; make it readable \(chmod u\+r, a folder u\+rx\) or remove it; nothing was changed\.$/m,
+  (m) => {
+    mkdirSync(join(m.paseoHome, "agents"));
+    writeFileSync(join(m.paseoHome, "agents", "closed.json"), "{}", { mode: 0o000 });
+  },
+);
 refuses(
   "a credential file it cannot read",
   /^Box mode setup: cannot read the credential file \/nonexistent\/id; nothing was changed\.$/m,
@@ -798,4 +847,26 @@ test("setup: a failed on after PASEO_HOME was handed over moves it aside too and
   assert.notEqual(r.status, 0);
   assert.equal(config(m), before);
   asideOf(m, { stdout: r.stderr, stderr: "" });
+});
+
+test("setup: off says the folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed", () => {
+  const m = machine();
+  const credential = join(m.user, "client-id");
+  writeFileSync(credential, "the client id\n", { mode: 0o600 });
+  writeFileSync(
+    join(m.paseoHome, "plugin-settings", "agent-vault", "agent-vault.json"),
+    JSON.stringify({ version: 1, values: { clientIdFile: credential } }),
+  );
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  const off = setup(m, ["off"]);
+  assert.equal(off.status, 0, off.stderr);
+  const aside = asideOf(m, off);
+  const copies = join(aside, "box-mode-credentials");
+  assert.equal(readFileSync(join(copies, "clientIdFile-client-id"), "utf8"), "the client id\n");
+  assert.ok(
+    off.stdout.includes(
+      `${aside} holds clear-text copies of the credentials (${copies}); delete it once nothing in it is needed.\n`,
+    ),
+    off.stdout,
+  );
 });

@@ -110,6 +110,9 @@ In box mode, files attached in the app do not reach a built-in box: Paseo 0.21.6
 `<PASEO_HOME>/uploads` (`file-upload/index.js` of `@getpaseo/server`, no setting for another folder), and boxes never
 mount `PASEO_HOME` (docs/setup.md, "Box mode: built-in boxes").
 
+After box mode's `setup.sh off`, schedules come back as `on` copied them, with their `nextRunAt` from before `on`: a
+run that fell due while box mode was on runs once after `off` (docs/setup.md, "Box mode: set up and back").
+
 In box mode, checking a pull request out into a worktree does not work: Paseo needs the GitHub CLI (`gh`) for it,
 and the git wrapper allows no transport (docs/security.md, "Box mode: Paseo's own Git").
 
