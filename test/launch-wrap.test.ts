@@ -42,6 +42,7 @@ import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
 import { boxFixture, nodeFolder, podmanFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
 import { BUILT_IN_REFUSED, OWN_STARTER_SOURCE, wrapEnvNames } from "../server/own-starter";
+import { holderOf } from "../server/box-lock";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { transcriptsSlug } from "../server/built-in-boxes";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -713,7 +714,7 @@ test("LW3: in built-in mode the first starts of a project without its box start 
   ] as const) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "agent-vault-a", hook);
-    assert.equal(readFileSync(mark, "utf8"), String(process.pid), `the starter finds the job's mark: ${hook}`);
+    assert.equal(readFileSync(mark, "utf8"), holderOf(process.pid), `the starter finds the job's mark: ${hook}`);
   }
   const { jobs } = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
   assert.deepEqual(

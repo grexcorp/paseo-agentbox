@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
-import { CREATE_MISSING, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
+import { CREATE_MISSING, CREATING_FILE, holderOf, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
@@ -539,14 +539,14 @@ test("B29: a project folder whose name Claude would shorten gets no history link
   assert.ok(!existsSync(w.historyLink(web)));
 });
 
-test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a session that is gone counts for nothing", async () => {
+test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a session that is gone, or whose pid a process of another start time has now, counts for nothing", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   const sessions = join(w.dataDir, "boxes", "web", SESSIONS_FOLDER);
   mkdirSync(sessions, { recursive: true });
   // This test's own process stands for an own starter that holds the box.
-  writeFileSync(join(sessions, String(process.pid)), "");
+  writeFileSync(join(sessions, String(process.pid)), holderOf(process.pid)!);
   w.podmanRuns();
   for (const request of [
     { action: "renew", name: "web" },
@@ -562,17 +562,27 @@ test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete a
   assert.ok(w.logs.includes(`box action: stop web: in use`), w.logs.join(" | "));
   // Create Box and Start take nothing alone.
   assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
-  // A session whose process is gone: its file goes, and the job runs.
+  // A session whose process is gone, or whose pid a live process of another start time has now (a starter killed
+  // hard, its pid used again), or a file without a start time: each file goes, and the job runs.
   const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
   rmSync(join(sessions, String(process.pid)));
-  writeFileSync(join(sessions, gone.stdout), "");
-  w.podmanRuns();
-  assert.equal((await w.act({ action: "stop", name: "web" })).state, "done");
-  assert.deepEqual(w.podmanRuns(), [["stop", containerName("web")]]);
-  assert.deepEqual(readdirSync(sessions), []);
+  for (const [name, content] of [
+    [gone.stdout, `${gone.stdout} 1`],
+    [String(process.pid), `${process.pid} 1`],
+    [String(process.pid), ""],
+  ] as const) {
+    // An entry no starter made, here a folder, counts for nothing either and never blocks the job.
+    mkdirSync(join(sessions, "777"), { recursive: true });
+    writeFileSync(join(sessions, name), content);
+    w.podmanRuns();
+    assert.equal((await w.act({ action: "stop", name: "web" })).state, "done", content);
+    assert.deepEqual(w.podmanRuns(), [["stop", containerName("web")]], content);
+    assert.deepEqual(readdirSync(sessions), ["777"], content);
+    rmSync(join(sessions, "777"), { recursive: true });
+  }
 });
 
-test("B32: while Set Up Again runs, the box's job file names the daemon, so no own starter goes in; it goes with the job", async () => {
+test("B32: while Set Up Again runs, the box's job file names the daemon by pid and start time, so no own starter goes in; it goes with the job", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -580,7 +590,7 @@ test("B32: while Set Up Again runs, the box's job file names the daemon, so no o
   assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
   const job = join(w.dataDir, "boxes", "web", JOB_FILE);
   await until(() => existsSync(job), "the job file is written");
-  assert.equal(readFileSync(job, "utf8"), String(process.pid));
+  assert.equal(readFileSync(job, "utf8"), holderOf(process.pid));
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
   assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
@@ -1551,7 +1561,7 @@ test("B33: the tab's New Box never makes the neutral box without a project", asy
   assert.deepEqual(w.podmanRuns(), []);
 });
 
-test("B33: a creation marks the box while it runs and leaves `missing` when it fails; Delete Box without data marks it missing, with data the mark goes", async () => {
+test("B33: a creation marks the box with the daemon's pid and start time while it runs and leaves `missing` when it fails; Delete Box without data marks it missing, with data the mark goes", async () => {
   const w = world();
   w.project("web");
   const mark = join(w.dataDir, "boxes", "web", CREATING_FILE);
@@ -1568,7 +1578,7 @@ test("B33: a creation marks the box while it runs and leaves `missing` when it f
     return w.projects;
   };
   assert.deepEqual(await w.actions.ensure("web", "prj_web", slow), { ok: true });
-  assert.equal(readFileSync(mark, "utf8"), String(process.pid));
+  assert.equal(readFileSync(mark, "utf8"), holderOf(process.pid));
   assert.deepEqual(await w.actions.ensure("web", "prj_web", slow), { ok: true });
   assert.deepEqual(w.actions.start({ action: "stop", name: "web" }), { ok: false, reason: "busy" });
   release();
