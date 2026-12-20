@@ -2,8 +2,8 @@
 
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
-`box-mode/check-starter.mjs`, `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/paseo-box-updater.socket`,
-`box-mode/paseo-box-updater.service`
+`box-mode/check-starter.mjs`, `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
+`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -325,6 +325,7 @@ user's unit with memory and task limits.
 **Test:**
 
 - "npm shim: Paseo's ls and install go to the updater as one line each, its answer is npm's output and exit code",
+  "npm shim: a version with backslashes reaches the updater unchanged, as its own line",
   "npm shim: the updater's refusal reaches Paseo as npm's error and exit code", "npm shim: every other npm call runs
   the next npm on PATH unchanged, with its exit code", "npm shim: without BOX_MODE_UPDATE_SOCKET, Paseo's install
   runs the next npm on PATH unchanged", "npm shim: an updater that is not reachable fails visibly, the real npm not

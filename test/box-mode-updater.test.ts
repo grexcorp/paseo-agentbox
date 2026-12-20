@@ -241,6 +241,7 @@ test("updater: anything but ls and a version ends with code 1, a sentence, nothi
     ["install https://example.com/evil.tgz", /only "latest" or a release/],
     ["install 1.2.3;touch /tmp/pwn", /takes only "ls" or "install <version>"/],
     ["install 1.2.3;id", /only "latest" or a release/],
+    ["install lat\\0145st", /only "latest" or a release/],
     ["install latest --prefix /tmp", /takes only "ls" or "install <version>"/],
     ["install @getpaseo/cli@1.0.0", /only "latest" or a release/],
     ["install 0.22.2-nightly.20261219.1", /is a nightly/],

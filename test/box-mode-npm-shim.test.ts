@@ -87,6 +87,17 @@ test("npm shim: Paseo's ls and install go to the updater as one line each, its a
   assert.equal(realArgs(s.log), null, "the real npm ran");
 });
 
+test("npm shim: a version with backslashes reaches the updater unchanged, as its own line", async () => {
+  const s = await setup();
+  for (const spec of ["lat\\0145st", "1.0\\c.0", "\\n"]) {
+    s.lines.length = 0;
+    const r = await npm(["install", "-g", `@getpaseo/cli@${spec}`, "--prefix", "/opt/paseo"], s.dir, s.socket);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(s.lines, [`install ${spec}\n`], spec);
+  }
+  assert.equal(realArgs(s.log), null, "the real npm ran");
+});
+
 test("npm shim: the updater's refusal reaches Paseo as npm's error and exit code", async () => {
   const s = await setup({ code: 1, stdout: "", stderr: "Box mode: no; nothing was changed.\n" });
   const r = await npm(PASEO_INSTALL, s.dir, s.socket);
