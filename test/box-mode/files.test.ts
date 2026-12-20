@@ -282,21 +282,25 @@ test("box mode: a link the box puts in its transcripts' folder leads neither a r
     config: asBox(config),
   };
   // Each way the box can point the daemon's path elsewhere: the transcript, its folder, and `.claude` above them.
-  const cases: { name: string; swap: string; back: string }[] = [
+  // `writes`: the transcript a rewind appends to, and a new one (a fork) where the box replaced a folder on the way.
+  const cases: { name: string; swap: string; back: string; writes: string[] }[] = [
     {
       name: "a link in place of the transcript, to the daemon's own config",
       swap: `mv ${folder}/s.jsonl ${folder}/s.keep && ln -s ${config} ${folder}/s.jsonl`,
       back: `rm ${folder}/s.jsonl && mv ${folder}/s.keep ${folder}/s.jsonl`,
+      writes: ["s.jsonl"],
     },
     {
       name: "a link in place of the transcripts' folder, to one outside every data root",
       swap: `mv ${folder} ${folder}.keep && ln -s ${outside}/projects/${slugOf()} ${folder}`,
       back: `rm ${folder} && mv ${folder}.keep ${folder}`,
+      writes: ["s.jsonl", "new.jsonl"],
     },
     {
       name: "a link in place of .claude, to a folder outside every data root",
       swap: `mv ${BOX_HOME}/.claude ${BOX_HOME}/.claude.keep && ln -s ${outside} ${BOX_HOME}/.claude`,
       back: `rm ${BOX_HOME}/.claude && mv ${BOX_HOME}/.claude.keep ${BOX_HOME}/.claude`,
+      writes: ["s.jsonl", "new.jsonl"],
     },
   ];
   for (const c of cases) {
@@ -305,7 +309,7 @@ test("box mode: a link the box puts in its transcripts' folder leads neither a r
       const read = readAsDaemon(`${link}/s.jsonl`);
       assert.notEqual(read.status, 0, `${c.name}: the daemon read ${JSON.stringify(read.stdout)}`);
       assert.match(read.stderr, /symbolic links/i, `${c.name}: ${read.stderr}`);
-      for (const file of ["s.jsonl", "new.jsonl"]) {
+      for (const file of c.writes) {
         const write = appendAsDaemon(`${link}/${file}`);
         assert.notEqual(write.status, 0, `${c.name}: the daemon wrote ${file} through the box's link`);
         assert.match(write.stderr, /symbolic links/i, `${c.name}: ${write.stderr}`);

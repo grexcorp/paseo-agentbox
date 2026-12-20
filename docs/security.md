@@ -76,7 +76,7 @@ In box mode ([Setup](setup.md#box-mode-built-in-boxes), invariants B29 and BM18)
 `PASEO_HOME`, so no box reaches the daemon's configuration or the plugin's data, and no box gets another box's home:
 the box homes' folder is a data root of its own, apart from the others, and Paseo's git may not write there. The
 starter mounts it, as every data root, with `nosymfollow` for the daemon, so Paseo follows no link a box puts into
-its home: there the boundary of the history link above is closed, for a read and a rewind alike (BM19).
+its home: there the boundary of the history link above is closed.
 
 <a id="box-command-check"></a>
 
