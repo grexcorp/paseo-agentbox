@@ -67,15 +67,16 @@ tokens. The preview port is published on `127.0.0.1` only.
 no right and no link; the Git identity it writes again goes in from inside the box, as two arguments to
 `git config --global`, so the plugin never writes into a home the box's user has had (invariant B30).
 
-The history link is a boundary of Stage 1, as on agentbox: the daemon user's `~/.claude/projects/<folder name>`
-points into the box's home, which the box's user owns, so the box can put a link of its own there, and Paseo then
-reads (and on a rewind writes) where that link points, as the daemon user.
+The history link is a boundary of Stage 1 in built-in mode without box mode, as on agentbox, and closed in box mode
+(below, invariant BM19): the daemon user's `~/.claude/projects/<folder name>` points into the box's home, which the
+box's user owns, so the box can put a link of its own there, and without box mode Paseo then reads (and on a rewind
+writes) where that link points, as the daemon user.
 
 In box mode ([Setup](setup.md#box-mode-built-in-boxes), invariants B29 and BM18) no box mounts anything in
 `PASEO_HOME`, so no box reaches the daemon's configuration or the plugin's data, and no box gets another box's home:
 the box homes' folder is a data root of its own, apart from the others, and Paseo's git may not write there. The
 starter mounts it, as every data root, with `nosymfollow` for the daemon, so Paseo follows no link a box puts into
-its home: there the boundary of the history link above is closed.
+its home: there the boundary of the history link above is closed, for a read and a rewind alike (BM19).
 
 <a id="box-command-check"></a>
 

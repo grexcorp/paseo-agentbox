@@ -6,15 +6,19 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { listAsBox, PASEO, STARTER, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
+import { BOX_HOME } from "../../server/podman-boxes";
+import { transcriptsSlug } from "../../server/built-in-boxes";
+import { daemonPids, listAsBox, sh, PASEO, STARTER, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const CLI_WRAPPER = join(ROOT, "box-mode", "paseo-cli.sh");
 const RACE_SAVES = 3000;
 /** The starter the unit names: root's, but the daemon's PATH holds the checkout's box-mode/bin, which is not. */
 const BOX_STARTER = "/usr/bin/true";
+/** The built-in box whose home the box mounts, for the history link. */
+const BOX_NAME = "b1";
 
 let daemon: BoxDaemon | undefined;
 let project = "";
@@ -25,6 +29,20 @@ before(async () => {
   daemon = await startBoxDaemon("pn01", {
     // A hardened starter named in the unit: only the daemon gets it, Paseo itself does nothing with it.
     env: { AGENT_VAULT_BOX_STARTER: BOX_STARTER },
+    boxHome: BOX_NAME,
+    // The history link as *Create Box* makes it in box mode (`historyLink` in server/built-in-boxes.ts): the daemon's
+    // `~/.claude/projects/<folder name>` (its HOME is PASEO_HOME) points into the box's home, with one transcript.
+    files: (layout) => {
+      const slug = transcriptsSlug(layout.project);
+      const inHome = join(layout.boxHomes, BOX_NAME, ".claude", "projects", slug);
+      mkdirSync(inHome, { recursive: true });
+      writeFileSync(join(inHome, "s.jsonl"), "transcript\n");
+      mkdirSync(join(layout.home, ".claude", "projects"), { recursive: true });
+      symlinkSync(inHome, join(layout.home, ".claude", "projects", slug));
+      // Where the box's links below point: a transcript outside every data root, which must stay as it is.
+      mkdirSync(join(layout.outside, "projects", slug), { recursive: true });
+      writeFileSync(join(layout.outside, "projects", slug, "s.jsonl"), "outside\n");
+    },
     // What the box wrote before the daemon starts: a private file, a link inside the project, a link out of it.
     box: (inBox, layout) => {
       inBox(
@@ -84,17 +102,7 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
 test("box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the box homes' folder, which Paseo's git may not write", () => {
   assert.ok(daemon);
   const { home, boxHomes } = daemon;
-  // The daemon's processes: each command line ends with `daemon run --home <home>`.
-  const tail = `\0daemon\0run\0--home\0${home}\0`;
-  const pids = readdirSync("/proc").filter((pid) => {
-    if (!/^[0-9]+$/.test(pid)) return false;
-    try {
-      const cmdline = readFileSync(`/proc/${pid}/cmdline`, "latin1");
-      return cmdline.endsWith(tail) && !cmdline.startsWith("podman") && !cmdline.includes("paseo-daemon");
-    } catch {
-      return false;
-    }
-  });
+  const pids = daemonPids(home);
   assert.ok(pids.length > 0, "no daemon process");
   for (const pid of pids) {
     // It runs as the box's uid: only root of the namespace may read its environment.
@@ -225,4 +233,91 @@ test("box mode: the host user's paseo gets an argument with a space and a $ unch
   const answer = JSON.parse(r.stdout.trim() || r.stderr) as { error?: { code?: string; message?: string } };
   assert.equal(answer.error?.code, "AGENT_NOT_FOUND", r.stdout + r.stderr);
   assert.ok(answer.error?.message?.endsWith(`: ${id}`), r.stdout + r.stderr);
+});
+
+/** Claude Code's folder name for the project's transcripts. */
+function slugOf(): string {
+  return transcriptsSlug(project);
+}
+
+/** The daemon's history link for the project, and the transcripts' folder as the box sees it. */
+function history(): { link: string; inBox: string } {
+  assert.ok(daemon, "no daemon");
+  return {
+    link: join(daemon.home, ".claude", "projects", slugOf()),
+    inBox: `${BOX_HOME}/.claude/projects/${slugOf()}`,
+  };
+}
+
+/** Reads `path` as the daemon does (Paseo reads a transcript with readFile and a read stream): its output or the error. */
+function readAsDaemon(path: string): { status: number | null; stdout: string; stderr: string } {
+  assert.ok(daemon, "no daemon");
+  return daemon.asDaemon(`cat -- '${path}'`);
+}
+
+/** Appends to `path` as a rewind does (Paseo's rewind appends to the transcript with appendFile). */
+function appendAsDaemon(path: string): { status: number | null; stdout: string; stderr: string } {
+  assert.ok(daemon, "no daemon");
+  return daemon.asDaemon(`printf 'rewind\\n' >> '${path}'`);
+}
+
+test("box mode: the daemon reads and appends to a transcript through the history link into the box's home", () => {
+  const { link, inBox: folder } = history();
+  const read = readAsDaemon(`${link}/s.jsonl`);
+  assert.equal(read.status, 0, read.stderr);
+  assert.equal(read.stdout, "transcript\n");
+  const appended = appendAsDaemon(`${link}/s.jsonl`);
+  assert.equal(appended.status, 0, appended.stderr);
+  assert.equal(inBox(`cat ${folder}/s.jsonl`), "transcript\nrewind\n");
+});
+
+test("box mode: a link the box puts in its transcripts' folder leads neither a read nor a rewind out of the box", () => {
+  assert.ok(daemon, "no daemon");
+  const { link, inBox: folder } = history();
+  const config = join(daemon.home, "config.json");
+  const asBox = (path: string) => sh("podman", ["unshare", "cat", path]);
+  const before = {
+    outside: listAsBox(outside),
+    transcript: asBox(join(outside, "projects", slugOf(), "s.jsonl")),
+    config: asBox(config),
+  };
+  // Each way the box can point the daemon's path elsewhere: the transcript, its folder, and `.claude` above them.
+  const cases: { name: string; swap: string; back: string }[] = [
+    {
+      name: "a link in place of the transcript, to the daemon's own config",
+      swap: `mv ${folder}/s.jsonl ${folder}/s.keep && ln -s ${config} ${folder}/s.jsonl`,
+      back: `rm ${folder}/s.jsonl && mv ${folder}/s.keep ${folder}/s.jsonl`,
+    },
+    {
+      name: "a link in place of the transcripts' folder, to one outside every data root",
+      swap: `mv ${folder} ${folder}.keep && ln -s ${outside}/projects/${slugOf()} ${folder}`,
+      back: `rm ${folder} && mv ${folder}.keep ${folder}`,
+    },
+    {
+      name: "a link in place of .claude, to a folder outside every data root",
+      swap: `mv ${BOX_HOME}/.claude ${BOX_HOME}/.claude.keep && ln -s ${outside} ${BOX_HOME}/.claude`,
+      back: `rm ${BOX_HOME}/.claude && mv ${BOX_HOME}/.claude.keep ${BOX_HOME}/.claude`,
+    },
+  ];
+  for (const c of cases) {
+    inBox(c.swap);
+    try {
+      const read = readAsDaemon(`${link}/s.jsonl`);
+      assert.notEqual(read.status, 0, `${c.name}: the daemon read ${JSON.stringify(read.stdout)}`);
+      assert.match(read.stderr, /symbolic links/i, `${c.name}: ${read.stderr}`);
+      for (const file of ["s.jsonl", "new.jsonl"]) {
+        const write = appendAsDaemon(`${link}/${file}`);
+        assert.notEqual(write.status, 0, `${c.name}: the daemon wrote ${file} through the box's link`);
+        assert.match(write.stderr, /symbolic links/i, `${c.name}: ${write.stderr}`);
+      }
+    } finally {
+      inBox(c.back);
+    }
+  }
+  const after = {
+    outside: listAsBox(outside),
+    transcript: asBox(join(outside, "projects", slugOf(), "s.jsonl")),
+    config: asBox(config),
+  };
+  assert.deepEqual(after, before);
 });
