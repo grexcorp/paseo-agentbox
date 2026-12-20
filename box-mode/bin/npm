@@ -1,68 +1,92 @@
-#!/bin/sh
-# The npm shim of box mode: first in the daemon's PATH (paseo-daemon-ns.sh puts box-mode/bin there), so every `npm`
-# Paseo starts runs here. Paseo's update button runs two of them (session/daemon/npm-global-cli.js of
-# @getpaseo/server): `npm -g ls @getpaseo/cli --json --depth=0 --long [--prefix <p>]` and
-# `npm install -g @getpaseo/cli@<spec> [--prefix <p>]`. The daemon's uid cannot change Paseo's install, so these two
-# go as one line each ("ls", "install <spec>") to the host user's updater (paseo-updater.mjs) over the socket the
-# starter names in BOX_MODE_UPDATE_SOCKET, through update-client.mjs, whose answer becomes this npm's output and exit
-# code. The updater keeps its own prefix. Every other npm call, and every call without that variable, runs the next
-# npm on PATH after this folder, unchanged, as without the shim.
-set -eu
+#!/usr/bin/env node
+// The npm shim of box mode: first in the daemon's PATH (paseo-daemon-ns.sh puts box-mode/bin there), so every `npm`
+// Paseo starts runs here. Paseo's update button runs two of them (session/daemon/npm-global-cli.js of
+// @getpaseo/server): `npm -g ls @getpaseo/cli --json --depth=0 --long [--prefix <p>]` and
+// `npm install -g @getpaseo/cli@<spec> [--prefix <p>]`. The daemon's uid cannot change Paseo's install, so these two
+// go as one line each ("ls", "install <spec>") to the host user's updater (paseo-updater.mjs) over the socket the
+// starter names in BOX_MODE_UPDATE_SOCKET, and its answer becomes this npm's output and exit code. The updater keeps
+// its own prefix. Every other npm call, and every call without that variable, runs the next npm on PATH after this
+// folder, unchanged, as without the shim.
+import { spawnSync } from "node:child_process";
+import { accessSync, constants, realpathSync } from "node:fs";
+import { connect } from "node:net";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-cli=@getpaseo/cli
+const CLI = "@getpaseo/cli";
+const args = process.argv.slice(2);
+const socket = process.env.BOX_MODE_UPDATE_SOCKET;
 
-# The updater's line for this call when it is one of Paseo's two update calls; empty otherwise.
-request() {
-  global=0 words=0 command='' target='' extra=0
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      -g) global=1 ;;
-      --prefix)
-        [ $# -ge 2 ] || return 0
-        shift
-        ;;
-      *)
-        words=$((words + 1))
-        case "$words" in
-          1) command=$1 ;;
-          2) target=$1 ;;
-          *)
-            case "$command:$1" in
-              ls:--json | ls:--depth=0 | ls:--long) ;;
-              *) extra=1 ;;
-            esac
-            ;;
-        esac
-        ;;
-    esac
-    shift
-  done
-  [ "$global" = 1 ] && [ "$extra" = 0 ] || return 0
-  case "$command:$target" in
-    "ls:$cli") echo ls ;;
-    "install:$cli@"*) echo "install ${target#"$cli@"}" ;;
-  esac
+/** Runs the npm the PATH names after this shim's folder, with the same arguments, and exits as it does. */
+function realNpm() {
+  const here = realpathSync(dirname(fileURLToPath(import.meta.url)));
+  for (const folder of (process.env.PATH ?? "").split(delimiter)) {
+    if (!folder) continue;
+    let resolved;
+    try {
+      resolved = realpathSync(folder);
+    } catch {
+      continue;
+    }
+    if (resolved === here) continue;
+    const npm = join(folder, "npm");
+    try {
+      accessSync(npm, constants.X_OK);
+    } catch {
+      continue;
+    }
+    const result = spawnSync(npm, args, { stdio: "inherit" });
+    if (result.signal) process.kill(process.pid, result.signal);
+    process.exit(result.status ?? 1);
+  }
+  process.stderr.write("npm: not found\n");
+  process.exit(127);
 }
 
-line=
-[ -z "${BOX_MODE_UPDATE_SOCKET:-}" ] || line=$(request "$@")
-if [ -n "$line" ]; then
-  exec node "$here/../update-client.mjs" "$BOX_MODE_UPDATE_SOCKET" "$line"
-fi
+/** The updater's line for this call when it is one of Paseo's two update calls, else null. */
+function request() {
+  if (!args.includes("-g")) return null;
+  const rest = args.filter((arg) => arg !== "-g");
+  const prefixAt = rest.indexOf("--prefix");
+  if (prefixAt !== -1) {
+    if (rest[prefixAt + 1] === undefined) return null;
+    rest.splice(prefixAt, 2);
+  }
+  const [command, target, ...flags] = rest;
+  if (command === "ls" && target === CLI) {
+    const allowed = new Set(["--json", "--depth=0", "--long"]);
+    return flags.every((flag) => allowed.has(flag)) ? "ls" : null;
+  }
+  if (command === "install" && target?.startsWith(`${CLI}@`) && flags.length === 0) {
+    return `install ${target.slice(CLI.length + 1)}`;
+  }
+  return null;
+}
 
-# The next npm on PATH after this folder.
-set -f
-saved_ifs=$IFS
-IFS=:
-for folder in $PATH; do
-  IFS=$saved_ifs
-  [ -n "$folder" ] || continue
-  resolved=$(CDPATH='' cd -- "$folder" 2>/dev/null && pwd -P) || continue
-  [ "$resolved" != "$here" ] || continue
-  if [ -f "$folder/npm" ] && [ -x "$folder/npm" ]; then
-    exec "$folder/npm" "$@"
-  fi
-done
-echo "npm: not found" >&2
-exit 127
+const line = socket ? request() : null;
+if (line === null) realNpm();
+else {
+  const client = connect(socket);
+  let reply = "";
+  client.setEncoding("utf8");
+  client.on("data", (chunk) => (reply += chunk));
+  client.on("error", (error) => {
+    process.stderr.write(
+      `Box mode: Paseo's updater is not reachable (${error.code ?? error.message}); nothing was changed.\n`,
+    );
+    process.exit(1);
+  });
+  client.on("end", () => {
+    let answer;
+    try {
+      answer = JSON.parse(reply);
+    } catch {
+      process.stderr.write("Box mode: Paseo's updater gave no answer; nothing was changed.\n");
+      process.exit(1);
+    }
+    if (typeof answer.stdout === "string") process.stdout.write(answer.stdout);
+    if (typeof answer.stderr === "string") process.stderr.write(answer.stderr);
+    process.exit(Number.isInteger(answer.code) ? answer.code : 1);
+  });
+  client.end(`${line}\n`);
+}
