@@ -555,8 +555,8 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
 - **Git.** Paseo's git (the [git wrapper](security.md#box-mode-paseos-own-git)) may write in the data roots but not
   in the box homes' folder.
 - **Chat history.** The link `~/.claude/projects/<folder name>` lies in the daemon's `HOME` (`PASEO_HOME` in box
-  mode) and points into the box's home, as outside box mode. The daemon writes there as the box's user, so
-  rewinding a conversation works: Paseo writes its fork file beside the transcript (invariant BM19).
+  mode) and points into the box's home, as outside box mode. Rewinding a conversation works there (invariant
+  BM19).
 - **The proxy's CA** reaches the box as a copy that belongs to you: at *Create Box* and at *Set Up Again*, before
   the box runs, a short helper container over the socket (`podman run --rm`, uid 0 in it is you, no network, from
   the plugin's image) writes the CA the launches get now into `proxy-ca/proxy-ca.pem` in the folder of the Podman

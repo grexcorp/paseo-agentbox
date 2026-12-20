@@ -281,14 +281,13 @@ test("box mode: the daemon reads and appends to a transcript through the history
 });
 
 test("box mode: a rewind's fork file, new beside the transcript, is made through the history link in the box's home as the box's user", () => {
-  assert.ok(daemon, "no daemon");
   const { link, inBox: folder } = history();
-  // Paseo's rewind writes the fork as a new `<session>.jsonl` beside the transcript with appendFile (flag "a",
-  // O_APPEND|O_CREAT; `projectFolderSessionStore` in @getpaseo/server's claude/rewind.js), as `>>` does.
-  const fork = daemon.asDaemon(`printf 'fork\\n' >> '${link}/fork.jsonl'`);
+  // The fork is a new `<session>.jsonl` beside the transcript, written with the same appendFile, which creates it
+  // (`projectFolderSessionStore` in @getpaseo/server's claude/rewind.js).
+  const fork = appendAsDaemon(`${link}/fork.jsonl`);
   assert.equal(fork.status, 0, fork.stderr);
   try {
-    assert.equal(inBox(`cat ${folder}/fork.jsonl`), "fork\n");
+    assert.equal(inBox(`cat ${folder}/fork.jsonl`), "rewind\n");
     assert.equal(inBox(`stat -c %u ${folder}/fork.jsonl`), inBox("id -u"));
   } finally {
     inBox(`rm -f ${folder}/fork.jsonl`);
