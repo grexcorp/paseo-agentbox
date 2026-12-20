@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
+import { PREVIEW_PORTS } from "../shared/boxes";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import type { DataFolder } from "./data-dir";
@@ -18,7 +19,6 @@ import {
   podmanRightsArgv,
   podmanRmArgv,
   podmanRunArgv,
-  PREVIEW_PORTS,
   type PodmanArgv,
 } from "./podman-boxes";
 

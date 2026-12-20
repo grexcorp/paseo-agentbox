@@ -301,9 +301,12 @@ test("B10: boxes no project maps to are listed apart, in the list's order, each 
   assert.deepEqual(row(view, "Web shop").hint, null);
 });
 
-test("B9: a preview shows only as an https address safePreview keeps, also when the answer bypassed the schema", () => {
+test("B9: a preview shows only as an address safePreview keeps, also when the answer bypassed the schema", () => {
   const unsafe = [
     "http://shop.example.com/",
+    "http://127.0.0.1:47200/",
+    "http://localhost:47100/",
+    "http://127.0.0.1:47100/x",
     "javascript:alert(1)",
     "https://user:pw@example.com/",
     "data:text/html,x",
@@ -320,6 +323,13 @@ test("B9: a preview shows only as an https address safePreview keeps, also when 
   }
   const view = boxesView(PROJECTS, answer([box("web-shop", { preview: "HTTPS://Shop.Example.com/a" })]), NOW);
   assert.equal(view.projects[0]!.preview, "https://shop.example.com/a");
+  // A built-in box's preview: http on 127.0.0.1 at a preview port, shown and offered like any other.
+  const local = boxesView(PROJECTS, answer([box("web-shop", { preview: "http://127.0.0.1:47100" })]), NOW);
+  assert.equal(local.projects[0]!.preview, "http://127.0.0.1:47100/");
+  assert.deepEqual(
+    local.projects[0]!.more.facts.filter((f) => f.label === "Preview address").map((f) => f.value),
+    ["http://127.0.0.1:47100/"],
+  );
 });
 
 test("Preview only while the box reads as running", () => {
@@ -1224,15 +1234,25 @@ test("an account not checked yet says so instead of numbers", () => {
   assert.equal(view?.kind === "account" && view.notice?.text, NOT_CHECKED);
 });
 
-test("B9: a preview opens only as the https address safePreview gives, checked again right before opening", () => {
+test("B9: a preview opens only as the address safePreview gives, checked again right before opening", () => {
   const opened: string[] = [];
   const open = (url: string) => opened.push(url);
-  for (const value of ["http://shop.example.com/", "javascript:alert(1)", "https://u:p@example.com/", "", null]) {
+  for (const value of [
+    "http://shop.example.com/",
+    "http://127.0.0.1:47099/",
+    "http://[::1]:47100/",
+    "javascript:alert(1)",
+    "https://u:p@example.com/",
+    "",
+    null,
+  ]) {
     assert.equal(openPreview(value, open), null, String(value));
   }
   assert.deepEqual(opened, []);
   assert.equal(openPreview("HTTPS://Shop.Example.com/a", open), 1);
   assert.deepEqual(opened, ["https://shop.example.com/a"]);
+  assert.equal(openPreview("http://127.0.0.1:47199", open), 2);
+  assert.deepEqual(opened, ["https://shop.example.com/a", "http://127.0.0.1:47199/"]);
 });
 
 test("B9: box fields are shown as plain text only, and links open only through openPreview", () => {

@@ -148,6 +148,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "--detach",
       `--name=${containerName("web")}`,
       "--label=paseo-agent-vault.box=web",
+      "--label=paseo-agent-vault.preview-port=47100",
       "--init",
       "--pull=never",
       "--http-proxy=false",

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Boxes: a built-in box's preview shows in the Boxes tab and opens while the box runs, as
+  `http://127.0.0.1:<port>/`. That is the one `http` address the tab opens: only on `127.0.0.1` and a box's preview
+  port, at its root; every other preview stays `https://` only (Setup, "Built-in boxes"; Security, "Box overview
+  and actions"; invariants B2 and B27).
 - Box mode: Paseo's update button works again. The daemon's `npm` is a shim that hands only Paseo's two update calls
   to an updater running as the host user's systemd user unit (`box-mode/paseo-box-updater.socket` and `.service`),
   whose socket the starter's new `--update-socket` hands to the boxes' user alone. The updater takes only `latest` or
