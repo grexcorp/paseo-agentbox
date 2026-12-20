@@ -46,6 +46,12 @@
 // Before the events, Alpha's first owner agent creates one agent schedule through a request like any other,
 // so that deletes find one.
 //
+// The listen port: other test processes run beside the model and can take its port between `freePort()` and
+// the part's bind, or between a restart's stop and its start. After each start the model reads the listener
+// status and, while the bind failed with EADDRINUSE, moves the port to a free one (`keepPort`). An answer to
+// a request that never reached a server of this process came from such a process: it is not checked as the
+// plugin's, and a run where that port was not one the model found taken and left is a violation.
+//
 // Three narrowings of I7, for agents the plugin cannot archive: an agent of a message the plugin was
 // handling when it stopped (with the Paseo API disposed, it can be left open with or without a
 // record, or appear later); an agent whose create completed after its message was refused and after
@@ -62,7 +68,12 @@ import { mock } from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import type fc from "fast-check";
 import { requestText } from "../../server/switchboard/texts";
-import { agentSchedulesRpc, deleteAgentScheduleRpc, setTokenRpc } from "../../shared/switchboard/rpc";
+import {
+  agentSchedulesRpc,
+  deleteAgentScheduleRpc,
+  listenerStatusRpc,
+  setTokenRpc,
+} from "../../shared/switchboard/rpc";
 import { inProcessPaseo, type InProcessAnswer, type InProcessCall, type InProcessPaseo } from "./fake-paseo";
 import { createHost, openPart, wallAt, type FakeAgent, type Host, type PacedCall } from "./harness";
 import {
@@ -71,7 +82,9 @@ import {
   badgeOf,
   dataDir,
   freePort,
+  onFreePort,
   secretsOf,
+  type BindStatus,
   stored,
   type Exchange as SweptExchange,
 } from "./stage2";
@@ -94,6 +107,8 @@ export const PROJECTS: Record<ProjectKey, { id: string; name: string; renamed: s
 };
 const PROJECT_KEYS = Object.keys(PROJECTS) as ProjectKey[];
 const projectById = (id: string | null | undefined) => PROJECT_KEYS.find((k) => PROJECTS[k].id === id) ?? null;
+/** The story's line when another process held the listen port and the run moved to a free one. */
+export const MOVED = "(another process holds the listen port: moved to a free one)";
 /** The names a message may be addressed to: every project's name before and after a rename. */
 export const TARGET_NAMES = ["Alpha", "Beta", "Beta Two", "Gamma", "Gamma Two"];
 
@@ -318,6 +333,8 @@ interface Exchange extends SweptExchange {
   sender: string;
   senderProject: string | null;
   sentVersion: number;
+  /** The listen port the request went to. */
+  port: number;
   /** The model's clock when the request was sent, and when the model first saw it settled. */
   sentAt: number;
   settledAt: number | null;
@@ -426,6 +443,14 @@ export function installModelHooks(): () => void {
   };
 }
 
+/** Where a fixed test reaches into a run's setup: the stand-in for another test process taking the listen port. */
+export interface ModelSeams {
+  /** Where the free listen ports come from (`freePort` by default). */
+  ports?: () => Promise<number>;
+  /** Runs once a restart's stop has ended, before its start, with the listen port the part is about to bind again. */
+  stopped?: (port: number) => Promise<void>;
+}
+
 export class World {
   readonly host: Host;
   readonly cli: InProcessPaseo;
@@ -458,6 +483,10 @@ export class World {
   private readonly killedCreates: Array<{ call: InProcessCall; at: number }> = [];
   private seen = { logs: 0, violations: 0 };
   private notFoundBody: string | null = null;
+  /** The listen ports `keepPort` found another process holding and left. */
+  private readonly takenPorts = new Set<number>();
+  /** Requests answered by a server outside this process (they never arrived at one here): judged in `finish`. */
+  private readonly foreign: Exchange[] = [];
   private renamed = new Set<ProjectKey>();
   /** Agents the owner archived (directly or with their project), and when, as a position in the story. */
   private readonly ownerArchived = new Map<string, number>();
@@ -475,6 +504,7 @@ export class World {
   constructor(
     readonly s: fc.Scheduler,
     readonly faults: Faults,
+    private readonly seams: ModelSeams = {},
   ) {
     this.host = createHost();
     this.host.paced.by = (call) => this.paced(call);
@@ -529,10 +559,13 @@ export class World {
       this.host.workspaces.get(`ws-${owned.id}`)!.cwd = p.root;
     }
     // A port the system assigned, new for every run: a listener of an earlier run never meets it.
-    this.port = await freePort();
-    this.save(initialDoc(this.port));
+    this.port = await (this.seams.ports ?? freePort)();
+    void this.save(initialDoc(this.port));
     this.startPlugin();
+    const kept = this.track(this.keepPort());
     await this.drive(() => true);
+    await kept;
+    if (this.violations.length > 0) return;
     // The body every refusal by rule must have: the identity refusal's.
     const probe = this.request("probe", "POST", "/message", "owner-a1", "{}", "ok", {
       authorization: "Bearer wrong-token-for-the-probe",
@@ -628,8 +661,14 @@ export class World {
     }
   }
 
-  /** The end of a run: I7, then a stop of its own, then the checks once more. */
+  /** The end of a run: the answers from another process, I7, then a stop of its own, then the checks once more. */
   async finish(): Promise<void> {
+    if (this.violations.length > 0) return;
+    // Another process answers only on a port it took, which `keepPort` then left; any other is a fault of the model.
+    for (const ex of this.foreign) {
+      if (!this.takenPorts.has(ex.port))
+        this.violate("model", `request #${ex.n} was answered by another process on a port the model did not leave`);
+    }
     if (this.violations.length > 0) return;
     this.checkThreads();
     if (this.violations.length > 0) return;
@@ -748,7 +787,51 @@ export class World {
   private async restart(): Promise<void> {
     if (this.live === 0) return;
     await this.stop();
+    await this.seams.stopped?.(this.port);
     this.startPlugin();
+    await this.keepPort();
+  }
+
+  /**
+   * Once the running part applied its settings: while its bind fails with EADDRINUSE, moves the listen port to a free
+   * one (`onFreePort`, as `listenOnFreePort` in the other tests) and hands it the token again, so that the run's
+   * requests reach its part, not another test process that took the port between `freePort()` (or a restart's stop)
+   * and the bind. Ends once another start or stop replaced this part, or when the status RPC fails (it has the
+   * plugin's time limit, as the owner's token RPC beside it; noted in the story); a port still taken is a violation.
+   */
+  private async keepPort(): Promise<void> {
+    const instance = this.live;
+    const ours = () => this.live === instance;
+    const unknown: BindStatus = { state: "unknown" };
+    const status = async (): Promise<BindStatus> => {
+      if (!ours()) return unknown;
+      try {
+        return (await als.run({ instance, what: "owner listener" }, () =>
+          this.host.rpc(listenerStatusRpc.name, {}),
+        )) as BindStatus;
+      } catch {
+        this.note("owner listener status: failed");
+        return unknown;
+      }
+    };
+    try {
+      await onFreePort(
+        { listenPort: this.port },
+        status,
+        async ({ listenPort }) => {
+          if (!ours()) return;
+          this.note(MOVED);
+          this.takenPorts.add(this.port);
+          this.port = listenPort;
+          const applying = this.save({ ...structuredClone(this.versions.at(-1)!), listenPort });
+          this.owner("token", () => this.host.rpc(setTokenRpc.name, { token: TOKEN }));
+          await applying;
+        },
+        this.seams.ports,
+      );
+    } catch (error) {
+      this.violate("model", `the listen port stays taken: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   // ---- events ----
@@ -828,6 +911,7 @@ export class World {
       sender,
       senderProject: ws?.projectId ?? null,
       sentVersion: this.versions.length - 1,
+      port: this.port,
       sentAt: this.clock,
       settledAt: null,
       headers,
@@ -871,10 +955,11 @@ export class World {
     return ex;
   }
 
-  private save(doc: Doc): void {
+  /** Saves `doc` as the owner would; resolves once the part's subscription took it. */
+  private save(doc: Doc): Promise<void> {
     this.versions.push(structuredClone(doc));
     this.note(`settings v${this.versions.length - 1}`);
-    void this.host.setSettings(structuredClone(doc));
+    return this.host.setSettings(structuredClone(doc));
   }
 
   private change(c: Change): void {
@@ -925,7 +1010,7 @@ export class World {
         doc.rateLimitPerHour = c.limit;
         break;
     }
-    this.save(doc);
+    void this.save(doc);
   }
 
   /** Time moves on: the plugin's clock and every time limit. */
@@ -1362,6 +1447,12 @@ export class World {
       if (!ex.settled || ex.checked) continue;
       ex.checked = true;
       ex.settledAt = this.clock;
+      if (ex.status !== null && !ex.arrived) {
+        this.note(`(answer #${ex.n} came from another process on the listen port)`);
+        this.count("answered by another process");
+        this.foreign.push(ex);
+        continue;
+      }
       this.count(ex.status === null ? `no answer` : `${ex.route} ${ex.status}`);
       if (ex.status !== null && ex.route !== "probe") this.checkAnswer(ex);
     }
@@ -1547,13 +1638,20 @@ export class World {
 
   // ---- helpers ----
 
-  /** Resolves once nothing outside the scheduler is under way: no request on the wire, no server opening or closing. */
+  /**
+   * Resolves once nothing outside the scheduler is under way: no request on the wire, no server opening or closing,
+   * no file access of the process.
+   */
   private async quiet(): Promise<void> {
     let last = "";
     let stable = 0;
     for (let i = 0; i < 200_000; i++) {
       await new Promise((resolve) => setImmediate(resolve));
-      const moving = this.netBusy > 0 || this.exchanges.some((e) => !e.settled && (!e.arrived || e.ended || e.closing));
+      // A started part reads its keys and thread counters from real files before it reads the settings; quiet while
+      // such a read is under way, and real time decides whether its `settings.read` waits on the scheduler yet.
+      const files = process.getActiveResourcesInfo().some((r) => r.startsWith("FSReq") || r === "CloseReq");
+      const moving =
+        files || this.netBusy > 0 || this.exchanges.some((e) => !e.settled && (!e.arrived || e.ended || e.closing));
       const now = `${this.calls.length}|${this.host.logs.length}|${this.s.count()}|${this.exchanges.filter((e) => e.settled).length}|${this.pending.size}`;
       if (moving || now !== last) {
         last = now;
@@ -1592,8 +1690,9 @@ export async function runModel(
   events: ModelEvent[],
   faults: Faults,
   atEnd?: (world: World) => void,
+  seams: ModelSeams = {},
 ): Promise<World> {
-  const world = new World(s, faults);
+  const world = new World(s, faults, seams);
   world.events = events;
   try {
     await world.begin();

@@ -60,7 +60,7 @@ import {
   type SettingsState,
 } from "./harness";
 import { workspace, type PacedCall } from "./fake-host";
-import { boxFixture, paseoFixture } from "./box-fixtures";
+import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
 
@@ -79,8 +79,8 @@ const changes = (h: { calls: PacedCall[] }) =>
 const STOPPED = "The plugin stopped";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
-/** Node's folder, so the box command's `#!/usr/bin/env node` finds it with the allowed PATH alone. */
-const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+/** A safe folder with node (nodeFolder), so the box command's `#!/usr/bin/env node` finds it with the allowed PATH alone. */
+const PATH = `${nodeFolder()}:/usr/bin:/bin`;
 
 let mock: MockInfisical;
 

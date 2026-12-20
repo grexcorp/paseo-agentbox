@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Deadline, DeadlineError } from "../server/deadline";
-import { anySignal, Lifetime } from "../server/lifetime";
+import { anySignal, Lifetime, type Registration } from "../server/lifetime";
 import { boundPassedText, BOUND_SLACK_MS, PluginStoppedError, type PaseoCalls } from "../server/stop";
 import { statusRpc } from "../shared/rpc";
 import { createHarness } from "./harness";
@@ -267,21 +267,22 @@ test("lifetime: a bounded wait on work it starts starts it only while its deadli
 test("lifetime: a one-off task runs once at its time, a repeating one at each of its times, each can be cancelled, and both end with the stop", () => {
   const { clock, advance, pending } = manualClock();
   const lifetime = new Lifetime({ clock });
+  const owned = lifetime.own("begin", () => undefined);
   const ran: string[] = [];
-  lifetime.later(100, () => ran.push(`once at ${clock.now()}`));
-  lifetime.every(40, () => ran.push(`every at ${clock.now()}`));
-  const cancel = lifetime.later(50, () => ran.push("cancelled"));
+  owned.later(100, () => ran.push(`once at ${clock.now()}`));
+  owned.every(40, () => ran.push(`every at ${clock.now()}`));
+  const cancel = owned.later(50, () => ran.push("cancelled"));
   cancel();
   advance(99);
   assert.deepEqual(ran, ["every at 40", "every at 80"]);
   advance(21);
   assert.deepEqual(ran, ["every at 40", "every at 80", "once at 100", "every at 120"]);
-  const cancelEvery = lifetime.every(10, () => ran.push("cancelled every"));
+  const cancelEvery = owned.every(10, () => ran.push("cancelled every"));
   cancelEvery();
-  lifetime.later(200, () => ran.push("after the stop began"));
+  owned.later(200, () => ran.push("after the stop began"));
   lifetime.begin();
-  lifetime.later(1, () => ran.push("set after the stop began"));
-  lifetime.every(1, () => ran.push("set after the stop began"));
+  owned.later(1, () => ran.push("set after the stop began"));
+  owned.every(1, () => ran.push("set after the stop began"));
   advance(1_000);
   assert.deepEqual(ran, ["every at 40", "every at 80", "once at 100", "every at 120"]);
   assert.equal(pending(), 0, "no timer left");
@@ -291,10 +292,11 @@ test("lifetime: a task set further out than a timer can count waits the longest 
   const { clock } = manualClock();
   const asked: number[] = [];
   const lifetime = new Lifetime({ clock: { ...clock, timer: (ms, fire) => (asked.push(ms), clock.timer(ms, fire)) } });
-  lifetime.later(2 ** 31, () => undefined);
-  lifetime.every(Number.MAX_SAFE_INTEGER, () => undefined);
-  lifetime.later(-5, () => undefined);
-  lifetime.every(-5, () => undefined);
+  const owned = lifetime.own("begin", () => undefined);
+  owned.later(2 ** 31, () => undefined);
+  owned.every(Number.MAX_SAFE_INTEGER, () => undefined);
+  owned.later(-5, () => undefined);
+  owned.every(-5, () => undefined);
   assert.deepEqual(asked, [2_147_483_647, 2_147_483_647, 0, 0]);
 });
 
@@ -452,7 +454,8 @@ test("lifetime: a hook handler that hands its work on answers at its bound on th
   const lifetime = new Lifetime({ clock, log: (line) => lines.push(line) });
   let finish!: () => void;
   const work = new Promise<void>((resolve) => (finish = resolve));
-  lifetime.host(h.server).addHook("agent.turn.after", () => lifetime.answerWithin(1_000, () => work), {
+  const owned = lifetime.own("begin", () => undefined);
+  lifetime.host(h.server).addHook("agent.turn.after", () => owned.answerWithin(1_000, () => work), {
     budgetMs: 5_000,
     boundMs: 1_000,
   });
@@ -466,12 +469,59 @@ test("lifetime: a hook handler that hands its work on answers at its bound on th
   advance(10_000);
   await looked();
   assert.deepEqual(lines, [], "a handler that answers at its bound keeps it");
-  let idle = false;
-  const idled = lifetime.idle().then(() => (idle = true));
+  let over = false;
+  const stopped = lifetime.stopWithin(lifetime.deadline(Infinity)).then(() => (over = true));
   await looked();
-  assert.equal(idle, false, "the stop waits for the work handed on");
+  assert.equal(over, false, "the stop waits for the work handed on");
   finish();
-  await idled;
+  await stopped;
+});
+
+test("lifetime: work that outlives a call starts only from an owner's registration, never from the lifetime itself", () => {
+  const lifetime = new Lifetime({ clock: manualClock().clock });
+  /** A part that takes the whole lifetime and tries to start work past a call: the typecheck refuses each line. */
+  const part = (whole: Lifetime) => {
+    // @ts-expect-error: background work is started only from the object `own` answers
+    whole.background(() => Promise.resolve());
+    // @ts-expect-error: as is a one-off task
+    whole.later(1, () => undefined);
+    // @ts-expect-error: as is a repeating one
+    whole.every(1, () => undefined);
+    // @ts-expect-error: and the signal of the stop's begin, which a part would hang its own work on
+    void whole.signal;
+    // @ts-expect-error: and a hook's answer within its bound, which hands its work on as background work
+    void whole.answerWithin(1, () => Promise.resolve());
+  };
+  /** A part that starts background work: it takes a registration. */
+  const registered = (registration: Registration) => registration.begun;
+  // @ts-expect-error: the whole lifetime is no registration, so a part that takes one cannot be handed it instead
+  const refused = () => registered(lifetime);
+  assert.equal(typeof part, "function");
+  assert.equal(typeof refused, "function");
+  assert.equal(registered(lifetime.own("begin", () => undefined)), false);
+});
+
+test("lifetime: the stop's write phase begins once every call under way and the work it handed on have ended", async () => {
+  const { clock } = manualClock();
+  const h = createHarness({});
+  const lifetime = new Lifetime({ clock });
+  const owned = lifetime.own("begin", () => undefined);
+  let finish!: () => void;
+  const work = new Promise<void>((resolve) => (finish = resolve));
+  lifetime.host(h.server).addHook("agent.turn.after", async () => owned.background(() => work), {
+    budgetMs: 5_000,
+    boundMs: 1_000,
+  });
+  await h.runHook("agent.turn.after", {});
+  const seen: string[] = [];
+  lifetime.own("revoke", () => void seen.push("revoke"));
+  lifetime.own("write", () => void seen.push("write"));
+  const stopped = lifetime.stopWithin(lifetime.deadline(Infinity));
+  await looked();
+  assert.deepEqual(seen, ["revoke"], "the writes wait for the work under way, which may hand in more");
+  finish();
+  await stopped;
+  assert.deepEqual(seen, ["revoke", "write"]);
 });
 
 test("lifetime: a time limit as a signal aborts once its time has passed on the lifetime's clock", () => {

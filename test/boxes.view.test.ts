@@ -82,7 +82,16 @@ const box = (name: string, patch: Partial<Box> = {}): Box => ({
 /** A box list as read: the answer of the boxes call. */
 const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResult> => ({
   state: "read",
-  value: { available: true, boxes, skipped: 0, profiles: null, checkedAt: iso(CHECKED), jobs: [], ...patch },
+  value: {
+    available: true,
+    boxes,
+    skipped: 0,
+    profiles: null,
+    checkedAt: iso(CHECKED),
+    jobs: [],
+    starter: null,
+    ...patch,
+  },
 });
 const READING: Known<BoxesResult> = { state: "reading" };
 const FAILED: Known<BoxesResult> = { state: "failed" };
@@ -117,6 +126,23 @@ const row = (view: BoxesView, title: string): BoxRow => {
   return found;
 };
 const tab = (patch: Partial<TabState>): TabState => ({ ...NO_TAB_STATE, ...patch });
+
+test("LW4: the tab's starter line: hardened or the Stage 1 boundary calm, a refused starter in the danger tone, none without a starter", () => {
+  for (const available of [true, false]) {
+    const line = (starter: BoxesResult["starter"]) =>
+      boxesView(PROJECTS, answer([box("web-shop")], { available, starter }), NOW).starter;
+    assert.deepEqual(line("hardened"), { ...BOX_TEXTS.starter.hardened, tone: "neutral" });
+    assert.deepEqual(line("boundary"), { ...BOX_TEXTS.starter.boundary, tone: "neutral" });
+    assert.deepEqual(line("refused"), { ...BOX_TEXTS.starter.refused, tone: "danger" });
+    assert.equal(line(null), null);
+  }
+  assert.equal(boxesView(PROJECTS, READING, NOW).starter, null);
+  assert.equal(boxesView(PROJECTS, FAILED, NOW).starter, null);
+  // "Hardened" is said only of the hardened line.
+  assert.ok(BOX_TEXTS.starter.hardened.text.startsWith("Hardened"));
+  for (const other of [BOX_TEXTS.starter.boundary, BOX_TEXTS.starter.refused])
+    assert.ok(!/hardened:/i.test(other.text), other.text);
+});
 
 test("B10: without a box overview on the host: one calm note, no box data at any project", () => {
   for (const result of [answer([box("web-shop")], { available: false }), FAILED]) {

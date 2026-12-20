@@ -26,7 +26,7 @@ import type { CheckAnswer } from "../shared/claude-model";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
-import { boxFixture, paseoFixture } from "./box-fixtures";
+import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
 import { createHarness, openRequest, until, boundChecked, checkPastBound } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -202,7 +202,7 @@ function start(t: TestContext, options: Options = {}) {
     time: clock.clock,
     daemonEnv: {
       AGENT_VAULT_BOX_COMMAND: boxFixture("box-hang.mjs"),
-      PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PATH: `${bin}:${nodeFolder()}:/usr/bin:/bin`,
       PASEO_HOME: paseoHome,
       XDG_RUNTIME_DIR: bin,
     },
@@ -978,7 +978,8 @@ test("RB3: a hook handler that hands its work on answers once its own bound has 
   let finish!: () => void;
   const work = new Promise<void>((resolve) => (finish = resolve));
   let done = false;
-  host.addHook("agent.turn.after", () => stop.answerWithin(1_000, () => work.then(() => void (done = true))), {
+  const owned = stop.own("begin", () => undefined);
+  host.addHook("agent.turn.after", () => owned.answerWithin(1_000, () => work.then(() => void (done = true))), {
     budgetMs: 5_000,
     boundMs: 1_000,
   });

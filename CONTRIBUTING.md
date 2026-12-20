@@ -44,7 +44,8 @@ every failure new seeds find shows in one run, with its seed, rather than one pe
 test fail is only for a new test that guards a rule, and only in the code that test guards.
 
 When CI fails, reproduce the failure locally and fix it there. `npm test` names each failing test also as an error
-annotation of its job (`scripts/gh-annotations.mjs`), which the checks API returns where the job log cannot be read. Once a pull request is ready to merge, add follow-ups
+annotation of its job (`scripts/gh-annotations.mjs`), which the checks API returns where the job log cannot be read; for a red random test it also names the seed, the
+stress round and the first violation. Once a pull request is ready to merge, add follow-ups
 as a new pull request rather than pushing to it.
 
 Everything on GitHub (issues, pull requests, comments, reports) is written in English, whatever language the
@@ -194,8 +195,9 @@ one class meet in a line only when they change the same sentence.
   overwrites; enforced by the numbered notes of `server/leftovers.ts`, `timedWrite` in `server/switchboard/writes.ts`,
   and SC5's source check.
 - [stop-await-without-deadline](docs/classes/stop-await-without-deadline.md): an await without a deadline in the stop
-  path; enforced by structure: owners register with `Lifetime.own` and the stop (`Lifetime.stopWithin`) waits for each
-  phase only through its deadline; tests in `test/lifetime.test.ts` and P5 (`test/stop.test.ts`).
+  path; enforced by structure: owners register with `Lifetime.own`, work past a call starts only from the
+  `Registration` it answers (the type holds it), and the stop (`Lifetime.stopWithin`) waits for each phase only through
+  its deadline; tests in `test/lifetime.test.ts` and P5 (`test/stop.test.ts`).
 - [request-without-deadline](docs/classes/request-without-deadline.md): a request of Paseo with no deadline for the
   whole of it; enforced by `PluginStop.host` in `server/stop.ts` (`HookShare`, `LaunchHook`), `Lifetime` in
   `server/lifetime.ts` with its deadlines (`server/deadline.ts`), and
@@ -241,6 +243,9 @@ one class meet in a line only when they change the same sentence.
 - [fixed-sleep-tests](docs/classes/fixed-sleep-tests.md): tests that sleep a fixed time and then assert; enforced by
   `until` and `waitAsLongAgain` in `test/harness.ts`, the manual clock in `test/manual-clock.ts` (the plugin's one time
   dependency, `PluginDeps.time`), the count of fixed waits in `test/harness.test.ts`.
+- [free-port-race](docs/classes/free-port-race.md): a port a test found free, bound in a later step; enforced by
+  `listenOnFreePort`, `startOnFreePort`, `bindOnFreePort`, `heldPort` and `handedOverPort` in
+  `test/switchboard/stage2.ts`, whose settings type refuses a port of the caller's.
 - [pattern-source-checks](docs/classes/pattern-source-checks.md): source checks that read code by pattern miss shapes;
   enforced by `parseSource` and `nodesIn` in `test/source-code.ts`, `sourcesIn` in `test/sources.ts`.
 - [unawaited-promise](docs/classes/unawaited-promise.md): a promise nobody awaits; enforced by the lint rule

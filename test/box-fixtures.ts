@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmdirSync,
   symlinkSync,
   writeFileSync,
@@ -21,6 +22,22 @@ import { pathToFileURL } from "node:url";
  */
 
 let folder: string | undefined;
+let nodeFolderPath: string | undefined;
+
+/**
+ * A fresh folder of its own (0700, under the temp folder) holding `node`, a symlink to the Node that runs the tests,
+ * for the PATH a started fixture gets so its `#!/usr/bin/env node` finds it. B26's check takes in every folder of that
+ * PATH, and the folder Node is installed in may be one group or others may write (on a CI runner, its tool cache), so
+ * the tests never put that one on it.
+ */
+export function nodeFolder(): string {
+  if (nodeFolderPath === undefined) {
+    const made = mkdtempSync(join(tmpdir(), "av-node-"));
+    symlinkSync(process.execPath, join(made, "node"));
+    nodeFolderPath = made;
+  }
+  return nodeFolderPath;
+}
 
 /** The path of a copy of `test/fixtures/<name>`, safe by B26's rule. */
 export function boxFixture(name: string): string {
@@ -126,4 +143,17 @@ export function paseoFixture(folder: string, mode = 0o755): string {
   writeFileSync(path, `#!/usr/bin/env node\nimport(${JSON.stringify(fixture)});\n`);
   chmodSync(path, mode);
   return path;
+}
+
+/**
+ * A stand-in for the hardened starter (`AGENT_VAULT_BOX_STARTER`, server/launch-wrap.ts) in a fresh folder of its own
+ * (0700, under the temp folder), 0755 and the test user's, so B26's check passes it but not as all root's. The plugin
+ * never starts it, it only puts it into the wrap; it runs what follows `--wrap --` should anything start it. Answers
+ * its path as written and as the check resolves it.
+ */
+export function starterFixture(): { path: string; real: string } {
+  const path = join(mkdtempSync(join(tmpdir(), "av-starter-")), "box-enter");
+  writeFileSync(path, '#!/bin/sh\n[ "$1" = --wrap ] && [ "$2" = -- ] && shift 2 && exec "$@"\nexit 64\n');
+  chmodSync(path, 0o755);
+  return { path, real: realpathSync(path) };
 }

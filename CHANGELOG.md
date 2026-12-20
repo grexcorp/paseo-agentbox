@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Boxes: with `AGENT_VAULT_BOX_STARTER` set in the daemon's environment, every agent, terminal and worktree command
+  starts behind that starter as `<starter> --wrap -- <command>`, checked before each start; a starter that fails the
+  check starts nothing. The Boxes tab says *Hardened* only when the starter and everything on its way belong to root,
+  else it shows the Stage 1 boundary (Setup, "Hardened starter"; invariants LW1 to LW4).
 - Box mode: tests at the daemon's protocol boundary for what a project names: a `portScript` that is a program in the
   project or a worktree fails, a draft's slash commands and controls start the provider's command, the way into the
   box, and `worktree-include` copies nothing through a link (invariants BM11 to BM13). A `portScript` that names an
@@ -24,9 +28,11 @@
   Setup, "In your terminal, in box mode", has the steps.
 - Boxes: before each run the plugin checks the box command. A program another user owns, or that group or others
   may write (the file or a folder above it), is not started: the tab says *No box overview on this host*, an action
-  fails, and the daemon log names the path and why. The rule: invariant B26.
+  fails, and the daemon log names the path and why. Every folder of the `PATH` the box command gets is checked too
+  (a sticky folder such as `/tmp` refused there), and an empty or relative entry is refused: a daemon `PATH` with an unsafe folder anywhere starts nothing until the
+  folder is fixed or taken out. The rule: invariant B26.
 - Schedules: before each call of Paseo's CLI the plugin looks `paseo` up on the daemon's `PATH` itself and checks it
-  by the same rule, the `PATH` folders before it included, then starts the file it checked. A `paseo` that fails is
+  by the same rule, every folder of the `PATH` it gets included, then starts the file it checked. A `paseo` that fails is
   not started: the call fails, and the daemon log names the path and why (invariant PC8).
 - Messages: the instructions agents get name every answer of the listener, `503` (not ready yet, try again later)
   included, and call a `413` "too large" rather than a bad body.

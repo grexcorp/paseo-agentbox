@@ -4,23 +4,51 @@
 // read is ignored. The limit is injected small.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { waitAsLongAgain } from "./harness";
 import type { Host } from "./switchboard/harness";
-import { BADGE_VARIABLE, freePort, listening, openRequest, start, waitFor } from "./switchboard/stage2";
+import { BADGE_VARIABLE, bindOnFreePort, listening, openRequest, startOnFreePort, waitFor } from "./switchboard/stage2";
 
 const LIMIT_MS = 40;
 
-const on = (port: number) => ({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
+/** Stage 2 on at 127.0.0.1, the port left to `bindOnFreePort`. */
+const at = () => ({ stage2Enabled: true, listenAddress: "127.0.0.1" });
+const on = (port: number) => ({ ...at(), listenPort: port });
 
 const badge = async (host: Host): Promise<string | undefined> =>
   (await host.open(openRequest("agent-1"))).env[BADGE_VARIABLE];
 
 /** Starts the part with stage 2 on and waits until the badge is handed out and the listener answers. */
-async function startOn(t: TestContext, port: number): Promise<Host> {
-  const { host } = await start(t, on(port), { limits: { paseoCallMs: LIMIT_MS } });
+async function startOn(t: TestContext): Promise<{ host: Host; port: number }> {
+  const {
+    host,
+    settings: { listenPort: port },
+  } = await startOnFreePort(t, at(), { limits: { paseoCallMs: LIMIT_MS } });
   await waitFor(async () => (await badge(host)) !== undefined, "the badge");
   await waitFor(() => listening(port), "the listener");
-  return host;
+  return { host, port };
+}
+
+/**
+ * Stores stage 2 on with a free port without waiting for the store (a read may still hang), waits until the part has
+ * applied it, and moves the port while the bind fails with EADDRINUSE (`bindOnFreePort`). Returns the port.
+ */
+async function switchOn(host: Host): Promise<number> {
+  const bindStatus = () => host.rpc(listenerStatusRpc.name, {});
+  const { listenPort } = await bindOnFreePort(at(), {
+    begin: async (settings) => {
+      void host.setSettings(settings);
+      await waitFor(async () => {
+        const now = await bindStatus();
+        return (
+          (now.state === "listening" && now.port === settings.listenPort) ||
+          (now.state === "not-listening" && now.reason === "bind-failed")
+        );
+      }, "the settings applied");
+    },
+    status: bindStatus,
+  });
+  return listenPort;
 }
 
 /**
@@ -42,8 +70,7 @@ async function changeWhileReadHangs(
 }
 
 test("a settings read over the time limit switches stage 2 off: no badge, the listener closed, one log line", async (t) => {
-  const port = await freePort();
-  const host = await startOn(t, port);
+  const { host, port } = await startOn(t);
   const { lines } = await changeWhileReadHangs(host, port, on(port));
   assert.equal(lines.length, 1, `one log line, got ${JSON.stringify(lines)}`);
   assert.ok(lines[0]?.includes("stage 2 is off"), lines[0]);
@@ -52,20 +79,17 @@ test("a settings read over the time limit switches stage 2 off: no badge, the li
 });
 
 test("after a settings read over the time limit, the next settings change with a working read switches stage 2 back on", async (t) => {
-  const port = await freePort();
-  const host = await startOn(t, port);
+  const { host, port } = await startOn(t);
   await changeWhileReadHangs(host, port, on(port));
   host.late["settings.read"] = false;
-  const next = await freePort();
-  void host.setSettings(on(next));
-  await waitFor(() => listening(next), "the listener on the new port");
+  const next = await switchOn(host);
+  assert.equal(await listening(next), true, "the listener on the new port");
   assert.notEqual(await badge(host), undefined);
   host.release("settings.read");
 });
 
 test("a settings read that settles late, after the time limit, with stage 2 on does not switch stage 2 back on", async (t) => {
-  const port = await freePort();
-  const host = await startOn(t, port);
+  const { host, port } = await startOn(t);
   const { tookMs } = await changeWhileReadHangs(host, port, on(port));
   host.late["settings.read"] = false;
   host.release("settings.read");
@@ -76,16 +100,14 @@ test("a settings read that settles late, after the time limit, with stage 2 on d
 });
 
 test("a settings change stored while a read hangs is applied once that read is abandoned", async (t) => {
-  const port = await freePort();
-  const host = await startOn(t, port);
+  const { host, port } = await startOn(t);
   host.late["settings.read"] = true;
   void host.setSettings({ stage2Enabled: false });
   // The read starts within the change's microtasks; only then does the next read work again.
   await new Promise((resolve) => setImmediate(resolve));
   host.late["settings.read"] = false;
-  const next = await freePort();
-  void host.setSettings(on(next));
-  await waitFor(() => listening(next), "the listener on the new port");
+  const next = await switchOn(host);
+  assert.equal(await listening(next), true, "the listener on the new port");
   assert.notEqual(await badge(host), undefined);
   assert.equal(await listening(port), false);
   host.release("settings.read");

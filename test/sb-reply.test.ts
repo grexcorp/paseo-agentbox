@@ -8,18 +8,7 @@ import { setTokenRpc } from "../shared/switchboard/rpc";
 import { createHmac } from "node:crypto";
 import { settle } from "./harness";
 import { wallAt, type FakeProject, type Host } from "./switchboard/harness";
-import {
-  NOW,
-  TOKEN,
-  addAgent,
-  badgeOf,
-  clock,
-  freePort,
-  listenOnFreePort,
-  send,
-  start,
-  stored,
-} from "./switchboard/stage2";
+import { NOW, TOKEN, addAgent, badgeOf, clock, send, start, startOnFreePort, stored } from "./switchboard/stage2";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -48,13 +37,11 @@ async function ready(t: TestContext, over: Record<string, unknown> = {}, deps: R
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: await freePort(),
     pairs: [A_TO_B],
     rateLimitPerHour: 100,
     ...over,
   };
-  const { host } = await start(t, initial, deps, { time: wallAt(time.now) });
-  const settings = await listenOnFreePort(host, initial);
+  const { host, settings } = await startOnFreePort(t, initial, deps, { time: wallAt(time.now) });
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const project of [ALPHA, BETA, GAMMA]) host.projects.set(project.projectId, project);

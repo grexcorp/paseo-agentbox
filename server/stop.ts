@@ -14,7 +14,7 @@ import type { Landing } from "./data-dir";
 import { Deadline, DeadlineError, timeRanOut } from "./deadline";
 import { InfisicalError } from "./infisical";
 import { failure, infisicalFailure, logLine, outside, type LogText } from "./log-text";
-import { REAL_CLOCK, type Clock } from "./time";
+import { afterTurn, REAL_CLOCK, type Clock } from "./time";
 
 /**
  * How long the plugin takes at most to answer one request of Paseo: an RPC, a usage read, or one hook
@@ -95,6 +95,14 @@ export class PluginLateError extends RpcError {
   constructor() {
     super(logLine`The plugin did not answer in time`);
     this.name = "PluginLateError";
+  }
+}
+
+/** What a launch hook answers once the stop has begun, when its share says such a start is refused. */
+export class PluginStoppingLaunchError extends RpcError {
+  constructor() {
+    super(logLine`Agent Vault: the plugin is stopping, so this start is held back; start it again.`);
+    this.name = "PluginStoppingLaunchError";
   }
 }
 
@@ -234,6 +242,12 @@ export interface HookShare {
    * path, a decision with what is known, work handed on) decides before the share runs out.
    */
   boundMs: number;
+  /**
+   * For a launch hook: whether a start that comes once the stop has begun is refused (`PluginStoppingLaunchError`)
+   * rather than let through unchanged; asked at that start. The launch wrap sets it while a starter is named, so no
+   * start runs outside its wrap while the plugin stops.
+   */
+  closedWhenStopped?: () => boolean;
 }
 
 /**
@@ -262,32 +276,24 @@ export interface PluginHost {
   notify(input: PluginNotificationSendInput): Promise<PluginNotificationSendResult | undefined>;
 }
 
-/** What background work asks of the stop: whether it has begun, a signal that aborts then, and to be counted. */
-export interface StopState {
-  readonly begun: boolean;
-  readonly signal: AbortSignal;
-  /**
-   * Runs `work`, which an RPC, a hook or a timer hands on so as to answer first, and counts it as
-   * under way: the stop waits for it as for the call that began it, and it runs under the same
-   * refusals. Started once the stop has begun too, as the rest of the work under way that hands it
-   * on. `work` catches its own errors: a rejection is dropped.
-   */
-  background(work: () => Promise<void>): void;
-}
-
 /** Runs `fire` once `ms` have passed; answers what cancels it. */
 export type Timer = (ms: number, fire: () => void) => () => void;
 
 /**
- * Runs `work` as background work `stop` counts (`StopState.background`) and resolves once it has ended or `boundMs`
- * have passed (timed by `timer`), whichever comes first: how a hook handler whose work may take longer than its
- * share answers within its own bound (`HookShare.boundMs`), the work running on after the answer, counted by the
- * stop. `work` catches its own errors.
+ * Runs `work` as background work, handed on through `handOn` (`Registration.background`), and resolves once it has
+ * ended or `boundMs` have passed (timed by `timer`), whichever comes first: how a hook handler whose work may take
+ * longer than its share answers within its own bound (`HookShare.boundMs`), the work running on after the answer,
+ * counted by the stop. `work` catches its own errors.
  */
-export function answerWithin(stop: StopState, timer: Timer, boundMs: number, work: () => Promise<void>): Promise<void> {
+export function answerWithin(
+  handOn: (work: () => Promise<void>) => void,
+  timer: Timer,
+  boundMs: number,
+  work: () => Promise<void>,
+): Promise<void> {
   return new Promise<void>((resolve) => {
     const cancel = timer(boundMs, resolve);
-    stop.background(async () => {
+    handOn(async () => {
       try {
         await work();
       } finally {
@@ -325,7 +331,7 @@ function track(set: Set<Promise<unknown>>, promise: Promise<unknown>): void {
  * `PluginLateLaunchError` for a launch hook (`LaunchHook`) and answers `undefined` for any other; the work
  * goes on, counted as under way.
  */
-export class PluginStop implements Landing, StopState {
+export class PluginStop implements Landing {
   private moment: "running" | "begun" | "over" = "running";
   private readonly began = new AbortController();
   /** RPCs, hooks and usage reads under way, and the background work they handed on. */
@@ -356,7 +362,8 @@ export class PluginStop implements Landing, StopState {
     return this.moment !== "running";
   }
 
-  get signal(): AbortSignal {
+  /** A signal that aborts once the stop has begun; an owner reaches it through its `Registration` (`server/lifetime.ts`). */
+  protected get stopSignal(): AbortSignal {
     return this.began.signal;
   }
 
@@ -398,6 +405,8 @@ export class PluginStop implements Landing, StopState {
         const ranOut = launch ? lateLaunch : nothing;
         const failed = launch ? HOOK_LAUNCH_FAILED : RPC_FAILED;
         const { boundMs } = share;
+        const closed = launch ? share.closedWhenStopped : undefined;
+        const whenStopped = () => (closed?.() ? Promise.reject(new PluginStoppingLaunchError()) : nothing());
         const remove = server.addHook(name, ((payload: PluginHookPayload<typeof name>, context: PluginHookContext) =>
           this.run(
             () => {
@@ -415,7 +424,7 @@ export class PluginStop implements Landing, StopState {
                 failed,
               );
             },
-            nothing,
+            whenStopped,
             budgetMs,
             ranOut,
           )) as Parameters<typeof server.addHook<typeof name>>[1]);
@@ -470,7 +479,11 @@ export class PluginStop implements Landing, StopState {
     while (this.calls.size > 0) await Promise.all([...this.calls]);
   }
 
-  background(work: () => Promise<void>): void {
+  /**
+   * Runs `work`, which an RPC, a hook or a timer hands on so as to answer first, and counts it as under way (`idle`). An
+   * owner hands work on through its `Registration` (`server/lifetime.ts`), never through the stop itself.
+   */
+  protected handOn(work: () => Promise<void>): void {
     let running: Promise<void>;
     try {
       running = work();
@@ -520,10 +533,10 @@ export class PluginStop implements Landing, StopState {
     deadline: Deadline,
     running: Promise<T>,
   ): Promise<T> {
-    // Looked at once what was due by then has run (`setImmediate`): a timer that ends the handler at its bound and the
+    // Looked at once what was due by then has run (`afterTurn`): a timer that ends the handler at its bound and the
     // measuring one may fire in one turn of the loop (a clock moved on by a test), and the handler then ends just after.
     const cancel = clock.timer(boundMs + BOUND_SLACK_MS, () =>
-      setImmediate(() => {
+      afterTurn(() => {
         if (!this.measuring.delete(ended)) return;
         const line = boundPassedText(hook, boundMs);
         this.log(line);

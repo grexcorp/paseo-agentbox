@@ -81,6 +81,17 @@ strictly ([Setup](setup.md#profiles)), and one of more than 50 entries is refuse
 only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
 markup, and opens a preview only as an `https://` address, checked again right before it is opened.
 
+## Hardened starter
+
+`AGENT_VAULT_BOX_STARTER` is read from the daemon's environment only; no setting names a program, a path or an
+argument, so a connected app cannot pick what every start runs behind. The plugin puts the starter in front of every
+start of the three launch hooks (`server/launch-wrap.ts`, invariant LW1) and fails closed (invariant LW2). Where a
+part of the starter's way belongs to the daemon's user, whoever runs as that user (the daemon, this plugin, a program
+that broke out of a box onto the host) could swap the starter; the tab says *Hardened* only by invariant LW4. The plugin is not the only guard: without it, or with it turned off, Paseo starts agents with its own
+provider command, so a hardened host has to make sure on its own that no agent starts outside a box (for example
+with the starter as Paseo's provider command). Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
+what Paseo runs on the host"); the wrap does not reach those.
+
 ## Paseo CLI
 
 <a id="paseo-cli-start"></a>
@@ -111,10 +122,13 @@ has to match `^[A-Z][A-Z0-9_]{0,63}$`.
 <a id="paseo-cli-check"></a>
 
 Before each run the plugin looks `paseo` up on the daemon's `PATH` itself and checks it by the same rule as the box
-command (invariant B26), and every `PATH` folder searched before it too, so that nobody can slip a `paseo` of their
-own in through a writable folder early in the `PATH`. Only the file that passed is started, by its path, never by the
-name. The check does not reach the `node` that `paseo` runs with, which is looked up on the whole `PATH`, nor any
-program `paseo` starts by name: keep every folder of the daemon's `PATH` safe. A run whose `paseo` fails
+command (invariant B26), and every folder of the `PATH` it hands on too, so that nobody can slip a `paseo` of their
+own in through a writable folder early in the `PATH`, nor a `node` (which `paseo` looks up on the whole `PATH`) or
+another program it starts by name through one later. A `PATH` folder others may add files to is refused even with
+the sticky bit (such as `/tmp`), and so is one that is not there yet but that others could make, or a symlink that
+points nowhere or to no folder. The box command gets the same check of its `PATH`. Only the file
+that passed is started, by its path, never by the name. The check does not reach the interpreter file itself, an
+interpreter or program started by absolute path, or what `node` loads from `paseo`'s package folder. A run whose `paseo` fails
 does not start: it fails with the fixed code `UNSAFE`, like a program that could not start, and only the daemon
 log names the path and why (invariant PC8). A `paseo` found nowhere still fails as one that cannot start
 (`ENOENT`). A repaired `paseo` runs again from the next run on, without a restart.

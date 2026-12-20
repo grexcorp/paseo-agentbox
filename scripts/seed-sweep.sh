@@ -2,7 +2,8 @@
 # The stress job's rounds: the whole suite once per round, each with a new seed from `randomSeed`
 # (test/property.ts), through the shared lock. Prints each round's seed and its failing tests, so all the
 # failures new seeds find show in one run. Locally the full output goes to tmp/seed-sweep-<seed>.txt; in CI (CI set)
-# to the log, with a notice naming the seed. Usage: scripts/seed-sweep.sh [rounds, default 3]
+# to the log, with a notice naming the seed, and the round goes to each failing test's annotation
+# (scripts/gh-annotations.mjs, through SEED_SWEEP_ROUND). Usage: scripts/seed-sweep.sh [rounds, default 3]
 set -uo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p tmp
@@ -13,7 +14,7 @@ for round in $(seq 1 "${1:-3}"); do
   if [ -n "${CI:-}" ]; then
     echo "::notice title=Round $round::FC_SEED=$seed"
     echo "Round $round: FC_SEED=$seed"
-    FC_SEED=$seed npm test || status=1
+    FC_SEED=$seed SEED_SWEEP_ROUND=$round npm test || status=1
   else
     out="tmp/seed-sweep-$seed.txt"
     if FC_SEED=$seed scripts/locked.sh npm test >"$out" 2>&1; then

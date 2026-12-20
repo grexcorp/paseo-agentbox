@@ -139,6 +139,11 @@ export interface FakeProvider {
   models?: Array<{ id: string; label: string; isDefault?: boolean }>;
   modes?: Array<{ id: string; label: string }>;
   defaultModeId?: string | null;
+  /**
+   * Whether the provider starts its harness behind a plugin's wrap: a listed provider without `true` fails a wrapped
+   * open, as in Paseo; a provider the test lists not at all stands for a built-in one, which all do.
+   */
+  launchWrap?: boolean;
 }
 
 export const prompt = (text: string, turnId?: string): TimelineEntry => ({
@@ -232,6 +237,25 @@ function checkOpenResult(previous: Record<string, any>, result: Record<string, a
       ? { appendSystemPrompt: previous.appendSystemPrompt }
       : {}),
   };
+}
+
+/** The launch hooks whose request carries a `wrap`. */
+export const WRAP_HOOKS = ["agent.open.before", "terminal.create.before", "command.run.before"] as const;
+
+/**
+ * Checks the `wrap` of one launch hook's result as Paseo does (S5 ticket 02, live with 0.21.1): its first element is an
+ * absolute path, and once a hook selected a wrap a later one may leave it out or return the same one; a different one
+ * fails the operation (E220). Returns the wrap the next hook gets.
+ */
+function checkWrap(hook: string, previous: unknown, result: Record<string, any>): unknown {
+  const wrap: unknown = result.wrap;
+  if (wrap === undefined) return previous;
+  if (!Array.isArray(wrap) || wrap.length === 0 || wrap.some((part) => typeof part !== "string"))
+    throw new Error(`${hook} wrap must be a non-empty array of strings`);
+  if (!(wrap[0] as string).startsWith("/")) throw new Error(`${hook} wrap executable must be an absolute path`);
+  if (previous !== undefined && !isDeepStrictEqual(previous, wrap))
+    throw new Error(`${hook} hooks cannot change a wrap an earlier hook selected`);
+  return structuredClone(wrap);
 }
 
 /** A settings document of the plugin as the host stores it: raw values, a revision, its definition once registered. */
@@ -761,11 +785,40 @@ export function createHost() {
       if (given.capabilities) Object.freeze(Object.freeze(given.capabilities).disabledTools);
       const result = (await handler({ request: given }, hookContext())) as Record<string, any> | undefined;
       if (result !== undefined) {
+        const wrap = checkWrap("agent.open.before", current.wrap, result);
         current = checkOpenResult(current, result);
+        if (wrap === undefined) delete current.wrap;
+        else current.wrap = wrap;
         changed = true;
       }
     }
+    // Only a provider whose snapshot entry has `launchWrap: true` applies a wrap; any other fails the open (0.21.1
+    // `provider-registry.js`, `LaunchWrapUnsupportedError`).
+    const provider = providers.find((p) => p.provider === current.provider);
+    if (current.wrap !== undefined && provider !== undefined && provider.launchWrap !== true) {
+      throw new Error(`LaunchWrapUnsupportedError: provider ${String(current.provider)} cannot start behind a wrap`);
+    }
     return changedOnly && !changed ? undefined : current;
+  }
+
+  /**
+   * Runs `terminal.create.before` or `command.run.before` as Paseo does: each handler gets the previous one's request,
+   * its `wrap` checked as `checkWrap` says. Resolves to the final request, or to undefined when no handler returned one.
+   */
+  async function before(name: "terminal.create.before" | "command.run.before", request: Record<string, any>) {
+    let current = structuredClone(request);
+    let changed = false;
+    for (const handler of hooks.get(name) ?? []) {
+      const result = (await handler({ request: structuredClone(current) }, hookContext())) as
+        Record<string, any> | undefined;
+      if (result === undefined) continue;
+      const wrap = checkWrap(name, current.wrap, result);
+      current = { ...structuredClone(result) };
+      if (wrap === undefined) delete current.wrap;
+      else current.wrap = wrap;
+      changed = true;
+    }
+    return changed ? current : undefined;
   }
 
   function settingsState(doc: SettingsDocument) {
@@ -901,6 +954,8 @@ export function createHost() {
      * handler's request and returns a changed one or nothing. Resolves to the final request.
      */
     open: openSession,
+    /** Runs a terminal's or a command's launch hook as Paseo does (`before`); resolves to the final request. */
+    before,
     /** The `agent.open.before` handlers' raw results, without waiting; for timing checks. */
     openRaw(request: Record<string, any>): Promise<unknown>[] {
       return (hooks.get("agent.open.before") ?? []).map((handler) =>

@@ -27,6 +27,7 @@ file; `grep -rn '^### SR8$' docs/invariants/` finds it. `test/doc-test-names.tes
 - [Claude accounts](invariants/claude-accounts.md)
 - [Boxes](invariants/boxes.md)
 - [Box mode](invariants/box-mode.md)
+- [Launch wrap](invariants/launch-wrap.md)
 - [Own groups](invariants/own-groups.md)
 - [Connections](invariants/connections.md)
 - [Theme colours](invariants/theme-colours.md)
@@ -58,6 +59,8 @@ FC_SEED=1 FC_RUNS=1000 node --import tsx --test test/session.model.test.ts
 
 A failure prints the seed and the counterexample; the session model also prints the events and what
 happened, and so does the request model. To replay it, run the same file alone with the same `FC_SEED` and
-`FC_RUNS`. Run the session model and the request model alone, not within `npm test`: next to other busy
-processes, file access can end at another point and change the interleaving, so the same seed may take another
-path.
+`FC_RUNS`. The request model takes the same path next to other processes too: it waits for the process's file
+access to end before the scheduler picks the next step. Only another process that takes its listen port changes
+the story, and the story says so. Run the session model alone, not within `npm test`: next to
+other busy processes, file access can end at another point and change the interleaving, so the same seed may take
+another path.

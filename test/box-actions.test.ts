@@ -20,7 +20,7 @@ import {
 import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
-import { boxFixture, unsafeLayouts } from "./box-fixtures";
+import { boxFixture, unsafeLayouts, nodeFolder } from "./box-fixtures";
 import { createHarness, until, waitAsLongAgain, boundChecked, alive } from "./harness";
 import { manualClock } from "./manual-clock";
 import { shippedSources } from "./sources";
@@ -405,8 +405,8 @@ test("the fixed reasons also used as log text are each written once in the sourc
 
 /** A copy in a folder with known rights, as B26's check wants it (test/box-fixtures.ts). */
 const FIXTURE = boxFixture("box-act.mjs");
-/** Node's folder, so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
-const PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+/** A safe folder with node (nodeFolder), so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
+const PATH = `${nodeFolder()}:/usr/bin:/bin`;
 const MARKER = "BOX-OUTPUT-MARKER-5c1e";
 const runDir = () => mkdtempSync(join(tmpdir(), "av-box-act-"));
 const env = (dir: string, program = FIXTURE): NodeJS.ProcessEnv => ({

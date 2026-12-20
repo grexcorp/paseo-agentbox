@@ -114,7 +114,11 @@ The path in the variable has to be absolute.
 
 **What rights it needs.** The file and every folder above it (also where a symlink points) have to belong to root
 or the daemon user, and group and others must not be able to write them; `/tmp`-like folders (root's, with the
-sticky bit) count as safe. The exact rule is invariant B26. A program `root:root` with
+sticky bit) count as safe above it. Every folder of the `PATH` it gets, where it finds `podman` and the
+interpreter of a `#!/usr/bin/env` script, has to pass too, and there a sticky folder such as `/tmp` does not count as
+safe; a folder that is not there yet passes when nobody else could make it (such as `~/.local/bin`), and an empty or
+relative `PATH` entry or a symlink that points nowhere or to no folder is refused. The interpreter file itself, and a
+program the box command starts by absolute path, are not checked. The exact rule is invariant B26. A program `root:root` with
 mode `0755` in `/usr/local/bin` passes. One that fails is not started: the tab says *No box overview on this host*,
 an action fails, and the daemon log names the path and why, such as
 `box command: /opt/box/bin is writable by group or others`. After a fix (such as `chmod go-w`), the next read
@@ -212,6 +216,36 @@ once. A finished job shows for 10 minutes, or until the next job for that box; a
 kept, the oldest go first. The daemon log gets one line per
 finished job, with the action, the box and how it went.
 
+## Hardened starter (optional)
+
+On a host that puts every agent into a box with a starter of its own, name that starter in the daemon's
+environment, never in the plugin's settings (see [Security](security.md#hardened-starter)):
+
+```ini
+[Service]
+Environment=AGENT_VAULT_BOX_STARTER=/usr/local/bin/box-enter
+```
+
+The value is an absolute path. With it, the plugin starts every agent (each open, also to read the history), every
+terminal (also the scripts and services of `paseo.json`, which Paseo starts as terminals, and a terminal without a
+command, where Paseo starts the daemon's shell) and every worktree setup and teardown command of `paseo.json` as:
+
+```text
+<starter> --wrap -- <command> <args>...
+```
+
+`<starter>` is the file the variable names, as the program check resolved it (a symlink's target). That is the whole
+contract. The starter gets no variable names and no project from the plugin: it keeps its own list of variables and
+takes the project from the working folder (`PASEO_AGENT_CWD`, or the working directory). Paseo starts it without a
+shell and hands it the daemon's whole environment, so its own list of variables is a must. The command after `--` may
+be the starter itself (when Paseo's provider command is the starter too). The box command (`AGENT_VAULT_BOX_COMMAND`)
+is independent of it: either, both or neither may be set.
+
+Before each start the starter goes through the program check (invariant B26), with the daemon's `PATH`; a starter it
+refuses starts nothing, and the daemon log says why (invariant LW2). When the *Boxes* tab says *Hardened* and when it
+shows the Stage 1 boundary: invariant LW4. In box mode the daemon gets a clean environment, so the variable does not
+reach it there and nothing is wrapped.
+
 ## Paseo CLI
 
 Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them (the
@@ -236,11 +270,12 @@ another program. Each call runs:
 
 **What rights it needs.** The daemon looks `paseo` up on its `PATH` itself, takes the first file of that name it
 may run, and starts that file by its path. It needs the same rights as the box command
-([Box overview](#box-overview-optional)), and so does every `PATH` folder that comes before it; an empty or relative
-`PATH` entry before it is refused. A run whose `paseo` fails is not started: the schedules screens say the call
+([Box overview](#box-overview-optional)), and so does every folder of the `PATH` it gets, also after it, where the
+`node` it runs with is looked up, by the same rule as the box command's `PATH`. The `node` file itself is not
+checked. A run whose `paseo` fails is not started: the schedules screens say the call
 failed, and the daemon log names the path and why, such as `paseo cli: /opt/paseo/bin is writable by group or others`.
-After a fix (such as `chmod go-w`), the next run works again, without a restart. The `node` it runs with is looked up
-on the whole `PATH` and not checked, so keep every folder of the daemon's `PATH` safe.
+After a fix (such as `chmod go-w`, or taking the folder out of the daemon's `PATH`), the next run works again,
+without a restart.
 
 Left out on purpose: `PASEO_HOST` (it would send the CLI to another daemon, and next to `PASEO_HOME` the CLI
 refuses to run), `PASEO_PASSWORD` (the local credential is enough for the local daemon, so the password stays in

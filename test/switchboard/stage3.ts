@@ -8,7 +8,7 @@ import { fakePaseo, inProcessPaseo, type CliCall, type FakePaseo, type InProcess
 import { createHost, wallAt, type FakeProject, type Host, type PartOptions } from "./harness";
 import { REAL_CLOCK } from "../../server/time";
 import { addRun } from "./runs";
-import { NOW, TOKEN, addAgent, badgeOf, clock, freePort, listenOnFreePort, send, start } from "./stage2";
+import { NOW, TOKEN, addAgent, badgeOf, clock, send, start, startOnFreePort } from "./stage2";
 
 export const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 export const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -73,20 +73,19 @@ export async function ready(
   const initial = {
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
-    listenPort: await freePort(),
     rateLimitPerHour: 100,
     agentSchedules: ALPHA_ON,
     ...over,
   };
   const env = options.env ?? { PASEO_HOME: host.dir, PASEO_AGENT_ID: "agent-daemon", LANG: "C.UTF-8" };
-  const started = await start(t, initial, deps, {
+  const started = await startOnFreePort(t, initial, deps, {
     time: wallAt(wall),
     host,
     env,
     runner: options.runner ?? cli.runner,
     ...(options.seed ? { seed: options.seed } : {}),
   });
-  const settings = await listenOnFreePort(host, initial);
+  const { settings } = started;
   const port = settings.listenPort;
   await host.rpc(setTokenRpc.name, { token: TOKEN });
   for (const project of [ALPHA, BETA]) host.projects.set(project.projectId, project);
