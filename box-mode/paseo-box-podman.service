@@ -1,0 +1,10 @@
+# The host user's Podman service for box mode, started by paseo-box-podman.socket on its first use (Podman takes the
+# socket systemd hands it). setup.sh writes it with @PODMAN@ (podman, absolute) filled in.
+[Unit]
+Description=Paseo box mode: the host user's Podman service
+Requires=paseo-box-podman.socket
+After=paseo-box-podman.socket
+
+[Service]
+Type=exec
+ExecStart=@PODMAN@ system service --time=0

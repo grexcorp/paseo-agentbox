@@ -1,0 +1,339 @@
+#!/bin/sh
+# Box mode's setup: moves a host into box mode and back, as the host user, without root (docs/setup.md, "Box mode: set
+# up and back").
+#
+#   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
+#     --old-unit <the user unit that runs the daemon now> --box-starter <the way into the box>
+#     [--box-command <program>] [--provider <id>]...
+#   setup.sh off
+#
+# on checks everything first and changes nothing when a check fails. Then it copies box-mode/ and the program check
+# into a folder of the host user's (LIB, ~/.local/lib/paseo-box), links the CLI wrapper as `paseo` (BIN,
+# ~/.local/bin), patches Paseo (apply-patch.mjs, keeping the files as they were), writes the user units (the daemon's
+# starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
+# unit, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
+# starts box mode. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
+# again.
+# off undoes every step `on` took, as far as it got: the new units go, PASEO_HOME is the host user's again, config and
+# settings are put back, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
+# starts. Run again, it says so and changes nothing.
+# What it keeps between the two lies in LIB/state, the host user's. Every refusal prints one sentence on stderr and
+# exits 78.
+set -eu
+
+here=$(dirname "$(readlink -f "$0")")
+. "$here/checks.sh"
+plugin=$(dirname "$here")
+
+lib=${HOME:?}/.local/lib/paseo-box
+bin=$HOME/.local/bin
+sockets=$HOME/.local/share/paseo-box
+units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+state=$lib/state
+# The units box mode adds; the daemon's starts both sockets' services on its first use.
+DAEMON_UNIT=paseo-box-daemon.service
+NEW_UNITS="paseo-box-podman.socket paseo-box-podman.service paseo-box-updater.socket paseo-box-updater.service $DAEMON_UNIT"
+# How long the daemon's unit must stay up after its start to count as started (BOX_MODE_SETUP_WAIT, in seconds).
+wait_s=${BOX_MODE_SETUP_WAIT:-10}
+
+no() {
+  refuse "Box mode setup: $1; nothing was changed."
+}
+
+[ $# -ge 1 ] || no "say on or off"
+how=$1
+shift
+
+# ---------------------------------------------------------------------------------------------------------- off ---
+
+do_off() {
+  # shellcheck disable=SC1091
+  . "$state/setup.env"
+  systemctl --user disable --now $NEW_UNITS >/dev/null 2>&1 || true
+  for unit in $NEW_UNITS; do rm -f -- "$units/$unit"; done
+  systemctl --user daemon-reload || true
+  systemctl --user reset-failed $NEW_UNITS >/dev/null 2>&1 || true
+  # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
+  if [ -d "$home" ]; then
+    podman unshare chown -R -h 0:0 "$home"
+  fi
+  "$node" "$here/setup-config.mjs" off --home "$home" --state "$state/config.json"
+  if [ -d "$state/patch-backup" ]; then
+    cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
+    rm -rf -- "$state/patch-backup"
+  fi
+  if [ -L "$bin/paseo" ] && [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ]; then
+    rm -f -- "$bin/paseo"
+  fi
+  systemctl --user enable --now "$old_unit"
+  # The copies last: they may be the ones running (setup.sh from LIB).
+  rm -rf -- "$state" "$lib/server"
+  [ "$here" = "$lib/box-mode" ] || rm -rf -- "$lib/box-mode"
+}
+
+if [ "$how" = off ]; then
+  [ $# -eq 0 ] || no "off takes no arguments"
+  if [ ! -f "$state/setup.env" ]; then
+    printf '%s\n' "Box mode is not set up by this setup ($state); nothing was changed."
+    exit 0
+  fi
+  do_off
+  printf '%s\n' "Box mode is off; the daemon runs as $old_unit again."
+  exit 0
+fi
+[ "$how" = on ] || no "say on or off, not $how"
+
+# ----------------------------------------------------------------------------------------------- on: the checks ---
+
+home=
+roots=
+box_homes=
+paseo=
+old_unit=
+box_starter=
+box_command=
+providers=
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || no "$1 needs a value"
+  case "$1" in
+    --home) home=$2 ;;
+    --root) roots="$roots $2" ;;
+    --box-homes) box_homes=$2 ;;
+    --paseo) paseo=$2 ;;
+    --old-unit) old_unit=$2 ;;
+    --box-starter) box_starter=$2 ;;
+    --box-command) box_command=$2 ;;
+    --provider) providers="$providers $2" ;;
+    *) no "unknown argument $1" ;;
+  esac
+  shift 2
+done
+[ -n "$home" ] && [ -n "$roots" ] && [ -n "$box_homes" ] && [ -n "$paseo" ] && [ -n "$old_unit" ] &&
+  [ -n "$box_starter" ] ||
+  no "on needs --home, --root, --box-homes, --paseo, --old-unit and --box-starter"
+
+if [ -f "$state/setup.env" ]; then
+  printf '%s\n' "Box mode is set up already ($state); nothing was changed."
+  exit 0
+fi
+
+# Every path goes into a unit's ExecStart and the state file as it is: only plain characters, absolute.
+for path in "$home" $roots "$box_homes" "$paseo" "$box_starter" "$box_command" "$lib" "$bin" "$sockets" "$units"; do
+  [ -n "$path" ] || continue
+  case "$path" in
+    /*) ;;
+    *) no "$path is not an absolute path" ;;
+  esac
+  case "$path" in
+    *[!A-Za-z0-9._/@+-]*) no "the path $path holds a character other than letters, digits and . _ / @ + -" ;;
+  esac
+done
+for id in $providers; do
+  case "$id" in
+    *[!A-Za-z0-9._-]*) no "the provider $id holds a character other than letters, digits and . _ -" ;;
+  esac
+done
+case " $roots " in
+  *" $box_homes "*) ;;
+  *) no "--box-homes $box_homes is not one of the data roots (--root)" ;;
+esac
+
+kernel_ready "nothing was changed"
+for tool in systemctl podman node; do
+  command -v "$tool" >/dev/null 2>&1 || no "$tool is not on PATH"
+done
+node=$(readlink -f -- "$(command -v node)")
+podman=$(readlink -f -- "$(command -v podman)")
+systemctl --user cat "$old_unit" >/dev/null 2>&1 || no "the user unit $old_unit, which runs the daemon now, is not there"
+
+# Paseo: a global npm install of the host user's (<prefix>/lib/node_modules/@getpaseo/cli), which only the host user
+# or root can change, up to / (the starter checks the same at each start), and the server node loads for it.
+entry=$(readlink -f -- "$paseo") || no "there is no paseo at $paseo"
+cli=$(dirname "$(dirname "$entry")")
+case "$cli" in
+  */lib/node_modules/@getpaseo/cli) prefix=${cli%/lib/node_modules/@getpaseo/cli} ;;
+  *) no "the paseo at $paseo is not a global npm install (<prefix>/lib/node_modules/@getpaseo/cli)" ;;
+esac
+exports=$(cd "$cli/dist/chunks" 2>/dev/null &&
+  "$node" --input-type=module -e 'import { fileURLToPath } from "node:url"; console.log(fileURLToPath(import.meta.resolve("@getpaseo/server")))' 2>/dev/null) ||
+  exports=
+case "$exports" in
+  /*/dist/server/server/exports.js) server=${exports%/dist/server/server/exports.js} ;;
+  *) no "found no @getpaseo/server for $paseo" ;;
+esac
+for path in "$cli" "$server"; do
+  [ "$(stat -c %u -- "$path")" = "$(id -u)" ] || no "Paseo at $path is not installed as you; install it as your own user"
+done
+for path in "$entry" "$server/dist/server/server/workspace-service-port-allocator.js"; do
+  while :; do
+    alone_to_change "$path" || no "$path of Paseo is not root's or yours alone to change"
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
+done
+# The plugin's box-mode/ and its program check, which the copies in LIB are made from.
+for path in "$here" "$plugin/server/program-check.ts"; do
+  [ -e "$path" ] || no "$path of the plugin is missing"
+done
+
+# The data roots: folders reached without links, all of the boxes' user (as the namespace shows it).
+box_owner=
+for root in $roots; do
+  folder_without_links "$root" || no "the data root $root is not a folder reached without links"
+  this=$(podman unshare stat -c %u:%g -- "$root") || no "podman unshare cannot look at the data root $root"
+  case "$this" in
+    0:* | *:0) no "the data root $root is yours, not the boxes' user's" ;;
+  esac
+  [ "$this" != "$(podman unshare cat /proc/sys/kernel/overflowuid):$(podman unshare cat /proc/sys/kernel/overflowgid)" ] ||
+    no "the data root $root belongs to no user of your namespace"
+  [ -z "$box_owner" ] || [ "$this" = "$box_owner" ] || no "the data roots belong to different owners ($box_owner and $this)"
+  box_owner=$this
+done
+box_uid=${box_owner%%:*}
+box_gid=${box_owner#*:}
+
+# Runs the sh script $1 as the boxes' user with the paths after it; its output is the first path it fails on.
+as_box() {
+  script=$1
+  shift
+  podman unshare setpriv --reuid "$box_uid" --regid "$box_gid" --clear-groups /bin/sh -c "$script" sh "$@"
+}
+# A box mounts its data root and runs as the boxes' user: could it write the folder above, it could rename the root
+# and put a link in its place, and the daemon's own nosymfollow mount would no longer be the root the starter checked.
+failed=$(as_box 'for root; do d=$root; while [ "$d" != / ]; do d=$(dirname "$d"); if [ -w "$d" ]; then echo "$d"; exit 1; fi; done; done' $roots) ||
+  no "the boxes' user can write the folder $failed above a data root, so a box could swap the data root for a link"
+# PASEO_HOME: a folder of yours, reached without links, in no data root, also not through a second path to one (a bind
+# mount): the starter compares paths, so device and inode are compared here.
+folder_without_links "$home" || no "PASEO_HOME $home is not a folder reached without links"
+[ "$(stat -c %u -- "$home")" = "$(id -u)" ] || no "PASEO_HOME $home is not yours"
+for root in $roots; do
+  root_id=$(stat -c %d:%i -- "$root")
+  path=$home
+  while :; do
+    [ "$(stat -c %d:%i -- "$path")" != "$root_id" ] ||
+      no "PASEO_HOME $home lies in the data root $root (the folder $path is the same folder on disk)"
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
+done
+# What the daemon runs and reads as the boxes' user: paseo, node and Paseo's server, and every folder on the way.
+failed=$(as_box 'for p; do if ! [ -r "$p" ]; then echo "$p"; exit 1; fi; d=$p; while [ "$d" != / ]; do d=$(dirname "$d"); if ! [ -x "$d" ]; then echo "$d"; exit 1; fi; done; done' \
+  "$entry" "$node" "$server/dist/server/server/exports.js" "$box_starter" ${box_command:+"$box_command"}) ||
+  no "the boxes' user cannot read $failed or pass a folder on the way (chmod o+rx on that file, o+x on the folders)"
+# The sockets' folder and LIB: yours, closed to others, and the boxes' user passes every folder above them (the
+# starter checks the sockets at each start, and the daemon runs the git wrapper in LIB). They are made below, so the
+# folders above them that exist are checked.
+for made in "$sockets" "$lib"; do
+  path=$made
+  while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
+  failed=$(as_box 'd=$1; while :; do if ! [ -x "$d" ]; then echo "$d"; exit 1; fi; [ "$d" != / ] || break; d=$(dirname "$d"); done' "$path") ||
+    no "the boxes' user cannot pass the folder $failed on the way to $made (chmod o+x $failed)"
+  while :; do
+    alone_to_change "$path" || no "the folder $path above $made is not root's or yours alone to write"
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
+done
+# The CLI wrapper must come before Paseo's own paseo in your PATH.
+found_bin=0
+set -f
+old_ifs=$IFS
+IFS=:
+for dir in $PATH; do
+  [ "$dir" != "$bin" ] || found_bin=1
+  if [ -x "$dir/paseo" ] && [ "$(readlink -f -- "$dir/paseo")" = "$entry" ]; then
+    [ "$found_bin" = 1 ] || no "put $bin before $dir in your PATH, so the CLI wrapper comes before Paseo's paseo"
+    break
+  fi
+done
+IFS=$old_ifs
+set +f
+
+# ------------------------------------------------------------------------------------------------ on: the steps ---
+
+step=
+# A step that fails puts everything back and starts the old unit again.
+on_exit() {
+  code=$?
+  [ "$code" -ne 0 ] || return 0
+  trap - EXIT
+  printf '%s\n' "Box mode setup failed at: $step. Putting everything back." >&2
+  if do_off >&2; then
+    printf '%s\n' "Box mode setup: everything is back; the daemon runs as $old_unit again." >&2
+  else
+    printf '%s\n' "Box mode setup: putting it back failed too; run setup.sh off." >&2
+  fi
+  exit "$code"
+}
+
+step="write the state"
+mkdir -p -- "$state"
+chmod 755 -- "$lib"
+chmod 700 -- "$state"
+{
+  printf 'home=%s\n' "$home"
+  printf 'server=%s\n' "$server"
+  printf 'node=%s\n' "$node"
+  printf 'old_unit=%s\n' "$old_unit"
+} >"$state/setup.env"
+trap on_exit EXIT
+
+step="copy box mode's files into $lib"
+rm -rf -- "$lib/box-mode.new" "$lib/server"
+cp -R -- "$here" "$lib/box-mode.new"
+mkdir -p -- "$lib/server"
+cp -- "$plugin/server/program-check.ts" "$lib/server/"
+rm -rf -- "$lib/box-mode"
+mv -- "$lib/box-mode.new" "$lib/box-mode"
+chmod -R go-w,a+rX -- "$lib/box-mode" "$lib/server"
+
+step="link the CLI wrapper as $bin/paseo"
+mkdir -p -- "$bin"
+ln -sfn -- "$lib/box-mode/paseo-cli.sh" "$bin/paseo"
+
+step="patch Paseo"
+sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
+if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
+  "$node" "$here/apply-patch.mjs" --backup "$state/patch-backup" "$server" >/dev/null
+fi
+
+step="write the units"
+mkdir -p -- "$units" "$sockets"
+chmod 755 -- "$sockets"
+sed -e "s|@NODE@|$node|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@PREFIX@|$prefix|g" \
+  "$here/paseo-box-updater.service" >"$units/paseo-box-updater.service"
+sed -e "s|@SOCKET@|$sockets/update.sock|g" "$here/paseo-box-updater.socket" >"$units/paseo-box-updater.socket"
+sed -e "s|@SOCKET@|$sockets/podman.sock|g" "$here/paseo-box-podman.socket" >"$units/paseo-box-podman.socket"
+sed -e "s|@PODMAN@|$podman|g" "$here/paseo-box-podman.service" >"$units/paseo-box-podman.service"
+args="--home $home"
+for root in $roots; do args="$args --root $root"; done
+args="$args --box-homes $box_homes --paseo $paseo --podman-socket $sockets/podman.sock --update-socket $sockets/update.sock"
+[ -z "$box_command" ] || args="$args --box-command $box_command"
+sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@STARTER@|$box_starter|g" \
+  -e "s|@PATH@|$(dirname "$node"):$(dirname "$podman"):/usr/local/bin:/usr/bin:/bin|g" \
+  "$here/paseo-box-daemon.service" >"$units/$DAEMON_UNIT"
+systemctl --user daemon-reload
+
+step="stop $old_unit"
+systemctl --user disable --now "$old_unit"
+
+step="change Paseo's config and the plugin's settings"
+# shellcheck disable=SC2086
+"$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" --box-entry "$box_starter" \
+  --creds "$home/box-mode-credentials" $(for id in $providers; do printf ' --provider %s' "$id"; done)
+
+step="hand PASEO_HOME to the boxes' user"
+podman unshare chown -R -h "$box_uid:$box_gid" "$home"
+
+step="start box mode"
+systemctl --user enable --now paseo-box-podman.socket paseo-box-updater.socket "$DAEMON_UNIT"
+waited=0
+while :; do
+  systemctl --user is-active --quiet "$DAEMON_UNIT" || false
+  [ "$waited" -lt "$wait_s" ] || break
+  sleep 1
+  waited=$((waited + 1))
+done
+
+trap - EXIT
+printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."

@@ -1,0 +1,14 @@
+# The host user's Podman service for box mode (docs/setup.md, "Box mode: Podman over its socket"): the socket, a user
+# unit of the host user. setup.sh writes it with @SOCKET@ filled in, in a folder of the host user's that the boxes'
+# user may pass and no one else may write. Box mode's starter hands it to the boxes' user at each start.
+[Unit]
+Description=Paseo box mode: socket of the host user's Podman service
+
+[Socket]
+ListenStream=@SOCKET@
+SocketMode=0600
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
