@@ -44,10 +44,46 @@ STAT
       exit 78
     fi
   done
-  . "$here/checks.sh"
   plugin=$(dirname "$here")
-
   lib=${HOME:?}/.local/lib/paseo-box
+  # What `off` keeps for good: every folder PASEO_HOME held when it came back from the boxes' user (handed), and the
+  # plugin's folder it put back from the copy in LIB (restored: its path, its version, the sums of what it put back).
+  handed=$lib/handed
+  restored=$lib/restored
+
+  # The plugin's version, from its package.json (read, never run); empty without one.
+  plugin_version() {
+    sed -n 's/^  "version": "\([^"]*\)",\{0,1\}$/\1/p' "$1/package.json" 2>/dev/null | head -n 1
+  }
+  # A folder the boxes' user had may hold anything it wrote, also after `off` gave it back. Setup runs from box-mode/
+  # and the program check of such a folder only as `off` put them back, with the version unchanged; a plugin installed
+  # anew after `off` lies in a folder of its own, which no one handed over. A folder above them the boxes' user had
+  # must be yours and closed to group and others, so no one swaps what setup reads.
+  if [ -f "$handed" ]; then
+    if grep -qxF -e "$here" -e "$plugin/server" -- "$handed" &&
+      ! { [ -f "$restored/path" ] && [ "$(cat -- "$restored/path")" = "$plugin" ] &&
+        [ "$(cat -- "$restored/version")" = "$(plugin_version "$plugin")" ] &&
+        (cd "$plugin" && sha256sum --quiet --status -c "$restored/sha256"); }; then
+      printf '%s\n' "Box mode setup: $plugin lay in PASEO_HOME while box mode was on and is not as box mode put it back; install the plugin anew and run the setup.sh of that install; nothing was changed." >&2
+      exit 78
+    fi
+    path=$plugin
+    while :; do
+      if grep -qxF -- "$path" "$handed"; then
+        read -r path_uid path_mode <<STAT
+$(stat -c '%u %a' -- "$path")
+STAT
+        if [ "$path_uid" != "$(id -u)" ] || [ $((0$path_mode & 022)) -ne 0 ]; then
+          printf '%s\n' "Box mode setup: the folder $path above the plugin was the boxes' user's and is not yours alone to change now; make it yours and run chmod go-w on it; nothing was changed." >&2
+          exit 78
+        fi
+      fi
+      [ "$path" != / ] || break
+      path=$(dirname -- "$path")
+    done
+  fi
+  . "$here/checks.sh"
+
   bin=$HOME/.local/bin
   sockets=$HOME/.local/share/paseo-box
   units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
@@ -76,6 +112,43 @@ STAT
   # The files of Paseo the patch changed, as `on` patched them, in sha256sum's form; only after the patch was written whole.
   patched_sums=$state/patched.sha256
 
+  # PASEO_HOME is the host user's again, with whatever the boxes' user wrote there. Notes each of its folders as handed
+  # (setup refuses to run from one), then puts the plugin's box-mode/ and program check back from the copies in LIB, in
+  # new files, when the plugin lies in PASEO_HOME, still has the version `on` copied, and no folder on the way to them
+  # is a link or open to group and others. Otherwise it puts nothing back, and setup refuses to run from that folder.
+  restore_plugin() {
+    # Each folder is noted first, then opened to its owner (the boxes' user may have closed one), before find reads it.
+    find "$home" -type d -print \( -perm -u=rwx -o -exec chmod u+rwx -- {} \; \) >"$handed.new"
+    [ ! -f "$handed" ] || cat -- "$handed" >>"$handed.new"
+    sort -u -o "$handed.new" -- "$handed.new"
+    mv -- "$handed.new" "$handed"
+    rm -rf -- "$restored"
+    from=$(cat -- "$state/plugin")
+    case "$from/" in
+      "$home"/*) ;;
+      *) return 0 ;;
+    esac
+    [ -d "$lib/box-mode" ] && [ -f "$lib/server/program-check.ts" ] || return 0
+    [ "$(plugin_version "$from")" = "$(cat -- "$state/plugin-version")" ] || return 0
+    path=$from/server
+    while :; do
+      folder_without_links "$path" && [ "$(stat -c %u -- "$path")" = "$(id -u)" ] &&
+        [ $((0$(stat -c %a -- "$path") & 022)) -eq 0 ] || return 0
+      [ "$path" != "$home" ] || break
+      path=$(dirname -- "$path")
+    done
+    rm -rf -- "$from/box-mode" "$from/server/program-check.ts"
+    cp -R -- "$lib/box-mode" "$from/box-mode"
+    cp -- "$lib/server/program-check.ts" "$from/server/program-check.ts"
+    chmod -R go-w,a+rX -- "$from/box-mode" "$from/server/program-check.ts"
+    rm -rf -- "$restored.new"
+    mkdir -p -- "$restored.new"
+    printf '%s\n' "$from" >"$restored.new/path"
+    cp -- "$state/plugin-version" "$restored.new/version"
+    (cd "$from" && find box-mode -type f -exec sha256sum -- {} + && sha256sum -- server/program-check.ts) >"$restored.new/sha256"
+    mv -- "$restored.new" "$restored"
+  }
+
   do_off() {
     # shellcheck disable=SC1091
     . "$state/setup.env"
@@ -98,6 +171,9 @@ STAT
     # PASEO_HOME and what the daemon made there are the host user's again (0 in the namespace).
     if [ -d "$home" ]; then
       podman unshare chown -R -h 0:0 "$home"
+    fi
+    if [ -f "$state/handed" ] && [ -d "$home" ]; then
+      restore_plugin
     fi
     # Only from the copy in LIB: the plugin's own folder may lie in PASEO_HOME, which the boxes' user had. `on` makes the
     # copy before it changes the config; without the copy, the config is as it was.
@@ -381,6 +457,9 @@ STAT
     printf 'old_unit=%s\n' "$old_unit"
     printf 'old_enabled=%s\n' "$old_enabled"
   } >"$state/setup.env"
+  # Read with cat, not sourced: the plugin's path and version may hold any character.
+  printf '%s\n' "$plugin" >"$state/plugin"
+  printf '%s\n' "$(plugin_version "$plugin")" >"$state/plugin-version"
   trap on_exit EXIT
 
   step="copy box mode's files into $lib"
@@ -434,6 +513,8 @@ STAT
     --creds "$home/box-mode-credentials" $(for id in $providers; do printf ' --provider %s' "$id"; done)
 
   step="hand PASEO_HOME to the boxes' user"
+  # From here on `off` notes PASEO_HOME's folders as the boxes' user's and puts the plugin's folder back.
+  : >"$state/handed"
   podman unshare chown -R -h "$box_uid:$box_gid" "$home"
 
   step="start box mode"

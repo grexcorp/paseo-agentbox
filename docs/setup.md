@@ -603,7 +603,11 @@ root and without other steps. It needs:
 which the boxes' user owns, and `setup.sh` refuses to run from a folder anyone but root or you may change (before
 `on`, a plugin folder the group may write is refused with the `chmod` that fixes it). An `on` run from the plugin's
 folder reads nothing more from `setup.sh` once it has started: the shell has read the whole file before the first step,
-so the boxes' user cannot change what still runs after `PASEO_HOME` is handed over.
+so the boxes' user cannot change what still runs after `PASEO_HOME` is handed over. **A plugin folder box mode
+handed over** may hold what the boxes' user wrote there, also once `off` gave it back: `setup.sh` runs from its
+`box-mode/` only as `off` put it back from the copy, at the same version, and refuses otherwise, saying to install
+the plugin anew (a new install lies in a folder of its own); it refuses as well while a folder above the plugin that
+the boxes' user had is not yours alone to change, naming it.
 
 Every path must be absolute and of letters, digits and `. _ / @ + -` only, the old unit's name of letters, digits and
 `@ . _ : -`. **`on` checks first** and changes nothing
@@ -645,7 +649,8 @@ yours alone or the boxes' user cannot pass it; and when `~/.local/bin` does not 
 8. enables and starts the sockets and the daemon's unit, and waits ten seconds for it to stay up.
 
 What it changed, and the values before, it keeps in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
-mode is set up already and changes nothing; after an update of the plugin, run `off` and `on` to take its new files.
+mode is set up already and changes nothing; after an update of the plugin, run `off`, install the plugin anew and run
+`on` from that install to take its new files (the update was written by the boxes' user, so its folder is refused).
 **A step that fails**, or a signal that ends `on`, prints which, and `on` goes back by itself as `off` does: the old
 unit runs again. Going back runs Paseo's config change only from the copy in `~/.local/lib/paseo-box`, never from the
 plugin's folder, which the boxes' user may have changed by then.
@@ -655,5 +660,9 @@ puts back each value of the config and the settings that still holds what `on` s
 removes the credential copies, puts Paseo's five files back as they were before the patch, removes the CLI link and the copies, and starts the old unit (enabled again if it
 was). The five files go back only while all five are as `on` patched them: after an update of Paseo (patched anew
 by the update) `off` refuses and changes nothing, saying to install Paseo anew; a Paseo installed anew, not patched,
-keeps its files. Run again, it says box mode is not set up and changes nothing. The
-data roots and the box homes stay as they are.
+keeps its files. Right after handing `PASEO_HOME` back, it notes each of its folders in
+`~/.local/lib/paseo-box/handed` (yours, kept after `off`; it gives each folder its owner's rights first, in case the
+boxes' user closed one) and puts the plugin's `box-mode/` and program check back from the copies, as new files, when
+the plugin lies in `PASEO_HOME`, has the version `on` copied, and no folder from `PASEO_HOME` down to them is a link
+or open to group and others; what it put back it notes in `~/.local/lib/paseo-box/restored`. Run again, it says box
+mode is not set up and changes nothing. The data roots and the box homes stay as they are.
