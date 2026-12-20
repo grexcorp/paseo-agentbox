@@ -56,8 +56,9 @@ Paseo plugin "Agent Vault for Infisical".
 - Subagents run only for reviews in a fresh context, never to build. They start through the Agent tool; the Workflow
   tool is not used.
 - After building, a ticket chat starts both reviews at once, in parallel and in a fresh context: the built-in
-  `code-review` and `mattpocock-skills:code-review` against the ticket and its spec. Then one round of fixes and one
-  check of the fixes, as [docs/review.md](docs/review.md) says. No second review round.
+  `code-review` and `mattpocock-skills:code-review` against the ticket and its spec. Then one round of fixes, then a
+  check of the fixes by a fresh subagent (only the fixes and what they touch, [docs/review.md](docs/review.md)); only
+  after that mark the pull request ready. No second review round.
 - Commit at every green intermediate state.
 - Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh chat continues from it.
 
