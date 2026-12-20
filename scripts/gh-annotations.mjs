@@ -6,7 +6,7 @@
 import { relative } from "node:path";
 
 /** A value for an annotation's message or property, with the characters the workflow command format reserves escaped. */
-function escape(text, property) {
+export function escape(text, property) {
   const data = text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
   return property ? data.replaceAll(":", "%3A").replaceAll(",", "%2C") : data;
 }
