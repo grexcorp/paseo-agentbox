@@ -6,6 +6,14 @@ import { BUILD_FAILED, NO_BOX, STOPPED_WITH_PLUGIN } from "../shared/box-actions
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
+import {
+  attachmentIds,
+  attachmentIdsOf,
+  checkAttachmentFolders,
+  prepareAttachmentFolders,
+  sameAttachments,
+  type AttachmentIds,
+} from "./attachment-folders";
 import { boxRuns, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
@@ -47,9 +55,11 @@ import {
  * user and reaches Podman only over its socket, where `podman unshare` does not work: the home lies in the box homes'
  * folder box mode's starter names (a data root, mounted without following links, outside Paseo's home), and the
  * daemon makes it and removes it itself, as the owner of what the box writes; no owner changes and no rights step are
- * needed. The project folder must lie in a data root. No box mounts anything in Paseo's home (spec PN, point 2): not
- * its uploads (Paseo keeps them only at `<PASEO_HOME>/uploads`), and the CA only as the host user's copy
- * (`caCopyFolder`), made anew at each creation and *Set Up Again*.
+ * needed. The project folder must lie in a data root. Of Paseo's home a box mounts only Paseo's two attachment folders,
+ * read-only, mode 0300, without a list (server/attachment-folders.ts; the owner's exception to spec PN, point 2), and
+ * the CA only as the host user's copy (`caCopyFolder`), made anew at each creation and *Set Up Again*. The folders'
+ * identities as the box mounts them stand in `ATTACHMENTS_FILE`; before each start they are checked again
+ * (`checkAttachments`), and a box that mounts a folder Paseo has since made anew shows in the tab (`attachmentsOld`).
  *
  * A box with a project also mounts Paseo's worktrees folder of that project on itself (S5 16, `worktreesFolder`), made
  * when it is not there, so worktree setup and teardown, agents and terminals in a worktree run in the box; the own
@@ -113,6 +123,12 @@ export function boxStateFolder(data: Pick<DataFolder, "dir">, box: string): stri
  * while the mark is there (B30).
  */
 export const RIGHTS_FILE = "rights";
+
+/**
+ * The file in a box's state folder, in box mode, with the identities of Paseo's attachment folders as the box mounts
+ * them (`AttachmentIds`), written each time the box runs set up, at creation and at *Set Up Again*.
+ */
+export const ATTACHMENTS_FILE = "attachments.json";
 
 /** The folder of all boxes' state folders. */
 function boxesFolder(data: Pick<DataFolder, "dir">): string {
@@ -456,12 +472,14 @@ export class BuiltInBoxes {
 
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
-    const readOnly = [...(await this.uploads()), ...ca];
+    const paseo = await this.paseoMounts();
+    const readOnly = [...paseo.mounts, ...ca];
     // The rights step is due from before the box runs, so a creation cut off after `run` leaves it to Set Up Again.
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
     const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
+    await this.writeAttachments(name, paseo.ids);
     // The box runs: a step after this that fails leaves it to start, never to be created again.
     await boxRuns(boxStateFolder(data, name));
 
@@ -572,9 +590,11 @@ export class BuiltInBoxes {
     const worktrees = project === null ? null : await this.worktreesFolder(project);
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
-    const readOnly = [...(await this.uploads()), ...ca];
+    const paseo = await this.paseoMounts();
+    const readOnly = [...paseo.mounts, ...ca];
     const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
+    await this.writeAttachments(name, paseo.ids);
     if (worktrees !== record.worktrees) {
       try {
         await this.writeRecord(name, { port, project, worktrees });
@@ -674,7 +694,7 @@ export class BuiltInBoxes {
       const state = boxStateFolder(data, name);
       await data.removeTree(join(state, SESSIONS_FOLDER), () => !left.passed);
       await data.remove(join(state, JOB_FILE));
-      await data.remove(join(state, CREATING_FILE), join(state, RIGHTS_FILE));
+      await data.remove(join(state, CREATING_FILE), join(state, RIGHTS_FILE), join(state, ATTACHMENTS_FILE));
       await data.removeFolder(state);
     } catch (error) {
       return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
@@ -760,22 +780,71 @@ export class BuiltInBoxes {
     );
   }
 
-  /** Paseo's uploads folder, read-only on the same path, when it is a folder reached without links. */
-  private async uploads(): Promise<ReadOnlyMount[]> {
-    if (this.boxMode) {
-      this.options.log(logLine`box new: no uploads folder to mount, boxes never mount Paseo's home in box mode`);
-      return [];
-    }
+  /**
+   * Paseo's uploads folder, read-only on the same path, when it is a folder reached without links. In box mode both of
+   * Paseo's attachment folders, made and closed to mode 0300 first (`prepareAttachmentFolders`), with their identities
+   * for `ATTACHMENTS_FILE`; null outside box mode.
+   */
+  private async paseoMounts(): Promise<{ mounts: ReadOnlyMount[]; ids: AttachmentIds | null }> {
+    if (this.boxMode) return prepareAttachmentFolders(this.attachmentOptions());
     const folder = join(this.paseoHome(), "uploads");
     try {
       const st = await lstat(folder);
       if (st.isDirectory() && mountable(folder) && (await realpath(folder)) === folder)
-        return [{ source: folder, target: folder }];
+        return { mounts: [{ source: folder, target: folder }], ids: null };
     } catch {
       // Not there: no uploads mount.
     }
     this.options.log(logLine`box new: no uploads folder to mount`);
-    return [];
+    return { mounts: [], ids: null };
+  }
+
+  private attachmentOptions() {
+    return { paseoHome: this.paseoHome(), uid: process.getuid?.(), log: this.options.log };
+  }
+
+  private attachmentsFile(name: string): string {
+    return join(boxStateFolder(this.options.data, name), ATTACHMENTS_FILE);
+  }
+
+  /** In box mode, keeps the attachment folders' identities `ids` the box `name` now mounts; a failure is a log line. */
+  private async writeAttachments(name: string, ids: AttachmentIds | null): Promise<void> {
+    if (ids === null) return;
+    await this.options.data.write(this.attachmentsFile(name), `${JSON.stringify(ids)}\n`, 0o600).catch(() => {
+      this.options.log(logLine`box new: the box's attachment folders could not be noted`);
+    });
+  }
+
+  /** The attachment folders' identities the box `name` was set up with; null without them. Never throws. */
+  private async attachmentsOf(name: string): Promise<AttachmentIds | null> {
+    return readFile(this.attachmentsFile(name), "utf8").then(attachmentIdsOf, () => null);
+  }
+
+  /**
+   * Before each start behind the wrap in the box `name`, in box mode: Paseo's attachment folders checked, a mode other
+   * than 0300 set back (`checkAttachmentFolders`), and a log line when the box mounts other folders than those there
+   * now, so it is to be set up again. Outside box mode nothing. Never throws.
+   */
+  async checkAttachments(name: string, hook: string): Promise<void> {
+    if (!this.boxMode) return;
+    const now = await checkAttachmentFolders(this.attachmentOptions(), hook);
+    if (sameAttachments(await this.attachmentsOf(name), now)) return;
+    this.options.log(
+      logLine`${outside(hook)}: the box ${outside(name)} mounts Paseo's attachment folders as they were when it was set up: set it up again`,
+    );
+  }
+
+  /**
+   * Of the boxes `names`, in box mode, those that mount other attachment folders than Paseo's now, or none (set up
+   * before they were mounted): attachments from the app reach them only once they are set up again. Outside box mode
+   * none. Never throws.
+   */
+  async attachmentsOld(names: readonly string[]): Promise<string[]> {
+    if (!this.boxMode) return [];
+    const now = await attachmentIds(this.attachmentOptions());
+    const old: string[] = [];
+    for (const name of names) if (!sameAttachments(await this.attachmentsOf(name), now)) old.push(name);
+    return old;
   }
 
   /**

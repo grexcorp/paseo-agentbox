@@ -155,6 +155,15 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   else `<PASEO_HOME>/worktrees`) joined with `deriveWorktreeProjectHash` (`deriveShortAlphanumericHash` of the
   repository root: sha256, its first 8 bytes in base 36, padded to 13, cut to 8). Another base, hash or place breaks
   worktree starts in built-in boxes (refused, never on the host): a finding.
+- **Paseo, its attachment folders in box mode** (`server/attachment-folders.ts`, invariant BM28, as of 0.21.6)
+  (premise `attachment-folders`: `packages/server/src/server/file-upload/index.ts`,
+  `packages/server/src/server/agent/prompt-attachments.ts`,
+  `packages/server/src/server/agent/providers/provider-image-output.ts`): Paseo hands an agent a file attached in the
+  app as a path in `<PASEO_HOME>/uploads/upload_<UUID>/<name>` and an image for Codex (pi and omp with a model
+  without image input) as a path in `<PASEO_HOME>/paseo-attachments/<sha256>.<ext>`; it writes there only into a
+  folder of the daemon closed to group and others (`(stats.mode & 0o077) !== 0`) and needs no list of either folder to hand them over.
+  Another folder, a folder made per project, a check that refuses mode `0300`, or a read of the folders' list breaks
+  attachments in built-in boxes in box mode: a finding.
 - **Paseo, the file explorer in box mode** (`box-mode/`, docs/limits.md "Box mode: what the kernel must offer", as of
   0.21.6) (premise `explorer-realpath-then-path`: `packages/server/src/server/file-explorer/service.ts`,
   `packages/server/src/server/path-utils.ts`, `packages/server/src/server/session/files/workspace-files-session.ts`):

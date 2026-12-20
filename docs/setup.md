@@ -587,8 +587,8 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   box homes' folder. Paseo's default, `$PASEO_HOME/worktrees`, lies in Paseo's home: set `worktrees.root` in Paseo's
   `config.json` to a folder in a data root, such as a data root of its own. Otherwise the box mounts no worktrees
   folder (a line in the daemon log) and starts in a worktree are refused.
-- **The box's home** is `<box homes>/<name>`, not in the plugin's data folder: boxes never mount anything in
-  `PASEO_HOME`. The daemon makes it itself (mode 700) and, with *Also delete the box's chats and settings*, removes
+- **The box's home** is `<box homes>/<name>`, not in the plugin's data folder: of `PASEO_HOME` boxes mount only
+  Paseo's two attachment folders (below). The daemon makes it itself (mode 700) and, with *Also delete the box's chats and settings*, removes
   it itself, following no link; the starter mounts the data roots so that the daemon follows no link there at all.
   No `podman unshare` runs, which does not work over the socket and is not needed: the daemon is the boxes' user, so
   what it makes is the box's already, and the project folder's owner stays as it is. The record with the preview
@@ -612,10 +612,14 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
   when the CA file lies in a data root or the box homes' folder (a box could have changed it), and when the socket's
   folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
-- **Not mounted: Paseo's `uploads` folder**, with a line in the daemon log. Paseo keeps uploads only at
-  `<PASEO_HOME>/uploads` and offers no other folder for them (Paseo 0.21.6, `file-upload/index.js` of
-  `@getpaseo/server`), and boxes never mount `PASEO_HOME`. So in box mode files you attach in the app do not reach
-  a box ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
+- **Attachments.** Paseo's server hands an agent a file you attach in the app as a path in
+  `<PASEO_HOME>/uploads`, and an image for Codex (for pi and omp too, with a model without image input) as a path in
+  `<PASEO_HOME>/paseo-attachments`. Each box mounts these two folders read-only on their own paths, so the agent finds
+  them; the plugin keeps both at mode `0300`, so a box opens a file only by the path its prompt names and lists nothing
+  (invariant BM28, [Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). When the box's row in the
+  tab says files attached in the app don't reach it, choose *Set Up Again*: the box was set up before it mounted the
+  folders, or a folder was made anew since. The daemon log says when a folder is not mounted and why. Limits:
+  [Limits](limits.md#boxes-what-paseo-runs-on-the-host).
 
 ## Box mode: the box command
 

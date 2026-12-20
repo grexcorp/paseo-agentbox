@@ -1006,7 +1006,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     // In built-in mode the Stage 1 line shows only with the box list, which runs the same Podman check as each start:
     // with a Podman the check refuses nothing starts, and the tab says there is no box overview instead.
     const starter = mode.kind === "builtIn" && !list.available ? null : starterLine(mode);
-    return { ...list, jobs: boxActions.list(), starter, image };
+    // In box mode, the built-in boxes that mount Paseo's attachment folders as they no longer are.
+    const attachmentsOld =
+      mode.kind === "builtIn" && list.available ? await builtInBoxes.attachmentsOld(list.boxes.map((b) => b.name)) : [];
+    return { ...list, jobs: boxActions.list(), starter, image, attachmentsOld };
   });
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the argv

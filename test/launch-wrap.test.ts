@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   chmodSync,
   copyFileSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -45,6 +46,9 @@ import { BUILT_IN_REFUSED, OWN_STARTER_SOURCE, wrapEnvNames } from "../server/ow
 import { holderOf } from "../server/box-lock";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { transcriptsSlug } from "../server/built-in-boxes";
+import { BOX_LABEL, containerName } from "../server/podman-boxes";
+import { BOX_IMAGE } from "../server/box-image";
+import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
@@ -866,6 +870,62 @@ test(
     );
   },
 );
+
+test("LW3: in box mode every start in a built-in box sets Paseo's attachment folders back to mode 0300 first, and the tab names a box that does not mount them as they are", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "av-lw-attach-"));
+  const paseo = join(root, "paseo");
+  const homes = join(root, "box-homes");
+  const run = join(root, "run");
+  for (const folder of [join(paseo, "uploads"), homes, run]) mkdirSync(folder, { recursive: true });
+  chmodSync(join(paseo, "uploads"), 0o755);
+  // The box a runs, made before it mounted the folders.
+  writeFileSync(
+    join(run, "podman-ps.json"),
+    JSON.stringify([{ Names: [containerName("a")], Labels: { [BOX_LABEL]: "a" }, State: "running", Image: BOX_IMAGE }]),
+  );
+  const env = { AGENT_VAULT_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: run };
+  const { h, logs } = builtIn(t, { env });
+  await h.runHook("terminal.create.before", { request: terminal() });
+  assert.equal(lstatSync(join(paseo, "uploads")).mode & 0o7777, 0o300);
+  assert.ok(
+    logs.includes(
+      `terminal.create.before: Paseo's uploads folder had mode 0755, set back to ${octalMode(ATTACHMENT_FOLDER_MODE)}`,
+    ),
+    logs.join("\n"),
+  );
+  assert.ok(
+    logs.includes(
+      "terminal.create.before: the box a mounts Paseo's attachment folders as they were when it was set up: set it up again",
+    ),
+    logs.join("\n"),
+  );
+  assert.deepEqual(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).attachmentsOld, ["a"]);
+});
+
+test("LW3: in box mode a start while its box is being created does not check the attachment folders, which the creation sets up itself", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "av-lw-attach-new-"));
+  const paseo = join(root, "paseo");
+  const homes = join(root, "box-homes");
+  for (const folder of [join(paseo, "uploads"), homes]) mkdirSync(folder, { recursive: true });
+  chmodSync(join(paseo, "uploads"), 0o755);
+  const { h, logs, data } = builtIn(t, { env: { AGENT_VAULT_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
+  // The creation runs (its mark names this live process) and has written the record, not yet the folders' file.
+  writeFileSync(join(data, "boxes", "a", "creating"), holderOf(process.pid)!);
+  await h.runHook("terminal.create.before", { request: terminal() });
+  assert.equal(lstatSync(join(paseo, "uploads")).mode & 0o7777, 0o755);
+  assert.ok(!logs.some((l) => l.includes("attachment folders") || l.includes("Paseo's uploads")), logs.join("\n"));
+});
+
+test("LW3: outside box mode the tab names no box to set up again for attachments", async (t) => {
+  const run = mkdtempSync(join(tmpdir(), "av-lw-attach-run-"));
+  writeFileSync(
+    join(run, "podman-ps.json"),
+    JSON.stringify([{ Names: [containerName("a")], Labels: { [BOX_LABEL]: "a" }, State: "running", Image: BOX_IMAGE }]),
+  );
+  const { h } = builtIn(t, { env: { XDG_RUNTIME_DIR: run } });
+  const answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  assert.deepEqual([answer.boxes.map((b) => b.name), answer.attachmentsOld], [["a"], []]);
+});
 
 test("LW4: in built-in mode the tab shows the Stage 1 boundary", async (t) => {
   const { h } = builtIn(t);

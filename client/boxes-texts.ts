@@ -214,6 +214,9 @@ export const BOX_TEXTS = {
     `Couldn't ${verb} ${quoted(name)}. Try again; if it keeps failing, ask whoever set up this computer.`,
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
+  /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
+  attachmentsOld: (name: string) =>
+    `Files attached in the app don't reach ${quoted(name)}. Set it up again (under More) to fix this.`,
   details: "Details",
   dismiss: "Dismiss",
 

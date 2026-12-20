@@ -455,12 +455,22 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
 
 - **Processes:** each box has its own PID and network namespaces, so it can neither signal nor trace the daemon,
   nor reach its local listeners; the box's [seccomp profile](#seccomp-profile-of-the-boxes) blocks new namespaces.
-- **Files:** a box mounts only its project, its worktrees and its home, never `PASEO_HOME` (the daemon's home,
-  config, plugin data and the credential copies box mode's setup puts there) or the folders of the host user's that
+- **Files:** a box mounts only its project, its worktrees, its home and Paseo's two attachment folders (below), never
+  `PASEO_HOME` itself or anything else in it (the daemon's home, config, plugin data and the credential copies box
+  mode's setup puts there) or the folders of the host user's that
   hold the starter, the CLI wrapper and the sockets (`~/.local/lib/paseo-box`, `~/.local/share/paseo-box`). What a
   box writes in its mounts the daemon reads without following a link out of them (`nosymfollow`) and never runs
   (`noexec`, the [git wrapper](#box-mode-paseos-own-git) and the [patched allocator](#box-mode-what-a-project-names));
   setup refuses data roots a box could rename and swap for a link, also below a folder it may write.
+- **Attachments:** Paseo hands an agent a file attached in the app, or an image for Codex, only as a path in
+  `PASEO_HOME/uploads` or `PASEO_HOME/paseo-attachments`, so a box mounts these two folders (the owner's exception to
+  box mode's rule that no box mounts anything in `PASEO_HOME`; what the plugin keeps there: invariant BM28). It is
+  safe because of the mode `0300`: on disk the box has the daemon's uid, but it runs without capabilities, the mount
+  is read-only and the [seccomp profile](#seccomp-profile-of-the-boxes) allows it no user namespace of its own, so
+  the missing read right holds for it too. With Paseo's agent tools on, a box could read the upload
+  paths of other projects' chats; box mode turns them off (next point). Two limits stay: old uploads stay readable to
+  a box that knows their path, and a box can test whether an image it knows was attached
+  ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 - **Paseo's agent tools:** Paseo hands its tools to an agent unless its provider's `paseoTools.enabled` is false,
   and `list_agents`, `get_agent_activity` and `send_agent_prompt` reach every agent on the host, so a box would read
   other projects' chats with their upload paths and prompt their agents. Box mode's setup turns them off for each

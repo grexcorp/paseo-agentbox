@@ -306,7 +306,13 @@ interface Activity {
   notices: RowNotice[];
 }
 
-function activityOf(name: string, read: BoxesRead, tab: TabState, atProject: boolean): Activity {
+function activityOf(
+  name: string,
+  read: BoxesRead,
+  tab: TabState,
+  atProject: boolean,
+  attachmentsOld: ReadonlySet<string>,
+): Activity {
   const notices: RowNotice[] = [];
   const refusal = tab.refusals.get(name);
   if (refusal) {
@@ -333,6 +339,13 @@ function activityOf(name: string, read: BoxesRead, tab: TabState, atProject: boo
       notices.push({ key, tone: "success", text: BOX_TEXTS.ready(called(name)), details: null });
     }
   }
+  if (attachmentsOld.has(name))
+    notices.push({
+      key: `attachments:${name}`,
+      tone: "warning",
+      text: BOX_TEXTS.attachmentsOld(called(name)),
+      details: null,
+    });
   return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)) };
 }
 
@@ -591,12 +604,13 @@ export function boxesView(
   }
   const list = answer.value;
   const read = states.value;
+  const attachmentsOld = new Set(list.attachmentsOld);
   const rows = read.projects.map((one, index): BoxRow => {
     const { id, title, rootPath } = projects[index]!;
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: one.hint };
     if (one.name !== null) {
       const profiles = one.box === null ? null : list.profiles;
-      return boxRow(base, one.name, one.box, activityOf(one.name, read, tab, true), profiles);
+      return boxRow(base, one.name, one.box, activityOf(one.name, read, tab, true, attachmentsOld), profiles);
     }
     return {
       ...base,
@@ -620,7 +634,7 @@ export function boxesView(
       },
       box.name,
       box,
-      activityOf(box.name, read, tab, false),
+      activityOf(box.name, read, tab, false, attachmentsOld),
       list.profiles,
     ),
   );
@@ -629,7 +643,7 @@ export function boxesView(
   const known = [...read.jobs.keys(), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, read, tab, false);
+    const activity = activityOf(name, read, tab, false, attachmentsOld);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(
       boxRow(
