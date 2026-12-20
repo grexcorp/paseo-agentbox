@@ -139,5 +139,6 @@ starter refuses with a sentence of its own.
 What the wrapper closes and what not: docs/security.md, "Box mode: Paseo's own Git".
 
 The starter also needs the socket of the host user's Podman service (`--podman-socket`), in no data root, in a folder
-only the host user may write, which the boxes' user can reach; otherwise it refuses with a sentence of its own
+only the host user may write, below folders that are each real root's or the host user's and that group and others
+cannot write unless sticky (as `/tmp`), which the boxes' user can reach; otherwise it refuses with a sentence of its own
 (docs/setup.md, "Box mode: Podman over its socket").

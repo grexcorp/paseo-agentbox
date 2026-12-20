@@ -263,9 +263,9 @@ of the socket limits that reliably, and the plugin does not try.
 What holds the line:
 
 - Only the boxes' user may open the socket: the starter gives it mode 600 and that owner at each start, and refuses
-  a socket in a folder others may write, or below a folder that is neither root's nor yours alone (sticky ones like
-  `/tmp` aside), so no one swaps it or a folder on its way for a link before then. No other user of your namespace
-  opens it.
+  a socket in a folder others may write, or below a folder that is not root's or yours, or that others may write
+  (sticky ones like `/tmp` aside), so no one swaps it or a folder on its way for a link before then. No other user
+  of your namespace opens it.
 - Boxes never get the socket: a box runs as the same uid on disk, so a socket in a data root would hand it to every
   box. The starter refuses a socket below any data root, and one below a folder of the boxes' user.
 - Nothing from a box runs in the daemon: Paseo is patched so that a `portScript` from `paseo.json` runs only behind a

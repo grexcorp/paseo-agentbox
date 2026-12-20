@@ -103,11 +103,12 @@ $roots
 ROOTS
 
 # The host user's Podman socket goes to the box's uid alone: mode 600, then owned by that uid (docs/setup.md, "Box mode:
-# Podman over its socket"). Every box runs as that uid on disk, so the socket must lie in no data root, which a box
-# mounts. Its folder must be the host user's (0 here) and closed to group and others, and every folder above it root's
-# (the overflow uid here) or the host user's and closed to group and others unless sticky: so no one else swaps the
-# socket or a folder on its way for a link between these checks and chmod and chown. The socket itself is the host
-# user's, or the box's uid's from an earlier start of the daemon. Every check runs before chmod and chown.
+# Podman over its socket"). paseo-daemon.sh has refused a socket in a data root already, which every box would get. Its
+# folder must be the host user's (0 here) and closed to group and others, and every folder above it root's (the
+# overflow uid here, as every other host user is: paseo-daemon.sh tells them apart before the namespace) or the host
+# user's and closed to group and others unless sticky: so no one else swaps the socket or a folder on its way for a
+# link between these checks and chmod and chown. The socket itself is the host user's, or the box's uid's from an
+# earlier start of the daemon. Every check runs before chmod and chown.
 case "$socket" in
   *'
 '*) refuse "Box mode: the Podman socket has a line break in its path; nothing was started." ;;
@@ -115,14 +116,6 @@ esac
 if [ ! -S "$socket" ] || [ "$(realpath -e -- "$socket")" != "$socket" ]; then
   refuse "Box mode: the Podman socket $socket is no socket reached without links; nothing was started."
 fi
-while IFS= read -r root; do
-  [ -n "$root" ] || continue
-  case "$socket" in
-    "${root%/}"/*) refuse "Box mode: the Podman socket $socket lies in the data root $root, which boxes mount; nothing was started." ;;
-  esac
-done <<ROOTS
-$roots
-ROOTS
 folder=$(dirname -- "$socket")
 folder_mode=$(stat -c %a -- "$folder")
 if [ "$(stat -c %u -- "$folder")" != 0 ] || [ $((0$folder_mode & 022)) -ne 0 ]; then
