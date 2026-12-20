@@ -11,7 +11,8 @@ With a session: the proxy (`AGENT_VAULT_PROXY`), its CA when `AGENT_VAULT_CA_FIL
 The Git part only when Git sends an address through the proxy; without a session, a line that no service is reachable instead of these.
 The preview part with the port inside the box, or, behind a starter, with the host's port and only when `PREVIEW_URL` is set (the plugin cannot see whether the host gives the box a preview, so the part says so).
 Always the part on attached files (from Paseo's upload folder, read-only in the box, copied to `tmp/uploads/` with a suffix instead of overwriting, work from the copy) and what does not work in a box.
-A service name stays one name: no line break, backtick or bidi control of its own.
+A service name stays one name: no line break, backtick, bidi control or invisible format character of its own.
+A count of Git entries in the variables costs no more work than the entries there are.
 
 **Test:**
 
@@ -20,8 +21,9 @@ A service name stays one name: no line break, backtick or bidi control of its ow
   copy in tmp/uploads/ with a suffix instead of overwriting", "AI1: without a session there is no proxy, CA or Git
   part, and the text says no service is reachable", "AI1: only the parts that apply: no CA without one, no Git without
   Git entries, the general proxy only when set", "AI1: the preview with its port, with the host's port, or none", "AI1:
-  a service name stays one name: no line break, backtick or bidi control of its own in the text"
-  (`test/agent-instructions.test.ts`)
+  a service name stays one name: no line break, backtick or bidi control of its own in the text", "AI1: a service name
+  keeps no invisible format character (zero width, tag characters)", "AI1: a Git entry count far beyond the entries
+  there is read in no time" (`test/agent-instructions.test.ts`)
 
 ### AI2
 
