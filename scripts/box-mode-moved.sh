@@ -4,14 +4,15 @@
 # test/box-mode/moved-off.ts runs `setup.sh off` and starts the old daemon as it was. Needs Podman, a systemd user
 # manager and the npm registry, as test/box-mode/setup.test.ts.
 set -u
-BOX_MODE_MOVED=${BOX_MODE_MOVED:-${TMPDIR:-/tmp}/box-mode-moved.json}
-export BOX_MODE_MOVED
+# The file moved-on.ts writes what setup installed to (BOX_MODE_MOVE_STATE), which the tests then read
+# (BOX_MODE_MOVED): only the tests get BOX_MODE_MOVED, which test/box-mode/daemon.ts reads as it loads.
+state=${BOX_MODE_MOVE_STATE:-${TMPDIR:-/tmp}/box-mode-moved.json}
 reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs --test-reporter-destination=stdout --test-reporter=./scripts/gh-durations.mjs --test-reporter-destination=stdout"
 status=0
 # shellcheck disable=SC2086
-if node --import tsx --test $reporters test/box-mode/moved-on.ts; then
+if BOX_MODE_MOVE_STATE=$state node --import tsx --test $reporters test/box-mode/moved-on.ts; then
   # shellcheck disable=SC2086
-  node --import tsx --test $reporters test/box-mode/files.test.ts test/box-mode/git.test.ts \
+  BOX_MODE_MOVED=$state node --import tsx --test $reporters test/box-mode/files.test.ts test/box-mode/git.test.ts \
     test/box-mode/podman.test.ts test/box-mode/portscript.test.ts test/box-mode/portscript-paths.test.ts \
     test/box-mode/project-code.test.ts || status=1
 else
@@ -19,5 +20,5 @@ else
 fi
 # Off in any case: it also takes back a host `on` left halfway.
 # shellcheck disable=SC2086
-node --import tsx --test $reporters test/box-mode/moved-off.ts || status=1
+BOX_MODE_MOVE_STATE=$state node --import tsx --test $reporters test/box-mode/moved-off.ts || status=1
 exit "$status"

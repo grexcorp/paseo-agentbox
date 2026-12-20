@@ -31,9 +31,10 @@ import { until } from "../harness";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /**
- * CI's move (test/box-mode/moved-on.ts) names, in the file BOX_MODE_MOVED names, what box mode's setup installed: the
- * copy of box-mode/ in LIB, the Paseo it patched, and the Podman socket of its unit. The tests then run with these in
- * place of the checkout's files, the patched copy of the devDependency and a Podman service of their own.
+ * CI's move (test/box-mode/moved-on.ts, scripts/box-mode-moved.sh) names, in the file BOX_MODE_MOVED names, what
+ * box mode's setup installed: the copy of box-mode/ in LIB, the Paseo it patched, and the Podman socket of its unit.
+ * The tests then run with these in place of the checkout's files, the patched copy of the devDependency and a Podman
+ * service of their own.
  */
 const moved = process.env.BOX_MODE_MOVED
   ? (JSON.parse(readFileSync(process.env.BOX_MODE_MOVED, "utf8")) as { lib: string; paseo: string; socket: string })

@@ -1,5 +1,5 @@
 // CI's move of the box mode tests (job box-mode), its first half: a host (test/box-mode/host.ts) moved into box mode
-// with the plugin's setup.sh on. Writes, to the file BOX_MODE_MOVED names, what setup installed: the box mode tests of
+// with the plugin's setup.sh on. Writes, to the file BOX_MODE_MOVE_STATE names, what setup installed: the box mode tests of
 // PN01 to PN05 then run with it (test/box-mode/daemon.ts), and test/box-mode/moved-off.ts takes the host back. Not a
 // `*.test.ts` file: `npm run test:box-mode` leaves it out, as `on` and `off` frame the other files' run.
 import { test } from "node:test";
@@ -10,8 +10,8 @@ import { daemonPids, nodeFolder } from "./daemon";
 import { answering, BOX, nsOwner, onArgs, prepareHost, runSetup } from "./host";
 
 test("box mode moved: setup.sh on moves the host's daemon into box mode", async () => {
-  const file = process.env.BOX_MODE_MOVED;
-  assert.ok(file, "BOX_MODE_MOVED names no file to write what setup installed to");
+  const file = process.env.BOX_MODE_MOVE_STATE;
+  assert.ok(file, "BOX_MODE_MOVE_STATE names no file to write what setup installed to");
   const host = prepareHost("pn06-moved");
   // Before `on`: moved-off.ts takes the host back also when `on` fails. The copy of node stays until then: the units
   // run it.

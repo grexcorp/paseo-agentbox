@@ -143,7 +143,7 @@ jobs:
       - run: npm run test:box-mode:moved 2>&1 | tee -a "$RUNNER_TEMP/box-mode.log"
         shell: bash -o pipefail {0}
         env:
-          BOX_MODE_MOVED: ${{ runner.temp }}/box-mode-moved.json
+          BOX_MODE_MOVE_STATE: ${{ runner.temp }}/box-mode-moved.json
       # The job log cannot be read everywhere the checks API can: the run's last lines as one annotation.
       - name: The end of a failed run, as an annotation
         if: failure()

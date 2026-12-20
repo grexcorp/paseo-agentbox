@@ -10,8 +10,8 @@ import { daemonPids, removeNodeFolder } from "./daemon";
 import { answering, type Host, libSetup, removeHost, runSetup, systemctl } from "./host";
 
 test("box mode moved: setup.sh off brings the old daemon back as the host user, with Paseo as before the patch", async () => {
-  const file = process.env.BOX_MODE_MOVED;
-  assert.ok(file && existsSync(file), "BOX_MODE_MOVED names no file moved-on.ts wrote");
+  const file = process.env.BOX_MODE_MOVE_STATE;
+  assert.ok(file && existsSync(file), "BOX_MODE_MOVE_STATE names no file moved-on.ts wrote");
   const { host, nodeFolder } = JSON.parse(readFileSync(file, "utf8")) as { host: Host; nodeFolder: string };
   try {
     const off = runSetup(host, ["off"], libSetup(host));
