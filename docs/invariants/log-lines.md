@@ -69,7 +69,8 @@ whose workers and threads write to the daemon's output by default, nor `util`, w
 output, nor `vm`; a package is imported for more than its types (`import type`, `export type`) only if it is one the
 plugin uses (`SHIPPED_PACKAGES` in the check), so Paseo's server SDK only for its types, since its `spawnProcess`,
 `execCommand` and `runAcpProvider` start a program with the daemon's output and whole environment; a module is loaded
-only by a name written as it is; `child_process` only in `server/child-run.ts`, and there only as a named `spawn`,
+only by a name written as it is; `child_process` only in `server/child-run.ts` (and in box mode's updater, below),
+and there only as a named `spawn`,
 called once, directly, with an options object literal of plain named properties (no spread, no computed name, no getter)
 whose one `env` is a call of `childEnv` and whose one `stdio` is an array literal of `"ignore"` and `"pipe"` (or a
 choice between the two); only the two runners, `server/box-command.ts` and `server/paseo-cli.ts`, use that module, by
@@ -77,6 +78,10 @@ named imports only, and call its `runInGroup` directly under its own name, never
 value of it, also not to a module that imports it from a runner); the module hands them a run's result and a cancel,
 never the process; so no starter of children is within reach outside `server/child-run.ts`; no code is made from a text
 (`eval`, `Function`, `process.getBuiltinModule`).
+One shipped file besides `server/child-run.ts` may import `spawn` from `child_process`: box mode's updater,
+`box-mode/paseo-updater.mjs`, by that exact path. It never runs in the daemon: it is the host user's own program, a
+systemd user unit ([Setup](../setup.md#box-mode-paseos-update-button)), and must start npm; LG3 guards the daemon's
+output, which it never holds. So no file of the daemon's code (`server/`, `shared/`, `index.server.ts`) loads it.
 What a log line holds is not this check's: the type holds it (LG2), and a type cannot stop a way to the output.
 *Narrowed:* the check reads names and literals, not values or types, and guards against the usual ways to write the
 thing by mistake, not against hostile code ([pattern-source-checks.md](../classes/pattern-source-checks.md)), so a
@@ -99,3 +104,4 @@ time (a name or a file descriptor held in a variable, a starter of children hand
   Paseo's server SDK" and "source check of the shipped code: no dynamic code: eval, Function, process.getBuiltinModule,
   vm, a module loaded by a name made at run time"
 - "server/child-run.ts hands out a run's result and a cancel, nothing that starts a process" (`test/child-run.test.ts`)
+- "source check: no file of the daemon's code loads box mode's updater"

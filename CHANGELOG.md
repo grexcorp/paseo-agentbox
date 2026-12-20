@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Box mode: Paseo's update button works again. The daemon's `npm` is a shim that hands only Paseo's two update calls
+  to an updater running as the host user's systemd user unit (`box-mode/paseo-box-updater.socket` and `.service`),
+  whose socket the starter's new `--update-socket` hands to the boxes' user alone. The updater takes only `latest` or
+  a release, never a downgrade or a Paseo older than 0.19.0, installs it in a stage, patches it, checks the allocator
+  against the allowlist and swaps it in with one rename; anything else changes nothing and the app shows why in one
+  sentence. One request at a time, with a deadline and a rate limit (invariants BM15 and BM16; Setup, "Box mode:
+  Paseo's update button"; Security, "Box mode: Paseo's update button").
 - Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab shows whether the box image of this plugin version is built
   and builds it from the plugin's own Containerfile (Claude Code and Codex) after asking, as a job of at most 30
   minutes with a fixed reason when it fails. *Up to date* compares a box's image with this version's. No registry;
@@ -20,7 +27,7 @@
   `box-mode/apply-patch.mjs`, whose port allocator runs a port script only behind a plugin's wrap and refuses it
   without one (box mode gives none yet, so port scripts are refused there); the starter checks the patched allocator
   node loads and that only root or the host user can change the install, so Paseo's update button cannot undo the
-  patch (it shows npm's error; update and patch Paseo yourself). A draft's slash commands and controls start the provider's command, the way into the box, and
+  patch. A draft's slash commands and controls start the provider's command, the way into the box, and
   `worktree-include` copies nothing through a link. Pull request checkout into a worktree does not work in box mode
   (invariants BM11 to BM14; Setup, "Box mode: a Paseo patched for it"; Security, "Box mode: what a project names").
 - Box mode: the daemon reaches Podman over the socket of the host user's Podman service, named by the starter's new
