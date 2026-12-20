@@ -116,12 +116,14 @@ export interface ImageLineView {
 /**
  * The image line: only with a box list read and an image line in it (built-in mode with Podman there). While a build
  * runs or its call is under way (`sent`) it says so and its button is disabled; a failed build says why in plain words
- * by its fixed reason; else whether the image of this plugin version is built.
+ * by its fixed reason; else whether the image boxes start from is built, and that it holds this computer's own
+ * additions when the daemon names an own Containerfile.
  */
 export function imageLine(answer: Known<BoxesResult>, sent: boolean): ImageLineView | null {
   if (answer.state !== "read" || boxListState(answer) !== "read" || answer.value.image === null) return null;
-  const { present, job } = answer.value.image;
+  const { present, own, job } = answer.value.image;
   const words = BOX_TEXTS.image;
+  const withOwn = (hint: string) => (own ? `${hint} ${words.own}` : hint);
   const label = words.label;
   if (sent || job?.state === "running") {
     return { label, hint: words.building, tone: "neutral", button: { label: words.buildingButton, disabled: true } };
@@ -130,13 +132,17 @@ export function imageLine(answer: Known<BoxesResult>, sent: boolean): ImageLineV
   if (job?.state === "failed" && job.reason !== null) {
     return { label, hint: words.failed[job.reason], tone: "danger", button };
   }
-  if (present === true) return { label, hint: words.present, tone: "neutral", button };
-  return { label, hint: present === false ? words.missing : words.unknown, tone: "warning", button };
+  if (present === true) return { label, hint: withOwn(words.present), tone: "neutral", button };
+  return { label, hint: withOwn(present === false ? words.missing : words.unknown), tone: "warning", button };
 }
 
-/** The build dialog: what the build does and about how long it takes, then Cancel or Build Image. */
-export function imageBuildDialog(): { title: string; text: string; confirm: string } {
-  return { title: BOX_TEXTS.image.title, text: BOX_TEXTS.image.what, confirm: BOX_TEXTS.image.confirm };
+/**
+ * The build dialog: what the build does and about how long it takes, then Cancel or Build Image; with an own
+ * Containerfile (`own`) also that it builds this computer's additions on top.
+ */
+export function imageBuildDialog(own = false): { title: string; text: string; confirm: string } {
+  const { what, ownWhat } = BOX_TEXTS.image;
+  return { title: BOX_TEXTS.image.title, text: own ? `${what} ${ownWhat}` : what, confirm: BOX_TEXTS.image.confirm };
 }
 
 export interface RowNotice {

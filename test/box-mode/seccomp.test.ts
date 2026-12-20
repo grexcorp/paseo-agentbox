@@ -113,6 +113,7 @@ async function makeBox(): Promise<string> {
     worktrees: null,
     home,
     readOnly: [],
+    image: BOX_IMAGE,
     port: PREVIEW_PORTS.first + (process.pid % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),
     seccomp,
   });

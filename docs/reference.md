@@ -138,6 +138,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
   ([Setup](setup.md#built-in-boxes-no-box-command)).
+- `box-image/own/Containerfile`: a copy of the own Containerfile (`AGENT_VAULT_BOX_CONTAINERFILE`), written by a build
+  that builds it ([Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
 - `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port and its
   project folder, none for the shared box `none`) and its home, which belongs to the box's user (invariant B29). In box mode the home lies in the
   box homes' folder instead ([Setup](setup.md#box-mode-built-in-boxes)).

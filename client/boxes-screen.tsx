@@ -311,7 +311,12 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         <ClearGroupsModal offer={clearOffer} theme={theme} close={() => setDialog(null)} clear={clearGroups} />
       ) : null}
       {dialog?.kind === "image" ? (
-        <ImageModal theme={theme} close={() => setDialog(null)} build={() => void sendBuild()} />
+        <ImageModal
+          theme={theme}
+          own={answer.state === "read" && answer.value.image?.own === true}
+          close={() => setDialog(null)}
+          build={() => void sendBuild()}
+        />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (
         <GroupsModal saved={saved} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
@@ -799,8 +804,8 @@ function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: Con
 }
 
 /** The image build: what it does and about how long it takes, then Cancel or Build Image; only its confirm builds. */
-function ImageModal({ theme, close, build }: { theme: PluginTheme; close(): void; build(): void }) {
-  const dialog = imageBuildDialog();
+function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boolean; close(): void; build(): void }) {
+  const dialog = imageBuildDialog(own);
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
       <Modal.Content>

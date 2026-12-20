@@ -1,0 +1,504 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BoxActions } from "../server/box-actions";
+import { BOX_LIST_ARGV, BoxCommand } from "../server/box-command";
+import { BOX_IMAGE, BoxImage, CONTAINERFILE, ownImageName } from "../server/box-image";
+import { boxStateFolder, BuiltInBoxes, type ProjectFolder } from "../server/built-in-boxes";
+import { DataFolder } from "../server/data-dir";
+import { Lifetime } from "../server/lifetime";
+import { containerfileStartsRight, jsonObject, OwnFiles } from "../server/own-files";
+import { BOX_LABEL, containerName, COPY_SCRIPT, RULES_COPY_FILES } from "../server/podman-boxes";
+import { OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, OWN_RULES_INVALID } from "../shared/box-actions";
+import { nodeFolder, podmanFolder } from "./box-fixtures";
+
+/*
+ * B76: the host's own Containerfile and agent rules for every built-in box (`server/own-files.ts`, invariants B28 and
+ * B29), at seam 1 with test/fixtures/podman.mjs as `podman` on the PATH. The stand-in notes every start in
+ * $XDG_RUNTIME_DIR/podman-runs, answers `image exists` by podman-images, builds by podman-build, and runs a helper
+ * container's script here. Every folder lies in a fresh temp folder of the test.
+ */
+
+const PATH = `${podmanFolder()}:${nodeFolder()}`;
+const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
+const OWN =
+  "# Our tools\nARG BOX_IMAGE\nFROM ${BOX_IMAGE}\nUSER 0:0\nRUN apt-get update && apt-get install -y jq\nUSER 1000:1000\n";
+const CLAUDE = '{"permissions":{"deny":["Bash(curl:*)"]}}\n';
+const CODEX = 'approval_policy = "on-request"\n';
+
+/** A host with one project folder, the plugin's parts, and the own files in a folder of their own (`etc`). */
+function world(own: { containerfile?: string; claude?: string; codex?: string } = {}, boxMode = false) {
+  const root = mkdtempSync(join(tmpdir(), "av-own-"));
+  const run = join(root, "run");
+  const paseoHome = join(root, "paseo");
+  const dataDir = join(root, "data");
+  const etc = join(root, "etc");
+  const boxHomes = join(root, "box-homes");
+  for (const dir of [run, paseoHome, etc, boxHomes, join(root, "code")]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);
+  const files: Record<string, string> = {};
+  const put = (name: string, text: string | undefined, variable: string) => {
+    if (text === undefined) return;
+    files[variable] = join(etc, name);
+    writeFileSync(files[variable], text, { mode: 0o644 });
+  };
+  put("Containerfile", own.containerfile, "AGENT_VAULT_BOX_CONTAINERFILE");
+  put("managed-settings.json", own.claude, "AGENT_VAULT_BOX_CLAUDE_SETTINGS");
+  put("requirements.toml", own.codex, "AGENT_VAULT_BOX_CODEX_REQUIREMENTS");
+  const daemonEnv: NodeJS.ProcessEnv = {
+    PATH,
+    XDG_RUNTIME_DIR: run,
+    LANG: "C.UTF-8",
+    HOME: boxMode ? paseoHome : join(root, "home"),
+    PASEO_HOME: paseoHome,
+    ...files,
+    ...(boxMode
+      ? {
+          AGENT_VAULT_BOX_HOMES: boxHomes,
+          BOX_MODE_GIT_ROOTS: `${join(root, "code")}\n`,
+          CONTAINER_HOST: `unix://${join(root, "sock", "podman.sock")}`,
+        }
+      : {}),
+  };
+  const logs: string[] = [];
+  const log = (m: string) => logs.push(m);
+  const data = new DataFolder(dataDir, { land: (write) => write() });
+  let image: BoxImage | null = null;
+  const command = new BoxCommand({
+    daemonEnv,
+    lifetime: new Lifetime(),
+    currentImage: () => image!.listImage(),
+  });
+  const ownFiles = new OwnFiles({ command, daemonEnv, dataDir });
+  image = new BoxImage({ command, data, log, own: ownFiles });
+  const builtIn = new BuiltInBoxes({ command, data, image, daemonEnv, caFile: async () => "", log, own: ownFiles });
+  const actions = new BoxActions({ command, builtIn, stateFolder: (name) => boxStateFolder(data, name), log });
+  const projects: ProjectFolder[] = [];
+  const project = (name: string): string => {
+    const folder = join(root, "code", name);
+    mkdirSync(folder, { recursive: true });
+    projects.push({ id: `prj_${name}`, rootPath: folder });
+    return folder;
+  };
+  const act = async (request: Record<string, unknown>) => {
+    assert.deepEqual(
+      actions.start(request, async () => projects),
+      { ok: true },
+    );
+    await actions.settled();
+    const job = actions.list().find((j) => j.name === request.name);
+    assert.ok(job);
+    return job;
+  };
+  let seen = 0;
+  const podmanRuns = (): string[][] => {
+    const file = join(run, "podman-runs");
+    if (!existsSync(file)) return [];
+    const all = readFileSync(file, "utf8").split("\n").filter(Boolean);
+    const fresh = all.slice(seen).map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+    seen = all.length;
+    return fresh;
+  };
+  const build = async () => {
+    assert.deepEqual(image!.build(), { ok: true });
+    await image!.settled();
+    return image!.job();
+  };
+  return { root, run, etc, paseoHome, dataDir, files, image, command, builtIn, project, act, podmanRuns, build, logs };
+}
+
+/** The `--volume=` options of the box's `run`, in order. */
+const volumes = (argv: readonly string[]) => argv.filter((a) => a.startsWith("--volume="));
+/** The starts that run a box (not a helper container). */
+const boxRuns = (runs: string[][]) => runs.filter((r) => r[0] === "run" && !r.includes("--rm"));
+
+test("B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_IMAGE}; Claude's rules have to be a JSON object", () => {
+  assert.equal(containerfileStartsRight(OWN), true);
+  assert.equal(containerfileStartsRight("\n# x\narg BOX_IMAGE\nfrom ${BOX_IMAGE}\n"), true);
+  assert.equal(containerfileStartsRight("FROM docker.io/library/debian\n"), false);
+  assert.equal(containerfileStartsRight("ARG BOX_IMAGE\nFROM docker.io/library/debian\n"), false);
+  assert.equal(containerfileStartsRight("FROM ${BOX_IMAGE}\nARG BOX_IMAGE\n"), false);
+  assert.equal(jsonObject("{}"), true);
+  for (const text of ["[]", "null", "1", '"x"', "{", ""]) assert.equal(jsonObject(text), false, text);
+  // The name carries the plugin's tag and the text's hash: another text is another image.
+  assert.match(ownImageName(OWN), /^localhost\/paseo-agent-vault-box-own:[A-Za-z0-9_.-]+-[0-9a-f]{12}$/);
+  assert.notEqual(ownImageName(OWN), ownImageName(`${OWN}RUN true\n`));
+});
+
+test("B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so", async () => {
+  const w = world({ containerfile: OWN });
+  const before = await w.image.read();
+  assert.deepEqual(before, { present: false, own: true, job: null });
+  w.podmanRuns();
+  const job = await w.build();
+  assert.deepEqual([job?.state, job?.reason], ["done", null]);
+  const folder = join(w.dataDir, "box-image");
+  const ownFolder = join(folder, "own");
+  const ownImage = ownImageName(OWN);
+  assert.deepEqual(
+    w.podmanRuns().filter((r) => r[0] === "build"),
+    [
+      ["build", "--no-cache", "--pull=newer", `--file=${join(folder, "Containerfile")}`, `--tag=${BOX_IMAGE}`, folder],
+      [
+        "build",
+        "--no-cache",
+        "--pull=missing",
+        `--file=${join(ownFolder, "Containerfile")}`,
+        `--build-arg=BOX_IMAGE=${BOX_IMAGE}`,
+        `--tag=${ownImage}`,
+        ownFolder,
+      ],
+    ],
+  );
+  assert.equal(readFileSync(join(folder, "Containerfile"), "utf8"), CONTAINERFILE);
+  assert.equal(readFileSync(join(ownFolder, "Containerfile"), "utf8"), OWN);
+  assert.equal(statSync(join(ownFolder, "Containerfile")).mode & 0o777, 0o644);
+  assert.deepEqual(await w.image.read(), { present: true, own: true, job: w.image.job() });
+  assert.deepEqual(w.logs, ["box image: build: done"]);
+});
+
+test("B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds nothing of it; the log names the path and why", async () => {
+  const w = world({ containerfile: "FROM docker.io/library/debian\nRUN true\n" });
+  w.podmanRuns();
+  const job = await w.build();
+  assert.deepEqual([job?.state, job?.reason], ["failed", OWN_CONTAINERFILE_INVALID]);
+  // Only the plugin's own build ran.
+  assert.deepEqual(
+    w
+      .podmanRuns()
+      .filter((r) => r[0] === "build")
+      .map((r) => r.at(-1)),
+    [join(w.dataDir, "box-image")],
+  );
+  assert.equal(existsSync(join(w.dataDir, "box-image", "own")), false);
+  assert.equal(w.logs.length, 1);
+  assert.ok(w.logs[0]!.includes(w.files.AGENT_VAULT_BOX_CONTAINERFILE!), w.logs[0]);
+  assert.ok(w.logs[0]!.includes("does not begin with ARG BOX_IMAGE"), w.logs[0]);
+  assert.ok(!w.logs[0]!.includes("debian"), "nothing of the file's text is logged");
+});
+
+test("B28 B76: an own build that fails ends with its own fixed reason, never Podman's output", async () => {
+  const w = world({ containerfile: OWN });
+  writeFileSync(join(w.run, "podman-build"), "fail-own");
+  const job = await w.build();
+  assert.deepEqual([job?.state, job?.reason], ["failed", OWN_BUILD_FAILED]);
+  assert.deepEqual(w.logs, ["box image: build: failed (own image: exit 125)"]);
+  assert.ok(!JSON.stringify(job).includes(MARKER));
+});
+
+test("B29 B76: Create Box and Set Up Again start from the own image; a changed own Containerfile makes every box Update available", async () => {
+  const w = world({ containerfile: OWN });
+  const web = w.project("web");
+  // Without the own image built, no box is made.
+  w.podmanRuns();
+  const missing = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.equal(missing.state, "refused");
+  assert.deepEqual(w.podmanRuns(), [
+    ["image", "exists", BOX_IMAGE],
+    ["image", "exists", ownImageName(OWN)],
+  ]);
+  await w.build();
+  w.podmanRuns();
+  const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([made.state, made.reason], ["done", null]);
+  const run = boxRuns(w.podmanRuns())[0]!;
+  assert.equal(run.at(-1), ownImageName(OWN));
+  assert.ok(run.includes(`--volume=${web}:${web}`));
+
+  // The list: up to date only while the box runs from the own image of the file's text now.
+  const ps = (image: string) =>
+    writeFileSync(
+      join(w.run, "podman-ps.json"),
+      JSON.stringify([
+        { Names: [containerName("web")], Labels: { [BOX_LABEL]: "web" }, State: "running", Image: image },
+      ]),
+    );
+  const current = async () => {
+    const result = await w.command.run(BOX_LIST_ARGV, {
+      timeoutMs: 5_000,
+      maxBytes: 65_536,
+      whenOver: "fail",
+      stderr: false,
+    });
+    assert.ok(result.ok);
+    return (JSON.parse(result.stdout) as Array<{ imageCurrent: boolean }>)[0]!.imageCurrent;
+  };
+  ps(ownImageName(OWN));
+  assert.equal(await current(), true);
+  ps(BOX_IMAGE);
+  assert.equal(await current(), false);
+  ps(ownImageName(OWN));
+  const changed = `${OWN}RUN apt-get install -y ripgrep\n`;
+  writeFileSync(w.files.AGENT_VAULT_BOX_CONTAINERFILE!, changed);
+  assert.equal(await current(), false);
+
+  // Set Up Again builds both anew and runs the box from the own image of the new text.
+  w.podmanRuns();
+  const renewed = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([renewed.state, renewed.reason], ["done", null]);
+  const runs = w.podmanRuns();
+  assert.deepEqual(
+    runs.filter((r) => r[0] === "build").map((r) => r.find((a) => a.startsWith("--tag="))),
+    [`--tag=${BOX_IMAGE}`, `--tag=${ownImageName(changed)}`],
+  );
+  assert.equal(boxRuns(runs)[0]!.at(-1), ownImageName(changed));
+  ps(ownImageName(changed));
+  assert.equal(await current(), true);
+});
+
+test("B29 B76: Create Box mounts the agent rules read-only where Claude Code and Codex read them; a Claude file that is no JSON object starts nothing", async () => {
+  const w = world({ claude: CLAUDE, codex: CODEX });
+  w.project("web");
+  w.podmanRuns();
+  const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([made.state, made.reason], ["done", null]);
+  const claude = w.files.AGENT_VAULT_BOX_CLAUDE_SETTINGS!;
+  const codex = w.files.AGENT_VAULT_BOX_CODEX_REQUIREMENTS!;
+  const run = boxRuns(w.podmanRuns())[0]!;
+  assert.deepEqual(volumes(run).slice(-2), [
+    `--volume=${claude}:/etc/claude-code/managed-settings.json:ro`,
+    `--volume=${codex}:/etc/codex/requirements.toml:ro`,
+  ]);
+  assert.equal(run.at(-1), BOX_IMAGE);
+
+  // Set Up Again mounts them too; a broken Claude file leaves the box as it was.
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.deepEqual(volumes(boxRuns(w.podmanRuns())[0]!).slice(-2), [
+    `--volume=${claude}:/etc/claude-code/managed-settings.json:ro`,
+    `--volume=${codex}:/etc/codex/requirements.toml:ro`,
+  ]);
+  writeFileSync(claude, "permissions = 1\n");
+  w.podmanRuns();
+  const renewed = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([renewed.state, renewed.reason], ["failed", OWN_RULES_INVALID]);
+  assert.deepEqual(
+    w.podmanRuns().filter((r) => r[0] !== "build" && r[0] !== "image"),
+    [],
+    "neither rm nor run",
+  );
+  assert.ok(
+    w.logs.some((l) => l.includes(claude) && l.includes("is not a JSON object")),
+    w.logs.join("\n"),
+  );
+
+  w.project("api");
+  const refused = await w.act({ action: "new", name: "api", project: "prj_api" });
+  assert.deepEqual([refused.state, refused.reason], ["failed", OWN_RULES_INVALID]);
+  assert.deepEqual(boxRuns(w.podmanRuns()), []);
+});
+
+test("B29 B76: a rules file or Containerfile whose path breaks a rule starts nothing; the log names only the path and why", async () => {
+  // `rules`: only a rules file has to be one the box reads itself (outside box mode it is mounted as it is).
+  const cases: Array<{ what: string; make(w: ReturnType<typeof world>): string; why: string; rules?: true }> = [
+    {
+      what: "a link",
+      make: (w) => {
+        const link = join(w.etc, "link.json");
+        symlinkSync(w.files.AGENT_VAULT_BOX_CLAUDE_SETTINGS!, link);
+        return link;
+      },
+      why: "is not reached without links",
+    },
+    {
+      what: "group writable",
+      make: (w) => {
+        const file = join(w.etc, "group.json");
+        writeFileSync(file, CLAUDE);
+        chmodSync(file, 0o664);
+        return file;
+      },
+      why: "is writable by group or others",
+    },
+    {
+      what: "a folder above writable",
+      make: (w) => {
+        const open = join(w.etc, "open");
+        mkdirSync(open);
+        chmodSync(open, 0o777);
+        const file = join(open, "rules.json");
+        writeFileSync(file, CLAUDE);
+        return file;
+      },
+      why: "is writable by group or others",
+    },
+    {
+      what: "in PASEO_HOME",
+      make: (w) => {
+        const file = join(w.paseoHome, "rules.json");
+        writeFileSync(file, CLAUDE);
+        return file;
+      },
+      why: "lies in Paseo's home or the plugin's data folder",
+    },
+    {
+      what: "in the plugin's data folder",
+      make: (w) => {
+        mkdirSync(w.dataDir, { recursive: true });
+        const file = join(w.dataDir, "rules.json");
+        writeFileSync(file, CLAUDE);
+        return file;
+      },
+      why: "lies in Paseo's home or the plugin's data folder",
+    },
+    {
+      what: "not readable by the box",
+      make: (w) => {
+        const file = join(w.etc, "private.json");
+        writeFileSync(file, CLAUDE);
+        chmodSync(file, 0o600);
+        return file;
+      },
+      why: "is not readable by others, as the box reads it",
+      rules: true,
+    },
+  ];
+  for (const { what, make, why, rules } of cases) {
+    const base = world({ claude: CLAUDE });
+    const path = make(base);
+    for (const variable of ["AGENT_VAULT_BOX_CLAUDE_SETTINGS", "AGENT_VAULT_BOX_CONTAINERFILE"] as const) {
+      if (rules && variable === "AGENT_VAULT_BOX_CONTAINERFILE") continue;
+      const w = world();
+      const own = new OwnFiles({
+        command: w.command,
+        daemonEnv: { PASEO_HOME: base.paseoHome, [variable]: path },
+        dataDir: base.dataDir,
+      });
+      const file = variable === "AGENT_VAULT_BOX_CLAUDE_SETTINGS" ? "claudeSettings" : "containerfile";
+      const read = await own.read(file);
+      assert.ok(read !== null && !read.ok, `${what}: ${variable}`);
+      assert.ok(String(read.detail).includes(why), `${what}: ${String(read.detail)}`);
+    }
+    // Through Create Box: nothing runs, and the log names the path and why, nothing of the file.
+    const w = world();
+    w.project("web");
+    const daemonEnv = {
+      ...base.files,
+      PATH,
+      XDG_RUNTIME_DIR: w.run,
+      LANG: "C.UTF-8",
+      PASEO_HOME: base.paseoHome,
+      AGENT_VAULT_BOX_CLAUDE_SETTINGS: path,
+    };
+    const logs: string[] = [];
+    const data = new DataFolder(base.dataDir, { land: (write) => write() });
+    const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+    const image = new BoxImage({ command, data, log: (m) => logs.push(m) });
+    const builtIn = new BuiltInBoxes({
+      command,
+      data,
+      image,
+      daemonEnv,
+      caFile: async () => "",
+      log: (m) => logs.push(m),
+    });
+    w.podmanRuns();
+    const result = await builtIn.create(
+      "web",
+      "prj_web",
+      async () => [{ id: "prj_web", rootPath: join(w.root, "code", "web") }],
+      30_000,
+    );
+    assert.deepEqual(result.ok ? null : result.kind, "ownRules", what);
+    assert.deepEqual(boxRuns(w.podmanRuns()), [], what);
+    assert.ok(
+      logs.some((l) => l.includes(path) && l.includes(why)),
+      `${what}: ${logs.join("\n")}`,
+    );
+    assert.ok(!logs.join("\n").includes("Bash(curl"), what);
+  }
+});
+
+test("B29 B76 box mode: a helper container reads each rules file as the host user, another copies it beside the CA's; the box mounts the copies read-only", async () => {
+  const w = world({ claude: CLAUDE, codex: CODEX }, true);
+  w.project("web");
+  w.podmanRuns();
+  const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([made.state, made.reason], ["done", null], w.logs.join("\n"));
+  const claude = w.files.AGENT_VAULT_BOX_CLAUDE_SETTINGS!;
+  const codex = w.files.AGENT_VAULT_BOX_CODEX_REQUIREMENTS!;
+  const sock = join(w.root, "sock");
+  const folder = join(sock, "proxy-ca");
+  const read = (file: string) => [
+    "run",
+    "--rm",
+    "--pull=never",
+    "--network=none",
+    "--user=0:0",
+    "--entrypoint=/bin/sh",
+    `--volume=${file}:${file}:ro`,
+    BOX_IMAGE,
+    "-c",
+    `head -c ${64 * 1024 + 1} -- "$1"`,
+    "sh",
+    file,
+  ];
+  const copy = (text: string, name: string) => [
+    "run",
+    "--rm",
+    "--pull=never",
+    "--network=none",
+    "--user=0:0",
+    "--entrypoint=/bin/sh",
+    `--volume=${sock}:${sock}`,
+    BOX_IMAGE,
+    "-c",
+    COPY_SCRIPT,
+    "sh",
+    folder,
+    text,
+    name,
+  ];
+  const runs = w.podmanRuns();
+  assert.deepEqual(
+    runs.filter((r) => r.includes("--rm")),
+    [
+      read(claude),
+      copy(CLAUDE, RULES_COPY_FILES.claudeSettings),
+      read(codex),
+      copy(CODEX, RULES_COPY_FILES.codexRequirements),
+    ],
+  );
+  assert.equal(readFileSync(join(folder, RULES_COPY_FILES.claudeSettings), "utf8"), CLAUDE);
+  assert.equal(statSync(join(folder, RULES_COPY_FILES.codexRequirements)).mode & 0o777, 0o644);
+  assert.deepEqual(volumes(boxRuns(runs)[0]!).slice(-2), [
+    `--volume=${join(folder, RULES_COPY_FILES.claudeSettings)}:/etc/claude-code/managed-settings.json:ro`,
+    `--volume=${join(folder, RULES_COPY_FILES.codexRequirements)}:/etc/codex/requirements.toml:ro`,
+  ]);
+
+  // A Claude file that is no JSON object: the box is left as it was, nothing copied.
+  writeFileSync(claude, "[1]");
+  w.podmanRuns();
+  const renewed = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([renewed.state, renewed.reason], ["failed", OWN_RULES_INVALID]);
+  const after = w.podmanRuns();
+  assert.deepEqual(
+    after.filter((r) => r.includes("--rm")),
+    [read(claude)],
+  );
+  assert.deepEqual(boxRuns(after), []);
+  assert.equal(readFileSync(join(folder, RULES_COPY_FILES.claudeSettings), "utf8"), CLAUDE);
+});
+
+test("B28 B76 box mode: the own Containerfile is read through the helper container, for the list at most every 30 seconds", async () => {
+  const w = world({ containerfile: OWN }, true);
+  const job = await w.build();
+  assert.deepEqual([job?.state, job?.reason], ["done", null], w.logs.join("\n"));
+  const reads = () => w.podmanRuns().filter((r) => r.includes("--rm")).length;
+  w.podmanRuns();
+  assert.equal(await w.image.listImage(), ownImageName(OWN));
+  assert.equal(await w.image.listImage(), ownImageName(OWN));
+  assert.equal(reads(), 1);
+  assert.equal(readFileSync(join(w.dataDir, "box-image", "own", "Containerfile"), "utf8"), OWN);
+});

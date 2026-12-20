@@ -545,6 +545,21 @@ latest build. The *Boxes* tab shows the image line (`imageLine`) only then, with
 build dialog (`imageBuildDialog`: what the build does, about how long it takes); a failed build is told by its fixed
 reason in plain words; while a build runs, the list is read every 2 s.
 
+With an own Containerfile (`AGENT_VAULT_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
+"Built-in boxes: own Containerfile and agent rules") a build that made the plugin's image reads it now (B29's path
+rules; in box mode through a helper container) and builds a second image on it: its first two instructions, after
+blank lines and comments, have to be `ARG BOX_IMAGE` and `FROM ${BOX_IMAGE}`, else nothing of it is built and the job
+fails as `own Containerfile not usable`, the log naming the path and why, never the text. The text goes as
+`box-image/own/Containerfile` of the data folder (0644), and exactly `build --no-cache --pull=missing
+--file=<folder>/Containerfile --build-arg=BOX_IMAGE=<plugin image> --tag=<own image> <folder>` runs within what is left
+of the same 30 minutes (`--pull=missing`: the base is the plugin's image, which lies only on this host, so no
+registry is asked for it; the real Podman test builds so on a `localhost/` base); an exit other than 0 fails as `own
+build failed`. The own image is
+`localhost/paseo-agent-vault-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
+box is up to date exactly when it runs from the own image of the file's text now (in box mode read for the list at
+most every 30 s); without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
+whether the own image exists, its hint adds that this computer's additions are in it, and the build dialog says so.
+
 **Test:**
 
 - "B28: the image name carries the plugin version, as a tag Podman takes"
@@ -565,6 +580,19 @@ reason in plain words; while a build runs, the list is read every 2 s.
   (`test/boxes.view.test.ts`)
 - "B28: the build dialog says what the build does and about how long it takes before anything starts"
   (`test/boxes.view.test.ts`)
+- "B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so"
+  (`test/own-files.test.ts`)
+- "B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds nothing of it; the log names the path and
+  why" (`test/own-files.test.ts`)
+- "B28 B76: an own build that fails ends with its own fixed reason, never Podman's output" (`test/own-files.test.ts`)
+- "B28 B76 box mode: the own Containerfile is read through the helper container, for the list at most every 30
+  seconds" (`test/own-files.test.ts`)
+- "B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_IMAGE}; Claude's rules have to be a JSON
+  object" (`test/own-files.test.ts`)
+- "B28: the image line with an own Containerfile adds that this computer's additions are in it, and the build dialog
+  says so" (`test/boxes.view.test.ts`)
+- "B76 box mode: the own Containerfile builds on the plugin's image; the box has its package and cannot write its
+  managed settings" (`test/box-mode/own-files.test.ts`)
 
 ### B29
 
@@ -637,6 +665,27 @@ line. So no other mount lies in or above Paseo's home. Delete with data
 runs only `rm --force --ignore agent-vault-<name>` and removes the home itself, following no link, read-only folders
 in it too, within the job's limit.
 
+The host's own files (`server/own-files.ts`) come only from the daemon's environment, never from a setting:
+`AGENT_VAULT_BOX_CONTAINERFILE`, `AGENT_VAULT_BOX_CLAUDE_SETTINGS` and `AGENT_VAULT_BOX_CODEX_REQUIREMENTS`; in box mode
+only through the starter's `--box-containerfile`, `--box-claude-settings` and `--box-codex-requirements`. Outside box
+mode the plugin checks each before every use: an absolute path a box can mount, reached without links, of a regular
+file of at most 64 KiB, neither in Paseo's home nor in the data folder (links resolved), and B26's rule for the file
+and every folder above it (root's or the daemon user's, no write for group or others); a rules file, which the box
+mounts as it is, also readable by others. In box mode the starter checks
+them as the host user (exit 78, one sentence, nothing started): an absolute path to a file reached without links,
+neither in `PASEO_HOME` nor in a data root (the box homes' folder is one), root's or the host user's alone to change
+with every folder above it (so never the boxes' uid's); there a helper container reads each, as the host user,
+exactly `run --rm --pull=never --network=none --user=0:0 --entrypoint=/bin/sh --volume=<file>:<file>:ro <image> -c
+<script> sh <file>`, of at most 64 KiB. Claude's file has to be a JSON object. *Create Box*, after the image checks,
+and *Set Up Again*, after the CA's copy, read the two rules files a variable names; one that cannot be used ends the
+job `failed` as `agent rules not usable` with no box run (at *Set Up Again* the box left as it was), the log naming the
+variable, the path and why, never the text. The box mounts each read-only, Claude's at
+`/etc/claude-code/managed-settings.json` and Codex's at `/etc/codex/requirements.toml`, after the CA: outside box mode
+the file itself, in box mode its copy (`claude-managed-settings.json`, `codex-requirements.toml`) in the CA's copy
+folder, which the CA's helper writes with the copy's name as its third argument; no copy folder is a failure too. With
+an own Containerfile, *Create Box* also needs exactly `image exists <own image>` and runs the box from it; *Set Up
+Again* runs it from the own image its build made.
+
 **Test:**
 
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on
@@ -699,6 +748,18 @@ in it too, within the job's limit.
   socket, read-only on the path the launches name" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the
   box left as it was" (`test/built-in-boxes.test.ts`)
+- "B29 B76: Create Box mounts the agent rules read-only where Claude Code and Codex read them; a Claude file that is
+  no JSON object starts nothing" (`test/own-files.test.ts`)
+- "B29 B76: a rules file or Containerfile whose path breaks a rule starts nothing; the log names only the path and
+  why" (`test/own-files.test.ts`)
+- "B29 B76 box mode: a helper container reads each rules file as the host user, another copies it beside the CA's;
+  the box mounts the copies read-only" (`test/own-files.test.ts`)
+- in `test/box-mode/own-files-owner.test.ts` (real Podman, a file `podman unshare chown` gave to the boxes' uid):
+  "B76 box mode: a ... the boxes' uid owns refuses the start with exit 78, nothing started", "B76: outside box mode
+  the plugin refuses ... when the boxes' uid owns the file"
+- in `test/box-mode-starter.test.ts`: "starter B76: the own Containerfile and agent rules, files no one but the host
+  user can change, reach the daemon's half", "starter B76: a ... that is ... refuses the start with exit 78 and its
+  sentence, nothing started", "starter B76: ... given twice refuses the start, nothing started"
 - "B29 box mode: without a folder for the CA's copy outside Paseo's home and the data roots, the box gets no CA and no
   helper runs" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a socket reached through a link into Paseo's home or a data root gives no folder for the CA's copy,
@@ -736,8 +797,9 @@ box without its record, or whose recorded project folder is now not one B29 take
 folder, or one of the daemon's own), fails as `no project folder` with nothing run. Then, in this order: the image
 built anew as the image line's job (B28's exact `build`; a build under way is joined, never a second one started
 beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
-and leaves the box as it was; in box mode B29's copy of the CA, which, unless it ends 0, ends the job `refused`
-with the box left as it was; exactly `rm --force --ignore agent-vault-<name>`; then the same `run` as B29's, with the
+and leaves the box as it was (with an own Containerfile both of B28's builds); in box mode B29's copy of the CA,
+which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
+mode copied anew, which leave the box as it was when they cannot be used; exactly `rm --force --ignore agent-vault-<name>`; then the same `run` as B29's, with the
 port and project folder of the record and the same home; then one `exec` as the box user that sets the daemon
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
@@ -757,6 +819,8 @@ built-in mode only, that the image is built anew first and about how long that t
 
 - "B30: Set Up Again builds the image anew, then replaces the box with the same port, folders and history link and
   writes the Git identity again inside the box, changing no owner and no right" (`test/built-in-boxes.test.ts`)
+- "B29 B76: Create Box and Set Up Again start from the own image; a changed own Containerfile makes every box Update
+  available" (`test/own-files.test.ts`)
 - "B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the
   box left as it was" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: the proxy's CA reaches the box as a copy the host user's helper container makes beside the Podman

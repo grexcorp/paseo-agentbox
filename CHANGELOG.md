@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Built-in boxes: the host's admin can add packages and the agents' rules to every built-in box, named only in the
+  daemon's environment (in box mode as the starter's arguments): `AGENT_VAULT_BOX_CONTAINERFILE` builds a second
+  image on the plugin's, `AGENT_VAULT_BOX_CLAUDE_SETTINGS` and `AGENT_VAULT_BOX_CODEX_REQUIREMENTS` are mounted
+  read-only at `/etc/claude-code/managed-settings.json` and `/etc/codex/requirements.toml`. A file a box could change,
+  or a Claude file that is no JSON object, starts no box (Setup, "Built-in boxes: own Containerfile and agent rules";
+  invariants B28 and B29).
 - The plugin's data folder and host id take `PASEO_HOME` as Paseo resolves it: a leading `~` is the daemon's home,
   and an empty one is taken as Paseo takes it. Before, such a value put the data folder somewhere Paseo does not
   look.

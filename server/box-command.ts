@@ -88,6 +88,12 @@ export type RunFailure =
   | "noProjectFolder"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
   | "imageBuildFailed"
+  /** Built-in way: the host's own Containerfile cannot be used (`server/own-files.ts`): nothing of it built or run. */
+  | "ownContainerfile"
+  /** Built-in way: Podman's build of the own image ended with an exit code other than 0. */
+  | "ownBuildFailed"
+  /** Built-in way: an agent rules file of the host cannot be used (`server/own-files.ts`): no box started. */
+  | "ownRules"
   | "cannotStart"
   /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"
@@ -111,6 +117,11 @@ export interface BoxCommandOptions {
    * starts); each run's deadline is one of its own.
    */
   lifetime: Registrar;
+  /**
+   * Built-in way: the image boxes start from now (`BoxImage.listImage`), which a box has to run from to be up to date;
+   * null when it cannot be told. By default the image of this plugin version.
+   */
+  currentImage?: () => Promise<string | null>;
 }
 
 /**
@@ -183,7 +194,11 @@ export class BoxCommand {
     }
     const result = await this.podman(podman, limits);
     if (!result.ok) return result;
-    if (argv[0] === "ls") return result.code === 0 ? { ...result, stdout: boxListFromPodman(result.stdout) } : result;
+    if (argv[0] === "ls") {
+      if (result.code !== 0) return result;
+      const image = this.options.currentImage === undefined ? undefined : await this.options.currentImage();
+      return { ...result, stdout: boxListFromPodman(result.stdout, image) };
+    }
     // The image check's own code tells yes (0), no (1) and a failure (any other) apart, and the build's names in the
     // log why it failed; nothing printed is kept.
     if (forImage(argv)) return { ok: true, code: result.code, stdout: "", stderr: "" };

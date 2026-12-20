@@ -1,4 +1,12 @@
-import { BUILD_FAILED, NO_BOX, STOPPED_WITH_PLUGIN, type BoxAction, type BoxActionAnswer } from "../shared/box-actions";
+import {
+  BUILD_FAILED,
+  NO_BOX,
+  OWN_BUILD_FAILED,
+  OWN_CONTAINERFILE_INVALID,
+  STOPPED_WITH_PLUGIN,
+  type BoxAction,
+  type BoxActionAnswer,
+} from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
@@ -77,7 +85,16 @@ export const BOX_TEXTS = {
       "ended by a signal": "The last build was stopped before it finished. Try again.",
       [STOPPED_WITH_PLUGIN]: "The last build was stopped before it finished. Try again.",
       "could not start": "The last build couldn't start. The daemon log says why.",
+      [OWN_CONTAINERFILE_INVALID]:
+        "This computer's own Containerfile can't be used, so nothing of it was built. The daemon log says why.",
+      [OWN_BUILD_FAILED]:
+        "The box image was built, but this computer's own additions failed. The daemon log says which step to fix.",
     } satisfies Record<ImageJobFailure, string>,
+    /** Said after the line's hint when this computer adds its own Containerfile to the image. */
+    own: "With this computer's own additions.",
+    /** Added to the build dialog then, behind its click. */
+    ownWhat:
+      "Then it builds this computer's own additions on top, from the Containerfile its daemon names (AGENT_VAULT_BOX_CONTAINERFILE). Boxes start from that image.",
     build: "Build Image…",
     buildAgain: "Build Again…",
     buildingButton: "Building…",

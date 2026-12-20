@@ -2,7 +2,13 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, readFile, readlink, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { BUILD_FAILED, NO_BOX, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
+import {
+  BUILD_FAILED,
+  NO_BOX,
+  OWN_BUILD_FAILED,
+  OWN_CONTAINERFILE_INVALID,
+  STOPPED_WITH_PLUGIN,
+} from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
@@ -21,12 +27,15 @@ import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from ".
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
+import { OWN_FILES, OwnFiles } from "./own-files";
 import {
   BOX_HOME,
   BOX_HOMES_VAR,
   boxHomesFolder,
   CA_COPY_FILE,
   caCopyFolder,
+  podmanCopyArgv,
+  RULES_COPY_FILES,
   dataRoots,
   mountable,
   podmanCaCopyArgv,
@@ -90,12 +99,14 @@ export interface BuiltInBoxesOptions {
   /** The one runner of Podman; it holds the stop check. */
   command: BoxCommand;
   data: DataFolder;
-  /** The image line's build, which *Set Up Again* runs first or joins. */
-  image: Pick<BoxImage, "fresh">;
+  /** The image line's build, which *Set Up Again* runs first or joins, and the image a new box starts from. */
+  image: Pick<BoxImage, "fresh" | "target">;
   daemonEnv: NodeJS.ProcessEnv;
   /** The CA file launches get now (the setting, else the one fetched from the proxy), or "" for none. */
   caFile: () => Promise<string>;
   log: (text: LogText) => void;
+  /** The host's agent rules; by default those the daemon's environment names. */
+  own?: Pick<OwnFiles, "read">;
 }
 
 /** The largest CA file box mode copies: its text goes to the helper container as one argument. */
@@ -176,13 +187,21 @@ const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
   "ended by a signal": "signal",
   "could not start": "cannotStart",
   [STOPPED_WITH_PLUGIN]: "stopped",
+  [OWN_CONTAINERFILE_INVALID]: "ownContainerfile",
+  [OWN_BUILD_FAILED]: "ownBuildFailed",
 };
 
 export class BuiltInBoxes {
   /** One port choice at a time, so two new boxes never take the same port. */
   private ports: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly options: BuiltInBoxesOptions) {}
+  private readonly own: Pick<OwnFiles, "read">;
+
+  constructor(private readonly options: BuiltInBoxesOptions) {
+    this.own =
+      options.own ??
+      new OwnFiles({ command: options.command, daemonEnv: options.daemonEnv, dataDir: options.data.dir });
+  }
 
   private recordPath(name: string): string {
     return join(boxStateFolder(this.options.data, name), "box.json");
@@ -443,9 +462,20 @@ export class BuiltInBoxes {
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
 
-    // Without the image no box can run: nothing is given to the box's user then.
-    const image = await this.step(podmanImageExistsArgv(), left);
-    if (image !== null) return image;
+    // Without the image no box can run: nothing is given to the box's user then. With an own Containerfile, the own
+    // image of its text now is the one a new box starts from, and has to be there too.
+    const plugin = await this.step(podmanImageExistsArgv(), left);
+    if (plugin !== null) return plugin;
+    const target = await this.options.image.target(false, left);
+    if (!target.ok) return { ok: false, kind: BUILD_FAILURES[target.failure], reason: target.detail };
+    const image = target.image;
+    if (target.own !== null) {
+      const own = await this.step(podmanImageExistsArgv(image), left);
+      if (own !== null) return own;
+    }
+    // The agent rules before anything is made: a box never starts without those the daemon names.
+    const rules = await this.rules(left);
+    if (!Array.isArray(rules)) return rules;
 
     const worktrees = project === null ? null : await this.worktreesFolder(project);
     const port = await this.port(name, project, worktrees);
@@ -473,11 +503,14 @@ export class BuiltInBoxes {
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
     const paseo = await this.paseoMounts();
-    const readOnly = [...paseo.mounts, ...ca];
+    const readOnly = [...paseo.mounts, ...ca, ...rules];
     // The rights step is due from before the box runs, so a creation cut off after `run` leaves it to Set Up Again.
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
-    const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
+    const run = await this.step(
+      podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp, image }),
+      left,
+    );
     if (run !== null) return run;
     await this.writeAttachments(name, paseo.ids);
     // The box runs: a step after this that fails leaves it to start, never to be created again.
@@ -575,24 +608,30 @@ export class BuiltInBoxes {
     if (typeof seccomp !== "string") return seccomp;
 
     // The new image first: a build that fails leaves the box as it was. A build under way is joined.
-    const failure = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
-      resolve: "timed out" as const,
+    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
+      resolve: { ok: false, failure: "timed out" } as const,
     });
-    if (failure !== null) {
-      const reason = logLine`image build: ${outside(failure)}`;
-      return { ok: false, kind: BUILD_FAILURES[failure], reason };
+    if (!built.ok) {
+      const reason = logLine`image build: ${outside(built.failure)}`;
+      return { ok: false, kind: BUILD_FAILURES[built.failure], reason };
     }
+    const image = built.image;
 
-    // The CA's copy before the box goes: a copy that fails leaves the box as it was.
+    // The copies of the CA and of the agent rules before the box goes: one that fails leaves the box as it was.
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
+    const rules = await this.rules(left);
+    if (!Array.isArray(rules)) return rules;
     // Paseo's worktrees folder as it is now; the record names it once the box mounts it.
     const worktrees = project === null ? null : await this.worktreesFolder(project);
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
     const paseo = await this.paseoMounts();
-    const readOnly = [...paseo.mounts, ...ca];
-    const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
+    const readOnly = [...paseo.mounts, ...ca, ...rules];
+    const run = await this.step(
+      podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp, image }),
+      left,
+    );
     if (run !== null) return run;
     await this.writeAttachments(name, paseo.ids);
     if (worktrees !== record.worktrees) {
@@ -878,17 +917,61 @@ export class BuiltInBoxes {
       log(logLine`box new: the proxy's CA file is not one box mode copies, the box gets none`);
       return [];
     }
-    // The copy's folder, with the links above it resolved: neither Paseo's home nor a folder a box writes, nor in one.
-    const folder = caCopyFolder(daemonEnv);
-    const copyFolder = folder === null ? null : join(await real(dirname(folder)), basename(folder));
-    const closed = [await real(this.paseoHome()), ...writable];
-    if (folder === null || copyFolder === null || closed.some((c) => c === copyFolder || inside(copyFolder, c))) {
+    const folder = await this.copyFolder();
+    if (folder === null) {
       log(logLine`box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
       return [];
     }
     const copy = await this.step(podmanCaCopyArgv(folder, text), left);
     if (copy !== null) return copy;
     return [{ source: join(folder, CA_COPY_FILE), target: file }];
+  }
+
+  /**
+   * In box mode, the folder of the copies (`caCopyFolder`) when it may hold them: with the links above it resolved,
+   * neither Paseo's home nor a folder a box writes (a data root, the box homes), nor in one; else null.
+   */
+  private async copyFolder(): Promise<string | null> {
+    const { daemonEnv } = this.options;
+    const folder = caCopyFolder(daemonEnv);
+    if (folder === null) return null;
+    const copyFolder = join(await real(dirname(folder)), basename(folder));
+    const writable = await Promise.all([boxHomesFolder(daemonEnv) ?? "/", ...dataRoots(daemonEnv)].map(real));
+    const closed = [await real(this.paseoHome()), ...writable];
+    return closed.some((c) => c === copyFolder || inside(copyFolder, c)) ? null : folder;
+  }
+
+  /**
+   * The host's agent rules the daemon names (`server/own-files.ts`), each read-only where its agent reads its admin's
+   * rules: outside box mode the file itself, in box mode its copy, which a helper container writes now beside the CA's
+   * (`copyFolder`). A rules file named that cannot be used ends the job as `ownRules`, so no box starts without the
+   * rules; the log names the variable, the path and why. Never throws.
+   */
+  private async rules(left: Deadline): Promise<ReadOnlyMount[] | RunResult> {
+    const { log } = this.options;
+    const mounts: ReadOnlyMount[] = [];
+    for (const file of ["claudeSettings", "codexRequirements"] as const) {
+      const { variable, target } = OWN_FILES[file];
+      const read = await this.own.read(file, left);
+      if (read === null) continue;
+      if (!read.ok) {
+        log(logLine`box: ${outside(variable)} ${outside(read.path)} ${read.detail}`);
+        return read.run ?? { ok: false, kind: "ownRules", reason: logLine`${outside(variable)} is not usable` };
+      }
+      if (!this.boxMode) {
+        mounts.push({ source: read.path, target });
+        continue;
+      }
+      const folder = await this.copyFolder();
+      if (folder === null) {
+        log(logLine`box: no folder for the copy of ${outside(variable)} beside the Podman socket`);
+        return { ok: false, kind: "ownRules", reason: logLine`${outside(variable)} has no folder for its copy` };
+      }
+      const copy = await this.step(podmanCopyArgv(folder, RULES_COPY_FILES[file], read.text), left);
+      if (copy !== null) return copy;
+      mounts.push({ source: join(folder, RULES_COPY_FILES[file]), target });
+    }
+    return mounts;
   }
 }
 

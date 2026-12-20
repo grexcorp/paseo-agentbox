@@ -26,7 +26,7 @@ import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } fro
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
-import { BOX_OPTIONS, CA_COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
+import { BOX_OPTIONS, CA_COPY_FILE, COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { NO_BOX } from "../shared/box-actions";
@@ -898,10 +898,11 @@ const caCopyRun = (root: string, pem = CA_PEM) => [
   `--volume=${root}:${root}`,
   BOX_IMAGE,
   "-c",
-  CA_COPY_SCRIPT,
+  COPY_SCRIPT,
   "sh",
   join(root, "proxy-ca"),
   pem,
+  CA_COPY_FILE,
 ];
 
 test("B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step; Podman gets CONTAINER_HOST and HOME", async () => {

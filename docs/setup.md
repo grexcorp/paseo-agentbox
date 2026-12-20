@@ -263,7 +263,8 @@ version on; an older Podman refuses it and every build fails.
   image behind without a name; `podman image prune` removes it. The exact calls: invariant B28.
 - **Up to date** means the box runs the image of this plugin version: its name is
   `localhost/paseo-agent-vault-box:<plugin version>`, so after an update of the plugin every box shows *Update
-  available* until it is set up again from the new image.
+  available* until it is set up again from the new image. With an own Containerfile (below) it is the own image of
+  its text now.
 - **Agents in the box:** Claude Code and Codex are tested; other providers are untested. Claude Code's own sandbox
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as jobs with the limits of
@@ -430,6 +431,48 @@ refuses to run), `PASEO_PASSWORD` (the local credential is enough for the local 
 the daemon), `PASEO_AGENT_ID` and `PASEO_WORKSPACE_ID` (the CLI would act for an agent or in a workspace), and
 everything else, this plugin's variables and proxy settings too.
 
+
+### Built-in boxes: own Containerfile and agent rules
+
+The admin of the host can add packages and the agents' rules to every built-in box, with three variables in the
+daemon's environment (`Environment=` in its unit, like `AGENT_VAULT_BOX_COMMAND`; never a plugin setting, which any
+connected app may change, see [Security](security.md#own-files)). Each is optional; without them nothing changes.
+
+| Variable | What it names | In the box |
+| --- | --- | --- |
+| `AGENT_VAULT_BOX_CONTAINERFILE` | a Containerfile built on the plugin's image | the image every box starts from |
+| `AGENT_VAULT_BOX_CLAUDE_SETTINGS` | Claude Code's managed settings, a JSON object | `/etc/claude-code/managed-settings.json`, read-only |
+| `AGENT_VAULT_BOX_CODEX_REQUIREMENTS` | Codex's `requirements.toml` (rules users can't override) | `/etc/codex/requirements.toml`, read-only |
+
+- **The files.** Each an absolute path to a regular file of at most 64 KiB, reached without links, that only root or
+  you can change, nor any folder above it (the rule of the program check); not in Paseo's home or the plugin's data
+  folder. Outside box mode the box reads a rules file itself, so it has to be readable by others (`chmod o+r`; the
+  folders above it may stay closed). Otherwise *Create Box* and *Set Up Again* start no box and fail with a fixed reason (*own Containerfile not
+  usable*, *agent rules not usable*); the daemon log names the variable, the path and why, never the file's text.
+  Claude Code's file must be a JSON object: Claude Code does not start with one it cannot read. Codex's file is not
+  checked. Codex's `/etc/codex/managed_config.toml` is not offered: a user can change those defaults during a run.
+- **The Containerfile** must begin with these two lines (blank lines and comments before them are fine):
+
+  ```Dockerfile
+  ARG BOX_IMAGE
+  FROM ${BOX_IMAGE}
+  USER 0:0
+  RUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*
+  USER 1000:1000
+  ```
+
+  Each image build (*Build Image…* and *Set Up Again*) builds the plugin's image first, then this one on it with
+  `--build-arg=BOX_IMAGE=<the plugin's image>` and `--pull=missing` (the plugin's image is only on this computer),
+  both within the build's 30 minutes. The plugin copies only the text to
+  `box-image/own/` in its data folder and builds there, so `COPY` and `ADD` reach no file of yours. The image is
+  `localhost/paseo-agent-vault-box-own:<plugin version>-<first 12 characters of the text's sha256>`; boxes start from it
+  and are *Up to date* only on it, so a changed Containerfile shows every box as *Update available*. A failed own
+  build shows *own build failed*; Podman's output is not shown or logged. The *Box image* line says that this
+  computer's additions are built in; the build dialog says it too.
+- **Changes** reach a box with *Set Up Again*: the Containerfile through the new image; a rules file outside box mode
+  at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
+  Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*).
+- The exact calls and rules: invariants B28 and B29.
 ### In your terminal, in box mode
 
 In box mode the daemon runs as the boxes' user (`box-mode/paseo-daemon.sh`, and
@@ -612,6 +655,15 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
   when the CA file lies in a data root or the box homes' folder (a box could have changed it), and when the socket's
   folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
+- **Own Containerfile and agent rules** ([above](#built-in-boxes-own-containerfile-and-agent-rules)) reach the daemon
+  only as the starter's arguments `--box-containerfile`, `--box-claude-settings` and `--box-codex-requirements` (also
+  `setup.sh on`'s), which it passes on as the three variables; one in the unit's environment reaches nothing. The
+  starter checks each as you before the daemon starts: an absolute path to a file reached without links, yours or
+  root's alone to change with every folder above it (so never the boxes' user's), not in `PASEO_HOME` and not in a
+  data root (the box homes' folder is one), each given at most once; otherwise one sentence, exit 78, nothing
+  started. The daemon, the boxes' user, need not read them: a helper container as above reads each as you, with only
+  that file mounted read-only. The rules files reach the box as copies next to the CA's
+  (`proxy-ca/claude-managed-settings.json`, `proxy-ca/codex-requirements.toml`), which the box mounts read-only.
 - **Attachments.** Paseo's server hands an agent a file you attach in the app as a path in
   `<PASEO_HOME>/uploads`, and an image for Codex (for pi and omp too, with a model without image input) as a path in
   `<PASEO_HOME>/paseo-attachments`. Each box mounts these two folders read-only on their own paths, so the agent finds

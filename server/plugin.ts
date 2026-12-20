@@ -53,6 +53,7 @@ import { BoxActions } from "./box-actions";
 import { boxStateFolder, BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
+import { OwnFiles } from "./own-files";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
 import { OwnStarter } from "./own-starter";
@@ -250,9 +251,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const untrusted = new UntrustedStore(data, stop);
   // The box command comes from the daemon's environment only, never from the settings. Its runs' deadlines are the
   // lifetime's; the stop kills its runs under way and keeps new ones from starting.
-  const boxCommand = new BoxCommand({ daemonEnv, lifetime: stop });
+  // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
+  const boxCommand: BoxCommand = new BoxCommand({
+    daemonEnv,
+    lifetime: stop,
+    currentImage: (): Promise<string | null> => boxImage.listImage(),
+  });
   const boxes = new BoxSource({ command: boxCommand, log, now });
-  const boxImage = new BoxImage({ command: boxCommand, data, log, now });
+  // The host's own Containerfile and agent rules, from the daemon's environment only (server/own-files.ts).
+  const ownFiles = new OwnFiles({ command: boxCommand, daemonEnv, dataDir: data.dir, now });
+  const boxImage: BoxImage = new BoxImage({ command: boxCommand, data, log, now, own: ownFiles });
   // Creating, setting up again and deleting a built-in box: the CA file is the one launches get now; Set Up Again
   // builds the image through the image line's build.
   const builtInBoxes = new BuiltInBoxes({
@@ -262,6 +270,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     daemonEnv,
     caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
     log,
+    own: ownFiles,
   });
   const boxActions = new BoxActions({
     command: boxCommand,

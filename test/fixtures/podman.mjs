@@ -3,7 +3,8 @@
 // as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment). `ps` prints the file
 // $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it). `image exists TAG` ends 0 when TAG is a line of
 // $XDG_RUNTIME_DIR/podman-images, else 1. `build` prints a marker on both outputs and behaves by the file
-// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `hang` never ends, `gate`
+// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `fail-own` so only for a
+// build with a `--build-arg=` (the own image's), `hang` never ends, `gate`
 // waits for the file $XDG_RUNTIME_DIR/podman-build-go and then builds, else it copies the Containerfile its `--file=` names
 // to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. Any other start prints the marker on both
 // outputs and behaves by how its container (the argument that begins `agent-vault-`, the `--name=` of `run`, else the
@@ -14,7 +15,7 @@
 // except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
-// the arguments after the image here, with the image's PATH, ending as it ends.
+// the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -33,8 +34,9 @@ if (args[0] === "ps") {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);
   const behavior = (read("podman-build") ?? "").trim();
-  if (behavior === "fail") process.exitCode = 125;
-  else if (behavior === "hang") setInterval(() => undefined, 60_000);
+  if (behavior === "fail" || (behavior === "fail-own" && args.some((a) => a.startsWith("--build-arg=")))) {
+    process.exitCode = 125;
+  } else if (behavior === "hang") setInterval(() => undefined, 60_000);
   else {
     const build = () => {
       copyFileSync(option("file"), join(dir, "podman-built"));
@@ -49,6 +51,11 @@ if (args[0] === "ps") {
       }, 10);
     }
   }
+} else if (args[0] === "run" && args.includes("--rm") && !(read("podman-fail") ?? "").split("\n").includes("run")) {
+  const image = args.findIndex((a, i) => i > 0 && !a.startsWith("--"));
+  const env = { PATH: "/usr/local/bin:/usr/bin:/bin" };
+  const ran = spawnSync(option("entrypoint"), args.slice(image + 1), { stdio: ["ignore", "inherit", "ignore"], env });
+  process.exitCode = ran.status ?? 1;
 } else {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);
@@ -56,10 +63,6 @@ if (args[0] === "ps") {
   const container = args.find((a) => a.startsWith("agent-vault-")) ?? option("name") ?? args.at(-1) ?? "";
   if ((read("podman-fail") ?? "").split("\n").includes(args[0])) process.exitCode = 125;
   else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
-  else if (args[0] === "run" && args.includes("--rm")) {
-    const image = args.findIndex((a, i) => i > 0 && !a.startsWith("--"));
-    const env = { PATH: "/usr/local/bin:/usr/bin:/bin" };
-    process.exitCode = spawnSync(option("entrypoint"), args.slice(image + 1), { stdio: "ignore", env }).status ?? 1;
-  } else if (container.startsWith("agent-vault-refuse")) process.exitCode = 125;
+  else if (container.startsWith("agent-vault-refuse")) process.exitCode = 125;
   else if (container.startsWith("agent-vault-hang")) setInterval(() => undefined, 60_000);
 }
