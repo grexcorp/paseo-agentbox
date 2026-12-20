@@ -496,3 +496,15 @@ with no file of Paseo holding the patch.
   `test/box-mode/project-code.test.ts` with `BOX_MODE_MOVED` set, then "box mode moved: setup.sh off brings the old
   daemon back as the host user, with Paseo as before the patch" in `test/box-mode/moved-off.ts`
   (`scripts/box-mode-moved.sh`, `npm run test:box-mode:moved`)
+
+### BM25
+
+A shell script that hands `PASEO_HOME` to the boxes' user (`box-mode/setup.sh`) reads nothing from its file once its
+first step runs: its body stands in functions and its last line is `main "$@"; exit`
+([read-after-handover](../classes/read-after-handover.md)).
+
+**Test:**
+
+- "box mode: the scripts that hand PASEO_HOME over are found, setup.sh among them", "box mode: a script that hands
+  PASEO_HOME over is read whole before its first step runs", "the read-whole check refuses a step at the top level, a
+  last line without exit, and no main; passes the form" in `test/box-mode-read-whole.test.ts`

@@ -101,7 +101,8 @@ names SVG fails it too, and it stays so (L12's import allowlist also refuses SVG
 and "the fixed reasons also used as log text are each written once in the sources" (`test/box-actions.test.ts`); B9,
 B18, G7 and the texts and layout checks (`test/boxes.view.test.ts`); L4's
 three named pieces, L5 (the Claude account head too) and the map card's count pill of L8 (`test/look.test.ts`); the
-one helper of the device settings (`test/device-settings.test.ts`).
+one helper of the device settings (`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for
+`podman unshare` and `chown`, which finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`).
 Most search a whole file for a name, so a comment or string only makes them fail; they miss a name reached another
 way. One home for counting words is held by the lint rule `invariant/count-words`
 ([lint-rules/count-words.mjs](../../lint-rules/count-words.mjs)), the dialogs' one home for the limits (G1) by

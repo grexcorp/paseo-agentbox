@@ -19,9 +19,8 @@
 # starts. Run again, it says so and changes nothing.
 # What it keeps between the two lies in LIB/state, the host user's. Every refusal prints one sentence on stderr and
 # exits 78.
-# The whole body stands in main, called by the last line: the shell has read the whole file before the first
-# step runs, and the exit on that line ends it before it reads on. dash reads a script in blocks as it runs, and after
-# `on` hands PASEO_HOME over, a copy of setup.sh there is the boxes' user's to write (test/box-mode-read-whole.test.ts).
+# The whole body stands in main, called by the last line, so nothing is read from this file once a step ran
+# (docs/classes/read-after-handover.md).
 main() {
   set -eu
   # What it makes (LIB, the units, the sockets' folder) is the host user's and closed to group and others to write.
