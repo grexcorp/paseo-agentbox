@@ -1,6 +1,6 @@
 import { after, before, beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
@@ -726,20 +726,13 @@ test("LW3: in built-in mode a project whose box name another project folder's bo
   assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
 });
 
-test("LW3: in built-in mode a project folder named like the neutral box starts nothing; a creation mark left by no creation here does not hold the start", async (t) => {
-  const { h, data, logs } = builtIn(t);
+test("LW3: in built-in mode a project folder named like the neutral box starts nothing", async (t) => {
+  const { h } = builtIn(t);
   h.workspaces.set("ws-n", workspace("ws-n", "prj-n", "None", { cwd: "/projects/none" }));
   await assert.rejects(
     h.runHook("terminal.create.before", { request: terminal({ workspaceId: "ws-n", cwd: "/projects/none" }) }),
     (error: Error) => error.message === BUILT_IN_REFUSED.noName,
   );
-  // A mark naming a live process (this test's) that is no creation of this daemon, beside the box's record.
-  const mark = join(data, "boxes", "a", "creating");
-  writeFileSync(mark, String(process.pid));
-  const out = await h.runHook("terminal.create.before", { request: terminal() });
-  assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "agent-vault-a");
-  assert.ok(!existsSync(mark), "the left-over mark goes");
-  assert.ok(!logs.some((l) => l.startsWith("box action: new a")), "the box with its record is not created again");
 });
 
 test("LW3: in built-in mode a start outside its project's folder, or with an account name the rule refuses, starts nothing", async (t) => {

@@ -208,12 +208,6 @@ export class BoxActions {
     return { ok: true };
   }
 
-  /** Whether a creation of the box `name` is under way here. */
-  creating(name: string): boolean {
-    const job = this.jobs.get(name)?.job;
-    return job?.state === "running" && job.action === "new";
-  }
-
   /** The jobs under way and those that ended within `BOX_JOB_KEPT_MS`, at most `BOX_JOBS_KEPT` of them, as copies. */
   list(): BoxJob[] {
     this.trim();

@@ -5,7 +5,7 @@ import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import { BOX_COMMAND_ENV } from "./box-command";
 import { BOX_ACTION_TIMEOUT_MS, type BoxActions } from "./box-actions";
-import { boxRuns, CREATE_MISSING, CREATING_FILE, creationMark, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
+import { CREATE_MISSING, CREATING_FILE, creationMark, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
 import { boxStateFolder, transcriptsInBox, type BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
@@ -410,8 +410,6 @@ export interface OwnStarterOptions {
   boxes: Pick<BuiltInBoxes, "recordOf">;
   /** Starts the creation of a missing box, or joins the one under way (`BoxActions.ensure`). */
   create: BoxActions["ensure"];
-  /** Whether a creation of the box runs in this daemon (`BoxActions.creating`). */
-  creating: (name: string) => boolean;
   log: (line: LogText) => void;
   /** The daemon's user ID; by default `process.getuid()`. */
   uid?: number | undefined;
@@ -472,13 +470,7 @@ export class OwnStarter {
         BUILT_IN_REFUSED.otherBox,
         logLine`the box ${outside(box)} was made for ${outside(record.project ?? "no project")}`,
       );
-    let mark = await creationMark(state);
-    // A mark of a live process but no creation here is left over (a pid used again, the plugin loaded anew): with a
-    // record the box was made as far as it goes, and the start tries it; without one it is created.
-    if (mark === "running" && !this.options.creating(box)) {
-      if (record !== null) await boxRuns(state);
-      mark = record === null ? "missing" : "none";
-    }
+    const mark = await creationMark(state);
     if (record === null || mark === "missing") {
       const made = await this.options.create(box, project?.id ?? null, start.projects);
       if (!made.ok)
