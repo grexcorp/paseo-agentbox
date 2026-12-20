@@ -486,11 +486,13 @@ for (const [what, at] of [
 
 /**
  * Runs the starter with a patched Paseo on a stand-in machine and `env` added to its environment, from `here` (a copy
- * of box-mode/ in a test, the real one by default). podman records its arguments, one per line; null when not called.
+ * of box-mode/ in a test, the real one by default), with `more` arguments after the usual ones (`--home <dir>/home`,
+ * `--root <dir>/projects`). podman records its arguments, one per line; null when not called.
  */
 function startWithEnv(
   env: NodeJS.ProcessEnv,
   here = join(ROOT, "box-mode"),
+  more: (dir: string) => string[] = () => [],
 ): { status: number | null; stderr: string; podmanArgs: string[] | null } {
   const dir = mkdtempSync(join(tmpdir(), "pn07-starter-"));
   const bin = join(dir, "bin");
@@ -517,6 +519,7 @@ function startWithEnv(
       paseoInstall(dir),
       "--podman-socket",
       socket,
+      ...more(dir),
     ],
     {
       encoding: "utf8",
@@ -629,3 +632,64 @@ test("starter: a check outside that fails prints its one line and nothing more",
     "Box mode could not check the box starter /usr/local/bin/box-enter outside the namespace; it is not called hardened.\n",
   );
 });
+
+test("starter: --box-homes, one of its data roots, reaches the daemon's half in the namespace", () => {
+  const r = startWithEnv({}, undefined, (dir) => [
+    "--root",
+    join(dir, "box-homes"),
+    "--box-homes",
+    join(dir, "box-homes"),
+  ]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  assert.match(after(r.podmanArgs, "--box-homes") ?? "", /\/box-homes$/);
+  assert.equal(r.stderr, "");
+});
+
+test("starter: without --box-homes no box homes' folder reaches the daemon's half", () => {
+  const r = startWithEnv({});
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  assert.equal(r.podmanArgs.includes("--box-homes"), false);
+});
+
+for (const [what, args] of [
+  ["that is no data root", (dir: string) => ["--box-homes", join(dir, "box-homes")]],
+  [
+    "that is the parent of a data root",
+    (dir: string) => ["--root", join(dir, "a", "b"), "--box-homes", join(dir, "a")],
+  ],
+  [
+    "given twice",
+    (dir: string) => ["--root", join(dir, "x"), "--box-homes", join(dir, "x"), "--box-homes", join(dir, "x")],
+  ],
+] as const) {
+  test(`starter: a --box-homes ${what} refuses the start with its sentence, nothing started`, () => {
+    const r = startWithEnv({}, undefined, args);
+    assert.equal(r.status, REFUSED);
+    assert.match(
+      r.stderr,
+      /^Box mode: --box-homes \S+ (is not one of the data roots \(--root\)|is given more than once); nothing was started\.\n$/,
+    );
+    assert.equal(r.podmanArgs, null);
+  });
+}
+
+for (const [what, args] of [
+  ["Paseo's home itself", (dir: string) => ["--root", join(dir, "home"), "--box-homes", join(dir, "home")]],
+  [
+    "in Paseo's home",
+    (dir: string) => ["--root", join(dir, "home", "boxes"), "--box-homes", join(dir, "home", "boxes")],
+  ],
+  ["above Paseo's home", (dir: string) => ["--root", dir, "--box-homes", dir]],
+] as const) {
+  test(`starter: a --box-homes that is ${what} refuses the start with its sentence, nothing started`, () => {
+    const r = startWithEnv({}, undefined, args);
+    assert.equal(r.status, REFUSED);
+    assert.match(
+      r.stderr,
+      /^Box mode: --box-homes \S+ lies in or above PASEO_HOME \S+, which boxes never mount; nothing was started\.\n$/,
+    );
+    assert.equal(r.podmanArgs, null);
+  });
+}

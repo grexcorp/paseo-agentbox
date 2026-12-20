@@ -8,6 +8,7 @@
 # Usage: paseo-daemon.sh --home <PASEO_HOME> --root <data root> [--root <data root> ...] --paseo <paseo program>
 #          --podman-socket <socket of the host user's `podman system service`>
 #          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
+#          [--box-homes <the data root the plugin makes its built-in boxes' homes in>]
 # Takes nothing from the plugin's settings. Starts only a Paseo patched for box mode (apply-patch.mjs) that no one but
 # root and the host user can change. Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts
 # nothing.
@@ -40,17 +41,19 @@ STAT
     { [ $((alone_mode & 022)) -eq 0 ] || { [ -d "$1" ] && [ ! -L "$1" ] && [ $((alone_mode & 01000)) -ne 0 ]; }; }
 }
 
-# The arguments: only these five, each with a value. They are passed on unchanged once known.
+# The arguments: only these six, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
 update_socket=
+box_homes=
+box_homes_given=0
 roots=0
 root_list=
 n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
-    --home | --root | --paseo | --podman-socket | --update-socket) ;;
+    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes) ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
   [ "$n" -ge 2 ] || refuse "Box mode: $1 needs a value; nothing was started."
@@ -59,6 +62,10 @@ while [ "$n" -gt 0 ]; do
     --paseo) paseo=$2 ;;
     --podman-socket) socket=$2 ;;
     --update-socket) update_socket=$2 ;;
+    --box-homes)
+      box_homes=$2
+      box_homes_given=$((box_homes_given + 1))
+      ;;
     --root)
       roots=$((roots + 1))
       root_list="$root_list$2
@@ -71,6 +78,24 @@ while [ "$n" -gt 0 ]; do
 done
 if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ "$roots" -eq 0 ]; then
   refuse "Box mode needs --home, --paseo, --podman-socket and at least one --root; nothing was started."
+fi
+
+# The box homes' folder (docs/setup.md, "Box mode: built-in boxes"): the plugin makes each built-in box's home there,
+# and the box mounts it. So it is one of the data roots, which paseo-daemon-ns.sh mounts without following links, and
+# lies neither in nor above PASEO_HOME, which no box mounts (the daemon's HOME is PASEO_HOME).
+if [ "$box_homes_given" -gt 1 ]; then
+  refuse "Box mode: --box-homes $box_homes is given more than once; nothing was started."
+fi
+if [ "$box_homes_given" -eq 1 ]; then
+  if ! printf '%s' "$root_list" | grep -Fxq -- "$box_homes"; then
+    refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
+  fi
+  case "${home%/}/" in
+    "${box_homes%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above PASEO_HOME $home, which boxes never mount; nothing was started." ;;
+  esac
+  case "${box_homes%/}/" in
+    "${home%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above PASEO_HOME $home, which boxes never mount; nothing was started." ;;
+  esac
 fi
 
 # The kernel features, before podman is called.

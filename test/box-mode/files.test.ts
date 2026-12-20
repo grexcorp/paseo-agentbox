@@ -81,9 +81,9 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
   inBox("rmdir /projects/p1/.paseo");
 });
 
-test("box mode: the daemon gets the box starter the unit names, and no hardened path the check outside did not find", () => {
+test("box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the box homes' folder", () => {
   assert.ok(daemon);
-  const { home } = daemon;
+  const { home, boxHomes } = daemon;
   // The daemon's processes: each command line ends with `daemon run --home <home>`.
   const tail = `\0daemon\0run\0--home\0${home}\0`;
   const pids = readdirSync("/proc").filter((pid) => {
@@ -103,6 +103,8 @@ test("box mode: the daemon gets the box starter the unit names, and no hardened 
     const env = r.stdout.split("\0");
     assert.ok(env.includes(`AGENT_VAULT_BOX_STARTER=${BOX_STARTER}`), env.join(" "));
     assert.equal(env.filter((line) => line.startsWith("AGENT_VAULT_BOX_STARTER_HARDENED=")).length, 0);
+    // The plugin finds box mode by it and makes the built-in boxes' homes there.
+    assert.ok(env.includes(`AGENT_VAULT_BOX_HOMES=${boxHomes}`), env.join(" "));
   }
 });
 

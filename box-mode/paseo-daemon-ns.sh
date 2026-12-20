@@ -10,7 +10,7 @@
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
-#          [--box-starter <starter> [--box-starter-hardened <path>]]
+#          [--box-starter <starter> [--box-starter-hardened <path>]] [--box-homes <data root>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -62,6 +62,7 @@ node=
 daemon_path=
 starter=
 starter_hardened=
+box_homes=
 owner=
 roots=
 while [ $# -gt 0 ]; do
@@ -75,6 +76,7 @@ while [ $# -gt 0 ]; do
     --path) daemon_path=$2 ;;
     --box-starter) starter=$2 ;;
     --box-starter-hardened) starter_hardened=$2 ;;
+    --box-homes) box_homes=$2 ;;
     --root)
       mount_root "$2"
       this=$(stat -c %u:%g -- "$2")
@@ -211,6 +213,13 @@ set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh CONTAIN
   BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
   BOX_MODE_GIT_ROOTS="$roots"
+# The box homes' folder, a data root paseo-daemon.sh checked: the plugin finds box mode by it and makes the built-in
+# boxes' homes there (docs/setup.md, "Box mode: built-in boxes").
+if [ -n "$box_homes" ]; then
+  printf '%s' "$roots" | grep -Fxq -- "$box_homes" ||
+    refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
+  set -- "$@" AGENT_VAULT_BOX_HOMES="$box_homes"
+fi
 if [ -n "$starter" ]; then
   case "$starter" in
     /*) set -- "$@" AGENT_VAULT_BOX_STARTER="$starter" ;;
