@@ -15,8 +15,8 @@ takes a new port through them too.
 A test that needs a port in use, or a port the part must never try, holds it with `heldPort`; one that catches the
 part's own bind of a port holds it with `handedOverPort` until that bind. A claim that the part bound nothing reads
 the part's status (`assertNoBind`: not listening, no failed bind), not whether something answers on the port.
-`freePort` itself is exported only for the request model (`test/switchboard/request-model.ts`), which moves to another
-port itself through `onFreePort`.
+`freePort` itself is not exported. The request model (`test/switchboard/request-model.ts`), which hands the part its
+settings itself and moves to another port through `onFreePort`, takes its first port through `firstListenPort`.
 
 **Covered by:**
 

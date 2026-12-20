@@ -46,7 +46,7 @@
 // Before the events, Alpha's first owner agent creates one agent schedule through a request like any other,
 // so that deletes find one.
 //
-// The listen port: other test processes run beside the model and can take its port between `freePort()` and
+// The listen port: other test processes run beside the model and can take its port between `firstListenPort()` and
 // the part's bind, or between a restart's stop and its start. After each start the model reads the listener
 // status and, while the bind failed with EADDRINUSE, moves the port to a free one (`keepPort`). An answer to
 // a request that never reached a server of this process came from such a process: it is not checked as the
@@ -81,7 +81,7 @@ import {
   addAgent,
   badgeOf,
   dataDir,
-  freePort,
+  firstListenPort,
   onFreePort,
   secretsOf,
   type BindStatus,
@@ -445,7 +445,7 @@ export function installModelHooks(): () => void {
 
 /** Where a fixed test reaches into a run's setup: the stand-in for another test process taking the listen port. */
 export interface ModelSeams {
-  /** Where the free listen ports come from (`freePort` by default). */
+  /** Where the free listen ports come from (`firstListenPort` by default). */
   ports?: () => Promise<number>;
   /** Runs once a restart's stop has ended, before its start, with the listen port the part is about to bind again. */
   stopped?: (port: number) => Promise<void>;
@@ -559,7 +559,7 @@ export class World {
       this.host.workspaces.get(`ws-${owned.id}`)!.cwd = p.root;
     }
     // A port the system assigned, new for every run: a listener of an earlier run never meets it.
-    this.port = await (this.seams.ports ?? freePort)();
+    this.port = await (this.seams.ports ?? firstListenPort)();
     void this.save(initialDoc(this.port));
     this.startPlugin();
     const kept = this.track(this.keepPort());
@@ -795,7 +795,7 @@ export class World {
   /**
    * Once the running part applied its settings: while its bind fails with EADDRINUSE, moves the listen port to a free
    * one (`onFreePort`, as `listenOnFreePort` in the other tests) and hands it the token again, so that the run's
-   * requests reach its part, not another test process that took the port between `freePort()` (or a restart's stop)
+   * requests reach its part, not another test process that took the port between `firstListenPort()` (or a restart's stop)
    * and the bind. Ends once another start or stop replaced this part, or when the status RPC fails (it has the
    * plugin's time limit, as the owner's token RPC beside it; noted in the story); a port still taken is a violation.
    */

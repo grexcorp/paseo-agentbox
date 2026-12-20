@@ -14,7 +14,7 @@ import { after, before, test } from "node:test";
 import fc from "fast-check";
 import { requestText } from "../server/switchboard/texts";
 import { propertyOptions } from "./property";
-import { freePort } from "./switchboard/stage2";
+import { firstListenPort } from "./switchboard/stage2";
 import {
   MOVED,
   OWNER_AGENTS,
@@ -234,7 +234,7 @@ async function neighbour(
   };
 }
 
-// CI's stress job on 684147e, reproduced under load (seed 418038130): between the model's `freePort()` and the
+// CI's stress job on 684147e, reproduced under load (seed 418038130): between the model's `firstListenPort()` and the
 // part's bind, another test process took the port. The part's bind failed, its requests reached the other server,
 // and the run broke off before its first event ("the first agent schedule answered 404"). The model moves to
 // another free port, as `listenOnFreePort` does.
@@ -242,7 +242,7 @@ test("request model: a listen port another process took before the first bind mo
   const taken = await neighbour(0);
   try {
     let asked = 0;
-    const ports = async () => (++asked === 1 ? taken.port : freePort());
+    const ports = async () => (++asked === 1 ? taken.port : firstListenPort());
     const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
     const world = await runModel(s!, [{ t: "list", from: 0 }], { paseo: [], cli: [] }, undefined, { ports });
     assert.deepEqual(world.violations, [], world.story.join("\n"));
