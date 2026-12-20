@@ -237,9 +237,9 @@ does, and waits for it (a few minutes); a terminal shows that the box is being c
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
 working folder is the box's home. A start from a folder outside the project's folder starts nothing and says why in
 one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
-Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS7, B33). With it, and while Podman
-passes its check, the *Boxes* tab shows the Stage 1 boundary: the own starter, the plugin and Paseo belong to the same user (invariant LW4). Other
-plugins with a wrapper of their own: [below](#hardened-starter-optional).
+Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS7, B33). With it, the *Boxes* tab
+shows the Stage 1 boundary along with the box list: the own starter, the plugin and Paseo belong to the same user
+(invariant LW4). Other plugins with a wrapper of their own: [below](#hardened-starter-optional).
 
 Built-in boxes are tested on Linux with rootless Podman only; other systems (macOS, Windows, Podman Desktop) are
 untested.
