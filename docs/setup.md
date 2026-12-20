@@ -600,7 +600,8 @@ root and without other steps. It needs:
 ```
 
 `off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
-which the boxes' user owns, and `setup.sh` refuses to run from a folder anyone but root or you may change.
+which the boxes' user owns, and `setup.sh` refuses to run from a folder anyone but root or you may change (before
+`on`, a plugin folder the group may write is refused with the `chmod` that fixes it).
 
 Every path must be absolute and of letters, digits and `. _ / @ + -` only, the old unit's name of letters, digits and
 `@ . _ : -`. **`on` checks first** and changes nothing
@@ -644,10 +645,13 @@ yours alone or the boxes' user cannot pass it; and when `~/.local/bin` does not 
 What it changed, and the values before, it keeps in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
 mode is set up already and changes nothing; after an update of the plugin, run `off` and `on` to take its new files.
 **A step that fails**, or a signal that ends `on`, prints which, and `on` goes back by itself as `off` does: the old
-unit runs again.
+unit runs again. Going back runs Paseo's config change only from the copy in `~/.local/lib/paseo-box`, never from the
+plugin's folder, which the boxes' user may have changed by then.
 
 **`off`** stops, disables and removes the new units, hands `PASEO_HOME` back to you (with what the daemon made there),
 puts back each value of the config and the settings that still holds what `on` set (one you changed since stays),
 removes the credential copies, puts Paseo's five files back as they were before the patch, removes the CLI link and the copies, and starts the old unit (enabled again if it
-was). Run again, it says box mode is not set up and changes nothing. The
+was). The five files go back only while all five are as `on` patched them: after an update of Paseo (patched anew
+by the update) `off` refuses and changes nothing, saying to install Paseo anew; a Paseo installed anew, not patched,
+keeps its files. Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.

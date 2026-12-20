@@ -32,7 +32,12 @@ for file in "$here" "$here/checks.sh" "$here/setup-config.mjs" "$0"; do
 $(stat -L -c '%u %a' -- "$file")
 STAT
   if { [ "$self_uid" != 0 ] && [ "$self_uid" != "$(id -u)" ]; } || [ $((0$self_mode & 022)) -ne 0 ]; then
-    printf '%s\n' "Box mode setup: $here is not root's or yours alone to change, and setup runs as you; run the copy in ~/.local/lib/paseo-box/box-mode; nothing was changed." >&2
+    if [ -f "${HOME:?}/.local/lib/paseo-box/box-mode/setup.sh" ]; then
+      todo="run the copy in ~/.local/lib/paseo-box/box-mode"
+    else
+      todo="install the plugin as your own user and run chmod -R go-w $(dirname "$here")"
+    fi
+    printf '%s\n' "Box mode setup: $here is not root's or yours alone to change, and setup runs as you; $todo; nothing was changed." >&2
     exit 78
   fi
 done
@@ -65,9 +70,24 @@ shift
 
 # ---------------------------------------------------------------------------------------------------------- off ---
 
+# The files of Paseo the patch changed, as `on` patched them, in sha256sum's form; only after the patch was written whole.
+patched_sums=$state/patched.sha256
+
 do_off() {
   # shellcheck disable=SC1091
   . "$state/setup.env"
+  # Paseo's files from before the patch fit only the Paseo `on` patched. One of them changed since: Paseo was updated
+  # (and patched anew) or installed anew. Installed anew, it is not patched and keeps its files; updated, it stays
+  # patched, and off changes nothing.
+  restore=1
+  if [ -d "$state/patch-backup" ] && [ -f "$patched_sums" ] &&
+    ! (cd "$server/dist/server/server" && sha256sum --quiet --status -c "$patched_sums"); then
+    sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
+    if [ ! -f "$lib/box-mode/allocator-sha256.txt" ] || grep -qx -- "$sum" "$lib/box-mode/allocator-sha256.txt"; then
+      no "Paseo was updated since box mode patched it, and its files from before the patch do not fit it; install Paseo anew (npm install -g @getpaseo/cli), then run off again"
+    fi
+    restore=0
+  fi
   systemctl --user disable --now $NEW_UNITS >/dev/null 2>&1 || true
   for unit in $NEW_UNITS; do rm -f -- "$units/$unit"; done
   systemctl --user daemon-reload || true
@@ -76,10 +96,14 @@ do_off() {
   if [ -d "$home" ]; then
     podman unshare chown -R -h 0:0 "$home"
   fi
-  "$node" "$here/setup-config.mjs" off --home "$home" --state "$state/config.json"
+  # Only from the copy in LIB: the plugin's own folder may lie in PASEO_HOME, which the boxes' user had. `on` makes the
+  # copy before it changes the config; without the copy, the config is as it was.
+  if [ -f "$state/config.json" ]; then
+    "$node" "$lib/box-mode/setup-config.mjs" off --home "$home" --state "$state/config.json"
+  fi
   if [ -d "$state/patch-backup" ]; then
-    cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
-    rm -rf -- "$state/patch-backup"
+    [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
+    rm -rf -- "$state/patch-backup" "$patched_sums"
   fi
   if [ -L "$bin/paseo" ] && [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ]; then
     rm -f -- "$bin/paseo"
@@ -373,6 +397,10 @@ step="patch Paseo"
 sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
 if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
   "$node" "$here/apply-patch.mjs" --backup "$state/patch-backup" "$server" >/dev/null
+  # The five files as patched, for `off` to tell an update apart. A patch that stopped halfway leaves no sums, and
+  # going back puts all five back.
+  (cd "$state/patch-backup" && find . -type f) | (cd "$server/dist/server/server" && xargs sha256sum --) >"$state/patched.sha256.new"
+  mv -- "$state/patched.sha256.new" "$patched_sums"
 fi
 
 step="write the units"

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -68,7 +69,7 @@ case "$1 $2 $3" in
   'stat -c %u:%g') echo 1001:1001; exit 0 ;;
 esac
 case "$1" in
-  chown) exit 0 ;;
+  chown) [ ! -e '${join(dir, "on-chown")}' ] || sh '${join(dir, "on-chown")}'; exit 0 ;;
 esac
 exec "$@"
 `,
@@ -158,6 +159,15 @@ function onArgs(m: Machine): string[] {
 function setup(m: Machine, args: string[], env: NodeJS.ProcessEnv = {}) {
   const r = spawnSync(SETUP, args, { encoding: "utf8", env: { ...m.env, ...env }, timeout: 60_000 });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+/** A copy of the plugin (box-mode/ and the program check) in `m`'s folder, to run setup.sh from. */
+function pluginCopy(m: Machine): string {
+  const copy = join(m.dir, "plugin");
+  mkdirSync(join(copy, "server"), { recursive: true });
+  cpSync(join(ROOT, "box-mode"), join(copy, "box-mode"), { recursive: true });
+  cpSync(join(ROOT, "server", "program-check.ts"), join(copy, "server", "program-check.ts"));
+  return copy;
 }
 
 const unitsDir = (m: Machine) => join(m.user, ".config", "systemd", "user");
@@ -376,8 +386,9 @@ test("setup: an old unit that was not enabled is started on the way back, not en
   assert.deepEqual(old, [`systemctl --user stop ${OLD_UNIT}`, `systemctl --user start ${OLD_UNIT}`]);
 });
 
-test("setup: a setup.sh that others may change is refused before it reads anything beside it", () => {
+test("setup: a setup.sh that others may change is refused before it reads anything beside it, naming the copy in LIB", () => {
   const m = machine();
+  assert.equal(setup(m, onArgs(m)).status, 0);
   const copy = join(m.dir, "open-box-mode");
   spawnSync("cp", ["-R", dirname(SETUP), copy]);
   chmodSync(copy, 0o777);
@@ -387,6 +398,87 @@ test("setup: a setup.sh that others may change is refused before it reads anythi
     r.stderr,
     /^Box mode setup: \S+open-box-mode is not root's or yours alone to change, and setup runs as you; run the copy in ~\/\.local\/lib\/paseo-box\/box-mode; nothing was changed\.$/m,
   );
+});
+
+test("setup: a plugin folder others may change, with no copy in LIB yet, is refused with what to do about it", () => {
+  const m = machine();
+  const copy = pluginCopy(m);
+  chmodSync(join(copy, "box-mode"), 0o775);
+  const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode setup: \S+\/plugin\/box-mode is not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
+  );
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
+});
+
+test("setup: putting back after a failed start runs nothing from the plugin's folder, only the copy in LIB", () => {
+  const m = machine();
+  const copy = pluginCopy(m);
+  const marker = join(m.dir, "ran-from-plugin");
+  // Once PASEO_HOME is handed over, the boxes' user could change the plugin's files there: here it does.
+  writeFileSync(
+    join(m.dir, "on-chown"),
+    `printf '%s\\n' 'import { writeFileSync } from "node:fs"; writeFileSync("${marker}", "");' > '${join(copy, "box-mode", "setup-config.mjs")}'\n`,
+  );
+  writeFileSync(join(m.dir, "daemon-fails"), "");
+  const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^Box mode setup: everything is back; /m);
+  assert.equal(existsSync(marker), false);
+  assert.doesNotMatch(config(m), /--wrap/);
+});
+
+test("setup: off refuses, changing nothing, when Paseo was updated since the patch", () => {
+  const m = machine();
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  // An update leaves the allocator as box mode patches it and changes another of the five files.
+  const other = join(m.server, "dist", "server", "server", PATCHED_FILES[1]!);
+  writeFileSync(other, readFileSync(other, "utf8") + "\n// a newer Paseo\n");
+  const calls = m.calls().length;
+  const r = setup(m, ["off"]);
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode setup: Paseo was updated since box mode patched it, and its files from before the patch do not fit it; install Paseo anew \(npm install -g @getpaseo\/cli\), then run off again; nothing was changed\.$/m,
+  );
+  assert.match(readFileSync(other, "utf8"), /a newer Paseo/);
+  assert.deepEqual(m.calls().slice(calls), []);
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state", "setup.env")), true);
+});
+
+test("setup: off after Paseo was installed anew, unpatched, leaves it as it is and goes back", () => {
+  const m = machine();
+  const before = patchedTexts(m);
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  const other = join(m.server, "dist", "server", "server", PATCHED_FILES[1]!);
+  writeFileSync(other, readFileSync(other, "utf8") + "\n// a newer Paseo\n");
+  const reinstalled = [...before];
+  reinstalled[1] = readFileSync(other, "utf8");
+  PATCHED_FILES.forEach((file, i) => writeFileSync(join(m.server, "dist", "server", "server", file), reinstalled[i]!));
+  const r = setup(m, ["off"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(patchedTexts(m), reinstalled);
+});
+
+test("setup: a patch that fails halfway is put back", () => {
+  const m = machine();
+  const copy = pluginCopy(m);
+  const applyPatch = join(copy, "box-mode", "apply-patch.mjs");
+  // apply-patch as it is, but it dies after its first write (a full disk, Ctrl-C).
+  writeFileSync(
+    applyPatch,
+    readFileSync(applyPatch, "utf8").replace(
+      "for (const [file, text] of out) writeFileSync(join(root, file), text);",
+      "for (const [file, text] of out) { writeFileSync(join(root, file), text); process.exit(1); }",
+    ),
+  );
+  const before = patchedTexts(m);
+  const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^Box mode setup: everything is back; /m);
+  assert.deepEqual(patchedTexts(m), before);
 });
 refuses(
   "a paseo of its own where the CLI wrapper's link goes",
