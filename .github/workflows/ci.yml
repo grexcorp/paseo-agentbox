@@ -7,7 +7,7 @@ on:
   # The merge queue's runs: every job of a pull request runs there too, under
   # the same name.
   merge_group:
-  # Every night, for the stress job only: new seeds find failures without any change.
+  # Every night, for the stress job (new seeds find failures without any change) and the job paseo-upstream only.
   schedule:
     - cron: "17 3 * * *"
 
@@ -134,6 +134,57 @@ jobs:
               const data = text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
               console.log(`::error title=box-mode run, last lines::${data}`);
             });'
+
+  # Box mode's patch (box-mode/apply-patch.mjs) against Paseo's newest stable release and newest nightly, every night
+  # only: an early warning that an update would be refused, since the starter starts only a Paseo whose patched
+  # allocator box-mode/allocator-sha256.txt lists. A warning, not a gate: it never runs on a pull request or in the
+  # merge queue. A red run names the version and the cause in an annotation; what to do then:
+  # .claude/skills/upstream-watch/SKILL.md, "Keeping it current".
+  paseo-upstream:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [latest, nightly]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Podman, if the image lacks it
+        run: command -v podman || { sudo apt-get update && sudo apt-get install -y podman; }
+      - run: npm run setup
+      # In place of the devDependencies (the client the tests speak with too, so no version mix fails them), for this job
+      # only: package.json and the lock file stay as they are.
+      - name: Paseo's newest ${{ matrix.tag }}
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          version=$(npm view "@getpaseo/server@$TAG" version)
+          echo "Paseo $TAG is $version"
+          echo "PASEO_VERSION=$version" >> "$GITHUB_ENV"
+          npm install --no-save "@getpaseo/server@$version" "@getpaseo/cli@$version" \
+            "@getpaseo/client@$version" "@getpaseo/plugin@$version"
+      - name: The patch fits, the patched allocator is allowed
+        run: node scripts/paseo-patch-check.mjs node_modules/@getpaseo/server
+      # As in the job box-mode: the box's uid must reach the checkout's node_modules.
+      - name: Let the box's uid reach the checkout
+        run: chmod o+x "$HOME"
+      - name: The patch's tests against it
+        run: >-
+          node scripts/box-mode-dev-paseo.mjs && node --import tsx --test --test-reporter=spec
+          --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs
+          --test-reporter-destination=stdout 'test/box-mode/portscript*.test.ts'
+      - name: The version of a failed run, as an annotation
+        if: failure()
+        env:
+          TAG: ${{ matrix.tag }}
+        run: echo "::error title=Paseo $TAG ${PASEO_VERSION:-not found}::the nightly check of box mode's patch failed on Paseo's newest $TAG (${PASEO_VERSION:-its version not found}), see the step that failed"
 
   # The whole suite three times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
   # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.

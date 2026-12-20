@@ -33,7 +33,9 @@ required check of the ruleset), and only when they pass does the commit land on 
 three times, each round with a new seed, on each push to `main` and every night, not on pull requests or in the
 merge queue: a red round
 there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
-backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. So every random test
+backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. The job `paseo-upstream` also runs only
+every night: it checks box mode's patch against Paseo's newest release and nightly, a warning and not a gate
+(`.claude/skills/upstream-watch/SKILL.md`, "Keeping it current", says what a red run asks for). So every random test
 (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
 inputs, and every test that depends on timing is repeated, with no list of files to keep. The seed is drawn from the
 range `propertyOptions` takes (`randomSeed`, in the same module) and named in the log and in a notice of the run as

@@ -465,3 +465,18 @@ shipped code imports from Paseo's SDK, and the lines that make each field the se
 --json`; every name it takes is named in "Surface and premises", and every invariant that says what Paseo does as of a
 version names its premise here as ``(premise `<key>`: `<path>`, …)``, with the files in Paseo's repository it rests on, each of
 them in the diff paths of `collect.sh`. Tests fail on each (`test/upstream-watch.test.ts`).
+
+Box mode's patch is also checked every night, without a run of this skill: CI's job `paseo-upstream`
+(`.github/workflows/ci.yml`) installs Paseo's newest stable release and newest nightly of `@getpaseo/server` and
+`@getpaseo/cli`, runs `scripts/paseo-patch-check.mjs` on it (every anchor of `box-mode/apply-patch.mjs` fits, only the
+allocator names `portScript`, the patched allocator's sha256 is in `box-mode/allocator-sha256.txt`), then the patch's
+tests `test/box-mode/portscript*.test.ts` against it. It is a warning, not a gate: no pull request waits for it. A red
+run names the version and the cause in an annotation; a run of this skill on that version then decides:
+
+- a moved anchor: adapt the anchor in `box-mode/apply-patch.mjs` to the new code, in a pull request that names the
+  version;
+- a second file naming `portScript`: a new place that runs a port script is a finding (see "Surface and premises");
+  the patch must close it too before box mode runs that version;
+- a new hash: diff the patched allocator against the one allowed (`node box-mode/apply-patch.mjs` on a copy of each
+  version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line
+  to `box-mode/allocator-sha256.txt` by hand. Never add a hash without that diff.
