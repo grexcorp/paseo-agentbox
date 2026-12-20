@@ -1,9 +1,14 @@
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
+import { boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import { BOX_COMMAND_ENV } from "./box-command";
+import { transcriptsInBox, type BuiltInBoxes } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
-import { BOX_USER, containerName } from "./podman-boxes";
+import { failure, logLine, outside, type LogText } from "./log-text";
+import { BOX_USER, boxHomesFolder, containerName, PODMAN, podmanOwnVariables } from "./podman-boxes";
+import { checkProgram, type FileFacts } from "./program-check";
+import { RpcError } from "./stop";
 
 /*
  * The own starter (spec S5, "Own starter"; ticket S5 10a): the wrap target in built-in mode, a small Node program the
@@ -316,3 +321,97 @@ child.on("exit", (code, signal) => {
   process.exit(code ?? 128 + (constants.signals[signal] ?? 0));
 });
 `;
+
+/** What Paseo hears when a start in built-in mode is refused, each after "Agent Vault: "; the log says more. */
+export const BUILT_IN_REFUSED = Object.freeze({
+  noProject: logLine`Agent Vault: built-in boxes start only in a project for now, and this start has none, so nothing starts.`,
+  noBox: logLine`Agent Vault: this project has no box yet, so nothing starts. Create it in the Boxes tab first.`,
+  outside: logLine`Agent Vault: this start's folder lies outside its project, so it can't run in the project's box.`,
+  podman: logLine`Agent Vault: Podman did not pass the check, so nothing starts. The daemon log says why.`,
+  account: logLine`Agent Vault: the Claude account name is not one the plugin takes, so nothing starts.`,
+  failed: logLine`Agent Vault: the box start could not be prepared, so nothing starts. The daemon log says why.`,
+});
+
+/** One start the own starter is prepared for: its working folder and how to find its project's folder. */
+export interface BuiltInStart {
+  cwd: string;
+  /** The folder of the start's Paseo project; null without a workspace, a project or a folder Paseo lists. */
+  projectFolder: () => Promise<string | null>;
+}
+
+/** Makes the own starter's wrap from the final variables of the start; throws the account sentence. */
+export type FinishWrap = (env: Readonly<Record<string, string>>) => PluginLaunchWrap;
+
+export interface OwnStarterOptions {
+  data: DataFolder;
+  daemonEnv: NodeJS.ProcessEnv;
+  boxes: Pick<BuiltInBoxes, "projectFolderOf">;
+  log: (line: LogText) => void;
+  /** The daemon's user ID; by default `process.getuid()`. */
+  uid?: number | undefined;
+  /** Where the program check reads its facts; the disk by default. */
+  facts?: FileFacts;
+  /** The daemon's Node; `process.execPath` by default. */
+  node?: string;
+}
+
+/** Prepares the own starter's wrap of a start in built-in mode (`LaunchWrap`, server/launch-wrap.ts). */
+export class OwnStarter {
+  constructor(private readonly options: OwnStarterOptions) {}
+
+  /**
+   * Everything of the wrap but the variables, checked now: the start's project and its box (made, for this project
+   * folder), its working folder inside the project folder, Podman through the program check, and the starter written.
+   * Throws an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
+   */
+  async prepare(hook: string, start: BuiltInStart): Promise<FinishWrap> {
+    const { data, daemonEnv, boxes, log } = this.options;
+    const refuse = (sentence: LogText, why: LogText): never => {
+      log(logLine`${outside(hook)}: nothing starts in a built-in box: ${why}`);
+      throw new RpcError(sentence);
+    };
+    const project = await start.projectFolder();
+    if (project === null) return refuse(BUILT_IN_REFUSED.noProject, logLine`no project folder`);
+    const box = boxNameOf(project);
+    if (box === null || (await boxes.projectFolderOf(box)) !== project)
+      return refuse(BUILT_IN_REFUSED.noBox, logLine`no box ${outside(box ?? "")} for ${outside(project)}`);
+    const workdir = resolve(project, start.cwd);
+    if (workdir !== project && !workdir.startsWith(`${project}/`))
+      return refuse(BUILT_IN_REFUSED.outside, logLine`${outside(start.cwd)} lies outside ${outside(project)}`);
+    const uid = "uid" in this.options ? this.options.uid : process.getuid?.();
+    const pathValue = daemonEnv.PATH;
+    const podman = await checkProgram(
+      { program: PODMAN, uid, ...(pathValue === undefined ? {} : { pathValue }) },
+      this.options.facts,
+    );
+    if (!podman.ok)
+      return refuse(
+        BUILT_IN_REFUSED.podman,
+        podman.kind === "refused"
+          ? logLine`${outside(podman.path)} ${outside(podman.reason)}`
+          : logLine`podman cannot start (${outside(podman.code)})`,
+      );
+    const script = join(data.dir, OWN_STARTER_FILE);
+    try {
+      await data.write(script, OWN_STARTER_SOURCE, 0o600);
+    } catch (error) {
+      return refuse(BUILT_IN_REFUSED.failed, logLine`the starter could not be written: ${failure(error)}`);
+    }
+    const fixed = {
+      node: this.options.node ?? process.execPath,
+      script,
+      podman: podman.path,
+      box,
+      state: boxStateFolder(data, box),
+      workdir,
+      // In box mode the daemon owns the transcripts: nothing to open for it.
+      transcripts: boxHomesFolder(daemonEnv) === null ? transcriptsInBox(project) : null,
+      containerHost: podmanOwnVariables(daemonEnv).includes("CONTAINER_HOST"),
+    };
+    return (env) => {
+      const names = wrapEnvNames(env);
+      if (names === null) return refuse(BUILT_IN_REFUSED.account, logLine`the account name fails the rule`);
+      return ownStarterWrap({ ...fixed, env: names });
+    };
+  }
+}

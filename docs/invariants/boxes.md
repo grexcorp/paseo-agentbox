@@ -750,3 +750,19 @@ In a real rootless Podman box made with these options, `unshare -U`, `-Ur`, `-m`
   it" (`test/box-mode/seccomp.test.ts`)
 - "B31: in a box with the plugin's profile and options no new namespace can be made, processes, threads and npm work,
   and podman exec runs under the same profile" (`test/box-mode/seccomp.test.ts`)
+
+### B32
+
+In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
+`<data folder>/boxes/<box>/job` with the daemon's pid, then reads `sessions/`; while a session file names a live
+process the job runs no Podman step and ends as *is in use*, and the job file goes.
+A session file of a process that is gone is removed and counts for nothing.
+While such a job runs its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
+*Delete* removed the box's folder.
+*Create Box* and *Start* take nothing alone.
+
+**Test:**
+
+- "B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a
+  session that is gone counts for nothing", "B32: while Set Up Again runs, the box's job file names the daemon, so no
+  own starter goes in; it goes with the job" (`test/built-in-boxes.test.ts`)

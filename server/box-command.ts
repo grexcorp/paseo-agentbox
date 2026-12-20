@@ -51,6 +51,11 @@ export function boxCommandEnv(daemonEnv: NodeJS.ProcessEnv): Record<string, stri
   return allowedVariables(daemonEnv, ALLOWED_ENV);
 }
 
+/** Whether the daemon's environment names a box command at all (a value that is no absolute path counts too). */
+export function boxCommandNamed(daemonEnv: NodeJS.ProcessEnv): boolean {
+  return Boolean(daemonEnv[BOX_COMMAND_VAR]);
+}
+
 /** Why the variable names no program to run, when it is set. */
 export const NOT_ABSOLUTE = `${BOX_COMMAND_VAR} is not an absolute path`;
 

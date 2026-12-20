@@ -1,7 +1,10 @@
 import { isAbsolute } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
 import type { StarterLine } from "../shared/rpc";
-import { logLine, outside, type LogText } from "./log-text";
+import { boxCommandNamed } from "./box-command";
+import { failure, logLine, outside, type LogText } from "./log-text";
+import { BUILT_IN_REFUSED, type BuiltInStart, type FinishWrap, type OwnStarter } from "./own-starter";
+import { podmanOnPath, podmanOnPathNow } from "./podman-boxes";
 import { checkStarter, hardenedHere, type FileFacts, type HardenedFacts, type ProgramCheck } from "./program-check";
 import { RpcError } from "./stop";
 
@@ -9,9 +12,11 @@ import { RpcError } from "./stop";
  * The launch wrap (S5, "Launch wrap"): the one module that decides what Paseo starts the agents, terminals and commands
  * of the three launch hooks behind. With `AGENT_VAULT_BOX_STARTER` set in the daemon's environment (never in a
  * setting), every start runs as `[starter, "--wrap", "--", command, …args]`, whatever the box command; the starter
- * goes through the program check first, at each start, and a starter the check refuses starts nothing (closed). Without
- * a starter nothing is wrapped, as before. The plugin passes the starter no variable names and no project: it has its
- * own list and takes the project from the working folder.
+ * goes through the program check first, at each start, and a starter the check refuses starts nothing (closed). The
+ * plugin passes the starter no variable names and no project: it has its own list and takes the project from the
+ * working folder. Built-in mode (no starter, no box command, `podman` on the daemon's PATH): every start runs behind
+ * the plugin's own starter in the box of its project (`server/own-starter.ts`). Otherwise nothing is wrapped, as
+ * before; a host without Podman on the PATH is such a host until the setup checklist closes it (S5 11).
  */
 
 /** The daemon variable naming the hardened starter; read from the daemon's environment only. */
@@ -39,6 +44,8 @@ export const WRAP_CONFLICT_REASON: LogText = logLine`another plugin starts agent
 /** What Paseo hears for such a start. */
 export const WRAP_CONFLICT: LogText = logLine`Agent Vault: ${WRAP_CONFLICT_REASON}`;
 
+const BUILT_IN_FAILED = BUILT_IN_REFUSED.failed;
+
 /** The refusal of a start that came with another plugin's wrap; the hooks record it for the project. */
 export class WrapConflictError extends RpcError {
   constructor() {
@@ -52,7 +59,10 @@ export class WrapConflictError extends RpcError {
  * when every part it judged belongs to root), or a starter the check refused, with the log line's reason.
  */
 export type StarterMode =
-  { kind: "none" } | { kind: "starter"; path: string; hardened: boolean } | { kind: "refused"; reason: LogText };
+  | { kind: "none" }
+  | { kind: "builtIn" }
+  | { kind: "starter"; path: string; hardened: boolean }
+  | { kind: "refused"; reason: LogText };
 
 /** What decides "hardened" in the daemon: the facts of `checkStarter`, and in box mode the check outside. */
 export interface DaemonHardenedFacts extends HardenedFacts {
@@ -88,7 +98,7 @@ export function starterMode(
 
 /** The line the Boxes tab shows for a mode: null without a starter. */
 export function starterLine(mode: StarterMode): StarterLine | null {
-  if (mode.kind === "none") return null;
+  if (mode.kind === "none" || mode.kind === "builtIn") return null;
   if (mode.kind === "refused") return "refused";
   return mode.hardened ? "hardened" : "boundary";
 }
@@ -102,6 +112,8 @@ export interface LaunchWrapOptions {
   facts?: FileFacts;
   /** The first bytes of a file, to find a script's `#!` line; the disk by default. */
   readHead?: (path: string) => Promise<string>;
+  /** The own starter of built-in mode; without it built-in mode wraps nothing. */
+  ownStarter?: Pick<OwnStarter, "prepare">;
 }
 
 /** Decides the wrap of every start of the three launch hooks. */
@@ -115,6 +127,7 @@ export class LaunchWrap {
   async mode(): Promise<StarterMode> {
     const env = this.options.daemonEnv;
     const value = env[BOX_STARTER_VAR];
+    if (this.builtInCandidate) return (await podmanOnPath(env.PATH)) ? { kind: "builtIn" } : { kind: "none" };
     const uid = "uid" in this.options ? this.options.uid : process.getuid?.();
     if (value === undefined || value === "" || !isAbsolute(value))
       return starterMode(value, null, { daemonRoot: uid === 0, interpretersRoot: true });
@@ -127,28 +140,47 @@ export class LaunchWrap {
     return starterMode(value, check, { ...facts, checkedOutside: env[BOX_STARTER_HARDENED_VAR] });
   }
 
-  /** Whether the daemon's environment names a starter at all; without one no start waits for the wrap. */
+  /** Whether the daemon's environment names a starter at all. */
   get named(): boolean {
     const value = this.options.daemonEnv[BOX_STARTER_VAR];
     return value !== undefined && value !== "";
   }
 
+  /** Neither a starter nor a box command named, and the own starter there: built-in mode when Podman is on the PATH. */
+  private get builtInCandidate(): boolean {
+    const env = this.options.daemonEnv;
+    return !this.named && !boxCommandNamed(env) && this.options.ownStarter !== undefined;
+  }
+
   /**
-   * The wrap for one start of `hook`: the starter's, or undefined without a starter. Throws the one refusal sentence
-   * when the check refuses the starter, and the same when anything else fails while the wrap is built, so Paseo opens
-   * nothing; the log names the hook and why. `bound` holds the check to the hook's time limit: a check it ends counts
-   * as a failure too. `given` is the wrap the request came with: one an earlier plugin set. With a starter named such a
-   * start is refused (`WrapConflictError`): Paseo keeps the first wrap, so the box would not be used.
+   * Whether a start waits for the wrap, answered at once: with a starter named, or in built-in mode. Without either a
+   * start awaits nothing more than before, and one that comes once the stop has begun goes through as before.
+   */
+  wraps(): boolean {
+    return this.named || (this.builtInCandidate && podmanOnPathNow(this.options.daemonEnv.PATH));
+  }
+
+  /**
+   * The wrap for one start of `hook`, as a function of the start's final variables: the starter's, the own starter's
+   * in built-in mode, or undefined with neither. Throws the one refusal sentence when the check refuses the starter,
+   * and the same when anything else fails while the wrap is built, so Paseo opens nothing; the log names the hook and
+   * why. In built-in mode it throws the own starter's sentences (`BUILT_IN_REFUSED`), from here or from the function.
+   * `bound` holds the check to the hook's time limit: a check it ends counts as a failure too. `given` is the wrap the
+   * request came with: one an earlier plugin set. With a starter named or in built-in mode such a start is refused
+   * (`WrapConflictError`): Paseo keeps the first wrap, so the box would not be used. `start` is what built-in mode
+   * needs of the start; without it a start there is refused as one without a project.
    */
   async wrapFor(
     hook: string,
-    bound: (work: Promise<StarterMode>) => Promise<StarterMode> = (work) => work,
+    bound: <T>(work: Promise<T>) => Promise<T> = (work) => work,
     given?: PluginLaunchWrap,
-  ): Promise<PluginLaunchWrap | undefined> {
-    if (given !== undefined && this.named) {
+    start?: BuiltInStart,
+  ): Promise<FinishWrap | undefined> {
+    const conflict = () => {
       this.options.log(logLine`${outside(hook)}: another plugin set a wrap, nothing starts`);
-      throw new WrapConflictError();
-    }
+      return new WrapConflictError();
+    };
+    if (given !== undefined && this.named) throw conflict();
     let mode: StarterMode;
     try {
       mode = await bound(this.mode());
@@ -160,6 +192,22 @@ export class LaunchWrap {
       this.options.log(logLine`${outside(hook)}: box starter refused, nothing starts: ${mode.reason}`);
       throw new RpcError(STARTER_REFUSED);
     }
-    return [mode.path, ...STARTER_ARGS];
+    if (mode.kind === "starter") {
+      const wrap: PluginLaunchWrap = [mode.path, ...STARTER_ARGS];
+      return () => wrap;
+    }
+    if (given !== undefined) throw conflict();
+    const own = this.options.ownStarter;
+    if (own === undefined) return undefined;
+    const prepared = own.prepare(hook, start ?? { cwd: "/", projectFolder: () => Promise.resolve(null) });
+    // Past the bound the start is refused; what the preparation ends with then is no one's to hear.
+    prepared.catch(() => undefined);
+    try {
+      return await bound(prepared);
+    } catch (error) {
+      if (error instanceof RpcError) throw error;
+      this.options.log(logLine`${outside(hook)}: nothing starts in a built-in box: ${failure(error)}`);
+      throw new RpcError(BUILT_IN_FAILED);
+    }
   }
 }

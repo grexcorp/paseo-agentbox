@@ -89,6 +89,12 @@ export function transcriptsSlug(path: string): string {
 /** Claude Code shortens longer names with a hash of its own; the plugin then makes no history link. */
 const SLUG_MAX = 200;
 
+/** The transcripts folder of the project folder `project` inside its box; null when Claude's name is too long. */
+export function transcriptsInBox(project: string): string | null {
+  const slug = transcriptsSlug(project);
+  return slug.length > SLUG_MAX ? null : `${BOX_HOME}/.claude/projects/${slug}`;
+}
+
 /** One value of the Git identity as it may go into the box's Git configuration, or null. */
 function gitValue(value: string | null): string | null {
   if (value === null || value === "" || value.length > 256) return null;
@@ -214,14 +220,20 @@ export class BuiltInBoxes {
 
   /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
   private historyLink(name: string, project: string): { path: string; target: string; inBox: string } | null {
+    const inBox = transcriptsInBox(project);
+    if (inBox === null) return null;
     const slug = transcriptsSlug(project);
-    if (slug.length > SLUG_MAX) return null;
     const home = this.options.daemonEnv.HOME || homedir();
     return {
       path: join(home, ".claude", "projects", slug),
       target: join(this.homePath(name), ".claude", "projects", slug),
-      inBox: `${BOX_HOME}/.claude/projects/${slug}`,
+      inBox,
     };
+  }
+
+  /** The project folder the box `name` was made for, as its record keeps it; null without a record (no box made). */
+  async projectFolderOf(name: string): Promise<string | null> {
+    return (await this.record(name))?.project ?? null;
   }
 
   /**
