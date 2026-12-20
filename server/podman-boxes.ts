@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import { previewAddress } from "../shared/boxes";
@@ -31,9 +31,7 @@ export const PODMAN = "podman";
  * the PATH's folders; with one, the program check judges it before each start. Never throws.
  */
 export async function podmanOnPath(pathValue: string | undefined): Promise<boolean> {
-  if (pathValue === undefined) return false;
-  for (const entry of pathValue.split(":")) {
-    const candidate = posix.resolve("/", entry, PODMAN);
+  for (const candidate of podmanCandidates(pathValue)) {
     try {
       if ((await stat(candidate)).isFile()) {
         await access(candidate, constants.X_OK);
@@ -44,6 +42,26 @@ export async function podmanOnPath(pathValue: string | undefined): Promise<boole
     }
   }
   return false;
+}
+
+/** `podmanOnPath`, answered at once; only where no wait is possible (the launch hooks' answer at the stop). */
+export function podmanOnPathNow(pathValue: string | undefined): boolean {
+  for (const candidate of podmanCandidates(pathValue)) {
+    try {
+      if (statSync(candidate).isFile()) {
+        accessSync(candidate, constants.X_OK);
+        return true;
+      }
+    } catch {
+      // Not there, or not executable: the next entry.
+    }
+  }
+  return false;
+}
+
+/** Where `podman` would lie in each entry of `pathValue`, read from `/`. */
+function podmanCandidates(pathValue: string | undefined): string[] {
+  return pathValue === undefined ? [] : pathValue.split(":").map((entry) => posix.resolve("/", entry, PODMAN));
 }
 
 /*

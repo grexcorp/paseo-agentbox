@@ -1,0 +1,349 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { containerName } from "../server/podman-boxes";
+import {
+  OWN_STARTER_SENTENCES,
+  OWN_STARTER_SOURCE,
+  ownStarterWrap,
+  WRAP_ENV,
+  wrapEnvNames,
+} from "../server/own-starter";
+import { ACCOUNT_ENV } from "../shared/claude-settings";
+import { nodeFolder } from "./box-fixtures";
+import { until } from "./harness";
+
+/*
+ * Seam 2 of S5 10a: the own starter as a program, run with the daemon's Node against a stand-in for Podman
+ * (test/fixtures/podman-exec.mjs) that runs the box's commands on this machine. What is checked: the fixed options of
+ * Podman, the variables by name and never by value, `-t` only with a terminal, the shared lock against a box job, the
+ * closed start of a box that does not start, and the end of the session in the box on a signal and on a lost parent.
+ */
+
+const SECRET = "secret-value-5c1f";
+
+interface Box {
+  dir: string;
+  podman: string;
+  script: string;
+  state: string;
+  work: string;
+  env: NodeJS.ProcessEnv;
+  runs: () => Array<{ argv: string[]; env: Record<string, string> }>;
+}
+
+/** A fresh folder with the starter written as the plugin writes it, the stand-in Podman and a box state folder. */
+function box(): Box {
+  const dir = mkdtempSync(join(tmpdir(), "av-own-starter-"));
+  const podman = join(dir, "podman");
+  copyFileSync(join(import.meta.dirname, "fixtures", "podman-exec.mjs"), podman);
+  chmodSync(podman, 0o755);
+  const script = join(dir, "own-starter.mjs");
+  writeFileSync(script, OWN_STARTER_SOURCE);
+  const state = join(dir, "data", "boxes", "shop");
+  const work = join(dir, "project");
+  mkdirSync(work);
+  const runsFile = join(dir, "podman-runs");
+  return {
+    dir,
+    podman,
+    script,
+    state,
+    work,
+    env: {
+      PATH: `${nodeFolder()}:/usr/bin:/bin`,
+      XDG_RUNTIME_DIR: dir,
+      AGENT_VAULT_PROXY: SECRET,
+      HOME: "/home/daemon",
+      PASEO_HOME: "/home/daemon/.paseo",
+    },
+    runs: () =>
+      existsSync(runsFile)
+        ? readFileSync(runsFile, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line))
+        : [],
+  };
+}
+
+/** The starter's arguments for `b`, as the plugin makes them, then `command`. */
+function argv(b: Box, command: string[], over: { env?: string[]; transcripts?: string | null } = {}): string[] {
+  const wrap = ownStarterWrap({
+    node: process.execPath,
+    script: b.script,
+    podman: b.podman,
+    box: "shop",
+    state: b.state,
+    workdir: b.work,
+    env: over.env ?? ["AGENT_VAULT_PROXY"],
+    transcripts: over.transcripts ?? null,
+    containerHost: false,
+  });
+  return [...wrap.slice(1), ...command];
+}
+
+function run(b: Box, args: string[]): { status: number | null; stderr: string } {
+  const out = spawnSync(process.execPath, args, { env: b.env, encoding: "utf8", timeout: 20_000, stdio: "pipe" });
+  return { status: out.status, stderr: out.stderr };
+}
+
+const sessions = (b: Box) => (existsSync(join(b.state, "sessions")) ? readdirSync(join(b.state, "sessions")) : []);
+
+const ended = (child: ChildProcess) =>
+  new Promise<number | null>((resolve) => {
+    if (child.exitCode !== null) resolve(child.exitCode);
+    else child.on("exit", (code) => resolve(code));
+  });
+
+test("OS1: the session runs in the box with Podman's fixed options, in the working folder, the variables by name only, and ends with the command's code", () => {
+  const b = box();
+  const marker = join(b.dir, "ran");
+  const out = run(b, argv(b, ["sh", "-c", `pwd > ${marker}; printf %s "$AGENT_VAULT_PROXY" >> ${marker}; exit 7`]));
+  assert.equal(out.status, 7, out.stderr);
+  assert.equal(readFileSync(marker, "utf8"), `${b.work}\n${SECRET}`);
+  const runs = b.runs();
+  assert.deepEqual(runs[0]!.argv, ["start", containerName("shop")]);
+  const exec = runs[1]!.argv;
+  assert.deepEqual(exec.slice(0, 5), [
+    "exec",
+    "-i",
+    "--user=1000:1000",
+    `--workdir=${b.work}`,
+    "--env=AGENT_VAULT_PROXY",
+  ]);
+  assert.equal(exec[5], containerName("shop"));
+  assert.ok(!exec.includes("-t"), "no terminal without one");
+  for (const { argv: a, env } of runs) {
+    assert.ok(!a.some((arg) => arg.includes(SECRET)), `no value in an argument: ${a.join(" ")}`);
+    // Podman gets the allowed variables and the named ones, never the daemon's own.
+    assert.equal(env.HOME, undefined);
+    assert.equal(env.PASEO_HOME, undefined);
+  }
+  assert.equal(runs[1]!.env.AGENT_VAULT_PROXY, SECRET, "Podman takes the named value from its environment");
+  assert.equal(runs[0]!.env.AGENT_VAULT_PROXY, undefined, "`start` gets no session variable");
+  assert.deepEqual(sessions(b), [], "the session file is gone after the end");
+});
+
+test("OS1: with a terminal as its input the session gets `-t`", { skip: !existsSync("/usr/bin/script") }, () => {
+  const b = box();
+  const line = [process.execPath, ...argv(b, ["true"])].map((a) => `'${a}'`).join(" ");
+  const out = spawnSync("/usr/bin/script", ["-qec", line, "/dev/null"], {
+    env: b.env,
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.equal(out.status, 0, out.stdout);
+  const exec = b.runs().find((r) => r.argv[0] === "exec")!.argv;
+  assert.deepEqual(exec.slice(0, 3), ["exec", "-i", "-t"]);
+});
+
+test("OS2: a job of a live process on the box refuses the start: the one sentence, no session, no Podman", () => {
+  const b = box();
+  mkdirSync(b.state, { recursive: true });
+  writeFileSync(join(b.state, "job"), String(process.pid));
+  const out = run(b, argv(b, ["true"]));
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.busy}\n`);
+  assert.deepEqual(b.runs(), []);
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS2: a job file left by a process that is gone does not refuse the start", () => {
+  const b = box();
+  mkdirSync(b.state, { recursive: true });
+  const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+  writeFileSync(join(b.state, "job"), gone.stdout);
+  assert.equal(run(b, argv(b, ["true"])).status, 0);
+});
+
+test("OS2: the session file stands while the session runs", async () => {
+  const b = box();
+  const go = join(b.dir, "go");
+  const child = spawn(process.execPath, argv(b, ["sh", "-c", `while [ ! -e ${go} ]; do sleep 0.05; done`]), {
+    env: b.env,
+    stdio: "ignore",
+  });
+  await until(() => sessions(b).includes(String(child.pid)), "the session file is written");
+  writeFileSync(go, "");
+  assert.equal(await ended(child), 0);
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS3: a box that does not start (or whose image is missing) starts nothing: the one sentence", () => {
+  const b = box();
+  writeFileSync(join(b.dir, "podman-fail"), "start\n");
+  const out = run(b, argv(b, ["true"]));
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.start}\n`);
+  assert.deepEqual(
+    b.runs().map((r) => r.argv[0]),
+    ["start"],
+  );
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS3: arguments it does not take start nothing", () => {
+  const b = box();
+  for (const args of [
+    [b.script],
+    [b.script, "--podman", b.podman, "--", "true"],
+    [...argv(b, []).slice(0, -1)],
+    [
+      b.script,
+      ...argv(b, ["true"])
+        .slice(1)
+        .map((a) => (a === "AGENT_VAULT_PROXY" ? "A=B" : a)),
+    ],
+    [
+      b.script,
+      ...argv(b, ["true"])
+        .slice(1)
+        .map((a) => (a === b.work ? "project" : a)),
+    ],
+    [b.script, "--other", "x", ...argv(b, ["true"]).slice(1)],
+  ]) {
+    const out = run(b, args);
+    assert.equal(out.status, 2, args.join(" "));
+    assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.usage}\n`);
+  }
+  assert.deepEqual(b.runs(), []);
+});
+
+/** Whether the process `pid` still runs. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A session that notes its pid in `file` and then waits until it is ended. */
+const waiting = (file: string) => ["sh", "-c", `echo $$ > ${file}; exec sleep 600`];
+
+test("OS4: SIGTERM to the starter ends the session in the box, and the starter with it", async () => {
+  const b = box();
+  const pidFile = join(b.dir, "session-pid");
+  const child = spawn(process.execPath, argv(b, waiting(pidFile)), { env: b.env, stdio: "ignore" });
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"), "the session runs");
+  const session = Number(readFileSync(pidFile, "utf8"));
+  child.kill("SIGTERM");
+  const code = await ended(child);
+  assert.notEqual(code, 0);
+  assert.ok(!alive(session), "the session in the box is gone");
+  const kill = b.runs().find((r) => r.argv[0] === "exec" && r.argv.at(-1) === "TERM");
+  assert.ok(kill, "the end runs in the box");
+  assert.deepEqual(kill.argv.slice(0, 3), ["exec", "--user=1000:1000", containerName("shop")]);
+  assert.deepEqual(sessions(b), []);
+});
+
+test("OS4: a starter whose parent is gone ends the session in the box", async () => {
+  const b = box();
+  const pidFile = join(b.dir, "session-pid");
+  // A parent that starts the starter, waits until the session runs and then ends, leaving it to another parent.
+  const parent = spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `const { spawn } = require("node:child_process");
+      const { existsSync, readFileSync } = require("node:fs");
+      const c = spawn(process.execPath, ${JSON.stringify(argv(b, waiting(pidFile)))}, { stdio: "ignore" });
+      const wait = setInterval(() => {
+        if (!existsSync(${JSON.stringify(pidFile)}) || !readFileSync(${JSON.stringify(pidFile)}, "utf8").endsWith("\\n")) return;
+        clearInterval(wait);
+        process.stdout.write(String(c.pid));
+        process.exit(0);
+      }, 10);`,
+    ],
+    { env: b.env, encoding: "utf8", timeout: 20_000 },
+  );
+  const starter = Number(parent.stdout);
+  assert.ok(starter > 0, parent.stderr);
+  const session = Number(readFileSync(pidFile, "utf8"));
+  await until(() => !alive(starter) && !alive(session), "the starter and the session end", { timeoutMs: 10_000 });
+  assert.ok(b.runs().some((r) => r.argv[0] === "exec" && r.argv.at(-1) === "TERM"));
+});
+
+test("OS5: outside box mode the starter opens new transcripts in the box for reading while the session runs", async () => {
+  const b = box();
+  const go = join(b.dir, "go");
+  const inBox = "/home/node/.claude/projects/-p-shop";
+  const child = spawn(
+    process.execPath,
+    argv(b, ["sh", "-c", `while [ ! -e ${go} ]; do sleep 0.05; done`], { transcripts: inBox }),
+    { env: b.env, stdio: "ignore" },
+  );
+  await until(() => b.runs().some((r) => r.argv.includes("find")), "the transcripts are opened", { timeoutMs: 10_000 });
+  writeFileSync(go, "");
+  await ended(child);
+  const find = b.runs().find((r) => r.argv.includes("find"))!.argv;
+  assert.deepEqual(find, [
+    "exec",
+    "--user=1000:1000",
+    containerName("shop"),
+    "find",
+    "-P",
+    inBox,
+    "-mindepth",
+    "1",
+    "(",
+    "!",
+    "-perm",
+    "-o=r",
+    "-o",
+    "-type",
+    "d",
+    "!",
+    "-perm",
+    "-o=x",
+    ")",
+    "-exec",
+    "chmod",
+    "o+rX",
+    "{}",
+    "+",
+  ]);
+});
+
+test("OS6: the variables passed by name: the plugin's list only, present ones only, Git's entries up to their count, the account name only checked", () => {
+  const env = {
+    AGENT_VAULT_PROXY: "p",
+    HTTPS_PROXY: "p",
+    PATH: "/bin",
+    PASEO_HOME: "/x",
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "k",
+    GIT_CONFIG_VALUE_0: "v",
+    GIT_CONFIG_KEY_1: "k",
+    GIT_CONFIG_VALUE_1: "v",
+    GIT_CONFIG_KEY_2: "k",
+    [ACCOUNT_ENV]: "work",
+  };
+  assert.deepEqual(wrapEnvNames(env), [
+    "AGENT_VAULT_PROXY",
+    "HTTPS_PROXY",
+    "GIT_CONFIG_COUNT",
+    ACCOUNT_ENV,
+    "GIT_CONFIG_KEY_0",
+    "GIT_CONFIG_VALUE_0",
+    "GIT_CONFIG_KEY_1",
+    "GIT_CONFIG_VALUE_1",
+  ]);
+  assert.equal(wrapEnvNames({ [ACCOUNT_ENV]: "Work; rm" }), null);
+  for (const own of ["PATH", "HOME", "PASEO_HOME", "LANG", "CONTAINER_HOST"])
+    assert.ok(!(WRAP_ENV as readonly string[]).includes(own), own);
+});

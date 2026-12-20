@@ -9,6 +9,7 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
+import { aloneOnBox, IN_USE } from "./box-lock";
 import type { BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
 import { wallMs } from "./time";
@@ -38,14 +39,16 @@ export const BOX_JOB_KEPT_MS = 10 * 60_000;
 /** The most finished jobs kept, whatever names the requests bring; the oldest go first. */
 export const BOX_JOBS_KEPT = 50;
 
-/** What the box command prints when it refuses because a chat or terminal runs in the box. */
-const IN_USE = "is in use";
-
 export interface BoxActionsOptions {
   /** The one runner of the box command, shared with the list; it holds the stop check. */
   command: BoxCommand;
   /** Creating, setting up again and deleting a box in built-in mode; without it they fail there as *could not start*. */
   builtIn?: BuiltInBoxes;
+  /**
+   * A built-in box's state folder, where its lock lies (`server/box-lock.ts`): with it, *Set Up Again*, *Stop* and
+   * *Delete* in built-in mode take the box alone and answer "is in use" while a session holds it.
+   */
+  stateFolder?: (name: string) => string;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replace the deadlines of `BOX_ACTION_TIMEOUT_MS`, for tests. */
@@ -110,7 +113,7 @@ export class BoxActions {
       (builtIn !== undefined && plan.action === "renew"
         ? BUILT_IN_RENEW_TIMEOUT_MS
         : BOX_ACTION_TIMEOUT_MS[plan.action]);
-    const run =
+    const act = () =>
       builtIn !== undefined && plan.action === "new" && plan.project !== null
         ? builtIn.create(plan.name, plan.project, projects, timeoutMs)
         : builtIn !== undefined && plan.action === "rm"
@@ -118,6 +121,9 @@ export class BoxActions {
           : builtIn !== undefined && plan.action === "renew"
             ? builtIn.renew(plan.name, timeoutMs)
             : command.run(plan.argv, { timeoutMs, maxBytes: BOX_ACTION_OUTPUT_BYTES, whenOver: "cut", stderr: true });
+    const stateFolder = this.options.stateFolder;
+    const alone = program.way === "builtIn" && stateFolder !== undefined && ALONE.has(plan.action);
+    const run = alone ? aloneOnBox(stateFolder(plan.name), act) : act();
     const done = run.then((result) => {
       const { state, reason, detail } = outcome(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
@@ -177,6 +183,9 @@ export class BoxActions {
     return n;
   }
 }
+
+/** The built-in actions that take the box alone (spec S5): a session in the box makes them answer "is in use". */
+const ALONE: ReadonlySet<BoxAction> = new Set<BoxAction>(["renew", "stop", "rm"]);
 
 const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
 

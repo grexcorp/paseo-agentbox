@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+// A stand-in for Podman for the own starter (server/own-starter.ts, test/own-starter.test.ts), where the box is this
+// machine. Every start is noted as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, and the environment's
+// names and values). `start` ends 125 when $XDG_RUNTIME_DIR/podman-fail has the line `start`, else 0. `exec [options]
+// CONTAINER COMMAND…` runs COMMAND here, without a shell of its own, with only PATH and the variables of its
+// `--env=NAME` options, taken from its own environment; an `-i` exec runs it in a process group of its own, as the
+// session in a box is, and ends as it ends. `find` is only noted. An argument beginning with the starter's pid file
+// prefix in the box (`/tmp/agent-vault-session-`) is moved into $XDG_RUNTIME_DIR, so the tests touch no shared /tmp.
+import { spawn } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const args = process.argv.slice(2);
+const dir = process.env.XDG_RUNTIME_DIR;
+const PID_PREFIX = "/tmp/agent-vault-session-";
+appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, env: process.env }) + "\n");
+const failing = existsSync(join(dir, "podman-fail")) ? readFileSync(join(dir, "podman-fail"), "utf8").split("\n") : [];
+
+if (args[0] === "start") {
+  process.exitCode = failing.includes("start") ? 125 : 0;
+} else if (args[0] === "exec") {
+  let i = 1;
+  while (i < args.length && args[i].startsWith("-")) i++;
+  const options = args.slice(1, i);
+  const [program, ...rest] = args
+    .slice(i + 1)
+    .map((a) => (a.startsWith(PID_PREFIX) ? join(dir, a.slice("/tmp/".length)) : a));
+  if (program === "find") process.exit(0);
+  const env = { PATH: process.env.PATH };
+  for (const option of options)
+    if (option.startsWith("--env=")) {
+      const name = option.slice("--env=".length);
+      if (process.env[name] !== undefined) env[name] = process.env[name];
+    }
+  const workdir = options.find((o) => o.startsWith("--workdir="))?.slice("--workdir=".length);
+  const child = spawn(program, rest, {
+    stdio: "inherit",
+    env,
+    detached: options.includes("-i"),
+    ...(workdir && existsSync(workdir) ? { cwd: workdir } : {}),
+  });
+  child.on("exit", (code, signal) => process.exit(code ?? (signal === "SIGKILL" ? 137 : 143)));
+} else {
+  process.exitCode = 0;
+}

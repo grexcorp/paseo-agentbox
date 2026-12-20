@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Built-in mode (no starter, no box command, Podman on the daemon's PATH): every agent, terminal and worktree command
+  of a project runs in the project's built-in box, behind the plugin's own starter. It passes the session's variables
+  by name only, starts a stopped box, ends the session in the box when it ends itself, and opens new transcripts for
+  reading outside box mode. While a session runs, *Set Up Again*, *Stop* and *Delete* answer "is in use", and a start
+  during one of them is refused. A start without a project, of a project without its box, or from a folder outside
+  the project starts nothing yet (invariants LW3, OS1 to OS6, B32). Without Podman on the PATH nothing changes.
 - Box mode: `box-mode/setup.sh on` sets up box mode in one call, as the host user and without root: it checks the
   host first and changes nothing when a check fails, then copies the starter and the CLI wrapper into a folder of
   the host user's, patches Paseo, writes the user units (daemon, Podman service, updater), stops the old unit, makes

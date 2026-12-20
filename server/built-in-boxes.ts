@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
+import { JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
@@ -88,6 +89,22 @@ export function transcriptsSlug(path: string): string {
 /** Claude Code shortens longer names with a hash of its own; the plugin then makes no history link. */
 const SLUG_MAX = 200;
 
+/** The box's state folder in the plugin's data folder: its record, its home outside box mode, its lock files. */
+export function boxStateFolder(data: Pick<DataFolder, "dir">, box: string): string {
+  return join(boxesFolder(data), box);
+}
+
+/** The folder of all boxes' state folders. */
+function boxesFolder(data: Pick<DataFolder, "dir">): string {
+  return join(data.dir, "boxes");
+}
+
+/** The transcripts folder of the project folder `project` inside its box; null when Claude's name is too long. */
+export function transcriptsInBox(project: string): string | null {
+  const slug = transcriptsSlug(project);
+  return slug.length > SLUG_MAX ? null : `${BOX_HOME}/.claude/projects/${slug}`;
+}
+
 /** One value of the Git identity as it may go into the box's Git configuration, or null. */
 function gitValue(value: string | null): string | null {
   if (value === null || value === "" || value.length > 256) return null;
@@ -131,17 +148,13 @@ export class BuiltInBoxes {
 
   constructor(private readonly options: BuiltInBoxesOptions) {}
 
-  private get boxes(): string {
-    return join(this.options.data.dir, "boxes");
-  }
-
   private recordPath(name: string): string {
-    return join(this.boxes, name, "box.json");
+    return join(boxStateFolder(this.options.data, name), "box.json");
   }
 
   private homePath(name: string): string {
     const homes = boxHomesFolder(this.options.daemonEnv);
-    return homes === null ? join(this.boxes, name, "home") : join(homes, name);
+    return homes === null ? join(boxStateFolder(this.options.data, name), "home") : join(homes, name);
   }
 
   /** Whether the daemon runs in box mode. */
@@ -213,14 +226,20 @@ export class BuiltInBoxes {
 
   /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
   private historyLink(name: string, project: string): { path: string; target: string; inBox: string } | null {
+    const inBox = transcriptsInBox(project);
+    if (inBox === null) return null;
     const slug = transcriptsSlug(project);
-    if (slug.length > SLUG_MAX) return null;
     const home = this.options.daemonEnv.HOME || homedir();
     return {
       path: join(home, ".claude", "projects", slug),
       target: join(this.homePath(name), ".claude", "projects", slug),
-      inBox: `${BOX_HOME}/.claude/projects/${slug}`,
+      inBox,
     };
+  }
+
+  /** The project folder the box `name` was made for, as its record keeps it; null without a record (no box made). */
+  async projectFolderOf(name: string): Promise<string | null> {
+    return (await this.record(name))?.project ?? null;
   }
 
   /**
@@ -473,7 +492,11 @@ export class BuiltInBoxes {
         if (history !== null) await data.unlink(history.target, history.path);
       }
       await data.remove(this.recordPath(name));
-      await data.removeFolder(join(this.boxes, name));
+      // The box's lock goes with it (`server/box-lock.ts`): the files of sessions that are gone, and this job's own.
+      const state = boxStateFolder(data, name);
+      await data.removeTree(join(state, SESSIONS_FOLDER), () => !left.passed);
+      await data.remove(join(state, JOB_FILE));
+      await data.removeFolder(state);
     } catch (error) {
       return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
     }
@@ -515,7 +538,7 @@ export class BuiltInBoxes {
     const choice = this.ports.then(async () => {
       const own = await this.record(name);
       const used = new Set<number>();
-      for (const other of await readdir(this.boxes).catch(() => [] as string[])) {
+      for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
         if (other === name) continue;
         const record = await this.record(other);
         if (record !== null) used.add(record.port);

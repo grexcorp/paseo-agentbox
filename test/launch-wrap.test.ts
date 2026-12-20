@@ -1,5 +1,7 @@
 import { after, before, beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { createPlugin } from "../server/plugin";
@@ -28,7 +30,8 @@ import { boxesRpc } from "../shared/rpc";
 import { createHarness, openRequest, boundChecked, until } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
-import { boxFixture, nodeFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
+import { boxFixture, nodeFolder, podmanFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
+import { BUILT_IN_REFUSED, OWN_STARTER_SOURCE, wrapEnvNames } from "../server/own-starter";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
@@ -257,7 +260,7 @@ test("LW2: a provider that cannot start behind a wrap fails the open in Paseo", 
   await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), /LaunchWrapUnsupportedError/);
 });
 
-test("LW3: without a starter nothing is wrapped, with or without a box command, and the tab shows no starter line", async (t) => {
+test("LW3: without a starter and without Podman on the PATH nothing is wrapped, with or without a box command, and the tab shows no starter line", async (t) => {
   for (const env of [
     { PATH },
     { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
@@ -476,10 +479,11 @@ test("LW2: a check that does not end within the hook's bound refuses the start",
   assert.deepEqual(logs, ["terminal.create.before: box starter refused, nothing starts: the check could not run"]);
 });
 
-test("LW2: with a starter, a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {
+test("LW2: with a starter or in built-in mode, a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {
   const starter = starterFixture();
   for (const [env, closed] of [
     [{ [BOX_STARTER_VAR]: starter.path, PATH }, true],
+    [BUILT_IN_ENV, true],
     [{ PATH }, false],
   ] as const) {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
@@ -503,7 +507,7 @@ test("LW2: with a starter, a start that comes once the plugin's stop has begun i
         await assert.rejects(answer, (e: Error) => e.message.startsWith("Agent Vault: the plugin is stopping"), name);
       else assert.equal(await answer, undefined, name);
     }
-    t.diagnostic(`${closed ? "starter" : "no starter"}: ${kept.length} handlers`);
+    t.diagnostic(`${closed ? "wrapped" : "not wrapped"}: ${kept.length} handlers`);
   }
 });
 
@@ -558,10 +562,161 @@ test("LW5: another plugin that sets no wrap changes nothing, before or after the
   }
 });
 
-test("LW5: without a starter the vault sets no wrap, so another plugin's wrap goes through as it is", async (t) => {
+test("LW5: without a starter and outside built-in mode the vault sets no wrap, so another plugin's wrap goes through as it is", async (t) => {
   const { h } = start(t, { PATH }, {}, { order: "first", wrap: OTHER_WRAP });
   for (const [hook, request] of STARTS) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     assert.deepEqual(out?.wrap, [...OTHER_WRAP], label(hook, request));
   }
+});
+
+/** Built-in mode: no starter, no box command, Podman (the stand-in of test/fixtures/podman.mjs) on the PATH. */
+const BUILT_IN_ENV: NodeJS.ProcessEnv = {
+  PATH: `${podmanFolder()}:${nodeFolder()}`,
+  XDG_RUNTIME_DIR: mkdtempSync(join(tmpdir(), "av-lw-run-")),
+};
+
+/** The project folder of ws-a in built-in mode, and its box's name. */
+const PROJECT = "/projects/a";
+
+/**
+ * The plugin in built-in mode, with workspace ws-a in the project at `PROJECT`; with `box`, the box `a` made for it
+ * (its record, as Create Box writes it).
+ */
+function builtIn(
+  t: TestContext,
+  {
+    box = true,
+    env = {},
+    settings = {},
+    other,
+  }: {
+    box?: boolean;
+    env?: NodeJS.ProcessEnv;
+    settings?: Record<string, unknown>;
+    other?: Parameters<typeof start>[3];
+  } = {},
+) {
+  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other);
+  started.h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: PROJECT }));
+  const data = join(started.h.dir, "data");
+  if (box) {
+    mkdirSync(join(data, "boxes", "a"), { recursive: true });
+    writeFileSync(join(data, "boxes", "a", "box.json"), JSON.stringify({ port: 47100, project: PROJECT }));
+  }
+  return { ...started, data };
+}
+
+const inProject = (request: Record<string, unknown>) => request.workspaceId === "ws-a";
+
+test("LW3: in built-in mode every start with a project runs behind the own starter in the project's box, the variables by name only", async (t) => {
+  const { h, data } = builtIn(t);
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const env: Record<string, string> = out?.env ?? request.env;
+    const names = wrapEnvNames(env)!;
+    assert.deepEqual(
+      out?.wrap,
+      [
+        process.execPath,
+        join(data, "own-starter.mjs"),
+        "--podman",
+        realpathSync(join(podmanFolder(), "podman")),
+        "--container",
+        "agent-vault-a",
+        "--state",
+        join(data, "boxes", "a"),
+        "--workdir",
+        PROJECT,
+        ...names.flatMap((name) => ["--env", name]),
+        "--transcripts",
+        "/home/node/.claude/projects/-projects-a",
+        "--",
+      ],
+      label(hook, request),
+    );
+    for (const value of Object.values(env))
+      assert.ok(
+        !out.wrap.slice(2).includes(value) || value === PROJECT,
+        `no value in the wrap: ${label(hook, request)}`,
+      );
+    if (hook !== "agent.open.before" || request.purpose === "interactive")
+      assert.ok(names.includes("AGENT_VAULT_PROXY"), `the session's proxy by name: ${label(hook, request)}`);
+  }
+  assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
+});
+
+test("LW3: in built-in mode a start without a project, or of a project without its box, starts nothing: one sentence, no session", async (t) => {
+  const { h } = builtIn(t);
+  for (const [hook, request] of STARTS.filter(([, r]) => !inProject(r)))
+    await assert.rejects(
+      h.runHook(hook, { request: structuredClone(request) }),
+      (error: Error) => error.message === BUILT_IN_REFUSED.noProject,
+      label(hook, request),
+    );
+  const none = builtIn(t, { box: false });
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
+    await assert.rejects(
+      none.h.runHook(hook, { request: structuredClone(request) }),
+      (error: Error) => error.message === BUILT_IN_REFUSED.noBox,
+      label(hook, request),
+    );
+  assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
+});
+
+test("LW3: in built-in mode a start outside its project's folder, or with an account name the rule refuses, starts nothing", async (t) => {
+  const { h } = builtIn(t);
+  await assert.rejects(
+    h.runHook("terminal.create.before", { request: terminal({ cwd: "/projects/b" }) }),
+    (error: Error) => error.message === BUILT_IN_REFUSED.outside,
+  );
+  await assert.rejects(
+    h.runHook("terminal.create.before", { request: terminal({ cwd: "/projects/a/../b" }) }),
+    (error: Error) => error.message === BUILT_IN_REFUSED.outside,
+  );
+  const sub = await h.runHook("terminal.create.before", { request: terminal({ cwd: "/projects/a/web" }) });
+  assert.equal(sub.wrap[sub.wrap.indexOf("--workdir") + 1], "/projects/a/web");
+  await assert.rejects(
+    h.runHook("terminal.create.before", { request: terminal({ env: { CLAUDE_GATEWAY_ACCOUNT: "Work; rm" } }) }),
+    (error: Error) => error.message === BUILT_IN_REFUSED.account,
+  );
+  await assert.rejects(
+    h.runHook("command.run.before", { request: command({ env: { CLAUDE_GATEWAY_ACCOUNT: "Work; rm" } }) }),
+    (error: Error) => error.message === BUILT_IN_REFUSED.account,
+  );
+  assert.equal(mock.sessions.length, 1, "a refused start gets no session of its own");
+});
+
+test("LW3: in built-in mode Git's entries are numbered from 0, as the box does not have the daemon's own", async (t) => {
+  const { h } = builtIn(t, { env: { GIT_CONFIG_COUNT: "1" }, settings: { gitUrls: ["https://postman-echo.com/"] } });
+  const out = await h.runHook("terminal.create.before", { request: terminal() });
+  assert.equal(out.env.GIT_CONFIG_COUNT, "3");
+  assert.equal(out.env.GIT_CONFIG_KEY_0, "http.https://postman-echo.com/.proxy");
+  for (const name of ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_2"])
+    assert.ok(out.wrap.includes(name), name);
+});
+
+test("LW3: with a box command, or without Podman on the PATH, built-in mode wraps nothing", async (t) => {
+  for (const env of [
+    { ...BUILT_IN_ENV, AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs") },
+    { ...BUILT_IN_ENV, PATH },
+  ]) {
+    const { h } = start(t, env);
+    for (const [hook, request] of STARTS) {
+      const out = await h.runHook(hook, { request: structuredClone(request) });
+      assert.equal(out?.wrap, undefined, `${JSON.stringify(env)}: ${label(hook, request)}`);
+    }
+  }
+});
+
+test("LW5: in built-in mode a start that comes with another plugin's wrap starts nothing either", async (t) => {
+  const { h } = builtIn(t, { other: { order: "first", wrap: OTHER_WRAP } });
+  for (const [hook, request] of STARTS)
+    await assert.rejects(
+      h.runHook(hook, { request: structuredClone(request) }),
+      (error: Error) => error.message === WRAP_CONFLICT,
+      label(hook, request),
+    );
+  const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
+  assert.equal(status.lastError?.message, WRAP_CONFLICT_REASON);
 });

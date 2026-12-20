@@ -228,6 +228,14 @@ daemon's `PATH` (with the variables above), never named by a setting, through th
 command (the file and every `PATH` folder, see [What rights it needs](#box-overview-optional)), without a shell, in
 `/`, with the same time and output limits. The tab looks the same: the same states, sections, jobs and messages.
 
+Without a box starter (`AGENT_VAULT_BOX_STARTER`) every agent, terminal and worktree command of a project then
+starts in the project's box, behind the plugin's own starter: a small program the plugin writes into its
+[data folder](reference.md#files-the-plugin-keeps) and starts with the daemon's Node. It starts a stopped box, runs
+the command there as the box's user in the start's folder, passes the session's variables by name only, and ends the
+session in the box when Paseo ends it. A start without a project, of a project without its box, or from a folder
+outside the project's folder starts nothing for now and says why in one sentence; so does a box that does not start.
+Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS6).
+
 It needs Podman 4.2.0 or later: the image build passes `--pull=newer`, which `podman build` takes from that
 version on; an older Podman refuses it and every build fails.
 
@@ -252,7 +260,8 @@ version on; an older Podman refuses it and every build fails.
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
 - **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as jobs with the limits of
   [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
-  shown or logged. A running agent or terminal does not stop a *Stop* yet.
+  shown or logged. While an agent, terminal or command runs in the box, *Stop*, *Set Up Again* and *Delete* answer
+  "is in use", and a start while one of them runs is refused (invariant B32).
 - **Create Box** makes the box for one Paseo project, the one in whose row you press it, named by its project id;
   the box is called like the project's last folder. *New Box…* with a name of your own is refused here ("Here a box is
   made only for a project"): add the folder as a project in Paseo first. A project folder reached through a link,

@@ -1,8 +1,10 @@
 # Launch wrap
 
-Code: `server/launch-wrap.ts`, the three launch hooks in `server/plugin.ts`, the answer in `server/program-check.ts`.
+Code: `server/launch-wrap.ts`, the three launch hooks in `server/plugin.ts`, the answer in `server/program-check.ts`,
+the own starter of built-in mode in `server/own-starter.ts`.
 Through the plugin and the fake Paseo host, with a test script as the hardened starter, in `test/launch-wrap.test.ts`;
-the tab's line in `test/boxes.view.test.ts`.
+the tab's line in `test/boxes.view.test.ts`; the own starter as a program, with a stand-in for Podman, in
+`test/own-starter.test.ts`.
 
 ### LW1
 
@@ -27,8 +29,8 @@ starting "Agent Vault:", the log gets `<hook>: box starter refused, nothing star
 made.
 The check is held to the hook's own bound, and the session's wait ends by the same bound; a check that does not end
 in time is such a failure.
-While a starter is named, a start that comes once the plugin's stop has begun is refused too, never let through
-without its wrap.
+While a starter is named or in built-in mode (LW3), a start that comes once the plugin's stop has begun is refused
+too, never let through without its wrap.
 A provider that cannot start behind a wrap fails the open in Paseo.
 
 **Test:**
@@ -36,18 +38,36 @@ A provider that cannot start behind a wrap fails the open in Paseo.
 - "LW2: a starter the check refuses starts nothing in any hook: the one sentence to Paseo, the fixed reason in the
   log, no session", "LW2: an error while the wrap is built refuses the start too", "LW2: a provider that cannot start
   behind a wrap fails the open in Paseo", "LW2: a check that does not end within the hook's bound refuses the start",
-  "LW2: with a starter, a start that comes once the plugin's stop has begun is refused, never let through unwrapped"
-  (`test/launch-wrap.test.ts`)
+  "LW2: with a starter or in built-in mode, a start that comes once the plugin's stop has begun is refused, never let
+  through unwrapped" (`test/launch-wrap.test.ts`)
 
 ### LW3
 
-Without a starter (the variable unset or empty) nothing is wrapped, with or without a box command, and the tab shows
-no starter line.
+Without a starter (the variable unset or empty) and without a box command, with `podman` on the daemon's PATH
+(built-in mode), every start of the three hooks with a project runs behind the own starter:
+`[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container agent-vault-<box>,
+--state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
+(outside box mode), --container-host (in box mode), --]`.
+The box is the one of the project's folder (its last segment), made for that folder; the names are those of the
+plugin's list (`WRAP_ENV`, and Git's numbered entries up to their count) present in the start's final variables,
+never a value; the starter file is written anew before each start.
+As the box has none of the daemon's own variables, the session's Git entries there are numbered from 0, never after
+the daemon's `GIT_CONFIG_COUNT`.
+A start without a project (no workspace, one Paseo does not know, a project Paseo does not list), of a project without
+its box, from a folder outside the project's folder, or with an account name the account name rule refuses, starts
+nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no session is made.
+With a box command, or without Podman on the PATH, nothing is wrapped; the setup checklist closes the second case
+(S5 11). In built-in mode, as without a starter, the tab shows no starter line.
 
 **Test:**
 
-- "LW3: without a starter nothing is wrapped, with or without a box command, and the tab shows no starter line"
-  (`test/launch-wrap.test.ts`)
+- "LW3: without a starter and without Podman on the PATH nothing is wrapped, with or without a box command, and the
+  tab shows no starter line", "LW3: in built-in mode every start with a project runs behind the own starter in the
+  project's box, the variables by name only", "LW3: in built-in mode a start without a project, or of a project
+  without its box, starts nothing: one sentence, no session", "LW3: in built-in mode a start outside its project's
+  folder, or with an account name the rule refuses, starts nothing", "LW3: with a box command, or without Podman on
+  the PATH, built-in mode wraps nothing", "LW3: in built-in mode Git's entries are numbered from 0, as the box does
+  not have the daemon's own" (`test/launch-wrap.test.ts`)
 
 ### LW4
 
@@ -75,21 +95,94 @@ tone.
 
 ### LW5
 
-With a starter named, a start whose request comes with a wrap another plugin set (one that runs before the vault)
+With a starter named or in built-in mode, a start whose request comes with a wrap another plugin set (one that runs before the vault)
 starts nothing in any of the three hooks: the hook throws the one sentence `WRAP_CONFLICT` (starting "Agent Vault:",
 `server/launch-wrap.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and
 the workspace's project gets the sentence's reason as its last error.
 A plugin that sets its wrap after the vault fails the start in Paseo; the vault does not see it, so the *Boxes* tab's
 starter line says in general that such a plugin stops every open.
-A plugin that sets no wrap changes nothing, before or after the vault; without a starter another plugin's wrap goes
-through as it is.
+A plugin that sets no wrap changes nothing, before or after the vault; without a starter and outside built-in mode
+another plugin's wrap goes through as it is.
 
 **Test:**
 
 - "LW5: a start that comes with another plugin's wrap starts nothing in any hook: the one sentence to Paseo, the
   problem under the project, no session", "LW5: another plugin that sets its wrap after the vault fails the start in
   Paseo (checked on the fake host; the vault does not see it)", "LW5: another plugin that sets no wrap changes
-  nothing, before or after the vault", "LW5: without a starter the vault sets no wrap, so another plugin's wrap goes
-  through as it is" (`test/launch-wrap.test.ts`)
+  nothing, before or after the vault", "LW5: without a starter and outside built-in mode the vault sets no wrap, so
+  another plugin's wrap goes through as it is", "LW5: in built-in mode a start that comes with another plugin's wrap
+  starts nothing either" (`test/launch-wrap.test.ts`)
 - "LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every
   open" (`test/boxes.view.test.ts`)
+
+### OS1
+
+The own starter runs the command in the box as `podman exec -i [-t] --user=1000:1000 --workdir=<folder> --env=NAME…
+<container> sh -c …`, `-t` only when its own input is a terminal, after `podman start` of the box.
+Podman gets only the box command's variables (and `CONTAINER_HOST` with `--container-host`) and the named ones,
+whose values it takes from its environment; no argument carries a value, and the daemon's own variables (`HOME`,
+`PASEO_HOME`) never reach it.
+The starter ends with the session's exit code.
+
+**Test:**
+
+- "OS1: the session runs in the box with Podman's fixed options, in the working folder, the variables by name only,
+  and ends with the command's code", "OS1: with a terminal as its input the session gets `-t`"
+  (`test/own-starter.test.ts`)
+
+### OS2
+
+The own starter holds the box shared (invariant B32): it writes `<state>/sessions/<its pid>` first and then reads
+`<state>/job`; a job file naming a live process refuses the start with one sentence and runs no Podman, a job file of
+a process that is gone counts for nothing.
+The session file stands while the session runs and is gone after any end.
+
+**Test:**
+
+- "OS2: a job of a live process on the box refuses the start: the one sentence, no session, no Podman", "OS2: a job
+  file left by a process that is gone does not refuse the start", "OS2: the session file stands while the session
+  runs" (`test/own-starter.test.ts`)
+
+### OS3
+
+A box that does not start (Podman's `start` fails, also for a missing image) starts nothing: one sentence, no exec.
+Arguments the starter does not take (a missing part, a relative path, a variable name that is no name, an unknown
+option, no command) start nothing (exit 2).
+
+**Test:**
+
+- "OS3: a box that does not start (or whose image is missing) starts nothing: the one sentence", "OS3: arguments it
+  does not take start nothing" (`test/own-starter.test.ts`)
+
+### OS4
+
+The own starter stays the parent and ends the session in the box on any end of its own: on SIGTERM, SIGINT or SIGHUP,
+and once its parent is gone, it sends TERM to the session's process group in the box (`podman exec` of a kill, the
+session's pid noted by the shell in the box), KILL after a grace.
+
+**Test:**
+
+- "OS4: SIGTERM to the starter ends the session in the box, and the starter with it", "OS4: a starter whose parent is
+  gone ends the session in the box" (`test/own-starter.test.ts`)
+
+### OS5
+
+Outside box mode, while the session runs, the own starter opens new transcripts in the box for reading: `find -P` on
+the project's transcripts folder in the box, `chmod o+rX` on what others cannot read (folders they cannot enter), run
+in the box as its user, never from the host.
+
+**Test:**
+
+- "OS5: outside box mode the starter opens new transcripts in the box for reading while the session runs"
+  (`test/own-starter.test.ts`)
+
+### OS6
+
+The variables a start in a built-in box gets by name are those of the plugin's one list present in its final
+variables, and Git's numbered entries up to `GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`,
+`PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is on the list. An account name the account name rule refuses fails the open.
+
+**Test:**
+
+- "OS6: the variables passed by name: the plugin's list only, present ones only, Git's entries up to their count, the
+  account name only checked" (`test/own-starter.test.ts`)
