@@ -360,3 +360,16 @@ no such variable.
   with its sentence, as a box home could be a project, nothing started" in `test/box-mode-starter.test.ts`
 - "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
   box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
+
+### BM19
+
+In box mode a link the box puts in its transcripts' folder, in place of a transcript, of that folder or of `.claude`
+above it, leads neither a read of the daemon through its history link nor a write (a rewind appends to the
+transcript) out of the box's home: the box homes' folder is a data root, mounted `nosymfollow` for the daemon (BM18).
+The kernel holds it, not Paseo or the plugin.
+
+**Test:**
+
+- "box mode: the daemon reads and appends to a transcript through the history link into the box's home", "box mode:
+  a link the box puts in its transcripts' folder leads neither a read nor a rewind out of the box" in
+  `test/box-mode/files.test.ts`

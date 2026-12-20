@@ -7,14 +7,17 @@
 //   worktrees     data root 2, Paseo's worktrees (`worktrees.root` of the daemon's config; mounted at /worktrees)
 //   home          PASEO_HOME of the daemon
 //   outside       a folder the box's uid may write, outside every data root: no write may ever land here
+//   box-homes     data root 3, the built-in boxes' homes (`--box-homes`); with `Setup.boxHome` one of them is mounted
+//                 into the box at its home, as the plugin's built-in boxes have it
 //   podman.sock   the socket of the host user's `podman system service`, in `base`, the host user's own folder; the
 //                 starter hands it to the box's uid
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
+import { BOX_HOME } from "../../server/podman-boxes";
 import { until } from "../harness";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -54,6 +57,11 @@ export interface BoxDaemon {
   output(): string;
   /** Runs `script` with sh inside the box, as the box's user. */
   inBox(script: string): string;
+  /**
+   * Runs `script` with sh as the daemon's processes do their reads and writes: as the box's uid, in the daemon's mount
+   * namespace (with the starter's `nosymfollow` mounts). Its exit status and output, never thrown.
+   */
+  asDaemon(script: string): { status: number | null; stdout: string; stderr: string };
   /** Starts `script` with sh inside the box, as the box's user, without waiting for it. */
   spawnInBox(script: string): ChildProcess;
   stop(): Promise<void>;
@@ -79,6 +87,9 @@ export interface Layout {
   project: string;
   worktrees: string;
   outside: string;
+  boxHomes: string;
+  /** PASEO_HOME, which is also the daemon's HOME. */
+  home: string;
 }
 
 export interface Setup {
@@ -94,6 +105,22 @@ export interface Setup {
   starterArgs?: string[];
   /** More variables of the starter's environment, as the user unit would set them. */
   env?: NodeJS.ProcessEnv;
+  /** A box home's name: `box-homes/<name>` is made and mounted into the box at its home (BOX_HOME). */
+  boxHome?: string;
+}
+
+/** The pids of the daemon's processes for PASEO_HOME `home`: each command line ends with `daemon run --home <home>`. */
+export function daemonPids(home: string): string[] {
+  const tail = `\0daemon\0run\0--home\0${home}\0`;
+  return readdirSync("/proc").filter((pid) => {
+    if (!/^[0-9]+$/.test(pid)) return false;
+    try {
+      const cmdline = readFileSync(`/proc/${pid}/cmdline`, "latin1");
+      return cmdline.endsWith(tail) && !cmdline.startsWith("podman") && !cmdline.includes("paseo-daemon");
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** Makes the layout, starts the box and the daemon, and connects. `name` tells this file's box and folder apart. */
@@ -113,7 +140,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const boxHomes = join(base, "box-homes");
   const home = join(base, "home");
   for (const dir of [project, worktrees, outside, boxHomes, home]) mkdirSync(dir, { recursive: true });
-  const layout: Layout = { base, projects, project, worktrees, outside };
+  if (setup.boxHome !== undefined) mkdirSync(join(boxHomes, setup.boxHome));
+  const layout: Layout = { base, projects, project, worktrees, outside, boxHomes, home };
   const port = 20_000 + Math.floor(Math.random() * 20_000);
   writeFileSync(
     join(home, "config.json"),
@@ -155,6 +183,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     `${projects}:/projects`,
     "-v",
     `${worktrees}:/worktrees`,
+    ...(setup.boxHome === undefined ? [] : ["-v", `${join(boxHomes, setup.boxHome)}:${BOX_HOME}`]),
     IMAGE,
     "sleep",
     "86400",
@@ -238,6 +267,32 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     },
     output: () => output,
     inBox,
+    asDaemon: (script: string) => {
+      const [pid] = daemonPids(home);
+      assert.ok(pid !== undefined, "no daemon process");
+      const r = spawnSync(
+        "podman",
+        [
+          "unshare",
+          "nsenter",
+          "--target",
+          pid,
+          "--mount",
+          "setpriv",
+          "--reuid",
+          NS_UID_OF_BOX_USER,
+          "--regid",
+          NS_UID_OF_BOX_USER,
+          "--clear-groups",
+          "/bin/sh",
+          "-c",
+          script,
+        ],
+        { encoding: "utf8", timeout: 60_000 },
+      );
+      if (r.error) throw r.error;
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+    },
     spawnInBox,
     stop,
   };
