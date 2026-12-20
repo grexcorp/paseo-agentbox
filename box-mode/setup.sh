@@ -171,6 +171,21 @@ for path in "$entry" "$server/dist/server/server/workspace-service-port-allocato
     path=$(dirname -- "$path")
   done
 done
+# The folders of node and paseo go on the daemon's PATH (paseo-daemon.sh), and the plugin's program check refuses every
+# start while a folder of that PATH, or one above it, is anyone's but root's or the host user's to write
+# (docs/invariants/boxes.md, B26).
+for program in node:"$node" paseo:"$paseo"; do
+  path=$(dirname -- "${program#*:}")
+  # The PATH entry itself: no sticky bit lets group or others write it (they could add a program of that name).
+  [ $((0$(stat -c %a -- "$path") & 022)) -eq 0 ] ||
+    no "the folder $path on the way to ${program%%:*} is not root's or yours alone to write, and the plugin's program check would refuse every start with it on the daemon's PATH"
+  while :; do
+    alone_to_change "$path" ||
+      no "the folder $path on the way to ${program%%:*} is not root's or yours alone to write, and the plugin's program check would refuse every start with it on the daemon's PATH"
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
+done
 # The plugin's box-mode/ and its program check, which the copies in LIB are made from.
 for path in "$here" "$plugin/server/program-check.ts"; do
   [ -e "$path" ] || no "$path of the plugin is missing"

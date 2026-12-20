@@ -606,7 +606,9 @@ unit is not there; when Paseo is no global npm install of yours or others may ch
 folder reached without links, is yours or belongs to no user of your namespace, or the data roots have different
 owners; when the boxes' user may rename a data root or a folder on the way to it (in a sticky folder such as `/tmp`
 only its own entries); when `PASEO_HOME` is not yours, not reached without links, or lies in a data root, also
-through a second path such as a bind mount (it compares device and inode); when the boxes' user cannot read `paseo`,
+through a second path such as a bind mount (it compares device and inode); when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
+daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
+which others may write); when the boxes' user cannot read `paseo`,
 `node`, Paseo's server, the box starter or the box command, or pass a folder on the way (in CI a home folder of mode
 750 needed `chmod o+x`); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; and when `~/.local/bin` does not come before Paseo's `paseo` on your

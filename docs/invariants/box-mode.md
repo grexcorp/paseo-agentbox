@@ -417,7 +417,7 @@ as the host user with its data.
   that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
   refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses
   with its sentence, nothing changed", "setup: a PASEO_HOME in a data root refuses with its sentence, nothing
-  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed"
+  changed", "setup: a CLI wrapper folder after Paseo's own paseo in PATH refuses with its sentence, nothing changed", "setup: a node below a folder others may write refuses with its sentence, nothing changed"
   in `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
   `test/box-mode-apply-patch.test.ts`

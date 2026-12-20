@@ -14,7 +14,7 @@ import { packageCopy } from "../../scripts/package-copy.mjs";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../mock-infisical";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
-import { BOX_USER, sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
+import { BOX_USER, nodeFolder, removeNodeFolder, sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
 
 const NAME = "pnplug";
 const BOX = `${NAME}-${process.pid}`; // the name startBoxDaemon gives the box
@@ -138,6 +138,9 @@ before(async () => {
       get AGENT_VAULT_BOX_STARTER() {
         return starter;
       },
+      // node from a copy outside /opt: the plugin's program check refuses every start with a folder of the daemon's
+      // PATH below one others may write, as /opt is on GitHub's runners.
+      PATH: `${nodeFolder()}:${process.env.PATH ?? ""}`,
     },
   });
   const opened = await c().openProject(daemon.project);
@@ -149,6 +152,7 @@ after(async () => {
   await daemon?.stop();
   await infisical?.stop();
   if (starterDir) sh("rm", ["-rf", starterDir]);
+  removeNodeFolder();
 });
 
 test("box mode with the plugin: an agent starts through the hardened starter and runs in the project's box", async () => {

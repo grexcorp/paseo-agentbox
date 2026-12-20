@@ -97,6 +97,9 @@ if [ -n "\${STANDIN_BOX_FAILS:-}" ]; then echo "$STANDIN_BOX_FAILS"; exit 1; fi
 exit 0
 `,
   );
+  // node behind a script of its own in the stand-ins' folder: the real one may lie below a folder others may write
+  // (/opt on GitHub's runners), which setup refuses.
+  executable(join(standIns, "node"), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
   const prefix = join(user, ".npm-global");
   const paseo = paseoInstall(prefix, false);
   mkdirSync(join(prefix, "bin"));
@@ -350,3 +353,14 @@ test("setup: when putting back fails too, it says so and keeps what off needs", 
   assert.doesNotMatch(r.stderr, /everything is back/);
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state", "setup.env")), true);
 });
+refuses(
+  "a node below a folder others may write",
+  /^Box mode setup: the folder \S+\/open on the way to node is not root's or yours alone to write, and the plugin's program check would refuse every start with it on the daemon's PATH; nothing was changed\.$/m,
+  (m) => {
+    const open = join(m.dir, "open");
+    mkdirSync(open);
+    chmodSync(open, 0o777);
+    executable(join(open, "node"), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
+    m.env.PATH = `${open}:${m.env.PATH}`;
+  },
+);

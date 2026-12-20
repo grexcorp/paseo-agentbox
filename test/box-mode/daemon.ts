@@ -13,8 +13,17 @@
 //                 starter hands it to the box's uid
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { BOX_HOME } from "../../server/podman-boxes";
@@ -65,6 +74,28 @@ export interface BoxDaemon {
   /** Starts `script` with sh inside the box, as the box's user, without waiting for it. */
   spawnInBox(script: string): ChildProcess;
   stop(): Promise<void>;
+}
+
+let copiedNode: string | undefined;
+/**
+ * A folder with a copy of this node, in the host user's home, 755: for a test whose daemon runs the plugin, whose
+ * program check refuses every start while a folder of the daemon's PATH lies below one others may write (as /opt,
+ * where GitHub's runners keep node), and for box mode's setup, which refuses such a node for that reason. Made once
+ * per test file; the caller removes it with `removeNodeFolder`.
+ */
+export function nodeFolder(): string {
+  if (copiedNode !== undefined) return copiedNode;
+  const dir = mkdtempSync(join(homedir(), "box-mode-node-"));
+  chmodSync(dir, 0o755);
+  copyFileSync(process.execPath, join(dir, "node"));
+  chmodSync(join(dir, "node"), 0o755);
+  copiedNode = dir;
+  return dir;
+}
+
+export function removeNodeFolder(): void {
+  if (copiedNode !== undefined) spawnSync("rm", ["-rf", copiedNode]);
+  copiedNode = undefined;
 }
 
 export function sh(cmd: string, args: string[]): string {

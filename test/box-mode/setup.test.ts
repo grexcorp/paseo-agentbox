@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
-import { daemonPids, NS_UID_OF_BOX_USER, sh } from "./daemon";
+import { daemonPids, nodeFolder, NS_UID_OF_BOX_USER, removeNodeFolder, sh } from "./daemon";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const SETUP = join(ROOT, "box-mode", "setup.sh");
@@ -53,7 +53,8 @@ function setupEnv(): NodeJS.ProcessEnv {
     XDG_CONFIG_HOME: dirname(dirname(unitDir)),
     XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
     DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
-    PATH: `${join(user, ".local", "bin")}:${join(base, "prefix", "bin")}:${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
+    // node from a copy outside /opt, which setup refuses on GitHub's runners (others may write it).
+    PATH: `${join(user, ".local", "bin")}:${join(base, "prefix", "bin")}:${nodeFolder()}:${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
   };
 }
 
@@ -226,6 +227,7 @@ after(() => {
   rmSync(join(unitDir, OLD_UNIT), { force: true });
   systemctl("daemon-reload");
   spawnSync("podman", ["unshare", "rm", "-rf", base]);
+  removeNodeFolder();
 });
 
 test("box mode setup: a data root below a folder the boxes' user may write is refused, nothing changed", () => {
