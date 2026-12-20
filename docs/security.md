@@ -115,6 +115,20 @@ provider command, so a hardened host has to make sure on its own that no agent s
 with the starter as Paseo's provider command). Paseo runs some programs with no hook at all (docs/limits.md, "Boxes:
 what Paseo runs on the host"); the wrap does not reach those.
 
+In box mode the daemon runs in your rootless user namespace, where root's files and those of every other user of the
+host show the same overflow owner, and yours show as root's. The program check reads the namespace's map and judges
+each owner as the host sees it (invariant B26), so it never calls a part root's there. So box mode's starter checks
+the starter once more before the daemon enters the namespace, as you, by the same rule, and the tab says *Hardened*
+only for the file that check found hardened (invariants LW4 and BM15). That check runs the plugin's
+`server/program-check.ts` beside `box-mode/`, as you: keep both where only you or root can change them.
+
+What the check inside the namespace cannot tell apart: every owner your namespace does not map shows as the overflow
+uid (usually 65534), and so does the sub-UID that Podman's usual map puts at that place (a container's `nobody`, on
+disk your first sub-UID plus 65533). It lets such an owner own a program or folder only when neither group nor others
+may write it. A box cannot take that uid (no capabilities, one fixed user); another container of yours that runs as
+`nobody` and writes onto the daemon's way to a program could. Files a box wrote never start in the daemon for another
+reason: the data roots are mounted `noexec` in its view.
+
 ## Paseo CLI
 
 <a id="paseo-cli-start"></a>
@@ -305,8 +319,8 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   wrap it refuses, and the service shows that error in the app. So a `portScript` that names the shell, `perl`,
   `python3` or `node` with a file of the box as the service's name never runs that file in the daemon. The plugin's
   wrap is its hardened starter (`AGENT_VAULT_BOX_STARTER`,
-  [Setup](setup.md#hardened-starter-optional)), the way into the box; box mode's starter does not pass that variable
-  to the daemon, so today every port script is refused in box mode. The patch also refuses a Paseo where another
+  [Setup](setup.md#hardened-starter-optional)), the way into the box, which box mode's starter passes to the daemon
+  (invariant BM15); without it every port script is refused in box mode. The patch also refuses a Paseo where another
   file of the package's code names `portScript`.
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as

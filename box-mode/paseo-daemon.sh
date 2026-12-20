@@ -11,6 +11,11 @@
 # root and the host user can change. Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts
 # nothing.
 #
+# AGENT_VAULT_BOX_STARTER, from the unit's environment, names the hardened starter (docs/setup.md, "Hardened starter"):
+# set, it has to be an absolute path, and it reaches the daemon, which wraps every start in it. Before the daemon enters
+# the namespace this script checks it here, as the host user, with the plugin's own rule (check-starter.mjs), and tells
+# the daemon the starter it found hardened: inside, root of the host looks like any other user of it.
+#
 # BOX_MODE_SYS_ROOT is set only by the starter's tests (test/box-mode-starter.test.ts): it is put in front of /sys and
 # /proc for the checks below and redirects only what they read. It frees nothing: the mounts still fail without the
 # kernel's support, and paseo-daemon-ns.sh checks `nosymfollow` in the real /proc/self/mountinfo after mounting.
@@ -164,5 +169,35 @@ for path in "$allocator" "$entry"; do
     path=$(dirname -- "$path")
   done
 done
+# The PATH the daemon and everything it starts get: the git wrapper first (paseo-daemon-ns.sh), node for paseo's `#!`.
+daemon_path="$here/bin:$(dirname "$node"):/usr/bin:/bin"
+
+# The hardened starter, checked here as the host user (invariant BM15): only a starter this check finds hardened is
+# named to the daemon as such. A check that cannot run says so and leaves the starter as one at the Stage 1 boundary.
+starter=${AGENT_VAULT_BOX_STARTER:-}
+if [ -n "$starter" ]; then
+  case "$starter" in
+    /*) ;;
+    *) refuse "Box mode: AGENT_VAULT_BOX_STARTER $starter is not an absolute path; nothing was started." ;;
+  esac
+  # node strips no types from a .ts file below a node_modules folder, where Paseo installs the plugin: the check and
+  # the rule it imports run from a copy in a fresh folder of the host user's, laid out as in the plugin. Its own
+  # output on stderr (a stack trace) stays out of the unit's log; the one line below says it failed.
+  copy=$(mktemp -d) || copy=
+  if [ -n "$copy" ] && mkdir -- "$copy/box-mode" "$copy/server" &&
+    cp -- "$here/check-starter.mjs" "$copy/box-mode/" && cp -- "$here/../server/program-check.ts" "$copy/server/" &&
+    hardened=$("$node" --experimental-strip-types --disable-warning=ExperimentalWarning \
+      "$copy/box-mode/check-starter.mjs" "$starter" "$daemon_path" 2>/dev/null); then
+    :
+  else
+    printf '%s\n' "Box mode could not check the box starter $starter outside the namespace; it is not called hardened." >&2
+    hardened=
+  fi
+  [ -z "$copy" ] || rm -rf -- "$copy"
+  set -- "$@" --box-starter "$starter"
+  [ -z "$hardened" ] || set -- "$@" --box-starter-hardened "$hardened"
+fi
+
 # `podman unshare` runs only locally: a CONTAINER_HOST from the unit would send it to the service, which refuses it.
-exec env -u CONTAINER_HOST podman unshare unshare --mount --propagation private "$here/paseo-daemon-ns.sh" "$@" --node "$node"
+exec env -u CONTAINER_HOST podman unshare unshare --mount --propagation private "$here/paseo-daemon-ns.sh" "$@" \
+  --node "$node" --path "$daemon_path"

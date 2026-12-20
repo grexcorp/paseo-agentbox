@@ -5,10 +5,12 @@
 # the box wrote runs in the daemon's view, derives the box's uid from the owner of the data roots on disk (as
 # `podman unshare` maps it, never written down), hands the host user's Podman socket to that uid alone, fixes what the
 # git wrapper (bin/git) may run, and starts the daemon as that uid with no new privileges, a clean environment, the
-# wrapper first in its PATH and `CONTAINER_HOST` naming the socket.
+# wrapper first in its PATH and `CONTAINER_HOST` naming the socket. Of the hardened starter it hands on only what
+# paseo-daemon.sh found out outside the namespace: the starter, and the path it found hardened there.
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
-#          --podman-socket <socket> --node <node>
+#          --podman-socket <socket> --node <node> --path <the daemon's PATH>
+#          [--box-starter <starter> [--box-starter-hardened <path>]]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -56,6 +58,9 @@ home=
 paseo=
 socket=
 node=
+daemon_path=
+starter=
+starter_hardened=
 owner=
 roots=
 while [ $# -gt 0 ]; do
@@ -65,6 +70,9 @@ while [ $# -gt 0 ]; do
     --paseo) paseo=$2 ;;
     --node) node=$2 ;;
     --podman-socket) socket=$2 ;;
+    --path) daemon_path=$2 ;;
+    --box-starter) starter=$2 ;;
+    --box-starter-hardened) starter_hardened=$2 ;;
     --root)
       mount_root "$2"
       this=$(stat -c %u:%g -- "$2")
@@ -78,8 +86,8 @@ while [ $# -gt 0 ]; do
   esac
   shift 2
 done
-if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ -z "$node" ] || [ -z "$owner" ]; then
-  refuse "Box mode needs --home, --paseo, --podman-socket, --node and at least one --root; nothing was started."
+if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ -z "$node" ] || [ -z "$daemon_path" ] || [ -z "$owner" ]; then
+  refuse "Box mode needs --home, --paseo, --podman-socket, --node, --path and at least one --root; nothing was started."
 fi
 
 uid=${owner%%:*}
@@ -185,9 +193,18 @@ setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" &&
 
 # CONTAINER_HOST reaches the daemon and every child it starts: their podman talks to the host user's service over the
 # socket (podman runs remote when it is set). An own HOME for the box's uid comes with the user unit, in its own step.
-exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs \
-  /usr/bin/env -i PATH="$here/bin:$(dirname "$node"):/usr/bin:/bin" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh \
-  CONTAINER_HOST="unix://$socket" \
+# The hardened starter reaches it only as an absolute path, and the path paseo-daemon.sh found hardened only with it.
+set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
-  BOX_MODE_GIT_ROOTS="$roots" \
+  BOX_MODE_GIT_ROOTS="$roots"
+if [ -n "$starter" ]; then
+  case "$starter" in
+    /*) set -- "$@" AGENT_VAULT_BOX_STARTER="$starter" ;;
+    *) refuse "Box mode: the box starter $starter is not an absolute path; nothing was started." ;;
+  esac
+  case "$starter_hardened" in
+    /*) set -- "$@" AGENT_VAULT_BOX_STARTER_HARDENED="$starter_hardened" ;;
+  esac
+fi
+exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs /usr/bin/env -i "$@" \
   "$paseo" daemon run --home "$home"

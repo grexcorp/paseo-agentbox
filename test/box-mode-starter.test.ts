@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -406,3 +407,149 @@ for (const [what, at] of [
     assert.equal(r.podmanCalled, false);
   });
 }
+
+/**
+ * Runs the starter with a patched Paseo on a stand-in machine and `env` added to its environment, from `here` (a copy
+ * of box-mode/ in a test, the real one by default). podman records its arguments, one per line; null when not called.
+ */
+function startWithEnv(
+  env: NodeJS.ProcessEnv,
+  here = join(ROOT, "box-mode"),
+): { status: number | null; stderr: string; podmanArgs: string[] | null } {
+  const dir = mkdtempSync(join(tmpdir(), "pn07-starter-"));
+  const bin = join(dir, "bin");
+  const sys = join(dir, "sys");
+  mkdirSync(bin);
+  mkdirSync(join(sys, "sys/kernel/security"), { recursive: true });
+  mkdirSync(join(sys, "proc/sys/user"), { recursive: true });
+  writeFileSync(join(sys, "sys/kernel/security/lsm"), GOOD.lsm ?? "");
+  writeFileSync(join(sys, "proc/sys/user/max_user_namespaces"), "63000\n");
+  const seen = join(dir, "podman-args");
+  writeFileSync(join(bin, "setpriv"), `#!/bin/sh\necho "setpriv from util-linux ${GOOD.setprivVersion}"\n`);
+  writeFileSync(join(bin, "podman"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${seen}'\n`);
+  chmodSync(join(bin, "setpriv"), 0o755);
+  chmodSync(join(bin, "podman"), 0o755);
+  const socket = makeSocket(join(dir, "podman.sock"));
+  const r = spawnSync(
+    join(here, "paseo-daemon.sh"),
+    [
+      "--home",
+      join(dir, "home"),
+      "--root",
+      join(dir, "projects"),
+      "--paseo",
+      paseoInstall(dir),
+      "--podman-socket",
+      socket,
+    ],
+    {
+      encoding: "utf8",
+      env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys, ...env },
+    },
+  );
+  const podmanArgs = existsSync(seen) ? readFileSync(seen, "utf8").split("\n").slice(0, -1) : null;
+  return { status: r.status, stderr: r.stderr, podmanArgs };
+}
+
+/** The value after `flag` in `args`, or undefined. */
+const after = (args: string[], flag: string) => {
+  const at = args.indexOf(flag);
+  return at === -1 ? undefined : args[at + 1];
+};
+
+/** A copy of box-mode/ in a fresh folder, beside a copy of server/, whose check-starter.mjs is `check` (a script). */
+function boxModeCopy(check: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "pn07-box-mode-"));
+  cpSync(join(ROOT, "box-mode"), join(dir, "box-mode"), { recursive: true });
+  cpSync(join(ROOT, "server"), join(dir, "server"), { recursive: true });
+  writeFileSync(join(dir, "box-mode", "check-starter.mjs"), check);
+  return join(dir, "box-mode");
+}
+
+test("starter: AGENT_VAULT_BOX_STARTER, set to an absolute path, reaches the daemon's half in the namespace, and no path the check outside did not find hardened", () => {
+  // The test user's own file, in the test user's folders: the check passes it, but it is not all root's.
+  const dir = mkdtempSync(join(tmpdir(), "pn07-box-enter-"));
+  const starter = join(dir, "box-enter");
+  writeFileSync(starter, "#!/bin/sh\nexit 0\n");
+  chmodSync(starter, 0o755);
+  const r = startWithEnv({ AGENT_VAULT_BOX_STARTER: starter });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  assert.equal(after(r.podmanArgs, "--box-starter"), starter);
+  assert.equal(after(r.podmanArgs, "--box-starter-hardened"), undefined);
+  // The daemon's PATH, which the check outside took in, is the one the daemon gets.
+  assert.match(after(r.podmanArgs, "--path") ?? "", /\/box-mode\/bin:.*:\/usr\/bin:\/bin$/);
+  assert.equal(r.stderr, "");
+});
+
+test("starter: without AGENT_VAULT_BOX_STARTER, or with it empty, no box starter reaches the daemon", () => {
+  for (const env of [{}, { AGENT_VAULT_BOX_STARTER: "" }]) {
+    const r = startWithEnv(env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.podmanArgs);
+    assert.equal(r.podmanArgs.includes("--box-starter"), false);
+    assert.equal(r.podmanArgs.includes("--box-starter-hardened"), false);
+  }
+});
+
+test("starter: AGENT_VAULT_BOX_STARTER that is no absolute path refuses the start with its sentence, nothing started", () => {
+  const r = startWithEnv({ AGENT_VAULT_BOX_STARTER: "box-enter" });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: AGENT_VAULT_BOX_STARTER box-enter is not an absolute path; nothing was started\.$/m,
+  );
+  assert.equal(r.podmanArgs, null);
+});
+
+test("starter: the path the check outside finds hardened reaches the daemon's half with the starter, and a check that cannot run calls nothing hardened", () => {
+  // A stand-in for the check: it answers the path it was given, as a starter all root's would be answered.
+  const found = startWithEnv(
+    { AGENT_VAULT_BOX_STARTER: "/usr/local/bin/box-enter" },
+    boxModeCopy("process.stdout.write('/opt/box-enter-real');\n"),
+  );
+  assert.equal(found.status, 0, found.stderr);
+  assert.ok(found.podmanArgs);
+  assert.equal(after(found.podmanArgs, "--box-starter"), "/usr/local/bin/box-enter");
+  assert.equal(after(found.podmanArgs, "--box-starter-hardened"), "/opt/box-enter-real");
+  const failing = startWithEnv(
+    { AGENT_VAULT_BOX_STARTER: "/usr/local/bin/box-enter" },
+    boxModeCopy("process.exit(1);\n"),
+  );
+  assert.equal(failing.status, 0, failing.stderr);
+  assert.ok(failing.podmanArgs);
+  assert.equal(after(failing.podmanArgs, "--box-starter"), "/usr/local/bin/box-enter");
+  assert.equal(after(failing.podmanArgs, "--box-starter-hardened"), undefined);
+  assert.match(
+    failing.stderr,
+    /^Box mode could not check the box starter \/usr\/local\/bin\/box-enter outside the namespace; it is not called hardened\.$/m,
+  );
+});
+
+test("starter: the check outside runs also where the plugin lies in a node_modules folder, as Paseo installs it", () => {
+  // The plugin's box-mode/ and server/ under node_modules, where node strips no types from a .ts file.
+  const dir = mkdtempSync(join(tmpdir(), "pn07-installed-"));
+  const pkg = join(dir, "node_modules", "paseo-infisical-agent-vault");
+  cpSync(join(ROOT, "box-mode"), join(pkg, "box-mode"), { recursive: true });
+  cpSync(join(ROOT, "server"), join(pkg, "server"), { recursive: true });
+  const starter = join(dir, "box-enter");
+  writeFileSync(starter, "#!/bin/sh\nexit 0\n");
+  chmodSync(starter, 0o755);
+  const r = startWithEnv({ AGENT_VAULT_BOX_STARTER: starter }, join(pkg, "box-mode"));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "");
+  assert.ok(r.podmanArgs);
+  assert.equal(after(r.podmanArgs, "--box-starter"), starter);
+});
+
+test("starter: a check outside that fails prints its one line and nothing more", () => {
+  const r = startWithEnv(
+    { AGENT_VAULT_BOX_STARTER: "/usr/local/bin/box-enter" },
+    boxModeCopy("throw new Error('a stack trace\\nover lines');\n"),
+  );
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(
+    r.stderr,
+    "Box mode could not check the box starter /usr/local/bin/box-enter outside the namespace; it is not called hardened.\n",
+  );
+});

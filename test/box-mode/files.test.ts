@@ -6,12 +6,15 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { listAsBox, PASEO, STARTER, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const CLI_WRAPPER = join(ROOT, "box-mode", "paseo-cli.sh");
 const RACE_SAVES = 3000;
+/** The starter the unit names: root's, but the daemon's PATH holds the checkout's box-mode/bin, which is not. */
+const BOX_STARTER = "/usr/bin/true";
 
 let daemon: BoxDaemon | undefined;
 let project = "";
@@ -20,6 +23,8 @@ let outside = "";
 
 before(async () => {
   daemon = await startBoxDaemon("pn01", {
+    // A hardened starter named in the unit: only the daemon gets it, Paseo itself does nothing with it.
+    env: { AGENT_VAULT_BOX_STARTER: BOX_STARTER },
     // What the box wrote before the daemon starts: a private file, a link inside the project, a link out of it.
     box: (inBox, layout) => {
       inBox(
@@ -74,6 +79,31 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
   assert.equal(r.status, 78, r.stderr);
   assert.match(r.stderr, /^Box mode: PASEO_HOME .* lies in the data root .*; nothing was started\.$/m);
   inBox("rmdir /projects/p1/.paseo");
+});
+
+test("box mode: the daemon gets the box starter the unit names, and no hardened path the check outside did not find", () => {
+  assert.ok(daemon);
+  const { home } = daemon;
+  // The daemon's processes: each command line ends with `daemon run --home <home>`.
+  const tail = `\0daemon\0run\0--home\0${home}\0`;
+  const pids = readdirSync("/proc").filter((pid) => {
+    if (!/^[0-9]+$/.test(pid)) return false;
+    try {
+      const cmdline = readFileSync(`/proc/${pid}/cmdline`, "latin1");
+      return cmdline.endsWith(tail) && !cmdline.startsWith("podman") && !cmdline.includes("paseo-daemon");
+    } catch {
+      return false;
+    }
+  });
+  assert.ok(pids.length > 0, "no daemon process");
+  for (const pid of pids) {
+    // It runs as the box's uid: only root of the namespace may read its environment.
+    const r = spawnSync("podman", ["unshare", "cat", `/proc/${pid}/environ`], { encoding: "latin1" });
+    assert.equal(r.status, 0, r.stderr);
+    const env = r.stdout.split("\0");
+    assert.ok(env.includes(`AGENT_VAULT_BOX_STARTER=${BOX_STARTER}`), env.join(" "));
+    assert.equal(env.filter((line) => line.startsWith("AGENT_VAULT_BOX_STARTER_HARDENED=")).length, 0);
+  }
 });
 
 test("box mode: the explorer reads a 0600 file the box wrote", async () => {
