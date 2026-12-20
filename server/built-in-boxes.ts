@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
+import { JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
@@ -473,6 +474,9 @@ export class BuiltInBoxes {
         if (history !== null) await data.unlink(history.target, history.path);
       }
       await data.remove(this.recordPath(name));
+      // The box's lock goes with it (`server/box-lock.ts`): the files of sessions that are gone, and this job's own.
+      await data.removeTree(join(this.boxes, name, SESSIONS_FOLDER), () => !left.passed);
+      await data.remove(join(this.boxes, name, JOB_FILE));
       await data.removeFolder(join(this.boxes, name));
     } catch (error) {
       return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };

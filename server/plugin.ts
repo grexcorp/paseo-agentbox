@@ -55,6 +55,7 @@ import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
+import { boxStateFolder } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
@@ -262,7 +263,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
     log,
   });
-  const boxActions = new BoxActions({ command: boxCommand, builtIn: builtInBoxes, log, now });
+  const boxActions = new BoxActions({
+    command: boxCommand,
+    builtIn: builtInBoxes,
+    stateFolder: (name) => boxStateFolder(data, name),
+    log,
+    now,
+  });
   // The hardened starter, from the daemon's environment only; decides the wrap of every start of the launch hooks.
   const launchWrap = new LaunchWrap({ daemonEnv, log });
   const workspaces = new Map<string, WorkspaceInfo>();

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -7,6 +7,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
@@ -17,10 +18,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
+import { JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { BuiltInBoxes, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
+import { boxStateFolder } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { BOX_OPTIONS, CA_COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
@@ -108,6 +111,7 @@ function world(
   const actions = new BoxActions({
     command,
     builtIn,
+    stateFolder: (name) => boxStateFolder(data, name),
     log: (m) => logs.push(m),
     ...(timeoutMs === undefined ? {} : { timeoutMs: { new: timeoutMs, rm: timeoutMs, renew: timeoutMs } }),
   });
@@ -310,6 +314,54 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   const shop = w.project("shop");
   await w.act({ action: "new", name: "shop", project: "prj_shop" });
   assert.deepEqual(JSON.parse(readFileSync(w.record("shop"), "utf8")), { port: 47100, project: shop });
+});
+
+test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a session that is gone counts for nothing", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const sessions = join(w.dataDir, "boxes", "web", SESSIONS_FOLDER);
+  mkdirSync(sessions, { recursive: true });
+  // This test's own process stands for an own starter that holds the box.
+  writeFileSync(join(sessions, String(process.pid)), "");
+  w.podmanRuns();
+  for (const request of [
+    { action: "renew", name: "web" },
+    { action: "stop", name: "web" },
+    { action: "rm", name: "web", data: false },
+    { action: "rm", name: "web", data: true },
+  ]) {
+    const job = await w.act(request);
+    assert.deepEqual([job.state, job.reason], ["inUse", null], JSON.stringify(request));
+    assert.deepEqual(w.podmanRuns(), [], JSON.stringify(request));
+    assert.ok(!existsSync(join(w.dataDir, "boxes", "web", JOB_FILE)), "the job file goes with the job");
+  }
+  assert.ok(w.logs.includes(`box action: stop web: in use`), w.logs.join(" | "));
+  // Create Box and Start take nothing alone.
+  assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+  // A session whose process is gone: its file goes, and the job runs.
+  const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+  rmSync(join(sessions, String(process.pid)));
+  writeFileSync(join(sessions, gone.stdout), "");
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "stop", name: "web" })).state, "done");
+  assert.deepEqual(w.podmanRuns(), [["stop", containerName("web")]]);
+  assert.deepEqual(readdirSync(sessions), []);
+});
+
+test("B32: while Set Up Again runs, the box's job file names the daemon, so no own starter goes in; it goes with the job", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-build"), "gate");
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  const job = join(w.dataDir, "boxes", "web", JOB_FILE);
+  await until(() => existsSync(job), "the job file is written");
+  assert.equal(readFileSync(job, "utf8"), String(process.pid));
+  writeFileSync(join(w.run, "podman-build-go"), "");
+  await w.actions.settled();
+  assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
+  assert.ok(!existsSync(job));
 });
 
 test("B29: Delete Box without data removes only the container; Create Box again keeps the home and the port", async () => {
