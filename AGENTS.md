@@ -59,6 +59,8 @@ Paseo plugin "Agent Vault for Infisical".
   `code-review` and `mattpocock-skills:code-review` against the ticket and its spec. Then one round of fixes, then a
   check of the fixes by a fresh subagent (only the fixes and what they touch, [docs/review.md](docs/review.md)); only
   after that mark the pull request ready. No second review round.
+- A ticket built in a pull request becomes resolved only after that pull request is merged; until then it stays
+  ready-for-agent.
 - Commit at every green intermediate state.
 - Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh chat continues from it.
 
