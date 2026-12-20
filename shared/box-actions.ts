@@ -110,7 +110,7 @@ export function boxActionArgv(input: unknown): BoxActionPlan {
 
 /** Why an action was not started; the call answers at once either way. */
 export const BOX_ACTION_REFUSALS = [
-  /** The daemon's environment names no box command (not set, or not an absolute path). */
+  /** The daemon's environment names a box command that is not an absolute path. */
   "unavailable",
   /** The request is not one `boxActionArgv` accepts. */
   "invalid",

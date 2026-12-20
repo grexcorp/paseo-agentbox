@@ -95,8 +95,9 @@ variable to the daemon's unit and restart the daemon:
 Environment=AGENT_VAULT_BOX_COMMAND=/usr/local/bin/box
 ```
 
-Without the variable, or when the program fails, the tab says *No box overview on this host* and still shows
-the projects; the daemon log says why it failed.
+Without the variable the plugin uses its own Podman way instead ([Built-in boxes](#built-in-boxes-no-box-command)).
+When the program fails, or without the variable and without Podman, the tab says *No box overview on this host* and
+still shows the projects; the daemon log says why it failed (nothing when there is just no Podman).
 
 **How the program is called.** Each time the tab asks (when it opens, every minute while it is open, every 2
 seconds while one of its actions runs, and on *Refresh*), the daemon runs, at the same time:
@@ -215,6 +216,28 @@ once, and the tab follows the job in the box list. A box has at most one job at 
 once. A finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are
 kept, the oldest go first. The daemon log gets one line per
 finished job, with the action, the box and how it went.
+
+### Built-in boxes (no box command)
+
+Without `AGENT_VAULT_BOX_COMMAND` the plugin runs rootless Podman itself for the tab: `podman`, found on the
+daemon's `PATH` (with the variables above), never named by a setting, through the same check of its rights as a box
+command (the file and every `PATH` folder, see [What rights it needs](#box-overview-optional)), without a shell, in
+`/`, with the same time and output limits. The tab looks the same: the same states, sections, jobs and messages.
+
+- **Which containers are boxes.** Only a container with the label `paseo-agent-vault.box=NAME` whose one name is
+  `agent-vault-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
+  container is left alone and counted as skipped. The list runs
+  `podman ps --all --filter label=paseo-agent-vault.box --format json`.
+- **Up to date** means the box runs the plugin's own image. The plugin does not build it yet, so for now no box shows
+  as up to date.
+- **Stop** and **Start** run `podman stop agent-vault-NAME` and `podman start agent-vault-NAME`, as jobs with the
+  limits of [Actions](#actions). Podman's exit 0 is done, any other exit shows as refused; nothing Podman prints is
+  shown or logged. A running agent or terminal does not stop a *Stop* yet.
+- **Not yet:** *New Box*, *Create Box*, *Set Up Again*, *Delete Box* fail as *could not start* and run nothing.
+- **No profile and memory** block: the built-in way has no profiles.
+
+Without `podman` on the `PATH` the tab says *No box overview on this host*, with no log line. With
+`AGENT_VAULT_BOX_COMMAND` set, Podman is never run this way and the box command answers as before.
 
 ## Hardened starter (optional)
 

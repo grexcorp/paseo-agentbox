@@ -40,6 +40,11 @@ folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#box-overview-optional) lists, so no token, credential path or proxy variable reaches it. It can
 still read whatever the daemon user can, the plugin's credential files too, so name only a program you trust.
 
+Without the variable the plugin runs `podman` itself (the [built-in boxes](setup.md#built-in-boxes-no-box-command)),
+found on the `PATH` it hands on and held to the same check below, so no setting can make the daemon run another
+program. Its arguments are fixed: the list, and `stop` or `start` with the container name `agent-vault-NAME`, where
+`NAME` matches the box name pattern and so is never an option.
+
 <a id="box-command-check"></a>
 
 Before each run, for the list and for every action, the plugin checks who can change the program, so that no other

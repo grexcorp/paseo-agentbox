@@ -3,6 +3,7 @@ import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
+import { boxListFromPodman, PODMAN, podmanArgv } from "./podman-boxes";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
 export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
@@ -26,8 +27,12 @@ export function boxCommandEnv(daemonEnv: NodeJS.ProcessEnv): Record<string, stri
 /** Why the variable names no program to run, when it is set. */
 export const NOT_ABSOLUTE = `${BOX_COMMAND_VAR} is not an absolute path`;
 
-/** The program the variable names, or why there is none. */
-export type BoxProgram = { ok: true; path: string } | { ok: false; reason: "unset" | "notAbsolute" };
+/**
+ * Who answers: the program the variable names (`command`), the built-in Podman way when the variable is not set
+ * (`builtIn`, `server/podman-boxes.ts`), or nobody, because the variable names no absolute path.
+ */
+export type BoxProgram =
+  { ok: true; way: "command"; path: string } | { ok: true; way: "builtIn" } | { ok: false; reason: "notAbsolute" };
 
 /** What a run may take and read. */
 export interface RunLimits {
@@ -43,7 +48,10 @@ export interface RunLimits {
 
 /** Why a run gave no exit code. */
 export type RunFailure =
+  /** Nobody to run: the variable names no absolute path, or the built-in way finds no `podman` on the PATH. */
   | "unavailable"
+  /** The built-in way does not offer this argv (the profile list, an action not built yet): nothing started. */
+  | "notOffered"
   | "cannotStart"
   /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"
@@ -94,12 +102,12 @@ export class BoxCommand {
     return this.stopped;
   }
 
-  /** The program the daemon's environment names, if it is one to run. */
+  /** Who answers, from the daemon's environment: the box command it names, or the built-in Podman way without one. */
   program(): BoxProgram {
     const path = this.options.daemonEnv[BOX_COMMAND_VAR];
-    if (!path) return { ok: false, reason: "unset" };
+    if (!path) return { ok: true, way: "builtIn" };
     if (!isAbsolute(path)) return { ok: false, reason: "notAbsolute" };
-    return { ok: true, path };
+    return { ok: true, way: "command", path };
   }
 
   /** Kills the process group of every run under way; no run starts after it. */
@@ -113,18 +121,38 @@ export class BoxCommand {
     // Checked where the program starts: a run detached from the daemon must not begin once it stops.
     if (this.stopped) return Promise.resolve({ ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) });
     const program = this.program();
-    if (!program.ok) {
-      return Promise.resolve({
-        ok: false,
-        kind: "unavailable",
-        reason: outside(program.reason === "unset" ? `${BOX_COMMAND_VAR} is not set` : NOT_ABSOLUTE),
-      });
+    if (!program.ok) return Promise.resolve({ ok: false, kind: "unavailable", reason: outside(NOT_ABSOLUTE) });
+    if (program.way === "builtIn") return this.runPodman(argv, limits);
+    return this.start(program.path, argv, limits).then((end) => runResult(end, limits));
+  }
+
+  /**
+   * The built-in way: Podman's argv for `argv` (`server/podman-boxes.ts`), run as the box command is, and its answer in
+   * the box command's form. The list comes as the box command's list; an action ends 0 when Podman's did, else 1
+   * (refused), and nothing Podman printed is kept. Podman not on the PATH is `unavailable`.
+   */
+  private async runPodman(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
+    const podman = podmanArgv(argv);
+    if (podman === null) {
+      return { ok: false, kind: "notOffered", reason: logLine`the built-in way does not offer ${outside(argv[0])}` };
     }
+    const end = await this.start(PODMAN, podman, limits);
+    if (end.kind === "cannotStart" && end.code === "ENOENT") {
+      return { ok: false, kind: "unavailable", reason: logLine`${outside(PODMAN)} is not on the PATH` };
+    }
+    const result = runResult(end, limits);
+    if (!result.ok) return result;
+    if (argv[0] === "ls") return result.code === 0 ? { ...result, stdout: boxListFromPodman(result.stdout) } : result;
+    return { ok: true, code: result.code === 0 ? 0 : 1, stdout: "", stderr: "" };
+  }
+
+  /** Starts `program` with `argv` under the run's deadline, kept among the runs a stop kills; its end. */
+  private async start(program: string, argv: readonly string[], limits: RunLimits): Promise<GroupRunEnd> {
     // The run itself, its group and its pipes: server/child-run.ts. The group is killed at the deadline, at the
     // stop, at too much output of a list and at an error of the run, never after a normal end (B23).
     const deadline = this.lifetime.deadline(limits.timeoutMs);
     const run = runInGroup({
-      program: program.path,
+      program,
       argv,
       daemonEnv: this.options.daemonEnv,
       allowedEnv: ALLOWED_ENV,
@@ -135,11 +163,10 @@ export class BoxCommand {
       killGroup: "abnormal",
     });
     this.running.add(run.cancel);
-    return run.result.then((end) => {
-      this.running.delete(run.cancel);
-      deadline.release();
-      return runResult(end, limits);
-    });
+    const end = await run.result;
+    this.running.delete(run.cancel);
+    deadline.release();
+    return end;
   }
 }
 

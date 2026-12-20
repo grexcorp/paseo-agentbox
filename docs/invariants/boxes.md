@@ -1,9 +1,10 @@
 # Boxes
 
-Code: `shared/boxes.ts`, `shared/box-profiles.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
+Code: `shared/boxes.ts`, `shared/box-profiles.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
 
 The box overview and the box actions run the program named by `AGENT_VAULT_BOX_COMMAND` in the daemon's
-environment, started only in `server/box-command.ts`. Property tests of the box list, the profile list and the
+environment, started only in `server/box-command.ts`; without the variable, the built-in Podman way answers behind the
+same interface (B27). Property tests of the box list, the profile list and the
 join in `test/boxes.test.ts`; the lists and the `agent-vault.boxes` RPC in `test/box-source.test.ts`, against the
 programs in `test/fixtures/box-*.mjs`, one behavior each (`box-profiles.mjs` reads the behavior of its
 `profiles --json` from a file); the argv builder, the actions, their jobs and the
@@ -41,16 +42,16 @@ characters, written as URL parsing writes it; checking it again keeps it.
 
 ### B3
 
-Without the variable, with a path that is not absolute, a missing or not executable file, an exit other than 0, a
+Without the variable and without `podman` on the `PATH`, with a path that is not absolute, a missing or not executable file, an exit other than 0, a
 signal, a timeout, more than 1 MiB of output, output that is not JSON or not an array, the answer is "not available"
-with no profiles (`profiles` null), never an error; the log gets one line with the reason (none when the variable is not
-set; the profiles run, failing alike, adds none), and neither the log nor the answer holds any of the program's output.
+with no profiles (`profiles` null), never an error; the log gets one line with the reason (none when neither the variable
+nor `podman` is there; the profiles run, failing alike, adds none), and neither the log nor the answer holds any of the program's output.
 
 **Test:**
 
-- "B3: without the variable there is no box list, and nothing is run"
+- "B3: without the variable and without Podman on the PATH there is no box list, and nothing is run"
 - "B3: a box command that fails gives no box list, no error, and a log line without its output"
-- "boxes rpc: no box list without the variable; with a box command, its checked list"
+- "boxes rpc: no box list without the variable and without Podman; with a box command, its checked list"
 
 ### B4
 
@@ -70,7 +71,7 @@ program's `NODE_OPTIONS`, whatever the plugin hands on, so that a Node program r
 - "B4: the box command gets exactly ls --json and profiles --json, no shell, the root folder and only the allowed
   variables"
 - "B4: a box command's list comes back checked: valid boxes kept, the rest counted"
-- "boxes rpc: no box list without the variable; with a box command, its checked list"
+- "boxes rpc: no box list without the variable and without Podman; with a box command, its checked list"
 
 ### B5
 
@@ -179,14 +180,14 @@ any action but `rm`; any other well-formed request is accepted.
 
 An action, a profile or memory change too, runs exactly the program the variable names, with exactly the builder's argv,
 no shell (a path with spaces and shell characters runs as it is), in `/`, with only the variables of B4.
-A request the builder refuses, or a host without the variable or with a path that is not absolute, starts no program and
-no job.
+A request the builder refuses, or a variable with a path that is not absolute, starts no program and no job; without
+the variable the built-in Podman way runs the action (B27).
 
 **Test:**
 
 - "B12: an action runs the program the variable names with exactly the builder's argv, no shell, in /, with only the
   allowed variables"
-- "B12: a request the builder refuses, or a host without the program, starts nothing"
+- "B12: a request the builder refuses, or a box command that is no absolute path, starts nothing"
 
 ### B13
 
@@ -220,7 +221,8 @@ One log line per finished job; neither it, nor the call's answer, nor the job ho
 ### B15
 
 The action call answers at once (well before a slow program ends) with `ok` or `unavailable`, `invalid`, `busy`, `full`
-(`stopping` comes only from the jobs asked directly, see B16).
+(`stopping` comes only from the jobs asked directly, see B16); `unavailable` only for a variable that is not an
+absolute path.
 A box has at most one job under way and at most 4 run at once: a request for a box with a job under way is `busy`, any
 other past the 4 is `full`, and neither starts anything.
 The boxes answer lists each job under way and each that ended within 10 minutes, until the next job for its box replaces
@@ -231,7 +233,6 @@ it.
 - "B15: a second action for a box with a job under way is busy and starts nothing; past four at once, full"
 - "B15: a finished job stays visible for a while, or until the next job for its box"
 - "B15: the action call answers before a slow program ends; the boxes answer shows the job, then its outcome"
-- "B15: without the variable, the action call answers unavailable and runs nothing"
 
 ### B16
 
@@ -467,3 +468,31 @@ that answer in (LW4).
 
 The tests start the box fixtures and the stand-in for Paseo's CLI from copies in a fresh temp folder
 (`test/box-fixtures.ts`), since a checkout can lie in a folder group or others may write.
+
+### B27
+
+Without `AGENT_VAULT_BOX_COMMAND`, the built-in Podman way (`server/podman-boxes.ts`) answers behind the box command's
+interface (`server/box-command.ts`): the list and the actions do not see which way answered, and the jobs, their limits,
+B14's outcomes and B16's stop hold alike. The program is `podman`, a bare name looked up on the `PATH` of B4's
+variables and checked by B26 before each start, never named by a setting; no shell, in `/`, with B4's variables. The
+list runs exactly `ps --all --filter label=paseo-agent-vault.box --format json`; a container is a box when it carries
+that label and its one name is `agent-vault-<label value>`, and becomes an entry of B1's form with that name, Podman's
+state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`), no preview, no role, no profile and no memory;
+every other container is skipped and counted, and output that is not a JSON array fails as B3's. No profile list runs
+and `profiles` is null, without a log line. *Stop* and *Start* run exactly `stop` or `start` with the box's container
+name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. Every other action starts nothing
+and fails as *could not start*, until its own ticket builds it. Without `podman` on the `PATH` the list is "not
+available" without a log line and an action fails as *could not start*. With the variable set, `podman` is never run
+by this way.
+
+**Test:**
+
+- "B27: without a box command, the list is Podman's boxes in the box command's form, with no profiles and no log line"
+- "B27: without Podman on the PATH there is no box list and no log line; a Podman that fails gives one without its
+  output"
+- "B27: a Podman the program check refuses starts nothing, and the log names its path and why"
+- "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output"
+- "B27: what the built-in way does not offer yet fails as could not start and runs nothing; busy and full hold as for a
+  box command"
+- "B27: with a box command set, Podman is never run"
+- "B27: through the plugin, the boxes answer lists the built-in boxes and Stop runs as a job"
