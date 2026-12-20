@@ -51,6 +51,8 @@ Without a starter (the variable unset or empty) and without a box command, with 
 The box is the one of the project's folder (its last segment), made for that folder; the names are those of the
 plugin's list (`WRAP_ENV`, and Git's numbered entries up to their count) present in the start's final variables,
 never a value; the starter file is written anew before each start.
+As the box has none of the daemon's own variables, the session's Git entries there are numbered from 0, never after
+the daemon's `GIT_CONFIG_COUNT`.
 A start without a project (no workspace, one Paseo does not know, a project Paseo does not list), of a project without
 its box, from a folder outside the project's folder, or with an account name the account name rule refuses, starts
 nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no session is made.
@@ -64,7 +66,8 @@ With a box command, or without Podman on the PATH, nothing is wrapped; the setup
   project's box, the variables by name only", "LW3: in built-in mode a start without a project, or of a project
   without its box, starts nothing: one sentence, no session", "LW3: in built-in mode a start outside its project's
   folder, or with an account name the rule refuses, starts nothing", "LW3: with a box command, or without Podman on
-  the PATH, built-in mode wraps nothing" (`test/launch-wrap.test.ts`)
+  the PATH, built-in mode wraps nothing", "LW3: in built-in mode Git's entries are numbered from 0, as the box does
+  not have the daemon's own" (`test/launch-wrap.test.ts`)
 
 ### LW4
 

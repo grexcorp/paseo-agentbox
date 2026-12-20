@@ -6,7 +6,7 @@ import { errorCode, logLine, outside } from "./log-text";
 /*
  * The lock of a built-in box (spec S5, "What replaces `box-enter`": "Every session holds the box shared; *Set Up
  * Again*, *Stop*, *Delete* take it alone and answer 'is in use' otherwise; a start during such a job is refused").
- * Two kinds of files in the box's state folder (`boxStateFolder`, server/own-starter.ts), shared by the daemon and
+ * Two kinds of files in the box's state folder (`boxStateFolder`, server/built-in-boxes.ts), shared by the daemon and
  * every own starter, each a process of its own: `sessions/<pid>`, one per session the own starter holds, and `job`,
  * holding the pid of the daemon while one of those jobs runs. The own starter writes its session file first and then
  * reads `job`; a job writes `job` first and then reads the session files. Each writes before it reads, so of a start
