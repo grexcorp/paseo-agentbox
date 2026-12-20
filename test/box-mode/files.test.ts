@@ -33,21 +33,31 @@ let daemon: BoxDaemon | undefined;
 let project = "";
 let projects = "";
 let outside = "";
+let worktree = "";
+
+/** A worktree's working folder in Paseo's worktrees folder, where an agent of the project runs. */
+function worktreeOf(worktrees: string): string {
+  return join(worktrees, "abcd1234", "feature");
+}
 
 before(async () => {
   daemon = await startBoxDaemon("pn01", {
     // A hardened starter named in the unit: only the daemon gets it, Paseo itself does nothing with it.
     env: { AGENT_VAULT_BOX_STARTER: BOX_STARTER },
     boxHome: BOX_NAME,
-    // The history link as *Create Box* makes it in box mode (`historyLink` in server/built-in-boxes.ts): the daemon's
-    // `~/.claude/projects/<folder name>` (its HOME is PASEO_HOME) points into the box's home, with one transcript.
+    // The history links as *Create Box* and a start in a worktree make them in box mode (`historyLink` in
+    // server/built-in-boxes.ts): the daemon's `~/.claude/projects/<folder name>` (its HOME is PASEO_HOME) points into
+    // the box's home, with one transcript; one for the project folder, one for a worktree's working folder.
     files: (layout) => {
-      const slug = transcriptsSlug(layout.project);
-      const inHome = join(layout.boxHomes, BOX_NAME, ".claude", "projects", slug);
-      mkdirSync(inHome, { recursive: true });
-      writeFileSync(join(inHome, "s.jsonl"), "transcript\n");
       mkdirSync(join(layout.home, ".claude", "projects"), { recursive: true });
-      symlinkSync(inHome, join(layout.home, ".claude", "projects", slug));
+      for (const folder of [layout.project, worktreeOf(layout.worktrees)]) {
+        const slug = transcriptsSlug(folder);
+        const inHome = join(layout.boxHomes, BOX_NAME, ".claude", "projects", slug);
+        mkdirSync(inHome, { recursive: true });
+        writeFileSync(join(inHome, "s.jsonl"), "transcript\n");
+        symlinkSync(inHome, join(layout.home, ".claude", "projects", slug));
+      }
+      const slug = transcriptsSlug(layout.project);
       // Where the box's links below point: a transcript outside every data root, which must stay as it is.
       mkdirSync(join(layout.outside, "projects", slug), { recursive: true });
       writeFileSync(join(layout.outside, "projects", slug, "s.jsonl"), "outside\n");
@@ -68,6 +78,7 @@ before(async () => {
     },
   });
   ({ project, projects, outside } = daemon);
+  worktree = worktreeOf(daemon.worktrees);
 });
 
 after(async () => {
@@ -249,12 +260,16 @@ function slugOf(): string {
   return transcriptsSlug(project);
 }
 
-/** The daemon's history link for the project, and the transcripts' folder as the box sees it. */
-function history(): { link: string; inBox: string } {
+/**
+ * The daemon's history link for the project folder (or for `folder`, a worktree's working folder), and the
+ * transcripts' folder as the box sees it.
+ */
+function history(folder = project): { link: string; inBox: string } {
   assert.ok(daemon, "no daemon");
+  const slug = transcriptsSlug(folder);
   return {
-    link: join(daemon.home, ".claude", "projects", slugOf()),
-    inBox: `${BOX_HOME}/.claude/projects/${slugOf()}`,
+    link: join(daemon.home, ".claude", "projects", slug),
+    inBox: `${BOX_HOME}/.claude/projects/${slug}`,
   };
 }
 
@@ -270,27 +285,31 @@ function appendAsDaemon(path: string): { status: number | null; stdout: string; 
   return daemon.asDaemon(`printf 'rewind\\n' >> '${path}'`);
 }
 
-test("box mode: the daemon reads and appends to a transcript through the history link into the box's home", () => {
-  const { link, inBox: folder } = history();
-  const read = readAsDaemon(`${link}/s.jsonl`);
-  assert.equal(read.status, 0, read.stderr);
-  assert.equal(read.stdout, "transcript\n");
-  const appended = appendAsDaemon(`${link}/s.jsonl`);
-  assert.equal(appended.status, 0, appended.stderr);
-  assert.equal(inBox(`cat ${folder}/s.jsonl`), "transcript\nrewind\n");
+test("box mode: the daemon reads (a resume) and appends to (a rewind) a transcript through the history link into the box's home, of the project folder and of a worktree", () => {
+  for (const at of [project, worktree]) {
+    const { link, inBox: folder } = history(at);
+    const read = readAsDaemon(`${link}/s.jsonl`);
+    assert.equal(read.status, 0, read.stderr);
+    assert.equal(read.stdout, "transcript\n", at);
+    const appended = appendAsDaemon(`${link}/s.jsonl`);
+    assert.equal(appended.status, 0, appended.stderr);
+    assert.equal(inBox(`cat ${folder}/s.jsonl`), "transcript\nrewind\n", at);
+  }
 });
 
-test("box mode: a rewind's fork file, new beside the transcript, is made through the history link in the box's home as the box's user", () => {
-  const { link, inBox: folder } = history();
-  // The fork is a new `<session>.jsonl` beside the transcript, written with the same appendFile, which creates it
-  // (`projectFolderSessionStore` in @getpaseo/server's claude/rewind.js).
-  const fork = appendAsDaemon(`${link}/fork.jsonl`);
-  assert.equal(fork.status, 0, fork.stderr);
-  try {
-    assert.equal(inBox(`cat ${folder}/fork.jsonl`), "rewind\n");
-    assert.equal(inBox(`stat -c %u ${folder}/fork.jsonl`), inBox("id -u"));
-  } finally {
-    inBox(`rm -f ${folder}/fork.jsonl`);
+test("box mode: a rewind's fork file, new beside the transcript, is made through the history link in the box's home as the box's user, of the project folder and of a worktree", () => {
+  for (const at of [project, worktree]) {
+    const { link, inBox: folder } = history(at);
+    // The fork is a new `<session>.jsonl` beside the transcript, written with the same appendFile, which creates it
+    // (`projectFolderSessionStore` in @getpaseo/server's claude/rewind.js).
+    const fork = appendAsDaemon(`${link}/fork.jsonl`);
+    assert.equal(fork.status, 0, fork.stderr);
+    try {
+      assert.equal(inBox(`cat ${folder}/fork.jsonl`), "rewind\n", at);
+      assert.equal(inBox(`stat -c %u ${folder}/fork.jsonl`), inBox("id -u"), at);
+    } finally {
+      inBox(`rm -f ${folder}/fork.jsonl`);
+    }
   }
 });
 

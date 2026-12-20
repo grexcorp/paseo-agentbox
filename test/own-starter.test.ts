@@ -283,7 +283,7 @@ test("OS4: a starter whose parent is gone ends the session in the box", async ()
   assert.ok(b.runs().some((r) => r.argv[0] === "exec" && r.argv.at(-1) === "TERM"));
 });
 
-test("OS5: outside box mode the starter opens new transcripts in the box for reading while the session runs", async () => {
+test("OS5: outside box mode the starter opens the transcripts folder and new transcripts in the box for reading while the session runs", async () => {
   const b = box();
   const go = join(b.dir, "go");
   const inBox = "/home/node/.claude/projects/-p-shop";
@@ -302,9 +302,8 @@ test("OS5: outside box mode the starter opens new transcripts in the box for rea
     containerName("shop"),
     "find",
     "-P",
+    // The folder itself too: Claude makes a worktree's when it writes its first transcript there.
     inBox,
-    "-mindepth",
-    "1",
     "(",
     "!",
     "-perm",

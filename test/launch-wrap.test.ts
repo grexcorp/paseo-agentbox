@@ -1,6 +1,15 @@
 import { after, before, beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
@@ -33,6 +42,7 @@ import { WRAP_HOOKS, workspace } from "./fake-host";
 import { boxFixture, nodeFolder, podmanFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
 import { BUILT_IN_REFUSED, OWN_STARTER_SOURCE, wrapEnvNames } from "../server/own-starter";
 import { worktreesHash } from "../server/paseo-worktrees";
+import { transcriptsSlug } from "../server/built-in-boxes";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
@@ -575,6 +585,8 @@ test("LW5: without a starter and outside built-in mode the vault sets no wrap, s
 const BUILT_IN_ENV: NodeJS.ProcessEnv = {
   PATH: `${podmanFolder()}:${nodeFolder()}`,
   XDG_RUNTIME_DIR: mkdtempSync(join(tmpdir(), "av-lw-run-")),
+  // The daemon user's home, where the history links go: never the real one.
+  HOME: mkdtempSync(join(tmpdir(), "av-lw-home-")),
 };
 
 /** The project folder of ws-a in built-in mode, and its box's name. */
@@ -791,6 +803,34 @@ test("LW3: in built-in mode a start in a worktree runs in the box only in the wo
       JSON.stringify(box),
     );
   }
+});
+
+test("LW3: in built-in mode a start in a worktree links the history of its working folder into the box's home and opens that transcripts folder for reading", async (t) => {
+  const worktrees = "/paseo/worktrees/abcd1234";
+  const home = mkdtempSync(join(tmpdir(), "av-lw-home-"));
+  const { h, data } = builtIn(t, { env: { HOME: home } });
+  writeFileSync(join(data, "boxes", "a", "box.json"), JSON.stringify({ port: 47100, project: PROJECT, worktrees }));
+  for (const [hook, request] of [
+    ["agent.open.before", openRequest({ cwd: `${worktrees}/feature` })],
+    ["terminal.create.before", terminal({ cwd: `${worktrees}/feature` })],
+    ["command.run.before", command({ cwd: `${worktrees}/fix` })],
+  ] as const) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const slug = transcriptsSlug(request.cwd);
+    assert.equal(out.wrap[out.wrap.indexOf("--transcripts") + 1], `/home/node/.claude/projects/${slug}`, hook);
+    assert.equal(
+      readlinkSync(join(home, ".claude", "projects", slug)),
+      join(data, "boxes", "a", "home", ".claude", "projects", slug),
+      hook,
+    );
+  }
+  // A start in the project folder makes no link: Create Box made the project folder's.
+  const out = await h.runHook("terminal.create.before", { request: terminal() });
+  assert.equal(out.wrap[out.wrap.indexOf("--transcripts") + 1], "/home/node/.claude/projects/-projects-a");
+  assert.deepEqual(readdirSync(join(home, ".claude", "projects")).sort(), [
+    transcriptsSlug(`${worktrees}/feature`),
+    transcriptsSlug(`${worktrees}/fix`),
+  ]);
 });
 
 test("LW3: in built-in mode a worktree start while its box is missing takes the worktrees folder its creation mounts, and no other", async (t) => {

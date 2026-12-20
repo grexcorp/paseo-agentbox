@@ -1,16 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, open, readdir, readlink, rename, rm, rmdir, symlink, unlink } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { logLine, outside } from "./log-text";
+import { paseoHomeOf } from "./paseo-worktrees";
 import { RpcError } from "./stop";
 
 /**
  * The plugin's own folder. Paseo has no data folder API for plugins, so this sits next to
- * Paseo's plugin settings: `$PASEO_HOME/plugin-data/agent-vault`.
+ * Paseo's plugin settings: `$PASEO_HOME/plugin-data/agent-vault`, Paseo's home as Paseo resolves it (`paseoHomeOf`).
  */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(env.PASEO_HOME || join(homedir(), ".paseo"), "plugin-data", "agent-vault");
+  return join(paseoHomeOf(env), "plugin-data", "agent-vault");
 }
 
 /** Where writes land: the plugin's stop, which refuses them once it is over. */

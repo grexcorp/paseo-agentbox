@@ -158,6 +158,7 @@ function world(
     project,
     projects,
     image,
+    builtIn,
     actions,
     act,
     podmanRuns,
@@ -434,6 +435,65 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
     project: shop,
     worktrees: join(w.paseoHome, "worktrees", worktreesHash(shop)),
   });
+});
+
+test("B29: a start in a worktree links its history as the project folder's is linked, each time and idempotent, with the same checks", async () => {
+  const w = world();
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const worktree = join(w.paseoHome, "worktrees", worktreesHash(web), "feature");
+  const slug = transcriptsSlug(worktree);
+  // Where the box's Claude writes the worktree's transcripts, as the daemon user's history link points there.
+  const target = join(w.boxHome("web"), ".claude", "projects", slug);
+  for (let i = 0; i < 2; i++) {
+    await w.builtIn.linkHistory("web", worktree);
+    assert.equal(readlinkSync(w.historyLink(worktree)), target);
+  }
+  // The project folder's link stays as it is.
+  assert.equal(readlinkSync(w.historyLink(web)), join(w.boxHome("web"), ".claude", "projects", transcriptsSlug(web)));
+  assert.deepEqual(w.logs, ["box action: new web: done"]);
+
+  // Something else at its place (the user's own history of that folder) stays, with a log line.
+  const other = join(w.paseoHome, "worktrees", worktreesHash(web), "other");
+  mkdirSync(w.historyLink(other), { recursive: true });
+  writeFileSync(join(w.historyLink(other), "chat.jsonl"), "mine\n");
+  await w.builtIn.linkHistory("web", other);
+  assert.ok(lstatSync(w.historyLink(other)).isDirectory());
+  assert.equal(readFileSync(join(w.historyLink(other), "chat.jsonl"), "utf8"), "mine\n");
+  assert.ok(
+    w.logs.includes("box web: no history link for a worktree, something else is at its place"),
+    w.logs.join("\n"),
+  );
+
+  // A path whose name Claude would shorten gets no link.
+  const long = join(w.paseoHome, "worktrees", worktreesHash(web), "x".repeat(220));
+  await w.builtIn.linkHistory("web", long);
+  assert.ok(!existsSync(join(w.home, ".claude", "projects", transcriptsSlug(long))));
+  assert.ok(w.logs.includes("box web: no history link for a worktree, its path is too long"), w.logs.join("\n"));
+});
+
+test("B29: Delete Box with data removes every history link into the box's home, the worktrees' too, and no other", async () => {
+  const w = world();
+  const web = w.project("web");
+  const api = w.project("api");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  await w.act({ action: "new", name: "api", project: "prj_api" });
+  const trees = join(w.paseoHome, "worktrees", worktreesHash(web));
+  const worktrees = [join(trees, "feature"), join(trees, "fix", "web")];
+  for (const worktree of worktrees) await w.builtIn.linkHistory("web", worktree);
+  const apiTree = join(w.paseoHome, "worktrees", worktreesHash(api), "feature");
+  await w.builtIn.linkHistory("api", apiTree);
+  // A link of the user's own elsewhere and a folder of the user's own stay.
+  const projects = join(w.home, ".claude", "projects");
+  symlinkSync(join(w.root, "elsewhere"), join(projects, "-own-link"));
+  mkdirSync(join(projects, "-own-folder"));
+
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  for (const folder of [web, ...worktrees]) assert.ok(!isLink(w.historyLink(folder)), folder);
+  for (const folder of [api, apiTree]) assert.ok(lstatSync(w.historyLink(folder)).isSymbolicLink(), folder);
+  assert.equal(readlinkSync(join(projects, "-own-link")), join(w.root, "elsewhere"));
+  assert.ok(lstatSync(join(projects, "-own-folder")).isDirectory());
 });
 
 test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a session that is gone counts for nothing", async () => {
@@ -1533,3 +1593,12 @@ test("B33: Set Up Again of a box deleted without its data clears its missing mar
   assert.ok(v.podmanRuns().some((argv) => argv[0] === "run"));
   assert.ok(!existsSync(join(v.dataDir, "boxes", "web", CREATING_FILE)));
 });
+
+/** Whether `path` is a link, also one that leads nowhere. */
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}

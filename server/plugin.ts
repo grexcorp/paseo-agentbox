@@ -3,8 +3,7 @@ import type { Deadline } from "./deadline";
 import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { homedir, hostname } from "node:os";
-import { join } from "node:path";
+import { hostname } from "node:os";
 import type { PluginLaunchWrap, PluginServerContext } from "@getpaseo/plugin/server";
 import {
   boxActionRpc,
@@ -34,6 +33,7 @@ import {
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
 import { boxGroupsDefinition } from "../shared/box-groups";
+import { paseoHomeOf } from "./paseo-worktrees";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
 import { runConnectionTest, type ConnectionTestDeps } from "./connection-test";
@@ -128,9 +128,9 @@ export interface PluginDeps {
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
 export type TimeLimitPurpose = "start" | "stop" | "stop read";
 
-/** A stable name for this daemon: machine name plus a short hash of its Paseo home. */
+/** A stable name for this daemon: machine name plus a short hash of its Paseo home (as Paseo resolves it). */
 export function computeHostId(env: NodeJS.ProcessEnv = process.env): string {
-  const home = env.PASEO_HOME || join(homedir(), ".paseo");
+  const home = paseoHomeOf(env);
   let resolved = home;
   try {
     resolved = realpathSync(home);

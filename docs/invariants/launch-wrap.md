@@ -84,7 +84,8 @@ With a box command, or without Podman on the PATH, nothing is wrapped; the setup
   in the box only in the worktrees folder its box mounts, never in another one or above it, nor with a box that mounts
   none", "LW3: in built-in mode a worktree start while its box is missing takes the worktrees folder its creation
   mounts, and no other", "LW3: in built-in mode a worktree start while its box is missing starts nothing when the
-  worktrees folder cannot be made", "LW3: with a box command, or without Podman on
+  worktrees folder cannot be made", "LW3: in built-in mode a start in a worktree links the history of its working
+  folder into the box's home and opens that transcripts folder for reading", "LW3: with a box command, or without Podman on
   the PATH, built-in mode wraps nothing", "LW3: in built-in mode Git's entries are numbered from 0, as the box does
   not have the daemon's own" (`test/launch-wrap.test.ts`)
 
@@ -187,12 +188,14 @@ session's pid noted by the shell in the box), KILL after a grace.
 ### OS5
 
 Outside box mode, while the session runs, the own starter opens new transcripts in the box for reading: `find -P` on
-the project's transcripts folder in the box, `chmod o+rX` on what others cannot read (folders they cannot enter), run
+the transcripts folder of the start's working folder in the box (the project folder's; in a worktree the working
+folder's, once Claude makes it), the folder itself included, `chmod o+rX` on what others cannot read (folders they cannot enter), run
 in the box as its user, never from the host.
 
 **Test:**
 
-- "OS5: outside box mode the starter opens new transcripts in the box for reading while the session runs"
+- "OS5: outside box mode the starter opens the transcripts folder and new transcripts in the box for reading while the
+  session runs"
   (`test/own-starter.test.ts`)
 
 ### OS6

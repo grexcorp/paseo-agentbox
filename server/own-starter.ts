@@ -6,7 +6,7 @@ import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import { BOX_COMMAND_ENV } from "./box-command";
 import { BOX_ACTION_TIMEOUT_MS, type BoxActions } from "./box-actions";
 import { CREATE_MISSING, CREATING_FILE, creationMark, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
-import { boxStateFolder, transcriptsInBox, type BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
+import { boxStateFolder, inside, transcriptsInBox, type BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BOX_HOME, BOX_USER, boxHomesFolder, containerName, PODMAN, podmanOwnVariables } from "./podman-boxes";
@@ -35,7 +35,8 @@ import { RpcError } from "./stop";
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
  *    (TERM to its process group, KILL after a grace) and exits with the session's code. Its session file goes on
  *    every exit.
- * 5. Outside box mode, while the session runs, it opens new transcripts in the box for reading (`chmod o+rX` through
+ * 5. Outside box mode, while the session runs, it opens the transcripts folder of its working folder (the project
+ *    folder's, or a worktree's once Claude makes it) and new transcripts in the box for reading (`chmod o+rX` through
  *    `find -P`, in the box, never from the host), so the daemon user reads the history.
  */
 
@@ -99,7 +100,10 @@ export interface OwnStarterStart {
   workdir: string;
   /** The variable names (`wrapEnvNames`). */
   env: readonly string[];
-  /** The box's transcripts folder inside the box, outside box mode only; null otherwise. */
+  /**
+   * The box's transcripts folder inside the box, outside box mode only (the project folder's, or the working folder's
+   * in a worktree); null otherwise.
+   */
   transcripts: string | null;
   /** In box mode: Podman reaches the host user's service over `CONTAINER_HOST` (`podmanOwnVariables`). */
   containerHost: boolean;
@@ -360,7 +364,7 @@ if (transcripts !== null) {
     busy = true;
     const find = spawn(
       podman,
-      ["exec", "--user=" + BOX_USER, container, "find", "-P", transcripts, "-mindepth", "1",
+      ["exec", "--user=" + BOX_USER, container, "find", "-P", transcripts,
         "(", "!", "-perm", "-o=r", "-o", "-type", "d", "!", "-perm", "-o=x", ")",
         "-exec", "chmod", "o+rX", "{}", "+"],
       { env: podmanEnv, stdio: "ignore" },
@@ -407,7 +411,7 @@ export type FinishWrap = ((env: Readonly<Record<string, string>>) => PluginLaunc
 export interface OwnStarterOptions {
   data: DataFolder;
   daemonEnv: NodeJS.ProcessEnv;
-  boxes: Pick<BuiltInBoxes, "recordOf" | "worktreesFolder">;
+  boxes: Pick<BuiltInBoxes, "recordOf" | "worktreesFolder" | "linkHistory">;
   /** Starts the creation of a missing box, or joins the one under way (`BoxActions.ensure`). */
   create: BoxActions["ensure"];
   log: (line: LogText) => void;
@@ -453,10 +457,11 @@ export class OwnStarter {
     const record = await boxes.recordOf(box);
     const mark = await creationMark(state);
     const missing = record === null || mark === "missing";
-    if (folder !== null && !within(workdir, folder)) {
+    const inWorktree = folder !== null && workdir !== folder && !inside(workdir, folder);
+    if (inWorktree) {
       // A worktree of the project: only in the one folder the box mounts, never another one or above it.
       const worktrees = missing ? await boxes.worktreesFolder(folder) : record.worktrees;
-      if (worktrees === null || !within(workdir, worktrees))
+      if (worktrees === null || (workdir !== worktrees && !inside(workdir, worktrees)))
         return refuse(
           BUILT_IN_REFUSED.outside,
           logLine`${outside(start.cwd)} lies outside ${outside(folder)} and its worktrees folder`,
@@ -493,6 +498,8 @@ export class OwnStarter {
         );
       log(logLine`${outside(hook)}: the box ${outside(box)} is being created, the start waits for it`);
     }
+    // Claude keeps a worktree's transcripts under its working folder's name: Paseo finds them through this link.
+    if (inWorktree) await boxes.linkHistory(box, workdir);
     const script = join(data.dir, OWN_STARTER_FILE);
     try {
       await data.write(script, OWN_STARTER_SOURCE, 0o600);
@@ -507,7 +514,8 @@ export class OwnStarter {
       state,
       workdir,
       // In box mode the daemon owns the transcripts: nothing to open for it; the neutral box keeps none for Paseo.
-      transcripts: boxHomesFolder(daemonEnv) === null && folder !== null ? transcriptsInBox(folder) : null,
+      transcripts:
+        boxHomesFolder(daemonEnv) === null && folder !== null ? transcriptsInBox(inWorktree ? workdir : folder) : null,
       containerHost: podmanOwnVariables(daemonEnv).includes("CONTAINER_HOST"),
     };
     const finish = (env: Readonly<Record<string, string>>) => {
@@ -517,9 +525,4 @@ export class OwnStarter {
     };
     return Object.assign(finish, { inBox: true });
   }
-}
-
-/** Whether `path` is `folder` or lies in it; both resolved. */
-function within(path: string, folder: string): boolean {
-  return path === folder || path.startsWith(`${folder}/`);
 }

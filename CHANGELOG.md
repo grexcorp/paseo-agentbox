@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The plugin's data folder and host id take `PASEO_HOME` as Paseo resolves it: a leading `~` is the daemon's home,
+  and an empty one is taken as Paseo takes it. Before, such a value put the data folder somewhere Paseo does not
+  look.
 - Box mode: `setup.sh off` trusts nothing the daemon wrote in `PASEO_HOME` while box mode was on. `on` copies the
   whole `PASEO_HOME` into `~/.local/lib/paseo-box` first (and refuses when there is no room for it), and `off` moves
   `PASEO_HOME` as box mode left it aside whole, as `<PASEO_HOME>-box-mode-<date>-<random>`, and puts the copy back:
@@ -21,6 +24,8 @@
   without a project goes into the shared box `none`, made without a project folder. A box also mounts Paseo's
   worktrees folder of its project, so agents, terminals and setup and teardown commands in a worktree run in the box
   too; in box mode only when that folder lies in a data root. A box made before mounts none until *Set Up Again*.
+  Each start in a worktree links the chat history of its working folder, so Paseo shows, resumes and rewinds those
+  chats too; *Delete Box* with the chats removes every history link into the box's home.
   A start from a folder outside the project and that worktrees folder starts nothing (invariants LW3, OS1 to OS7,
   B29, B30, B32, B33). Without Podman on the PATH nothing changes.
 - Box mode: `box-mode/setup.sh on` sets up box mode in one call, as the host user and without root: it checks the
