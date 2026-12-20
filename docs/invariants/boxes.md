@@ -594,6 +594,18 @@ that ends otherwise ends the job `refused` and runs no later step; the job's lim
 and an error of the job's own ends it as *could not start*, never leaves it running.
 Nothing Podman prints is kept.
 
+In box mode (`AGENT_VAULT_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
+Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and
+outside box mode never; the box command never gets it. *Create Box*, and *Delete Box* with data, first check the box
+homes' folder: an absolute folder reached without links, neither the daemon's `HOME`, Paseo's home, the data folder
+nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes' folder out), nor in or above one; else the
+job ends as *could not start* with nothing made, removed or run. A project folder must lie inside a data root and
+not in the box homes' folder, else `no project folder`. The home is `<box homes>/<name>`, made by the daemon itself
+(0700); no `unshare` runs, no rights `exec`, and neither Paseo's uploads nor a CA file in Paseo's home, a data root or
+the box homes' folder is mounted (each with a log line), so no mount lies in or above Paseo's home. Delete with data
+runs only `rm --force --ignore agent-vault-<name>` and removes the home itself, following no link, read-only folders
+in it too, within the job's limit.
+
 **Test:**
 
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on
@@ -628,6 +640,26 @@ Nothing Podman prints is kept.
 - "B29: in the daemon user's home a project folder may lie anywhere but in a hidden folder directly in it"
   (`test/built-in-boxes.test.ts`)
 - "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
+  (`test/built-in-boxes.test.ts`)
+- "B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step;
+  Podman gets CONTAINER_HOST" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo's uploads nor a CA file in it"
+  (`test/built-in-boxes.test.ts`)
+- "B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare"
+  (`test/built-in-boxes.test.ts`)
+- "B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder
+  with nothing run" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: a box homes' folder that is no absolute folder reached without links, lies in or above Paseo's home
+  or another data root, makes nothing and runs nothing" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: Delete Box with data removes a home with read-only folders in it, as Go's module cache leaves them"
+  (`test/built-in-boxes.test.ts`)
+- "B29 box mode: Delete Box with data under a box homes' folder that is not one removes nothing and runs nothing"
+  (`test/built-in-boxes.test.ts`)
+- "B29 box mode: a CA file in a data root or in the box homes' folder is not mounted, as a box could change it"
+  (`test/built-in-boxes.test.ts`)
+- "B29 box mode: Set Up Again under a box homes' folder that names the projects' root mounts no project folder as the
+  home and runs nothing" (`test/built-in-boxes.test.ts`)
+- "B29: CONTAINER_HOST reaches the built-in Podman way only in box mode, and only as unix:// with an absolute path"
   (`test/built-in-boxes.test.ts`)
 - "B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays"
   (`test/boxes.view.test.ts`)

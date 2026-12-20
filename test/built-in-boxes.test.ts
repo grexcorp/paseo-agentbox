@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -39,15 +40,22 @@ const PATH = `${podmanFolder()}:${nodeFolder()}`;
 /** What the Podman stand-in prints on both outputs of every step but the list. */
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
 
-/** A host with one project folder `code/web`, Paseo's uploads, a CA file, and the daemon user's Git identity. */
+/**
+ * A host with one project folder `code/web`, Paseo's uploads, a CA file, and the daemon user's Git identity. In box
+ * mode (`boxMode`) as box mode's starter sets the daemon up: `code` and `box-homes` are data roots, `box-homes` is
+ * named as the box homes' folder, the daemon's `HOME` is Paseo's home, and `CONTAINER_HOST` names the Podman socket.
+ */
 function world(
   identity: { name?: string; email?: string } = { name: "Ada Example", email: "ada@example.com" },
   timeoutMs?: number,
+  boxMode = false,
 ) {
   const root = mkdtempSync(join(tmpdir(), "av-built-in-"));
   const run = join(root, "run");
-  const home = join(root, "home");
   const paseoHome = join(root, "paseo");
+  const home = boxMode ? paseoHome : join(root, "home");
+  const boxHomes = join(root, "box-homes");
+  if (boxMode) mkdirSync(boxHomes);
   const dataDir = join(root, "data");
   const ca = join(root, "ca.pem");
   for (const dir of [run, home, join(paseoHome, "uploads")]) mkdirSync(dir, { recursive: true });
@@ -70,6 +78,14 @@ function world(
     LANG: "C.UTF-8",
     HOME: home,
     PASEO_HOME: paseoHome,
+    ...(boxMode
+      ? {
+          AGENT_VAULT_BOX_HOMES: boxHomes,
+          // The data roots box mode's starter names: without the box homes' folder, which Paseo's git may not write.
+          BOX_MODE_GIT_ROOTS: `${join(root, "code")}\n`,
+          CONTAINER_HOST: `unix://${join(root, "podman.sock")}`,
+        }
+      : {}),
   };
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
@@ -108,13 +124,23 @@ function world(
     seen = all.length;
     return fresh;
   };
-  const boxHome = (name: string) => join(dataDir, "boxes", name, "home");
+  /** The `CONTAINER_HOST` every Podman start got so far, null where it got none. */
+  const podmanHosts = (): Array<string | null> => {
+    const file = join(run, "podman-runs");
+    if (!existsSync(file)) return [];
+    return readFileSync(file, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => (JSON.parse(line) as { env: Record<string, string> }).env.CONTAINER_HOST ?? null);
+  };
+  const boxHome = (name: string) => (boxMode ? join(boxHomes, name) : join(dataDir, "boxes", name, "home"));
   const record = (name: string) => join(dataDir, "boxes", name, "box.json");
   const historyLink = (folder: string) => join(home, ".claude", "projects", transcriptsSlug(folder));
   return {
     root,
     run,
     home,
+    boxHomes,
     paseoHome,
     dataDir,
     ca,
@@ -124,6 +150,7 @@ function world(
     actions,
     act,
     podmanRuns,
+    podmanHosts,
     logs,
     boxHome,
     record,
@@ -510,6 +537,244 @@ test("B29: in the daemon user's home a project folder may lie anywhere but in a 
   assert.deepEqual(w.podmanRuns(), []);
 });
 
+/** The sources of the `--volume` options of a `run`. */
+function volumeSources(run: readonly string[]): string[] {
+  return run.filter((a) => a.startsWith("--volume=")).map((a) => a.slice("--volume=".length).split(":")[0]!);
+}
+
+test("B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step; Podman gets CONTAINER_HOST", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  const home = join(w.boxHomes, "web");
+  const runs = w.podmanRuns();
+  assert.deepEqual(
+    runs.map((argv) => argv[0]),
+    ["image", "run"],
+  );
+  assert.ok(!runs.some((argv) => argv.includes("unshare")));
+  const run = runs[1]!;
+  assert.ok(run.includes(`--volume=${web}:${web}`));
+  assert.ok(run.includes(`--volume=${home}:/home/node`));
+  assert.ok(run.includes(`--volume=${w.ca}:${w.ca}:ro`));
+  assert.ok(run.includes("--publish=127.0.0.1:47100:47100"));
+  assert.ok(lstatSync(home).isDirectory());
+  assert.equal(
+    readFileSync(join(home, ".gitconfig"), "utf8"),
+    '[user]\n\tname = "Ada Example"\n\temail = "ada@example.com"\n',
+  );
+  // The history link in the daemon's HOME points at the box's transcripts folder; the record stays in the data folder.
+  const slug = transcriptsSlug(web);
+  assert.equal(readlinkSync(w.historyLink(web)), join(home, ".claude", "projects", slug));
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web });
+  assert.deepEqual(w.podmanHosts(), Array(2).fill(w.daemonEnv.CONTAINER_HOST));
+});
+
+test("B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo's uploads nor a CA file in it", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  // The CA the plugin fetched from the proxy lies in its data folder, inside Paseo's home.
+  const fetched = join(w.paseoHome, "plugin-data", "agent-vault", "proxy-ca.pem");
+  mkdirSync(join(fetched, ".."), { recursive: true });
+  writeFileSync(fetched, "not a real CA\n");
+  const data = new DataFolder(w.dataDir, { land: (write) => write() });
+  const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+  const logs: string[] = [];
+  const builtIn = new BuiltInBoxes({
+    image: new BoxImage({ command, data, log: () => undefined }),
+    command,
+    data,
+    daemonEnv: w.daemonEnv,
+    caFile: async () => fetched,
+    log: (m) => logs.push(m),
+  });
+  const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
+  assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" });
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run);
+  const sources = volumeSources(run);
+  assert.deepEqual(sources, [web, join(w.boxHomes, "web")]);
+  for (const source of sources) {
+    assert.ok(!source.startsWith(`${w.paseoHome}/`) && source !== w.paseoHome, `${source} lies in PASEO_HOME`);
+    assert.ok(!w.paseoHome.startsWith(`${source}/`), `${source} lies above PASEO_HOME`);
+  }
+  assert.ok(logs.includes("box new: no uploads folder to mount, boxes never mount Paseo's home in box mode"));
+  assert.ok(
+    logs.includes(
+      "box new: the proxy's CA file lies in Paseo's home or where a box can write, the box gets none in box mode",
+    ),
+  );
+});
+
+test("B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  const victim = join(w.root, "victim");
+  mkdirSync(victim);
+  writeFileSync(join(victim, "secret"), "keep\n");
+  symlinkSync(victim, join(w.boxHome("web"), "linked-folder"));
+  symlinkSync(join(victim, "secret"), join(w.boxHome("web"), "linked-file"));
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web")]]);
+  assert.ok(!existsSync(w.boxHome("web")));
+  assert.ok(existsSync(w.boxHomes));
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
+  assert.ok(!existsSync(w.historyLink(web)));
+  assert.equal(readFileSync(join(victim, "secret"), "utf8"), "keep\n");
+  assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
+  assert.deepEqual(w.podmanHosts(), Array(3).fill(w.daemonEnv.CONTAINER_HOST));
+});
+
+test("B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder with nothing run", async () => {
+  const w = world(undefined, undefined, true);
+  const outsideRoots = join(w.root, "elsewhere", "web");
+  mkdirSync(outsideRoots, { recursive: true });
+  const inHomes = join(w.boxHomes, "api");
+  mkdirSync(inHomes);
+  // A data root itself is no project folder: its last part is the box name, and the box would mount the whole root.
+  const code = join(w.root, "code");
+  mkdirSync(code);
+  w.projects.push(
+    { id: "prj_out", rootPath: outsideRoots },
+    { id: "prj_homes", rootPath: inHomes },
+    { id: "prj_root", rootPath: code },
+  );
+  for (const [name, project] of [
+    ["web", "prj_out"],
+    ["api", "prj_homes"],
+    ["code", "prj_root"],
+  ] as const) {
+    const job = await w.act({ action: "new", name, project });
+    assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], project);
+  }
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
+test("B29 box mode: a box homes' folder that is no absolute folder reached without links, lies in or above Paseo's home or another data root, makes nothing and runs nothing", async () => {
+  for (const which of [
+    "relative",
+    "missing",
+    "link",
+    "in-paseo",
+    "above-paseo",
+    "a-root",
+    "in-root",
+    "above-root",
+  ] as const) {
+    const w = world(undefined, undefined, true);
+    w.project("web");
+    const linked = join(w.root, "homes-link");
+    symlinkSync(w.boxHomes, linked);
+    const value = {
+      relative: "box-homes",
+      missing: join(w.root, "no-such"),
+      link: linked,
+      "in-paseo": join(w.paseoHome, "box-homes"),
+      "above-paseo": w.root,
+      // The data root of the projects itself, a folder in it, and a folder above another data root.
+      "a-root": join(w.root, "code"),
+      "in-root": join(w.root, "code", "homes"),
+      "above-root": w.boxHomes,
+    }[which];
+    if (which === "in-paseo" || which === "in-root") mkdirSync(value);
+    if (which === "above-root") {
+      mkdirSync(join(w.boxHomes, "more"));
+      w.daemonEnv.BOX_MODE_GIT_ROOTS = `${join(w.root, "code")}\n${join(w.boxHomes, "more")}\n`;
+    }
+    w.daemonEnv.AGENT_VAULT_BOX_HOMES = value;
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([job.state, job.reason], ["failed", "could not start"], which);
+    assert.deepEqual(w.podmanRuns(), [], which);
+    assert.ok(!existsSync(join(w.dataDir, "boxes")), which);
+  }
+});
+
+test("B29: CONTAINER_HOST reaches the built-in Podman way only in box mode, and only as unix:// with an absolute path", async () => {
+  const plain = world();
+  plain.daemonEnv.CONTAINER_HOST = `unix://${join(plain.root, "podman.sock")}`;
+  plain.project("web");
+  await plain.act({ action: "new", name: "web", project: "prj_web" });
+  assert.ok(plain.podmanHosts().length > 0);
+  assert.ok(plain.podmanHosts().every((host) => host === null));
+
+  for (const host of ["tcp://127.0.0.1:8080", "unix://podman.sock", "ssh://user@host/run/podman.sock", "unix://"]) {
+    const w = world(undefined, undefined, true);
+    w.daemonEnv.CONTAINER_HOST = host;
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.ok(w.podmanHosts().length > 0, host);
+    assert.ok(
+      w.podmanHosts().every((seen) => seen === null),
+      host,
+    );
+  }
+});
+
+test("B29 box mode: Delete Box with data removes a home with read-only folders in it, as Go's module cache leaves them", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const mod = join(w.boxHome("web"), "go", "pkg", "mod", "example.com", "m@v1");
+  mkdirSync(mod, { recursive: true });
+  writeFileSync(join(mod, "go.mod"), "module m\n");
+  for (const folder of [mod, join(mod, ".."), join(mod, "..", "..")]) chmodSync(folder, 0o555);
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.ok(!existsSync(w.boxHome("web")));
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
+});
+
+test("B29 box mode: Delete Box with data under a box homes' folder that is not one removes nothing and runs nothing", async () => {
+  const w = world(undefined, undefined, true);
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  // The variable now names the projects' data root: the "home" of web would be the project folder.
+  w.daemonEnv.AGENT_VAULT_BOX_HOMES = join(w.root, "code");
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["failed", "could not start"]);
+  assert.deepEqual(w.podmanRuns(), []);
+  assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
+  assert.ok(existsSync(join(w.boxHomes, "web")));
+  assert.ok(existsSync(w.record("web")));
+});
+
+test("B29 box mode: a CA file in a data root or in the box homes' folder is not mounted, as a box could change it", async () => {
+  for (const where of ["code", "box-homes"] as const) {
+    const w = world(undefined, undefined, true);
+    w.project("web");
+    const file = join(w.root, where, "ca.pem");
+    mkdirSync(join(w.root, where), { recursive: true });
+    writeFileSync(file, "not a real CA\n");
+    const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+    const data = new DataFolder(w.dataDir, { land: (write) => write() });
+    const logs: string[] = [];
+    const builtIn = new BuiltInBoxes({
+      image: new BoxImage({ command, data, log: () => undefined }),
+      command,
+      data,
+      daemonEnv: w.daemonEnv,
+      caFile: async () => file,
+      log: (m) => logs.push(m),
+    });
+    const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
+    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, where);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.ok(run, where);
+    assert.ok(!volumeSources(run).includes(file), where);
+    assert.ok(
+      logs.includes(
+        "box new: the proxy's CA file lies in Paseo's home or where a box can write, the box gets none in box mode",
+      ),
+      where,
+    );
+  }
+});
+
 /** Podman's build argv for the plugin's image, from `box-image/` of the data folder `dataDir`. */
 const buildArgv = (dataDir: string) => [
   "build",
@@ -674,4 +939,17 @@ test("B30: a Git value that cannot be read, or that the box would not take, leav
   assert.ok(
     w.logs.includes("box renew: the daemon user's Git user.name is not a value the box takes, the box keeps its own"),
   );
+});
+
+test("B29 box mode: Set Up Again under a box homes' folder that names the projects' root mounts no project folder as the home and runs nothing", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  // The variable now names the projects' data root: the "home" of web would be the project folder.
+  w.daemonEnv.AGENT_VAULT_BOX_HOMES = join(w.root, "code");
+  const job = await w.act({ action: "renew", name: "web" });
+  // The project folder now lies in the box homes' folder, which no project may.
+  assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
+  assert.deepEqual(w.podmanRuns(), []);
 });
