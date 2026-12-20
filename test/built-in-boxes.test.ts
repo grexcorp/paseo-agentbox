@@ -433,7 +433,7 @@ test("B29: in built-in mode a box is made only for a Paseo project: New Box with
     assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], `${name} ${project}`);
   }
   assert.deepEqual(w.podmanRuns(), []);
-  assert.ok(!existsSync(join(w.dataDir, "boxes")));
+  onlyMissingMarks(w.dataDir, ["api", "linked", "web"]);
 });
 
 test("B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own", async () => {
@@ -628,6 +628,19 @@ test("B29: in the daemon user's home a project folder may lie anywhere but in a 
   }
   assert.deepEqual(w.podmanRuns(), []);
 });
+
+/**
+ * Asserts that a creation that failed before any step made nothing in the data folder's `boxes/` but the creation mark
+ * of each of `names`, saying `missing` (invariant B33): no record, no home, no lock file.
+ */
+function onlyMissingMarks(dataDir: string, names: readonly string[]): void {
+  const boxes = join(dataDir, "boxes");
+  assert.deepEqual(readdirSync(boxes).sort(), [...names].sort());
+  for (const name of names) {
+    assert.deepEqual(readdirSync(join(boxes, name)), [CREATING_FILE], name);
+    assert.equal(readFileSync(join(boxes, name, CREATING_FILE), "utf8"), CREATE_MISSING, name);
+  }
+}
 
 /** The sources of the `--volume` options of a `run`. */
 function volumeSources(run: readonly string[]): string[] {
@@ -979,7 +992,7 @@ test("B29 box mode: a box homes' folder that is no absolute folder reached witho
     const job = await w.act({ action: "new", name: "web", project: "prj_web" });
     assert.deepEqual([job.state, job.reason], ["failed", "could not start"], which);
     assert.deepEqual(w.podmanRuns(), [], which);
-    assert.ok(!existsSync(join(w.dataDir, "boxes")), which);
+    onlyMissingMarks(w.dataDir, ["web"]);
   }
 });
 

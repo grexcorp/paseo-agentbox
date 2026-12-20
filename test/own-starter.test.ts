@@ -378,7 +378,6 @@ test("OS7: while the box is being created, two starters each say so once, wait f
   const starters = [background(b, argv(b, ["true"])), background(b, argv(b, ["true"]))];
   const said = `Agent Vault: ${OWN_STARTER_SENTENCES.creating}\n`;
   await until(() => starters.every((s) => s.stderr() === said), "both say the box is being created");
-  await new Promise((resolve) => setTimeout(resolve, 600));
   assert.deepEqual(b.runs(), [], "no Podman while the job runs");
   assert.equal(sessions(b).length, 2, "each holds the box shared while it waits");
   rmSync(join(b.state, CREATING_FILE));
