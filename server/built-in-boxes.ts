@@ -111,13 +111,20 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The daemon user's home, Paseo's home and the plugin's data folder, which no box may get, each with its links
-   * resolved (as written, normalized, when it is not there).
+   * Whether a box may get the project folder `project` (links resolved): never the daemon user's home, Paseo's home or
+   * the plugin's data folder, nor a folder above one; nothing inside Paseo's home or the data folder; inside the home
+   * nothing in a hidden folder directly in it (`~/.claude`, `~/.ssh`, `~/.config`, …), so `~/code/shop` may. Each own
+   * folder counts with its links resolved (as written, normalized, when it is not there).
    */
-  private async ownFolders(): Promise<string[]> {
+  private async mayHold(project: string): Promise<boolean> {
     const { daemonEnv, data } = this.options;
-    const folders = [daemonEnv.HOME || homedir(), this.paseoHome(), data.dir];
-    return Promise.all(folders.map((folder) => realpath(folder).catch(() => resolve(folder))));
+    const real = (folder: string) => realpath(folder).catch(() => resolve(folder));
+    const home = await real(daemonEnv.HOME || homedir());
+    const closed = await Promise.all([this.paseoHome(), data.dir].map(real));
+    const inside = (folder: string, outer: string) => folder.startsWith(`${outer}/`);
+    for (const own of [home, ...closed]) if (own === project || inside(own, project)) return false;
+    if (closed.some((own) => inside(project, own))) return false;
+    return !(inside(project, home) && project.slice(home.length + 1).startsWith("."));
   }
 
   /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
@@ -180,13 +187,7 @@ export class BuiltInBoxes {
     } catch {
       return noFolder("the project folder is not there");
     }
-    // Never the daemon user's own folders, one above them or one inside them, each as it really is (links resolved):
-    // the box would get them, and its user their owner.
-    for (const own of await this.ownFolders()) {
-      if (own === project || own.startsWith(`${project}/`) || project.startsWith(`${own}/`)) {
-        return noFolder("the project folder holds or lies in the daemon's own");
-      }
-    }
+    if (!(await this.mayHold(project))) return noFolder("the project folder holds or lies in the daemon's own");
 
     // Without the image no box can run: nothing is given to the box's user then.
     const image = await this.step(podmanImageExistsArgv(), left);

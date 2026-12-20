@@ -472,3 +472,26 @@ test("B29: the daemon's own folders count as they really are: a home reached thr
     assert.deepEqual(w.podmanRuns(), [], which);
   }
 });
+
+test("B29: in the daemon user's home a project folder may lie anywhere but in a hidden folder directly in it", async () => {
+  const w = world();
+  const shop = join(w.home, "code", "shop");
+  mkdirSync(shop, { recursive: true });
+  w.projects.push({ id: "prj_shop", rootPath: shop });
+  assert.equal((await w.act({ action: "new", name: "shop", project: "prj_shop" })).state, "done");
+
+  const hidden = join(w.home, ".config", "tool", "web");
+  mkdirSync(hidden, { recursive: true });
+  // A folder below a hidden one, and a link into it (a hidden folder itself has no box name).
+  symlinkSync(hidden, join(w.home, "web"));
+  w.projects.push({ id: "prj_hidden", rootPath: hidden }, { id: "prj_link", rootPath: join(w.home, "web") });
+  w.podmanRuns();
+  for (const [name, project] of [
+    ["web", "prj_hidden"],
+    ["web", "prj_link"],
+  ] as const) {
+    const job = await w.act({ action: "new", name, project });
+    assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], project);
+  }
+  assert.deepEqual(w.podmanRuns(), []);
+});

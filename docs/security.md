@@ -53,7 +53,8 @@ trustworthy as those sources.
 *Create Box* in built-in mode takes a Paseo project id with the box name; the id is only looked up in Paseo's own
 project list and never reaches a program. The box gets exactly that project's folder, reached without links, as its
 own mount point, and every other path and option is the plugin's (invariant B29). A project folder that is the daemon
-user's home, Paseo's home or the plugin's data folder, or lies above one, is refused. Owners change once, when the box
+user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home or the data folder,
+or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. Owners change once, when the box
 is made and only once its image is there: the box's home and the project folder, each while it is still the daemon
 user's, go to the box's user, recursively but without following a link (`chown -R -P -h`). After that the plugin changes no owner and no rights in a box's
 folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the

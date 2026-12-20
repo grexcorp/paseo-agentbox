@@ -564,8 +564,9 @@ Creating and deleting a box in built-in mode (`server/built-in-boxes.ts`, Podman
 `server/podman-boxes.ts`), through B27's runner. A `new` without `project` is refused at once (`noProject`); a box
 command never gets the project. The job looks the id up in Paseo's project list: a project that is not there, whose
 folder's last part is not the box name, that is reached through a link, is no folder or holds `:`, `,` or a control
-character, or that is the daemon user's home, Paseo's home or the plugin's data folder or lies above one, fails as
-`no project folder` with nothing run. Then, in this order: exactly `image exists <image>` (a missing image ends the
+character, or that (links resolved, the own folders too) is the daemon user's home, Paseo's home or the plugin's data
+folder or lies above one, lies inside Paseo's home or the data folder, or lies in a hidden folder directly in the
+home, fails as `no project folder` with nothing run. Then, in this order: exactly `image exists <image>` (a missing image ends the
 job `refused` before any owner changes), a preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
@@ -613,6 +614,10 @@ Nothing Podman prints is kept.
   (`test/built-in-boxes.test.ts`)
 - "B29: a project folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one,
   fails as no project folder with nothing run" (`test/built-in-boxes.test.ts`)
+- "B29: the daemon's own folders count as they really are: a home reached through a link, and a project folder inside
+  an own folder, fail as no project folder" (`test/built-in-boxes.test.ts`)
+- "B29: in the daemon user's home a project folder may lie anywhere but in a hidden folder directly in it"
+  (`test/built-in-boxes.test.ts`)
 - "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
   (`test/built-in-boxes.test.ts`)
 - "B29: in built-in mode, Delete's option names the box's chats and settings and says the project folder stays"
