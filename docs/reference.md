@@ -139,7 +139,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
   ([Setup](setup.md#built-in-boxes-no-box-command)).
 - `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port and its
-  project folder) and its home, which belongs to the box's user (invariant B29).
+  project folder) and its home, which belongs to the box's user (invariant B29). In box mode the home lies in the
+  box homes' folder instead ([Setup](setup.md#box-mode-built-in-boxes)).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`: the last usage checks of each Claude account (shares, reset times, error kinds), the
   agents moved to another account and the switch log; no text and no token (see

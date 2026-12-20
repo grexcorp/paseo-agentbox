@@ -68,6 +68,15 @@ The history link is a boundary of Stage 1, as on agentbox: the daemon user's `~/
 points into the box's home, which the box's user owns, so the box can put a link of its own there, and Paseo then
 reads (and on a rewind writes) where that link points, as the daemon user.
 
+In box mode ([Setup](setup.md#box-mode-built-in-boxes)) the boxes' homes lie in a data root of their own, outside
+`PASEO_HOME`, and no box mounts anything in `PASEO_HOME` (neither Paseo's uploads nor a CA file there), so no box
+reaches the daemon's configuration or the plugin's data. A project folder outside the data roots, or in the box
+homes' folder (another box's home), is refused. The daemon is the boxes' user: no owner changes, and it removes a home
+itself, following no link. The starter mounts the box homes' folder, as every data root, with `nosymfollow` for the
+daemon, so a link the box puts into its home is not followed by Paseo either: there the boundary of the history
+link above is closed. Only the plugin's own Podman calls get `CONTAINER_HOST`, and only as a `unix://` path; the box
+command never gets it from the plugin.
+
 <a id="box-command-check"></a>
 
 Before each run, for the list and for every action, the plugin checks who can change the program, so that no other

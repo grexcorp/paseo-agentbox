@@ -493,10 +493,45 @@ It prints one sentence, exits 78 and starts nothing, and leaves the socket as it
 path, no socket, a link, in a data root, in a folder others may write or below one that is neither root's nor yours
 alone, when it belongs to neither you nor the boxes' user, or when the boxes' user cannot reach it.
 
-**The contract for a box command and a starter.** The plugin does not pass `CONTAINER_HOST` on: the box command gets
-only the variables [Box overview](#box-overview-optional) lists. In box mode a box command, and a starter a terminal
+**The contract for a box command and a starter.** The plugin does not pass `CONTAINER_HOST` on to them: the box
+command gets only the variables [Box overview](#box-overview-optional) lists. Only the plugin's own Podman calls get
+it ([Box mode: built-in boxes](#box-mode-built-in-boxes)). In box mode a box command, and a starter a terminal
 or an agent runs through, sets `CONTAINER_HOST=unix://<socket>` itself, with the same path the starter was given.
 Through the socket, `podman exec` with input and with a terminal works, so does `podman start` of a stopped box.
 `podman unshare` does not work over the socket. Files of a box the daemon owns already and changes directly; what
 must belong to you is done by a short helper container over the socket (`podman run --rm`: uid 0 in the container is
 you).
+
+## Box mode: built-in boxes
+
+Without a box command, the [built-in boxes](#built-in-boxes-no-box-command) work in box mode too, with these
+differences. Start box mode's starter with one more data root for the boxes' homes and name it:
+
+```bash
+paseo-daemon.sh --home <PASEO_HOME> --root <projects> --root <box homes> --box-homes <box homes> ...
+```
+
+The starter refuses (exit 78, one sentence, nothing started) a `--box-homes` that is not also a `--root`, is given
+twice, or lies in or above `PASEO_HOME` (the daemon's `HOME` in box mode). It passes the folder on to the daemon as
+`AGENT_VAULT_BOX_HOMES`; by that variable the plugin knows it runs in box mode. Without `--box-homes` the plugin does
+not know it and *Create Box* fails, as the daemon cannot run Podman itself.
+
+- **Podman.** The plugin's own Podman calls get `CONTAINER_HOST` from the daemon's environment, only in box mode and
+  only as `unix://` with an absolute path, so the box list, the actions and the image build go over the socket
+  ([Box mode: Podman over its socket](#box-mode-podman-over-its-socket)). Outside box mode they never get it.
+- **The project folder** must lie in a data root (not be one), and not in the box homes' folder; else *Create Box*
+  fails as *no project folder*. The other rules for the folder stay.
+- **The box's home** is `<box homes>/<name>`, not in the plugin's data folder: boxes never mount anything in
+  `PASEO_HOME`. The daemon makes it itself (mode 700) and, with *Also delete the box's chats and settings*, removes
+  it itself, following no link; the starter mounts the data roots so that the daemon follows no link there at all.
+  No `podman unshare` runs, which does not work over the socket and is not needed: the daemon is the boxes' user, so
+  what it makes is the box's already, and the project folder's owner stays as it is. The record with the preview
+  port stays in the plugin's data folder.
+- **No rights step.** The daemon reads the box's transcripts as their owner: the box's `podman exec` that sets 711
+  and 755 does not run.
+- **Chat history.** The link `~/.claude/projects/<folder name>` lies in the daemon's `HOME` (`PASEO_HOME` in box
+  mode) and points into the box's home, as outside box mode.
+- **Not mounted:** Paseo's `uploads` folder, and a proxy CA file that lies in `PASEO_HOME` (the CA the plugin
+  fetched from the proxy lies in its data folder there), each with a line in the daemon log. A CA file named in the
+  settings outside `PASEO_HOME` is mounted as before. Files you attach in the app therefore do not reach a box in
+  box mode.

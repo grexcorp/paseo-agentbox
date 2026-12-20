@@ -282,8 +282,8 @@ names nothing hardened, and the daemon starts.
   starter, and a check that cannot run calls nothing hardened", "starter: the check outside runs also where the plugin
   lies in a node_modules folder, as Paseo installs it", "starter: a check outside that fails prints its one line and
   nothing more" in `test/box-mode-starter.test.ts`
-- "box mode: the daemon gets the box starter the unit names, and no hardened path the check outside did not find" in
-  `test/box-mode/files.test.ts`
+- "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
+  box homes' folder" in `test/box-mode/files.test.ts`
 
 ### BM16
 
@@ -336,3 +336,23 @@ user's unit with memory and task limits.
   `test/box-mode-starter.test.ts`
 - "box mode update: the updater runs as a unit with memory and task limits, its socket only the boxes' uid reaches" in
   `test/box-mode/paseo-update.test.ts`
+
+### BM18
+
+The box homes' folder (`--box-homes`, docs/setup.md, "Box mode: built-in boxes") reaches the daemon as
+`AGENT_VAULT_BOX_HOMES` only when it is one of the data roots (`--root`), so it is mounted with `nosymfollow` and
+`noexec` for the daemon, given once, and neither `PASEO_HOME` nor in or above it; else the starter prints one
+sentence, exits 78 and starts nothing. Without `--box-homes` the daemon gets no such variable.
+
+**Test:**
+
+- "starter: --box-homes, one of its data roots, reaches the daemon's half in the namespace", "starter: without
+  --box-homes no box homes' folder reaches the daemon's half", "starter: a --box-homes that is no data root refuses
+  the start with its sentence, nothing started", "starter: a --box-homes that is the parent of a data root refuses
+  the start with its sentence, nothing started", "starter: a --box-homes given twice refuses the start with its
+  sentence, nothing started", "starter: a --box-homes that is Paseo's home itself refuses the start with its
+  sentence, nothing started", "starter: a --box-homes that is in Paseo's home refuses the start with its sentence,
+  nothing started", "starter: a --box-homes that is above Paseo's home refuses the start with its sentence, nothing
+  started" in `test/box-mode-starter.test.ts`
+- "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
+  box homes' folder" in `test/box-mode/files.test.ts`
