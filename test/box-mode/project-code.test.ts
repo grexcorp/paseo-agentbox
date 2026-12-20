@@ -1,8 +1,10 @@
 // Box mode: nothing from a project runs in the daemon. Paseo starts some programs a project names without any hook:
 // `worktree.servicePorts.portScript` from `paseo.json` when a service starts, Claude Code or Codex when the app lists
 // a draft's slash commands or controls, and its built-in plugin `worktree-include` copies files the project names
-// into a new worktree. The starter mounts the data roots `noexec` and `nosymfollow` for the daemon, and the provider
-// commands in Paseo's config are the way into the box. The real daemon in a real rootless Podman box, spoken to with
+// into a new worktree. Box mode runs only a Paseo patched so that a port script runs only behind a plugin's wrap (here
+// no plugin gives one, so every port script is refused; with a wrap: test/box-mode/portscript.test.ts), the starter
+// mounts the data roots `noexec` and `nosymfollow` for the daemon, and the provider commands in Paseo's config are the
+// way into the box. The real daemon in a real rootless Podman box, spoken to with
 // Paseo's own client (test/box-mode/daemon.ts has the setup). Not part of `npm test`: `npm run test:box-mode`, and
 // CI's job `box-mode`.
 //
@@ -24,6 +26,8 @@ import { BOX_USER, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout 
 const IDENTITY = ["-c", "user.name=Box", "-c", "user.email=box@example.com"];
 /** How long the box entry's record may take to show up: podman's first call through the socket included. */
 const ENTER_MS = 60_000;
+/** What the patched Paseo answers to a port script while no plugin gives a wrap (box-mode/apply-patch.mjs). */
+const WRAP_REFUSED = /a port script runs only behind a plugin's launch wrap/;
 
 let daemon: BoxDaemon | undefined;
 let layout: Layout | undefined;
@@ -183,14 +187,14 @@ after(async () => {
   await daemon?.stop();
 });
 
-test("box mode project code: a service whose portScript is the project's own program fails visibly, and the program never runs", async () => {
+test("box mode project code: a service whose portScript is the project's own program is refused, and the program never runs", async () => {
   const workspaceId = await workspaceOf(at("svc"));
   const started = await c().startWorkspaceScriptWithStatus(workspaceId, "web");
-  assert.notEqual(started.error, null, JSON.stringify(started));
+  assert.match(String(started.error), WRAP_REFUSED, JSON.stringify(started));
   assert.deepEqual(markers("port"), []);
 });
 
-test("box mode project code: in a new worktree, a service whose portScript is the worktree's own program fails visibly, and the program never runs", async () => {
+test("box mode project code: in a new worktree, a service whose portScript is the worktree's own program is refused, and the program never runs", async () => {
   const created = await c().createPaseoWorktree({ cwd: at("svc"), worktreeSlug: "svc-wt" });
   assert.equal(created.error, null, JSON.stringify(created));
   assert.ok(created.workspace, JSON.stringify(created));
@@ -200,22 +204,16 @@ test("box mode project code: in a new worktree, a service whose portScript is th
       .includes("port.sh"),
   );
   const started = await c().startWorkspaceScriptWithStatus(created.workspace.id, "web");
-  assert.notEqual(started.error, null, JSON.stringify(started));
+  assert.match(String(started.error), WRAP_REFUSED, JSON.stringify(started));
   assert.deepEqual(markers("port"), []);
 });
 
-// Known open case (docs/security.md, "Box mode: what a project names"): noexec does not stop an interpreter reading a
-// file, and the box can still write paseo.json. It runs and reports, but does not fail the run, until a way is chosen.
-test(
-  "box mode project code: a service whose portScript is the shell does not run the project's file named like the service",
-  { todo: "open: an interpreter as portScript runs a file the box wrote in the daemon (PN05)" },
-  async () => {
-    const workspaceId = await workspaceOf(at("interp"));
-    const started = await c().startWorkspaceScriptWithStatus(workspaceId, "evil");
-    assert.notEqual(started.error, null, JSON.stringify(started));
-    assert.deepEqual(markers("interp"), []);
-  },
-);
+test("box mode project code: a service whose portScript is the shell is refused, and the project's file named like the service never runs", async () => {
+  const workspaceId = await workspaceOf(at("interp"));
+  const started = await c().startWorkspaceScriptWithStatus(workspaceId, "evil");
+  assert.match(String(started.error), WRAP_REFUSED, JSON.stringify(started));
+  assert.deepEqual(markers("interp"), []);
+});
 
 test("box mode project code: listing a draft's slash commands and controls enters the box, and no project hook or MCP server runs in the daemon", async () => {
   const hooked = at("hooked");
