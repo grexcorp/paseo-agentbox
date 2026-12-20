@@ -45,18 +45,20 @@ const TEXTS: Record<OwnFile, string> = {
 for (const file of Object.keys(OWN_FILES) as OwnFile[]) {
   test(`B76 box mode: a ${OPTIONS[file]} the boxes' uid owns refuses the start with exit 78, nothing started`, async () => {
     const path = boxOwned(TEXTS[file]);
-    await assert.rejects(
-      startBoxDaemon(`b76-owner-${file.toLowerCase()}`, { starterArgs: [OPTIONS[file], path] }),
-      (error: Error) => {
-        assert.match(error.message, /the starter exited 78 before the daemon answered/);
-        assert.ok(
-          error.message.includes(
-            `Box mode: ${OPTIONS[file]} ${path} is not root's or the host user's alone to change; nothing was started.`,
-          ),
-          error.message,
-        );
-        return true;
-      },
+    let output = "";
+    try {
+      const daemon = await startBoxDaemon(`b76-owner-${file.toLowerCase()}`, { starterArgs: [OPTIONS[file], path] });
+      // A starter that lets it through: the daemon goes at once, so the run never waits on it.
+      await daemon.stop();
+    } catch (error) {
+      output = (error as Error).message;
+    }
+    assert.match(output, /the starter exited 78 before the daemon answered/, "the daemon started");
+    assert.ok(
+      output.includes(
+        `Box mode: ${OPTIONS[file]} ${path} is not root's or the host user's alone to change; nothing was started.`,
+      ),
+      output,
     );
   });
 
