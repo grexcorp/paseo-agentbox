@@ -572,8 +572,7 @@ In box mode in built-in mode (neither a box starter nor a box command named, Pod
 plugin itself as the daemon's plugin, the first agent of a project creates the project's built-in box over the Podman
 socket and runs in it behind the plugin's own starter, as the box's user; a terminal and a legitimate `portScript` run
 in that box the same way, and a `portScript` of an interpreter with a project file named like the service does not run
-in the daemon. BM23 holds the same with a hardened
-starter.
+in the daemon. BM23 holds the same with a hardened starter.
 
 **Test:**
 
