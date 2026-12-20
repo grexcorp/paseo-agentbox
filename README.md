@@ -64,9 +64,12 @@ actions, *Set Up Again* and *Delete Box*. It also changes a box's profile (*Stan
 and its memory (4, 6, 8 or 10 GB); either change sets the box up again: its files and chats stay, programs
 installed inside it are removed. *New Box* makes a box for a folder still to come. Own groups sort the list into
 sections, like folders, that can be folded away; they change only the list, never a box. A program the daemon's
-environment names lists and manages the boxes; without one, the tab is off;
-[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#box-overview-optional)
-has the contract.
+environment names lists and manages the boxes
+([Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#box-overview-optional) has the
+contract); without one, the plugin lists its own rootless Podman boxes and builds their image from its own
+Containerfile after asking
+([Built-in boxes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#built-in-boxes-no-box-command)).
+In the plugin's image, Claude Code and Codex are tested; other providers are untested.
 
 ## Paseo CLI in box mode
 

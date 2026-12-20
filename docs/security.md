@@ -43,7 +43,10 @@ still read whatever the daemon user can, the plugin's credential files too, so n
 Without the variable the plugin runs `podman` itself (the [built-in boxes](setup.md#built-in-boxes-no-box-command)),
 found on the `PATH` it hands on and held to the same check below, so no setting can make the daemon run another
 program. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
-(invariant B27).
+(invariant B27). The image build takes no input from the request: the Containerfile is part of the plugin, written
+into the plugin's data folder, and Podman's arguments are fixed, with the data folder as an absolute path (invariant
+B28). It downloads the base system and the tools from Docker Hub and npm at build time; the image is only as
+trustworthy as those sources.
 
 <a id="box-command-check"></a>
 
