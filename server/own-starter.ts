@@ -95,7 +95,7 @@ export interface OwnStarterStart {
   box: string;
   /** The box's state folder (`boxStateFolder`). */
   state: string;
-  /** The request's working folder, inside the project folder (mounted on itself in the box). */
+  /** The request's working folder, inside the project folder or its worktrees folder (each mounted on itself). */
   workdir: string;
   /** The variable names (`wrapEnvNames`). */
   env: readonly string[];
@@ -382,7 +382,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   otherBox: logLine`Agent Vault: the box of this name was made for another project folder, so nothing starts.`,
   busy: logLine`Agent Vault: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
   notCreated: logLine`Agent Vault: the box could not be created, so nothing starts. The daemon log says why.`,
-  outside: logLine`Agent Vault: this start's folder lies outside its project, so it can't run in the project's box.`,
+  outside: logLine`Agent Vault: this start's folder lies outside its project and its worktrees, so it can't run in the project's box.`,
   podman: logLine`Agent Vault: Podman did not pass the check, so nothing starts. The daemon log says why.`,
   account: logLine`Agent Vault: the Claude account name is not one the plugin takes, so nothing starts.`,
   failed: logLine`Agent Vault: the box start could not be prepared, so nothing starts. The daemon log says why.`,
@@ -407,7 +407,7 @@ export type FinishWrap = ((env: Readonly<Record<string, string>>) => PluginLaunc
 export interface OwnStarterOptions {
   data: DataFolder;
   daemonEnv: NodeJS.ProcessEnv;
-  boxes: Pick<BuiltInBoxes, "recordOf">;
+  boxes: Pick<BuiltInBoxes, "recordOf" | "worktreesFolder">;
   /** Starts the creation of a missing box, or joins the one under way (`BoxActions.ensure`). */
   create: BoxActions["ensure"];
   log: (line: LogText) => void;
@@ -425,7 +425,8 @@ export class OwnStarter {
 
   /**
    * Everything of the wrap but the variables, checked now: the start's project and its box, its working folder inside
-   * the project folder, Podman through the program check, and the starter written. A start without a project goes
+   * the project folder or the worktrees folder the box mounts (its record's; while the box is being created, the one
+   * its creation mounts, `BuiltInBoxes.worktreesFolder`), Podman through the program check, and the starter written. A start without a project goes
    * into the neutral box (`NO_BOX`), in its home. A missing box (no record, or marked missing) gets the creation job
    * of *Create Box* (`create`), and the wrap comes once its mark is written: the own starter waits for the job. Throws
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
@@ -447,8 +448,19 @@ export class OwnStarter {
         return refuse(BUILT_IN_REFUSED.noName, logLine`${outside(folder)} names no box`);
       box = name;
       workdir = resolve(folder, start.cwd);
-      if (workdir !== folder && !workdir.startsWith(`${folder}/`))
-        return refuse(BUILT_IN_REFUSED.outside, logLine`${outside(start.cwd)} lies outside ${outside(folder)}`);
+    }
+    const state = boxStateFolder(data, box);
+    const record = await boxes.recordOf(box);
+    const mark = await creationMark(state);
+    const missing = record === null || mark === "missing";
+    if (folder !== null && !within(workdir, folder)) {
+      // A worktree of the project: only in the one folder the box mounts, never another one or above it.
+      const worktrees = missing ? await boxes.worktreesFolder(folder) : record.worktrees;
+      if (worktrees === null || !within(workdir, worktrees))
+        return refuse(
+          BUILT_IN_REFUSED.outside,
+          logLine`${outside(start.cwd)} lies outside ${outside(folder)} and its worktrees folder`,
+        );
     }
     const uid = "uid" in this.options ? this.options.uid : process.getuid?.();
     const pathValue = daemonEnv.PATH;
@@ -463,15 +475,12 @@ export class OwnStarter {
           ? logLine`${outside(podman.path)} ${outside(podman.reason)}`
           : logLine`podman cannot start (${outside(podman.code)})`,
       );
-    const state = boxStateFolder(data, box);
-    const record = await boxes.recordOf(box);
     if (record !== null && record.project !== folder)
       return refuse(
         BUILT_IN_REFUSED.otherBox,
         logLine`the box ${outside(box)} was made for ${outside(record.project ?? "no project")}`,
       );
-    const mark = await creationMark(state);
-    if (record === null || mark === "missing") {
+    if (missing) {
       const made = await this.options.create(box, project?.id ?? null, start.projects);
       if (!made.ok)
         return refuse(
@@ -508,4 +517,9 @@ export class OwnStarter {
     };
     return Object.assign(finish, { inBox: true });
   }
+}
+
+/** Whether `path` is `folder` or lies in it; both resolved. */
+function within(path: string, folder: string): boolean {
+  return path === folder || path.startsWith(`${folder}/`);
 }

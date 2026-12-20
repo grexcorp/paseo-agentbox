@@ -26,6 +26,7 @@ import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
 import { BOX_OPTIONS, CA_COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
+import { worktreesHash } from "../server/paseo-worktrees";
 import { NO_BOX } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
@@ -176,6 +177,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
   assert.deepEqual([job.state, job.reason], ["done", null]);
   const home = w.boxHome("web");
   const uploads = join(w.paseoHome, "uploads");
+  const worktrees = join(w.paseoHome, "worktrees", worktreesHash(web));
   const slug = transcriptsSlug(web);
   assert.deepEqual(w.podmanRuns(), [
     ["image", "exists", BOX_IMAGE],
@@ -205,6 +207,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "--env=PREVIEW_URL=http://127.0.0.1:47100",
       "--env=HOME=/home/node",
       `--volume=${web}:${web}`,
+      `--volume=${worktrees}:${worktrees}`,
       `--volume=${home}:/home/node`,
       `--volume=${uploads}:${uploads}:ro`,
       `--volume=${w.ca}:${w.ca}:ro`,
@@ -244,7 +247,9 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
   );
   // The daemon user's history link points at the box's transcripts folder of this project.
   assert.equal(readlinkSync(w.historyLink(web)), join(home, ".claude", "projects", slug));
-  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web });
+  // Paseo's worktrees folder of the project, made by the plugin as it was not there.
+  assert.ok(lstatSync(worktrees).isDirectory());
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web, worktrees });
   assert.deepEqual(w.logs, ["box action: new web: done"]);
 });
 
@@ -261,6 +266,117 @@ test("B29: no mount of a box lies above its project folder, and none names paseo
     assert.ok(!source.endsWith("paseo.json"), `${source} names paseo.json`);
   }
   assert.ok(volumes.includes(web));
+});
+
+/** Paseo's own worktrees folder of `cwd` (`getPaseoWorktreesRoot` of the pinned `@getpaseo/server`). */
+async function paseosWorktrees(cwd: string, paseoHome: string, worktreesRoot?: string): Promise<string> {
+  const paseo = await import("../node_modules/@getpaseo/server/dist/server/utils/worktree.js");
+  return paseo.getPaseoWorktreesRoot(cwd, paseoHome, worktreesRoot);
+}
+
+/** The sources of the `--volume` options of `run`, in order. */
+function volumesOf(run: readonly string[]): string[] {
+  return run.filter((a) => a.startsWith("--volume=")).map((a) => a.slice("--volume=".length).split(":")[0]!);
+}
+
+test("B29: a box mounts Paseo's worktrees folder of its project on itself, the one Paseo makes for it (its config's worktrees.root, relative to Paseo's home or absolute), made when missing, never the folder above it", async () => {
+  for (const configured of [undefined, "trees", "/WT"]) {
+    const w = world();
+    const web = w.project("web");
+    execFileSync("git", ["init", "-q", web]);
+    const root = configured === "/WT" ? join(w.root, "wt") : configured;
+    // With a byte order mark, which Paseo drops.
+    if (root !== undefined)
+      writeFileSync(
+        join(w.paseoHome, "config.json"),
+        `\uFEFF${JSON.stringify({ worktrees: { root: `  ${root}  ` } })}`,
+      );
+    const worktrees = await paseosWorktrees(web, w.paseoHome, root);
+    assert.ok(!existsSync(worktrees));
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([job.state, job.reason], ["done", null], String(configured));
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.ok(run);
+    assert.ok(run.includes(`--volume=${worktrees}:${worktrees}`), `${String(configured)}: ${run.join(" ")}`);
+    assert.ok(lstatSync(worktrees).isDirectory(), "made by the plugin");
+    for (const source of volumesOf(run))
+      assert.ok(!worktrees.startsWith(`${source}/`), `${source} lies above the worktrees folder`);
+    assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, worktrees);
+  }
+});
+
+test("B29: a worktrees folder reached through a link, in the plugin's data folder, or of a config.json that is no object is not mounted: a log line, and the box is made", async () => {
+  const cases: Array<[string, (w: ReturnType<typeof world>) => string]> = [
+    [
+      "it is reached through a link",
+      (w) => {
+        mkdirSync(join(w.root, "real"));
+        symlinkSync(join(w.root, "real"), join(w.root, "linked"));
+        return JSON.stringify({ worktrees: { root: join(w.root, "linked") } });
+      },
+    ],
+    ["it lies in the plugin's data folder", (w) => JSON.stringify({ worktrees: { root: w.dataDir } })],
+    [
+      "it lies in a hidden folder of the daemon user's home",
+      () => JSON.stringify({ worktrees: { root: "~/.config" } }),
+    ],
+    ["Paseo's config.json could not be read", () => "[1, 2]"],
+    ["Paseo's config.json could not be read", () => "{ not json"],
+  ];
+  for (const [why, config] of cases) {
+    const w = world();
+    const web = w.project("web");
+    writeFileSync(join(w.paseoHome, "config.json"), config(w));
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([job.state, job.reason], ["done", null], why);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.ok(run);
+    assert.deepEqual(volumesOf(run), [web, w.boxHome("web"), join(w.paseoHome, "uploads"), w.ca], why);
+    assert.ok(w.logs.includes(`box: no worktrees folder to mount, ${why}`), `${why}: ${w.logs.join(" | ")}`);
+    assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, null);
+    // Nothing is made through the link.
+    if (existsSync(join(w.root, "real"))) assert.deepEqual(readdirSync(join(w.root, "real")), [], why);
+  }
+});
+
+test("B29: without PASEO_HOME, Paseo's default worktrees folder in ~/.paseo is mounted, though a hidden folder of the home", async () => {
+  const w = world();
+  const web = w.project("web");
+  delete w.daemonEnv.PASEO_HOME;
+  const worktrees = join(w.home, ".paseo", "worktrees", worktreesHash(web));
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run?.includes(`--volume=${worktrees}:${worktrees}`), run?.join(" "));
+});
+
+test("B29 box mode: Paseo's worktrees folder is mounted only where the data roots' rules hold: in a data root (nosymfollow), never in Paseo's home or the box homes' folder", async () => {
+  const cases: Array<[string | undefined, ((w: ReturnType<typeof world>) => string) | null]> = [
+    // Paseo's default lies in its home.
+    [undefined, null],
+    ["data root", (w) => join(w.root, "code", ".worktrees")],
+    ["outside every data root", (w) => join(w.root, "elsewhere")],
+    ["box homes", (w) => join(w.boxHomes, "trees")],
+  ];
+  for (const [label, rootOf] of cases) {
+    const w = world(undefined, undefined, true);
+    const web = w.project("web");
+    const root = rootOf === null ? undefined : rootOf(w);
+    if (root !== undefined) writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root } }));
+    const worktrees = await paseosWorktrees(web, w.paseoHome, root);
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([job.state, job.reason], ["done", null], label);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
+    assert.ok(run);
+    const mounted = label === "data root";
+    assert.equal(run.includes(`--volume=${worktrees}:${worktrees}`), mounted, `${String(label)}: ${run.join(" ")}`);
+    assert.equal(existsSync(worktrees), mounted, `${String(label)}: made only when mounted`);
+    for (const source of volumesOf(run)) {
+      assert.ok(!source.startsWith(`${w.paseoHome}/`) && source !== w.paseoHome, `${source} lies in PASEO_HOME`);
+      assert.ok(!w.paseoHome.startsWith(`${source}/`), `${source} lies above PASEO_HOME`);
+    }
+    assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, mounted ? worktrees : null);
+  }
 });
 
 test("B31: without the seccomp profile no box is made: Create Box and Set Up Again run no Podman step and end with the fixed sentence", async () => {
@@ -313,7 +429,11 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   assert.ok(lstatSync(w.historyLink(api)).isSymbolicLink());
   const shop = w.project("shop");
   await w.act({ action: "new", name: "shop", project: "prj_shop" });
-  assert.deepEqual(JSON.parse(readFileSync(w.record("shop"), "utf8")), { port: 47100, project: shop });
+  assert.deepEqual(JSON.parse(readFileSync(w.record("shop"), "utf8")), {
+    port: 47100,
+    project: shop,
+    worktrees: join(w.paseoHome, "worktrees", worktreesHash(shop)),
+  });
 });
 
 test("B32: while a session holds a built-in box, Set Up Again, Stop and Delete answer is in use and run no Podman step; a session that is gone counts for nothing", async () => {
@@ -691,7 +811,8 @@ test("B29 box mode: Create Box makes the home in the box homes' folder itself an
   // The history link in the daemon's HOME points at the box's transcripts folder; the record stays in the data folder.
   const slug = transcriptsSlug(web);
   assert.equal(readlinkSync(w.historyLink(web)), join(home, ".claude", "projects", slug));
-  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web });
+  // Paseo's worktrees folder lies in Paseo's home by default: box mode mounts none there.
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web, worktrees: null });
   assert.deepEqual(w.podmanHosts(), Array(3).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
@@ -1138,6 +1259,32 @@ test("B30: Set Up Again builds the image anew, then replaces the box with the sa
   ]);
 });
 
+test("B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the record names it", async () => {
+  const w = world();
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const before = join(w.paseoHome, "worktrees", worktreesHash(web));
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, before);
+  w.podmanRuns();
+  const moved = join(w.root, "trees");
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: moved } }));
+  // A box that does not run again keeps the record of the box it was.
+  writeFileSync(join(w.run, "podman-fail"), "run\n");
+  const refused = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([refused.state, refused.reason], ["refused", null]);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, before);
+  rmSync(join(w.run, "podman-fail"));
+  w.podmanRuns();
+  const job = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  const after = join(moved, worktreesHash(web));
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run);
+  assert.ok(run.includes(`--volume=${after}:${after}`));
+  assert.ok(!run.includes(`--volume=${before}:${before}`));
+  assert.deepEqual(JSON.parse(readFileSync(w.record("web"), "utf8")), { port: 47100, project: web, worktrees: after });
+});
+
 test("B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that fails ends it refused", async () => {
   const w = world();
   w.project("web");
@@ -1280,7 +1427,7 @@ test("B33: a start without a project makes the neutral box: no project folder, i
   assert.deepEqual(volumeSources(run), [home, join(w.paseoHome, "uploads"), w.ca]);
   assert.ok(run.includes("--workdir=/home/node"), run.join(" "));
   assert.ok(run.includes(`--name=${containerName(NO_BOX)}`));
-  assert.deepEqual(JSON.parse(readFileSync(w.record(NO_BOX), "utf8")), { port: 47100, project: null });
+  assert.deepEqual(JSON.parse(readFileSync(w.record(NO_BOX), "utf8")), { port: 47100, project: null, worktrees: null });
   assert.ok(!existsSync(join(w.home, ".claude")), "no history link");
   assert.ok(!existsSync(join(w.dataDir, "boxes", NO_BOX, CREATING_FILE)), "the mark goes once the box is made");
 

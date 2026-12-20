@@ -60,8 +60,12 @@ project, or for `none` without a project folder; the hook returns the wrap once 
 the own starter waits for the job (invariant OS7), and logs `<hook>: the box <box> is being created, the start waits for
 it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
 start.
+A start in a worktree runs in the box only in the worktrees folder its box mounts (the record's `worktrees`, B29;
+while the box is missing or being created, the one its creation mounts, made by the start then; none when it cannot
+be made), in it or a folder below it.
 A start of a project whose box name is taken by a box made for (or being created for) another folder, from a folder
-outside the project's folder, with a folder name that is no box name or is `none`, while another job runs on the missing box, or with an account name the
+outside the project's folder and that worktrees folder (also with a box that mounts none), with a folder name that
+is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
 With a box command, or without Podman on the PATH, nothing is wrapped; the setup checklist closes the second case
@@ -76,7 +80,11 @@ With a box command, or without Podman on the PATH, nothing is wrapped; the setup
   of a project without its box start one creation job and wait for it; a creation that failed is tried again at the
   next start", "LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one
   sentence, no session", "LW3: in built-in mode a project folder named like the neutral box starts nothing", "LW3: in built-in mode a start outside its project's
-  folder, or with an account name the rule refuses, starts nothing", "LW3: with a box command, or without Podman on
+  folder, or with an account name the rule refuses, starts nothing", "LW3: in built-in mode a start in a worktree runs
+  in the box only in the worktrees folder its box mounts, never in another one or above it, nor with a box that mounts
+  none", "LW3: in built-in mode a worktree start while its box is missing takes the worktrees folder its creation
+  mounts, and no other", "LW3: in built-in mode a worktree start while its box is missing starts nothing when the
+  worktrees folder cannot be made", "LW3: with a box command, or without Podman on
   the PATH, built-in mode wraps nothing", "LW3: in built-in mode Git's entries are numbered from 0, as the box does
   not have the daemon's own" (`test/launch-wrap.test.ts`)
 

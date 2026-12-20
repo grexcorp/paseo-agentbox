@@ -1,10 +1,11 @@
 import { constants } from "node:fs";
-import { lstat, open, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { BUILD_FAILED, NO_BOX, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
+import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
 import { boxRuns, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
@@ -49,6 +50,10 @@ import {
  * needed. The project folder must lie in a data root. No box mounts anything in Paseo's home (spec PN, point 2): not
  * its uploads (Paseo keeps them only at `<PASEO_HOME>/uploads`), and the CA only as the host user's copy
  * (`caCopyFolder`), made anew at each creation and *Set Up Again*.
+ *
+ * A box with a project also mounts Paseo's worktrees folder of that project on itself (S5 16, `worktreesFolder`), made
+ * when it is not there, so worktree setup and teardown, agents and terminals in a worktree run in the box; the own
+ * starter takes starts there (server/own-starter.ts). The record names the folder.
  */
 
 /** What the plugin keeps of a box, beside its home. */
@@ -56,6 +61,11 @@ export interface BoxRecord {
   port: number;
   /** The project folder the box was made for; null only for the neutral box (`NO_BOX`), made without one. */
   project: string | null;
+  /**
+   * Paseo's worktrees folder of the project the box mounts on itself (`worktreesFolder`), as of its creation or last
+   * *Set Up Again*; null when it mounts none.
+   */
+  worktrees: string | null;
 }
 
 /** A Paseo project as the job looks it up: its id and folder. */
@@ -202,8 +212,63 @@ export class BuiltInBoxes {
 
   /** Paseo's home, where its uploads folder lies: `PASEO_HOME`, else Paseo's default. */
   private paseoHome(): string {
-    const { daemonEnv } = this.options;
-    return daemonEnv.PASEO_HOME || join(daemonEnv.HOME || homedir(), ".paseo");
+    return paseoHomeOf(this.options.daemonEnv);
+  }
+
+  /**
+   * Paseo's worktrees folder of the project folder `project` (server/paseo-worktrees.ts) when a box may mount it, else
+   * why not: a folder reached without links where it is there; never the project folder or above it; never the daemon
+   * user's home, Paseo's home or the plugin's data folder, nor above one, nor in the data folder. In box mode the rules
+   * of the data roots: in one (mounted `nosymfollow`), not in Paseo's home, nor in, at or above the box homes' folder.
+   * Makes nothing. Never throws.
+   */
+  private async worktreesCheck(project: string): Promise<{ folder: string } | { why: string }> {
+    const folder = await projectWorktrees(this.options.daemonEnv, project);
+    if (folder === null) return { why: "Paseo's config.json could not be read" };
+    if (!mountable(folder)) return { why: "its path is not one a box mounts" };
+    // The folder, or where it is not there yet the nearest folder above it, reached without links: nothing is made
+    // through a link.
+    if (!(await linkFree(folder))) return { why: "it is reached through a link" };
+    if (folder === project || inside(project, folder)) return { why: "it holds the project folder" };
+    const [home = "", paseoHome = "", dataDir = ""] = await this.ownFolders();
+    for (const own of [home, paseoHome, dataDir])
+      if (own === folder || inside(own, folder)) return { why: "it holds the daemon's own" };
+    if (inside(folder, dataDir)) return { why: "it lies in the plugin's data folder" };
+    // As for a project folder: nothing in a hidden folder directly in the home, but in Paseo's home (its default).
+    if (inside(folder, home) && folder.slice(home.length + 1).startsWith(".") && !inside(folder, paseoHome))
+      return { why: "it lies in a hidden folder of the daemon user's home" };
+    const homes = boxHomesFolder(this.options.daemonEnv);
+    if (homes !== null) {
+      if (!dataRoots(this.options.daemonEnv).some((root) => inside(folder, root)))
+        return { why: "it lies in no data root" };
+      if (inside(folder, paseoHome)) return { why: "it lies in Paseo's home" };
+      if (folder === homes || inside(folder, homes) || inside(homes, folder))
+        return { why: "it lies in or above the box homes' folder" };
+    }
+    return { folder };
+  }
+
+  /**
+   * The worktrees folder a box of the project folder `project` mounts: checked (`worktreesCheck`), made when it is not
+   * there (and the folders above it), then checked again to be a folder reached without links. Null with a log line
+   * when there is none to mount. The own starter takes it for a start while the box is being created, so it takes
+   * only a folder the creation can mount. Never throws.
+   */
+  async worktreesFolder(project: string): Promise<string | null> {
+    const checked = await this.worktreesCheck(project);
+    let why = "why" in checked ? checked.why : null;
+    if ("folder" in checked) {
+      const { folder } = checked;
+      try {
+        await mkdir(folder, { recursive: true });
+        if ((await lstat(folder)).isDirectory() && (await realpath(folder)) === folder) return folder;
+        why = "it is no folder reached without links";
+      } catch (error) {
+        why = `it could not be made (${errorCode(error)})`;
+      }
+    }
+    this.options.log(logLine`box: no worktrees folder to mount, ${outside(why ?? "")}`);
+    return null;
   }
 
   /**
@@ -300,7 +365,8 @@ export class BuiltInBoxes {
     const image = await this.step(podmanImageExistsArgv(), left);
     if (image !== null) return image;
 
-    const port = await this.port(name, project);
+    const worktrees = project === null ? null : await this.worktreesFolder(project);
+    const port = await this.port(name, project, worktrees);
     if (port === null) return { ok: false, kind: "cannotStart", reason: outside("no free preview port") };
 
     const home = this.homePath(name);
@@ -325,7 +391,7 @@ export class BuiltInBoxes {
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
     const readOnly = [...(await this.uploads()), ...ca];
-    const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port, seccomp }), left);
+    const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
     // The box runs: a step after this that fails leaves it to start, never to be created again.
     await boxRuns(boxStateFolder(data, name));
@@ -373,8 +439,9 @@ export class BuiltInBoxes {
   /**
    * Sets the box `name` up again (B30): the image built anew (`BoxImage.fresh`), then the box's container replaced by
    * one of the same port, project folder, home and mounts, from the new image, and the daemon user's Git identity read
-   * again and written inside the box. Owners, rights, the record and the history link stay as they are: the plugin
-   * changes none of them after creation. Ends 0 when the box runs again; `noProjectFolder`, with nothing run, without
+   * again and written inside the box. Paseo's worktrees folder is taken as it is now (`worktreesFolder`), and the
+   * record names it. Owners, rights, the rest of the record and the history link stay as they are: the plugin changes
+   * none of them after creation. Ends 0 when the box runs again; `noProjectFolder`, with nothing run, without
    * the box's record or when its folder is not one a box takes now; `imageBuildFailed` (or the build's other end) with
    * the box left as it was; 1 when Podman refused a later step. Never throws.
    */
@@ -422,11 +489,20 @@ export class BuiltInBoxes {
     // The CA's copy before the box goes: a copy that fails leaves the box as it was.
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
+    // Paseo's worktrees folder as it is now; the record names it once the box mounts it.
+    const worktrees = project === null ? null : await this.worktreesFolder(project);
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
     const readOnly = [...(await this.uploads()), ...ca];
-    const run = await this.step(podmanRunArgv({ name, project, home, readOnly, port, seccomp }), left);
+    const run = await this.step(podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp }), left);
     if (run !== null) return run;
+    if (worktrees !== record.worktrees) {
+      try {
+        await this.writeRecord(name, { port, project, worktrees });
+      } catch (error) {
+        return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
+      }
+    }
     // The box runs again: one deleted without its data is no longer missing.
     await boxRuns(boxStateFolder(this.options.data, name));
 
@@ -542,11 +618,13 @@ export class BuiltInBoxes {
   private async record(name: string): Promise<BoxRecord | null> {
     try {
       const raw = JSON.parse(await readFile(this.recordPath(name), "utf8")) as Partial<BoxRecord>;
-      const { port, project } = raw;
+      const { port, project, worktrees = null } = raw;
       if (typeof port !== "number" || !Number.isInteger(port)) return null;
       if (typeof project !== "string" && !(project === null && name === NO_BOX)) return null;
       if (port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
-      return { port, project };
+      // A record from before worktrees were mounted names none.
+      if (worktrees !== null && (typeof worktrees !== "string" || project === null)) return null;
+      return { port, project, worktrees };
     } catch {
       return null;
     }
@@ -556,7 +634,7 @@ export class BuiltInBoxes {
    * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
    * into its record with the project folder; null when all are taken or the record cannot be written.
    */
-  private port(name: string, project: string | null): Promise<number | null> {
+  private port(name: string, project: string | null, worktrees: string | null): Promise<number | null> {
     const choice = this.ports.then(async () => {
       const own = await this.record(name);
       const used = new Set<number>();
@@ -568,9 +646,8 @@ export class BuiltInBoxes {
       let port: number | null = own !== null && !used.has(own.port) ? own.port : null;
       for (let p = PREVIEW_PORTS.first; port === null && p <= PREVIEW_PORTS.last; p++) if (!used.has(p)) port = p;
       if (port === null) return null;
-      const record: BoxRecord = { port, project };
       try {
-        await this.options.data.write(this.recordPath(name), `${JSON.stringify(record)}\n`, 0o600);
+        await this.writeRecord(name, { port, project, worktrees });
       } catch {
         return null;
       }
@@ -578,6 +655,10 @@ export class BuiltInBoxes {
     });
     this.ports = choice.catch(() => undefined);
     return choice.catch(() => null);
+  }
+
+  private writeRecord(name: string, record: BoxRecord): Promise<void> {
+    return this.options.data.write(this.recordPath(name), `${JSON.stringify(record)}\n`, 0o600);
   }
 
   /**
@@ -684,6 +765,17 @@ async function readCa(file: string): Promise<string | null> {
     return /^[\t\r\n\x20-\x7e]*$/.test(text) ? text : null;
   } finally {
     await handle.close();
+  }
+}
+
+/** Whether `path`, or the nearest folder above it that is there, is reached without links. Never throws. */
+async function linkFree(path: string): Promise<boolean> {
+  for (let at = path; ; at = dirname(at)) {
+    try {
+      return (await realpath(at)) === at;
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT" || at === "/") return false;
+    }
   }
 }
 
