@@ -84,6 +84,58 @@ project and worktree folders, and fetch and push from the app do not work; the G
 ([Security](security.md#box-mode-paseos-own-git)). Outside box mode, [Paseo's own Git on the host](#hardened-paseo-git)
 says what a hardened host does.
 
+The topics below are what the plugin needs of the host before it starts anything; the checklist *Setup* in the
+Boxes tab shows each as a line and links here. A red line that closes starts makes every start answer "Agent Vault:
+setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#setup-checklist)).
+
+<a id="standard-paseo-wrap"></a>
+
+### Paseo applies the launch wrap
+
+Every start goes behind the plugin's wrap (the hardened starter or the plugin's own starter), and only a provider
+whose entry in Paseo's provider list says it applies a launch wrap does so. The checklist reads that list rather than a
+version number; a provider that cannot apply the wrap closes every start until Paseo is updated or the provider is
+turned off ([Limits](limits.md#paseo-version-checked-on-install)).
+
+<a id="standard-rootless-podman"></a>
+
+### Rootless Podman
+
+Built-in boxes run in rootless Podman, 4.2.0 or later, found on the daemon's `PATH`
+([Setup](setup.md#built-in-boxes-no-box-command)). Without a starter and without a box command, a host where Podman
+is missing, runs as root or is older closes every start rather than running agents outside a box.
+
+<a id="standard-box-image"></a>
+
+### The box image
+
+Built-in boxes start from the image of the plugin's Containerfile, built on the host only after you confirm it
+([Setup](setup.md#built-in-boxes-no-box-command)). A missing image that cannot be built closes every start.
+
+<a id="standard-infisical-connection"></a>
+
+### The connection to Infisical
+
+The plugin reads its services from Infisical with the host's machine identity ([Setup](setup.md#in-infisical-and-paseo)).
+With *Block on failure* on, a connection that is not set up or failed closes every start, as each launch would fail
+anyway.
+
+<a id="standard-token-proxy"></a>
+
+### Tokens stay in the Agent Vault proxy
+
+Agents get a session token for the Agent Vault proxy, never a service's own credentials
+([Security](security.md#separation)). The proxy's address and its CA must be known; with *Block on failure* on, a
+proxy that is not set up or whose CA cannot be fetched closes every start.
+
+<a id="standard-git-identity"></a>
+
+### The Git identity of built-in boxes
+
+A built-in box gets the daemon user's Git `user.name` and `user.email`, these two values only, never the file
+([Setup](setup.md#built-in-boxes-no-box-command)). Without them commits in the box carry no author; the checklist shows
+it yellow and closes nothing.
+
 <a id="simple"></a>
 
 ## Simple: little effort, large gain

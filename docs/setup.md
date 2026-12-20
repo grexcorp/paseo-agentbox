@@ -346,6 +346,23 @@ version on; an older Podman refuses it and every build fails.
 Without `podman` on the `PATH` the tab says *No box overview on this host*, with no log line. With
 `AGENT_VAULT_BOX_COMMAND` set, Podman is never run this way and the box command answers as before.
 
+## Setup checklist
+
+The *Boxes* tab opens with the checklist *Setup*: one line per check, each with a light (green, yellow, red), one
+sentence and a link to its topic of [Recommended hardening](hardening.md#standard). It only reads; it never changes
+the host. The lines: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0
+or later in built-in mode), the box image (built-in mode only, with the build button), Infisical, the Agent Vault
+proxy, Paseo's agent tools off (with a starter or in built-in mode), the daemon user without admin group, and the
+Git identity (built-in mode only).
+
+A red line closes every start, so Paseo opens nothing and says "Agent Vault: setup is not complete. Open Setup to see
+what is missing.", for: Paseo can wrap starts, always; Podman and the image, in built-in mode only; Infisical and the
+proxy, only with *Block on failure* on; Paseo's agent tools, whenever a provider is behind a wrap. The admin group
+and the Git identity are yellow at most and close nothing. On a host with a starter and a box command, Podman's line
+closes nothing.
+
+*Copy report* copies the lines as fixed words only (no token, path or host name), for a bug report.
+
 ## Hardened starter (optional)
 
 On a host that puts every agent into a box with a starter of its own, name that starter in the daemon's
