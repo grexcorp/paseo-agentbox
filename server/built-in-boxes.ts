@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
-import { lstat, open, readdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { lstat, open, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { BUILD_FAILED, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
@@ -566,28 +566,32 @@ export class BuiltInBoxes {
     const { daemonEnv, log } = this.options;
     const file = await this.options.caFile().catch(() => "");
     if (file === "") return [];
-    let text: string | null;
-    try {
-      text = mountable(file) ? await readCa(file) : null;
-    } catch {
-      text = null;
-    }
-    if (text === null) {
+    if (!this.boxMode) {
+      if (mountable(file) && (await isFile(file))) return [{ source: file, target: file }];
       log(logLine`box new: the proxy's CA file is not there, the box gets none`);
       return [];
     }
-    if (!this.boxMode) return [{ source: file, target: file }];
-    const closed = await Promise.all([boxHomesFolder(daemonEnv) ?? "/", ...dataRoots(daemonEnv)].map(real));
+    if (!mountable(file) || !(await isFile(file))) {
+      log(logLine`box new: the proxy's CA file is not there, the box gets none`);
+      return [];
+    }
+    // Where it really lies is checked first, and only that file is read, following no link.
+    const writable = await Promise.all([boxHomesFolder(daemonEnv) ?? "/", ...dataRoots(daemonEnv)].map(real));
     const where = await real(file);
-    if (closed.some((folder) => inside(where, folder))) {
+    if (writable.some((folder) => inside(where, folder))) {
       log(logLine`box new: the proxy's CA file lies where a box can write, the box gets none in box mode`);
       return [];
     }
-    // The copy's folder: neither Paseo's home nor a folder a box writes, nor in one.
+    const text = await readCa(where).catch(() => null);
+    if (text === null) {
+      log(logLine`box new: the proxy's CA file is not one box mode copies, the box gets none`);
+      return [];
+    }
+    // The copy's folder, with the links above it resolved: neither Paseo's home nor a folder a box writes, nor in one.
     const folder = caCopyFolder(daemonEnv);
-    const own = [await real(this.paseoHome()), ...closed];
-    const at = folder === null ? null : await real(folder);
-    if (folder === null || at === null || own.some((c) => c === at || inside(at, c))) {
+    const copyFolder = folder === null ? null : join(await real(dirname(folder)), basename(folder));
+    const closed = [await real(this.paseoHome()), ...writable];
+    if (folder === null || copyFolder === null || closed.some((c) => c === copyFolder || inside(copyFolder, c))) {
       log(logLine`box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
       return [];
     }
@@ -597,13 +601,21 @@ export class BuiltInBoxes {
   }
 }
 
+/** Whether `path` (a link followed) is a regular file. Never throws. */
+function isFile(path: string): Promise<boolean> {
+  return stat(path).then(
+    (st) => st.isFile(),
+    () => false,
+  );
+}
+
 /**
- * The text of the CA file `file` (followed if a link, as the launches follow it), or null when it is no regular file,
- * is larger than `CA_MAX_BYTES` or holds other than printable ASCII and line ends, as a PEM file does.
+ * The text of the CA file `file`, opened without following a link, or null when it is no regular file, is larger
+ * than `CA_MAX_BYTES` or holds other than printable ASCII and line ends, as a PEM file does.
  */
 async function readCa(file: string): Promise<string | null> {
   // Without blocking: a FIFO in its place is refused below, never waited on.
-  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
     if (!(await handle.stat()).isFile()) return null;
     const buffer = Buffer.alloc(CA_MAX_BYTES + 1);

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -675,6 +676,103 @@ test("B29 box mode: no mount of a box lies in or above PASEO_HOME: neither Paseo
   }
   assert.ok(run.includes(`--volume=${copy}:${fetched}:ro`));
   assert.ok(logs.includes("box new: no uploads folder to mount, boxes never mount Paseo's home in box mode"));
+});
+
+/** A `BuiltInBoxes` of the world `w` whose launches get the CA file `ca`, with its own log. */
+function builtInWith(w: ReturnType<typeof world>, ca: string) {
+  const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+  const data = new DataFolder(w.dataDir, { land: (write) => write() });
+  const logs: string[] = [];
+  const builtIn = new BuiltInBoxes({
+    image: new BoxImage({ command, data, log: () => undefined }),
+    command,
+    data,
+    daemonEnv: w.daemonEnv,
+    caFile: async () => ca,
+    log: (m) => logs.push(m),
+  });
+  return { builtIn, logs };
+}
+
+test("B29: outside box mode a CA file of any size and bytes is mounted on its own path, as before", async () => {
+  const w = world();
+  w.project("web");
+  const bundle = join(w.root, "bundle.pem");
+  writeFileSync(bundle, Buffer.concat([Buffer.from(CA_PEM), Buffer.alloc(70 * 1024, 0xe9)]));
+  const { builtIn } = builtInWith(w, bundle);
+  const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
+  assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" });
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.ok(run?.includes(`--volume=${bundle}:${bundle}:ro`), JSON.stringify(run));
+});
+
+test("B29 box mode: a CA file larger than 64 KiB, with other than printable ASCII, or a FIFO, is not copied and the box gets none", async () => {
+  const cases: Array<[string, (file: string) => void]> = [
+    ["large", (file) => writeFileSync(file, CA_PEM.repeat(Math.ceil((64 * 1024 + 1) / CA_PEM.length)))],
+    ["bytes", (file) => writeFileSync(file, `${CA_PEM}\u00e9\n`)],
+    ["fifo", (file) => execFileSync("mkfifo", [file])],
+  ];
+  for (const [label, make] of cases) {
+    const w = world(undefined, undefined, true);
+    w.project("web");
+    const file = join(w.root, "odd.pem");
+    make(file);
+    const { builtIn, logs } = builtInWith(w, file);
+    const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
+    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, label);
+    const runs = w.podmanRuns();
+    assert.deepEqual(
+      runs.map((argv) => argv[0]),
+      ["image", "run"],
+      label,
+    );
+    assert.ok(!runs[1]!.some((a) => a.endsWith(`:${file}:ro`)), label);
+    // A FIFO is no file at all; the others are files box mode does not hand the helper.
+    const line =
+      label === "fifo"
+        ? "box new: the proxy's CA file is not there, the box gets none"
+        : "box new: the proxy's CA file is not one box mode copies, the box gets none";
+    assert.ok(logs.includes(line), label);
+  }
+});
+
+test("B29 box mode: a socket reached through a link into Paseo's home or a data root gives no folder for the CA's copy, already at the first Create Box", async () => {
+  for (const into of ["paseo", "code"]) {
+    const w = world(undefined, undefined, true);
+    w.project("web");
+    const link = join(w.root, "socket-link");
+    symlinkSync(join(w.root, into), link);
+    w.daemonEnv.CONTAINER_HOST = `unix://${join(link, "podman.sock")}`;
+    const { builtIn, logs } = builtInWith(w, w.ca);
+    const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
+    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, into);
+    assert.deepEqual(
+      w.podmanRuns().map((argv) => argv[0]),
+      ["image", "run"],
+      into,
+    );
+    assert.ok(!existsSync(join(w.root, into, "proxy-ca")), into);
+    assert.ok(
+      logs.includes("box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode"),
+      into,
+    );
+  }
+});
+
+test("B29 box mode: a CA file reached through a link is copied from where it really lies, and refused when that lies where a box writes", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  const inRoot = join(w.root, "code", "ca.pem");
+  writeFileSync(inRoot, CA_PEM);
+  const link = join(w.root, "ca-link.pem");
+  symlinkSync(inRoot, link);
+  const { builtIn, logs } = builtInWith(w, link);
+  await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
+  assert.deepEqual(
+    w.podmanRuns().map((argv) => argv[0]),
+    ["image", "run"],
+  );
+  assert.ok(logs.includes("box new: the proxy's CA file lies where a box can write, the box gets none in box mode"));
 });
 
 test("B29 box mode: without a folder for the CA's copy outside Paseo's home and the data roots, the box gets no CA and no helper runs", async () => {

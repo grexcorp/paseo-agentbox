@@ -602,12 +602,13 @@ nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes' folder 
 job ends as *could not start* with nothing made, removed or run. A project folder must lie inside a data root and
 not in the box homes' folder, else `no project folder`. The home is `<box homes>/<name>`, made by the daemon itself
 (0700); no `unshare` runs, no rights `exec`, and Paseo's uploads are not mounted (a log line). The launches' CA file
-is never mounted itself: when it is a regular file of at most 64 KiB of printable ASCII and line ends, outside every
-data root and the box homes' folder, and the folder `proxy-ca` beside the socket `CONTAINER_HOST` names is neither
-Paseo's home, a data root nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
+is never mounted itself: when it is a regular file that (links resolved) lies outside every data root and the box
+homes' folder, read there without following a link, of at most 64 KiB of printable ASCII and line ends, and the folder
+`proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
+nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
 --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
 runs before the box's `run` (at *Set Up Again* before its `rm`), writes the text as `proxy-ca.pem` there (0644, the
-folder 0755, through a rename), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
+folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
 line. So no mount lies in or above Paseo's home. Delete with data
 runs only `rm --force --ignore agent-vault-<name>` and removes the home itself, following no link, read-only folders
 in it too, within the job's limit.
@@ -657,6 +658,14 @@ in it too, within the job's limit.
   box left as it was" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: without a folder for the CA's copy outside Paseo's home and the data roots, the box gets no CA and no
   helper runs" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: a socket reached through a link into Paseo's home or a data root gives no folder for the CA's copy,
+  already at the first Create Box" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: a CA file larger than 64 KiB, with other than printable ASCII, or a FIFO, is not copied and the box
+  gets none" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: a CA file reached through a link is copied from where it really lies, and refused when that lies
+  where a box writes" (`test/built-in-boxes.test.ts`)
+- "B29: outside box mode a CA file of any size and bytes is mounted on its own path, as before"
+  (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare"
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder
@@ -700,6 +709,10 @@ built-in mode only, that the image is built anew first and about how long that t
 
 - "B30: Set Up Again builds the image anew, then replaces the box with the same port, folders and history link and
   writes the Git identity again inside the box, changing no owner and no right" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the
+  box left as it was" (`test/built-in-boxes.test.ts`)
+- "B29 box mode: the proxy's CA reaches the box as a copy the host user's helper container makes beside the Podman
+  socket, read-only on the path the launches name" (`test/built-in-boxes.test.ts`)
 - "B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that
   fails ends it refused" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no

@@ -283,16 +283,18 @@ export function caCopyFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
 }
 
 /**
- * The helper's script: makes the folder `$1` (0755), writes the text `$2` into a file of its own there (0644) and
- * renames it to the copy, so a box being made never mounts a half-written copy. The text and the folder come only as
+ * The helper's script: makes the folder `$1` (0755), writes the text `$2` into a file of its own there (`mktemp`: two
+ * helpers at once never share one, as `$$` is 1 in every container), 0644, and renames it to the copy, so a box being
+ * made never mounts a half-written copy. The text and the folder come only as
  * arguments, never as part of the script.
  */
-export const CA_COPY_SCRIPT = `set -e; umask 022; mkdir -p -- "$1"; chmod 755 -- "$1"; t="$1/.${CA_COPY_FILE}.$$"; printf '%s' "$2" > "$t"; chmod 644 -- "$t"; mv -f -- "$t" "$1/${CA_COPY_FILE}"`;
+export const CA_COPY_SCRIPT = `set -e; umask 022; mkdir -p -- "$1"; chmod 755 -- "$1"; t=$(mktemp -- "$1/.${CA_COPY_FILE}.XXXXXX"); printf '%s' "$2" > "$t"; chmod 644 -- "$t"; mv -f -- "$t" "$1/${CA_COPY_FILE}"`;
 
 /**
  * The helper container that writes the CA text `pem` as the copy into `folder` (`caCopyFolder`): removed when done,
  * from the plugin's image, never pulled, without network, as uid 0 (the host user), with only the folder above
- * `folder` mounted, on its own path. Pure.
+ * `folder` mounted, on its own path: the socket's folder, as `proxy-ca/` may not be there yet, so the helper could
+ * reach the socket too; it runs only the fixed script. Pure.
  */
 export function podmanCaCopyArgv(folder: string, pem: string): PodmanArgv {
   const parent = posix.dirname(folder);
