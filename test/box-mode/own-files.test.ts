@@ -3,9 +3,10 @@
 // (`server/own-files.ts`), the own image is built with the plugin's argv on the image of this plugin version
 // (`podmanOwnBuildArgv`, `--pull=missing` on a `localhost/` base), the settings' copy is written beside the socket and
 // a box made with the plugin's argv mounts it read-only. The box has the package the own Containerfile installs, and
-// cannot write its managed settings. The image of this plugin version is a small stand-in under its name (as in
-// own-starter.test.ts), so the plugin's own build does not run. Fails, never skips, without Podman. Not part of
-// `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+// cannot write its managed settings. The image of this plugin version is a small stand-in under a tag of this test's
+// own, put in place of `BOX_IMAGE` in each argv the plugin makes (as seccomp.test.ts does), so the plugin's own build
+// does not run and the tests beside it that borrow `BOX_IMAGE` (own-starter.test.ts) keep theirs. Fails, never
+// skips, without Podman. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -35,30 +36,26 @@ import { sh } from "./daemon";
 /** The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest as in seccomp.test.ts. */
 const BASE = "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
 const NAME = `b76-${process.pid}`;
+/** The stand-in for the image of this plugin version, a tag of this test's own. */
+const IMAGE = `localhost/paseo-agent-vault-box:b76-test-${process.pid}`;
 const OWN = `# Our tools\nARG BOX_IMAGE\nFROM \${BOX_IMAGE}\nUSER 0:0\nRUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*\nUSER 1000:1000\n`;
 const CLAUDE = '{"permissions":{"deny":["Bash(curl:*)"]}}\n';
 const LIMITS = { timeoutMs: 15 * 60_000, maxBytes: 64 * 1024, whenOver: "cut", stderr: false } as const;
 
 let base = "";
 let service: ChildProcess | undefined;
-let tagged = false;
-/** The image a run on this host had under BOX_IMAGE before the test, its id: put back afterwards. */
-let builtBefore = "";
 
 before(async () => {
   sh("podman", ["--version"]);
   base = mkdtempSync(join(tmpdir(), "b76-"));
   chmodSync(base, 0o755);
-  if (spawnSync("podman", ["image", "exists", BOX_IMAGE]).status === 0)
-    builtBefore = sh("podman", ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE]).trim();
   const build = join(base, "build");
   mkdirSync(build);
   writeFileSync(
     join(build, "Containerfile"),
     `FROM ${BASE}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["sleep", "infinity"]\n`,
   );
-  sh("podman", ["build", "--quiet", `--tag=${BOX_IMAGE}`, build]);
-  tagged = true;
+  sh("podman", ["build", "--quiet", `--tag=${IMAGE}`, build]);
   const sockets = join(base, "sockets");
   mkdirSync(sockets);
   const socket = join(sockets, "podman.sock");
@@ -81,8 +78,7 @@ after(() => {
   service?.kill("SIGTERM");
   spawnSync("podman", ["rm", "--force", "--time=0", containerName(NAME)]);
   spawnSync("podman", ["rmi", "--force", ownImageName(OWN)]);
-  if (tagged) spawnSync("podman", ["rmi", BOX_IMAGE]);
-  if (builtBefore !== "") spawnSync("podman", ["tag", builtBefore, BOX_IMAGE]);
+  spawnSync("podman", ["rmi", "--force", IMAGE]);
   if (base !== "") spawnSync("podman", ["unshare", "rm", "-rf", base]);
 });
 
@@ -104,7 +100,15 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
     AGENT_VAULT_BOX_CONTAINERFILE: join(etc, "Containerfile"),
     AGENT_VAULT_BOX_CLAUDE_SETTINGS: join(etc, "managed-settings.json"),
   };
-  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const real = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  // The plugin's argv, with the stand-in in place of the image of this plugin version.
+  const command: Pick<BoxCommand, "podman"> = {
+    podman: (argv, limits) =>
+      real.podman(
+        argv.map((a) => a.replace(BOX_IMAGE, IMAGE)) as unknown as Parameters<BoxCommand["podman"]>[0],
+        limits,
+      ),
+  };
   const dataDir = join(base, "data");
   const own = new OwnFiles({ command, daemonEnv, dataDir });
 
