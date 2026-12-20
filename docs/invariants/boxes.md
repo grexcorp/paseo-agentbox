@@ -587,7 +587,8 @@ the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` and `HOME`
 as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
-of the script), and the daemon user's history link, which is made only where nothing else is. Delete runs exactly
+of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
+daemon user's history link, which is made only where nothing else is. Delete runs exactly
 `rm --force --ignore agent-vault-<name>`; with data also `unshare rm -rf -- <home>` and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
@@ -653,7 +654,9 @@ in it too, within the job's limit.
   record, never the project folder" (`test/built-in-boxes.test.ts`)
 - "B29: a start in a worktree links its history as the project folder's is linked, each time and idempotent, with the
   same checks", "B29: Delete Box with data removes every history link into the box's home, the worktrees' too, and no
-  other" (`test/built-in-boxes.test.ts`)
+  other", "B29: Delete Box with data that cannot read the daemon user's Claude projects folder does not end done",
+  "B29: a project folder whose name Claude would shorten gets no history link, yet the box opens its Claude projects
+  folder for a worktree's link" (`test/built-in-boxes.test.ts`)
 - "B29: the plugin's data folder and host id lie in Paseo's home as Paseo resolves it: PASEO_HOME with ~ or empty"
   (`test/paseo-worktrees.test.ts`)
 - "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port"
