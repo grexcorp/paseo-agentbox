@@ -601,7 +601,9 @@ root and without other steps. It needs:
 
 `off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
 which the boxes' user owns, and `setup.sh` refuses to run from a folder anyone but root or you may change (before
-`on`, a plugin folder the group may write is refused with the `chmod` that fixes it).
+`on`, a plugin folder the group may write is refused with the `chmod` that fixes it). An `on` run from the plugin's
+folder reads nothing more from `setup.sh` once it has started: the shell has read the whole file before the first step,
+so the boxes' user cannot change what still runs after `PASEO_HOME` is handed over.
 
 Every path must be absolute and of letters, digits and `. _ / @ + -` only, the old unit's name of letters, digits and
 `@ . _ : -`. **`on` checks first** and changes nothing
