@@ -247,13 +247,17 @@ test("B27: what the built-in way does not offer yet fails as could not start and
 
   // Jobs under way: a second action for a box is busy; past four at once, full; the plugin's stop ends them.
   const hanging = parts(env(dir));
-  for (const name of ["hang-a", "hang-b", "hang-c", "hang-d"]) {
-    assert.deepEqual(hanging.actions.start({ action: "stop", name }), { ok: true });
+  try {
+    for (const name of ["hang-a", "hang-b", "hang-c", "hang-d"]) {
+      assert.deepEqual(hanging.actions.start({ action: "stop", name }), { ok: true });
+    }
+    assert.deepEqual(hanging.actions.start({ action: "start", name: "hang-a" }), { ok: false, reason: "busy" });
+    assert.deepEqual(hanging.actions.start({ action: "start", name: "web" }), { ok: false, reason: "full" });
+    await until(() => runs(dir).length === 4, "the jobs' Podman noted their starts");
+  } finally {
+    // Also when an assert or the wait fails, so the stand-ins that never end do not outlive the test.
+    hanging.command.stop();
   }
-  assert.deepEqual(hanging.actions.start({ action: "start", name: "hang-a" }), { ok: false, reason: "busy" });
-  assert.deepEqual(hanging.actions.start({ action: "start", name: "web" }), { ok: false, reason: "full" });
-  await until(() => runs(dir).length === 4, "the jobs' Podman noted their starts");
-  hanging.command.stop();
   await hanging.actions.settled();
   assert.ok(hanging.actions.list().every((j) => j.state === "failed" && j.reason === "stopped with the plugin"));
   assert.equal(hanging.actions.list().length, 4);

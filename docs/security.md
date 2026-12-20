@@ -313,6 +313,40 @@ What holds the line:
   ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)). What runs in the daemon's place enters a box through the
   socket; whatever runs in the box has no socket.
 
+## Box mode: Paseo's update button
+
+Box mode's updater (`box-mode/paseo-updater.mjs`, [Setup](setup.md#box-mode-paseos-update-button)) runs as you and
+changes Paseo's install, which the daemon cannot. It is a boundary: the daemon, and every terminal, agent and box
+command it runs, may send it a line.
+
+What the daemon may do through it:
+
+- Ask which Paseo is installed (`ls`).
+- Ask for `latest` or one release `x.y.z` from the registry the unit names (a nightly only when the unit allows it),
+  never below the installed version or below the oldest Paseo the patch fits.
+
+What it may not:
+
+- Name a package, a path, a URL, a tarball, a registry, a prefix, an npm option or anything for a shell: the updater
+  takes only `ls` and `install <version>` as one line, matched in full, and runs npm, the patch, `chmod` and `mv`
+  without a shell, each with fixed arguments.
+- Put a Paseo in place that runs a `portScript` outside a wrap: the updater patches the new version and swaps it in
+  only when the patch fits and the patched allocator's sha256 is on the allowlist, the same check the starter makes.
+  npm checks each download against the integrity the registry names.
+- Leave a half-done install: the stage lies beside the install and is swapped in with one rename
+  (`RENAME_EXCHANGE`), or removed.
+- Wear it out: one request at a time, a line of at most 64 bytes, a deadline per request, a number of requests a
+  minute and of open connections, and the unit's memory and task limits
+  ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
+
+The socket is the boxes' user's alone (mode 600, handed over by the starter); no other user of your namespace and no
+other host user opens it, and boxes never mount it. The updater's own files and the folder they lie in must be yours
+alone: in the plugin's folder in `PASEO_HOME` the boxes' user could change them, so they run from a copy.
+
+What it does not close: the version itself. Any release the registry names as `latest`, at or above the installed one,
+installs, with the install scripts of its packages run as you, as an update by hand does. The registry and npm's
+integrity check are trusted, as for every install of Paseo.
+
 ## Box mode: what a project names
 
 Paseo starts some programs a project names without any plugin hook: `worktree.servicePorts.portScript` from
@@ -334,8 +368,9 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   file of the package's code names `portScript`.
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as
-  the daemon, so it cannot put an unpatched Paseo in place; it shows npm's error instead. Update Paseo yourself, patch
-  it, and restart the daemon.
+  the daemon, so it cannot put an unpatched Paseo in place itself; box mode's updater does the update for it and
+  installs only a patched Paseo whose allocator is on the allowlist
+  ([Box mode: Paseo's update button](#box-mode-paseos-update-button)).
 - **The data roots are `noexec` for the daemon**: a program the box wrote does not run there as a program, also not
   through Paseo's git ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)).
 - **Draft lists** start the provider's command, which in box mode is the way into the box (as `box-enter` on a
