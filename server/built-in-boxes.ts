@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, readlink, realpath, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { BUILD_FAILED, NO_BOX, STOPPED_WITH_PLUGIN } from "../shared/box-actions";
@@ -39,7 +39,7 @@ import {
  * its folder is that project's folder, never one the plugin makes, and deleting a box with its data never touches it.
  * What the plugin keeps per box lies in `boxes/<name>/` of its data folder: the box's home (`home/`) and a record
  * (`box.json`: the preview port and the project folder), so *Set Up Again* keeps the port and *Delete Box* with data
- * frees it and removes the history link. Owners change once, when the box is made (`podman unshare chown`): the home
+ * frees it and removes every history link into the box's home. Owners change once, when the box is made (`podman unshare chown`): the home
  * and the project folder each only while it is the daemon user's, and only after the image check; after that the
  * plugin changes no owner and no rights there. The rights the daemon user reads the history through the box sets itself.
  *
@@ -53,7 +53,9 @@ import {
  *
  * A box with a project also mounts Paseo's worktrees folder of that project on itself (S5 16, `worktreesFolder`), made
  * when it is not there, so worktree setup and teardown, agents and terminals in a worktree run in the box; the own
- * starter takes starts there (server/own-starter.ts). The record names the folder.
+ * starter takes starts there (server/own-starter.ts). The record names the folder. Each start in a worktree links the
+ * history of its working folder as creation links the project folder's (`linkHistory`); a worktree Paseo removes
+ * leaves its link, which still points only into the box's home, until *Delete Box* with data.
  */
 
 /** What the plugin keeps of a box, beside its home. */
@@ -303,6 +305,42 @@ export class BuiltInBoxes {
     };
   }
 
+  /**
+   * Links the daemon user's history of the working folder `folder` of a start in a worktree into the box `name`'s home,
+   * as creation links the project folder's: none when Claude's name for it is too long or something else is at its
+   * place (each a log line); a link that is there already stays. The rights to read it the own starter sets from
+   * inside the box (outside box mode). Never throws.
+   */
+  async linkHistory(name: string, folder: string): Promise<void> {
+    const { data, log } = this.options;
+    const history = this.historyLink(name, folder);
+    if (history === null) {
+      log(logLine`box ${outside(name)}: no history link for a worktree, its path is too long`);
+      return;
+    }
+    const linked = await data.link(history.target, history.path).catch(() => false);
+    if (!linked) log(logLine`box ${outside(name)}: no history link for a worktree, something else is at its place`);
+  }
+
+  /**
+   * Removes every link in the daemon user's Claude projects folder that points into the box `name`'s home (its target
+   * resolved): the project folder's and those of its worktrees (`linkHistory`), also of worktrees that are gone.
+   * Anything else stays. Throws when the folder is there but cannot be read.
+   */
+  private async unlinkHistory(name: string): Promise<void> {
+    const folder = join(this.options.daemonEnv.HOME || homedir(), ".claude", "projects");
+    const home = this.homePath(name);
+    const entries = await readdir(folder).catch((error: unknown) => {
+      if (errorCode(error) === "ENOENT") return [] as string[];
+      throw error;
+    });
+    for (const entry of entries) {
+      const path = join(folder, entry);
+      const target = await readlink(path).catch(() => null);
+      if (target !== null && inside(resolve(folder, target), home)) await this.options.data.unlink(target, path);
+    }
+  }
+
   /** The record of the box `name`: its port and project folder; null without one (no box made). */
   recordOf(name: string): Promise<BoxRecord | null> {
     return this.record(name);
@@ -399,14 +437,15 @@ export class BuiltInBoxes {
     // The neutral box keeps no history of a project folder: Paseo has none to read for it.
     if (project === null) return done();
     const history = this.historyLink(name, project);
+    // In box mode the daemon reads the history as its owner: no rights to set. Without the project folder's link the
+    // box still opens its Claude projects folder, which the links of its worktrees lead through (`linkHistory`).
+    if (!this.boxMode) {
+      const rights = await this.step(podmanRightsArgv(name, history?.inBox ?? `${BOX_HOME}/.claude/projects`), left);
+      if (rights !== null) return rights;
+    }
     if (history === null) {
       log(logLine`box new: no history link for ${outside(name)}, the project path is too long`);
       return done();
-    }
-    // In box mode the daemon reads the history as its owner: no rights to set.
-    if (!this.boxMode) {
-      const rights = await this.step(podmanRightsArgv(name, history.inBox), left);
-      if (rights !== null) return rights;
     }
     const linked = await data.link(history.target, history.path).catch(() => false);
     if (!linked) log(logLine`box new: no history link for ${outside(name)}, something else is at its place`);
@@ -542,7 +581,7 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Removes the box `name`: its container; with `withData` also its home, its history link and its preview port.
+   * Removes the box `name`: its container; with `withData` also its home, its history links and its preview port.
    * The project folder stays. Never throws.
    */
   async remove(name: string, withData: boolean, timeoutMs: number): Promise<RunResult> {
@@ -568,7 +607,6 @@ export class BuiltInBoxes {
       await markMissing(boxStateFolder(data, name));
       return done();
     }
-    const record = await this.record(name);
     const home = this.homePath(name);
     if (this.boxMode) {
       // The daemon owns the home: it removes it itself, following no link (and the data root follows none either).
@@ -583,10 +621,7 @@ export class BuiltInBoxes {
       if (gone !== null) return gone;
     }
     try {
-      if (record !== null && record.project !== null) {
-        const history = this.historyLink(name, record.project);
-        if (history !== null) await data.unlink(history.target, history.path);
-      }
+      await this.unlinkHistory(name);
       await data.remove(this.recordPath(name));
       // The box's lock goes with it (`server/box-lock.ts`): the files of sessions that are gone, and this job's own.
       const state = boxStateFolder(data, name);
@@ -785,7 +820,7 @@ function real(folder: string): Promise<string> {
 }
 
 /** Whether `folder` lies inside `outer`. */
-function inside(folder: string, outer: string): boolean {
+export function inside(folder: string, outer: string): boolean {
   return folder.startsWith(`${outer}/`);
 }
 

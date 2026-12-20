@@ -313,12 +313,16 @@ version on; an older Podman refuses it and every build fails.
     folder; a start anywhere else is refused. A project whose Git repository root lies above the project folder gets
     its worktrees from Paseo in another folder, and starts there are refused. Changing `worktrees.root` reaches a box
     with *Set Up Again*, after a restart of the daemon. A box made before this plugin version mounts no worktrees
-    folder until *Set Up Again*.
+    folder until *Set Up Again*. Each start in a worktree makes the chat history link for its working folder, as for
+    the project folder, so Paseo shows, resumes and rewinds its chats too (rewinding outside box mode fails as above).
+    A worktree Paseo removes leaves its link in `~/.claude/projects`: it still points only into the box's home and
+    goes with *Delete Box* with the chats.
   - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
     log line.
 - **Delete Box** removes the box's container (`podman rm --force`). With *Also delete the box's chats and settings*
-  it also removes its home (`podman unshare rm -rf`), the history link and its record, which frees the preview port.
+  it also removes its home (`podman unshare rm -rf`), every history link into that home (the project folder's and
+  the worktrees') and its record, which frees the preview port.
   The project folder and its files always stay, unlike a box command's `rm --data`.
 - **Set Up Again** first builds the box image anew, as the image line's build (one already under way is joined),
   then replaces the box's container with one from the new image: the same project folder, home and preview port,

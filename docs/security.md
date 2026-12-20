@@ -59,16 +59,18 @@ is made and only once its image is there: the box's home and the project folder,
 user's, go to the box's user, recursively but without following a link (`chown -R -P -h`). After that the plugin changes no owner and no rights in a box's
 folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the
 daemon user reads the history through the box sets itself, from inside. Deleting a box with its chats removes its
-home with `rm -rf`, which removes a link and never what it points to, and the history link only while it still
-points into that home; the project folder is never deleted. Of the daemon user's Git configuration only `user.name`
-and `user.email` go into the box, never the file, which may hold credential helpers, includes or addresses with
+home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's and
+one per worktree a start ran in) only while it points into that home; the project folder is never deleted. Of the daemon
+user's Git configuration only `user.name` and `user.email` go into the box, never the file, which may hold credential
+helpers, includes or addresses with
 tokens. The preview port is published on `127.0.0.1` only.
 *Set Up Again* runs the same steps from the box's record, checking its project folder anew, and changes no owner,
 no right and no link; the Git identity it writes again goes in from inside the box, as two arguments to
 `git config --global`, so the plugin never writes into a home the box's user has had (invariant B30).
 
 The history link is a boundary of Stage 1 in built-in mode without box mode, as on agentbox, and closed in box mode
-(below, invariant BM19): the daemon user's `~/.claude/projects/<folder name>` points into the box's home, which the
+(below, invariant BM19): the daemon user's `~/.claude/projects/<folder name>` (of the project folder, and of each
+worktree's working folder a start ran in) points into the box's home, which the
 box's user owns, so the box can put a link of its own there, and without box mode Paseo then reads (and on a rewind
 writes) where that link points, as the daemon user.
 

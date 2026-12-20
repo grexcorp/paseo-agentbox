@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { homedir } from "node:os";
+import { join } from "node:path";
+import { defaultDataDir } from "../server/data-dir";
 import { paseoHomeOf, worktreesBase, worktreesHash } from "../server/paseo-worktrees";
+import { computeHostId } from "../server/plugin";
 
 /*
  * Invariant B29's worktrees folder (`server/paseo-worktrees.ts`) against Paseo's own functions of the pinned
@@ -34,6 +37,16 @@ test("B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOM
     assert.equal(worktreesBase({ HOME, PASEO_HOME: "/p" }, text), null, text);
   assert.equal(worktreesBase({ HOME, PASEO_HOME: "/p" }, "{}"), "/p/worktrees");
   assert.equal(worktreesBase({ HOME, PASEO_HOME: "/p" }, '{"worktrees":{"root":7}}'), "/p/worktrees");
+});
+
+test("B29: the plugin's data folder and host id lie in Paseo's home as Paseo resolves it: PASEO_HOME with ~ or empty", async () => {
+  const { resolvePaseoHome } = await paseoHome();
+  for (const value of [undefined, "", "~", "~/.paseo-dev", "/srv/paseo", "rel/paseo"]) {
+    const env: NodeJS.ProcessEnv = { HOME, ...(value === undefined ? {} : { PASEO_HOME: value }) };
+    const home = resolvePaseoHome(env);
+    assert.equal(defaultDataDir(env), join(home, "plugin-data", "agent-vault"), String(value));
+    assert.equal(computeHostId(env), computeHostId({ HOME, PASEO_HOME: home }), String(value));
+  }
 });
 
 test("B29: the folder name of a project's worktrees is Paseo's", async () => {
