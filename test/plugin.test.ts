@@ -2483,7 +2483,7 @@ test("upkeep: runs under the registration `upkeep` is handed, every `pruneInterv
       },
     },
   );
-  await settle();
+  // The plugin sets its upkeep as it starts, before `createPlugin` returns.
   assert.equal(handed.length, 1, "one registration for the upkeep");
   assert.equal(nth(handed, 0).begun, false);
   assert.deepEqual(set, [{ ms: 12_345, cancelled: false }]);

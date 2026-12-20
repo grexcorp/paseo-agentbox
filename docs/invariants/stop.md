@@ -174,6 +174,8 @@ operations, see P3).
   also when a launch ends just after"
 - "P5: a stop a launch holds up past its time says what may stay active, naming the connection in use"
 - "P5: a stop's turn that launches hold up past its time still reads the settings and retires a client they replaced"
+- "upkeep: runs under the registration `upkeep` is handed, every `pruneIntervalMs`, until the stop begins" in
+  `test/plugin.test.ts`
 - "lifetime: the stop runs its phases in order, each once every owner of the one before has ended, and then is over",
   "lifetime: an owner that hangs is cut at the stop's deadline, and the later phases still run, as does one whose step
   fails", "lifetime: an owner's begin step runs as the stop begins, at once for one that registers after it began, and
