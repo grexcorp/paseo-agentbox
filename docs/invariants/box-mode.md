@@ -695,9 +695,10 @@ loaded, a hook that answers without a wrap). That holds for a terminal of the ap
 a teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with
 the reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as
 before. The patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in
-the package's code. The starter checks who may change the patched terminal hook and worktree commands' file, and
-their folders, as the allocator's (BM14); the allocator's patched sha256 stands for the whole patch, so a Paseo
-patched by an older patch does not start.
+the package's code. The starter and `setup.sh on` check who may change every file the patch changes, and their
+folders, as the allocator's (BM14). The patch writes the allocator last, and its patched text carries a digest of every
+edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the patch, does not
+start.
 
 **Test:**
 
@@ -707,8 +708,9 @@ patched by an older patch does not start.
 - "apply-patch: patched, a terminal no plugin gave a wrap for is refused, and one with a wrap starts behind it",
   "apply-patch: patched, worktree setup and teardown run no paseo.json command without a plugin's wrap, with one they
   do", "apply-patch: a second worker terminal manager or another run of a lifecycle command refuses the patch, nothing
-  written", "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written" in
-  `test/box-mode-apply-patch.test.ts`
+  written", "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written",
+  "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo"
+  in `test/box-mode-apply-patch.test.ts`
 - "starter: a patched Paseo where others may change the patched terminal hook refuses the start, as Paseo's update
   would undo the patch, nothing started" (also the patched worktree commands' folder) in
   `test/box-mode-starter.test.ts`

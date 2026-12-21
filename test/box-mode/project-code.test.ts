@@ -215,6 +215,8 @@ before(async () => {
     },
     // node and the stand-ins first: the starter takes node's folder onto the daemon's PATH.
     env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
+    // Plugins turned off, as the app's switch does: no plugin gives a wrap.
+    config: { pluginsEnabled: false },
   });
 });
 

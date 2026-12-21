@@ -286,13 +286,18 @@ STAT
   for path in "$cli" "$server"; do
     [ "$(stat -c %u -- "$path")" = "$(id -u)" ] || no "Paseo at $path is not installed as you; install it as your own user"
   done
-  for path in "$entry" "$server/dist/server/server/workspace-service-port-allocator.js"; do
+  # The CLI's program and every file the patch changes, as the starter checks them.
+  patched=$("$node" "$here/apply-patch.mjs" --files) || no "the files of box mode's patch could not be listed"
+  while IFS= read -r path; do
     while :; do
       alone_to_change "$path" || no "$path of Paseo is not root's or yours alone to change"
       [ "$path" != / ] || break
       path=$(dirname -- "$path")
     done
-  done
+  done <<EOF
+$entry
+$(printf '%s\n' "$patched" | sed "s|^|$server/dist/server/|")
+EOF
 
   # The old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
   # runs other programs too (a process manager such as pm2 with apps of its own) is refused. A process in its cgroup

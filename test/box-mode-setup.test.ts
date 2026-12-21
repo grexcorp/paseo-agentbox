@@ -573,8 +573,8 @@ test("setup: a patch that fails halfway is put back", () => {
   writeFileSync(
     applyPatch,
     readFileSync(applyPatch, "utf8").replace(
-      "for (const [file, text] of out) writeFileSync(join(root, file), text);",
-      "for (const [file, text] of out) { writeFileSync(join(root, file), text); process.exit(1); }",
+      "for (const file of files) writeFileSync(join(root, file), out.get(file));",
+      "for (const file of files) { writeFileSync(join(root, file), out.get(file)); process.exit(1); }",
     ),
   );
   const before = patchedTexts(m);

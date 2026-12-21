@@ -431,8 +431,9 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   Paseo's terminal hook (`withTerminalCreateHook`) and its one step before each worktree command
   (`prepareLifecycleCommand`, also for a teardown no hook was asked for) refuse a start without a wrap. A refused
   terminal shows its error in the app, a refused setup fails the worktree's setup, and a refused teardown keeps the
-  worktree's folder on archive. The patch also refuses a Paseo with a second worker terminal manager or a second run
-  of a worktree command (invariant BM32).
+  worktree's folder on archive. The patch also refuses a Paseo with a second terminal manager or a third run of a
+  worktree command (Paseo runs them in two places, setup and teardown), and a Paseo where either function changed
+  anywhere (invariant BM32).
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as
   the daemon, so it cannot put an unpatched Paseo in place itself; box mode's updater does the update for it and
@@ -463,8 +464,9 @@ What it does not close:
 - A Paseo version that runs a `portScript`, a terminal or a worktree command from a place that does not name it as
   such. The patch fits only when its anchors fit exactly; the box mode tests run it against the devDependency's Paseo,
   and the upstream watch reads each new version's changes to those files.
-- Terminals adopted after a daemon restart: Paseo does not create them again, so no hook runs for them. Each was
-  created behind a wrap.
+- Terminals adopted after a daemon restart: Paseo does not create them again, so neither a hook nor the patch's
+  refusal runs for them. One started without a wrap before the patch, by the same Paseo version, would be adopted as
+  it is.
 - Another plugin's wrap. The patched Paseo starts a port script, a terminal or a worktree command behind any wrap a
   plugin gives, not only the way into the box. In built-in mode the plugin refuses a start another plugin
   wrapped first (invariant LW5); otherwise another plugin's wrap stands. A plugin runs in the daemon and is trusted as

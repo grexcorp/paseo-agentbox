@@ -8,21 +8,17 @@ import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 export const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
-/**
- * The files of @getpaseo/server the box-mode patch changes, below dist/server, the allocator first: the one list the
- * tests share (test/box-mode-apply-patch.test.ts checks it against what the patch writes).
- */
-export const PATCHED_FILES = [
-  "server/workspace-service-port-allocator.js",
-  "server/worktree-bootstrap.js",
-  "server/session/workspace-scripts/workspace-scripts-service.js",
-  "server/session.js",
-  "server/bootstrap.js",
-  "terminal/terminal-create-hook.js",
-  "utils/worktree.js",
-];
+/** The files of @getpaseo/server the box-mode patch changes, below dist/server, the allocator first, as it names them. */
+export const PATCHED_FILES = spawnSync(process.execPath, [APPLY_PATCH, "--files"], { encoding: "utf8" })
+  .stdout.split("\n")
+  .filter((line) => line !== "");
 /** The files the patch only reads (its names may stand only there, apply-patch.mjs's ONLY), below dist/server. */
-export const READ_FILES = ["terminal/worker-terminal-manager.js"];
+export const READ_FILES = [
+  "terminal/worker-terminal-manager.js",
+  "terminal/terminal-manager.js",
+  "terminal/terminal-worker-process.js",
+  "terminal-worker/terminal-worker.mjs",
+];
 
 /** The server package's files the starter and node read: its package.json (exports) and the module it names. */
 export function serverPackage(server: string): void {

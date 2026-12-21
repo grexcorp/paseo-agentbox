@@ -247,17 +247,22 @@ if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
   refuse "Box mode: the Paseo at $paseo is not patched for box mode (its port allocator $sum is not in allocator-sha256.txt); nothing was started."
 fi
 # The check holds only while the daemon cannot change that install: Paseo's own update button runs npm as the daemon
-# and would put the unpatched files back for the next worker. So the allocator, the patched terminal hook and worktree
-# commands, the CLI's program, and every folder from them up to / are root's or the host user's, and closed to group
+# and would put the unpatched files back for the next worker. So every file the patch changes (apply-patch.mjs --files
+# names them), the CLI's program, and every folder from them up to / are root's or the host user's, and closed to group
 # and others unless sticky, as for the Podman socket's folders.
-for path in "$allocator" "$server/dist/server/terminal/terminal-create-hook.js" "$server/dist/server/utils/worktree.js" "$entry"; do
+patched=$("$node" "$here/apply-patch.mjs" --files) ||
+  refuse "Box mode could not list the files of its patch; nothing was started."
+while IFS= read -r path; do
   while :; do
     alone_to_change "$path" ||
       refuse "Box mode: $path of the Paseo at $paseo is not root's or the host user's alone to change; nothing was started."
     [ "$path" != / ] || break
     path=$(dirname -- "$path")
   done
-done
+done <<EOF
+$entry
+$(printf '%s\n' "$patched" | sed "s|^|$server/dist/server/|")
+EOF
 # paseo's folder goes on the daemon's PATH: no one but root or the host user may add a program there (no sticky bit
 # helps), nor change a folder above it.
 path=$(dirname -- "$paseo")

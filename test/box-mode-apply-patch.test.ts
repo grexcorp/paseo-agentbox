@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   cpSync,
   existsSync,
@@ -179,6 +180,15 @@ test("apply-patch: --backup keeps each file as it was, so copying them back undo
     PATCHED_FILES.map((file) => readFileSync(join(backup, file), "utf8")),
     before,
   );
+});
+
+test("apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo", () => {
+  const dir = server();
+  const before = readFileSync(join(dir, "dist", "server", PATCHED_FILES[0]!), "utf8");
+  chmodSync(join(dir, "dist", "server", "utils", "worktree.js"), 0o444);
+  const r = patch(dir);
+  assert.notEqual(r.status, 0, r.out);
+  assert.equal(readFileSync(join(dir, "dist", "server", PATCHED_FILES[0]!), "utf8"), before);
 });
 
 /**

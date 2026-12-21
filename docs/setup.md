@@ -460,10 +460,11 @@ the patch as `box-mode/apply-patch.mjs`:
    folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
 3. Restart the daemon through box mode's starter.
 
-The patch changes seven files of `@getpaseo/server`: the allocator and four that hand it the hook, Paseo's terminal
-hook, and its worktree commands' file. It writes nothing unless every anchor fits exactly and each place it closes is
-the only one of its kind in the package's code (the allocator names `portScript`, one worker terminal manager, two runs
-of a worktree command). It
+The patch changes the allocator and the files that hand it the hook, Paseo's terminal hook and its worktree commands'
+file (`node apply-patch.mjs --files` names them). It writes nothing unless every anchor fits exactly and each place
+it closes is the only one of its kind in the package's code (the allocator names `portScript`, one terminal manager,
+two runs of a worktree command). It writes the allocator last, and the allocator's patched text carries a digest of
+the patch, so its sha256 stands for the whole patch. It
 fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change it and the CLI's program; otherwise it prints one sentence, exits 78 and
 starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
@@ -477,7 +478,8 @@ it, Agentbox turned off for example, each is refused in box mode, with the error
 
 A Paseo patched by an older version of the patch does not take the new one ("already patched"), and the starter
 refuses it, as its allocator's sha256 is no longer on the allowlist: install Paseo anew
-(`npm install -g @getpaseo/cli`), then patch it (step 2) or run `setup.sh on`.
+(`npm install -g @getpaseo/cli`), then patch it (step 2) or run `setup.sh on`. With box mode on, run `setup.sh off`
+with the setup that turned it on before you install Paseo anew: the files it keeps fit only that Paseo.
 
 ## Box mode: Paseo's update button
 

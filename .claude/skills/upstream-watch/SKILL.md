@@ -164,8 +164,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `prepareLifecycleCommand` in `utils/worktree.ts` coming before each of the two runs of a `worktree.setup` or
   `worktree.teardown` command (`execLifecycleCommand`): it refuses a start without a wrap there (BM32), a teardown
   without `prepareCommand` (`prepareAndTryPluginWorktreeRemove`) included. Another terminal manager, a third run of a
-  worktree command, or a new way to start either without those two functions is a finding; any change to the patch
-  raises its `VERSION` (the patched allocator's sha256 stands for the whole patch).
+  worktree command, or a new way to start either without those two functions is a finding. The patched allocator
+  carries a digest of every edit, so its sha256 stands for the whole patch: any change to the patch needs a new
+  hash in `box-mode/allocator-sha256.txt`.
 - **Paseo, a project's worktrees folder** (`server/paseo-worktrees.ts`, the mount of built-in boxes and the own
   starter's check, docs/setup.md "Built-in boxes", as of 0.21.6) (premise `worktrees-folder`:
   `packages/server/src/utils/worktree.ts`, `packages/server/src/server/config.ts`, `packages/server/src/utils/path.ts`):
@@ -539,15 +540,19 @@ them in the diff paths of `collect.sh`. Tests fail on each (`test/upstream-watch
 
 Box mode's patch is also checked every night, without a run of this skill: CI's job `paseo-upstream`
 (`.github/workflows/ci.yml`) installs Paseo's newest stable release and newest nightly of `@getpaseo/server` and
-`@getpaseo/cli`, runs `scripts/paseo-patch-check.mjs` on it (every anchor of `box-mode/apply-patch.mjs` fits, only the
-allocator names `portScript`, the patched allocator's sha256 is in `box-mode/allocator-sha256.txt`), then the patch's
-tests `test/box-mode/portscript*.test.ts` against it. It is a warning, not a gate: no pull request waits for it. A red
+`@getpaseo/cli`, runs `scripts/paseo-patch-check.mjs` on it (every anchor of `box-mode/apply-patch.mjs` fits, each name of its `ONLY`
+stands only where it may: `portScript` in the allocator, one terminal manager, two runs of a worktree command; the
+patched allocator's sha256 is in `box-mode/allocator-sha256.txt`), then the patch's tests
+`test/box-mode/portscript*.test.ts` against it (not yet BM32's in `test/box-mode/project-code.test.ts`). It is a warning, not a gate: no pull request waits for it. A red
 run names the version and the cause in an annotation; a run of this skill on that version then decides:
 
 - a moved anchor: adapt the anchor in `box-mode/apply-patch.mjs` to the new code, in a pull request that names the
   version;
-- a second file naming `portScript`: a new place that runs a port script is a finding (see "Surface and premises");
-  the patch must close it too before box mode runs that version;
+- a second file naming `portScript`, a second terminal manager or another run of a worktree command (a misfit of
+  `ONLY`): a new place that starts one is a finding (see "Surface and premises"); the patch must close it too before
+  box mode runs that version;
+- a misfit of the terminal hook's or `prepareLifecycleCommand`'s anchor (each the whole function): read the change;
+  only when it starts nothing without the wrap, adapt the anchor;
 - a new hash: diff the patched allocator against the one allowed (`node box-mode/apply-patch.mjs` on a copy of each
   version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line
   to `box-mode/allocator-sha256.txt` by hand. Never add a hash without that diff.
