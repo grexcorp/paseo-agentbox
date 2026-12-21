@@ -15,6 +15,7 @@ import {
   type Host,
   libSetup,
   nsOwner,
+  oldUnitWorkers,
   onArgs as onArgsOf,
   prepareHost,
   removeHost,
@@ -66,10 +67,18 @@ test("box mode setup: a data root below a folder the boxes' user may write is re
 test("box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data", async () => {
   const old = await answering();
   await old.close();
+  // The old daemon's terminal worker runs in the old unit, detached from the daemon (B100): on takes it as the
+  // daemon's, and it ends with the old unit, with every terminal of the old daemon.
+  const workers = await oldUnitWorkers(host);
 
   const on = setup(onArgs());
   assert.equal(on.status, 0, on.out);
   assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "inactive");
+  assert.deepEqual(
+    workers.filter((pid) => existsSync(`/proc/${pid}`)),
+    [],
+    "the old daemon's terminal worker ended with the old unit",
+  );
   assert.equal(nsOwner(paseoHome), BOX);
   const inBoxMode = await answering();
   try {

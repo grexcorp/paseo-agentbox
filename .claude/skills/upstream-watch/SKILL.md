@@ -189,10 +189,19 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `plugin-settings/<plugin id>/<settings id>.json` as `{ version, values }` (`plugins/settings/index.ts`); a terminal
   without a command starts the daemon's `SHELL`, which the starter sets to `/bin/sh` and the launch hook wraps. To tell
   the daemon's processes in the old unit from others, `on` relies on Paseo's supervisor writing its PID as `pid` into
-  `PASEO_HOME/paseo.pid` (`server/src/server/pid-lock.ts`) and on its CLI and terminal workers running with a path into
-  `@getpaseo/cli` or `@getpaseo/server` on their command line (the supervisor and worker set a title of their own).
-  A changed key, layout or tool name, a unit Paseo starts shipping, a lock file moved or reshaped, or a terminal
-  without a command that no longer goes through the hook is a finding.
+  `PASEO_HOME/paseo.pid` (`server/src/server/pid-lock.ts`) and on its CLI running with a path into
+  `@getpaseo/cli` or `@getpaseo/server` on its command line (the supervisor and daemon worker set a title of their
+  own); and on Paseo's terminal worker, which the daemon starts at once (`eagerLaunch` in `bootstrap.ts`, unless `lazyTerminalWorker`, which only its test daemon sets) detached from
+  it but in the unit, running from its copy `PASEO_HOME/terminal-worker/<runtime>/terminal-worker.mjs`
+  (`TERMINAL_WORKER_BUNDLE_NAME`) with `--paseo-terminal-worker <record id>` right after that file
+  (`TERMINAL_WORKER_MARKER_ARG`), under no `process.title` of its own, and writing its record `PASEO_HOME/terminal-worker/<pid>.json`
+  with `pid`, `recordId` and `runtime` (`writeTerminalWorkerRecord`, `terminalWorkerRecordPath`) before its launcher
+  ends (premise `terminal-worker-record`: `packages/server/src/terminal/terminal-worker-process.ts`,
+  `packages/server/src/terminal/terminal-worker-record.ts`, `packages/server/src/terminal/terminal-worker-runtime.ts`,
+  `packages/server/src/terminal/terminal-worker-launch.ts`, `packages/server/src/server/bootstrap.ts`).
+  A changed key, layout or tool name, a unit Paseo starts shipping, a lock file moved or reshaped, a terminal worker
+  started otherwise, from elsewhere, under a title or with its record reshaped, or a terminal without a command that
+  no longer goes through the hook is a finding.
 - **Paseo, Connections tab** (`client/connections-*.ts*`, `client/settings-store.ts`): the tab reads the
   documents and lists of the other tabs and writes one setting only, the List or Map choice, as the key
   `connectionsView` of the device-scope document through `useDeviceSetting` (one key on the stored document;

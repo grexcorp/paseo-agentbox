@@ -432,7 +432,11 @@ there as handed (none outside it), and drops the notes of folders in `PASEO_HOME
 from a handed plugin folder, or below a handed folder open to others, before it reads anything beside it. On a real
 host, the daemon after `on`
 runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
-as the host user with its data.
+as the host user with its data. `on` refuses an old unit that runs more than the daemon: each process in its cgroup
+must be the supervisor `PASEO_HOME/paseo.pid` names, run a file of Paseo's CLI or server, or be a terminal worker whose
+record `PASEO_HOME/terminal-worker/<pid>.json` names it, the record id on its command line and the copy in
+`PASEO_HOME` it runs, or lie below one of these in the cgroup; Paseo's terminal worker of the old daemon, which runs
+detached from it, is taken so, and ends with the old unit (on a real host too).
 
 **Test:**
 
@@ -447,7 +451,13 @@ as the host user with its data.
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
   refuses with its sentence, nothing changed", "setup: an old unit that runs more than the daemon (a process manager
   with apps of its own) refuses with its sentence, nothing changed", "setup: an old unit that runs only the daemon,
-  its CLI, supervisor, worker and their processes is taken", "setup: a path with a space refuses with its sentence, nothing
+  its CLI, supervisor, worker and their processes is taken", "setup B100: an old unit whose daemon runs Paseo's
+  terminal worker from its copy in PASEO_HOME is taken", "setup: a process with a terminal worker's command line
+  but no record of it in PASEO_HOME refuses with its sentence, nothing changed", "setup: a terminal worker's
+  command line with a record id other than the record's refuses with its sentence, nothing changed", "setup: a
+  terminal worker's command line with a copy other than the record's refuses with its sentence, nothing changed",
+  "setup: a terminal worker's record, but a command line that runs a file outside PASEO_HOME refuses with its
+  sentence, nothing changed", "setup: a path with a space refuses with its sentence, nothing
   changed", "setup: a --box-homes that is no data root refuses with its sentence, nothing changed", "setup: a Paseo
   that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
   refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses

@@ -820,6 +820,81 @@ test("setup: an old unit that runs only the daemon, its CLI, supervisor, worker 
   }
 });
 
+// Paseo 0.21.6 starts its terminal worker as soon as the daemon starts, detached from it (below the user manager) but in
+// the unit's cgroup, from the copy in PASEO_HOME/terminal-worker/<runtime>/, and the worker writes its record
+// PASEO_HOME/terminal-worker/<pid>.json (terminal-worker-process.ts, terminal-worker-runtime.ts).
+const RUNTIME = "0.21.6-0123456789ab";
+const RECORD_ID = "5f0c1b9e-2d4a-4c3e-9b7f-1a2b3c4d5e6f";
+const workerScript = (m: Machine) => join(m.paseoHome, "terminal-worker", RUNTIME, "terminal-worker.mjs");
+/** The worker process as Paseo's launcher starts it, with `script` and `recordId` on its command line. */
+const terminalWorker = (m: Machine, script = workerScript(m), recordId = RECORD_ID): StandInProcess => ({
+  pid: 110,
+  ppid: MANAGER.pid,
+  comm: "node",
+  argv: [
+    "/usr/bin/node",
+    script,
+    "--paseo-terminal-worker",
+    recordId,
+    "--paseo-home",
+    m.paseoHome,
+    "--paseo-version",
+    "0.21.6",
+    "--runtime",
+    RUNTIME,
+  ],
+});
+/** The worker's copy in PASEO_HOME and, unless `record` is null, its record (by default the one the worker wrote). */
+function workerFiles(m: Machine, record: Record<string, unknown> | null = {}): void {
+  mkdirSync(dirname(workerScript(m)), { recursive: true });
+  writeFileSync(workerScript(m), "// the worker bundle\n");
+  if (record === null) return;
+  writeFileSync(
+    join(m.paseoHome, "terminal-worker", "110.json"),
+    JSON.stringify({ recordId: RECORD_ID, pid: 110, runtime: RUNTIME, terminals: [], ...record }, null, 2) + "\n",
+  );
+}
+/** The daemon as `paseo daemon start` leaves it, with `worker` and a shell in one of its terminals below that. */
+const detachedWith = (worker: StandInProcess): StandInProcess[] => [
+  { pid: 102, ppid: MANAGER.pid, comm: "Paseo Superviso", argv: ["Paseo Supervisor"] },
+  { pid: 103, ppid: 102, comm: "Paseo Daemon", argv: ["Paseo Daemon"] },
+  worker,
+  { pid: 111, ppid: worker.pid, comm: "bash", argv: ["/bin/bash", "-l"] },
+];
+
+test("setup B100: an old unit whose daemon runs Paseo's terminal worker from its copy in PASEO_HOME is taken", () => {
+  const m = machine();
+  workerFiles(m);
+  oldUnitRuns(m, detachedWith(terminalWorker(m)), [], 102);
+  const r = setup(m, onArgs(m));
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(m.calls().includes(`systemctl --user stop ${OLD_UNIT}`));
+});
+
+const WORKER_REFUSED =
+  /^Box mode setup: the user unit paseo-old\.service runs more than Paseo's daemon \(process 110, node\), and on would stop that process with the daemon; end it, or run Paseo's daemon in a user unit of its own; nothing was changed\.$/m;
+// A process passes for the worker only with the record the worker wrote in PASEO_HOME naming it, its record id and the
+// copy it runs from: the same command line alone vouches for nothing.
+refuses("a process with a terminal worker's command line but no record of it in PASEO_HOME", WORKER_REFUSED, (m) => {
+  workerFiles(m, null);
+  oldUnitRuns(m, detachedWith(terminalWorker(m)), [], 102);
+});
+refuses("a terminal worker's command line with a record id other than the record's", WORKER_REFUSED, (m) => {
+  workerFiles(m);
+  oldUnitRuns(m, detachedWith(terminalWorker(m, workerScript(m), "another-id")), [], 102);
+});
+refuses("a terminal worker's command line with a copy other than the record's", WORKER_REFUSED, (m) => {
+  workerFiles(m, { runtime: "0.21.5-ba9876543210" });
+  oldUnitRuns(m, detachedWith(terminalWorker(m)), [], 102);
+});
+refuses("a terminal worker's record, but a command line that runs a file outside PASEO_HOME", WORKER_REFUSED, (m) => {
+  workerFiles(m);
+  const elsewhere = join(m.user, "terminal-worker", RUNTIME, "terminal-worker.mjs");
+  mkdirSync(dirname(elsewhere), { recursive: true });
+  writeFileSync(elsewhere, "// not Paseo's\n");
+  oldUnitRuns(m, detachedWith(terminalWorker(m, elsewhere)), [], 102);
+});
+
 /** The plugin installed in `m`'s PASEO_HOME as Paseo places it: a folder of its own per install (`<uuid>`). */
 function pluginInHome(m: Machine, install: string): string {
   const plugin = join(m.paseoHome, "plugins", "agent-vault", install, "node_modules", "paseo-infisical-agent-vault");
