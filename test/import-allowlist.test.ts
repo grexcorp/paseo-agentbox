@@ -1729,12 +1729,12 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
 // ---- raw status only in its state module ------------------------------------------------------------------------------
 
 /**
- * The raw status of a route, a Claude account, a box, the connection test, the setup lines and the Messages switch:
- * the fields of the RPC answers and settings documents a state module turns into the thing's state, each by the shared file and the top-level value its schema stands in, with its
- * homes, the client files (or one function of one, `file:function`) that may read them: the thing's state modules.
- * Every other client file takes the state from them, so no surface decides from the raw status on its own. A field
- * not listed (a box's name, the profiles, the switches and waiting agents of the Claude status) is data a surface
- * shows, not a state it could decide differently.
+ * The raw status of a route, a Claude account, a box, the connection test, the setup lines and the Messages switch: the
+ * fields of the RPC answers and settings documents a state module turns into the thing's state, each by the shared file
+ * and the top-level value its schema stands in, with its homes, the client files (or one function of one,
+ * `file:function`) that may read them: the thing's state modules. Every other client file takes the state from them, so
+ * no surface decides from the raw status on its own. A field not listed (a box's name, the profiles, the switches and
+ * waiting agents of the Claude status) is data a surface shows, not a state it could decide differently.
  * - route: where the job is (the job status's `state`, read where the part's answer becomes a `Known`, and the
  *   document's `activeIn`, both decided by client/sb-phase.ts, MT1, and the status as read, `JobRead`), the listener's answer and the notes on the rules
  *   (client/sb-routes.ts, read by client/sb-route-reads.ts).

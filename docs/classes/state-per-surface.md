@@ -27,23 +27,24 @@ the port from a port not bound yet or refused keys.
 A test over every phase collects every string of Connections, the job's card, the listener's line and the refused
 writes and fails on one naming Switchboard; a parsed source check fails on a literal naming Switchboard outside a short
 list of tables.
-The raw status of each thing is read only in its state modules, so no surface can decide from it on its own: where
-the job is in `client/sb-phase.ts` (and `jobKnown` in `client/sb-job-reads.ts`, which turns the part's answer into a
-`Known`), a route's listener and the notes on its rule in `client/sb-routes.ts` and `client/sb-route-reads.ts`, the
-box list's jobs and a box's state in `client/box-state.ts` and `client/box-list.ts`, an account's checks in
-`client/claude-account.ts`, a box's image in `client/box-state.ts`, the Messages switch in `client/sb-phase.ts`, the last connection test in `client/connection-state.ts`, the setup lines in
-`client/setup-view.ts` (and `client/setup-read.ts` for the poll's pace). The import allowlist (L12, `RAW_FIELDS`)
-fails on a read of such a field anywhere else, however it is written.
-Four more things have one source each:
-whether a box runs an older image is `boxUpdate` in `client/box-state.ts`, which the row's Update pill and More's
-Version fact both take; the switch Messages between projects is the phase's `messagesOn` (`phaseView`), which the job
-card's sentence and pill, the switch and its hint, the checklist, the tile, the threads' note, the Connections sheet and
-the route module (a route's Off, the listener's comparison) take, so the card never says on beside the pill Off; the Agent Vault connection's state is `connectionState` in
+The raw status of each thing is read only in its state modules, so no surface can decide from it on its own: where the
+job is in `client/sb-phase.ts` (and `jobKnown` in `client/sb-job-reads.ts`, which turns the part's answer into a
+`Known`), a route's listener and the notes on its rule in `client/sb-routes.ts` and `client/sb-route-reads.ts`, the box
+list's jobs and a box's state in `client/box-state.ts` and `client/box-list.ts`, an account's checks in
+`client/claude-account.ts`, a box's image in `client/box-state.ts`, the Messages switch in `client/sb-phase.ts`, the
+last connection test in `client/connection-state.ts`, the setup lines in `client/setup-view.ts` (and
+`client/setup-read.ts` for the poll's pace). The import allowlist (L12, `RAW_FIELDS`) fails on a read of such a field
+anywhere else, however it is written.
+Four more things have one source each: whether a box runs an older image is `boxUpdate` in `client/box-state.ts`, which
+the row's Update pill and More's Version fact both take; the switch Messages between projects is the phase's
+`messagesOn` (`phaseView`), which the job card's sentence and pill, the switch and its hint, the checklist, the tile,
+the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the
+card never says on beside the pill Off; the Agent Vault connection's state is `connectionState` in
 `client/connection-state.ts`, from the service list and the last connection test, which the page's status pill and the
 Overview's tile take beside the test's rows (`testView`), so a failed test turns the pill to the failed step; and while
-the box list has no overview (`noBoxOverview` in `client/box-state.ts`, the box card's rule), `setupView` says the
-setup lines Podman and Box image Not ready with the card's sentence (`noBoxOverview` in the setup's sentences), never OK
-from the daemon's earlier read. The daemon's own reads of Podman stay apart: they judge starts, not the tab.
+the box list has no overview (`noBoxOverview` in `client/box-state.ts`, the box card's rule), `setupView` says the setup
+lines Podman and Box image Not ready with the card's sentence (`noBoxOverview` in the setup's sentences), never OK from
+the daemon's earlier read. The daemon's own reads of Podman stay apart: they judge starts, not the tab.
 The document itself names no plugin for a job that is not here: `activeIn` is `agentbox`, `not-here` or not set
 (SB1).
 What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
