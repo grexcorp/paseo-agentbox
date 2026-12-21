@@ -654,7 +654,10 @@ take it, without a step on the command line:
   it failed, the line says so and offers the button again.
 - **Yellow without a button** while a value the setup needs is missing; the sentence names it. So too while a
   provider Paseo can start has an ID the setup does not take (letters, digits and `. _ -` only); the line names that
-  provider. Turn it off in Paseo, or the setup would leave it without the wrap.
+  provider. Turn it off in Paseo, or the setup would leave it without the wrap. So too while one of the own files'
+  variables or `AGENTBOX_BOX_PROJECT_RULES` names a path a box can't mount (absolute and normalized, without `:` or
+  `,`), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take; the line names that variable. The setup never
+  leaves such a value out, or box mode would run without it and nothing would say so.
 
 The button's request carries nothing. Every argument comes from the daemon's environment, which you write into the
 daemon's unit, and from the daemon's own process, never from the plugin's settings:
@@ -667,8 +670,8 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--box-homes` | `AGENTBOX_BOX_MODE_BOX_HOMES` |
 | `--paseo` | `paseo` on the daemon's `PATH` |
 | `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup`, only when its main process is the daemon, or above it with only the daemon's own program (Node) between them: a daemon started from a shell inside another service (such as tmux) lies in that service's cgroup. A unit that runs more than the daemon (a Node process manager such as pm2 passes this check) is refused by `setup.sh` itself ([below](#box-mode-set-up-and-back)) |
-| `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements`, `--box-project-rules` | the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules) and `AGENTBOX_BOX_PROJECT_RULES` ([rules per box](#built-in-boxes-rules-per-box)), only when set |
-| `--preview-base` | `AGENTBOX_PREVIEW_BASE`, only when set to a base the plugin takes (the [preview](#built-in-boxes)'s rule), so box mode keeps the base the daemon has now |
+| `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements`, `--box-project-rules` | the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules) and `AGENTBOX_BOX_PROJECT_RULES` ([rules per box](#built-in-boxes-rules-per-box)): not set, the argument is left out; set to a path a box can't mount, the setup does not start |
+| `--preview-base` | `AGENTBOX_PREVIEW_BASE`, so box mode keeps the base the daemon has now: not set, the argument is left out; set to a base the plugin does not take (the [preview](#built-in-boxes)'s rule), the setup does not start |
 | `--provider` | each provider Paseo can start (enabled and not `unavailable`, as the checklist counts them), so none runs in box mode without the wrap: it would see `PASEO_HOME` with every project's chats |
 
 For example, in the daemon's unit:

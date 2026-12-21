@@ -289,6 +289,8 @@ export const BOX_TEXTS = {
     notCopied: "The report couldn't be copied.",
     /** After the box mode line's sentence: the provider whose ID box mode's setup does not take. */
     provider: (id: string) => `Provider: ${quoted(id)}.`,
+    /** After the box mode line's sentence: the daemon variable whose value box mode does not take. */
+    variable: (name: string) => `Variable: ${name}.`,
     /** The box mode line's button and the dialog it opens before the setup starts. */
     boxMode: {
       button: "Set Up Box Mode…",

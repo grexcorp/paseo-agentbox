@@ -140,6 +140,10 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeUnknownProvider:
     "A provider Paseo can start has an ID box mode's setup does not take, so it would run without the box: turn it off in Paseo to set up box mode here.",
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
+  boxModeOwnFileRefused:
+    "A file the daemon's unit names for the boxes has a path a box can't mount (absolute and normalized, without : or ,): fix it or remove it there to set up box mode here.",
+  boxModePreviewBaseRefused:
+    "The daemon's unit names a preview base box mode does not take: fix it or remove it there to set up box mode here.",
 });
 export type SetupReason = keyof typeof SETUP_SENTENCES;
 
@@ -152,6 +156,9 @@ const SETUP_REASONS = Object.keys(SETUP_SENTENCES) as [SetupReason, ...SetupReas
 
 /** The most characters of a provider's ID the box mode line names; a longer one is cut. */
 export const SETUP_PROVIDER_MAX = 200;
+
+/** A daemon variable's name as the box mode line names it: the plugin's own variables only. */
+export const SETUP_VARIABLE = /^AGENTBOX_[A-Z0-9_]{1,60}$/;
 
 /** A systemd service's name as box mode's setup takes it for `--old-unit` (box-mode/setup.sh checks the same characters). */
 export const SERVICE_NAME = /^[A-Za-z0-9@._:-]+\.service$/;
@@ -167,6 +174,12 @@ export const setupLineSchema = z.object({
    * after the sentence, never in the report, which keeps to the fixed words.
    */
   provider: z.string().min(1).max(SETUP_PROVIDER_MAX).optional(),
+  /**
+   * The box mode line only: the daemon variable whose value box mode does not take (`boxModeOwnFileRefused`,
+   * `boxModePreviewBaseRefused`). Shown in the tab after the sentence, never in the report, which keeps to the fixed
+   * words.
+   */
+  variable: z.string().regex(SETUP_VARIABLE).optional(),
   /**
    * The box mode line only, while it offers the setup: the daemon's systemd user service the setup stops and turns
    * off. Shown in the setup's dialog, never in the report.
