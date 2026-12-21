@@ -107,7 +107,7 @@ export function ToneIcon({ tone, name, size, theme }: { tone: Tone; name?: strin
 
 /**
  * A small round button with a verb on it, in the colours of its kind (`buttonColors`), with an
- * optional icon after the label. Disabled, it is faded and does nothing.
+ * optional icon after the label. Disabled, it takes the disabled colours (`buttonColors`) and does nothing.
  */
 /** The padding at either side of a quiet button (no fill, such as "plain"). */
 const QUIET_PADDING = BUTTON.quietPadding;
@@ -137,7 +137,7 @@ export function Button({
   onPress(): void;
   theme: PluginTheme;
 }) {
-  const colors = buttonColors(kind, theme.colors);
+  const colors = buttonColors(kind, theme.colors, disabled);
   const quiet = colors.fill === "transparent";
   const scale = typeScale(theme.fontSize);
   return (
@@ -157,7 +157,7 @@ export function Button({
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: pressed && !disabled ? (quiet ? theme.colors.surface2 : colors.fill) : colors.fill,
-        opacity: disabled ? 0.5 : pressed && !quiet ? 0.85 : 1,
+        opacity: pressed && !quiet && !disabled ? 0.85 : 1,
       })}
     >
       <Text numberOfLines={1} style={{ color: colors.text, fontSize: scale.base, lineHeight: scale.baseLine }}>

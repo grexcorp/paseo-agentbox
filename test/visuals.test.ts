@@ -394,6 +394,36 @@ test("T3: in every Paseo theme every button's label is readable on what is behin
   }
 });
 
+test("F7: in every Paseo theme, light and dark, a pill of every tone reads at 4.5:1 or more on its own fill", () => {
+  const tones: Tone[] = ["success", "warning", "danger", "muted", "pending", "active"];
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    for (const tone of tones) {
+      const { text, fill } = pillColors(tone, colors);
+      // A pill's fill may be a tint with alpha: it shows over the card it stands on.
+      const contrast = ratio(text, opaque(fill, colors.surface1));
+      if (!(contrast >= 4.5)) low.push(`${tone} on ${colors.surface0}: ${text} on ${fill} ${contrast.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(low, []);
+});
+
+test("F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or more on its fill, and it is drawn without fading", () => {
+  const kinds: ButtonKind[] = ["primary", "default", "plain", "redText", "danger"];
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    for (const kind of kinds) {
+      const { text, fill } = buttonColors(kind, colors, true);
+      const contrast = ratio(text, fill === "transparent" ? colors.surface1 : opaque(fill, colors.surface1));
+      if (!(contrast >= 4.5))
+        low.push(`disabled ${kind} on ${colors.surface0}: ${text} on ${fill} ${contrast.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(low, []);
+  // An opacity over the button would put the label's contrast on what lies behind it: the colours say disabled.
+  assert.doesNotMatch(component("Button", "visuals.tsx"), /opacity: disabled/);
+});
+
 test("T3: a button's fill keeps the theme's colour where its label already reads, and is moved away from the label only where it does not", () => {
   for (const colors of PASEO_THEMES) {
     for (const kind of ["primary", "danger"] as const) {

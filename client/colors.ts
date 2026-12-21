@@ -122,18 +122,41 @@ export function darkTheme(colors: Colors): boolean {
   return surface !== null && luminanceOf(surface) < 0.2;
 }
 
-/** The colours and icon of a pill of `tone`. */
+/** The colours and icon of a pill of `tone`; its text reads at `LABEL_FLOOR`:1 on its fill on a card (`legible`). */
 export function pillColors(tone: Tone, colors: Colors): { text: string; fill: string; border: string; icon: string } {
   const icon = TONE_ICONS[tone];
   const shell = { fill: colors.surface2, border: colors.border, icon };
-  if (tone === "muted") return { text: colors.foregroundMuted, ...shell };
+  const on = (text: string, fill: string) => legible(text, fill, colors);
+  if (tone === "muted") return { text: on(colors.foregroundMuted, shell.fill), ...shell };
   // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one.
-  if (tone === "active") return { text: colors.foreground, ...shell };
-  if (tone === "pending") return { text: colors.statusWarning, ...shell };
+  if (tone === "active") return { text: on(colors.foreground, shell.fill), ...shell };
+  if (tone === "pending") return { text: on(colors.statusWarning, shell.fill), ...shell };
   const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
   const shown = solid(text, ground(colors));
   if (!shown) return { text, ...shell };
-  return { text, fill: `${hexOf(shown)}${darkTheme(colors) ? "29" : "1f"}`, border: "transparent", icon };
+  const fill = `${hexOf(shown)}${darkTheme(colors) ? "29" : "1f"}`;
+  return { text: on(text, fill), fill, border: "transparent", icon };
+}
+
+/**
+ * `text` as it reads on `fill` where a pill or a button stands, on a card (`surface1`) or the page (`surface0`): as it
+ * is where it reads at `LABEL_FLOOR`:1 or more on both, else moved toward the theme's text colour, a hundredth at a
+ * time, only as far as it takes, so a status word keeps its colour as far as it can. A colour that cannot be read
+ * stays as it is.
+ */
+function legible(text: string, fill: string, colors: Colors): string {
+  const grounds = [opaque(colors.surface1, ground(colors)), ground(colors)].map((under) => solid(fill, under));
+  const [from, to] = [solid(text, ground(colors)), solid(colors.foreground, ground(colors))];
+  if (!from || !to || grounds.some((g) => g === null)) return text;
+  const reads = (rgb: number[]) => grounds.every((g) => contrast(rgb, g!) >= LABEL_FLOOR);
+  if (reads(from)) return text;
+  let step = 0;
+  let rgb = from;
+  while (step < 1 && !reads(rgb)) {
+    step = Math.min(1, step + 0.01);
+    rgb = mixOf(from, to, step);
+  }
+  return hexOf(rgb);
 }
 
 /** The fill of a meter whose share has `tone`: the status colour, or the muted text colour while unknown. */
@@ -151,9 +174,21 @@ export function meterColor(tone: "ok" | "warning" | "danger" | "default", colors
  */
 export type ButtonKind = "primary" | "default" | "plain" | "redText" | "danger";
 
-/** A button's colours of `kind`, from the theme only. Pure, for the tests. */
-export function buttonColors(kind: ButtonKind, colors: Colors): { text: string; fill: string; border: string } {
+/**
+ * A button's colours of `kind`, from the theme only; `disabled`, every kind the same: the quiet text on the raised
+ * surface, readable at `LABEL_FLOOR`:1, never faded (an opacity would put the label's contrast on what lies behind).
+ * Pure, for the tests.
+ */
+export function buttonColors(
+  kind: ButtonKind,
+  colors: Colors,
+  disabled = false,
+): { text: string; fill: string; border: string } {
   const none = "transparent";
+  if (disabled) {
+    const fill = colors.surface2;
+    return { text: legible(strongerColors(colors).quietText, fill, colors), fill, border: fill };
+  }
   if (kind === "primary") return filled(colors.accentForeground, colors.accent, colors);
   if (kind === "default")
     return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
