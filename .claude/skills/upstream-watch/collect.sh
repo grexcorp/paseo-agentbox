@@ -142,8 +142,9 @@ paseo_side() {
     packages/server/src/utils/git-repository-discovery.ts packages/server/src/server/workspace-git-service.ts \
     packages/server/src/server/workspace-git-fetch.ts packages/server/src/utils/git-quarantined-fetch.ts \
     packages/server/src/server/workspace-service-port-allocator.ts \
-    packages/server/src/server/command-run-hook.ts packages/server/src/utils/worktree.ts plugins/worktree-include \
-    packages/server/src/executable-resolution packages/server/src/server/agent/provider-registry.ts \
+    packages/server/src/server/command-run-hook.ts packages/server/src/utils/worktree.ts \
+    packages/server/src/terminal/terminal-create-hook.ts packages/server/src/terminal/worker-terminal-manager.ts \
+    plugins/worktree-include packages/server/src/executable-resolution packages/server/src/server/agent/provider-registry.ts \
     packages/server/src/server/agent/provider-launch-config.ts packages/server/src/server/config.ts \
     packages/server/src/server/agent/providers/claude/agent.ts \
     packages/server/src/server/agent/providers/codex-app-server-agent.ts || return 1

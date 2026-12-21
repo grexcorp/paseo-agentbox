@@ -1,8 +1,10 @@
 // Box mode: nothing from a project runs in the daemon. Paseo starts some programs a project names without any hook:
 // `worktree.servicePorts.portScript` from `paseo.json` when a service starts, Claude Code or Codex when the app lists
 // a draft's slash commands or controls, and its built-in plugin `worktree-include` copies files the project names
-// into a new worktree. Box mode runs only a Paseo patched so that a port script runs only behind a plugin's wrap (here
-// no plugin gives one, so every port script is refused; with a wrap: test/box-mode/portscript.test.ts), the starter
+// into a new worktree. Others start only behind a plugin's hook: terminals (the app's, a script's,
+// `worktree.terminals`) and `worktree.setup` and `worktree.teardown`. Box mode runs only a Paseo patched so that a port
+// script, a terminal and a lifecycle command start only behind a plugin's wrap (here no plugin runs, as when Agentbox
+// is turned off, reloading or crashed, so each is refused; with a wrap: test/box-mode/portscript.test.ts), the starter
 // mounts the data roots `noexec` and `nosymfollow` for the daemon, and box mode's setup puts its guard before each
 // provider's command (box-mode/setup-config.mjs, run here on the daemon's config as setup.sh runs it), so a start
 // without the plugin's hook goes to the neutral start file (here a stand-in that notes the command, as the plugin does
@@ -19,6 +21,8 @@
 //   projects/interp  paseo.json: a service whose portScript is the shell, and a file named like the service
 //   projects/hooked  .claude/settings.json with hooks and an MCP server that would write markers
 //   projects/inc     .worktreeinclude names a link to a file outside and a file in a linked folder outside
+//   projects/life    paseo.json: a `worktree.setup` command
+//   projects/terms   paseo.json: `worktree.terminals`, a `worktree.teardown` command and a plain script
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -35,6 +39,11 @@ const IDENTITY = ["-c", "user.name=Box", "-c", "user.email=box@example.com"];
 const ASKED_MS = 60_000;
 /** What the patched Paseo answers to a port script while no plugin gives a wrap (box-mode/apply-patch.mjs). */
 const WRAP_REFUSED = /a port script runs only behind a plugin's launch wrap/;
+/** The same for a terminal and for a command of `paseo.json`'s worktree setup or teardown. */
+const TERMINAL_REFUSED = /a terminal runs only behind a plugin's launch wrap/;
+const COMMAND_REFUSED = /a paseo\.json command runs only behind a plugin's launch wrap/;
+/** How long Paseo may take to run a new worktree's setup and its terminals in the background. */
+const SETUP_MS = 60_000;
 
 let daemon: BoxDaemon | undefined;
 let layout: Layout | undefined;
@@ -156,6 +165,21 @@ function makeProjects(l: Layout): void {
   commitAll(inc);
   symlinkSync(join(l.outside, "host-secret.txt"), join(inc, "secret-link"));
   symlinkSync(l.outside, join(inc, "linkdir"));
+
+  // life and terms: each command, run anywhere, writes its marker into `outside`.
+  const touch = (name: string) => `touch '${l.outside}/marker-${name}'`;
+  const life = repo(l, "life");
+  writeFileSync(join(life, "paseo.json"), JSON.stringify({ worktree: { setup: [touch("setup")] } }));
+  commitAll(life);
+  const terms = repo(l, "terms");
+  writeFileSync(
+    join(terms, "paseo.json"),
+    JSON.stringify({
+      worktree: { terminals: [{ name: "auto", command: touch("worktree-terminal") }], teardown: [touch("teardown")] },
+      scripts: { plain: { command: touch("script") } },
+    }),
+  );
+  commitAll(terms);
 }
 
 /** The marker files of the programs `names` under the projects, the worktrees and outside, as the box's uid sees them. */
@@ -191,6 +215,8 @@ before(async () => {
     },
     // node and the stand-ins first: the starter takes node's folder onto the daemon's PATH.
     env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
+    // Plugins turned off, as the app's switch does: no plugin gives a wrap.
+    config: { pluginsEnabled: false },
   });
 });
 
@@ -263,6 +289,64 @@ test("box mode project code: with the config as setup writes it, listing a draft
     );
   });
   assert.deepEqual(markers("host-claude", "host-codex", "hook", "mcp"), [], JSON.stringify(answers));
+});
+
+test("box mode project code: without a plugin, a new worktree's worktree.setup is refused, the app shows why, and the command never runs", async () => {
+  const created = await c().createPaseoWorktree({ cwd: at("life"), worktreeSlug: "life-wt" });
+  assert.equal(created.error, null, JSON.stringify(created));
+  assert.ok(created.workspace, JSON.stringify(created));
+  const workspaceId = created.workspace.id;
+  let status = "";
+  await until(
+    async () => {
+      const snapshot = (await c().fetchWorkspaceSetupStatus(workspaceId)).snapshot;
+      status = JSON.stringify(snapshot);
+      return snapshot?.status === "failed";
+    },
+    "the worktree's setup failed",
+    { timeoutMs: SETUP_MS, everyMs: 250 },
+  ).catch((error: unknown) => {
+    throw new Error(`${String(error)}; setup: ${status}`);
+  });
+  assert.match(status, COMMAND_REFUSED);
+  assert.deepEqual(markers("setup"), []);
+});
+
+test("box mode project code: without a plugin, a terminal, a script, a new worktree's worktree.terminals and its worktree.teardown are refused, and nothing runs", async () => {
+  const workspaceId = await workspaceOf(at("terms"));
+  const terminal = await c().createTerminal(at("terms"), "t", undefined, {
+    workspaceId,
+    command: "/bin/sh",
+    args: ["-c", `touch '${d().outside}/marker-terminal'`],
+  });
+  assert.match(String(terminal.error), TERMINAL_REFUSED, JSON.stringify(terminal));
+  const script = await c().startWorkspaceScriptWithStatus(workspaceId, "plain");
+  assert.match(String(script.error), TERMINAL_REFUSED, JSON.stringify(script));
+
+  const created = await c().createPaseoWorktree({ cwd: at("terms"), worktreeSlug: "terms-wt" });
+  assert.equal(created.error, null, JSON.stringify(created));
+  assert.ok(created.workspace, JSON.stringify(created));
+  // Paseo logs a worktree terminal it could not start and goes on.
+  await until(() => d().output().includes("Failed to bootstrap worktree terminal"), "the worktree terminal refused", {
+    timeoutMs: SETUP_MS,
+    everyMs: 250,
+  }).catch((error: unknown) => {
+    throw new Error(`${String(error)}; the daemon wrote:\n${d().output().slice(-3000)}`);
+  });
+  assert.match(d().output(), TERMINAL_REFUSED);
+
+  // Archive refuses the teardown: Paseo archives the workspace and keeps its folder.
+  const worktree = created.workspace.workspaceDirectory;
+  const archived = await c().archivePaseoWorktree({ worktreePath: worktree, repoRoot: at("terms"), force: true });
+  assert.equal(archived.removedDirectory ?? false, false, JSON.stringify(archived));
+  assert.equal(
+    d()
+      .inBox(`[ -d ${worktree.replace(d().worktrees, "/worktrees")} ] && echo kept`)
+      .trim(),
+    "kept",
+  );
+  assert.match(d().output(), COMMAND_REFUSED);
+  assert.deepEqual(markers("terminal", "script", "worktree-terminal", "teardown"), []);
 });
 
 test("box mode project code: worktree-include copies nothing a link in the project leads to outside", async () => {

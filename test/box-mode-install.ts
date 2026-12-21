@@ -1,6 +1,6 @@
 // A Paseo install as npm -g lays it out, for the tests of box mode's starter (test/box-mode-starter.test.ts) and
-// setup (test/box-mode-setup.test.ts): only the files they and node read, the patch's five files copied from the
-// devDependency.
+// setup (test/box-mode-setup.test.ts): only the files they and node read, the files the patch changes and reads, copied
+// from the devDependency.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -8,13 +8,16 @@ import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 export const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
-/** The files of the devDependency's @getpaseo/server the box-mode patch changes, below dist/server/server. */
-export const PATCHED_FILES = [
-  "workspace-service-port-allocator.js",
-  "worktree-bootstrap.js",
-  "session/workspace-scripts/workspace-scripts-service.js",
-  "session.js",
-  "bootstrap.js",
+/** The files of @getpaseo/server the box-mode patch changes, below dist/server, the allocator first, as it names them. */
+export const PATCHED_FILES = spawnSync(process.execPath, [APPLY_PATCH, "--files"], { encoding: "utf8" })
+  .stdout.split("\n")
+  .filter((line) => line !== "");
+/** The files the patch only reads (its names may stand only there, apply-patch.mjs's ONLY), below dist/server. */
+export const READ_FILES = [
+  "terminal/worker-terminal-manager.js",
+  "terminal/terminal-manager.js",
+  "terminal/terminal-worker-process.js",
+  "terminal-worker/terminal-worker.mjs",
 ];
 
 /** The server package's files the starter and node read: its package.json (exports) and the module it names. */
@@ -28,10 +31,10 @@ export function serverPackage(server: string): void {
 
 /** Copies of the files the patch changes into `server`, patched with apply-patch.mjs unless `patched` is false. */
 export function serverFiles(server: string, patched: boolean): void {
-  for (const file of PATCHED_FILES) {
-    const to = join(server, "dist", "server", "server", file);
+  for (const file of [...PATCHED_FILES, ...READ_FILES]) {
+    const to = join(server, "dist", "server", file);
     mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(join(ROOT, "node_modules", "@getpaseo", "server", "dist", "server", "server", file), to);
+    copyFileSync(join(ROOT, "node_modules", "@getpaseo", "server", "dist", "server", file), to);
   }
   serverPackage(server);
   if (patched) {

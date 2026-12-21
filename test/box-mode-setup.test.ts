@@ -176,9 +176,9 @@ function pluginCopy(m: Machine): string {
 }
 
 const unitsDir = (m: Machine) => join(m.user, ".config", "systemd", "user");
-const allocator = (m: Machine) => readFileSync(join(m.server, "dist", "server", "server", PATCHED_FILES[0]!), "utf8");
+const allocator = (m: Machine) => readFileSync(join(m.server, "dist", "server", PATCHED_FILES[0]!), "utf8");
 const patchedTexts = (m: Machine) =>
-  PATCHED_FILES.map((file) => readFileSync(join(m.server, "dist", "server", "server", file), "utf8"));
+  PATCHED_FILES.map((file) => readFileSync(join(m.server, "dist", "server", file), "utf8"));
 const config = (m: Machine) => readFileSync(join(m.paseoHome, "config.json"), "utf8");
 
 test("setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode, in that order", () => {
@@ -536,8 +536,8 @@ test("setup: putting back after a failed start runs nothing from the plugin's fo
 test("setup: off refuses, changing nothing, when Paseo was updated since the patch", () => {
   const m = machine();
   assert.equal(setup(m, onArgs(m)).status, 0);
-  // An update leaves the allocator as box mode patches it and changes another of the five files.
-  const other = join(m.server, "dist", "server", "server", PATCHED_FILES[1]!);
+  // An update leaves the allocator as box mode patches it and changes another of the files it patches.
+  const other = join(m.server, "dist", "server", PATCHED_FILES[1]!);
   writeFileSync(other, readFileSync(other, "utf8") + "\n// a newer Paseo\n");
   const calls = m.calls().length;
   const r = setup(m, ["off"]);
@@ -555,11 +555,11 @@ test("setup: off after Paseo was installed anew, unpatched, leaves it as it is a
   const m = machine();
   const before = patchedTexts(m);
   assert.equal(setup(m, onArgs(m)).status, 0);
-  const other = join(m.server, "dist", "server", "server", PATCHED_FILES[1]!);
+  const other = join(m.server, "dist", "server", PATCHED_FILES[1]!);
   writeFileSync(other, readFileSync(other, "utf8") + "\n// a newer Paseo\n");
   const reinstalled = [...before];
   reinstalled[1] = readFileSync(other, "utf8");
-  PATCHED_FILES.forEach((file, i) => writeFileSync(join(m.server, "dist", "server", "server", file), reinstalled[i]!));
+  PATCHED_FILES.forEach((file, i) => writeFileSync(join(m.server, "dist", "server", file), reinstalled[i]!));
   const r = setup(m, ["off"]);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(patchedTexts(m), reinstalled);
@@ -573,8 +573,8 @@ test("setup: a patch that fails halfway is put back", () => {
   writeFileSync(
     applyPatch,
     readFileSync(applyPatch, "utf8").replace(
-      "for (const [file, text] of out) writeFileSync(join(root, file), text);",
-      "for (const [file, text] of out) { writeFileSync(join(root, file), text); process.exit(1); }",
+      "for (const file of files) writeFileSync(join(root, file), out.get(file));",
+      "for (const file of files) { writeFileSync(join(root, file), out.get(file)); process.exit(1); }",
     ),
   );
   const before = patchedTexts(m);

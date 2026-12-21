@@ -9,6 +9,11 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: no terminal and no `worktree.setup` or `worktree.teardown` command from `paseo.json` starts in the daemon
+  any more while the plugin is turned off, reloading, updating, crashed, or while Podman is missing from the daemon's
+  `PATH`. Before, Paseo then started them without a box, in the daemon, which holds your Podman socket. Box mode's
+  patch of Paseo now refuses each without a plugin's wrap, with the error in the app. A host set up before: run
+  `setup.sh off`, install Paseo anew (`npm install -g @getpaseo/cli`), then run `setup.sh on` (invariant BM32).
 - Box mode: Claude Code and Codex no longer run on the host while the app lists a draft agent's slash commands or
   controls, its models or the provider's version. There they read the project's settings, hooks and MCP servers, or
   its configuration and skills, outside every box. Box mode's setup now puts a guard before each provider's command

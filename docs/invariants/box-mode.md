@@ -19,6 +19,8 @@ The daemon itself, in a real rootless Podman box and spoken to with Paseo's own 
 (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
 the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
+The patched Paseo's terminal hook and worktree commands, imported from a patched copy of the devDependency, in
+`test/box-mode-apply-patch.test.ts`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
 `test/box-mode-starter.test.ts`; the git wrapper with stand-ins for `setpriv` and git in
 `test/box-mode-git-wrapper.test.ts`. The host user's `paseo` through the wrapper, with stand-ins for `podman`,
@@ -173,8 +175,8 @@ also with `CONTAINER_HOST` set in the unit.
 ### BM10
 
 The daemon and its children reach Podman through `CONTAINER_HOST`: a terminal of the app that runs `podman exec`
-lands in the project's box (its pid namespace), with input and a tty, and `podman start` from a terminal starts a
-stopped box.
+(behind a test plugin's wrap that starts it as it is, BM32) lands in the project's box (its pid namespace), with input
+and a tty, and `podman start` from a terminal starts a stopped box.
 
 **Test:**
 
@@ -684,3 +686,31 @@ stderr.
 - "box mode: a terminal starts with a long PASEO_HOME while the host user's /tmp/paseo-<uid> exists" in
   `test/box-mode/terminal-socket.test.ts`; the fallback to `mktemp` is not tested: the starter's half in the namespace
   runs only with a real rootless Podman, where every daemon of the test files shares the folder's name.
+
+### BM32
+
+No terminal and no `worktree.setup` or `worktree.teardown` command from `paseo.json` starts in the daemon without a
+plugin's wrap: the patched Paseo refuses each (an empty wrap too), whatever the reason no plugin gave one (no plugin
+loaded, a hook that answers without a wrap). That holds for a terminal of the app, a script, `worktree.terminals` and
+a teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with
+the reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as
+before. The patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in
+the package's code. The starter and `setup.sh on` check who may change every file the patch changes, and their
+folders, as the allocator's (BM14). The patch writes the allocator last, and its patched text carries a digest of every
+edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the patch, does not
+start.
+
+**Test:**
+
+- "box mode project code: without a plugin, a new worktree's worktree.setup is refused, the app shows why, and the
+  command never runs", "box mode project code: without a plugin, a terminal, a script, a new worktree's
+  worktree.terminals and its worktree.teardown are refused, and nothing runs" in `test/box-mode/project-code.test.ts`
+- "apply-patch: patched, a terminal no plugin gave a wrap for is refused, and one with a wrap starts behind it",
+  "apply-patch: patched, worktree setup and teardown run no paseo.json command without a plugin's wrap, with one they
+  do", "apply-patch: a second worker terminal manager or another run of a lifecycle command refuses the patch, nothing
+  written", "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written",
+  "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo"
+  in `test/box-mode-apply-patch.test.ts`
+- "starter: a patched Paseo where others may change the patched terminal hook refuses the start, as Paseo's update
+  would undo the patch, nothing started" (also the patched worktree commands' folder) in
+  `test/box-mode-starter.test.ts`

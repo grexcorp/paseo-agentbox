@@ -9,8 +9,14 @@ import { BOX_USER, NS_UID_OF_BOX_USER, sh, type BoxDaemon, type Layout } from ".
 
 export const AGENT_PROVIDER = "fakeacp";
 
-/** A folder the box's uid can read, with the test plugin and the stand-in agent. */
-export function makePluginDir(): string {
+/** The wrap of a trusted plugin that starts the command as it is, in the daemon: for a test of the daemon itself. */
+export const PASS_THROUGH = ["/usr/bin/env"];
+
+/**
+ * A folder the box's uid can read, with the test plugin and the stand-in agent. The plugin's wrap is `wrap`, or else
+ * the folder's `box-run` (writeBoxRun).
+ */
+export function makePluginDir(wrap?: string[]): string {
   const dir = mkdtempSync(join(tmpdir(), "boxwrap-"));
   chmodSync(dir, 0o755);
   writeFileSync(
@@ -18,12 +24,12 @@ export function makePluginDir(): string {
     JSON.stringify({ id: "box-wrap", name: "Box wrap (test)", requirements: { paseo: ">=0.19.0" } }),
   );
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "box-wrap", version: "0.0.1", type: "module" }));
-  const run = JSON.stringify(join(dir, "box-run"));
+  const run = JSON.stringify(wrap ?? [join(dir, "box-run")]);
   writeFileSync(
     join(dir, "index.server.ts"),
     `export default function contribute(server: any) {
-  server.addHook("command.run.before", async ({ request }: any) => ({ ...request, wrap: [${run}] }));
-  server.addHook("terminal.create.before", async ({ request }: any) => ({ ...request, wrap: [${run}] }));
+  server.addHook("command.run.before", async ({ request }: any) => ({ ...request, wrap: ${run} }));
+  server.addHook("terminal.create.before", async ({ request }: any) => ({ ...request, wrap: ${run} }));
   return () => {};
 }
 `,
