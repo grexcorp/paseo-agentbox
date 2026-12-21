@@ -56,7 +56,7 @@ STAT
   # A folder above the plugin the boxes' user had must be yours and closed to group and others, so no one swaps what
   # setup reads.
   if [ -f "$handed" ]; then
-    if grep -qxF -e "$here" -e "$plugin/server" -- "$handed"; then
+    if grep -qxF -e "$here" -e "$plugin/server" -e "$plugin/shared" -- "$handed"; then
       printf '%s\n' "Box mode setup: $plugin lay in PASEO_HOME while box mode was on; install the plugin anew and run the setup.sh of that install; nothing was changed." >&2
       exit 78
     fi

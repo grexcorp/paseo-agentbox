@@ -859,6 +859,16 @@ test("setup: off drops the notes of folders in PASEO_HOME an older off left, sin
   assert.equal(again.status, 0, again.stderr);
 });
 
+test("setup B91: on refuses a plugin whose shared/ folder was handed over, as LIB's copy of the preview base rule runs as the host user", () => {
+  const m = machine();
+  const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
+  assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
+  writeFileSync(join(m.user, ".local", "lib", "paseo-box", "handed"), `${join(plugin, "shared")}\n`);
+  const again = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
+  assert.equal(again.status, REFUSED, again.stdout + again.stderr);
+  assert.match(again.stderr, HANDED);
+});
+
 test("setup: off puts Paseo's config back whole, also a provider's command changed in box mode", () => {
   const m = machine();
   const before = config(m);

@@ -677,6 +677,7 @@ variable.
   does not take refuses the start with its sentence, nothing started", "starter B91: the base is checked also where
   the plugin lies in a node_modules folder, and a check that cannot run refuses" in `test/box-mode-starter.test.ts`
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode,
-  in that order" in `test/box-mode-setup.test.ts`
+  in that order", "setup B91: on refuses a plugin whose shared/ folder was handed over, as LIB's copy of the preview
+  base rule runs as the host user" in `test/box-mode-setup.test.ts`
 - "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
   box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`

@@ -833,8 +833,9 @@ aside.
 
 **Then `on`**, in this order:
 
-1. copies `box-mode/` and the program check (`server/program-check.ts`) into `~/.local/lib/paseo-box`, yours and
-   closed to group and others: the starter runs them as you, and the plugin's own copies lie in `PASEO_HOME`;
+1. copies `box-mode/`, the program check (`server/program-check.ts`) and the preview base's rule
+   (`shared/preview-base.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
+   them as you, and the plugin's own copies lie in `PASEO_HOME`;
 2. links the [CLI wrapper](#in-your-terminal-in-box-mode) as `~/.local/bin/paseo`;
 3. [patches Paseo](#box-mode-a-paseo-patched-for-it), keeping the five files as they were, unless it is patched
    already;
