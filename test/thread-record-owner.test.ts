@@ -30,15 +30,11 @@ const FOLDERS = ["server", "shared", "client", "test"];
 /** Whether a string stands for a member's name: `x["name"]`, `{ "name": y }`, `const { "name": y } = x`. */
 function usedAsName(node: ts.StringLiteralLike): boolean {
   const parent = node.parent;
-  return (
-    (ts.isElementAccessExpression(parent) && parent.argumentExpression === node) ||
-    ((ts.isPropertyAssignment(parent) ||
-      ts.isBindingElement(parent) ||
-      ts.isImportSpecifier(parent) ||
-      ts.isExportSpecifier(parent)) &&
-      parent.propertyName === node) ||
-    (ts.isPropertyAssignment(parent) && parent.name === node)
-  );
+  if (ts.isElementAccessExpression(parent)) return parent.argumentExpression === node;
+  if (ts.isPropertyAssignment(parent)) return parent.name === node;
+  if (ts.isBindingElement(parent) || ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent))
+    return parent.propertyName === node;
+  return false;
 }
 
 /** Each place in `file`'s `source` that names the record's key, seal or check: `line: what`. */

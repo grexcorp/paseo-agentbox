@@ -2,9 +2,10 @@
 
 Code: `server/switchboard/keys.ts`
 
-The secret and the token hash of the Switchboard part, and every signature made with the secret, in one module.
-In `test/sb-keys.test.ts`; the vectors there were computed once with Switchboard's own code and are the
-compatibility contract, never changed to match the code.
+The secret and the token hash of the Switchboard part, and the badges and marks signed with the secret, in one module;
+the thread record's MAC is `server/switchboard/thread-state.ts`'s, the record's one owner (SN4).
+In `test/sb-keys.test.ts` and, for the thread record, `test/sb-thread-state.test.ts`; the vectors there were computed
+once with Switchboard's own code and are the compatibility contract, never changed to match the code.
 
 ### SK1
 
@@ -17,7 +18,9 @@ the same keys in the same order in a sealed record, the same mark form.
 - "sha256 gives Switchboard's digests"
 - "a badge is the HMAC-SHA256 of the badge tag and the agent ID, as Switchboard made it, under SWITCHBOARD_BADGE"
 - "a thread record is sealed as Switchboard sealed it: same keys in the same order, same MAC, done appended"
+  (`test/sb-thread-state.test.ts`)
 - "a record Switchboard sealed verifies; edited, copied to another agent or signed with another secret it does not"
+  (`test/sb-thread-state.test.ts`)
 - "a mark's signature is Switchboard's: HMAC-SHA256 over the mark tag, project, random value and expiry, 16 hex digits"
 - "a schedule whose name ends in a mark Switchboard made is an agent schedule of the project it names"
 - "a new mark has Switchboard's form and verifies for its project and expiry"
@@ -31,6 +34,7 @@ digests and never throws; no stored hash, or one that is not 32 bytes, matches n
 
 - "a token matches only the stored SHA-256 of itself; no stored hash or one of the wrong length matches nothing"
 - "badges and tokens of any length compare in constant time, without an exception"
+- "a thread MAC is compared in constant time" (`test/sb-thread-state.test.ts`)
 
 ### SK3
 

@@ -281,7 +281,8 @@ Neither a message, a reply nor a subject reaches a log line, an error, an answer
 the started agent's title. A reply is bound to the thread record in the replying agent's own metadata, sealed with
 the part's secret for that agent. The agent can write its metadata, so it could put back an older record the part
 sealed for it; the part therefore keeps its own count of each thread's replies and done in
-`switchboard/threads.json`, and a record counts for no more than that (invariants SN1 to SN6).
+`switchboard/threads.json`, and a record counts for no more than that (invariants SN1 to SN6): the record is read
+only through the one module that keeps that count, which hands it out no fresher than counted.
 What holds without exception: the part itself sends at most 5 replies per thread, also when the job is turned off
 and on again, since its count only grows (SN4).
 
