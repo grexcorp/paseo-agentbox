@@ -69,6 +69,7 @@ export function setupView(answer: Known<SetupResult>, building: boolean, setting
     sentence: [
       SETUP_SENTENCES[line.reason],
       ...(line.provider === undefined ? [] : [words.provider(line.provider)]),
+      ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
     ].join(" "),
     pill: { tone: TONES[line.light], label: line.closes ? words.closes : SETUP_LIGHT_WORDS[line.light] },
     link: setupLink(line.check),

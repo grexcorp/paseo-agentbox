@@ -29,9 +29,12 @@ of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
 `ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
 Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"). `main` takes pull requests
-only when every job of a pull request (each a required check of the ruleset) is green on a branch that is up to date
-with `main` (strict required checks, no merge queue), and squashes each into one commit. A branch behind `main` gets
-`origin/main` merged in and pushed (no force-push), then its checks run again. The stress job runs the whole suite
+through its merge queue only: every job of a pull request (each a required check of the ruleset) is green on the pull
+request, then runs again under the same name in the queue's run (the event `merge_group`, on the pull request on top
+of `main` and of the pull requests queued before it), and the queue squashes each into one commit. A pull request that
+is merely behind `main` needs nothing: the queue's run tests it on the newest `main`. Only a conflict with `main` (`gh
+pr view <n> --json mergeStateStatus` says `DIRTY`) gets `origin/main` merged in and pushed (no rebase, no force-push),
+then its checks run again. The stress job runs the whole suite
 three times, each round with a new seed, on each push to `main` and every night, not on pull requests: a red round
 there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
 backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. The job `paseo-upstream` also runs only

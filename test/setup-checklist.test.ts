@@ -34,6 +34,7 @@ import {
   SETUP_CHECKS,
   SETUP_SENTENCES,
   setupCloses,
+  setupLineSchema,
   setupReport,
   type SetupLine,
 } from "../shared/setup-checklist";
@@ -213,8 +214,11 @@ const factsArb = fc.record<SetupFacts>({
         "boxHomes",
         "providers",
         "provider",
+        "ownFile",
+        "previewBase",
       ),
       provider: fc.option(fc.constantFrom("opencode", "acp:my agent"), { nil: null }),
+      variable: fc.option(fc.constantFrom("AGENTBOX_BOX_CONTAINERFILE", "AGENTBOX_PREVIEW_BASE"), { nil: null }),
       unit: fc.constantFrom<SetupUnitState>(null, "running", "failed"),
       daemonUnit: fc.option(fc.constantFrom("paseo.service", "pm2-u.service"), { nil: null }),
     }),
@@ -376,6 +380,7 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   kernel: KERNEL_READY,
   missing: null,
   provider: null,
+  variable: null,
   unit: null,
   daemonUnit: "paseo.service",
   ...over,
@@ -423,6 +428,8 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
     providers: /provider list/,
     provider: /provider Paseo can start/,
+    ownFile: /own file or a rules folder .* not an absolute path a box can mount/,
+    previewBase: /preview base box mode does not take/,
   };
   for (const [missing, names] of Object.entries(vars) as [BoxModeMissing, RegExp | null][]) {
     const judged = judgeBoxMode(off({ missing }));
@@ -432,7 +439,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
   }
   assert.equal(
     new Set(Object.keys(vars).map((m) => judgeBoxMode(off({ missing: m as BoxModeMissing })).reason)).size,
-    9,
+    11,
   );
 });
 
@@ -445,6 +452,31 @@ test("box mode: a provider whose ID the setup does not take is yellow, names it 
   // The report keeps to the fixed words: the provider's ID is not in it.
   assert.doesNotMatch(setupReport(setupLines({ ...readyHost(), boxMode: facts }), "2.0.0"), /acp:my agent/);
   assert.equal(judgeBoxMode(off({ missing: "providers" })).reason, "boxModeNoProviders");
+});
+
+test("B106: a variable whose value box mode does not take is yellow, names the variable on the line only, and offers no button", () => {
+  const cases: [BoxModeMissing, string, string][] = [
+    ["ownFile", "AGENTBOX_BOX_PROJECT_RULES", "boxModeOwnFileRefused"],
+    ["previewBase", "AGENTBOX_PREVIEW_BASE", "boxModePreviewBaseRefused"],
+  ];
+  for (const [missing, variable, reason] of cases) {
+    const facts = off({ missing, variable });
+    assert.deepEqual(judgeBoxMode(facts), { light: "yellow", reason });
+    assert.ok(!boxModeOffered(facts));
+    assert.ok(!boxModeOffered(off({ missing, variable, unit: "failed" })));
+    const lines = setupLines({ ...readyHost(), boxMode: facts });
+    const line = lines.find((l) => l.check === "boxMode");
+    assert.deepEqual(line, { check: "boxMode", light: "yellow", reason, closes: false, variable });
+    assert.doesNotThrow(() => setupLineSchema.parse(line));
+    // The report keeps to the fixed words: the variable's name is not in it.
+    assert.doesNotMatch(setupReport(lines, "2.0.0"), new RegExp(variable));
+  }
+  // Another line's reason never carries a variable.
+  const other = setupLines({
+    ...readyHost(),
+    boxMode: off({ missing: "roots", variable: "AGENTBOX_BOX_CONTAINERFILE" }),
+  });
+  assert.equal(other.find((l) => l.check === "boxMode")?.variable, undefined);
 });
 
 test("box mode: a line that offers the setup names the unit it stops; no other line does, nor the report", () => {
