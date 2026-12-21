@@ -1,4 +1,4 @@
-// CI's move of the box mode tests (job box-mode), its first half: a host (test/box-mode/host.ts) moved into box mode
+// CI's move of the box mode tests (job box-mode-moved), its first half: a host (test/box-mode/host.ts) moved into box mode
 // with the plugin's setup.sh on. Writes, to the file BOX_MODE_MOVE_STATE names, what setup installed: the box mode tests of
 // PN01 to PN05 then run with it (test/box-mode/daemon.ts), and test/box-mode/moved-off.ts takes the host back. Not a
 // `*.test.ts` file: `npm run test:box-mode` leaves it out, as `on` and `off` frame the other files' run.

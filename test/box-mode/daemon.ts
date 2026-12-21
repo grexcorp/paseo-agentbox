@@ -1,6 +1,6 @@
 // The setup the box mode tests share (test/box-mode/*.test.ts): a real rootless Podman box, the real Paseo daemon
 // (@getpaseo/cli) started by the plugin's starter (box-mode/paseo-daemon.sh), and Paseo's own client
-// (@getpaseo/client) connected to it. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+// (@getpaseo/client) connected to it. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 //
 // Layout under one temporary folder, all owned by the box's on-disk uid except `base` itself:
 //   projects/p1   data root 1, the project the box works in (mounted into the box at /projects)

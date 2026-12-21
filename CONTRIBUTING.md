@@ -9,8 +9,8 @@ npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures
-npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode, not npm test
-npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode
+npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode-tests, not npm test
+npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode-moved
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check); CI runs the same parts in parallel jobs
@@ -26,13 +26,13 @@ for another session's run: start it with a long timeout (ten minutes) or in the 
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
 are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half
 of `npm test` alone; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
-agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode` runs it on every pull request, on
-`ubuntu-26.04`, and so can a host with rootless Podman and the kernel features in docs/limits.md ("Box mode: what the
-kernel must offer"). `main` takes pull requests only through GitHub's merge queue, which squashes each into one
-commit: the queue runs the same jobs as the pull request again on the result (the `merge_group` event; each of them is a
-required check of the ruleset), and only when they pass does the commit land on `main`. The stress job runs the whole suite
-three times, each round with a new seed, on each push to `main` and every night, not on pull requests or in the
-merge queue: a red round
+agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
+`ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
+Podman and the kernel features in docs/limits.md ("Box mode: what the kernel must offer"). `main` takes pull requests
+only when every job of a pull request (each a required check of the ruleset) is green on a branch that is up to date
+with `main` (strict required checks, no merge queue), and squashes each into one commit. A branch behind `main` gets
+`origin/main` merged in and pushed (no force-push), then its checks run again. The stress job runs the whole suite
+three times, each round with a new seed, on each push to `main` and every night, not on pull requests: a red round
 there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
 backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. The job `paseo-upstream` also runs only
 every night: it checks box mode's patch against Paseo's newest release and nightly, a warning and not a gate

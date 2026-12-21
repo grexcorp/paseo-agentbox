@@ -5,7 +5,7 @@
 // may read, so the Podman service reads it where the plugin writes it. A box of the same image
 // without the profile shows that the runner itself allows user namespaces in a box, so the profile is what blocks
 // them. Fails, never skips, without Podman or user namespaces. Not part of `npm test`: `npm run test:box-mode`, and
-// CI's job `box-mode`.
+// CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";

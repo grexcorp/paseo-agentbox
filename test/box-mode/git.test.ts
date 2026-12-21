@@ -1,6 +1,6 @@
 // Box mode, Paseo's own Git (box-mode/bin/git, the git wrapper first in the daemon's PATH): the real daemon in a real
 // rootless Podman box, spoken to with Paseo's own client (test/box-mode/daemon.ts has the setup). Not part of
-// `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+// `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 //
 // The repositories are made by the host's git before they are handed to the box's uid, which stands for "the box
 // wrote them" (the box image has no git). Every program a repository names writes a marker file `marker-<name>` into

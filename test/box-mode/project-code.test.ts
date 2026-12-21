@@ -6,7 +6,7 @@
 // mounts the data roots `noexec` and `nosymfollow` for the daemon, and the provider commands in Paseo's config are the
 // way into the box. The real daemon in a real rootless Podman box, spoken to with
 // Paseo's own client (test/box-mode/daemon.ts has the setup). Not part of `npm test`: `npm run test:box-mode`, and
-// CI's job `box-mode`.
+// CI's job `box-mode-tests`.
 //
 // The repositories are made by the host's git before they are handed to the box's uid, which stands for "the box
 // wrote them". Every program a project names writes a marker file `marker-<name>` into its project when it runs, and

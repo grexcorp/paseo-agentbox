@@ -4,7 +4,7 @@
 // launch hooks; the Infisical connection works against the fake Infisical (test/mock-infisical.ts) with credential
 // files in PASEO_HOME, and the Switchboard part reads Paseo's schedules through Paseo's CLI. The box runs a node image,
 // so the stand-in agent (fake-acp-agent.mjs) runs in it. Not part of `npm test`: `npm run test:box-mode`, and CI's job
-// `box-mode`.
+// `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";

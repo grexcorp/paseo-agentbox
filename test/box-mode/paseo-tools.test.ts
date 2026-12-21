@@ -1,6 +1,6 @@
 // Box mode (box-mode/paseo-daemon-ns.sh): the starter starts the daemon only while every provider behind the wrap has
 // Paseo's agent tools off, which reach every agent on the host. The real daemon and a real rootless Podman box (setup in
-// test/box-mode/daemon.ts). Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+// test/box-mode/daemon.ts). Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startBoxDaemon } from "./daemon";
