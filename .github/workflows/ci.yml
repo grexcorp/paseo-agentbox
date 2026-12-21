@@ -166,8 +166,9 @@ jobs:
 
   # Box mode's patch (box-mode/apply-patch.mjs) against Paseo's newest stable release and newest nightly, every night
   # only: an early warning that an update would be refused, since the starter starts only a Paseo whose patched
-  # allocator box-mode/allocator-sha256.txt lists. A warning, not a gate: it never runs on a pull request. A red run names the
-  # version and the cause in an annotation; what to do then: .claude/skills/upstream-watch/SKILL.md, "Keeping it current".
+  # allocator box-mode/allocator-sha256.txt lists. A warning, not a gate: it never runs on a pull request. A red run
+  # names the version and the cause in an annotation; what to do then: .claude/skills/upstream-watch/SKILL.md, "Keeping
+  # it current".
   paseo-upstream:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-26.04

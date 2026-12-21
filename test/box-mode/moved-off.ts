@@ -1,5 +1,5 @@
-// CI's move of the box mode tests (job box-mode-moved), its second half, after the box mode tests of PN01 to PN05 ran with
-// what test/box-mode/moved-on.ts set up: `setup.sh off` from the copy in LIB, then the old daemon starts as it did
+// CI's move of the box mode tests (job box-mode-moved), its second half, after the box mode tests of PN01 to PN05 ran
+// with what test/box-mode/moved-on.ts set up: `setup.sh off` from the copy in LIB, then the old daemon starts as it did
 // before, as the host user, with a Paseo no longer patched. Removes the host in any case.
 import { test } from "node:test";
 import assert from "node:assert/strict";

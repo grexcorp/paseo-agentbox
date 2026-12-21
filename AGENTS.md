@@ -42,11 +42,11 @@ Paseo plugin "Agent Vault for Infisical".
   `origin/HEAD...HEAD`) and prints the path. Work and run every command only in that path, never in `../` paths.
 - The project folder itself stays on `main`: never switch its branch or commit in it. After your own merge it is
   brought up to date with `git pull --ff-only`.
-- `main` merges only on the merge word: `gh pr merge <n> -R grexcorp/paseo-agentbox --auto` (GitHub squashes it once
-  the required checks are green on a branch up to date with `main`), with no strategy flag and never `--admin`. A
-  branch behind `main`: merge `origin/main` in and push (no force-push). Merged means GitHub shows the pull request as
-  merged; only then delete its branch and run `git pull --ff-only`. CONTRIBUTING.md, the paragraph after the commands,
-  says which checks are required.
+- `main` merges only on the merge word: `gh pr merge <n> -R grexcorp/paseo-agentbox --auto --squash` (GitHub merges it
+  once the required checks are green on a branch up to date with `main`), never `--admin`. A branch behind `main`: merge
+  `origin/main` in and push (no force-push). Merged means GitHub shows the pull request as merged; only then delete its
+  branch and run `git pull --ff-only`. CONTRIBUTING.md, the paragraph after the commands, says which checks are
+  required.
 - Notes, handovers and review briefs go to `tmp/<ticket>/` in the project folder.
 
 ## Ticket chats and subagents
