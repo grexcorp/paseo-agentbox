@@ -969,13 +969,18 @@ too, no link, no sticky exception), not in Paseo's home, the data folder, a data
 every entry of the subfolder: only files and folders, files by the program check's file rule and readable by others,
 folders by the folder rule and readable and searchable by others, at most 256 entries and 1 MiB of files; the box
 mounts the parts as they are. In box mode the starter refuses with exit 78 a folder that is no folder reached without
-links, lies in or is `PASEO_HOME` or a data root, is not root's or the host user's alone to change with every folder
-above it, or holds anything that is no file or folder, not root's or the host user's, or writable by group or others.
+links, lies in or is `PASEO_HOME` or a data root, is writable by group or others (no sticky exception), is not root's
+or the host user's alone to change with every folder above it, cannot be read whole by the host user, or holds
+anything that is no file or folder, not root's or the host user's, or writable by group or others.
 At each *Create Box* and *Set Up Again* a helper container as the host user (`podmanProjectRulesReadArgv`, the folder
-read-only) refuses the same of the subfolder (exit 11 to 16; the boxes' uid owns nothing in it) and lists it; only
-when the plugin takes the list, a second helper (`podmanProjectRulesCopyArgv`) copies it into a fresh folder
+read-only) refuses the same of the subfolder (exit 11 to 17; the boxes' uid owns nothing in it; a folder or part it
+cannot read is a refusal, never "no rules") and lists it. It cannot tell root from another host user (both show as
+the overflow uid), so it takes both: the starter's check of the folder holds that no other host user can add to it.
+Only when the plugin takes the list, a second helper (`podmanProjectRulesCopyArgv`) copies it into a fresh folder
 `proxy-ca/project-rules/<box>.XXXXXX` beside the Podman socket (folders 755, files readable by all, nobody but the host
-user may write) and removes all but the box's two newest copies; the box mounts the copy's parts.
+user may write); the box mounts the copy's parts. Only once the box runs on that copy, a third helper
+(`podmanProjectRulesPruneArgv`) removes the box's other copies, so a step that fails before leaves the running box its
+own.
 
 **Test:**
 
@@ -984,7 +989,10 @@ user may write) and removes all but the box's two newest copies; the box mounts 
   --publish, no label", "B95 B35: a box name is a path part only as the box's name pattern allows it, never .. or a /",
   "B95 B35: a rules folder or subfolder that breaks a rule starts nothing; the log names only the path and why", "B95
   B35 box mode: a helper lists the box's subfolder as the host user, another copies it; the box mounts the copy
-  read-only" (`test/own-files.test.ts`)
+  read-only", "B95 B35 box mode: a rules folder or subfolder the host user cannot read whole refuses, never counts as
+  no rules" (`test/own-files.test.ts`)
+- "B95: the setup's argv passes the rules per box folder on as --box-project-rules when the daemon names one"
+  (`test/box-mode-from-app.test.ts`)
 - "starter B95: --box-project-rules, a folder no one but the host user can change, reaches the daemon's half",
   "starter B95: a --box-project-rules that is ... refuses the start with exit 78 and its sentence, nothing started"
   (`test/box-mode-starter.test.ts`)

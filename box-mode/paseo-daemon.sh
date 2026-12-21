@@ -212,9 +212,16 @@ while IFS=' ' read -r option file; do
     if [ ! -d "$file" ] || [ -L "$file" ] || [ "$(realpath -e -- "$file")" != "$file" ]; then
       refuse "Box mode: $option $file is no folder reached without links; nothing was started."
     fi
-    if [ -n "$(find "$file" -mindepth 1 \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$(id -u)" \) -o -perm /022 \) -print -quit)" ]; then
+    # The folder itself with no sticky exception: nobody else may add a box's subfolder.
+    [ -z "$(find "$file" -maxdepth 0 -perm /022)" ] ||
+      refuse "Box mode: $option $file is not root's or the host user's alone to change; nothing was started."
+    # Read whole, as the helper reads it: a part the host user cannot read would hide a box's rules.
+    unread=$(find "$file" \( ! -readable -o \( -type d ! -executable \) \) -print -quit 2>/dev/null) && [ -z "$unread" ] ||
+      refuse "Box mode: $option $file cannot be read whole by the host user; nothing was started."
+    held=$(find "$file" -mindepth 1 \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$(id -u)" \) -o -perm /022 \) -print -quit) ||
+      refuse "Box mode: $option $file cannot be read whole by the host user; nothing was started."
+    [ -z "$held" ] ||
       refuse "Box mode: $option $file holds what is no file or folder, or what is not root's or the host user's alone to change; nothing was started."
-    fi
   elif [ ! -f "$file" ] || [ -L "$file" ] || [ "$(realpath -e -- "$file")" != "$file" ]; then
     refuse "Box mode: $option $file is no file reached without links; nothing was started."
   fi

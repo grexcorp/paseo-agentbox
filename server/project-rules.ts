@@ -9,7 +9,9 @@ import {
   boxHomesFolder,
   mountable,
   podmanProjectRulesCopyArgv,
+  podmanProjectRulesPruneArgv,
   podmanProjectRulesReadArgv,
+  projectRulesCopyName,
   PROJECT_RULES_COPY_FOLDER,
   type ReadOnlyMount,
 } from "./podman-boxes";
@@ -99,7 +101,8 @@ export function rulesPlan(box: string, source: string, entries: readonly RulesEn
 
 /** A box's rules as read: its plan, or why it cannot be used (for the log only). */
 export type ProjectRulesRead =
-  | ({ ok: true } & RulesPlan)
+  /** `copy`: in box mode the name of the copy the mounts come from (`projectRulesCopyName`), else null. */
+  | ({ ok: true; copy: string | null } & RulesPlan)
   /** `run` is the helper's run when the runner ended it (the stop, the time), so a job ends as that run did. */
   | { ok: false; path: string; detail: LogText; run: (RunResult & { ok: false }) | null };
 
@@ -116,6 +119,7 @@ const HELPER_TIMEOUT_MS = 30_000;
 
 /** The read helper's refusals by exit code (`PROJECT_RULES_READ_SCRIPT`). */
 const READ_REFUSALS: Readonly<Record<number, string>> = Object.freeze({
+  17: "cannot be read whole by the host user",
   11: "is not a folder reached without links",
   12: "holds something that is neither a file nor a folder",
   13: "holds something of an owner other than root and the host user",
@@ -138,7 +142,7 @@ export class ProjectRules {
    * by the caller), null when there is none. Never throws.
    */
   async read(box: string, left: Deadline, copyFolder: string | null): Promise<ProjectRulesRead> {
-    const none: ProjectRulesRead = { ok: true, mounts: [], preview: true };
+    const none: ProjectRulesRead = { ok: true, mounts: [], preview: true, copy: null };
     const root = this.root();
     if (root === null) return none;
     const folder = projectRulesFolder(root, box);
@@ -157,6 +161,27 @@ export class ProjectRules {
     return this.readInBoxMode(root, box, left, copyFolder, fail);
   }
 
+  /**
+   * In box mode, once the box `box` runs on its copy `keep` (null: on none), removes its other copies in `copyFolder`
+   * (`podmanProjectRulesPruneArgv`): a copy is removed only when no box of that name can mount it any more. Answers
+   * why it could not, for the log, or null. Never throws.
+   */
+  async prune(box: string, keep: string | null, left: Deadline, copyFolder: string | null): Promise<LogText | null> {
+    if (this.root() === null || copyFolder === null || boxHomesFolder(this.options.daemonEnv) === null) return null;
+    if (left.passed) return logLine`timeout`;
+    const run = await this.options.command
+      .podman(podmanProjectRulesPruneArgv(box, copyFolder, keep), {
+        timeoutMs: left.limit(HELPER_TIMEOUT_MS),
+        maxBytes: 1024,
+        whenOver: "cut",
+        stderr: false,
+      })
+      .catch(() => null);
+    if (run === null) return logLine`the prune helper could not start`;
+    if (!run.ok) return logLine`the prune helper: ${run.reason}`;
+    return run.code === 0 ? null : logLine`the prune helper ended with exit ${outside(run.code)}`;
+  }
+
   /** Outside box mode: the plugin checks the folder and its subfolder itself; the box mounts the parts as they are. */
   private async readHere(root: string, box: string, folder: string): Promise<ProjectRulesRead | LogText> {
     const { daemonEnv, dataDir } = this.options;
@@ -167,7 +192,7 @@ export class ProjectRules {
     const top = await checkFolder({ folder: root, uid });
     if (!top.ok) return outside(top.path === root ? top.reason : `${top.path} ${top.reason}`);
     const own = await lstat(folder).catch((error: unknown) => (errorCode(error) === "ENOENT" ? null : "unreadable"));
-    if (own === null) return { ok: true, mounts: [], preview: true };
+    if (own === null) return { ok: true, mounts: [], preview: true, copy: null };
     if (own === "unreadable" || !own.isDirectory()) return outside("is not a folder reached without links");
     // Every entry by the rules, breadth first; the box reads them as another user, so others have to read them.
     let entries = 0;
@@ -203,7 +228,7 @@ export class ProjectRules {
       const settings = await readSettings(join(folder, "managed-settings.json"));
       if (settings !== null) return outside(settings);
     }
-    return { ok: true, ...plan };
+    return { ok: true, ...plan, copy: null };
   }
 
   /** Box mode: a helper checks and lists the subfolder as the host user, another copies it beside the CA's copy. */
@@ -218,12 +243,16 @@ export class ProjectRules {
     const limits = () => ({ timeoutMs: left.limit(HELPER_TIMEOUT_MS), maxBytes: OWN_FILE_MAX_BYTES * 2 });
     if (left.passed) return fail(logLine`timeout`, { ok: false, kind: "timeout", reason: logLine`timeout` });
     const read = await command.podman(
-      podmanProjectRulesReadArgv(root, box, { entries: PROJECT_RULES_MAX_ENTRIES, bytes: PROJECT_RULES_MAX_BYTES }),
+      podmanProjectRulesReadArgv(root, box, {
+        entries: PROJECT_RULES_MAX_ENTRIES,
+        bytes: PROJECT_RULES_MAX_BYTES,
+        settingsBytes: OWN_FILE_MAX_BYTES,
+      }),
       { ...limits(), whenOver: "fail", stderr: false },
     );
     if (!read.ok && read.kind === "tooMuchOutput") return fail(outside("lists more than the helper may print"));
     if (!read.ok) return fail(logLine`the helper container: ${read.reason}`, read);
-    if (read.code === 10) return { ok: true, mounts: [], preview: true };
+    if (read.code === 10) return { ok: true, mounts: [], preview: true, copy: null };
     if (read.code !== 0) {
       const why = READ_REFUSALS[read.code ?? -1];
       return fail(
@@ -248,7 +277,7 @@ export class ProjectRules {
       if (Buffer.byteLength(text) > OWN_FILE_MAX_BYTES) return fail(outside(`managed-settings.json ${TOO_LARGE}`));
       if (!jsonObject(text)) return fail(outside("managed-settings.json is not a JSON object"));
     }
-    if (checked.mounts.length === 0) return { ok: true, mounts: [], preview: checked.preview };
+    if (checked.mounts.length === 0) return { ok: true, mounts: [], preview: checked.preview, copy: null };
     if (copyFolder === null) return fail(outside("has no folder for its copy beside the Podman socket"));
     if (left.passed) return fail(logLine`timeout`, { ok: false, kind: "timeout", reason: logLine`timeout` });
     const copy = await command.podman(podmanProjectRulesCopyArgv(root, box, copyFolder), {
@@ -258,10 +287,10 @@ export class ProjectRules {
     });
     if (!copy.ok) return fail(logLine`the copy's helper container: ${copy.reason}`, copy);
     const name = copy.stdout;
-    if (copy.code !== 0 || !name.startsWith(`${box}.`) || !/^[A-Za-z0-9]{6}$/.test(name.slice(box.length + 1)))
+    if (copy.code !== 0 || !projectRulesCopyName(box, name))
       return fail(logLine`the copy's helper container could not copy it (exit ${outside(copy.code)})`);
     const plan = rulesPlan(box, join(copyFolder, PROJECT_RULES_COPY_FOLDER, name), list);
-    return typeof plan === "string" ? fail(outside(plan)) : { ok: true, ...plan };
+    return typeof plan === "string" ? fail(outside(plan)) : { ok: true, ...plan, copy: name };
   }
 }
 

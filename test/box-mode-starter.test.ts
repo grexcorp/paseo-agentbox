@@ -873,6 +873,20 @@ for (const [what, args, sentence] of [
   ],
   ["writable by the group", () => [rulesFolder(0o775)], "\\S+/rules is not root's or the host user's alone to change"],
   [
+    "holding a folder the host user cannot read",
+    () => {
+      const rules = rulesFolder();
+      chmodSync(join(rules, "web"), 0o311);
+      return [rules];
+    },
+    "\\S+/rules cannot be read whole by the host user",
+  ],
+  [
+    "sticky and writable by others",
+    () => [rulesFolder(0o1777)],
+    "\\S+/rules is not root's or the host user's alone to change",
+  ],
+  [
     "in a folder others may write",
     () => [rulesFolder(0o755, 0o757)],
     "\\S+/rules is not root's or the host user's alone to change",

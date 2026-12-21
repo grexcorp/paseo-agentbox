@@ -384,22 +384,7 @@ export const COPY_SCRIPT = `set -e; umask 022; mkdir -p -- "$1"; chmod 755 -- "$
 export function podmanCopyArgv(folder: string, file: CopyFile, text: string): PodmanArgv {
   const parent = posix.dirname(folder);
   if (!mountable(folder) || !mountable(parent)) throw new Error("not a mountable path");
-  return podman([
-    "run",
-    "--rm",
-    "--pull=never",
-    "--network=none",
-    "--user=0:0",
-    "--entrypoint=/bin/sh",
-    `--volume=${parent}:${parent}`,
-    BOX_IMAGE,
-    "-c",
-    COPY_SCRIPT,
-    "sh",
-    folder,
-    text,
-    file,
-  ]);
+  return hostHelper([`${parent}:${parent}`], COPY_SCRIPT, [folder, text, file]);
 }
 
 /** The helper container that writes the CA text `pem` as its copy into `folder` (`podmanCopyArgv`). Pure. */
@@ -416,20 +401,7 @@ export function podmanCaCopyArgv(folder: string, pem: string): PodmanArgv {
 export function podmanOwnReadArgv(file: string, maxBytes: number): PodmanArgv {
   if (!mountable(file)) throw new Error("not a mountable path");
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new Error("not a size");
-  return podman([
-    "run",
-    "--rm",
-    "--pull=never",
-    "--network=none",
-    "--user=0:0",
-    "--entrypoint=/bin/sh",
-    `--volume=${file}:${file}:ro`,
-    BOX_IMAGE,
-    "-c",
-    `head -c ${maxBytes + 1} -- "$1"`,
-    "sh",
-    file,
-  ]);
+  return hostHelper([`${file}:${file}:ro`], `head -c ${maxBytes + 1} -- "$1"`, [file]);
 }
 
 /**
@@ -457,39 +429,47 @@ export function podmanOwnBuildArgv(folder: string, image: string): PodmanArgv {
  * one helper container as the host user checks the box's subfolder and lists it (`PROJECT_RULES_READ_SCRIPT`); once
  * the plugin has taken the list, another copies it into a fresh folder of its own beside the CA's copy
  * (`PROJECT_RULES_COPY_SCRIPT`), which the box mounts read-only. Each copy has a name of its own, so a running box
- * keeps the copy it mounted; the helper removes all but the box's two newest.
+ * keeps the copy it mounted; once a box runs on its new copy, a third helper removes the box's other copies
+ * (`PROJECT_RULES_PRUNE_SCRIPT`).
  */
 
 /** The folder of the project rules' copies in `caCopyFolder`. */
 export const PROJECT_RULES_COPY_FOLDER = "project-rules";
 
 /**
- * The read helper's script: `$1/$2` is the box's subfolder, `$3` the most entries, `$4` the most bytes of its files.
- * Exit 10 when there is none; 11 to 16 when it is no folder reached without a link, holds something that is neither a
+ * The read helper's script: `$1/$2` is the box's subfolder, `$3` the most entries, `$4` the most bytes of its files, `$5`
+ * the most bytes of its settings.
+ * Exit 17 when the host user cannot read the folder, the subfolder or anything in it whole (it would hide a box's
+ * rules), 10 when there is no subfolder; 11 to 16 when it is no folder reached without a link, holds something that is neither a
  * file nor a folder, something of an owner other than the host user and root (the box's user is neither), something
  * group or others may write, more entries or more bytes. Else it prints one line per entry in the subfolder (`file
  * <name>` or `folder <name>`), a line `.`, and the text of `managed-settings.json` when that is a file (one byte over
- * 64 KiB at most). The paths and the bounds come only as arguments.
+ * `$5` at most). The paths and the bounds come only as arguments.
  */
 export const PROJECT_RULES_READ_SCRIPT = [
+  `[ -r "$1" ] && [ -x "$1" ] || exit 17`,
   `s="$1/$2"`,
   `if [ ! -e "$s" ] && [ ! -L "$s" ]; then exit 10; fi`,
   `if [ -L "$s" ] || [ ! -d "$s" ]; then exit 11; fi`,
-  `[ -z "$(find "$s" ! -type f ! -type d -print -quit)" ] || exit 12`,
+  `u=$(find "$s" \\( ! -readable -o \\( -type d ! -executable \\) \\) -print -quit 2>/dev/null) && [ -z "$u" ] || exit 17`,
+  `f=$(find "$s" ! -type f ! -type d -print -quit) || exit 17`,
+  `[ -z "$f" ] || exit 12`,
   `o=$(cat /proc/sys/kernel/overflowuid 2>/dev/null || echo 65534)`,
-  `[ -z "$(find "$s" ! -uid "$(id -u)" ! -uid "$o" -print -quit)" ] || exit 13`,
-  `[ -z "$(find "$s" -perm /022 -print -quit)" ] || exit 14`,
+  `f=$(find "$s" ! -uid "$(id -u)" ! -uid "$o" -print -quit) || exit 17`,
+  `[ -z "$f" ] || exit 13`,
+  `f=$(find "$s" -perm /022 -print -quit) || exit 17`,
+  `[ -z "$f" ] || exit 14`,
   `[ "$(find "$s" | wc -l)" -le "$3" ] || exit 15`,
   `[ "$(find "$s" -type f -printf '%s\\n' | awk '{t+=$1} END {print t+0}')" -le "$4" ] || exit 16`,
   `for e in "$s"/* "$s"/.[!.]* "$s"/..?*; do if [ -d "$e" ]; then echo "folder \${e##*/}"; elif [ -e "$e" ]; then echo "file \${e##*/}"; fi; done`,
   `echo .`,
-  `if [ -f "$s/managed-settings.json" ]; then head -c ${64 * 1024 + 1} -- "$s/managed-settings.json"; fi`,
+  `if [ -f "$s/managed-settings.json" ]; then head -c "$((\$5 + 1))" -- "$s/managed-settings.json"; fi`,
 ].join("\n");
 
 /**
  * The copy helper's script: copies the subfolder `$1/$2` into a fresh folder `$3/$2.XXXXXX` (folders 755, files
- * readable by all and executable as they were, nobody but the host user may write), removes all of the box's copies
- * but the two newest, and prints the fresh folder's name.
+ * readable by all and executable as they were, nobody but the host user may write) and prints the fresh folder's
+ * name.
  */
 export const PROJECT_RULES_COPY_SCRIPT = [
   `set -e`,
@@ -499,9 +479,11 @@ export const PROJECT_RULES_COPY_SCRIPT = [
   `t=$(mktemp -d -- "$3/$2.XXXXXX")`,
   `cp -R -- "$1/$2/." "$t/"`,
   `chmod -R a+rX,go-w -- "$t"`,
-  `ls -dt -- "$3/$2".* | tail -n +3 | while IFS= read -r old; do rm -rf -- "$old"; done`,
   `printf '%s' "\${t##*/}"`,
 ].join("\n");
+
+/** The prune helper's script: removes every copy `$1/$2.*` of the box `$2` but `$1/$3` (with `$3` empty, every one). */
+export const PROJECT_RULES_PRUNE_SCRIPT = `for o in "$1/$2".*; do [ "$o" = "$1/$3" ] || [ ! -e "$o" ] || rm -rf -- "$o"; done`;
 
 /** A helper container as the host user, from the plugin's image, without network, running `script` with `args`. */
 function hostHelper(volumes: readonly string[], script: string, args: readonly string[]): PodmanArgv {
@@ -525,7 +507,7 @@ function hostHelper(volumes: readonly string[], script: string, args: readonly s
 export function podmanProjectRulesReadArgv(
   root: string,
   box: string,
-  bounds: { entries: number; bytes: number },
+  bounds: { entries: number; bytes: number; settingsBytes: number },
 ): PodmanArgv {
   if (!mountable(root)) throw new Error("not a mountable path");
   if (!BOX_NAME_PATTERN.test(box)) throw new Error("not a box name");
@@ -534,6 +516,7 @@ export function podmanProjectRulesReadArgv(
     box,
     String(bounds.entries),
     String(bounds.bytes),
+    String(bounds.settingsBytes),
   ]);
 }
 
@@ -550,6 +533,27 @@ export function podmanProjectRulesCopyArgv(root: string, box: string, folder: st
     box,
     posix.join(folder, PROJECT_RULES_COPY_FOLDER),
   ]);
+}
+
+/**
+ * The prune helper for the box `box`'s copies in `PROJECT_RULES_COPY_FOLDER` in `folder`, keeping only `keep` (a name
+ * the copy helper printed), or none for null; the folder above `folder` mounted as `podmanCopyArgv` mounts it. Pure.
+ */
+export function podmanProjectRulesPruneArgv(box: string, folder: string, keep: string | null): PodmanArgv {
+  const parent = posix.dirname(folder);
+  if (!mountable(folder) || !mountable(parent)) throw new Error("not a mountable path");
+  if (!BOX_NAME_PATTERN.test(box)) throw new Error("not a box name");
+  if (keep !== null && !projectRulesCopyName(box, keep)) throw new Error("not a copy of the box");
+  return hostHelper([`${parent}:${parent}`], PROJECT_RULES_PRUNE_SCRIPT, [
+    posix.join(folder, PROJECT_RULES_COPY_FOLDER),
+    box,
+    keep ?? "",
+  ]);
+}
+
+/** Whether `name` is a copy's name of the box `box` as the copy helper makes it: `<box>.` and six letters or digits. */
+export function projectRulesCopyName(box: string, name: string): boolean {
+  return name.startsWith(`${box}.`) && /^[A-Za-z0-9]{6}$/.test(name.slice(box.length + 1));
 }
 
 /** Whether the image `image` (this plugin version's, else an own one) is there: exit 0 yes, 1 no. Pure. */

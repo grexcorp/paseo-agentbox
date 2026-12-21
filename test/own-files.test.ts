@@ -26,6 +26,7 @@ import {
   containerName,
   COPY_SCRIPT,
   podmanProjectRulesCopyArgv,
+  podmanProjectRulesPruneArgv,
   podmanProjectRulesReadArgv,
   RULES_COPY_FILES,
 } from "../server/podman-boxes";
@@ -621,7 +622,10 @@ test("B95 B35: a box name is a path part only as the box's name pattern allows i
   assert.equal(projectRulesFolder("/etc/rules", "web-1"), "/etc/rules/web-1");
   for (const name of ["..", ".", "a/b", "../x", "", "A", "a.b"]) {
     assert.equal(projectRulesFolder("/etc/rules", name), null, name);
-    assert.throws(() => podmanProjectRulesReadArgv("/etc/rules", name, { entries: 1, bytes: 1 }), name);
+    assert.throws(
+      () => podmanProjectRulesReadArgv("/etc/rules", name, { entries: 1, bytes: 1, settingsBytes: 1 }),
+      name,
+    );
     assert.throws(() => podmanProjectRulesCopyArgv("/etc/rules", name, "/run/p/proxy-ca"), name);
   }
 });
@@ -748,11 +752,13 @@ test("B95 B35 box mode: a helper lists the box's subfolder as the host user, ano
   const folder = join(w.root, "sock", "proxy-ca");
   const runs = w.podmanRuns();
   const helpers = runs.filter((r) => r.includes("--rm"));
-  assert.deepEqual(helpers.at(-2), [
-    ...podmanProjectRulesReadArgv(w.rules, "web", { entries: 256, bytes: 1024 * 1024 }),
+  assert.deepEqual(helpers.at(-3), [
+    ...podmanProjectRulesReadArgv(w.rules, "web", { entries: 256, bytes: 1024 * 1024, settingsBytes: 64 * 1024 }),
   ]);
-  assert.deepEqual(helpers.at(-1), [...podmanProjectRulesCopyArgv(w.rules, "web", folder)]);
+  assert.deepEqual(helpers.at(-2), [...podmanProjectRulesCopyArgv(w.rules, "web", folder)]);
   const copies = readdirSync(join(folder, "project-rules"));
+  // After the box runs, the prune helper keeps its copy alone.
+  assert.deepEqual(helpers.at(-1), [...podmanProjectRulesPruneArgv("web", folder, copies[0]!)]);
   assert.equal(copies.length, 1);
   const copy = join(folder, "project-rules", copies[0]!);
   assert.equal(readFileSync(join(copy, "CLAUDE.md"), "utf8"), "# Role\n");
@@ -778,8 +784,40 @@ test("B95 B35 box mode: a helper lists the box's subfolder as the host user, ano
     w.logs.join("\n"),
   );
 
-  // Three good copies later only the two newest are kept.
+  // Set Up Again that fails at `rm`, twice: the box still runs on its copy, which stays; once a box runs on a new
+  // copy, only that copy is kept.
   chmodSync(join(w.rules, "web", "CLAUDE.md"), 0o644);
-  for (let i = 0; i < 3; i++) assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
-  assert.equal(readdirSync(join(folder, "project-rules")).length, 2);
+  writeFileSync(join(w.run, "podman-fail"), "rm\n");
+  for (let i = 0; i < 2; i++) assert.equal((await w.act({ action: "renew", name: "web" })).state, "refused");
+  assert.ok(readdirSync(join(folder, "project-rules")).includes(copies[0]!), "the running box's copy is gone");
+  assert.equal(readdirSync(join(folder, "project-rules")).length, 3);
+  writeFileSync(join(w.run, "podman-fail"), "");
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  const kept = readdirSync(join(folder, "project-rules"));
+  assert.equal(kept.length, 1);
+  assert.ok(volumes(boxRuns(w.podmanRuns())[0]!).some((v) => v.includes(join(folder, "project-rules", kept[0]!))));
+});
+
+test("B95 B35 box mode: a rules folder or subfolder the host user cannot read whole refuses, never counts as no rules", async () => {
+  for (const [what, closed] of [
+    ["the folder", (w: ReturnType<typeof world>) => w.rules],
+    ["the subfolder", (w: ReturnType<typeof world>) => join(w.rules, "web")],
+    ["a folder in it", (w: ReturnType<typeof world>) => join(w.rules, "web", "hooks")],
+  ] as const) {
+    const w = world({ rules: true }, true);
+    rulesOf(w, "web", { "CLAUDE.md": "# Role\n", "hooks/": "" });
+    chmodSync(closed(w), 0o000);
+    w.project("web");
+    try {
+      const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+      assert.deepEqual([made.state, made.reason], ["failed", OWN_RULES_INVALID], what);
+      assert.ok(
+        w.logs.some((l) => l.includes("cannot be read whole by the host user")),
+        `${what}: ${w.logs.join("\n")}`,
+      );
+    } finally {
+      chmodSync(closed(w), 0o755);
+    }
+  }
 });

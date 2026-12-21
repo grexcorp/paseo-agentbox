@@ -199,7 +199,7 @@ export class BuiltInBoxes {
   private ports: Promise<unknown> = Promise.resolve();
 
   private readonly own: Pick<OwnFiles, "read">;
-  private readonly projectRules: Pick<ProjectRules, "read">;
+  private readonly projectRules: Pick<ProjectRules, "read" | "prune">;
 
   constructor(private readonly options: BuiltInBoxesOptions) {
     this.own =
@@ -537,6 +537,7 @@ export class BuiltInBoxes {
       left,
     );
     if (run !== null) return run;
+    await this.pruneRules(name, rules.copy, left);
     await this.writeAttachments(name, paseo.ids);
     // The box runs: a step after this that fails leaves it to start, never to be created again.
     await boxRuns(boxStateFolder(data, name));
@@ -669,6 +670,7 @@ export class BuiltInBoxes {
       left,
     );
     if (run !== null) return run;
+    await this.pruneRules(name, rules.copy, left);
     await this.writeAttachments(name, paseo.ids);
     if (worktrees !== record.worktrees) {
       try {
@@ -977,6 +979,13 @@ export class BuiltInBoxes {
     return closed.some((c) => c === copyFolder || inside(copyFolder, c)) ? null : folder;
   }
 
+  /** Once the box runs on its rules' copy `keep`, the box's other copies go (`ProjectRules.prune`); a failure is logged. */
+  private async pruneRules(name: string, keep: string | null, left: Deadline): Promise<void> {
+    if (!this.boxMode) return;
+    const problem = await this.projectRules.prune(name, keep, left, await this.copyFolder());
+    if (problem !== null) this.options.log(logLine`box: old copies of the rules per box stay: ${problem}`);
+  }
+
   /**
    * The host's agent rules the daemon names (`server/own-files.ts`), each read-only where its agent reads its admin's
    * rules: outside box mode the file itself, in box mode its copy, which a helper container writes now beside the CA's
@@ -987,7 +996,7 @@ export class BuiltInBoxes {
   private async rules(
     name: string,
     left: Deadline,
-  ): Promise<{ mounts: ReadOnlyMount[]; preview: boolean } | RunResult> {
+  ): Promise<{ mounts: ReadOnlyMount[]; preview: boolean; copy: string | null } | RunResult> {
     const { log } = this.options;
     const mounts: ReadOnlyMount[] = [];
     for (const file of ["claudeSettings", "codexRequirements"] as const) {
@@ -1019,7 +1028,7 @@ export class BuiltInBoxes {
         own.run ?? { ok: false, kind: "ownRules", reason: logLine`${outside(PROJECT_RULES_VARIABLE)} is not usable` }
       );
     }
-    return { mounts: [...mounts, ...own.mounts], preview: own.preview };
+    return { mounts: [...mounts, ...own.mounts], preview: own.preview, copy: own.copy };
   }
 }
 

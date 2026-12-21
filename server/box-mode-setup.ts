@@ -1,3 +1,4 @@
+import { PROJECT_RULES_VARIABLE } from "./project-rules";
 import { readFile, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -150,6 +151,9 @@ export function setupPlan(
     const path = absolute(env, OWN_FILES[file].variable);
     if (path !== null) setup.push(arg, path);
   }
+  // The admin's folder of rules per box (`server/project-rules.ts`), as the own files.
+  const rules = absolute(env, PROJECT_RULES_VARIABLE);
+  if (rules !== null) setup.push("--box-project-rules", rules);
   for (const id of providers) setup.push("--provider", id);
   // No --collect: a failed setup's unit stays, so the line can say so until the next start resets it.
   const argv = ["--user", `--unit=${BOX_MODE_SETUP_UNIT}`, "--quiet"];
