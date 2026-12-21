@@ -387,6 +387,12 @@ checklist closes nothing there while Paseo can wrap and its agent tools are off.
 The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
 path or host name), for a bug report.
 
+## Support
+
+The plugin is provided as is, without support. Issues are for bugs only: add the report that *Copy Report* in the
+checklist *Setup* (the *Boxes* tab) copies. It is tested on Linux with rootless Podman, and with Claude Code and Codex;
+other systems and other agents are untested.
+
 ## Hardened starter (optional)
 
 On a host that puts every agent into a box with a starter of its own, name that starter in the daemon's
