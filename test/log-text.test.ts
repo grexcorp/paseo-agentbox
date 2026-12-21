@@ -228,7 +228,7 @@ test("a part's log takes only a LogText: a string handed to it fails the typeche
   const lines: string[] = [];
   const log: BoxSourceOptions["log"] = (line) => lines.push(line);
   // @ts-expect-error a string is no LogText; only the builders here make one
-  log("box command: plain");
-  log(logLine`box command: ${outside("built")}`);
-  assert.deepEqual(lines, ["box command: plain", "box command: built"]);
+  log("box list: plain");
+  log(logLine`box list: ${outside("built")}`);
+  assert.deepEqual(lines, ["box list: plain", "box list: built"]);
 });

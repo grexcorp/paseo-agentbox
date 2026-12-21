@@ -30,7 +30,7 @@ export const SESSIONS_FOLDER = "sessions";
 export const CREATING_FILE = "creating";
 export const CREATE_MISSING = "missing";
 
-/** What the box command prints when a session runs in the box; the box actions read it as "is in use". */
+/** What a box action's run gives when a session runs in the box; the box actions read it as "is in use". */
 export const IN_USE = "is in use";
 
 /** This daemon as a lock file names it; throws when its start time cannot be read. */

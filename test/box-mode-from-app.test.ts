@@ -7,12 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
-import {
-  BOX_MODE_BOX_HOMES_VAR,
-  BOX_MODE_ROOTS_VAR,
-  BOX_MODE_SETUP_UNIT,
-  BOX_MODE_STARTER_VAR,
-} from "../shared/setup-checklist";
+import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_ROOTS_VAR, BOX_MODE_SETUP_UNIT } from "../shared/setup-checklist";
 import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
   unitRunsDaemon,
@@ -103,7 +98,6 @@ const FULL_ENV: NodeJS.ProcessEnv = {
   HOME: "/home/u",
   PASEO_HOME: "/home/u/.paseo",
   XDG_RUNTIME_DIR: "/run/user/1000",
-  [BOX_MODE_STARTER_VAR]: "/usr/local/bin/box-enter",
   [BOX_MODE_ROOTS_VAR]: "/srv/projects",
   [BOX_MODE_BOX_HOMES_VAR]: "/srv/box-homes",
 };
@@ -113,8 +107,6 @@ const planFacts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   paseo: "/home/u/.local/lib/node_modules/.bin/paseo",
   unit: "paseo.service",
   systemdRun: true,
-  boxCommand: null,
-  refusedBoxCommand: null,
   providers: [],
   ...over,
 });
@@ -143,31 +135,27 @@ test("the setup's argv: systemd-run in its own unit, setup.sh from the plugin's 
       "/home/u/.local/lib/node_modules/.bin/paseo",
       "--old-unit",
       "paseo.service",
-      "--box-starter",
-      "/usr/local/bin/box-enter",
     ],
     // The unit `--old-unit` names, for the line and its dialog.
     unit: "paseo.service",
   });
 });
 
-test("the setup's argv: the box homes once among the roots, the box command and the own files when named", () => {
+test("the setup's argv: the box homes once among the roots, the own files when named", () => {
   const env = {
     ...FULL_ENV,
     [BOX_MODE_ROOTS_VAR]: "/srv/projects:/srv/box-homes:/srv/worktrees",
     AGENTBOX_BOX_CONTAINERFILE: "/etc/agentbox/Containerfile",
     AGENTBOX_BOX_CODEX_REQUIREMENTS: "/etc/agentbox/requirements.toml",
   };
-  const plan = setupPlan(planFacts({ daemonEnv: env, boxCommand: "/usr/local/bin/box" }));
+  const plan = setupPlan(planFacts({ daemonEnv: env }));
   assert.ok(plan.ok);
   const setup = plan.argv.slice(plan.argv.indexOf("on"));
   assert.deepEqual(
     setup.filter((_, i) => setup[i - 1] === "--root"),
     ["/srv/projects", "/srv/box-homes", "/srv/worktrees"],
   );
-  assert.deepEqual(setup.slice(-6), [
-    "--box-command",
-    "/usr/local/bin/box",
+  assert.deepEqual(setup.slice(-4), [
     "--box-containerfile",
     "/etc/agentbox/Containerfile",
     "--box-codex-requirements",
@@ -199,16 +187,6 @@ test("the setup's argv: the first value missing instead, a relative path counted
   });
   assert.deepEqual(setupPlan(planFacts({ systemdRun: false })), { ok: false, missing: "systemdRun" });
   assert.deepEqual(setupPlan(planFacts({ paseo: null })), { ok: false, missing: "paseo" });
-  assert.deepEqual(
-    setupPlan(planFacts({ daemonEnv: without(BOX_MODE_STARTER_VAR), boxCommand: "/usr/local/bin/box" })),
-    { ok: false, missing: "starter" },
-  );
-  // A box command named but refused (here not absolute) is named, also without a starter: setting one would not help.
-  assert.deepEqual(setupPlan(planFacts({ daemonEnv: without(BOX_MODE_STARTER_VAR), refusedBoxCommand: "bin/box" })), {
-    ok: false,
-    missing: "boxCommand",
-    boxCommand: "bin/box",
-  });
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: without(BOX_MODE_ROOTS_VAR) })), { ok: false, missing: "roots" });
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_ROOTS_VAR]: "/srv/a:srv/b" } })), {
     ok: false,
@@ -218,31 +196,6 @@ test("the setup's argv: the first value missing instead, a relative path counted
     ok: false,
     missing: "boxHomes",
   });
-  assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_STARTER_VAR]: "box-enter" } })), {
-    ok: false,
-    missing: "starter",
-  });
-});
-
-test("the setup's argv: a box command the program check refuses is refused with a starter too, never left out", () => {
-  // The program check refused it, so the plan gets no box command; the daemon's environment still names one.
-  assert.deepEqual(setupPlan(planFacts({ refusedBoxCommand: "bin/box" })), {
-    ok: false,
-    missing: "boxCommand",
-    boxCommand: "bin/box",
-  });
-});
-
-test("the setup's argv: without a box starter and a box command (built-in boxes) no --box-starter, as setup.sh on takes it", () => {
-  const env = { ...FULL_ENV };
-  delete env[BOX_MODE_STARTER_VAR];
-  const plan = setupPlan(planFacts({ daemonEnv: env }));
-  assert.ok(plan.ok);
-  assert.deepEqual(plan.argv.slice(plan.argv.indexOf("--old-unit")), ["--old-unit", "paseo.service"]);
-  // Set empty, as a unit's `Environment=AGENTBOX_BOX_STARTER=` sets it: no starter either.
-  const empty = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_STARTER_VAR]: "" } }));
-  assert.ok(empty.ok);
-  assert.ok(!empty.argv.includes("--box-starter"));
 });
 
 test("the setup's argv: --preview-base when the daemon's base is one the plugin takes, else none", () => {
@@ -371,7 +324,6 @@ function readyHost(): Host {
       HOME: join(top, "home"),
       PASEO_HOME: join(top, "paseo-home"),
       XDG_RUNTIME_DIR: run,
-      [BOX_MODE_STARTER_VAR]: "/usr/local/bin/box-enter",
       [BOX_MODE_ROOTS_VAR]: "/srv/projects",
       [BOX_MODE_BOX_HOMES_VAR]: "/srv/box-homes",
     },
@@ -447,8 +399,6 @@ test("seam 1: the button starts setup.sh in its own unit with fixed arguments fr
     join(host.bin, "paseo"),
     "--old-unit",
     "paseo.service",
-    "--box-starter",
-    "/usr/local/bin/box-enter",
   ]);
   assert.doesNotMatch(started(host)!.join("\n"), /elsewhere/);
 });
@@ -498,30 +448,13 @@ test("seam 1: a provider ID the line cannot hold (empty, or longer than its fiel
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
 });
 
-test("seam 1: a box command the program check refuses, with a box starter: no button, and the line names it", async (t) => {
+test("seam 1: the button passes the daemon's preview base", async (t) => {
   const host = readyHost();
-  host.env.AGENTBOX_BOX_COMMAND = "bin/box";
-  const { h } = start(t, host);
-  assert.deepEqual(await boxModeLine(h), {
-    check: "boxMode",
-    light: "yellow",
-    reason: "boxModeBoxCommandRefused",
-    closes: false,
-    boxCommand: "bin/box",
-  });
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
-  assert.equal(started(host), null);
-});
-
-test("seam 1: a host with built-in boxes (no box starter) gets the button, which passes no --box-starter and the daemon's preview base", async (t) => {
-  const host = readyHost();
-  delete host.env[BOX_MODE_STARTER_VAR];
   host.env[PREVIEW_BASE_VAR] = "https://box.example";
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
   assert.deepEqual(await press(h), { ok: true });
   const argv = started(host)!;
-  assert.ok(!argv.includes("--box-starter"));
   assert.deepEqual(argv.slice(argv.indexOf("--old-unit")), [
     "--old-unit",
     "paseo.service",

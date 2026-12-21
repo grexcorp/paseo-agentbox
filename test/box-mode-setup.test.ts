@@ -38,7 +38,6 @@ interface Machine {
   projects: string;
   boxHomes: string;
   paseo: string;
-  starter: string;
   server: string;
   env: NodeJS.ProcessEnv;
   /** Every call of the stand-ins, one line each: `podman ...`, `systemctl ...`. */
@@ -122,8 +121,6 @@ exit 0
   const boxHomes = join(data, "box-homes");
   mkdirSync(projects, { recursive: true });
   mkdirSync(boxHomes);
-  const starter = join(user, "box-enter");
-  executable(starter, "#!/bin/sh\nexit 0\n");
   const env = {
     HOME: user,
     PATH: `${join(user, ".local", "bin")}:${join(prefix, "bin")}:${standIns}:${dirname(process.execPath)}:/usr/bin:/bin`,
@@ -137,7 +134,6 @@ exit 0
     projects,
     boxHomes,
     paseo: join(prefix, "bin", "paseo"),
-    starter,
     server: join(prefix, "lib", "node_modules", "@getpaseo", "server"),
     env,
     calls: () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(0, -1) : []),
@@ -159,8 +155,6 @@ function onArgs(m: Machine): string[] {
     m.paseo,
     "--old-unit",
     OLD_UNIT,
-    "--box-starter",
-    m.starter,
   ];
 }
 
@@ -211,8 +205,12 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
   );
   assert.equal(readlinkSync(join(m.user, ".local", "bin", "paseo")), join(lib, "box-mode", "paseo-cli.sh"));
   assert.match(allocator(m), /BOX-MODE PATCH/);
-  // The daemon's unit names the starter's arguments and the way into the box.
-  const unit = readFileSync(join(unitsDir(m), "paseo-box-daemon.service"), "utf8");
+  // The daemon's unit names the starter's arguments, and no other way into the box: the plugin's own starter wraps
+  // every start. Its settings, without its comments.
+  const unit = readFileSync(join(unitsDir(m), "paseo-box-daemon.service"), "utf8")
+    .split("\n")
+    .filter((line) => !line.startsWith("#"))
+    .join("\n");
   assert.match(
     unit,
     new RegExp(
@@ -220,7 +218,7 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
       "m",
     ),
   );
-  assert.match(unit, new RegExp(`^Environment=AGENTBOX_BOX_STARTER=${m.starter}$`, "m"));
+  assert.doesNotMatch(unit, /@[A-Z]+@/);
   for (const name of [
     "paseo-box-podman.socket",
     "paseo-box-podman.service",
@@ -229,8 +227,11 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
   ]) {
     assert.doesNotMatch(readFileSync(join(unitsDir(m), name), "utf8"), /@[A-Z]+@/, name);
   }
-  const provider = JSON.parse(config(m)).agents.providers.claude;
-  assert.deepEqual(provider.command, [m.starter, "--wrap", "--", "claude"]);
+  const providers = JSON.parse(config(m)).agents.providers;
+  for (const id of ["claude", "codex"]) {
+    assert.equal(providers[id].command, undefined, id);
+    assert.equal(providers[id].paseoTools.enabled, false, id);
+  }
   // The order of what changes the running host.
   const calls = m.calls().filter((call) => /systemctl --user (stop|disable|enable)|podman unshare chown/.test(call));
   assert.deepEqual(calls, [
@@ -269,53 +270,9 @@ test("setup: on twice changes nothing the second time; off puts everything back,
   assert.match(offAgain.stdout, /^Box mode is not set up by this setup \(.*\); nothing was changed\.$/m);
 });
 
-/** `onArgs` without `--box-starter` and its value: built-in boxes, behind the plugin's own starter. */
-const onArgsBuiltIn = (m: Machine) => {
-  const args = onArgs(m);
-  args.splice(args.indexOf("--box-starter"), 2);
-  return args;
-};
-
-test("setup: on without --box-starter writes no box starter into the unit and wraps no provider's command; off puts everything back", () => {
-  const m = machine();
-  const before = { config: config(m), patched: patchedTexts(m) };
-  const r = setup(m, onArgsBuiltIn(m));
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^Box mode is on: the daemon runs as paseo-box-daemon\.service; /m);
-  // The unit's settings, without its comments.
-  const unit = readFileSync(join(unitsDir(m), "paseo-box-daemon.service"), "utf8")
-    .split("\n")
-    .filter((line) => !line.startsWith("#"))
-    .join("\n");
-  assert.doesNotMatch(unit, /AGENTBOX_BOX_STARTER/);
-  assert.doesNotMatch(unit, /@[A-Z]+@/);
-  assert.match(unit, /^ExecStart=\S+\/paseo-daemon\.sh --home /m);
-  const providers = JSON.parse(config(m)).agents.providers;
-  for (const id of ["claude", "codex"]) {
-    assert.equal(providers[id].command, undefined, id);
-    assert.equal(providers[id].paseoTools.enabled, false, id);
-  }
-  assert.ok(
-    m
-      .calls()
-      .includes(
-        "systemctl --user enable --now paseo-box-podman.socket paseo-box-updater.socket paseo-box-daemon.service",
-      ),
-  );
-
-  const off = setup(m, ["off"]);
-  assert.equal(off.status, 0, off.stderr);
-  assert.equal(config(m), before.config);
-  assert.deepEqual(patchedTexts(m), before.patched);
-  assert.equal(existsSync(join(m.user, ".local", "bin", "paseo")), false);
-  assert.equal(existsSync(join(unitsDir(m), "paseo-box-daemon.service")), false);
-  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "box-mode")), false);
-  assert.deepEqual(m.calls().slice(-2), [`systemctl --user enable ${OLD_UNIT}`, `systemctl --user start ${OLD_UNIT}`]);
-});
-
 test("setup: on with --preview-base writes it into the starter's arguments in the unit", () => {
   const m = machine();
-  const r = setup(m, [...onArgsBuiltIn(m), "--preview-base", "https://box.example"]);
+  const r = setup(m, [...onArgs(m), "--preview-base", "https://box.example"]);
   assert.equal(r.status, 0, r.stderr);
   const unit = readFileSync(join(unitsDir(m), "paseo-box-daemon.service"), "utf8");
   assert.match(unit, /^ExecStart=\S+\/paseo-daemon\.sh --home .* --preview-base https:\/\/box\.example( |$)/m);
@@ -346,29 +303,25 @@ function podmanOffDaemonPath(m: Machine, withPodman: boolean): { setup: string; 
   return { setup: join(plugin, "box-mode", "setup.sh"), hostPodman, system };
 }
 
-test("setup B94: on without --box-starter refuses with its sentence, nothing changed, when the daemon's PATH holds no podman", () => {
+test("setup B94: on refuses with its sentence, nothing changed, when the daemon's PATH holds no podman", () => {
   const m = machine();
   const { setup: script, hostPodman, system } = podmanOffDaemonPath(m, false);
   const before = { config: config(m), allocator: allocator(m) };
-  const r = spawnSync(script, onArgsBuiltIn(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  const r = spawnSync(script, onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
   assert.equal(r.status, REFUSED, r.stdout + r.stderr);
   const daemonPath = `${join(m.user, ".local", "lib", "paseo-box", "box-mode", "bin")}:${join(m.dir, "stand-ins")}:${dirname(m.paseo)}:${system}`;
   assert.ok(
     r.stderr.includes(
-      `Box mode setup: podman is not on the PATH the daemon gets in box mode (${daemonPath}), only at ${hostPodman}, and without --box-starter the plugin would wrap no start while the setup checklist refuses every start; put podman into one of those folders or pass --box-starter; nothing was changed.\n`,
+      `Box mode setup: podman is not on the PATH the daemon gets in box mode (${daemonPath}), only at ${hostPodman}, and the setup checklist would refuse every start; put podman into one of those folders; nothing was changed.\n`,
     ),
     r.stderr,
   );
   assert.equal(config(m), before.config);
   assert.equal(allocator(m), before.allocator);
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
-
-  // With a box starter the starter wraps the starts: podman off the daemon's PATH is no matter.
-  const starter = spawnSync(script, onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
-  assert.equal(starter.status, 0, starter.stderr);
 });
 
-test("setup B94: on without --box-starter looks for podman on the PATH of the node the daemon finds, also when node is a link to a file of another name", () => {
+test("setup B94: on looks for podman on the PATH of the node the daemon finds, also when node is a link to a file of another name", () => {
   const m = machine();
   const { setup: script, hostPodman } = podmanOffDaemonPath(m, false);
   // node a link to node-22: the unit's PATH starts with node-22's folder, which holds no `node`, so the daemon finds
@@ -378,14 +331,14 @@ test("setup B94: on without --box-starter looks for podman on the PATH of the no
   cpSync(join(m.dir, "stand-ins", "node"), join(optNode, "node-22"));
   rmSync(join(m.dir, "stand-ins", "node"));
   symlinkSync(join(optNode, "node-22"), join(dirname(hostPodman), "node"));
-  const r = spawnSync(script, onArgsBuiltIn(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  const r = spawnSync(script, onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
   assert.equal(r.status, 0, r.stderr);
 });
 
-test("setup B94: on without --box-starter checks as the boxes' user the podman the daemon finds, not the host user's", () => {
+test("setup B94: on checks as the boxes' user the podman the daemon finds, not the host user's", () => {
   const m = machine();
   const { setup: script, hostPodman, system } = podmanOffDaemonPath(m, true);
-  const r = spawnSync(script, onArgsBuiltIn(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  const r = spawnSync(script, onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
   assert.equal(r.status, 0, r.stderr);
   const readCheck = m.calls().find((call) => call.startsWith("podman unshare setpriv") && call.includes("exports.js"));
   assert.ok(readCheck, m.calls().join("\n"));
@@ -448,7 +401,7 @@ refuses(
 refuses(
   "a path with a space",
   /^Box mode setup: the path \/a b holds a character other than letters, digits and \. _ \/ @ \+ -; nothing was changed\.$/m,
-  (_m, args) => [...args, "--box-command", "/a b"],
+  (m, args) => args.map((arg) => (arg === m.paseo ? "/a b" : arg)),
 );
 refuses(
   "a --box-homes that is no data root",
@@ -483,14 +436,6 @@ refuses(
     mkdirSync(inRoot);
     writeFileSync(join(inRoot, "config.json"), config(m));
     return args.map((arg) => (arg === m.paseoHome ? inRoot : arg));
-  },
-);
-refuses(
-  "a --box-command without --box-starter",
-  /^Box mode setup: --box-command needs --box-starter, as nothing else wraps the starts of a box command; nothing was changed\.$/m,
-  (m, args) => {
-    args.splice(args.indexOf("--box-starter"), 2);
-    return [...args, "--box-command", m.starter];
   },
 );
 for (const base of ["https://box.example:8080", "http://Box.example", "https://a|b", "https://a b"]) {

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
-import { createHarness, openRequest, until, boundChecked, noWrapEnv } from "./harness";
+import { createHarness, openRequest, until, boundChecked, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -49,7 +49,7 @@ const MESSAGES = {
 /** The vault with a session for every project, the part doing the job; stopped after the test. */
 function start(t: TestContext, settings: Record<string, unknown> = {}) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
-  h.workspaces.set("ws-a", workspace("ws-a", ALPHA, "Alpha"));
+  h.workspaces.set("ws-a", workspace("ws-a", ALPHA, "Alpha", { cwd: "/projects/alpha" }));
   // Paseo lists both projects.
   h.projects.set(ALPHA, { projectId: ALPHA, name: "Alpha", rootPath: "/projects/alpha" });
   h.projects.set(BETA, { projectId: BETA, name: "Beta", rootPath: "/projects/beta" });
@@ -60,7 +60,7 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
   const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,
@@ -76,7 +76,7 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
   /** Opens agent-1 in Alpha's workspace through every `agent.open.before` handler; the request as they left it. */
   const open = () =>
     h.runHook("agent.open.before", {
-      request: openRequest({ agentId: "agent-1", workspaceId: "ws-a", env: { OTHER: "1" } }),
+      request: openRequest({ agentId: "agent-1", workspaceId: "ws-a", cwd: "/projects/alpha", env: { OTHER: "1" } }),
     });
   return { h, logs, open, badgeOf };
 }
@@ -95,8 +95,9 @@ test("an opened agent gets both its session's variables and SWITCHBOARD_BADGE, a
   assert.match(opened.env.AGENT_VAULT_PROXY, /^http:\/\/x-agent-vault:agv_[^@]+@vault\.internal:17323$/, "the session");
   assert.equal(opened.env.OTHER, "1", "the variables it came with");
   assert.equal(opened.env[BADGE], badgeOf("agent-1"), "the badge");
-  assert.equal(opened.appendSystemPrompt?.length, 1);
-  assert.ok(opened.appendSystemPrompt[0].includes("Projects: Beta."), "the instructions");
+  // The box's instructions from the plugin's own handler first, then the part's.
+  assert.equal(opened.appendSystemPrompt?.length, 2);
+  assert.ok(opened.appendSystemPrompt[1].includes("Projects: Beta."), "the instructions");
 });
 
 test("with onFailure start-without, an Infisical failure starts the agent without a session, with its badge", async (t) => {
@@ -116,14 +117,19 @@ test("with onFailure block, an Infisical failure refuses the start as before, wh
   await assert.rejects(open(), /^Error: Agentbox: /);
 });
 
-test("a failed read of the agent instructions keeps the session and the badge, without a text", async (t) => {
+test("a failed read of the agent instructions keeps the session and the badge, without the part's text", async (t) => {
   const { h, open, badgeOf } = start(t);
   await applied(h);
-  h.paseo.projects.list = async () => {
-    throw new Error("project list failed");
+  // The start in its box reads the project list first (a failed read there starts nothing); the part's read fails.
+  const list = h.paseo.projects.list.bind(h.paseo.projects);
+  let reads = 0;
+  h.paseo.projects.list = async (...args: Parameters<typeof list>) => {
+    if (++reads > 1) throw new Error("project list failed");
+    return list(...args);
   };
   const opened = await open();
   assert.ok(opened.env.AGENT_VAULT_PROXY, "the session");
   assert.equal(opened.env[BADGE], badgeOf("agent-1"));
-  assert.equal(opened.appendSystemPrompt, undefined);
+  assert.equal(opened.appendSystemPrompt?.length, 1, "the box's instructions alone");
+  assert.ok(!opened.appendSystemPrompt[0].includes("Projects:"));
 });

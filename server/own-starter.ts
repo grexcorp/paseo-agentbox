@@ -247,7 +247,7 @@ const options = parse(process.argv.slice(2));
 if (options === null) fail("usage", 2);
 const { podman, container, state, workdir, transcripts, command } = options;
 
-/** Podman's own environment: only the variables the box command gets, and in box mode the socket and HOME. */
+/** Podman's own environment: only the variables of BOX_COMMAND_ENV, and in box mode the socket and HOME. */
 const podmanEnv = {};
 for (const name of [...PODMAN_ENV, ...(options.containerHost ? BOX_MODE_ENV : [])])
   if (process.env[name] !== undefined) podmanEnv[name] = process.env[name];

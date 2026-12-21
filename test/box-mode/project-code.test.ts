@@ -124,7 +124,7 @@ function makeProjects(l: Layout, box: string): void {
   symlinkSync(join(l.outside, "host-secret.txt"), join(inc, "secret-link"));
   symlinkSync(l.outside, join(inc, "linkdir"));
 
-  // The box entry: host user's, outside every data root. It sets CONTAINER_HOST itself, as a box command must
+  // The box entry: host user's, outside every data root. It sets CONTAINER_HOST itself
   // (docs/setup.md, "Box mode: Podman over its socket"), and records its working folder, its arguments and the box's
   // hostname from inside the box.
   writeFileSync(

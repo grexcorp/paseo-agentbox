@@ -14,7 +14,7 @@ itself, so it waits for none of them.
 ### RB1
 
 Every RPC and every usage read answers within `PASEO_REQUEST_BUDGET_MS`, whatever an outside call does (Paseo,
-Infisical, the proxy, a Claude account check, the box command, Paseo's CLI): once the budget has run out, it answers
+Infisical, the proxy, a Claude account check, Podman, Paseo's CLI): once the budget has run out, it answers
 "The plugin did not answer in time", and its work runs on, counted by the stop as under way (P2).
 
 **Test:**

@@ -98,11 +98,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   commands is a finding.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
-  (`AGENTBOX_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
+  (its `PATH` finds `podman`); the time Paseo gives a plugin
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
-  as of 0.21.6): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
-  the profile and memory changes take minutes; a limit below about 5 s would cut off the boxes list (its runs,
-  `ls` and `profiles` at the same time, may take 5 s); `useProjects` with `groupBy`
+  as of 0.21.6): the action RPC answers at once and runs Podman as a job, since `new` and `renew` take
+  minutes; a limit below about 5 s would cut off the boxes list (its Podman run may take 5 s); `useProjects` with `groupBy`
   (`client/tab-projects.ts`, for the Boxes and Connections tabs) and
   the project snapshot's `rootPath` (a project's box is the last folder of its path) and `displayName` (the row
   titles, and which project a new box name serves); `openExternalUrl` (opens a box's preview, after the plugin's
@@ -370,7 +369,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`) (premise `last-run-at-run-end`: `packages/server/src/server/schedule/service.ts`), can a run still end without an agent,
   and does a deleted run agent still leave `lastRunAt` as it was? A change of any, or a run's agent in `ls`, is a
   question for the list's last run and that limit.
-- **Paseo, the launch wrap** (`server/launch-wrap.ts`, S5's hardened starter): the three launch hooks
+- **Paseo, the launch wrap** (`server/launch-wrap.ts`, the own starter of built-in mode): the three launch hooks
   (`agent.open.before`, `terminal.create.before`, `command.run.before`) take a `wrap` (`PluginLaunchWrap`) and Paseo
   starts `[...wrap, command, ...args]` without a shell, the first element an absolute path; Paseo runs the plugins in
   plugin-id order, so the first plugin by id that sets a wrap owns it (a start that reaches the vault with another
@@ -422,8 +421,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 - **Security premises** (`docs/security.md`, `docs/limits.md`): who can see or use a session (`scope=mine`,
   metadata, member roles, bundles); how long it lives (`ttl`, expiry); a stop or revocation ends it; an agent
   gets no secret beyond its session token; nothing a connected app can change (settings, RPCs) changes the
-  daemon's environment, so only whoever starts the daemon names the box command, and an RPC can choose only
-  the action, the checked box name, `--data`, a checked profile name and a memory size of the fixed list; the
+  daemon's environment, and an RPC can choose only the action, the checked box name, `--data` and the project
+  of a `new`; the
   Paseo CLI reads nothing after `--` as an option, so an agent's prompt cannot become one.
 
 ## A run

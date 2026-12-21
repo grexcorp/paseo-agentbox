@@ -9,7 +9,7 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
-import { BOX_NAME_MAX, STANDARD_MEMORY, type MemorySize } from "../shared/boxes";
+import { BOX_NAME_MAX } from "../shared/boxes";
 import type { StarterLine } from "../shared/rpc";
 import { asWritten } from "./ui-texts";
 
@@ -29,9 +29,6 @@ const BUILD_USUALLY = "about 10 to 20 minutes";
 /** What setting a box up again keeps and what it takes away. */
 const KEEPS = "Your files and chats stay. Programs you installed yourself inside the box are removed.";
 
-/** A memory size in plain words. */
-const MEMORY_WORDS = { "4g": "4 GB", "6g": "6 GB", "8g": "8 GB", "10g": "10 GB" } satisfies Record<MemorySize, string>;
-
 /** A call that did not work, for a reason the reader can do nothing about but try again. */
 const TRY_AGAIN = "That didn't work. Refresh and try again.";
 
@@ -40,7 +37,7 @@ export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"
 
 /**
  * The general note on a plugin with a wrapper of its own (S5, "Wrap conflict"): one Paseo runs after Agentbox fails
- * every open, and Agentbox never learns of it, so the tab says it whenever agents start through the box starter.
+ * every open, and Agentbox never learns of it, so the tab says it whenever agents start in boxes.
  */
 const OTHER_WRAPPER =
   "If another plugin starts agents in its own wrapper, agents and terminals can't open here: turn that plugin off.";
@@ -49,24 +46,15 @@ export const BOX_TEXTS = {
   tab: "Boxes",
   loading: "Reading the box list",
   noOverview: "No box overview on this host",
-  noOverviewHint: "The daemon has no box command set, or it did not answer; the daemon log says which.",
+  noOverviewHint: "Podman is not on the daemon's PATH, or it did not answer; the daemon log says which.",
   /**
-   * The line about the box starter (`AGENTBOX_BOX_STARTER`, or the plugin's own in built-in mode), by
-   * `BoxesResult.starter`: what the boxes protect on this computer in plain words first, the reason behind it as the
-   * hint.
+   * The line about the box starter (the plugin's own), by `BoxesResult.starter`: what the boxes protect on this
+   * computer in plain words first, the reason behind it as the hint.
    */
   starter: {
-    hardened: {
-      text: "Hardened: agents start through this computer's box starter",
-      hint: `The starter, every folder on its way and the program it runs with belong to the system (root), and Paseo does not run as root. ${OTHER_WRAPPER}`,
-    },
     boundary: {
       text: "Stage 1: agents start in boxes, but this computer is not hardened",
       hint: `The box starter, this plugin and Paseo belong to the same user, so a program running as that user could change them. Keys stay in the Agent Vault proxy either way. ${OTHER_WRAPPER}`,
-    },
-    refused: {
-      text: "Agents can't start: the box starter didn't pass the check",
-      hint: "Nothing starts until whoever set up this computer fixes it. The daemon log says why.",
     },
   } satisfies Record<StarterLine, { text: string; hint: string }>,
   otherWrapper: OTHER_WRAPPER,
@@ -106,7 +94,6 @@ export const BOX_TEXTS = {
     /** A refused build call, one sentence. */
     refusals: {
       busy: "The image is already being built.",
-      unavailable: "The box image can't be built on this computer.",
       full: TRY_AGAIN,
       stopping: TRY_AGAIN,
       invalid: TRY_AGAIN,
@@ -146,9 +133,6 @@ export const BOX_TEXTS = {
     stop: "Stopping…",
     start: "Starting…",
     rm: "Deleting…",
-    // Short, since the Connections tab's box column is as wide as the longest of these words (N8).
-    profile: "Changing…",
-    memory: "Changing…",
   } satisfies Record<BoxAction, string>,
   /** The verb of an action in "Couldn't VERB". */
   verbs: {
@@ -157,8 +141,6 @@ export const BOX_TEXTS = {
     stop: "stop",
     start: "start",
     rm: "delete",
-    profile: "change the profile of",
-    memory: "change the memory of",
   } satisfies Record<BoxAction, string>,
 
   start: "Start",
@@ -175,7 +157,6 @@ export const BOX_TEXTS = {
   facts: {
     folder: "Project folder",
     name: "Box name",
-    role: "Role",
     version: "Version",
     preview: "Preview address",
     state: "Reported state",
@@ -187,36 +168,16 @@ export const BOX_TEXTS = {
   setUp: "Set Up Again…",
   remove: "Delete Box…",
   sharedNoDelete: "The shared box can't be deleted: other projects need it.",
-  setUpWhat: `Sets the box up fresh from the latest version. ${KEEPS}`,
-  /** Where the plugin makes the boxes itself: Set Up Again builds the box image anew first. */
-  builtInSetUpWhat:
+  /** Set Up Again builds the box image anew first. */
+  setUpWhat:
     `First builds the box image anew, with current tools: ${BUILD_USUALLY}, at most ${BUILD_MINUTES}. The box keeps running meanwhile. ` +
     `Then sets the box up fresh from it, with the same preview address. ${KEEPS}`,
   setUpLine: (what: string) => `Set Up Again: ${what}`,
-
-  /** Profile and memory, under More. */
-  profile: "Profile",
-  standard: "Standard",
-  standardAbout: "The usual setup.",
-  notOffered: "Not offered any more.",
-  advanced: "Advanced",
-  memory: "Memory",
-  memoryHint: "How much memory the box may use.",
-  memoryOption: (size: MemorySize) =>
-    size === STANDARD_MEMORY ? `${MEMORY_WORDS[size]} (Standard)` : MEMORY_WORDS[size],
-  byAdmin: "Set by your admin.",
-  profileTitle: (name: string) => `Change the profile of ${quoted(name)}?`,
-  profileWhat: (title: string) => `The box is set up again with the profile ${quoted(title)}. ${KEEPS}`,
-  profileConfirm: "Change Profile",
-  memoryTitle: (name: string) => `Change the memory of ${quoted(name)}?`,
-  memoryWhat: (size: MemorySize) => `The box is set up again with ${MEMORY_WORDS[size]} of memory. ${KEEPS}`,
-  memoryConfirm: "Change Memory",
 
   /** A refused action call, one sentence. */
   refusals: {
     busy: (name: string) => `${quoted(name)} is busy with something else. Wait a moment, then try again.`,
     full: () => "Too many boxes are changing right now. Wait a moment, then try again.",
-    unavailable: () => "Boxes can't be changed on this computer right now.",
     // Not seen through the call: once the plugin's stop has begun, its wrapper rejects the call
     // ("The plugin stopped") before the handler runs, which the tab shows as `error`.
     stopping: () => TRY_AGAIN,
@@ -242,19 +203,13 @@ export const BOX_TEXTS = {
   setUpConfirm: "Set Up Again",
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
   removeWhat: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
-  removeData: "Also delete files and chats",
-  removeDataHint: "This can't be undone. Anything not pushed is lost.",
-  removeTypeName: (name: string) => `Type ${quoted(name)} to delete its files and chats.`,
+  /** The project folder always stays: the option deletes the box's chats and settings. */
+  removeData: "Also delete the box's chats and settings",
+  removeDataHint: "This can't be undone. The project folder and its files stay as they are.",
+  removeTypeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,
   removeTypeNameLabel: "Box name to confirm",
   removeConfirm: "Delete Box",
-  removeAllConfirm: "Delete Box, Files and Chats",
-  /** The same option where the plugin makes the boxes itself: the project folder always stays there. */
-  builtInRemove: {
-    option: "Also delete the box's chats and settings",
-    optionHint: "This can't be undone. The project folder and its files stay as they are.",
-    typeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,
-    confirm: "Delete Box and Chats",
-  },
+  removeAllConfirm: "Delete Box and Chats",
 
   newTitle: "New Box",
   newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",
@@ -334,8 +289,6 @@ export const BOX_TEXTS = {
     notCopied: "The report couldn't be copied.",
     /** After the box mode line's sentence: the provider whose ID box mode's setup does not take. */
     provider: (id: string) => `Provider: ${quoted(id)}.`,
-    /** After the box mode line's sentence: the box command the daemon names and the program check refuses. */
-    boxCommand: (path: string) => `Box command: ${quoted(path)}.`,
     /** The box mode line's button and the dialog it opens before the setup starts. */
     boxMode: {
       button: "Set Up Box Mode…",

@@ -289,7 +289,7 @@ more on a card in every Paseo theme and clearly stronger than the border.
 
 An unknown state never reads as none: while the Claude account settings load or cannot be read, nothing says there are
 no accounts or that a project has none; while the Agent Vault settings do, nothing says there are no services; no box
-overview (no box command, or one that failed: the answer cannot tell them apart) or a box list that could not be read is
+overview (no Podman, or one that failed: the answer cannot tell them apart) or a box list that could not be read is
 said in one sentence (the Boxes tab's), and so is each settings document that cannot be read, with the tab that says
 why; its tile then says it cannot be read, where loading shows *…*.
 

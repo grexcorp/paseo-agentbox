@@ -3,8 +3,7 @@
 # up and back").
 #
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
-#     --old-unit <the user unit that runs the daemon now> [--box-starter <the way into the box>]
-#     [--box-command <program>] [--box-containerfile <file>] [--box-claude-settings <file>]
+#     --old-unit <the user unit that runs the daemon now> [--box-containerfile <file>] [--box-claude-settings <file>]
 #     [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>] [--provider <id>]...
 #   setup.sh off
 #
@@ -13,9 +12,8 @@
 # ~/.local/bin), patches Paseo (apply-patch.mjs, keeping the files as they were), writes the user units (the daemon's
 # starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
 # unit, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
-# starts box mode. Without --box-starter (built-in boxes) the plugin's own starter wraps every start: the unit names no
-# box starter and no provider's command is wrapped. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
-# again.
+# starts box mode. The plugin's own starter wraps every start in its project's built-in box, so no provider's command
+# is wrapped. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
 # off undoes every step `on` took, as far as it got: the new units go, PASEO_HOME is the host user's again, config and
 # settings are put back, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
 # starts. Run again, it says so and changes nothing.
@@ -193,8 +191,6 @@ STAT
   box_homes=
   paseo=
   old_unit=
-  box_starter=
-  box_command=
   preview_base=
   own_args=
   own_paths=
@@ -207,8 +203,6 @@ STAT
       --box-homes) box_homes=$2 ;;
       --paseo) paseo=$2 ;;
       --old-unit) old_unit=$2 ;;
-      --box-starter) box_starter=$2 ;;
-      --box-command) box_command=$2 ;;
       --preview-base) preview_base=$2 ;;
       --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
         own_args="$own_args $1 $2"
@@ -221,10 +215,6 @@ STAT
   done
   [ -n "$home" ] && [ -n "$roots" ] && [ -n "$box_homes" ] && [ -n "$paseo" ] && [ -n "$old_unit" ] ||
     no "on needs --home, --root, --box-homes, --paseo and --old-unit"
-  # Without a box starter only built-in boxes wrap the starts (the plugin's own starter), and a box command turns them
-  # off: box mode would start every agent without a wrap.
-  [ -n "$box_starter" ] || [ -z "$box_command" ] ||
-    no "--box-command needs --box-starter, as nothing else wraps the starts of a box command"
 
   if [ -f "$state/setup.env" ]; then
     printf '%s\n' "Box mode is set up already ($state); nothing was changed."
@@ -232,7 +222,7 @@ STAT
   fi
 
   # Every path goes into a unit's ExecStart and the state file as it is: only plain characters, absolute.
-  for path in "$home" $roots "$box_homes" "$paseo" "$box_starter" "$box_command" $own_paths "$lib" "$bin" "$sockets" "$units"; do
+  for path in "$home" $roots "$box_homes" "$paseo" $own_paths "$lib" "$bin" "$sockets" "$units"; do
     [ -n "$path" ] || continue
     case "$path" in
       /*) ;;
@@ -412,23 +402,21 @@ STAT
       path=$(dirname -- "$path")
     done
   done
-  # Without a box starter the plugin wraps the starts in built-in boxes only when the daemon's PATH holds podman
-  # (server/podman-boxes.ts), else the setup checklist refuses every start until `off`: refused here, as every other
-  # check that would leave box mode starting nothing. The podman found is the one the boxes' user must read below.
+  # The plugin wraps the starts in built-in boxes only when the daemon's PATH holds podman (server/podman-boxes.ts),
+  # else the setup checklist refuses every start until `off`: refused here, as every other check that would leave box
+  # mode starting nothing. The podman found is the one the boxes' user must read below.
   daemon_podman=
-  if [ -z "$box_starter" ]; then
-    daemon_path=$(box_daemon_path "$lib/box-mode" "$(PATH=$unit_path command -v node)" "$paseo")
-    set -f
-    old_ifs=$IFS
-    IFS=:
-    for dir in $daemon_path; do
-      if [ -z "$daemon_podman" ] && [ -f "$dir/podman" ] && [ -x "$dir/podman" ]; then daemon_podman=$dir/podman; fi
-    done
-    IFS=$old_ifs
-    set +f
-    [ -n "$daemon_podman" ] ||
-      no "podman is not on the PATH the daemon gets in box mode ($daemon_path), only at $podman, and without --box-starter the plugin would wrap no start while the setup checklist refuses every start; put podman into one of those folders or pass --box-starter"
-  fi
+  daemon_path=$(box_daemon_path "$lib/box-mode" "$(PATH=$unit_path command -v node)" "$paseo")
+  set -f
+  old_ifs=$IFS
+  IFS=:
+  for dir in $daemon_path; do
+    if [ -z "$daemon_podman" ] && [ -f "$dir/podman" ] && [ -x "$dir/podman" ]; then daemon_podman=$dir/podman; fi
+  done
+  IFS=$old_ifs
+  set +f
+  [ -n "$daemon_podman" ] ||
+    no "podman is not on the PATH the daemon gets in box mode ($daemon_path), only at $podman, and the setup checklist would refuse every start; put podman into one of those folders"
   # The plugin's box-mode/, its program check and the preview base's rule, which the copies in LIB are made from.
   for path in "$here" "$plugin/server/program-check.ts" "$plugin/shared/preview-base.ts"; do
     [ -e "$path" ] || no "$path of the plugin is missing"
@@ -511,11 +499,10 @@ STAT
       path=$(dirname -- "$path")
     done
   done
-  # What the daemon runs and reads as the boxes' user: paseo, node and Paseo's server, the box starter and command or,
-  # without them, the podman the daemon finds, and every folder on the way.
+  # What the daemon runs and reads as the boxes' user: paseo, node and Paseo's server, the podman the daemon finds, and
+  # every folder on the way.
   failed=$(as_box 'for p; do if ! [ -r "$p" ]; then echo "$p"; exit 1; fi; d=$p; while [ "$d" != / ]; do d=$(dirname "$d"); if ! [ -x "$d" ]; then echo "$d"; exit 1; fi; done; done' \
-    "$entry" "$node" "$server/dist/server/server/exports.js" ${box_starter:+"$box_starter"} ${box_command:+"$box_command"} \
-    ${daemon_podman:+"$daemon_podman"}) ||
+    "$entry" "$node" "$server/dist/server/server/exports.js" "$daemon_podman") ||
     no "the boxes' user cannot read $failed or pass a folder on the way (chmod o+rx on that file, o+x on the folders)"
   # The sockets' folder and LIB: yours, closed to others, and the boxes' user passes every folder above them (the
   # starter checks the sockets at each start, and the daemon runs the git wrapper in LIB). They are made below, so the
@@ -641,17 +628,10 @@ STAT
   args="--home $home"
   for root in $roots; do args="$args --root $root"; done
   args="$args --box-homes $box_homes --paseo $paseo --podman-socket $sockets/podman.sock --update-socket $sockets/update.sock"
-  [ -z "$box_command" ] || args="$args --box-command $box_command"
   [ -z "$preview_base" ] || args="$args --preview-base $preview_base"
   # The starter checks the own Containerfile and agent rules at each start (paseo-daemon.sh).
   args="$args$own_args"
-  # Without a box starter its line goes whole: the variable is not set at all, not set empty.
-  if [ -n "$box_starter" ]; then
-    starter_line="s|@STARTER@|$box_starter|g"
-  else
-    starter_line="/^Environment=AGENTBOX_BOX_STARTER=/d"
-  fi
-  sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "$starter_line" \
+  sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" \
     -e "s|@PATH@|$unit_path|g" \
     "$here/paseo-box-daemon.service" >"$units/$DAEMON_UNIT"
   systemctl --user daemon-reload
@@ -670,7 +650,7 @@ STAT
   step="change Paseo's config and the plugin's settings"
   # shellcheck disable=SC2086
   "$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" \
-    ${box_starter:+--box-entry "$box_starter"} --creds "$home/box-mode-credentials" \
+    --creds "$home/box-mode-credentials" \
     $(for id in $providers; do printf ' --provider %s' "$id"; done)
 
   step="hand PASEO_HOME to the boxes' user"

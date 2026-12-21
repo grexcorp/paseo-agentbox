@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach } from "node:test";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
@@ -8,16 +9,22 @@ import { claudeSettingsDefinition, claudeSettingsSchema, type ClaudeSettings } f
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { BOUND_PASSED } from "../server/stop";
+import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 
 /**
- * A daemon environment with a box command and no starter: the mode "box command, no wrap", where the setup checklist
- * closes no start while Paseo's providers can take a wrap (S5 11). Without it a test with no Podman on the PATH would
- * be a built-in host without Podman, whose starts the checklist closes. The tests never run the command.
+ * A daemon environment of built-in mode, the one mode there is: Podman (the stand-in of test/fixtures/podman.mjs) and
+ * node on the PATH, a runtime folder of its own (where the stand-in notes its runs) and a home of its own, never the
+ * real one. The setup checklist closes no start there (Podman green, the image missing but buildable), and every
+ * start runs behind the own starter in its project's box, created on its first start. Fresh folders on each call.
  */
-export function noWrapEnv(): NodeJS.ProcessEnv {
-  return { AGENTBOX_BOX_COMMAND: "/nonexistent/agentbox-box-command" };
+export function builtInEnv(): NodeJS.ProcessEnv {
+  return {
+    PATH: `${podmanFolder()}:${nodeFolder()}`,
+    XDG_RUNTIME_DIR: mkdtempSync(join(tmpdir(), "av-run-")),
+    HOME: mkdtempSync(join(tmpdir(), "av-home-")),
+  };
 }
 
 /** The lines a plugin's stop logged in this test that say a hook handler ran past its own bound (`boundChecked`). */
@@ -283,13 +290,17 @@ export function waitAsLongAgain(
   return settle(Math.max(times * tookMs, atLeastMs));
 }
 
+/**
+ * An open request of agent-1 in workspace ws-a, in that workspace's folder as `workspace("ws-a", "prj-a", ...)` makes it
+ * (test/fake-host.ts), so in built-in mode it starts in its project's box.
+ */
 export function openRequest(over: Record<string, unknown> = {}) {
   return {
     capabilities: CAPABILITIES,
     agentId: "agent-1",
     workspaceId: "ws-a",
     provider: "codex",
-    cwd: "/projects/a",
+    cwd: "/projects/prj-a",
     reason: "create",
     purpose: "interactive",
     title: null,

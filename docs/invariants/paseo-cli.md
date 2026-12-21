@@ -108,7 +108,7 @@ hands its parsed JSON to the caller.
 
 ### PC7
 
-Only `server/paseo-cli.ts` (besides the box command's runner) uses `server/child-run.ts`, where every program starts
+Only `server/paseo-cli.ts` (besides the box runner, `server/box-command.ts`) uses `server/child-run.ts`, where every program starts
 (held by LG3's check of the shipped code), names the program (`PASEO_PROGRAM`) and makes the argv type, with one cast;
 no setting reaches the program or its arguments.
 In tests a real `paseo` program (`test/fixtures/paseo-cli.mjs`) starts only in the runner's own tests and those about
@@ -141,6 +141,6 @@ folder.
 - "PC8: an empty or relative PATH entry before or after paseo is refused, and nothing starts"
 - "PC8: a paseo found nowhere on the PATH is no refusal: it cannot start (ENOENT), and nothing is logged"
 - "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
-  PATH, as its argv[0]: the box command's form and Paseo's CLI's" (`test/child-run.test.ts`)
+  PATH, as its argv[0]: an absolute path and a name on the PATH" (`test/child-run.test.ts`)
 
 The tests start the stand-in from a copy in a fresh temp folder (`paseoFixture` in `test/box-fixtures.ts`).

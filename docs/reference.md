@@ -33,9 +33,9 @@
 - **Connections:** a *Connections* tab that shows what each project uses (box, Claude account, Agent Vault
   services) and its routes, as a list sorted by project, by account, by service or by route, or as a map, and
   changes a project's routes in its sheet *Change…* ([The Connections tab](#the-connections-tab)).
-- **Boxes:** an optional *Boxes* tab with each project's box and the boxes no project uses, read from a program
-  the daemon's environment names, and buttons that create, set up again, stop, start and delete boxes with the
-  same program ([The Boxes tab](#the-boxes-tab)). See [Setup](setup.md#box-overview-optional).
+- **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
+  buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)). See
+  [Setup](setup.md#boxes).
 
 Paseo gives up on a call to the plugin after 30 seconds, and calls the plugin's handlers of one event (an agent's
 turn ending, for the Claude accounts and the scheduled runs) one after another within that time. The plugin answers
@@ -139,7 +139,7 @@ Paseo does not remove it when you uninstall the plugin.
   between the two files is refused rather than used.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
-  ([Setup](setup.md#built-in-boxes-no-box-command)).
+  ([Setup](setup.md#built-in-boxes)).
 - `box-image/own/Containerfile`: a copy of the own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`), written by a build
   that builds it ([Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
 - `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port and its
@@ -150,7 +150,7 @@ Paseo does not remove it when you uninstall the plugin.
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created, `missing` after a
   creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
-  ([Setup](setup.md#built-in-boxes-no-box-command)).
+  ([Setup](setup.md#built-in-boxes)).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`: the last usage checks of each Claude account (shares, reset times, error kinds), the
   agents moved to another account and the switch log; no text and no token (see
@@ -262,7 +262,7 @@ name, after an empty space of the icon's size, so the names line up), the box's 
 working*, or what a job under way does, such as *Stopping…*), *Preview* while the box runs and has a preview
 address, and one main button: *Start*, *Stop*, or *Create Box* for a project whose folder name is a box name
 without a box. A project whose folder name is no box name, or shared with another project, has no button and
-says why. *More* (*Less* while open) opens the details in place, one fact per line (project folder, box name, role,
+says why. *More* (*Less* while open) opens the details in place, one fact per line (project folder, box name,
 version, preview address, the state as the program reported it, the project's Agent Vault services, and its Claude
 account with its mark, how the project gets it and its pill), and *Set Up Again…* and *Delete Box…*, each behind a
 dialog. The shared box is never offered for deletion. The delete dialog's option
@@ -271,32 +271,18 @@ disabled until the box name is typed exactly (case counts, no spaces trimmed). *
 with the same pattern as the daemon, refuses `none` and names already listed, and says which project will use
 the box.
 
-For a box (not the shared box), *More* also offers *Profile*: *Standard* and the profiles the box command lists,
-with a line about the one the box has (*Standard*: "The usual setup."). A profile the box has but the list no
-longer offers shows as its name with "Not offered any more.", so the select always shows the box's real profile.
-Behind *Advanced* (closed at first, per row) is *Memory*: 4 GB, 6 GB (Standard), 8 GB or 10 GB. Choosing another
-value asks first, like *Set Up Again* (*Change the profile of “NAME”?*, *Change Profile*; *Change the memory of
-“NAME”?*, *Change Memory*), since the box is set up again: files and chats stay, programs installed inside the box
-are removed. *Cancel* changes nothing; the select keeps showing the box's value until the list shows the change.
-Standard (and 6 GB) is sent as null, so the box command gets `-`. A box with a role shows both disabled with
-their values and "Set by your admin."; roles are never chosen in the app. While a job runs on the box, or was
-just sent, both are disabled. The block is missing when the box command gave no profile list (`profiles` null,
-for example an older box command), for the shared box and for a project without a box. A change that ends
-*in use* says so as after *Set Up Again*; a refusal or failure says *Couldn't change the profile of “NAME”*
-(or the memory).
-
 An action answers at once; the row then shows the job under way until a list read that began after the job
 ended, so the state never jumps back. While a job runs, or was just sent, the tab reads the list every 2
 seconds, else every minute. How a job ended shows as one sentence under its row until it is closed or the box's
 next job replaces it: *in use* (a chat or terminal is open in the box), a refusal, or a failure with its fixed
 reason behind *Details*; after *New Box*, a box no project uses yet says what to do next. A call the daemon
-refuses (the box busy, too many boxes changing at once, no box command) says so in one sentence on the row. A
+refuses (the box busy, too many boxes changing at once) says so in one sentence on the row. A
 call made while the plugin stops is rejected before it reaches the box actions; the row then says that it did
 not work, with the error ("The plugin stopped") behind *Details*.
 
 ### Plain text
 
-A box's role, a profile's title and text ([setup](setup.md#profiles)) and a group's name are plain text: their
+A group's name is plain text: its
 characters are counted as code points (an emoji of one code point is one character; one made of several, such as
 a flag, counts each), and they take no control or format characters (tabs, line breaks, zero-width and direction
 marks, the Unicode line and paragraph separators) and no half of a surrogate pair alone, which is no text.
@@ -332,25 +318,21 @@ never a clear.
 ## Calls of the Boxes tab
 
 - `agentbox.boxes`, no input: the box list (`available`, `boxes`, `skipped`, `checkedAt`), read anew for each
-  call; a box has `name`, `state`, `imageCurrent`, `preview`, `role`, `profile` (a profile name, or null for
-  Standard) and `memory` (`4g`, `8g`, `10g`, or null for Standard); `profiles`: the profiles a box can be given
-  besides Standard, read with the list, each `{ name, title, about }`, at most 50, or null when there is no list or
-  the profile list failed (then the tab offers no profile or memory change); and `jobs`: the box actions under way and those that ended in the last 10 minutes, one per box (the
+  call; a box has `name`, `state`, `imageCurrent` and `preview`; and `jobs`: the box actions under way and those that ended in the last 10 minutes, one per box (the
   latest), at most 50 finished ones (the oldest are dropped first). A job has `action`, `name`, `data`, `state`
-  (`running`, `done`, `inUse`, `refused` or `failed`), `reason` (for `failed` only: `bad arguments`, `unexpected exit code`, `timed out`, `ended by a signal`,
-  `could not start`, `too much output` or `stopped with the plugin`), `startedAt` and `endedAt`.
-- `agentbox.boxes.action`, input `{ action, name, data? }`, `{ action: "profile", name, profile }` or
-  `{ action: "memory", name, memory }`, and no other key: `action` is `new`, `renew`, `stop`, `start`, `rm`,
-  `profile` or `memory`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
-  files and chats; `profile` (required with `profile`, refused with any other action) is a profile name or null for
-  Standard; `memory` (required with `memory`, refused with any other action) is `4g`, `6g`, `8g`, `10g` or null for
-  Standard. `rm`, `profile` and `memory` of `none` are refused. It starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
-  or `{ ok: false, reason }` with `unavailable` (no box command on this host), `invalid` (a request the plugin
-  does not run, such as `rm none`), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or
+  (`running`, `done`, `inUse`, `refused` or `failed`), `reason` (for `failed` only: one of `BOX_JOB_FAILURES` in
+  `shared/box-actions.ts`, such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`),
+  `startedAt` and `endedAt`.
+- `agentbox.boxes.action`, input `{ action, name, data?, project? }` and no other key: `action` is `new`, `renew`,
+  `stop`, `start` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
+  chats and settings, `project` (only with `new`) the Paseo project the box is for. `rm` of `none` is refused. It
+  starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
+  or `{ ok: false, reason }` with `invalid` (a request the plugin does not run, such as `rm none`), `noProject` (a
+  `new` without a project), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or
   `stopping`. `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has
   begun, the plugin rejects every call with the error "The plugin stopped" before its handler runs.
 
-What the box command is called with, and what its exit codes mean, is in [Setup](setup.md#actions).
+What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
 
 ## The Connections tab
 
@@ -469,7 +451,7 @@ one save. The sheet reads Paseo's lists again when it opens. Remove waits while 
 has agent schedules (delete them first) and while Paseo's project or schedule list is being read or can't be read.
 
 While a source is being read, what it gives says *Checking…* and its big number shows *…*. Without a box overview (no
-box command set, or it failed) or when the box list could not be read, the box column is left out and one sentence
+Podman, or it failed) or when the box list could not be read, the box column is left out and one sentence
 says so, as on the Boxes tab. When the Claude account or the Agent Vault settings cannot be read, their big number
 gives way to *Can't be read*, their column is left out, their list shows nothing, and one sentence says so with a jump
 to the tab that says what is wrong; the tab never reads an unknown state as "no accounts" or "no services". The tab

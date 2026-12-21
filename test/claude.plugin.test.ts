@@ -16,7 +16,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked, noWrapEnv } from "./harness";
+import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { nodesIn, parseSource } from "./source-code";
@@ -184,7 +184,7 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
   const stop = (options.plugin ?? createPlugin)(h.server, {
     time: clock.clock,
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: options.dataDir ?? join(h.dir, "data"),
@@ -200,7 +200,12 @@ async function changeSettings(run: ReturnType<typeof start>, patch: Partial<Clau
   await until(() => run.settingsReads() > reads, "the plugin reads the changed settings");
 }
 
-const claudeOpen = (over: Record<string, unknown> = {}) => openRequest({ provider: "claude", ...over });
+/** A Claude agent's open; in the folder of its workspace's project, as every start in built-in mode must be. */
+const claudeOpen = (over: Record<string, unknown> = {}) =>
+  openRequest({ provider: "claude", ...(over.workspaceId === "ws-b" ? { cwd: "/projects/prj-b" } : {}), ...over });
+
+/** The Claude account an open hook's answer sets: every open there is wrapped, so the answer is never empty. */
+const accountOf = (answer: { env?: Record<string, string> } | undefined) => answer?.env?.CLAUDE_GATEWAY_ACCOUNT;
 
 const hookAgent = (agentId = "agent-1") => ({
   id: agentId,
@@ -321,25 +326,25 @@ test("C3: the open hook sets the account: the project's own over the active one;
   const b = await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x2", workspaceId: "ws-b" }) });
   assert.equal(b.env.CLAUDE_GATEWAY_ACCOUNT, "b");
   assert.equal(
-    await h.runHook("agent.open.before", { request: openRequest({ agentId: "x3", provider: "codex" }) }),
+    accountOf(await h.runHook("agent.open.before", { request: openRequest({ agentId: "x3", provider: "codex" }) })),
     undefined,
   );
   assert.equal(
-    await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x4", purpose: "history" }) }),
+    accountOf(await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x4", purpose: "history" }) })),
     undefined,
   );
   assert.equal(
-    await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x5", workspaceId: "ws-u" }) }),
+    accountOf(await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x5", workspaceId: "ws-u" }) })),
     undefined,
   );
   assert.equal(
-    await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x6", workspaceId: "ws-gone" }) }),
+    accountOf(await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x6", workspaceId: "ws-gone" }) })),
     undefined,
   );
   h.setClaudeSettings({ activeAccount: "" });
   await settle();
   assert.equal(
-    await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x7" }) }),
+    accountOf(await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "x7" }) })),
     undefined,
     "no account chosen",
   );

@@ -1255,11 +1255,10 @@ test("L11: client/soft.tsx moves a value by one Animated.timing, with client/mot
   );
 });
 
-test("L11: a Boxes row's More and its Advanced open and close as a SoftPart, not at once", () => {
+test("L11: a Boxes row's More opens and closes as a SoftPart, not at once", () => {
   const row = functionIn("client/boxes-screen.tsx", "Row");
-  assert.deepEqual(softParts(row), ["open", "advanced"]);
+  assert.deepEqual(softParts(row), ["open"]);
   assert.deepEqual(shownOnlyWhen(row, "open"), []);
-  assert.deepEqual(shownOnlyWhen(row, "advanced"), []);
 });
 
 test("L11: an own group of the Boxes tab opens and closes softly, the folding sections of Scheduled runs and the threads screen at once", () => {
@@ -1313,8 +1312,8 @@ test("L11: the gap check finds a SoftPart in a container that spaces its childre
 test("L11: no SoftPart stands in a container with a gap, so closing ends without a jump: the spacing is inside the part", () => {
   const files = sourcesIn(["client"]);
   assert.ok(
-    files.flatMap(([file, code]) => jsxIn(parseSource(file, code), "SoftPart")).length >= 4,
-    "the four parts that open: More, Advanced, an own group, Connection settings",
+    files.flatMap(([file, code]) => jsxIn(parseSource(file, code), "SoftPart")).length >= 3,
+    "the three parts that open: More, an own group, Connection settings",
   );
   assert.deepEqual(
     files.flatMap(([file, code]) => softPartsInGaps(file, code)),

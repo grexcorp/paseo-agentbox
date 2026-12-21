@@ -39,11 +39,11 @@ token, proxy address, CA path or Git address reaches it.
 
 Only an interactive open behind the wrap, whose provider applies appended texts, gets the instructions: after the
 texts it came with, before the Switchboard part's, with or without a session.
-None without a wrap, for a provider that does not apply appended texts, or to read the history.
+None for a provider that does not apply appended texts, or to read the history.
 
 **Test:**
 
-- "AI3: with a starter, an interactive open gets the instructions after the texts it came with, and the Switchboard
-  part's after them", "AI3: with a starter, an open without a session or outside a workspace still gets the
-  instructions, without the proxy", "AI3: no instructions without a starter, for a provider that does not apply
-  appended texts, or to read the history" (`test/agent-instructions.test.ts`)
+- "AI3: an interactive open gets the instructions after the texts it came with, and the Switchboard part's after
+  them", "AI3: an open without a session or outside a workspace still gets the instructions, without the proxy", "AI3:
+  no instructions for a provider that does not apply appended texts, or to read the history"
+  (`test/agent-instructions.test.ts`)

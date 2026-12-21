@@ -3,7 +3,10 @@
 // as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment), except `info`, which only says how
 // it runs: it prints $XDG_RUNTIME_DIR/podman-info.json, else a rootless Podman 5.4.2, as `info --format json` does.
 // `ps` prints the file
-// $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it). `image exists TAG` ends 0 when TAG is a line of
+// $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it), unless $XDG_RUNTIME_DIR/podman-ps says otherwise:
+// `fail` exit 125, `signal` ends by SIGTERM, `hang` never ends, `slow` answers after 300 ms, `big` prints 2 MiB and
+// never ends, `grandchild` starts a program of its own that keeps the output open (its pid in grandchild-ps.pid) and
+// ends, `background` starts one that holds no output (`<its pid> <this pid>` in background-ps.pid) and ends. `image exists TAG` ends 0 when TAG is a line of
 // $XDG_RUNTIME_DIR/podman-images, else 1. `build` prints a marker on both outputs and behaves by the file
 // $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `fail-own` so only for a
 // build with a `--build-arg=` (the own image's), `hang` never ends, `gate`
@@ -13,13 +16,17 @@
 // last argument) begins:
 //   paseo-agentbox-refuse   exit 125, as Podman for a container it does not know
 //   paseo-agentbox-hang     never ends
+//   paseo-agentbox-slow     ends 0 after half a second
+//   paseo-agentbox-signal   ends by SIGTERM
+//   paseo-agentbox-grandchild  starts a program of its own that writes its pid to $XDG_RUNTIME_DIR/grandchild.pid,
+//                           then both never end
 //   anything else        exit 0
 // except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints.
-import { spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -36,7 +43,27 @@ if (args[0] === "info") {
 }
 appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, cwd: process.cwd(), env: process.env }) + "\n");
 if (args[0] === "ps") {
-  process.stdout.write(read("podman-ps.json") ?? "[]");
+  const behavior = (read("podman-ps") ?? "").trim();
+  if (behavior === "fail") process.exitCode = 125;
+  else if (behavior === "signal") process.kill(process.pid, "SIGTERM");
+  else if (behavior === "hang") setInterval(() => undefined, 60_000);
+  else if (behavior === "slow") setTimeout(() => process.stdout.write("[]"), 300);
+  else if (behavior === "big") {
+    process.stdout.write(MARKER.repeat(Math.ceil((2 << 20) / MARKER.length)));
+    setInterval(() => undefined, 60_000);
+  } else if (behavior === "grandchild") {
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], {
+      stdio: ["ignore", "inherit", "ignore"],
+    });
+    writeFileSync(join(dir, "grandchild-ps.pid"), String(child.pid));
+    child.unref();
+    process.exit(0);
+  } else if (behavior === "background") {
+    const child = spawn(process.execPath, ["-e", "setTimeout(() => undefined, 120_000)"], { stdio: "ignore" });
+    writeFileSync(join(dir, "background-ps.pid"), `${child.pid} ${process.pid}`);
+    child.unref();
+    process.stdout.write("[]");
+  } else process.stdout.write(read("podman-ps.json") ?? "[]");
 } else if (args[0] === "image" && args[1] === "exists") {
   process.exitCode = (read("podman-images") ?? "").split("\n").includes(args[2]) ? 0 : 1;
 } else if (args[0] === "build") {
@@ -74,4 +101,11 @@ if (args[0] === "ps") {
   else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
   else if (container.startsWith("paseo-agentbox-refuse")) process.exitCode = 125;
   else if (container.startsWith("paseo-agentbox-hang")) setInterval(() => undefined, 60_000);
+  else if (container.startsWith("paseo-agentbox-slow")) setTimeout(() => undefined, 500);
+  else if (container.startsWith("paseo-agentbox-signal")) process.kill(process.pid, "SIGTERM");
+  else if (container.startsWith("paseo-agentbox-grandchild")) {
+    const script = `require("fs").writeFileSync(${JSON.stringify(join(dir, "grandchild.pid"))}, String(process.pid)); setInterval(() => {}, 60000);`;
+    spawn(process.execPath, ["-e", script], { stdio: "ignore" });
+    setInterval(() => undefined, 60_000);
+  }
 }

@@ -77,8 +77,6 @@ export const ADMIN_GROUPS = Object.freeze(["sudo", "wheel", "admin"] as const);
 export const BOX_MODE_ROOTS_VAR = "AGENTBOX_BOX_MODE_ROOTS";
 /** The daemon variable naming the box homes' folder for the setup, one of the data roots or beside them. */
 export const BOX_MODE_BOX_HOMES_VAR = "AGENTBOX_BOX_MODE_BOX_HOMES";
-/** The daemon variable naming the way into the box, the hardened starter; its one home (`server/launch-wrap.ts` takes it). */
-export const BOX_MODE_STARTER_VAR = "AGENTBOX_BOX_STARTER";
 /** The systemd user unit the setup runs in, apart from the daemon's own, so stopping the daemon does not end it. */
 export const BOX_MODE_SETUP_UNIT = "agentbox-box-mode-setup.service";
 /** The least util-linux whose `setpriv` sets up Landlock (box-mode/checks.sh, `kernel_ready`). */
@@ -137,13 +135,10 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeNoRuntimeDir: "XDG_RUNTIME_DIR is not set for the daemon, so box mode setup can't start here.",
   boxModeNoSystemdRun: "systemd-run is not on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoPaseo: "paseo is not on the daemon's PATH, so box mode setup can't start here.",
-  boxModeNoStarter: `Set ${BOX_MODE_STARTER_VAR} (the way into the box) to an absolute path in the daemon's unit to set up box mode here.`,
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
   boxModeNoProviders: "Paseo's provider list could not be read, so box mode setup can't start here.",
   boxModeUnknownProvider:
     "A provider Paseo can start has an ID box mode's setup does not take, so it would run without the box: turn it off in Paseo to set up box mode here.",
-  boxModeBoxCommandRefused:
-    "The box command the daemon's unit names is not an absolute path, so box mode setup can't start here: set it to the box command's absolute path, or remove it for the built-in boxes.",
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
 });
 export type SetupReason = keyof typeof SETUP_SENTENCES;
@@ -157,9 +152,6 @@ const SETUP_REASONS = Object.keys(SETUP_SENTENCES) as [SetupReason, ...SetupReas
 
 /** The most characters of a provider's ID the box mode line names; a longer one is cut. */
 export const SETUP_PROVIDER_MAX = 200;
-
-/** The most characters of a refused box command the box mode line names; a longer one is cut. */
-export const SETUP_BOX_COMMAND_MAX = 200;
 
 /** A systemd service's name as box mode's setup takes it for `--old-unit` (box-mode/setup.sh checks the same characters). */
 export const SERVICE_NAME = /^[A-Za-z0-9@._:-]+\.service$/;
@@ -175,11 +167,6 @@ export const setupLineSchema = z.object({
    * after the sentence, never in the report, which keeps to the fixed words.
    */
   provider: z.string().min(1).max(SETUP_PROVIDER_MAX).optional(),
-  /**
-   * The box mode line only: the box command the daemon names and the program check refuses
-   * (`boxModeBoxCommandRefused`). Shown in the tab after the sentence, never in the report.
-   */
-  boxCommand: z.string().min(1).max(SETUP_BOX_COMMAND_MAX).optional(),
   /**
    * The box mode line only, while it offers the setup: the daemon's systemd user service the setup stops and turns
    * off. Shown in the setup's dialog, never in the report.

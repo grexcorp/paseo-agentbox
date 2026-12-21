@@ -680,7 +680,7 @@ test("PC7: one module starts paseo, names the program and makes its argv", () =>
       .filter(([, text]) => pattern.test(text))
       .map(([file]) => file)
       .sort();
-  // A runner per program: the box command's and this one, the only users of server/child-run.ts, where every
+  // A runner per program: the box runner and this one, the only users of server/child-run.ts, where every
   // program starts (LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule).
   assert.deepEqual(where(/\bPASEO_PROGRAM\b/), ["server/paseo-cli.ts"]);
   // The argv type is made only by the builders, with one cast.

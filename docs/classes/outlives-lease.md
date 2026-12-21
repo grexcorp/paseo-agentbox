@@ -27,10 +27,10 @@ refused without more code and no caller needs to check `begun` before a Paseo ch
 goes through `DataFolder` (`server/data-dir.ts`), whose writes refuse once the stop is over and which the stop waits
 for while under way.
 Background work reads the stop's `begun` (Claude account checks, resumes).
-The box command starts in one place, `BoxCommand` (`server/box-command.ts`), shared by the box list (with its profile
-list) and the box actions; it registers with the plugin's lifetime for the stop's begin, so once the stop has begun it
+Podman starts for the boxes in one place, `BoxCommand` (`server/box-command.ts`), shared by the box list and the box
+actions; it registers with the plugin's lifetime for the stop's begin, so once the stop has begun it
 starts no program, and the runs
-under way (list and profile reads and action jobs) are killed with their process group, a job then ending `failed`
+under way (list reads and action jobs) are killed with their process group, a job then ending `failed`
 with "stopped with the plugin".
 An action call answers at once and leaves its job to run, so the stop, not the call, ends it.
 Paseo's CLI starts in one place too, `PaseoCli` (`server/paseo-cli.ts`, handed the lifetime as `lifetime`), which

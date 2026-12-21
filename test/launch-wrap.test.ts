@@ -19,31 +19,12 @@ import fc from "fast-check";
 import { createPlugin } from "../server/plugin";
 import { PROVIDERS_LOADING_MS, PROVIDERS_POLL_MS } from "../server/setup-facts";
 import { forgetRefusedLogins } from "../server/infisical";
-import {
-  BOX_STARTER_HARDENED_VAR,
-  BOX_STARTER_VAR,
-  LaunchWrap,
-  type DaemonHardenedFacts,
-  STARTER_ARGS,
-  STARTER_REFUSED,
-  starterLine,
-  WRAP_CONFLICT,
-  WRAP_CONFLICT_REASON,
-  starterMode,
-} from "../server/launch-wrap";
-import {
-  interpreterOf,
-  REFUSAL,
-  type FileFacts,
-  type IdMapFacts,
-  type PartFacts,
-  type ProgramCheck,
-} from "../server/program-check";
+import { LaunchWrap, starterLine, WRAP_CONFLICT, WRAP_CONFLICT_REASON } from "../server/launch-wrap";
 import { boxesRpc, setupRpc } from "../shared/rpc";
-import { createHarness, openRequest, boundChecked, until } from "./harness";
+import { createHarness, openRequest as harnessOpenRequest, boundChecked, builtInEnv, until } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
-import { boxFixture, nodeFolder, podmanFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
+import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { BUILT_IN_REFUSED, OWN_STARTER_SOURCE, wrapEnvNames } from "../server/own-starter";
 import { holderOf } from "../server/lock-reader.mjs";
 import { worktreesHash } from "../server/paseo-worktrees";
@@ -58,10 +39,8 @@ import { SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 
 /*
- * Invariants LW1 to LW4: the launch wrap (server/launch-wrap.ts) through the plugin and the fake Paseo host, with a
- * test script as the hardened starter (`starterFixture`), and the host mode as a pure function. The starter is the
- * test user's, so through the plugin it passes the check but is never all root's; "hardened" is checked on the pure
- * function and on a check answer in memory.
+ * Invariants LW2 to LW5: the launch wrap (server/launch-wrap.ts) through the plugin and the fake Paseo host, in
+ * built-in mode with the stand-in for Podman (test/fixtures/podman.mjs) on the PATH, and without Podman.
  */
 
 let mock: MockInfisical;
@@ -78,6 +57,9 @@ beforeEach(() => {
   mock.sessions = [];
   mock.failAll = null;
 });
+
+/** An open request as the harness makes it, in the folder of ws-a here (`/projects/a`, the project of built-in mode). */
+const openRequest = (over: Record<string, unknown> = {}) => harnessOpenRequest({ cwd: "/projects/a", ...over });
 
 /** A safe PATH for the daemon: the check takes in every folder of it, as the starter gets the daemon's PATH. */
 const PATH = nodeFolder();
@@ -171,134 +153,23 @@ const STARTS: Array<[hook: string, request: Record<string, unknown>]> = [
 const label = (hook: string, request: Record<string, unknown>) =>
   `${hook} ${JSON.stringify({ ...request, capabilities: undefined })}`;
 
-test("LW1: with a starter, every start of the three launch hooks runs as [starter, --wrap, --], and nothing else of the request changes", async (t) => {
-  const starter = starterFixture();
-  const plain = start(t, { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH });
-  const wrapped = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+test("LW2: while a provider of Paseo cannot start behind a wrap, the setup checklist refuses every start", async (t) => {
+  const { h, logs } = builtIn(t);
+  h.providers.push({ provider: "codex", launchWrap: false });
   for (const [hook, request] of STARTS) {
-    const without = await plain.h.runHook(hook, { request: structuredClone(request) });
-    const out = await wrapped.h.runHook(hook, { request: structuredClone(request) });
-    assert.deepEqual(out?.wrap, [starter.real, "--wrap", "--"], label(hook, request));
-    // No variable name, no project, no argument of the plugin's: the starter has its own list and takes the project
-    // from the working folder. The variables are those of the same start without a starter (each plugin its own
-    // session, so the values of the session differ).
-    // Besides the wrap, only an interactive open gains the agent instructions (invariant AI3), one text.
-    const { wrap: _, env, appendSystemPrompt, ...rest } = out;
-    const { env: plainEnv, ...plainRest } = without ?? request;
-    const instructed = hook === "agent.open.before" && request.purpose === "interactive";
-    assert.equal(appendSystemPrompt?.length, instructed ? 1 : undefined, label(hook, request));
-    if (instructed) assert.match(appendSystemPrompt[0], /^# Agentbox: your box/, label(hook, request));
-    assert.deepEqual(rest, plainRest, label(hook, request));
-    assert.deepEqual(Object.keys(env).sort(), Object.keys(plainEnv).sort(), label(hook, request));
-  }
-  assert.ok(mock.sessions.length >= 2, "both plugins gave the starts in ws-a a session");
-  assert.deepEqual(STARTER_ARGS, ["--wrap", "--"]);
-});
-
-test("LW1: the command behind the wrap may be the starter itself; the plugin does not refuse it", async (t) => {
-  const starter = starterFixture();
-  const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
-  const out = await h.runHook("terminal.create.before", {
-    request: terminal({ command: starter.path, args: ["--wrap", "--", "bash"] }),
-  });
-  assert.deepEqual(out.wrap, [starter.real, "--wrap", "--"]);
-  assert.equal(out.command, starter.path);
-});
-
-test("LW1: the Switchboard part runs after the vault and leaves its wrap as it is", async (t) => {
-  const starter = starterFixture();
-  const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
-  // The part doing the job with stage 2 on, so its handler returns a request of its own (the badge) after the vault's;
-  // one that returned another wrap would fail the open in Paseo (E220), as in the fake host.
-  h.setMessages({ activeIn: "agentbox", stage2Enabled: true, agentAddress: "http://192.0.2.10:8787", pairs: [] });
-  await until(
-    async () => (await h.rpc(listenerStatusRpc.name, {})).reason === "missing",
-    "the messages document applied",
-  );
-  const out = await h.runHook("agent.open.before", { request: openRequest() });
-  assert.ok(out.env.SWITCHBOARD_BADGE, "the part added its badge");
-  assert.deepEqual(out.wrap, [starter.real, "--wrap", "--"]);
-});
-
-test("LW2: a starter the check refuses starts nothing in any hook: the one sentence to Paseo, the fixed reason in the log, no session", async (t) => {
-  const refused: Array<[what: string, env: NodeJS.ProcessEnv, reason: string]> = [
-    ...unsafeLayouts("box-list.mjs").map((layout): [string, NodeJS.ProcessEnv, string] => [
-      layout.what,
-      { [BOX_STARTER_VAR]: layout.program, PATH },
-      layout.refusal,
-    ]),
-    ["a relative path", { [BOX_STARTER_VAR]: "bin/box-enter", PATH }, `${BOX_STARTER_VAR} is not an absolute path`],
-    [
-      "a starter that is not there",
-      { [BOX_STARTER_VAR]: "/nonexistent/box-enter", PATH },
-      "/nonexistent/box-enter cannot start (ENOENT)",
-    ],
-    [
-      "a PATH folder the check refuses",
-      { [BOX_STARTER_VAR]: starterFixture().path, PATH: `${PATH}:relative` },
-      `relative ${REFUSAL.notAbsoluteEntry}`,
-    ],
-  ];
-  for (const [what, env, reason] of refused) {
-    const { h, logs } = start(t, env, { onFailure: "start-without" });
-    for (const [hook, request] of STARTS) {
-      await assert.rejects(
-        h.runHook(hook, { request: structuredClone(request) }),
-        (error: Error) => error.message === STARTER_REFUSED,
-        `${what}: ${label(hook, request)}`,
-      );
-      assert.ok(
-        logs.includes(`${hook}: box starter refused, nothing starts: ${reason}`),
-        `${what}: ${hook}: ${logs.join(" | ")}`,
-      );
-    }
-    assert.deepEqual(mock.sessions, [], `${what}: no session for a start that never comes`);
-    assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, "refused", what);
-  }
-  assert.match(STARTER_REFUSED, /^Agentbox: /);
-});
-
-test("LW2: an error while the wrap is built refuses the start too", async () => {
-  const logs: string[] = [];
-  const failing = new LaunchWrap({
-    daemonEnv: { [BOX_STARTER_VAR]: "/opt/box-enter" },
-    log: (line) => logs.push(line),
-    uid: 1000,
-    facts: {
-      stat: () => Promise.reject(new Error("stat failed")),
-      lstat: () => Promise.reject(new Error("stat failed")),
-      realpath: () => Promise.reject(new Error("stat failed")),
-      executable: () => Promise.reject(new Error("stat failed")),
-    },
-  });
-  await assert.rejects(failing.wrapFor("agent.open.before"), (error: Error) => error.message === STARTER_REFUSED);
-  assert.deepEqual(logs, ["agent.open.before: box starter refused, nothing starts: the check could not run"]);
-});
-
-test("LW2: while a provider of Paseo cannot start behind a wrap, the setup checklist refuses every start, with a box command too", async (t) => {
-  const starter = starterFixture();
-  for (const env of [
-    { [BOX_STARTER_VAR]: starter.path, PATH },
-    { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
-  ]) {
-    const { h, logs } = start(t, env);
-    h.providers.push({ provider: "codex", launchWrap: false });
-    for (const [hook, request] of STARTS) {
-      await assert.rejects(
-        h.runHook(hook, { request: structuredClone(request) }),
-        (error: Error) => error.message === SETUP_NOT_COMPLETE,
-        `${JSON.stringify(env)}: ${label(hook, request)}`,
-      );
-      // The log names the line that closes, so a failure says which without the tab.
-      assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts: wrap (wrapMissing)`), logs.join(" | "));
-    }
+    await assert.rejects(
+      h.runHook(hook, { request: structuredClone(request) }),
+      (error: Error) => error.message === SETUP_NOT_COMPLETE,
+      label(hook, request),
+    );
+    // The log names the line that closes, so a failure says which without the tab.
+    assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts: wrap (wrapMissing)`), logs.join(" | "));
   }
   assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
 });
 
-test("LW2: with a starter, the setup checklist refuses every start while a provider behind the wrap gets Paseo's agent tools", async (t) => {
-  const starter = starterFixture();
-  const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+test("LW2: the setup checklist refuses every start while a provider behind the wrap gets Paseo's agent tools", async (t) => {
+  const { h, data } = builtIn(t);
   h.providers.push({ provider: "claude", launchWrap: true });
   h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: true } } } };
   await assert.rejects(
@@ -307,25 +178,11 @@ test("LW2: with a starter, the setup checklist refuses every start while a provi
   );
   h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: false } } } };
   const out = await h.runHook("terminal.create.before", { request: terminal() });
-  assert.deepEqual(out?.wrap, [starter.real, "--wrap", "--"], "the provider's own switch is enough");
+  assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), "the provider's own switch is enough");
 });
 
-test("LW3: on a host with a starter and a box command the setup checklist closes nothing, without Podman too", async (t) => {
-  const starter = starterFixture();
-  const { h } = start(t, {
-    [BOX_STARTER_VAR]: starter.path,
-    AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"),
-    PATH,
-  });
-  h.providers.push({ provider: "claude", launchWrap: true }, { provider: "codex", launchWrap: true });
-  for (const [hook, request] of STARTS) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
-    assert.deepEqual(out?.wrap, [starter.real, "--wrap", "--"], label(hook, request));
-  }
-});
-
-test("LW3: without a starter and a box command, and without Podman on the PATH, the setup checklist refuses every start; with a box command nothing is wrapped; the tab shows no starter line", async (t) => {
-  for (const env of [{ PATH }, { [BOX_STARTER_VAR]: "", PATH }]) {
+test("LW3: without Podman on the PATH the setup checklist refuses every start; the tab shows no starter line", async (t) => {
+  for (const env of [{ PATH }]) {
     const { h, logs } = start(t, env);
     for (const [hook, request] of STARTS) {
       await assert.rejects(
@@ -341,227 +198,26 @@ test("LW3: without a starter and a box command, and without Podman on the PATH, 
     assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
     assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, null);
   }
-  const { h } = start(t, { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH });
-  for (const [hook, request] of STARTS) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
-    assert.equal(out?.wrap, undefined, `box command: ${label(hook, request)}`);
-  }
-  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, null);
-});
-
-test("LW4: a starter that passed the check with a part of the daemon's user shows the Stage 1 boundary, not hardened", async (t) => {
-  const starter = starterFixture();
-  const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
-  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, "boundary");
-});
-
-const ok = (allRoot: boolean, namespace = false): ProgramCheck => ({
-  ok: true,
-  path: "/usr/local/bin/box-enter",
-  found: "/x",
-  allRoot,
-  namespace,
-});
-/** A daemon that is not root, and a starter that is no script (or whose interpreters are all root's). */
-const PLAIN: DaemonHardenedFacts = { daemonRoot: false, interpretersRoot: true };
-
-test("LW4: the host mode from the variable and the check's answer: hardened only when every part is root's, built-in mode at the Stage 1 boundary", () => {
-  assert.deepEqual(starterMode(undefined, null, PLAIN), { kind: "none" });
-  assert.deepEqual(starterMode("", null, PLAIN), { kind: "none" });
-  assert.deepEqual(starterMode("box-enter", null, PLAIN), {
-    kind: "refused",
-    reason: `${BOX_STARTER_VAR} is not an absolute path`,
-  });
-  const starter = (hardened: boolean) => ({ kind: "starter", path: "/usr/local/bin/box-enter", hardened });
-  assert.deepEqual(starterMode("/x", ok(true), PLAIN), starter(true));
-  assert.deepEqual(starterMode("/x", ok(false), PLAIN), starter(false));
-  // A daemon that runs as root could change a part of root; an interpreter not all root's runs as the starter.
-  assert.deepEqual(starterMode("/x", ok(true), { daemonRoot: true, interpretersRoot: true }), starter(false));
-  assert.deepEqual(starterMode("/x", ok(true), { daemonRoot: false, interpretersRoot: false }), starter(false));
-  assert.deepEqual(starterMode("/x", { ok: false, kind: "refused", path: "/usr", reason: REFUSAL.writable }, PLAIN), {
-    kind: "refused",
-    reason: `/usr ${REFUSAL.writable}`,
-  });
-  assert.deepEqual(starterMode("/x", { ok: false, kind: "notFound", code: "ENOENT" }, PLAIN), {
-    kind: "refused",
-    reason: "/x cannot start (ENOENT)",
-  });
-  assert.equal(starterLine({ kind: "none" }), null);
-  // Built-in mode starts behind the plugin's own starter, the daemon user's like the plugin: Stage 1, never hardened.
-  assert.equal(starterLine({ kind: "builtIn" }), "boundary");
-  assert.equal(starterLine(starterMode("/x", ok(true), PLAIN)), "hardened");
-  assert.equal(starterLine(starterMode("/x", ok(false), PLAIN)), "boundary");
-  assert.equal(starterLine(starterMode("box-enter", null, PLAIN)), "refused");
-});
-
-test("LW4: for any variable, check answer and facts, the tab says hardened exactly when the check passed with every part root's, the interpreters too, and the daemon is not root; in a namespace exactly when the check outside found the same starter hardened", () => {
-  const check = fc.oneof(
-    fc.tuple(fc.boolean(), fc.boolean()).map(([allRoot, namespace]) => ok(allRoot, namespace)),
-    fc.constant<ProgramCheck>({ ok: false, kind: "refused", path: "/usr", reason: REFUSAL.otherUser }),
-    fc.constant<ProgramCheck>({ ok: false, kind: "notFound", code: "ENOENT" }),
-  );
-  const facts = fc.record({
-    daemonRoot: fc.boolean(),
-    interpretersRoot: fc.boolean(),
-    checkedOutside: fc.constantFrom(undefined, "", "/usr/local/bin/box-enter", "/usr/bin/other"),
-  });
-  fc.assert(
-    fc.property(
-      fc.constantFrom(undefined, "", "box-enter", "/usr/local/bin/box-enter"),
-      check,
-      facts,
-      (value, answer, given) => {
-        const absolute = value !== undefined && value.startsWith("/");
-        const line = starterLine(starterMode(value, absolute ? answer : null, given));
-        if (value === undefined || value === "") return line === null;
-        if (!absolute || !answer.ok) return line === "refused";
-        const hardened = answer.namespace
-          ? !given.daemonRoot && given.checkedOutside === answer.path
-          : answer.allRoot && !given.daemonRoot && given.interpretersRoot;
-        return line === (hardened ? "hardened" : "boundary");
-      },
-    ),
-    propertyOptions({ seed: 20261219, numRuns: 200 }),
-  );
-});
-
-/** The programs in `rootFacts`' file system; every other path is a folder. */
-const PROGRAMS = new Set(["/usr/local/bin/box-enter", "/bin/sh", "/usr/bin/python3", "/bin/a1", "/bin/a2", "/bin/a3"]);
-for (const n of [4, 5]) PROGRAMS.add(`/bin/a${n}`);
-
-/** A file system in memory where everything is root's (but `owners`) and safe, for the starter and its interpreters. */
-function rootFacts(owners: Record<string, number> = {}): FileFacts {
-  const facts = (path: string): PartFacts => ({
-    ok: true,
-    type: PROGRAMS.has(path) ? "file" : "directory",
-    uid: owners[path] ?? 0,
-    mode: 0o755,
-  });
-  return {
-    stat: async (path) => facts(path),
-    lstat: async (path) => facts(path),
-    realpath: async (path) => ({ ok: true, path }),
-    executable: async () => true,
-  };
-}
-
-test("LW4: a starter that is a script is hardened only when every interpreter its #! line leads to passes the check with every part root's", async () => {
-  const mode = async (heads: Record<string, string>, owners: Record<string, number> = {}, uid = 1000) =>
-    new LaunchWrap({
-      daemonEnv: { [BOX_STARTER_VAR]: "/usr/local/bin/box-enter" },
-      log: () => {},
-      uid,
-      facts: rootFacts(owners),
-      readHead: async (path) => heads[path] ?? "\x7fELF",
-    }).mode();
-  const hardened = async (...args: Parameters<typeof mode>) => {
-    const answer = await mode(...args);
-    assert.equal(answer.kind, "starter");
-    return answer.kind === "starter" && answer.hardened;
-  };
-  assert.equal(await hardened({}), true);
-  assert.equal(await hardened({ "/usr/local/bin/box-enter": "#!/bin/sh\nexec" }), true);
-  assert.equal(await hardened({ "/usr/local/bin/box-enter": "#! /usr/bin/python3 -I\n" }), true);
-  // An interpreter of the daemon's user, a relative one, one that cannot be read, a chain deeper than Linux follows.
-  assert.equal(
-    await hardened({ "/usr/local/bin/box-enter": "#!/usr/bin/python3\n" }, { "/usr/bin/python3": 1000 }),
-    false,
-  );
-  assert.equal(await hardened({ "/usr/local/bin/box-enter": "#!python3\n" }), false);
-  assert.equal(
-    await new LaunchWrap({
-      daemonEnv: { [BOX_STARTER_VAR]: "/usr/local/bin/box-enter" },
-      log: () => {},
-      uid: 1000,
-      facts: rootFacts(),
-      readHead: () => Promise.reject(new Error("EACCES")),
-    })
-      .mode()
-      .then((m) => m.kind === "starter" && m.hardened),
-    false,
-  );
-  const chain = Object.fromEntries(
-    ["/usr/local/bin/box-enter", "/bin/a1", "/bin/a2", "/bin/a3", "/bin/a4", "/bin/a5"].map((path, i, all) => [
-      path,
-      `#!${all[i + 1] ?? "/bin/sh"}\n`,
-    ]),
-  );
-  assert.equal(await hardened(chain), false);
-  // A daemon that runs as root: nothing is hardened, the check passes as before.
-  assert.equal(await hardened({}, {}, 0), false);
-  assert.equal(interpreterOf("#!/usr/bin/env node\n"), "/usr/bin/env");
-  assert.equal(interpreterOf("\x7fELF"), null);
-});
-
-test("LW4: in a user namespace the starter is hardened only when the daemon's starter found that same file hardened outside it, never by the check inside", async () => {
-  const unshare: IdMapFacts = { ok: true, uidMap: "0 1000 1\n1 100000 65536\n", overflowUid: "65534\n" };
-  // Everything root's of the host: the overflow uid inside the namespace.
-  const facts = rootFacts(
-    Object.fromEntries(
-      [...PROGRAMS, "/", "/usr", "/usr/local", "/usr/local/bin", "/bin", "/usr/bin"].map((p) => [p, 65534]),
-    ),
-  );
-  const mode = (env: NodeJS.ProcessEnv) =>
-    new LaunchWrap({
-      daemonEnv: { [BOX_STARTER_VAR]: "/usr/local/bin/box-enter", ...env },
-      log: () => {},
-      uid: 1001,
-      facts: { ...facts, idMap: async () => unshare },
-      readHead: async () => "\x7fELF",
-    }).mode();
-  const starter = (hardened: boolean) => ({ kind: "starter", path: "/usr/local/bin/box-enter", hardened });
-  assert.deepEqual(await mode({}), starter(false));
-  assert.deepEqual(await mode({ [BOX_STARTER_HARDENED_VAR]: "/usr/local/bin/box-enter" }), starter(true));
-  assert.deepEqual(await mode({ [BOX_STARTER_HARDENED_VAR]: "/usr/bin/other" }), starter(false));
-  assert.deepEqual(await mode({ [BOX_STARTER_HARDENED_VAR]: "" }), starter(false));
-  // A starter another uid of the map owns (some container's user) is refused, whatever the check outside said.
-  const boxOwned = new LaunchWrap({
-    daemonEnv: {
-      [BOX_STARTER_VAR]: "/usr/local/bin/box-enter",
-      [BOX_STARTER_HARDENED_VAR]: "/usr/local/bin/box-enter",
-    },
-    log: () => {},
-    uid: 1001,
-    facts: { ...rootFacts({ "/usr/local/bin/box-enter": 5 }), idMap: async () => unshare },
-  });
-  assert.equal((await boxOwned.mode()).kind, "refused");
-  // Without a namespace the variable counts for nothing: the check here decides, as before.
-  const classic = (owners: Record<string, number>) =>
-    new LaunchWrap({
-      daemonEnv: {
-        [BOX_STARTER_VAR]: "/usr/local/bin/box-enter",
-        [BOX_STARTER_HARDENED_VAR]: "/usr/local/bin/box-enter",
-      },
-      log: () => {},
-      uid: 1000,
-      facts: rootFacts(owners),
-      readHead: async () => "\x7fELF",
-    }).mode();
-  assert.deepEqual(await classic({ "/usr/local/bin/box-enter": 1000 }), starter(false));
-  assert.deepEqual(await classic({}), starter(true));
 });
 
 test("LW2: a check that does not end within the hook's bound refuses the start", async () => {
   const logs: string[] = [];
   const hanging = new LaunchWrap({
-    daemonEnv: { [BOX_STARTER_VAR]: "/opt/box-enter" },
+    daemonEnv: BUILT_IN_ENV,
     log: (l) => logs.push(l),
-    uid: 1000,
+    ownStarter: { prepare: () => Promise.reject(new Error("never asked")) },
   });
   await assert.rejects(
     hanging.wrapFor("terminal.create.before", () => Promise.reject(new Error("late"))),
-    (error: Error) => error.message === STARTER_REFUSED,
+    (error: Error) => error.message === BUILT_IN_REFUSED.failed,
   );
-  assert.deepEqual(logs, ["terminal.create.before: box starter refused, nothing starts: the check could not run"]);
+  assert.deepEqual(logs, ["terminal.create.before: nothing starts in a built-in box: the check could not run"]);
 });
 
-test("LW2: with a starter or in built-in mode (with Podman or without), a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {
-  const starter = starterFixture();
+test("LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {
   for (const [env, closed] of [
-    [{ [BOX_STARTER_VAR]: starter.path, PATH }, true],
     [BUILT_IN_ENV, true],
     [{ PATH }, true],
-    [{ AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH }, false],
   ] as const) {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
     h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
@@ -589,16 +245,10 @@ test("LW2: with a starter or in built-in mode (with Podman or without), a start 
 });
 
 test("LW5: a start that comes with another plugin's wrap starts nothing in any hook: the one sentence to Paseo, the problem under the project, no session", async (t) => {
-  const starter = starterFixture();
-  const { h, logs } = start(
-    t,
-    { [BOX_STARTER_VAR]: starter.path, PATH },
-    { onFailure: "start-without" },
-    {
-      order: "first",
-      wrap: OTHER_WRAP,
-    },
-  );
+  const { h, logs } = builtIn(t, {
+    settings: { onFailure: "start-without" },
+    other: { order: "first", wrap: OTHER_WRAP },
+  });
   for (const [hook, request] of STARTS) {
     await assert.rejects(
       h.runHook(hook, { request: structuredClone(request) }),
@@ -617,9 +267,8 @@ test("LW5: a start that comes with another plugin's wrap starts nothing in any h
 });
 
 test("LW5: another plugin that sets its wrap after the vault fails the start in Paseo (checked on the fake host; the vault does not see it)", async (t) => {
-  const starter = starterFixture();
-  const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH }, {}, { order: "last", wrap: OTHER_WRAP });
-  for (const [hook, request] of STARTS)
+  const { h } = builtIn(t, { other: { order: "last", wrap: OTHER_WRAP } });
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
     await assert.rejects(
       h.runHook(hook, { request: structuredClone(request) }),
       /hooks cannot change a wrap an earlier hook selected/,
@@ -628,37 +277,18 @@ test("LW5: another plugin that sets its wrap after the vault fails the start in 
 });
 
 test("LW5: another plugin that sets no wrap changes nothing, before or after the vault", async (t) => {
-  const starter = starterFixture();
   for (const order of ["first", "last"] as const) {
-    const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH }, {}, { order, wrap: null });
-    for (const [hook, request] of STARTS) {
+    const { h, data } = builtIn(t, { other: { order, wrap: null } });
+    for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
       const out = await h.runHook(hook, { request: structuredClone(request) });
-      assert.deepEqual(out?.wrap, [starter.real, "--wrap", "--"], `${order}: ${label(hook, request)}`);
+      assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), `${order}: ${label(hook, request)}`);
       assert.equal(out?.env.OTHER_PLUGIN, "1", `${order}: ${label(hook, request)}`);
     }
   }
 });
 
-test("LW5: with a box command and no starter the vault sets no wrap, so another plugin's wrap goes through as it is", async (t) => {
-  const { h } = start(
-    t,
-    { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
-    {},
-    { order: "first", wrap: OTHER_WRAP },
-  );
-  for (const [hook, request] of STARTS) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
-    assert.deepEqual(out?.wrap, [...OTHER_WRAP], label(hook, request));
-  }
-});
-
-/** Built-in mode: no starter, no box command, Podman (the stand-in of test/fixtures/podman.mjs) on the PATH. */
-const BUILT_IN_ENV: NodeJS.ProcessEnv = {
-  PATH: `${podmanFolder()}:${nodeFolder()}`,
-  XDG_RUNTIME_DIR: mkdtempSync(join(tmpdir(), "av-lw-run-")),
-  // The daemon user's home, where the history links go: never the real one.
-  HOME: mkdtempSync(join(tmpdir(), "av-lw-home-")),
-};
+/** Built-in mode, one environment for the file: the shared helper's. */
+const BUILT_IN_ENV: NodeJS.ProcessEnv = builtInEnv();
 
 /** The project folder of ws-a in built-in mode, and its box's name. */
 const PROJECT = "/projects/a";
@@ -1044,12 +674,7 @@ test("LW3: in built-in mode Git's entries are numbered from 0, as the box does n
     assert.ok(out.wrap.includes(name), name);
 });
 
-test("LW3: with a box command built-in mode wraps nothing; without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts", async (t) => {
-  const { h } = start(t, { ...BUILT_IN_ENV, AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs") });
-  for (const [hook, request] of STARTS) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
-    assert.equal(out?.wrap, undefined, `box command: ${label(hook, request)}`);
-  }
+test("LW3: without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts", async (t) => {
   const info = (rootless: boolean, version: string) => {
     const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
     writeFileSync(
@@ -1073,41 +698,10 @@ test("LW3: with a box command built-in mode wraps nothing; without Podman on the
   }
 });
 
-test("LW5: in built-in mode a start that comes with another plugin's wrap starts nothing either", async (t) => {
-  const { h } = builtIn(t, { other: { order: "first", wrap: OTHER_WRAP } });
-  for (const [hook, request] of STARTS)
-    await assert.rejects(
-      h.runHook(hook, { request: structuredClone(request) }),
-      (error: Error) => error.message === WRAP_CONFLICT,
-      label(hook, request),
-    );
-  const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
-  assert.equal(status.lastError?.message, WRAP_CONFLICT_REASON);
-});
-
 /** The setup checklist as the tab reads it (`agentbox.setup`). */
 async function setupAnswer(h: ReturnType<typeof createHarness>) {
   return setupRpc.output.parse(await h.rpc(setupRpc.name, {})).lines;
 }
-
-test("LW3: on a host with a starter and a box command the setup tab closes nothing and shows no Podman, image or Git line", async (t) => {
-  const starter = starterFixture();
-  const { h } = start(t, {
-    [BOX_STARTER_VAR]: starter.path,
-    AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"),
-    PATH,
-  });
-  h.providers.push({ provider: "claude", launchWrap: true });
-  const lines = await setupAnswer(h);
-  assert.deepEqual(
-    lines.map((l) => l.check),
-    ["wrap", "infisical", "proxy", "agentTools", "adminGroup", "boxMode"],
-  );
-  assert.deepEqual(
-    lines.filter((l) => l.closes),
-    [],
-  );
-});
 
 test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads Podman, and its report names no path or host", async (t) => {
   const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
@@ -1143,13 +737,12 @@ test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines,
 });
 
 test("LW2: with block on failure the setup tab says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses", async (t) => {
-  const env = { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH };
-  const { h: unset } = start(t, env, { infisicalUrl: "", onFailure: "block" });
+  const { h: unset } = builtIn(t, { settings: { infisicalUrl: "", onFailure: "block" } });
   const infisical = (await setupAnswer(unset)).find((l) => l.check === "infisical");
   assert.deepEqual([infisical?.reason, infisical?.closes], ["infisicalNotSetUp", false]);
-  assert.equal(await unset.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.ok((await unset.runHook("agent.open.before", { request: openRequest() }))?.wrap, "the start goes on");
 
-  const { h: failing } = start(t, env, { onFailure: "block" });
+  const { h: failing } = builtIn(t, { settings: { onFailure: "block" } });
   mock.failAll = 503;
   await assert.rejects(failing.runHook("agent.open.before", { request: openRequest() }), /service catalog/);
   const failed = (await setupAnswer(failing)).find((l) => l.check === "infisical");
@@ -1211,8 +804,7 @@ async function whileLoading<T>(
 }
 
 test("LW2: while a provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot start no longer counts", async (t) => {
-  const starter = starterFixture();
-  const started = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  const started = builtIn(t);
   const { h } = started;
   h.providers.push(
     { provider: "claude", launchWrap: true, status: "ready" },
@@ -1223,12 +815,11 @@ test("LW2: while a provider with Paseo's agent tools on is still loading, a star
     if (moved >= PROVIDERS_POLL_MS) h.providers[1]!.status = "unavailable";
   });
   assert.ok(out.ok, String(!out.ok && out.error));
-  assert.deepEqual((out.value as { wrap?: string[] }).wrap, [starter.real, "--wrap", "--"]);
+  assert.equal((out.value as { wrap?: string[] }).wrap?.[1], join(started.data, "own-starter.mjs"));
 });
 
 test("LW2: a provider with Paseo's agent tools on that is still loading after the wait closes the start, and the log names loading", async (t) => {
-  const starter = starterFixture();
-  const started = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  const started = builtIn(t);
   const { h, logs } = started;
   h.providers.push({ provider: "copilot", launchWrap: true, status: "loading" });
   h.daemonConfig.value = { tools: { enabled: true } };
@@ -1241,25 +832,18 @@ test("LW2: a provider with Paseo's agent tools on that is still loading after th
 });
 
 test("LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for it", async (t) => {
-  const { h } = start(
-    t,
-    { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
-    {
-      infisicalUrl: "http://infisical.example.com",
-      proxyUrl: "",
-      onFailure: "block",
-    },
-  );
+  const { h } = builtIn(t, {
+    settings: { infisicalUrl: "http://infisical.example.com", proxyUrl: "", onFailure: "block" },
+  });
   const lines = await setupAnswer(h);
   const of = (check: string) => lines.find((l) => l.check === check);
   assert.deepEqual([of("infisical")?.reason, of("infisical")?.closes], ["infisicalNotSetUp", false]);
   assert.deepEqual([of("proxy")?.reason, of("proxy")?.closes], ["proxyNotSetUp", false]);
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the start goes on");
+  assert.ok((await h.runHook("agent.open.before", { request: openRequest() }))?.wrap, "the start goes on");
 });
 
 test("LW2: a start another line closes is refused at once, without waiting for a provider still loading", async (t) => {
-  const starter = starterFixture();
-  const { h, logs } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  const { h, logs } = builtIn(t);
   h.providers.push(
     { provider: "codex", launchWrap: false },
     { provider: "copilot", launchWrap: true, status: "loading" },

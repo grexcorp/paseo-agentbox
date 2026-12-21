@@ -16,7 +16,7 @@ import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, type RunResult } from "../ser
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
 import { runInGroup } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
-import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
+import { paseoFixture, nodeFolder, podmanFolder } from "./box-fixtures";
 import { PROCESS_START_MS, until, alive, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 
@@ -44,12 +44,12 @@ async function withCoverageVar<T>(fn: (value: string) => Promise<T>): Promise<T>
   }
 }
 
-test("a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: the box command", async () => {
+test("a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Podman", async () => {
   await withCoverageVar(async (coverage) => {
     const dir = runDir();
+    const path = `${podmanFolder()}:${nodeFolder()}`;
     const daemonEnv: NodeJS.ProcessEnv = {
-      AGENTBOX_BOX_COMMAND: boxFixture("box-echo.mjs"),
-      PATH: NODE_PATH,
+      PATH: path,
       XDG_RUNTIME_DIR: dir,
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "secret-value",
@@ -61,9 +61,12 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       stderr: false,
     });
     assert.deepEqual(result, { ok: true, code: 0, stdout: "[]", stderr: "" });
-    const seen = JSON.parse(readFileSync(join(dir, "seen-ls.json"), "utf8")) as { env: Record<string, string> };
-    assert.deepEqual(seen.env, boxCommandEnv(daemonEnv));
-    assert.deepEqual(seen.env, { PATH: NODE_PATH, XDG_RUNTIME_DIR: dir });
+    const [seen] = readFileSync(join(dir, "podman-runs"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { env: Record<string, string> });
+    assert.deepEqual(seen?.env, boxCommandEnv(daemonEnv));
+    assert.deepEqual(seen?.env, { PATH: path, XDG_RUNTIME_DIR: dir });
   });
 });
 
@@ -123,17 +126,13 @@ test("after a stop or the time limit the run's pipes are released, also when a s
   // The helper is to start before the run ends: at a stop, or at a time limit its start does not reach.
   const limitMs = (end: "stop" | "time limit") => (end === "stop" ? 60_000 : PROCESS_START_MS);
   for (const end of ["stop", "time limit"] as const) {
-    // The box command: its output and error output read, as for a list.
+    // Podman: its output and error output read, as for a list.
     {
       const dir = runDir();
-      const program = join(dir, "box");
       const pidFile = join(dir, "helper.pid");
-      programWithHelper(program, pidFile);
+      programWithHelper(join(dir, "podman"), pidFile);
       try {
-        const box = new BoxCommand({
-          daemonEnv: { AGENTBOX_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
-          lifetime: new Lifetime(),
-        });
+        const box = new BoxCommand({ daemonEnv: { PATH: `${dir}:/usr/bin:/bin` }, lifetime: new Lifetime() });
         const run = box.run(BOX_LIST_ARGV, {
           timeoutMs: limitMs(end),
           maxBytes: 1 << 20,
@@ -146,7 +145,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
         assert.equal(result.ok ? "ok" : result.kind, end === "stop" ? "stopped" : "timeout");
         await until(
           () => openPipes() === before,
-          `box command, ${end}: the run's pipes are released while the helper holds them`,
+          `Podman, ${end}: the run's pipes are released while the helper holds them`,
           { timeoutMs: 5000 },
         );
       } finally {
@@ -206,26 +205,23 @@ test("server/child-run.ts hands out a run's result and a cancel, nothing that st
   assert.deepEqual(await run.result, result);
 });
 
-test("B26: a stop that begins while the program check runs starts nothing: the box command", async () => {
+test("B26: a stop that begins while the program check runs starts nothing: Podman", async () => {
   const dir = runDir();
-  const program = join(dir, "box");
+  const program = join(dir, "podman");
   // Notes each start in `dir`, then lists no box.
   writeFileSync(program, `#!/bin/sh\necho started >> "${join(dir, "starts")}"\necho '[]'\n`);
   chmodSync(program, 0o755);
   const limits = { timeoutMs: 10_000, maxBytes: 1 << 20, whenOver: "fail", stderr: false } as const;
   // How long a whole run takes now, its check and its start included: the time a start would have had to note itself.
   const started = Date.now();
-  const measured = await new BoxCommand({
-    daemonEnv: { AGENTBOX_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
-    lifetime: new Lifetime(),
-  }).run(BOX_LIST_ARGV, limits);
+  const measured = await new BoxCommand({ daemonEnv: { PATH: `${dir}:/usr/bin:/bin` }, lifetime: new Lifetime() }).run(
+    BOX_LIST_ARGV,
+    limits,
+  );
   const runMs = Date.now() - started;
   assert.equal(measured.ok && measured.code, 0, "a run without a stop starts the program");
   assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n");
-  const box = new BoxCommand({
-    daemonEnv: { AGENTBOX_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
-    lifetime: new Lifetime(),
-  });
+  const box = new BoxCommand({ daemonEnv: { PATH: `${dir}:/usr/bin:/bin` }, lifetime: new Lifetime() });
   const run = box.run(BOX_LIST_ARGV, limits);
   // The check reads the disk asynchronously: it is under way now, and the stop begins before it answers.
   box.stop();
@@ -287,7 +283,7 @@ test("B26: a stop that begins while the program check runs starts nothing: Paseo
   assert.equal(starts(), 1, "the stopped run started nothing");
 });
 
-test("B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the PATH, as its argv[0]: the box command's form and Paseo's CLI's", async () => {
+test("B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the PATH, as its argv[0]: an absolute path and a name on the PATH", async () => {
   const dir = runDir();
   const bin = join(dir, "bin");
   mkdirSync(bin, { mode: 0o755 });
@@ -299,8 +295,8 @@ test("B26, PC8: a program behind a symlink starts as the checked file and gets t
   symlinkSync(shell, link);
   const lifetime = new Lifetime();
   for (const [form, program, PATH] of [
-    ["the box command's form, an absolute path", link, "/usr/bin:/bin"],
-    ["Paseo's CLI's form, a name on the PATH", "paseo", `${bin}:/usr/bin:/bin`],
+    ["an absolute path", link, "/usr/bin:/bin"],
+    ["a name on the PATH", "paseo", `${bin}:/usr/bin:/bin`],
   ] as const) {
     const end = await runInGroup({
       program,
@@ -330,8 +326,8 @@ const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
 test("a child that runs past its deadline ends at it, not before, on the lifetime's clock: both runners", async () => {
   const limitMs = 5000;
   const runners = {
-    "box command": (lifetime: Lifetime, program: string) =>
-      new BoxCommand({ daemonEnv: { AGENTBOX_BOX_COMMAND: program, PATH: "/usr/bin:/bin" }, lifetime })
+    Podman: (lifetime: Lifetime, program: string) =>
+      new BoxCommand({ daemonEnv: { PATH: `${dirname(program)}:/usr/bin:/bin` }, lifetime })
         .run(BOX_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })
         .then((r) => (r.ok ? "ok" : r.kind)),
     "Paseo's CLI": (lifetime: Lifetime, program: string) =>
@@ -344,7 +340,7 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
     const lifetime = new Lifetime({ clock });
     const dir = runDir();
     mkdirSync(join(dir, "bin"), { mode: 0o755 });
-    const program = join(dir, "bin", "paseo");
+    const program = join(dir, "bin", name === "Podman" ? "podman" : "paseo");
     const pidFile = join(dir, "pid");
     programThatHangs(program, pidFile);
     let ended: string | undefined;
@@ -356,7 +352,7 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
     assert.equal(ended, undefined, `${name}: the run is still under way before its deadline`);
     assert.ok(alive(pid), `${name}: the program still runs before its deadline`);
     advance(1);
-    assert.equal(await run, name === "box command" ? "timeout" : "timed-out", name);
+    assert.equal(await run, name === "Podman" ? "timeout" : "timed-out", name);
     await until(() => !alive(pid), `${name}: the program ${pid} is killed at its deadline`);
   }
 });

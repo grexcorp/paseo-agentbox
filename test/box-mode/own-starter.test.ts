@@ -1,5 +1,5 @@
 // Box mode in built-in mode, end to end at Paseo's protocol: the real plugin (a copy of its package files, as npm
-// publishes them) as the daemon's plugin, with neither a box starter nor a box command, so every start runs behind the
+// publishes them) as the daemon's plugin, so every start runs behind the
 // plugin's own starter (server/own-starter.ts) in the project's built-in box, which the first start creates over the
 // Podman socket. The box image is a small one built from a node image under the plugin version's name (BOX_IMAGE), so
 // the plugin's own build (10 to 20 minutes) does not run, and the stand-in agent (fake-acp-agent.mjs) runs with the
@@ -125,7 +125,7 @@ before(async () => {
       writeFileSync(join(project, "fake-acp-agent.mjs"), readFileSync(join(import.meta.dirname, "fake-acp-agent.mjs")));
     },
     env: {
-      // No AGENTBOX_BOX_STARTER and no AGENTBOX_BOX_COMMAND: built-in mode, with Podman on the daemon's PATH.
+      // Built-in mode, with Podman on the daemon's PATH.
       // node from a copy outside /opt: the plugin's program check refuses Podman while a folder of the daemon's PATH
       // lies below one others may write, as /opt is on GitHub's runners.
       PATH: `${nodeFolder()}:${process.env.PATH ?? ""}`,

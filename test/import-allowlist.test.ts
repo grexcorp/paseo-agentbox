@@ -1059,7 +1059,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "projectKey",
       "renameGroups",
     ],
-    "shared/box-profiles.ts": ["BoxProfile"],
     "shared/boxes.ts": [
       "BOX_NAME_MAX",
       "BOX_NAME_PATTERN",

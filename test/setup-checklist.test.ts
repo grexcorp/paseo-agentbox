@@ -21,7 +21,6 @@ import {
   boxModeOffered,
   type BoxModeFacts,
   type BoxModeMissing,
-  type HostMode,
   type KernelFacts,
   type SetupFacts,
   type SetupUnitState,
@@ -30,26 +29,22 @@ import {
   ADMIN_GROUPS,
   BOX_MODE_BOX_HOMES_VAR,
   BOX_MODE_ROOTS_VAR,
-  BOX_MODE_STARTER_VAR,
   LEAST_PODMAN,
   SETUP_ANCHORS,
-  SETUP_BOX_COMMAND_MAX,
   SETUP_CHECKS,
   SETUP_SENTENCES,
   setupCloses,
   setupReport,
   type SetupLine,
 } from "../shared/setup-checklist";
-import { agentToolsConfig, groupNames, hostMode, providerFacts } from "../server/setup-facts";
+import { agentToolsConfig, groupNames, providerFacts } from "../server/setup-facts";
 import { podmanInfo } from "../server/podman-boxes";
-import { BOX_STARTER_VAR } from "../server/launch-wrap";
 import { propertyOptions } from "./property";
 import { ROOT } from "./sources";
 
-/** A host where every check is green, in `mode`. */
-function readyHost(mode: HostMode): SetupFacts {
+/** A host where every check is green. */
+function readyHost(): SetupFacts {
   return {
-    mode,
     providers: [
       { id: "claude", enabled: true, launchWrap: true, loading: false },
       { id: "codex", enabled: true, launchWrap: true, loading: false },
@@ -135,34 +130,26 @@ test("admin group and Git identity are yellow at most", () => {
   assert.equal(judgeGitIdentity({ name: null, email: null }).light, "yellow");
 });
 
-test("the lines per mode: Podman, image and Git identity only built-in, agent tools only behind a wrap", () => {
-  const checks = (mode: HostMode) => setupLines(readyHost(mode)).map((l) => l.check);
-  assert.deepEqual(checks("builtIn"), [...SETUP_CHECKS]);
-  assert.deepEqual(checks("starter"), ["wrap", "infisical", "proxy", "agentTools", "adminGroup", "boxMode"]);
-  assert.deepEqual(checks("boxCommand"), ["wrap", "infisical", "proxy", "adminGroup", "boxMode"]);
-  for (const mode of ["builtIn", "starter", "boxCommand"] as const)
-    assert.ok(
-      setupLines(readyHost(mode)).every((l) => l.light === "green" && !l.closes),
-      mode,
-    );
+test("every check has its line, all green on a ready host", () => {
+  const lines = setupLines(readyHost());
+  assert.deepEqual(
+    lines.map((l) => l.check),
+    [...SETUP_CHECKS],
+  );
+  assert.ok(lines.every((l) => l.light === "green" && !l.closes));
 });
 
-test("a host without Podman closes starts in built-in mode, and only there", () => {
-  const noPodman = (mode: HostMode) => ({ ...readyHost(mode), podman: { onPath: false, info: null } });
-  const builtIn = setupLines(noPodman("builtIn"));
-  assert.deepEqual(light(builtIn, "podman"), { check: "podman", light: "red", reason: "podmanMissing", closes: true });
-  const noImage = setupLines({ ...noPodman("builtIn"), image: { present: false, building: false, buildable: true } });
+test("a host without Podman closes starts", () => {
+  const noPodman = { ...readyHost(), podman: { onPath: false, info: null } };
+  const lines = setupLines(noPodman);
+  assert.deepEqual(light(lines, "podman"), { check: "podman", light: "red", reason: "podmanMissing", closes: true });
+  const noImage = setupLines({ ...noPodman, image: { present: false, building: false, buildable: true } });
   assert.equal(light(noImage, "image")?.reason, "imageNotBuildable", "a missing image with no Podman cannot be built");
-  assert.ok(setupCloses(builtIn));
-  for (const mode of ["starter", "boxCommand"] as const) {
-    const lines = setupLines(noPodman(mode));
-    assert.equal(light(lines, "podman"), undefined, mode);
-    assert.ok(!setupCloses(lines), mode);
-  }
+  assert.ok(setupCloses(lines));
 });
 
 test("a missing image is not buildable while Podman is not green", () => {
-  const facts = { ...readyHost("builtIn"), image: { present: false, building: false, buildable: true } };
+  const facts = { ...readyHost(), image: { present: false, building: false, buildable: true } };
   assert.equal(light(setupLines(facts), "image")?.light, "yellow");
   const old = { ...facts, podman: { onPath: true, info: { rootless: true, version: "4.0.0" } } };
   assert.deepEqual(light(setupLines(old), "image"), {
@@ -173,13 +160,7 @@ test("a missing image is not buildable while Podman is not green", () => {
   });
 });
 
-test("on a host with starter and box command nothing closes when Podman is absent for the daemon", () => {
-  const facts = { ...readyHost("starter"), podman: { onPath: false, info: null }, groups: ["sudo"] };
-  assert.ok(!setupCloses(setupLines(facts)));
-});
-
 const factsArb = fc.record<SetupFacts>({
-  mode: fc.constantFrom<HostMode>("builtIn", "starter", "boxCommand"),
   providers: fc.option(
     fc.array(
       fc.record({
@@ -228,29 +209,25 @@ const factsArb = fc.record<SetupFacts>({
         "runtimeDir",
         "systemdRun",
         "paseo",
-        "starter",
         "roots",
         "boxHomes",
         "providers",
         "provider",
-        "boxCommand",
       ),
       provider: fc.option(fc.constantFrom("opencode", "acp:my agent"), { nil: null }),
-      boxCommand: fc.option(fc.constantFrom("bin/box", "box"), { nil: null }),
       unit: fc.constantFrom<SetupUnitState>(null, "running", "failed"),
       daemonUnit: fc.option(fc.constantFrom("paseo.service", "pm2-u.service"), { nil: null }),
     }),
   ),
 });
 
-test("only a red line closes; admin group and Git identity never; Podman and image only built-in; Infisical and proxy only with block on failure, where it refuses a start", () => {
+test("only a red line closes; admin group, Git identity and box mode never; Infisical and proxy only with block on failure, where it refuses a start", () => {
   fc.assert(
     fc.property(factsArb, (facts) => {
       for (const l of setupLines(facts)) {
         if (l.closes) assert.equal(l.light, "red");
         if (l.check === "adminGroup" || l.check === "gitIdentity") assert.ok(l.light !== "red" && !l.closes);
         if (l.check === "boxMode") assert.ok(!l.closes);
-        if (l.check === "podman" || l.check === "image") assert.ok(!l.closes || facts.mode === "builtIn");
         if (l.check === "infisical")
           assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && facts.infisical.failed);
         if (l.check === "proxy")
@@ -289,13 +266,6 @@ test("the lines a start asks are the checklist's lines that close, apart from In
     }),
     propertyOptions({ seed: 20261223, numRuns: 300 }),
   );
-});
-
-test("the host mode: a starter named first, then a box command, else built-in", () => {
-  assert.equal(hostMode({ AGENTBOX_BOX_STARTER: "/s", AGENTBOX_BOX_COMMAND: "/b" }), "starter");
-  assert.equal(hostMode({ AGENTBOX_BOX_COMMAND: "/b" }), "boxCommand");
-  assert.equal(hostMode({ AGENTBOX_BOX_STARTER: "" }), "builtIn");
-  assert.equal(hostMode({}), "builtIn");
 });
 
 test("Paseo's provider snapshot: off only when it says so, a wrap only when it says so", () => {
@@ -406,7 +376,6 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   kernel: KERNEL_READY,
   missing: null,
   provider: null,
-  boxCommand: null,
   unit: null,
   daemonUnit: "paseo.service",
   ...over,
@@ -450,12 +419,10 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     runtimeDir: /XDG_RUNTIME_DIR/,
     systemdRun: /systemd-run/,
     paseo: /paseo is not on the daemon's PATH/,
-    starter: new RegExp(BOX_STARTER_VAR),
     roots: new RegExp(BOX_MODE_ROOTS_VAR),
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
     providers: /provider list/,
     provider: /provider Paseo can start/,
-    boxCommand: /box command the daemon's unit names is not an absolute path/,
   };
   for (const [missing, names] of Object.entries(vars) as [BoxModeMissing, RegExp | null][]) {
     const judged = judgeBoxMode(off({ missing }));
@@ -465,42 +432,24 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
   }
   assert.equal(
     new Set(Object.keys(vars).map((m) => judgeBoxMode(off({ missing: m as BoxModeMissing })).reason)).size,
-    11,
+    9,
   );
-});
-
-test("box mode: a box command the program check refuses is yellow, the line names it, and offers no button", () => {
-  const facts = off({ missing: "boxCommand", boxCommand: "bin/box" });
-  assert.deepEqual(judgeBoxMode(facts), { light: "yellow", reason: "boxModeBoxCommandRefused" });
-  assert.ok(!boxModeOffered(facts));
-  assert.ok(!boxModeOffered(off({ missing: "boxCommand", boxCommand: "bin/box", unit: "failed" })));
-  const line = setupLines({ ...readyHost("builtIn"), boxMode: facts }).find((l) => l.check === "boxMode");
-  assert.deepEqual(line, {
-    check: "boxMode",
-    light: "yellow",
-    reason: "boxModeBoxCommandRefused",
-    closes: false,
-    boxCommand: "bin/box",
-  });
-  const long = off({ missing: "boxCommand", boxCommand: `${"x".repeat(250)}` });
-  const cut = setupLines({ ...readyHost("builtIn"), boxMode: long }).find((l) => l.check === "boxMode");
-  assert.equal(cut?.boxCommand, "x".repeat(SETUP_BOX_COMMAND_MAX));
 });
 
 test("box mode: a provider whose ID the setup does not take is yellow, names it on the line only, and offers no button", () => {
   const facts = off({ missing: "provider", provider: "acp:my agent" });
   assert.deepEqual(judgeBoxMode(facts), { light: "yellow", reason: "boxModeUnknownProvider" });
   assert.ok(!boxModeOffered(facts));
-  const line = setupLines({ ...readyHost("starter"), boxMode: facts }).find((l) => l.check === "boxMode");
+  const line = setupLines({ ...readyHost(), boxMode: facts }).find((l) => l.check === "boxMode");
   assert.equal(line?.provider, "acp:my agent");
   // The report keeps to the fixed words: the provider's ID is not in it.
-  assert.doesNotMatch(setupReport(setupLines({ ...readyHost("starter"), boxMode: facts }), "2.0.0"), /acp:my agent/);
+  assert.doesNotMatch(setupReport(setupLines({ ...readyHost(), boxMode: facts }), "2.0.0"), /acp:my agent/);
   assert.equal(judgeBoxMode(off({ missing: "providers" })).reason, "boxModeNoProviders");
 });
 
 test("box mode: a line that offers the setup names the unit it stops; no other line does, nor the report", () => {
   const lineFor = (facts: BoxModeFacts) =>
-    setupLines({ ...readyHost("starter"), boxMode: facts }).find((l) => l.check === "boxMode");
+    setupLines({ ...readyHost(), boxMode: facts }).find((l) => l.check === "boxMode");
   assert.equal(lineFor(off({ daemonUnit: "pm2-u.service" }))?.daemonUnit, "pm2-u.service");
   assert.equal(lineFor(off({ daemonUnit: "pm2-u.service", unit: "failed" }))?.daemonUnit, "pm2-u.service");
   for (const facts of [
@@ -511,13 +460,6 @@ test("box mode: a line that offers the setup names the unit it stops; no other l
   ]) {
     assert.equal(lineFor(facts)?.daemonUnit, undefined, JSON.stringify(facts));
   }
-  const report = setupReport(
-    setupLines({ ...readyHost("starter"), boxMode: off({ daemonUnit: "pm2-u.service" }) }),
-    "2.0.0",
-  );
+  const report = setupReport(setupLines({ ...readyHost(), boxMode: off({ daemonUnit: "pm2-u.service" }) }), "2.0.0");
   assert.doesNotMatch(report, /pm2-u/);
-});
-
-test("box mode: the shared starter variable is the launch wrap's", () => {
-  assert.equal(BOX_MODE_STARTER_VAR, BOX_STARTER_VAR);
 });

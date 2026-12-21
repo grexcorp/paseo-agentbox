@@ -22,7 +22,7 @@ import {
   until,
   waitAsLongAgain,
   boundChecked,
-  noWrapEnv,
+  builtInEnv,
 } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -63,7 +63,7 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -76,6 +76,27 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
 function listed(server: MockInfisical): boolean {
   return server.calls.some((c) => c.method === "GET" && c.path === "/api/v1/agent-vault/sessions");
 }
+
+/**
+ * An agent's open in the folder of its workspace's project (`start`'s workspaces: ws-b is Beta's, the others Alpha's),
+ * as every start in built-in mode must be.
+ */
+function openIn(over: Record<string, unknown> = {}) {
+  return openRequest({ cwd: over.workspaceId === "ws-b" ? "/projects/prj-b" : "/projects/prj-a", ...over });
+}
+
+/** The session's proxy a start's answer carries: every start there is wrapped, so the answer itself is never empty. */
+const sessionOf = (answer: { env?: Record<string, string> } | undefined) => answer?.env?.AGENT_VAULT_PROXY;
+
+/**
+ * Waits until a start asks Infisical for its session: past the setup check and the box's wrap (Podman's stand-in
+ * runs), so a change made now meets the session's fetch, not the start's earlier steps.
+ */
+const sessionAsked = (count = 1) =>
+  until(
+    () => mock.calls.filter((c) => c.method === "POST" && c.path === "/api/v1/agent-vault/sessions").length >= count,
+    "a start asks for its session",
+  );
 
 function tokenOf(env: Record<string, string>): string {
   const token = /x-agent-vault:([^@]+)@/.exec(env.AGENT_VAULT_PROXY ?? "")?.[1];
@@ -128,7 +149,7 @@ test("client: unreachable Infisical gives a readable error", async () => {
 test("agent open gets a session for exactly the project's services; reuse gives identical env", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-a", "test-b"], "prj-b": [] } });
   await settle();
-  const out = await h.runHook("agent.open.before", { request: openRequest({ env: { OTHER: "1" } }) });
+  const out = await h.runHook("agent.open.before", { request: openIn({ env: { OTHER: "1" } }) });
   assert.ok(out, "hook returned a request");
   assert.equal(out.env.OTHER, "1");
   assert.match(out.env.AGENT_VAULT_PROXY, /^http:\/\/x-agent-vault:agv_[^@]+@vault\.internal:17323$/);
@@ -144,13 +165,13 @@ test("agent open gets a session for exactly the project's services; reuse gives 
   assert.equal(tokenOf(out.env), s.token);
 
   const again = await h.runHook("agent.open.before", {
-    request: openRequest({ agentId: "agent-2", workspaceId: "ws-a2", env: { OTHER: "1" } }),
+    request: openIn({ agentId: "agent-2", workspaceId: "ws-a2", env: { OTHER: "1" } }),
   });
   assert.deepEqual(again.env, out.env, "same session, same variables");
   const term = await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
-      cwd: "/",
+      cwd: "/projects/prj-a",
       source: "client",
       name: null,
       command: null,
@@ -161,27 +182,35 @@ test("agent open gets a session for exactly the project's services; reuse gives 
   });
   assert.equal(tokenOf(term.env), s.token);
   const cmd = await h.runHook("command.run.before", {
-    request: { workspaceId: "ws-a", cwd: "/", purpose: "setup", command: "true", env: { PASEO_BRANCH_NAME: "x" } },
+    request: {
+      workspaceId: "ws-a",
+      cwd: "/projects/prj-a",
+      purpose: "setup",
+      command: "true",
+      env: { PASEO_BRANCH_NAME: "x" },
+    },
   });
   assert.equal(cmd.env.PASEO_BRANCH_NAME, "x");
   assert.equal(mock.sessions.length, 1, "one session per project");
 
   const none = await h.runHook("agent.open.before", {
-    request: openRequest({ agentId: "agent-b", workspaceId: "ws-b" }),
+    request: openIn({ agentId: "agent-b", workspaceId: "ws-b" }),
   });
-  assert.equal(none, undefined, "empty assignment: nothing added");
+  assert.equal(sessionOf(none), undefined, "empty assignment: no session");
   await stop();
 });
 
 test("no workspace, history opens and untrusted workspaces get nothing", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle();
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: null }) }), undefined);
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ purpose: "history" }) }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId: null }) })), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn({ purpose: "history" }) })), undefined);
   assert.equal(
-    await h.runHook("command.run.before", {
-      request: { workspaceId: null, cwd: "/", purpose: "teardown", command: "x", env: {} },
-    }),
+    sessionOf(
+      await h.runHook("command.run.before", {
+        request: { workspaceId: null, cwd: "/", purpose: "teardown", command: "x", env: {} },
+      }),
+    ),
     undefined,
   );
   h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
@@ -199,7 +228,10 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
   assert.deepEqual(h.ops("workspace.setMetadata"), [
     { op: "workspace.setMetadata", id: "ws-fork", arg: { "agent-vault.untrusted": true } },
   ]);
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
+  assert.equal(
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
+    undefined,
+  );
   assert.equal(mock.sessions.length, 0);
   await stop();
 });
@@ -208,7 +240,10 @@ test("untrusted marker survives a plugin restart through workspace metadata", as
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle();
   h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha", { metadata: { "agent-vault.untrusted": true } }));
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
+  assert.equal(
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
+    undefined,
+  );
   await stop();
 });
 
@@ -216,7 +251,10 @@ test("a workspace that paseo-infisical-agent-vault marked untrusted stays blocke
   // The key in Paseo's workspace metadata outlives the old plugin and its deleted data folder: it keeps its name.
   const { h, stop } = start({ defaultServices: ["test-b"] });
   h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha", { metadata: { "agent-vault.untrusted": true } }));
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
+  assert.equal(
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
+    undefined,
+  );
   assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a", workspaceId: "ws-fork" })).untrusted, true);
   await stop();
 });
@@ -224,7 +262,7 @@ test("a workspace that paseo-infisical-agent-vault marked untrusted stays blocke
 test("dropped services are filtered and reported; conflicts are refused", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["gone", "test-b"], "prj-b": ["test-a", "test-a2"] } });
   await settle();
-  const out = await h.runHook("agent.open.before", { request: openRequest() });
+  const out = await h.runHook("agent.open.before", { request: openIn() });
   assert.deepEqual(nth(mock.sessions, 0).services, ["test-b"]);
   assert.ok(out.env.AGENT_VAULT_PROXY);
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
@@ -233,9 +271,9 @@ test("dropped services are filtered and reported; conflicts are refused", async 
   assert.ok(status.session.expiresAt);
 
   const conflicted = await h.runHook("agent.open.before", {
-    request: openRequest({ agentId: "b1", workspaceId: "ws-b" }),
+    request: openIn({ agentId: "b1", workspaceId: "ws-b" }),
   });
-  assert.equal(conflicted, undefined, "start without services");
+  assert.equal(sessionOf(conflicted), undefined, "start without services");
   const sb = await h.rpc("agentbox.status", { projectId: "prj-b" });
   assert.equal(sb.conflicts.length, 1);
   assert.match(sb.lastError.message, /both cover httpbin\.org:443/);
@@ -248,7 +286,7 @@ test("block mode refuses the launch with a clear message", async () => {
   await settle();
   mock.failAll = 503;
   await assert.rejects(
-    h.runHook("agent.open.before", { request: openRequest() }),
+    h.runHook("agent.open.before", { request: openIn() }),
     /^Error: Agentbox: Cannot read the service catalog/,
   );
   mock.failAll = null;
@@ -256,19 +294,26 @@ test("block mode refuses the launch with a clear message", async () => {
 });
 
 test("block mode refuses the launch with an error's code or class, never its message", async () => {
-  const { h, stop } = start({ onFailure: "block", defaultServices: ["test-b"] });
-  const ref = h.paseo.workspaces.ref;
-  (h.paseo.workspaces as any).ref = (id: string) => ({
-    ...ref(id),
-    refresh: async () => {
+  class Failing extends InfisicalClient {
+    override async createSession(): Promise<never> {
       throw new Error("open /home/someone/secret-token-x7: denied");
+    }
+  }
+  const { h, stop } = start(
+    { onFailure: "block", defaultServices: ["test-b"] },
+    {
+      createApi: (s: any) =>
+        new Failing({
+          baseUrl: s.infisicalUrl,
+          projectId: s.projectId,
+          readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+        }),
     },
-  });
-  await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), (error: Error) => {
+  );
+  await assert.rejects(h.runHook("agent.open.before", { request: openIn() }), (error: Error) => {
     assert.equal(error.message, "Agentbox: error (Error)");
     return true;
   });
-  (h.paseo.workspaces as any).ref = ref;
   await stop();
 });
 
@@ -277,13 +322,13 @@ test("slow Infisical: hook gives up after its budget, later starts reuse the lat
   await settle();
   mock.delays = { "/api/v1/agent-vault/sessions": 600 };
   const t0 = Date.now();
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   assert.ok(Date.now() - t0 < 550);
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.match(status.lastError.message, /did not answer/);
   await settle(500);
   mock.delays = {};
-  const out = await h.runHook("agent.open.before", { request: openRequest() });
+  const out = await h.runHook("agent.open.before", { request: openIn() });
   assert.ok(out);
   assert.equal(mock.sessions.length, 1, "the late session was kept and reused");
   await stop();
@@ -294,7 +339,7 @@ test("concurrent starts in one project share one fetch", async () => {
   await settle();
   mock.delays = { "/api/v1/agent-vault/sessions": 100 };
   const results = await Promise.all(
-    Array.from({ length: 5 }, (_, i) => h.runHook("agent.open.before", { request: openRequest({ agentId: `a${i}` }) })),
+    Array.from({ length: 5 }, (_, i) => h.runHook("agent.open.before", { request: openIn({ agentId: `a${i}` }) })),
   );
   assert.equal(mock.sessions.length, 1);
   assert.ok(results.every((r) => r.env.AGENT_VAULT_PROXY === results[0].env.AGENT_VAULT_PROXY));
@@ -309,15 +354,15 @@ test("renewal after half the lifetime; old session stays until it expires", asyn
     { time: wallAt(() => new Date(now)) },
   );
   await settle();
-  const first = await h.runHook("agent.open.before", { request: openRequest() });
+  const first = await h.runHook("agent.open.before", { request: openIn() });
   now += 11 * 3_600_000;
-  const same = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
+  const same = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   assert.deepEqual(same.env, first.env);
   now += 2 * 3_600_000;
-  const stillOld = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a3" }) });
+  const stillOld = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
   assert.deepEqual(stillOld.env, first.env, "the valid session serves while the renewal runs");
   await settle(100);
-  const renewed = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a4" }) });
+  const renewed = await h.runHook("agent.open.before", { request: openIn({ agentId: "a4" }) });
   assert.notEqual(tokenOf(renewed.env), tokenOf(first.env));
   assert.equal(mock.sessions.length, 2);
   assert.equal(nth(mock.sessions, 0).revokedAt, null, "the older session is not revoked");
@@ -332,11 +377,11 @@ test("renewal after half the lifetime; old session stays until it expires", asyn
 test("changing the assignment revokes, flags restart, and the next start gets the new services", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-a"], "prj-b": ["test-b"] } });
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "a1" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
   await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",
-      cwd: "/",
+      cwd: "/projects/prj-a",
       source: "client",
       name: null,
       command: null,
@@ -345,7 +390,7 @@ test("changing the assignment revokes, flags restart, and the next start gets th
       env: {},
     },
   });
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "b1", workspaceId: "ws-b" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "b1", workspaceId: "ws-b" }) });
   assert.equal(mock.activeSessions().length, 2);
 
   h.setSettings({ assignments: { "prj-a": ["test-a", "test-b"], "prj-b": ["test-b"] } });
@@ -361,7 +406,7 @@ test("changing the assignment revokes, flags restart, and the next start gets th
   assert.deepEqual(restart, { reloaded: 1, failed: 0 });
   assert.deepEqual(h.reloaded, ["a1"]);
   // Paseo reruns the open hook on reload:
-  const reopened = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a1", reason: "refresh" }) });
+  const reopened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1", reason: "refresh" }) });
   const latest = nth(mock.sessions, -1);
   assert.deepEqual(latest.services.sort(), ["test-a", "test-b"]);
   assert.equal(tokenOf(reopened.env), latest.token);
@@ -373,8 +418,8 @@ test("changing the assignment revokes, flags restart, and the next start gets th
 test("default services apply to projects without an entry; changing defaults revokes them", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"], assignments: { "prj-b": ["test-b"] } });
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest() });
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "b", workspaceId: "ws-b" }) });
+  await h.runHook("agent.open.before", { request: openIn() });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "b", workspaceId: "ws-b" }) });
   h.setSettings({ defaultServices: ["test-a"] });
   await settle(150);
   assert.ok(mock.sessions.find((s) => s.metadata["paseo-project"] === "prj-a")!.revokedAt);
@@ -407,12 +452,12 @@ test("revoke button, stop and leftover cleanup", async () => {
   assert.equal(nth(mock.sessions, 1).revokedAt, null, "other host's session kept");
   assert.ok(logs.some((l) => /left over/.test(l)));
 
-  await h.runHook("agent.open.before", { request: openRequest() });
+  await h.runHook("agent.open.before", { request: openIn() });
   const r = await h.rpc("agentbox.revoke", { projectId: "prj-a" });
   assert.deepEqual(r, { revoked: 1, failed: 0 });
   assert.ok(nth(mock.sessions, 2).revokedAt);
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "x" }) });
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "y", workspaceId: "ws-b" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "x" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "y", workspaceId: "ws-b" }) });
   assert.equal(mock.activeSessions().length, 3);
   await stop();
   assert.equal(mock.activeSessions().length, 1, "only the other host's session is left");
@@ -422,7 +467,7 @@ test("revoke button, stop and leftover cleanup", async () => {
 test("changing the connection revokes everything with the old one", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest() });
+  await h.runHook("agent.open.before", { request: openIn() });
   h.setSettings({ projectId: "11111111-0000-4000-8000-000000000000" });
   await settle(150);
   assert.ok(nth(mock.sessions, 0).revokedAt);
@@ -432,7 +477,7 @@ test("changing the connection revokes everything with the old one", async () => 
 test("unconfigured plugin stays out of the way", async () => {
   const { h, stop } = start({ projectId: "", defaultServices: ["test-b"] });
   await settle();
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   const cat = await h.rpc("agentbox.catalog", {});
   assert.ok(cat.configProblems.some((p: string) => /project ID/.test(p)));
   await stop();
@@ -459,9 +504,9 @@ test("catalog rpc lists only http and mcp services", async () => {
 test("no token in logs, status or settings", async () => {
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest() });
+  await h.runHook("agent.open.before", { request: openIn() });
   mock.failAll = 500;
-  await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) });
+  await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-b" }) });
   mock.failAll = null;
   const token = nth(mock.sessions, 0).token;
   const status = JSON.stringify(await h.rpc("agentbox.status", { projectId: "prj-a" }));
@@ -477,7 +522,7 @@ test("a workspace ID with a line break in it gives one log line, not two", async
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await until(() => listed(mock), "the check for leftovers at start has read its list");
   await h.runHook("agent.open.before", {
-    request: openRequest({ workspaceId: "ws-x\n[agentbox] fake\r\u2028line" }),
+    request: openIn({ workspaceId: "ws-x\n[agentbox] fake\r\u2028line" }),
   });
   await stop();
   const lines = logs.join("\n").split(/\r\n|[\n\r\u2028\u2029]/);
@@ -533,7 +578,7 @@ async function leftOutLogs(count: number): Promise<{ names: string[]; line: stri
     },
   );
   await until(() => listed(mock), "the check for leftovers at start has read its list");
-  await h.runHook("agent.open.before", { request: openRequest() });
+  await h.runHook("agent.open.before", { request: openIn() });
   await stop();
   const line = logs.find((l) => l.includes("left services out of the session"));
   assert.ok(line, JSON.stringify(logs));
@@ -558,7 +603,7 @@ test("LG2: a session Infisical refused keeps its whole error text in the status,
   mock.sessionError = Array.from({ length: 60 }, (_, i) => `reason-${String(i).padStart(3, "0")}`).join(" ");
   const { h, stop, logs } = start({ defaultServices: ["test-b"] });
   await until(() => listed(mock), "the check for leftovers at start has read its list");
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   await stop();
   const message: string = status.lastError.message;
@@ -730,7 +775,7 @@ const SHIPPED_PACKAGES = new Set([
 ]);
 /** The one module that starts a program: the only one that imports `child_process`, as a named `spawn` and nothing else. */
 const CHILD_RUN = "server/child-run.ts";
-/** The only modules that use `CHILD_RUN`: the box command's runner (B13) and the runner of Paseo's CLI (PC7). */
+/** The only modules that use `CHILD_RUN`: the box runner (B13) and the runner of Paseo's CLI (PC7). */
 const CHILD_RUN_USERS = new Set(["server/box-command.ts", "server/paseo-cli.ts"]);
 /**
  * The one shipped file that may import `child_process` besides `CHILD_RUN`: box mode's updater, which runs never in the
@@ -1335,7 +1380,7 @@ test("source check of the shipped code: no dynamic code: eval, Function, process
 
 test("a hook right after start waits for the settings instead of skipping the session", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
-  const out = await h.runHook("agent.open.before", { request: openRequest({ reason: "refresh" }) });
+  const out = await h.runHook("agent.open.before", { request: openIn({ reason: "refresh" }) });
   assert.ok(out && out.env.AGENT_VAULT_PROXY, "env set on the first call");
   await stop();
 });
@@ -1344,7 +1389,7 @@ test("review: a session fetched while leftovers are listed is not revoked", asyn
   mock.delays = { "/api/v1/agent-vault/sessions": 150 };
   const { h, stop } = start({ defaultServices: ["test-b"] });
   // The list (GET) and the create (POST) share the delayed prefix; the hook runs during the list.
-  const out = await h.runHook("agent.open.before", { request: openRequest() });
+  const out = await h.runHook("agent.open.before", { request: openIn() });
   await settle(400);
   const ours = mock.sessions.find((s) => out.env.AGENT_VAULT_PROXY.includes(encodeURIComponent(s.token)))!;
   assert.equal(ours.revokedAt, null);
@@ -1356,16 +1401,16 @@ test("review: renewal does not hold up a launch while the current session is val
   mock.now = () => now;
   const { h, stop } = start({ defaultServices: ["test-b"] }, { time: wallAt(() => new Date(now)), hookBudgetMs: 300 });
   await settle();
-  const first = await h.runHook("agent.open.before", { request: openRequest() });
+  const first = await h.runHook("agent.open.before", { request: openIn() });
   now += 13 * 3_600_000;
   mock.delays = { "/api/v1/agent-vault/sessions": 1000 };
   const t0 = Date.now();
-  const second = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
+  const second = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   assert.ok(Date.now() - t0 < 250, "returned without waiting for the renewal");
   assert.deepEqual(second.env, first.env);
   await settle(1200);
   mock.delays = {};
-  const third = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a3" }) });
+  const third = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
   assert.notEqual(third.env.AGENT_VAULT_PROXY, first.env.AGENT_VAULT_PROXY, "the renewed session is used next");
   await stop();
 });
@@ -1373,22 +1418,22 @@ test("review: renewal does not hold up a launch while the current session is val
 test("review: a missing proxy URL does not block projects without services", async () => {
   const { h, stop } = start({ proxyUrl: "", onFailure: "block", assignments: { "prj-b": ["test-b"] } });
   await settle();
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
-  await assert.rejects(h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) }), /proxy URL/);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
+  await assert.rejects(h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-b" }) }), /proxy URL/);
   await stop();
 });
 
 test("review: a service granted again joins the next session", async () => {
   const { h, stop } = start({ defaultServices: ["test-b", "test-c"] });
   await settle();
-  const first = await h.runHook("agent.open.before", { request: openRequest() });
+  const first = await h.runHook("agent.open.before", { request: openIn() });
   assert.deepEqual(nth(mock.sessions, 0).services, ["test-b"]);
   mock.services.push({ name: "test-c", hostPattern: "example.org" });
   await h.rpc("agentbox.catalog", { refresh: true });
-  const second = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
+  const second = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   assert.deepEqual(second.env, first.env, "the current session serves this launch");
   await settle(100);
-  const third = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a3" }) });
+  const third = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
   assert.notDeepEqual(third.env, first.env);
   assert.deepEqual(nth(mock.sessions, 1).services.sort(), ["test-b", "test-c"]);
   await stop();
@@ -1398,7 +1443,7 @@ test("review: project names are cleaned before they reach Infisical", async () =
   const { h, stop } = start({ defaultServices: ["test-b"] });
   h.workspaces.set("ws-emoji", workspace("ws-emoji", "prj-e", "👩‍💻\tTools "));
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-emoji" }) });
+  await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-emoji", cwd: "/projects/prj-e" }) });
   const s = nth(mock.sessions, 0);
   assert.equal(s.metadata["paseo-project-name"], "👩 💻 Tools");
   assert.equal(s.label, "paseo 👩 💻 Tools");
@@ -1411,10 +1456,10 @@ test("review: Git goes through the proxy only for hosts in the session", async (
     assignments: { "prj-a": ["test-a"], "prj-b": ["test-b"] },
   });
   await settle();
-  const a = await h.runHook("agent.open.before", { request: openRequest() });
+  const a = await h.runHook("agent.open.before", { request: openIn() });
   assert.equal(a.env.GIT_CONFIG_COUNT, "3");
   assert.equal(a.env.GIT_CONFIG_KEY_0, "http.https://httpbin.org/.proxy");
-  const b = await h.runHook("agent.open.before", { request: openRequest({ agentId: "b", workspaceId: "ws-b" }) });
+  const b = await h.runHook("agent.open.before", { request: openIn({ agentId: "b", workspaceId: "ws-b" }) });
   assert.equal(b.env.GIT_CONFIG_KEY_0, "http.https://postman-echo.com/org/.proxy");
   await stop();
 });
@@ -1434,10 +1479,13 @@ test("review: an untrusted workspace can be allowed from the panel", async () =>
       metadata: {},
     },
   });
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
+  assert.equal(
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
+    undefined,
+  );
   await h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
   assert.deepEqual(nth(h.ops("workspace.setMetadata"), -1).arg, { "agent-vault.untrusted": null });
-  const out = await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) });
+  const out = await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) });
   assert.ok(out.env.AGENT_VAULT_PROXY);
   await stop();
 });
@@ -1445,8 +1493,8 @@ test("review: an untrusted workspace can be allowed from the panel", async () =>
 test("review: revoke count covers only the project's own sessions", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-b"], "prj-b": ["test-b"] } });
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest() });
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "b", workspaceId: "ws-b" }) });
+  await h.runHook("agent.open.before", { request: openIn() });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "b", workspaceId: "ws-b" }) });
   mock.failAll = 500;
   const failed = await h.rpc("agentbox.revoke", { projectId: "prj-b" });
   assert.deepEqual(failed, { revoked: 0, failed: 1 });
@@ -1458,8 +1506,7 @@ test("review: revoke count covers only the project's own sessions", async () => 
 
 test("bundles: a whole bundle gets its services and follows the bundle", async () => {
   const { h, stop } = start({ assignments: { "prj-b": ["bundle:bundle-b"] } });
-  const open = async () =>
-    (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
+  const open = async () => (await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-b" }) })).env;
   await open();
   assert.deepEqual(nth(mock.activeSessions(), 0).services.sort(), ["test-a2", "test-b"]);
 
@@ -1477,7 +1524,7 @@ test("bundles: a whole bundle gets its services and follows the bundle", async (
 
 test("bundles: a bundle no longer granted is reported as dropped", async () => {
   const { h, stop } = start({ assignments: { "prj-b": ["bundle:gone", "test-b"] } });
-  await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) });
+  await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-b" }) });
   const status = await h.rpc("agentbox.status", { projectId: "prj-b" });
   assert.deepEqual(status.dropped, ["bundle:gone"]);
   assert.deepEqual(status.usable, ["test-b"]);
@@ -1487,8 +1534,7 @@ test("bundles: a bundle no longer granted is reported as dropped", async () => {
 
 test("review: a service added to a whole bundle that clashes does not block the project", async () => {
   const { h, stop } = start({ assignments: { "prj-b": ["bundle:bundle-a", "test-b"] } });
-  const open = async () =>
-    (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
+  const open = async () => (await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-b" }) })).env;
   await open();
   mock.services.push({ name: "test-b2", hostPattern: "postman-echo.com", bundles: ["bundle-a"] });
   await h.rpc("agentbox.catalog", { refresh: true });
@@ -1505,8 +1551,7 @@ test("review: a service added to a whole bundle that clashes does not block the 
 
 test("review: writing the same services as a whole bundle keeps the session", async () => {
   const { h, stop } = start({ assignments: { "prj-b": ["test-a2", "test-b"] } });
-  const open = async () =>
-    (await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-b" }) })).env;
+  const open = async () => (await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-b" }) })).env;
   const first = await open();
   await h.rpc("agentbox.catalog", {});
   h.setSettings({ assignments: { "prj-b": ["bundle:bundle-b"] } });
@@ -1547,20 +1592,20 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
   // A new run with the same data folder and no metadata on the workspace.
   const again = createPlugin(first.h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir: join(first.h.dir, "data"),
   });
   await settle();
   assert.equal(
-    await first.h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }),
+    sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
     undefined,
   );
   assert.equal(mock.activeSessions().length, 0);
   await first.h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
   assert.ok(
-    await first.h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }),
+    sessionOf(await first.h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
     "allowed again",
   );
   await again();
@@ -1570,13 +1615,13 @@ test("hardening: a proxy change during a start: that start keeps one snapshot, t
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle(200);
   mock.delays = { "/api/v1/agent-vault/sessions": 150 };
-  const pending = h.runHook("agent.open.before", { request: openRequest() });
-  await settle(30);
+  const pending = h.runHook("agent.open.before", { request: openIn() });
+  await sessionAsked();
   h.setSettings({ proxyUrl: "http://other-proxy.internal:17323" });
   const out = await pending;
   // Token and proxy come from the settings the session was fetched with.
   assert.match(out.env.AGENT_VAULT_PROXY, /@vault\.internal:17323$/);
-  const next = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   assert.match(next.env.AGENT_VAULT_PROXY, /@other-proxy\.internal:17323$/);
   assert.equal(tokenOf(next.env), tokenOf(out.env), "same session");
   await stop();
@@ -1586,16 +1631,16 @@ test("hardening: a revoke waits for a session being fetched and revokes it too",
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle(200);
   mock.delays = { "/api/v1/agent-vault/sessions": 150 };
-  const pending = h.runHook("agent.open.before", { request: openRequest() });
-  await settle(30);
+  const pending = h.runHook("agent.open.before", { request: openIn() });
+  await sessionAsked();
   const r = await h.rpc("agentbox.revoke", { projectId: "prj-a" });
   assert.deepEqual(r, { revoked: 1, failed: 0 });
   assert.equal(mock.activeSessions().length, 0, "revoked by the time the revoke answers");
-  assert.ok(await pending, "the start that was under way finished first");
+  assert.ok(sessionOf(await pending), "the start that was under way finished first");
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.equal(status.restartNeeded?.agents, 1, "and its agent needs a restart");
   mock.delays = {};
-  assert.ok(await h.runHook("agent.open.before", { request: openRequest({ agentId: "later" }) }));
+  assert.ok(sessionOf(await h.runHook("agent.open.before", { request: openIn({ agentId: "later" }) })));
   await stop();
 });
 
@@ -1603,8 +1648,8 @@ test("hardening: a session fetched while the plugin stops is revoked", async () 
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle(200);
   mock.delays = { "/api/v1/agent-vault/sessions": 150 };
-  const pending = h.runHook("agent.open.before", { request: openRequest() });
-  await settle(30);
+  const pending = h.runHook("agent.open.before", { request: openIn() });
+  await sessionAsked();
   await stop();
   await pending;
   await settle(300);
@@ -1614,12 +1659,12 @@ test("hardening: a session fetched while the plugin stops is revoked", async () 
 test("hardening: a session holding a service taken out of the bundle is not handed out again", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["bundle:bundle-b"] } });
   await settle(200);
-  const first = await h.runHook("agent.open.before", { request: openRequest() });
+  const first = await h.runHook("agent.open.before", { request: openIn() });
   assert.deepEqual(nth(mock.sessions, 0).services.sort(), ["test-a2", "test-b"]);
   // test-b leaves bundle-b but stays granted through bundle-a.
   mock.services = mock.services.map((s) => (s.name === "test-b" ? { ...s, bundles: ["bundle-a"] } : s));
   await h.rpc("agentbox.catalog", { refresh: true });
-  const next = await h.runHook("agent.open.before", { request: openRequest({ agentId: "agent-2" }) });
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "agent-2" }) });
   assert.notEqual(tokenOf(next.env), tokenOf(first.env));
   await settle(100);
   assert.ok(nth(mock.sessions, 0).revokedAt, "the wider session was revoked");
@@ -1668,13 +1713,13 @@ test("hardening: a login error that repeats the request does not carry the secre
 test("review 2: a start during a connection change waits and gets a session of the new connection", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle(200);
-  const first = await h.runHook("agent.open.before", { request: openRequest() });
+  const first = await h.runHook("agent.open.before", { request: openIn() });
   // Revoking is slow, fetching a session quick.
   mock.delays = { "/api/v1/agent-vault/sessions/": 300, "/api/v1/agent-vault/sessions": 20 };
   // The same file under another path: a connection change.
   h.setSettings({ clientSecretFile: `${h.dir}/./client-secret` });
   await settle(30);
-  const during = await h.runHook("agent.open.before", { request: openRequest({ agentId: "during" }) });
+  const during = await h.runHook("agent.open.before", { request: openIn({ agentId: "during" }) });
   assert.notEqual(tokenOf(during.env), tokenOf(first.env));
   const old = mock.sessions.find((s) => s.token === tokenOf(first.env))!;
   const made = mock.sessions.find((s) => s.token === tokenOf(during.env))!;
@@ -1707,12 +1752,12 @@ test("review 2: a wider older session is revoked too, not only the current one",
     { time: wallAt(() => new Date(now)) },
   );
   const fetched = () => logs.filter((l) => l.startsWith("fetched a session for project prj-a")).length;
-  await h.runHook("agent.open.before", { request: openRequest() });
+  await h.runHook("agent.open.before", { request: openIn() });
   // A start that runs out of its time limit returns while its fetch goes on: the clock moves on
   // only once the first session exists, so it is made before the 13 hours and is renewed.
   await until(() => fetched() === 1, "the first session is fetched");
   now += 13 * 3_600_000;
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   await until(() => fetched() === 2, "the renewal fetched a second session");
   assert.equal(mock.activeSessions().length, 2, "renewed; the older session still runs");
   mock.services = mock.services.map((s) => (s.name === "test-b" ? { ...s, bundles: ["bundle-a"] } : s));
@@ -1722,7 +1767,7 @@ test("review 2: a wider older session is revoked too, not only the current one",
     () => logs.some((l) => l.startsWith("a service left the assignment of project prj-a; revoked")),
     "the wider sessions are revoked",
   );
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "a3" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
   await until(() => fetched() === 3, "a session that fits is fetched");
   assert.deepEqual(
     mock.activeSessions().map((s) => s.services),
@@ -1736,8 +1781,8 @@ test("review 2: a session fetched while the catalog takes a service out is revok
   await settle(200);
   await h.rpc("agentbox.catalog", {});
   mock.delays = { "/api/v1/agent-vault/sessions": 150 };
-  const pending = h.runHook("agent.open.before", { request: openRequest() });
-  await settle(30);
+  const pending = h.runHook("agent.open.before", { request: openIn() });
+  await sessionAsked();
   mock.services = mock.services.map((s) => (s.name === "test-b" ? { ...s, bundles: ["bundle-a"] } : s));
   await h.rpc("agentbox.catalog", { refresh: true });
   // The start began before the refresh and finishes with what it fetched.
@@ -1745,7 +1790,7 @@ test("review 2: a session fetched while the catalog takes a service out is revok
   await settle(300);
   assert.equal(mock.activeSessions().length, 0, "the wider session was revoked after the read");
   mock.delays = {};
-  const next = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
+  const next = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   assert.notEqual(tokenOf(next.env), tokenOf(first.env));
   assert.deepEqual(
     mock.activeSessions().map((s) => s.services),
@@ -1762,19 +1807,26 @@ test("review 2: an unreadable list of untrusted workspaces blocks sessions until
   writeFileSync(file, "{broken");
   const again = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
   });
   await stop();
   await settle(100);
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  // The box's start looks the workspace up as the session does, so nothing starts at all.
+  await assert.rejects(
+    h.runHook("agent.open.before", { request: openIn() }),
+    /Cannot read the list of untrusted workspaces/,
+  );
   assert.equal(mock.activeSessions().length, 0);
   writeFileSync(file, '["ws-fork"]\n');
-  assert.ok(await h.runHook("agent.open.before", { request: openRequest() }), "readable again");
+  assert.ok(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), "readable again");
   h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha"));
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
+  assert.equal(
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),
+    undefined,
+  );
   const status = await h.rpc("agentbox.status", { projectId: "prj-a", workspaceId: "ws-fork" });
   assert.equal(status.untrusted, true, "the panel learns of the block");
   await again();
@@ -1790,7 +1842,7 @@ test("review 2: a change during the first settings read is not undone by that re
   });
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -1798,7 +1850,7 @@ test("review 2: a change during the first settings read is not undone by that re
   await settle(20);
   h.setSettings({ defaultServices: [] });
   await settle(250);
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   assert.equal(mock.sessions.length, 0);
   await stop();
 });
@@ -1821,7 +1873,7 @@ test("review 2: a session request without an answer is looked for later", async 
   });
   await h.rpc("agentbox.catalog", {});
   mock.failAll = 503;
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   mock.failAll = null;
   await settle(100);
   assert.equal(nth(mock.sessions, 0).revokedAt, null, "not at once");
@@ -1849,7 +1901,7 @@ test("review 2: a long echoed secret does not leak in part", async () => {
 test("review 3: waiting for the first settings load counts toward the start's time limit", async () => {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
-  // On the plugin's clock, the first settings read and the workspace lookup take 300 ms each; the limit is 400 ms.
+  // On the plugin's clock, the first settings read and the session's fetch take 300 ms each; the limit is 400 ms.
   const { clock, advance, dueIn } = manualClock();
   const after = (ms: number) => new Promise<void>((resolve) => clock.timer(ms, resolve));
   let first = true;
@@ -1860,32 +1912,42 @@ test("review 3: waiting for the first settings load counts toward the start's ti
     }
     return real();
   });
-  const ref = h.paseo.workspaces.ref;
-  let lookups = 0;
-  (h.paseo.workspaces as any).ref = (id: string) => {
-    const r = ref(id);
-    return { ...r, refresh: async () => (lookups++, await after(300), r.refresh()) };
-  };
+  let fetches = 0;
+  class Slow extends InfisicalClient {
+    override async createSession(input: Parameters<InfisicalClient["createSession"]>[0], signal?: AbortSignal) {
+      fetches++;
+      await after(300);
+      return super.createSession(input, signal);
+    }
+  }
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
     hookBudgetMs: 400,
     time: clock,
+    createApi: (s: any) =>
+      new Slow({
+        baseUrl: s.infisicalUrl,
+        projectId: s.projectId,
+        readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+      }),
   });
-  let answered = false;
-  const opening = h.runHook("agent.open.before", { request: openRequest() }).finally(() => (answered = true));
   await until(() => dueIn().includes(300), "the first settings read is under way");
-  // The read ends; the lookup starts and would end 300 ms later, past the limit counted from the hook's call.
+  let answered = false;
+  const opening = h.runHook("agent.open.before", { request: openIn() }).finally(() => (answered = true));
+  // The setup check and the box's wrap run on Podman's stand-in in real time; the clock moves once the wrap has
+  // looked up the start's project.
+  await until(() => h.ops("projects.list").length > 0, "the start's wrap has looked up its project");
+  // The read ends; the fetch starts and would end 300 ms later, past the limit counted from the hook's call.
   advance(300);
-  await until(() => lookups > 0, "the workspace lookup has started");
+  await until(() => fetches > 0, "the session's fetch has started");
   assert.equal(answered, false, "the start still runs within its limit");
   advance(100);
-  assert.equal(await opening, undefined);
-  assert.equal(lookups, 1, "it gave up during the lookup, before the lookup ended");
+  assert.equal(sessionOf(await opening), undefined);
   assert.ok(logs.includes("no session for workspace ws-a: error (VaultUnavailableError)"), JSON.stringify(logs));
   await stopOnManualClock(stop, advance);
 });
@@ -1895,26 +1957,27 @@ test("review 3: a start that runs out of time during its workspace lookup does n
   mock.now = () => now;
   const { h, stop } = start(
     { defaultServices: ["test-b"], sessionTtlHours: 24 },
-    { time: wallAt(() => new Date(now)), hookBudgetMs: 200 },
+    // In built-in mode a start runs the Podman stand-in too: a budget that holds under load, a lookup past it.
+    { time: wallAt(() => new Date(now)), hookBudgetMs: 1500 },
   );
   h.workspaces.set("ws-slow", workspace("ws-slow", "prj-a", "Alpha"));
   const ref = h.paseo.workspaces.ref;
   (h.paseo.workspaces as any).ref = (id: string) => {
     const r = ref(id);
-    return id === "ws-slow" ? { ...r, refresh: async () => (await settle(400), r.refresh()) } : r;
+    return id === "ws-slow" ? { ...r, refresh: async () => (await settle(3000), r.refresh()) } : r;
   };
   await settle();
-  const first = await h.runHook("agent.open.before", { request: openRequest() });
+  const first = await h.runHook("agent.open.before", { request: openIn() });
   now += 13 * 3_600_000; // past half of the lifetime
   // Runs out of time while its workspace is looked up; the lookup ends later.
   assert.equal(
-    await h.runHook("agent.open.before", { request: openRequest({ agentId: "slow", workspaceId: "ws-slow" }) }),
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ agentId: "slow", workspaceId: "ws-slow" }) })),
     undefined,
   );
-  await settle(400);
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
+  await settle(3000);
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   await settle(150);
-  const renewed = await h.runHook("agent.open.before", { request: openRequest({ agentId: "a3" }) });
+  const renewed = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
   assert.notEqual(tokenOf(renewed.env), tokenOf(first.env), "renewed");
   assert.equal(mock.sessions.length, 2);
   await stop();
@@ -1939,9 +2002,9 @@ test("review 3: a session Infisical gives fewer services is reported, not fetche
     },
   );
   await settle();
-  const first = await h.runHook("agent.open.before", { request: openRequest() });
+  const first = await h.runHook("agent.open.before", { request: openIn() });
   for (const agentId of ["a2", "a3"]) {
-    const next = await h.runHook("agent.open.before", { request: openRequest({ agentId }) });
+    const next = await h.runHook("agent.open.before", { request: openIn({ agentId }) });
     await settle(50);
     assert.equal(tokenOf(next.env), tokenOf(first.env));
   }
@@ -1957,15 +2020,15 @@ test("review 3: an assignment changed and changed back does not revoke the sessi
   mock.now = () => now;
   const { h, stop } = start({ assignments: { "prj-a": ["test-b"] } }, { time: wallAt(() => new Date(now)) });
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "a1" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
   now += 13 * 3_600_000; // past half: the next start queues a renewal
   mock.delays = { "/api/v1/agent-vault/sessions": 300 }; // the renewal keeps prj-a's turn busy
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   h.setSettings({ assignments: { "prj-a": ["test-a"] } });
   await settle(30);
   h.setSettings({ assignments: { "prj-a": ["test-b"] } });
   await settle(30);
-  const late = await h.runHook("agent.open.before", { request: openRequest({ agentId: "late" }) });
+  const late = await h.runHook("agent.open.before", { request: openIn({ agentId: "late" }) });
   await settle(500);
   mock.delays = {};
   await settle(200);
@@ -2006,7 +2069,7 @@ test("review 3: a connection change does not log in at the old Infisical with th
       },
     );
     await settle();
-    await h.runHook("agent.open.before", { request: openRequest() });
+    await h.runHook("agent.open.before", { request: openIn() });
     assert.equal(loginsAtOld.length, 1);
     mock.expireAccessTokens(); // the old client's access token is no longer accepted
     // The identity for the other Infisical goes into the files, then the settings point there.
@@ -2036,8 +2099,8 @@ test("review 3: a stop that runs out of time says so", async () => {
   await settle();
   await h.rpc("agentbox.catalog", { refresh: false });
   mock.delays = { "/api/v1/agent-vault/sessions": 500 };
-  const launch = h.runHook("agent.open.before", { request: openRequest() });
-  await settle(50);
+  const launch = h.runHook("agent.open.before", { request: openIn() });
+  await sessionAsked();
   const t0 = Date.now();
   const stopping = stop();
   stopLimit.abort();
@@ -2076,7 +2139,7 @@ test("review 3: a session request without an answer during a check for leftovers
     },
   );
   await settle(20);
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   assert.equal(mock.activeSessions().length, 1, "Infisical created the session");
   await settle(400); // the check ends
   clock += 6 * 60_000;
@@ -2101,7 +2164,7 @@ test("review 3: a session request without an answer is looked for after a connec
       },
     );
     await settle(200);
-    assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+    assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
     assert.equal(mock.activeSessions().length, 1, "Infisical created the session");
     h.setSettings({ infisicalUrl: other.url });
     await settle(200);
@@ -2132,7 +2195,7 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
       },
     );
     await until(() => listed(mock), "the check for leftovers at start has read its list");
-    await h.runHook("agent.open.before", { request: openRequest() });
+    await h.runHook("agent.open.before", { request: openIn() });
     h.setSettings({ infisicalUrl: other.url });
     // The new connection's first check runs once the old client is retired.
     await until(() => listed(other), "the new connection is in place");
@@ -2167,17 +2230,19 @@ test("review 3: an old connection's check for leftovers that cannot log in says 
 test("review 3: a panel revoke does not hold up starts in other projects", async () => {
   const { h, stop, logs } = start({ defaultServices: ["test-b"] }, { hookBudgetMs: 400 });
   await settle();
-  assert.ok(await h.runHook("agent.open.before", { request: openRequest({ agentId: "b1", workspaceId: "ws-b" }) }));
+  assert.ok(
+    sessionOf(await h.runHook("agent.open.before", { request: openIn({ agentId: "b1", workspaceId: "ws-b" }) })),
+  );
   mock.delays = { "/api/v1/agent-vault/sessions": 1000 }; // Infisical hangs on prj-a's session request
-  const a1 = h.runHook("agent.open.before", { request: openRequest({ agentId: "a1" }) });
-  await settle(50);
+  const a1 = h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
+  await sessionAsked(2);
   const t0 = Date.now();
   const revoke = h.rpc("agentbox.revoke", { projectId: "prj-a" }).then((r: unknown) => ({ r, ms: Date.now() - t0 }));
   await settle(50);
   // prj-b has a valid session; it needs no Infisical call.
-  const b2 = await h.runHook("agent.open.before", { request: openRequest({ agentId: "b2", workspaceId: "ws-b" }) });
-  assert.ok(b2, `prj-b got no session: ${logs.filter((l) => l.includes("ws-b")).join("; ")}`);
-  assert.equal(await a1, undefined, "prj-a's start ran out of time");
+  const b2 = await h.runHook("agent.open.before", { request: openIn({ agentId: "b2", workspaceId: "ws-b" }) });
+  assert.ok(sessionOf(b2), `prj-b got no session: ${logs.filter((l) => l.includes("ws-b")).join("; ")}`);
+  assert.equal(sessionOf(await a1), undefined, "prj-a's start ran out of time");
   const { r, ms } = await revoke;
   assert.ok(ms >= 800, "the revoke waited for prj-a's session request");
   assert.deepEqual(r, { revoked: 1, failed: 0 });
@@ -2198,10 +2263,10 @@ test("review 3: a session Infisical still accepts is revoked although the plugin
   // Infisical takes its time: it creates the session an hour after the plugin asked (on the mock's
   // clock), so its expiry is an hour later than the plugin's own count.
   mock.delays = { "/api/v1/agent-vault/sessions": 100 };
-  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  const launch = h.runHook("agent.open.before", { request: openIn() });
   await settle(50);
   now += 3_600_000;
-  assert.ok(await launch);
+  assert.ok(sessionOf(await launch));
   mock.delays = {};
   now += 24 * 3_600_000 - 30 * 60_000; // past the plugin's count, before Infisical's expiry
   await h.rpc("agentbox.status", { projectId: "prj-a" }); // prunes
@@ -2216,13 +2281,13 @@ test("review 3: a stop held up past its time still revokes once the starts under
   await settle();
   await h.rpc("agentbox.catalog", { refresh: false });
   mock.delays = { "/api/v1/agent-vault/sessions": 400 };
-  const launch = h.runHook("agent.open.before", { request: openRequest() });
-  await settle(50);
+  const launch = h.runHook("agent.open.before", { request: openIn() });
+  await sessionAsked();
   const stopping = stop();
   stopLimit.abort();
   await stopping;
   mock.delays = {};
-  assert.ok(await launch);
+  assert.ok(sessionOf(await launch));
   await until(() => mock.activeSessions().length === 0, "revoked once the start ended");
 });
 
@@ -2233,7 +2298,7 @@ test("final review: a session kept for entries written another way is revoked wh
   ];
   const { h, stop, logs } = start({ assignments: { "prj-a": ["svc-one", "svc-two"] } });
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest() });
+  await h.runHook("agent.open.before", { request: openIn() });
   const [first] = mock.activeSessions();
   assert.deepEqual(first?.services, ["svc-one", "svc-two"]);
   // The same services, written as the whole bundle: the session stays.
@@ -2264,16 +2329,16 @@ test("final review: an older session agents still use is checked against the ass
     { time: wallAt(() => new Date(now)) },
   );
   await settle();
-  const older = tokenOf((await h.runHook("agent.open.before", { request: openRequest({ agentId: "old" }) })).env);
+  const older = tokenOf((await h.runHook("agent.open.before", { request: openIn({ agentId: "old" }) })).env);
   now += 13 * 3_600_000; // past half its lifetime
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "x" }) }); // starts the renewal
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "x" }) }); // starts the renewal
   await settle(150);
-  const renewed = tokenOf((await h.runHook("agent.open.before", { request: openRequest({ agentId: "new" }) })).env);
+  const renewed = tokenOf((await h.runHook("agent.open.before", { request: openIn({ agentId: "new" }) })).env);
   assert.notEqual(renewed, older);
   assert.equal(mock.activeSessions().length, 2, "the older one stays until it expires");
   h.setSettings({ assignments: { "prj-a": ["bundle:b"] } }); // the same services
   await settle(150);
-  await h.runHook("agent.open.before", { request: openRequest({ agentId: "y" }) });
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "y" }) });
   mock.services = [
     { name: "svc-one", hostPattern: "one.example", bundles: ["b"] },
     { name: "svc-two", hostPattern: "two.example", bundles: ["c"] },
@@ -2292,7 +2357,7 @@ test("final review: what one connection found dropped is not shown for the next 
     other.failAll = 503; // its service list cannot be read
     const { h, stop } = start({ assignments: { "prj-a": ["test-b", "gone"] } });
     await settle();
-    await h.runHook("agent.open.before", { request: openRequest() });
+    await h.runHook("agent.open.before", { request: openIn() });
     h.setSettings({ infisicalUrl: other.url });
     await settle(200);
     const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
@@ -2310,7 +2375,7 @@ test("final review: a session request without an answer just before a stop is lo
     { createApi: (s: any) => lossyApi(s, { lossy: () => true }) },
   );
   await settle();
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   assert.equal(mock.activeSessions().length, 1, "Infisical created the session");
   await stop();
   assert.equal(mock.activeSessions().length, 0, "the stop looked for it and revoked it");
@@ -2336,7 +2401,7 @@ test("final review: a stop that cannot look for such a session says the next sta
     },
   );
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest() });
+  await h.runHook("agent.open.before", { request: openIn() });
   await stop();
   assert.equal(mock.activeSessions().length, 1);
   assert.ok(logs.some((l) => /looked for before the stop; the next start's check for leftovers revokes them/.test(l)));
@@ -2349,7 +2414,7 @@ test("final review: a revocation the replaced client cannot make is handed to th
   const tick = () => advance(TICK_MS);
   const { h, stop, logs } = start({ defaultServices: ["test-b"] }, { time: clock, pruneIntervalMs: TICK_MS });
   await settle();
-  await h.runHook("agent.open.before", { request: openRequest() });
+  await h.runHook("agent.open.before", { request: openIn() });
   // Infisical is down while the connection changes (another path to the same credentials).
   mock.failAll = 503;
   const copy = join(h.dir, "client-secret-copy");
@@ -2415,7 +2480,7 @@ test("final review: a gateway timeout to a session request is looked for later",
     },
   );
   await settle(200);
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   assert.equal(mock.activeSessions().length, 1, "Infisical created the session");
   for (let i = 0; i < 2; i++) {
     clock += 6 * 60_000;
@@ -2432,11 +2497,11 @@ test("review 4: restart needed gives the reason of the session the agent uses, n
     { assignments: { "prj-a": ["test-b"] }, sessionTtlHours: 1 },
     { time: wallAt(() => new Date(now)) },
   );
-  assert.ok(await h.runHook("agent.open.before", { request: openRequest() }));
+  assert.ok(sessionOf(await h.runHook("agent.open.before", { request: openIn() })));
   assert.equal((await h.rpc("agentbox.revoke", { projectId: "prj-a" })).revoked, 1);
   let status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.equal(status.restartNeeded?.reason, "revoked from the panel");
-  assert.ok(await h.runHook("agent.open.before", { request: openRequest() }));
+  assert.ok(sessionOf(await h.runHook("agent.open.before", { request: openIn() })));
   now += 3_600_001;
   status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.equal(status.restartNeeded?.agents, 1);
@@ -2447,7 +2512,7 @@ test("review 4: restart needed gives the reason of the session the agent uses, n
 test("review 4: status reports a workspace blocked by its metadata alone as untrusted", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-b"] } });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { metadata: { "agent-vault.untrusted": true } }));
-  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
+  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
   const status = await h.rpc("agentbox.status", { projectId: "prj-a", workspaceId: "ws-a" });
   assert.equal(status.untrusted, true);
   assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a", workspaceId: "ws-a2" })).untrusted, false);
@@ -2497,7 +2562,7 @@ test("work that outlives its lease ends on the plugin's time: a session request 
     },
   );
   t.after(stop);
-  const launch = h.runHook("agent.open.before", { request: openRequest() });
+  const launch = h.runHook("agent.open.before", { request: openIn() });
   await until(() => signals.length === 1, "the launch asked for a session");
   const asked = nth(signals, 0);
   advance(14_999);

@@ -21,7 +21,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, boundChecked, mockClient, noWrapEnv } from "./harness";
+import { createHarness, openRequest, settle, boundChecked, mockClient, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { messageOf } from "../shared/one-line";
 
@@ -61,7 +61,7 @@ function start(settings: Record<string, unknown> = {}, deps: Parameters<typeof c
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,
@@ -107,7 +107,7 @@ test("credentials stored before the rename are read after their folder moves to 
   await before.stop();
   // The step the changelog names: move the folder, then the new plugin starts on Paseo's home with no folder given.
   renameSync(old, join(home, "plugin-data", "agentbox"));
-  const { h, stop, open } = start({}, { dataDir: undefined, daemonEnv: { ...noWrapEnv(), PASEO_HOME: home } });
+  const { h, stop, open } = start({}, { dataDir: undefined, daemonEnv: { ...builtInEnv(), PASEO_HOME: home } });
   const status = await h.rpc("agentbox.credentials", {});
   assert.ok(status.storedAt, "the moved credentials count as stored");
   const dir = join(home, "plugin-data", "agentbox", "credentials");
@@ -120,7 +120,7 @@ test("credentials stored before the rename are read after their folder moves to 
 
 test("from an empty host: store, point the settings at the files, test, launch", async () => {
   const { h, stop, open } = start();
-  assert.equal(await open(), undefined, "nothing set up: launches are left alone");
+  assert.equal((await open())?.AGENT_VAULT_PROXY, undefined, "nothing set up: a launch gets no session");
   const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   assert.equal((await h.rpc("agentbox.credentials", {})).inUse, true);
@@ -300,7 +300,7 @@ test("a pair whose save was cut off between its two files is not used, and says 
     const logs: string[] = [];
     const again = createPlugin(h.server, {
       hostId: "testhost-1234",
-      daemonEnv: noWrapEnv(),
+      daemonEnv: builtInEnv(),
       log: boundChecked((m) => logs.push(m)),
       pruneIntervalMs: 60_000,
       dataDir,
@@ -346,7 +346,7 @@ test("a deletion cut off between the two files leaves nothing that logs in", asy
   mock.loginAttempts = 0;
   const again = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir,
@@ -368,7 +368,7 @@ test("a pair stored before there was a fingerprint is still used", async () => {
   rmSync(join(dataDir, "credentials", "fingerprint"));
   const again = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir,

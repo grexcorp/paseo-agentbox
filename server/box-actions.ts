@@ -1,6 +1,5 @@
 import {
   NO_BOX,
-  BAD_ARGUMENTS,
   BUILD_FAILED,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
@@ -12,7 +11,7 @@ import {
   type BoxJob,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
-import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
+import type { BoxCommand, RunFailure, RunResult } from "./box-command";
 import { aloneOnBox, endCreating, IN_USE, markCreating } from "./box-lock";
 import type { BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
@@ -22,16 +21,13 @@ import { wallMs } from "./time";
 export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
   new: 15 * 60_000,
   renew: 15 * 60_000,
-  // A profile or memory change sets the box up again, like renew.
-  profile: 15 * 60_000,
-  memory: 15 * 60_000,
   stop: 2 * 60_000,
   start: 2 * 60_000,
   rm: 2 * 60_000,
 };
 /**
- * How long *Set Up Again* may take in built-in mode (B30): the image build's limit, then a set up's. A test's own
- * `timeoutMs.renew` replaces it as it replaces the box command's.
+ * How long *Set Up Again* may take (B30): the image build's limit, then a set up's. A test's own `timeoutMs.renew`
+ * replaces it.
  */
 export const BUILT_IN_RENEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew;
 /** The most read of each of an action's two outputs, only to tell "is in use"; the rest is dropped. */
@@ -44,10 +40,10 @@ export const BOX_JOB_KEPT_MS = 10 * 60_000;
 export const BOX_JOBS_KEPT = 50;
 
 export interface BoxActionsOptions {
-  /** The one runner of the box command, shared with the list; it holds the stop check. */
+  /** The one runner of Podman, shared with the list; it holds the stop check. */
   command: BoxCommand;
-  /** Creating, setting up again and deleting a box in built-in mode; without it they fail there as *could not start*. */
-  builtIn?: BuiltInBoxes;
+  /** Creating, setting up again and deleting a box: the built-in steps. */
+  builtIn: BuiltInBoxes;
   /**
    * A built-in box's state folder, where its lock lies (`server/box-lock.ts`): with it, *Set Up Again*, *Stop* and
    * *Delete* in built-in mode take the box alone and answer "is in use" while a session holds it.
@@ -109,17 +105,18 @@ export class BoxActions {
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
   ): Promise<
-    { ok: true } | { ok: false; reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "lock" | "otherProject" }
+    | { ok: true }
+    | {
+        ok: false;
+        reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "unavailable" | "lock" | "otherProject";
+      }
   > {
     let entry = this.jobs.get(name);
     if (entry?.job.state === "running" && entry.job.action !== "new") return { ok: false, reason: "busy" };
     // A creation of the same name for another project (or the neutral box) makes a box this start must not enter.
     if (entry?.job.state === "running" && entry.project !== projectId) return { ok: false, reason: "otherProject" };
     if (entry?.job.state !== "running") {
-      const program = this.options.command.program();
-      const { builtIn, stateFolder } = this.options;
-      if (!program.ok || program.way !== "builtIn" || builtIn === undefined || stateFolder === undefined)
-        return { ok: false, reason: "unavailable" };
+      if (this.options.stateFolder === undefined) return { ok: false, reason: "unavailable" };
       const answer = this.begin(
         { action: "new", name, ...(projectId === null ? {} : { project: projectId }) },
         projects,
@@ -135,20 +132,14 @@ export class BoxActions {
   private begin(input: unknown, projects: () => Promise<readonly ProjectFolder[]>, forStart: boolean): BoxActionAnswer {
     const { command, log } = this.options;
     if (command.stopping) return { ok: false, reason: "stopping" };
-    const program = command.program();
-    if (!program.ok) {
-      log(logLine`box action: ${outside(NOT_ABSOLUTE)}`);
-      return { ok: false, reason: "unavailable" };
-    }
     const plan = boxActionArgv(input);
     if (!plan.ok) return { ok: false, reason: "invalid" };
-    const builtIn = program.way === "builtIn" ? this.options.builtIn : undefined;
-    // The built-in way makes a box only for a Paseo project; the neutral one only for a start without a project.
-    if (builtIn !== undefined && plan.action === "new" && plan.project === null && !(forStart && plan.name === NO_BOX))
+    const builtIn = this.options.builtIn;
+    // The plugin makes a box only for a Paseo project; the neutral one only for a start without a project.
+    if (plan.action === "new" && plan.project === null && !(forStart && plan.name === NO_BOX))
       return { ok: false, reason: "noProject" };
     // The neutral box's name is never a project's box.
-    if (builtIn !== undefined && plan.action === "new" && plan.project !== null && plan.name === NO_BOX)
-      return { ok: false, reason: "invalid" };
+    if (plan.action === "new" && plan.project !== null && plan.name === NO_BOX) return { ok: false, reason: "invalid" };
     if (this.jobs.get(plan.name)?.job.state === "running") return { ok: false, reason: "busy" };
     if (this.running() >= (this.options.limit ?? BOX_JOB_LIMIT)) return { ok: false, reason: "full" };
     const job: BoxJob = {
@@ -162,21 +153,19 @@ export class BoxActions {
     };
     const timeoutMs =
       this.options.timeoutMs?.[plan.action] ??
-      (builtIn !== undefined && plan.action === "renew"
-        ? BUILT_IN_RENEW_TIMEOUT_MS
-        : BOX_ACTION_TIMEOUT_MS[plan.action]);
+      (plan.action === "renew" ? BUILT_IN_RENEW_TIMEOUT_MS : BOX_ACTION_TIMEOUT_MS[plan.action]);
     const act = () =>
-      builtIn !== undefined && plan.action === "new"
+      plan.action === "new"
         ? builtIn.create(plan.name, plan.project, projects, timeoutMs)
-        : builtIn !== undefined && plan.action === "rm"
+        : plan.action === "rm"
           ? builtIn.remove(plan.name, plan.data, timeoutMs)
-          : builtIn !== undefined && plan.action === "renew"
+          : plan.action === "renew"
             ? builtIn.renew(plan.name, timeoutMs)
             : command.run(plan.argv, { timeoutMs, maxBytes: BOX_ACTION_OUTPUT_BYTES, whenOver: "cut", stderr: true });
     const stateFolder = this.options.stateFolder;
-    const alone = program.way === "builtIn" && stateFolder !== undefined && ALONE.has(plan.action);
+    const alone = stateFolder !== undefined && ALONE.has(plan.action);
     // A built-in creation marks the box as being created first: a start waits for it (server/box-lock.ts).
-    const creates = builtIn !== undefined && stateFolder !== undefined && plan.action === "new";
+    const creates = stateFolder !== undefined && plan.action === "new";
     const marked = creates ? markCreating(stateFolder(plan.name)) : Promise.resolve(null);
     const run = alone
       ? aloneOnBox(stateFolder(plan.name), act)
@@ -248,7 +237,7 @@ export class BoxActions {
   }
 }
 
-/** The built-in actions that take the box alone (spec S5): a session in the box makes them answer "is in use". */
+/** The actions that take the box alone (spec S5): a session in the box makes them answer "is in use". */
 const ALONE: ReadonlySet<BoxAction> = new Set<BoxAction>(["renew", "stop", "rm"]);
 
 const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
@@ -276,16 +265,8 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
  */
 function outcome(result: RunResult): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: LogText | null } {
   if (!result.ok) return { state: "failed", reason: FAILURES[result.kind], detail: result.reason };
-  switch (result.code) {
-    case 0:
-      return { state: "done", reason: null, detail: null };
-    case 1: {
-      const inUse = result.stdout.includes(IN_USE) || result.stderr.includes(IN_USE);
-      return { state: inUse ? "inUse" : "refused", reason: null, detail: null };
-    }
-    case 2:
-      return { state: "failed", reason: BAD_ARGUMENTS, detail: logLine`${outside(BAD_ARGUMENTS)}, exit 2` };
-    default:
-      return { state: "failed", reason: "unexpected exit code", detail: logLine`exit ${outside(result.code)}` };
-  }
+  // Podman's runner ends an action 0 (done) or 1 (refused, `server/box-command.ts`).
+  if (result.code === 0) return { state: "done", reason: null, detail: null };
+  const inUse = result.stdout.includes(IN_USE) || result.stderr.includes(IN_USE);
+  return { state: inUse ? "inUse" : "refused", reason: null, detail: null };
 }

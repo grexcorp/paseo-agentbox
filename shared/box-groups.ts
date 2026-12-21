@@ -5,8 +5,7 @@ import { cappedArray, cappedRecord } from "./capped";
 
 /*
  * Own groups of the Boxes tab: sections the owner makes to sort the list, like folders (a row is in
- * one group at most). Display only: nothing here reaches the box actions, their request, argv or
- * the box command. A settings document of its own, so an older plugin version neither reads nor
+ * one group at most). Display only: nothing here reaches the box actions, their request or argv. A settings document of its own, so an older plugin version neither reads nor
  * rewrites it. Plain JSON sent to every connected app: group names, box names and project IDs only.
  *
  * Every change is a function applied to the latest saved document (see `setSingleService` in

@@ -1,6 +1,5 @@
-import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
-import { DEFAULT_PREVIEW_BASE, type PreviewBase } from "../shared/preview-base";
+import type { PreviewBase } from "../shared/preview-base";
 import type { IMAGE_EXISTS_ARGV, ImageBuildArgv } from "./box-image";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Deadline } from "./deadline";
@@ -16,29 +15,23 @@ import {
   type PodmanArgv,
 } from "./podman-boxes";
 
-/** The daemon variable naming the box command; read from the daemon's environment only. */
-export const BOX_COMMAND_VAR = "AGENTBOX_BOX_COMMAND";
-
 /** The arguments of the box list, always these. */
 export const BOX_LIST_ARGV = Object.freeze(["ls", "--json"] as const);
-/** The arguments of the profile list, read with each box list; always these. */
-export const PROFILES_ARGV = Object.freeze(["profiles", "--json"] as const);
 
 /**
- * The only argv a run takes: the box list's, the profile list's, one the action builder made, or the image check's
- * and build's (`server/box-image.ts`), which only the built-in way answers and the box command never gets.
+ * The only argv a run takes: the box list's, one the action builder made, or the image check's and build's
+ * (`server/box-image.ts`). Each becomes Podman's argv in `server/podman-boxes.ts` (`podmanArgv`).
  */
-export type BoxCommandArgv =
-  typeof BOX_LIST_ARGV | typeof PROFILES_ARGV | BoxActionArgv | typeof IMAGE_EXISTS_ARGV | ImageBuildArgv;
+export type BoxCommandArgv = typeof BOX_LIST_ARGV | BoxActionArgv | typeof IMAGE_EXISTS_ARGV | ImageBuildArgv;
 
-/** Whether `argv` is the image check's or build's, which the box command never gets. */
+/** Whether `argv` is the image check's or build's. */
 function forImage(argv: BoxCommandArgv): argv is typeof IMAGE_EXISTS_ARGV | ImageBuildArgv {
   return argv[0] === "image-exists" || argv[0] === "image-build";
 }
 
 /**
- * The variables the box command gets, when the daemon has them; Podman gets the same, also from the own starter
- * (`server/own-starter.ts`). Rootless Podman needs the last two.
+ * The variables Podman gets, when the daemon has them, also from the own starter (`server/own-starter.ts`). Rootless
+ * Podman needs the last two.
  */
 export const BOX_COMMAND_ENV = Object.freeze(["PATH", "LANG", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] as const);
 const ALLOWED_ENV = BOX_COMMAND_ENV;
@@ -48,28 +41,10 @@ const GIT_ENV = ["PATH", "HOME", "XDG_CONFIG_HOME", "LANG"] as const;
 const GIT_TIMEOUT_MS = 5_000;
 const GIT_OUTPUT_BYTES = 4 * 1024;
 
-/** The box command's environment: only the allowed variables the daemon has set, nothing else. */
+/** Podman's environment: only the allowed variables the daemon has set, nothing else. */
 export function boxCommandEnv(daemonEnv: NodeJS.ProcessEnv): Record<string, string> {
   return allowedVariables(daemonEnv, ALLOWED_ENV);
 }
-
-/** Whether the daemon's environment names a box command at all (a value that is no absolute path counts too). */
-export function boxCommandNamed(daemonEnv: NodeJS.ProcessEnv): boolean {
-  return Boolean(daemonEnv[BOX_COMMAND_VAR]);
-}
-
-/** Why the variable names no program to run, when it is set. */
-export const NOT_ABSOLUTE = `${BOX_COMMAND_VAR} is not an absolute path`;
-
-/**
- * Who answers: the program the variable names (`command`), the built-in Podman way when the variable is not set
- * (`builtIn`, `server/podman-boxes.ts`), or nobody, because the variable names no absolute path.
- */
-export type BoxProgram =
-  | { ok: true; way: "command"; path: string }
-  | { ok: true; way: "builtIn" }
-  /** `named`: the variable's value, which names no absolute path. */
-  | { ok: false; reason: "notAbsolute"; named: string };
 
 /** What a run may take and read. */
 export interface RunLimits {
@@ -85,9 +60,9 @@ export interface RunLimits {
 
 /** Why a run gave no exit code. */
 export type RunFailure =
-  /** Nobody to run: the variable names no absolute path, or the built-in way finds no `podman` on the PATH. */
+  /** Nobody to run: no `podman` on the daemon's PATH. */
   | "unavailable"
-  /** The built-in way does not offer this argv (the profile list, an action not built yet): nothing started. */
+  /** The built-in way does not offer this argv through one call (`new`, `renew`, `rm`): nothing started. */
   | "notOffered"
   /** Built-in way, a new box or *Set Up Again*: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
   | "noProjectFolder"
@@ -130,10 +105,10 @@ export interface BoxCommandOptions {
 }
 
 /**
- * The one place that starts the box command, for the list and the actions alike. The program is
- * named by `AGENTBOX_BOX_COMMAND` in the daemon's environment, never by a setting, and has to be
- * an absolute path. It runs without a shell, with an argv only the two lists or the action builder
- * make, in `/`, with only the allowed variables, in a process group of its own. A run ends by its
+ * The one place that starts the built-in boxes' programs (Podman, Git, box mode's host programs), for the list and the
+ * actions alike. Podman is found on the daemon's PATH through the program check. A run goes without a shell, with an
+ * argv only the box list, the action builder or the image make, in `/`, with only the allowed variables, in a process
+ * group of its own. A run ends by its
  * deadline whatever the program does: then the group is killed (SIGKILL), also what the program started
  * in it and left holding its output; so it is when the output runs past its limit. Once the stop has
  * begun, no run starts and the group of each run under way is killed. After a normal end the group is
@@ -154,21 +129,9 @@ export class BoxCommand {
     return this.stopped;
   }
 
-  /** Who answers, from the daemon's environment: the box command it names, or the built-in Podman way without one. */
-  program(): BoxProgram {
-    const path = this.options.daemonEnv[BOX_COMMAND_VAR];
-    if (!path) return { ok: true, way: "builtIn" };
-    if (!isAbsolute(path)) return { ok: false, reason: "notAbsolute", named: path };
-    return { ok: true, way: "command", path };
-  }
-
-  /**
-   * The base the list's previews are checked at: in the built-in way the daemon's (`previewBaseIn`), which its boxes'
-   * `PREVIEW_URL` names; with a box command the default, as the base is the built-in boxes' alone and the box command
-   * never gets it.
-   */
+  /** The base the list's previews are checked at: the daemon's (`previewBaseIn`), which its boxes' `PREVIEW_URL` names. */
   previewBase(): PreviewBase {
-    return boxCommandNamed(this.options.daemonEnv) ? DEFAULT_PREVIEW_BASE : previewBaseIn(this.options.daemonEnv).base;
+    return previewBaseIn(this.options.daemonEnv).base;
   }
 
   /** A deadline `ms` from now on the plugin's clock, for a job of several runs (`server/built-in-boxes.ts`). */
@@ -186,20 +149,13 @@ export class BoxCommand {
   run(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
     // Checked where the program starts: a run detached from the daemon must not begin once it stops.
     if (this.stopped) return Promise.resolve({ ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) });
-    const program = this.program();
-    if (!program.ok) return Promise.resolve({ ok: false, kind: "unavailable", reason: outside(NOT_ABSOLUTE) });
-    if (program.way === "builtIn") return this.runPodman(argv, limits);
-    // With a box command the image is the host's: nothing runs for it.
-    if (forImage(argv)) {
-      return Promise.resolve({ ok: false, kind: "notOffered", reason: logLine`the box command does not build images` });
-    }
-    return this.start(program.path, argv, ALLOWED_ENV, limits).then((end) => runResult(end, limits));
+    return this.runPodman(argv, limits);
   }
 
   /**
-   * The built-in way: Podman's argv for `argv` (`server/podman-boxes.ts`), run as the box command is, and its answer in
-   * the box command's form. The list comes as the box command's list; the image check and the build keep Podman's
-   * exit code; an action ends 0 when Podman's did, else 1, and nothing Podman printed is kept. Podman not on the PATH is `unavailable`.
+   * Podman's argv for `argv` (`server/podman-boxes.ts`) and its answer in the plugin's own form. The list comes as the
+   * box list `shared/boxes.ts` reads; the image check and the build keep Podman's exit code; an action ends 0 when
+   * Podman's did, else 1, and nothing Podman printed is kept. Podman not on the PATH is `unavailable`.
    */
   private async runPodman(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
     const podman = podmanArgv(argv);
@@ -220,15 +176,11 @@ export class BoxCommand {
   }
 
   /**
-   * Runs Podman with `argv` as the built-in way does (the steps of `server/built-in-boxes.ts` too): only in built-in
-   * mode, never after the stop; Podman not on the PATH is `unavailable`. Its output as read, for the caller only.
+   * Runs Podman with `argv` (the steps of `server/built-in-boxes.ts` too): never after the stop; Podman not on the PATH
+   * is `unavailable`. Its output as read, for the caller only.
    */
   async podman(argv: PodmanArgv, limits: RunLimits): Promise<RunResult> {
     if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
-    const program = this.program();
-    if (!program.ok || program.way !== "builtIn") {
-      return { ok: false, kind: "notOffered", reason: logLine`a box command is set` };
-    }
     const notOnPath: RunResult = {
       ok: false,
       kind: "unavailable",
@@ -238,7 +190,7 @@ export class BoxCommand {
     if (!(await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH))) return notOnPath;
     // The stop may have begun while the PATH was looked at: nothing starts then.
     if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
-    // In box mode Podman reaches the host user's service only over the socket; the box command sets that itself.
+    // In box mode Podman reaches the host user's service only over the socket.
     const allowed = [...ALLOWED_ENV, ...podmanOwnVariables(this.options.daemonEnv)];
     const end = await this.start(PODMAN, argv, allowed, limits);
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
@@ -265,7 +217,7 @@ export class BoxCommand {
   }
 
   /**
-   * Runs one of the host's own programs that is no box command (box mode's setup: `setpriv`, `systemctl`,
+   * Runs one of the host's own programs that is not Podman (box mode's setup: `setpriv`, `systemctl`,
    * `systemd-run`, `server/box-mode-setup.ts`), a bare name from the daemon's PATH through the program check, no shell,
    * with only `allowedEnv`; never after the stop, never throws.
    */

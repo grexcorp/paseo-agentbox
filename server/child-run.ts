@@ -3,7 +3,7 @@ import type { Deadline } from "./deadline";
 import { checkProgram } from "./program-check";
 
 /*
- * The one module that starts a child process, for both runners: the box command's (`server/box-command.ts`) and
+ * The one module that starts a child process, for both runners: the boxes' (`server/box-command.ts`) and
  * the one of Paseo's CLI (`server/paseo-cli.ts`). The contract of a run is built here once: the program runs
  * without a shell, in `/`, in a process group of its own, with exactly the allowed variables of the daemon's
  * environment, its input closed and its output read through pipes, each kept up to a limit. Before the start,

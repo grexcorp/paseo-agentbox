@@ -24,8 +24,7 @@ import {
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const RACE_SAVES = 3000;
-/** The starter the unit names: root's, but the daemon's PATH holds the checkout's box-mode/bin, which is not. */
-const BOX_STARTER = "/usr/bin/true";
+/** The admin's starter a unit of paseo-infisical-agent-vault 1.5.0 may still name: the daemon never gets it. */
 /** The preview base the unit names (B91). */
 const PREVIEW_BASE = "https://box.example.com";
 /** The built-in box whose home the box mounts, for the history link. */
@@ -44,8 +43,6 @@ function worktreeOf(worktrees: string): string {
 
 before(async () => {
   daemon = await startBoxDaemon("pn01", {
-    // A hardened starter named in the unit: only the daemon gets it, Paseo itself does nothing with it.
-    env: { AGENTBOX_BOX_STARTER: BOX_STARTER },
     // The base of the built-in boxes' previews, as the unit names it: the daemon gets it as AGENTBOX_PREVIEW_BASE.
     starterArgs: ["--preview-base", PREVIEW_BASE],
     boxHome: BOX_NAME,
@@ -123,7 +120,7 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
   inBox("rmdir /projects/p1/.paseo");
 });
 
-test("box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the box homes' folder, which Paseo's git may not write", () => {
+test("box mode: the daemon gets the box homes' folder, which Paseo's git may not write", () => {
   assert.ok(daemon);
   const { home, boxHomes } = daemon;
   const pids = daemonPids(home);
@@ -133,8 +130,6 @@ test("box mode: the daemon gets the box starter the unit names, no hardened path
     const r = spawnSync("podman", ["unshare", "cat", `/proc/${pid}/environ`], { encoding: "latin1" });
     assert.equal(r.status, 0, r.stderr);
     const env = r.stdout.split("\0");
-    assert.ok(env.includes(`AGENTBOX_BOX_STARTER=${BOX_STARTER}`), env.join(" "));
-    assert.equal(env.filter((line) => line.startsWith("AGENTBOX_BOX_STARTER_HARDENED=")).length, 0);
     // The plugin finds box mode by it and makes the built-in boxes' homes there.
     assert.ok(env.includes(`AGENTBOX_BOX_HOMES=${boxHomes}`), env.join(" "));
     // And the preview base the unit names (B91), which the starter checked.

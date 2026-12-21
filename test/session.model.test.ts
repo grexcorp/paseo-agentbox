@@ -421,8 +421,12 @@ test("example: a launch that runs out of time during its workspace lookup does n
     w.run({ t: "launch", kind: "agent", ws: "wsA2", short: true }, 2);
     await waitUntil(w, () => pacer.waiting(LOOKUP_A2) > 0 && pacer.waiting(LAUNCH_BUDGET) > 0);
     pacer.release(LAUNCH_BUDGET);
-    await waitUntil(w, () => w.launches.at(-1)!.end !== null);
+    // The lookup is the box's wrap's, which waits on the hook's own bound; the session's part, which comes after it
+    // and finds the workspace looked up, has run out of its time by then.
+    await w.quiet();
     pacer.release(LOOKUP_A2);
+    await waitUntil(w, () => w.launches.at(-1)!.end !== null);
+    assert.equal(w.launches.at(-1)!.env?.AGENT_VAULT_PROXY, undefined, "the launch gave up on its session");
   });
   assert.deepEqual(found, []);
 });

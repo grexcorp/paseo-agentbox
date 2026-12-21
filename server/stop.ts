@@ -246,8 +246,8 @@ export interface HookShare {
   boundMs: number;
   /**
    * For a launch hook: whether a start that comes once the stop has begun is refused (`PluginStoppingLaunchError`)
-   * rather than let through unchanged; asked at that start. The launch wrap sets it while a starter is named, so no
-   * start runs outside its wrap while the plugin stops.
+   * rather than let through unchanged; asked at that start. The plugin sets it for every launch hook, so no start runs
+   * outside its wrap while the plugin stops.
    */
   closedWhenStopped?: () => boolean;
 }

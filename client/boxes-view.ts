@@ -2,24 +2,13 @@ import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import {
   boxActionArgv,
   NO_BOX,
-  STANDARD_ARG,
   type BoxAction,
   type BoxActionAnswer,
   type BoxActionInput,
   type BoxJob,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
-import type { BoxProfile } from "../shared/box-profiles";
-import {
-  BOX_NAME_PATTERN,
-  boxNameOf,
-  MEMORY_SIZES,
-  PROFILE_NAME_PATTERN,
-  safePreview,
-  STANDARD_MEMORY,
-  type Box,
-  type MemorySize,
-} from "../shared/boxes";
+import { BOX_NAME_PATTERN, boxNameOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
@@ -48,8 +37,7 @@ import {
  * What the Boxes tab shows and what it may send, worked out without React, so the tests read it as
  * the owner does. Everything from the box list is shown as plain text; a preview only as an address
  * `safePreview` keeps. The only requests the tab sends are the `TabRequest`s made here: an action
- * and a box name of the box name pattern, `data: true` only from the delete dialog's option, and a
- * profile or memory size only from a change dialog, for a choice the row's select offers. Own
+ * and a box name of the box name pattern, `data: true` only from the delete dialog's option. Own
  * groups only sort the rows into sections: no request takes anything from them.
  */
 
@@ -58,8 +46,7 @@ declare const madeHere: unique symbol;
 export type TabRequest = Readonly<BoxActionInput> & { readonly [madeHere]: true };
 
 /**
- * The one maker of requests: `{ action, name }`, with `data: true` for a delete with its data, or
- * with `profile` or `memory` for a change; frozen, or null for any the daemon's builder
+ * The one maker of requests: `{ action, name }`, with `data: true` for a delete with its data; frozen, or null for any the daemon's builder
  * (`boxActionArgv`) refuses, by its rules alone.
  */
 function request(input: BoxActionInput): TabRequest | null {
@@ -171,28 +158,6 @@ export interface MoreView {
   /** Instead of Delete for the shared box. */
   sharedNote: string | null;
   setUpLine: string | null;
-  /** Profile and memory; null unless the box is one the actions take, not the shared box, and the profile list came. */
-  choices: BoxChoices | null;
-}
-
-/** A select of More: its value is the box's, until the list shows a change. */
-export interface ChoiceView {
-  label: string;
-  /** The option of the box's current value. */
-  value: string;
-  options: Array<{ label: string; value: string }>;
-  /** About the current value; null when there is nothing to say. */
-  hint: string | null;
-  /** With a role, or while a job runs or was sent. */
-  disabled: boolean;
-}
-
-export interface BoxChoices {
-  profile: ChoiceView;
-  /** Behind "Advanced". */
-  memory: ChoiceView;
-  /** "Set by your admin." for a box with a role; else null. */
-  note: string | null;
 }
 
 export interface BoxRow {
@@ -258,8 +223,7 @@ export interface BoxesView {
   /** Instead of box data, when the host has no box overview. */
   note: string | null;
   /**
-   * The line about the hardened starter, with the danger tone when nothing starts; null without a starter or before
-   * the first answer.
+   * The line about the box starter (the plugin's own, at the Stage 1 boundary); null before the first answer.
    */
   starter: { text: string; hint: string; tone: "neutral" | "danger" } | null;
   /** "3 running · 2 stopped"; null without box data. */
@@ -362,41 +326,7 @@ function activityOf(
   return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)) };
 }
 
-const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: null, setUpLine: null, choices: null };
-
-/**
- * The selects for a box, with the box's values; a value no box list could hold reads as Standard.
- * The profile select's value for Standard is `STANDARD_ARG`, never a profile name; a request says null.
- */
-function choicesOf(box: Box, profiles: readonly BoxProfile[], disabled: boolean): BoxChoices {
-  const offered = new Map<string, BoxProfile>();
-  for (const p of profiles) if (PROFILE_NAME_PATTERN.test(p.name) && !offered.has(p.name)) offered.set(p.name, p);
-  const options = [
-    { label: BOX_TEXTS.standard, value: STANDARD_ARG },
-    ...[...offered.values()].map((p) => ({ label: p.title, value: p.name })),
-  ];
-  const current = typeof box.profile === "string" && PROFILE_NAME_PATTERN.test(box.profile) ? box.profile : null;
-  let hint: string | null = BOX_TEXTS.standardAbout;
-  if (current !== null) {
-    const known = offered.get(current);
-    // A profile the list does not offer any more is its own option, so the select shows the truth.
-    if (!known) options.push({ label: current, value: current });
-    hint = known ? known.about || null : BOX_TEXTS.notOffered;
-  }
-  const memory = MEMORY_SIZES.find((size) => size === box.memory) ?? STANDARD_MEMORY;
-  const locked = box.role !== null;
-  return {
-    profile: { label: BOX_TEXTS.profile, value: current ?? STANDARD_ARG, options, hint, disabled: disabled || locked },
-    memory: {
-      label: BOX_TEXTS.memory,
-      value: memory,
-      options: MEMORY_SIZES.map((size) => ({ label: BOX_TEXTS.memoryOption(size), value: size })),
-      hint: BOX_TEXTS.memoryHint,
-      disabled: disabled || locked,
-    },
-    note: locked ? BOX_TEXTS.byAdmin : null,
-  };
-}
+const NO_MORE: MoreView = { facts: [], setUp: null, remove: null, sharedNote: null, setUpLine: null };
 
 /** Where a row goes in the groups: its key, and More's Move button. */
 type Place = Pick<BoxRow, "group" | "move">;
@@ -407,7 +337,6 @@ function boxRow(
   name: string,
   box: Box | null,
   activity: Activity,
-  profiles: readonly BoxProfile[] | null,
   previewBase: PreviewBase,
 ): BoxRow {
   const actionable = BOX_NAME_PATTERN.test(name);
@@ -420,7 +349,6 @@ function boxRow(
   let preview: PreviewLink | null = null;
   let more: MoreView = { ...NO_MORE, facts };
   if (box) {
-    if (box.role !== null) facts.push({ label: BOX_TEXTS.facts.role, value: box.role });
     facts.push({
       label: BOX_TEXTS.facts.version,
       value: box.imageCurrent ? BOX_TEXTS.upToDate : BOX_TEXTS.updateAvailable,
@@ -445,11 +373,10 @@ function boxRow(
         remove: name === NO_BOX ? null : { label: BOX_TEXTS.remove, disabled },
         sharedNote: name === NO_BOX ? BOX_TEXTS.sharedNoDelete : null,
         setUpLine: BOX_TEXTS.setUpLine(BOX_TEXTS.setUpWhat),
-        choices: name === NO_BOX || profiles === null ? null : choicesOf(box, profiles, disabled),
       };
     }
   } else if (base.projectId !== null) {
-    // The project by its id: the built-in way makes the box for exactly this project's folder.
+    // The project by its id: the plugin makes the box for exactly this project's folder.
     const create = request({ action: "new", name, project: base.projectId });
     if (create !== null) main = { label: BOX_TEXTS.create, kind: "primary", request: create };
   }
@@ -580,8 +507,7 @@ export function boxesView(
   const starter = answer.state === "read" ? answer.value.starter : null;
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice" | "starter">): BoxesView => ({
     ...view,
-    starter:
-      starter === null ? null : { ...BOX_TEXTS.starter[starter], tone: starter === "refused" ? "danger" : "neutral" },
+    starter: starter === null ? null : { ...BOX_TEXTS.starter[starter], tone: "neutral" },
     sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
     groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
     groupsNotice:
@@ -623,9 +549,8 @@ export function boxesView(
     const { id, title, rootPath } = projects[index]!;
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: one.hint };
     if (one.name !== null) {
-      const profiles = one.box === null ? null : list.profiles;
       const activity = activityOf(one.name, read, tab, true, attachmentsOld);
-      return boxRow(base, one.name, one.box, activity, profiles, list.previewBase);
+      return boxRow(base, one.name, one.box, activity, list.previewBase);
     }
     return {
       ...base,
@@ -650,7 +575,6 @@ export function boxesView(
       box.name,
       box,
       activityOf(box.name, read, tab, false, attachmentsOld),
-      list.profiles,
       list.previewBase,
     ),
   );
@@ -667,7 +591,6 @@ export function boxesView(
         name,
         null,
         activity,
-        null,
         list.previewBase,
       ),
     );
@@ -723,7 +646,7 @@ export function newBoxCheck(
   return { message, error: false, request: request({ action: "new", name: value }) };
 }
 
-/** A dialog that asks to confirm one request: Set Up Again, a profile or memory change. */
+/** A dialog that asks to confirm one request: Set Up Again. */
 export interface ConfirmDialog {
   title: string;
   text: string;
@@ -732,15 +655,15 @@ export interface ConfirmDialog {
 }
 
 /**
- * The Set Up Again dialog; null for a name that is no box name. In built-in mode (`builtIn`) it says that the image
+ * The Set Up Again dialog; null for a name that is no box name. It says that the image
  * is built anew first and about how long that takes (B30).
  */
-export function setUpDialog(name: string, builtIn = false): ConfirmDialog | null {
+export function setUpDialog(name: string): ConfirmDialog | null {
   const renew = request({ action: "renew", name });
   if (renew === null) return null;
   return {
     title: BOX_TEXTS.setUpTitle(called(name)),
-    text: builtIn ? BOX_TEXTS.builtInSetUpWhat : BOX_TEXTS.setUpWhat,
+    text: BOX_TEXTS.setUpWhat,
     confirm: BOX_TEXTS.setUpConfirm,
     request: renew,
   };
@@ -758,64 +681,22 @@ export interface DeleteDialog {
   request: TabRequest | null;
 }
 
-/** Whether the boxes answer comes from the built-in Podman way: only it has an image line. */
-export function builtInBoxes(answer: Known<BoxesResult>): boolean {
-  return answer.state === "read" && answer.value.image !== null;
-}
-
 /**
  * The delete dialog with its option on or off and what was typed; null for the shared box, which is never deleted.
- * With data, the request exists only when `typed` equals the box name exactly: no trimming, case counts (B25). In
- * built-in mode (`builtIn`) the option names what goes there: the box's chats and settings, never the project folder
- * (B29).
+ * With data, the request exists only when `typed` equals the box name exactly: no trimming, case counts (B25). The
+ * option names what goes: the box's chats and settings, never the project folder (B29).
  */
-export function deleteDialog(name: string, withData: boolean, typed: string, builtIn = false): DeleteDialog | null {
+export function deleteDialog(name: string, withData: boolean, typed: string): DeleteDialog | null {
   const rm = request(withData ? { action: "rm", name, data: true } : { action: "rm", name });
   if (rm === null) return null;
-  const own = BOX_TEXTS.builtInRemove;
   return {
     title: BOX_TEXTS.removeTitle(called(name)),
     text: BOX_TEXTS.removeWhat,
-    option: builtIn ? own.option : BOX_TEXTS.removeData,
-    optionHint: builtIn ? own.optionHint : BOX_TEXTS.removeDataHint,
-    typeName: withData
-      ? { hint: builtIn ? own.typeName(name) : BOX_TEXTS.removeTypeName(name), label: BOX_TEXTS.removeTypeNameLabel }
-      : null,
-    confirm: withData ? (builtIn ? own.confirm : BOX_TEXTS.removeAllConfirm) : BOX_TEXTS.removeConfirm,
+    option: BOX_TEXTS.removeData,
+    optionHint: BOX_TEXTS.removeDataHint,
+    typeName: withData ? { hint: BOX_TEXTS.removeTypeName(name), label: BOX_TEXTS.removeTypeNameLabel } : null,
+    confirm: withData ? BOX_TEXTS.removeAllConfirm : BOX_TEXTS.removeConfirm,
     request: withData && typed !== name ? null : rm,
-  };
-}
-
-/**
- * The dialog for choosing `value` in a row's Profile or Memory select; null for the value the box
- * has, a value the select does not offer, a disabled select or a row without the selects. Standard
- * asks for null.
- */
-export function changeDialog(row: BoxRow, which: "profile" | "memory", value: string): ConfirmDialog | null {
-  const choice = row.more.choices?.[which];
-  if (row.name === null || !choice || choice.disabled || value === choice.value) return null;
-  const option = choice.options.find((o) => o.value === value);
-  if (!option) return null;
-  const name = row.name;
-  if (which === "profile") {
-    const made = request({ action: "profile", name, profile: value === STANDARD_ARG ? null : value });
-    if (made === null) return null;
-    return {
-      title: BOX_TEXTS.profileTitle(called(name)),
-      text: BOX_TEXTS.profileWhat(option.label),
-      confirm: BOX_TEXTS.profileConfirm,
-      request: made,
-    };
-  }
-  const size: MemorySize | undefined = MEMORY_SIZES.find((s) => s === value);
-  if (size === undefined) return null;
-  const made = request({ action: "memory", name, memory: size === STANDARD_MEMORY ? null : size });
-  if (made === null) return null;
-  return {
-    title: BOX_TEXTS.memoryTitle(called(name)),
-    text: BOX_TEXTS.memoryWhat(size),
-    confirm: BOX_TEXTS.memoryConfirm,
-    request: made,
   };
 }
 

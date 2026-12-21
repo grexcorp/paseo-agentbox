@@ -9,7 +9,6 @@
 #          --podman-socket <socket of the host user's `podman system service`>
 #          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
 #          [--box-homes <the data root the plugin makes its built-in boxes' homes in>]
-#          [--box-command <the box command, AGENTBOX_BOX_COMMAND of the daemon>]
 #          [--preview-base <the base of the built-in boxes' preview addresses, AGENTBOX_PREVIEW_BASE of the daemon>]
 #          [--box-containerfile <file>] [--box-claude-settings <file>] [--box-codex-requirements <file>]
 #            (the host's own Containerfile and agent rules for every built-in box, AGENTBOX_BOX_CONTAINERFILE,
@@ -20,11 +19,6 @@
 # root and the host user can change. Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts
 # nothing.
 #
-# AGENTBOX_BOX_STARTER, from the unit's environment, names the hardened starter (docs/setup.md, "Hardened starter"):
-# set, it has to be an absolute path, and it reaches the daemon, which wraps every start in it. Before the daemon enters
-# the namespace this script checks it here, as the host user, with the plugin's own rule (check-starter.mjs), and tells
-# the daemon the starter it found hardened: inside, root of the host looks like any other user of it.
-#
 # BOX_MODE_SYS_ROOT is set only by the starter's tests (test/box-mode-starter.test.ts): it is put in front of /sys and
 # /proc for the checks below and redirects only what they read. It frees nothing: the mounts still fail without the
 # kernel's support, and paseo-daemon-ns.sh checks `nosymfollow` in the real /proc/self/mountinfo after mounting.
@@ -34,15 +28,13 @@ set -eu
 here=$(dirname "$(readlink -f "$0")")
 . "$here/checks.sh"
 
-# The arguments: only these twelve, each with a value. They are passed on unchanged once known.
+# The arguments: only these eleven, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
 update_socket=
 box_homes=
 box_homes_given=0
-box_command=
-box_command_given=0
 preview_base=
 preview_base_given=0
 own_files=
@@ -51,7 +43,7 @@ root_list=
 n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
-    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --box-command | --preview-base) ;;
+    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --preview-base) ;;
     --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules) ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
@@ -64,10 +56,6 @@ while [ "$n" -gt 0 ]; do
     --box-homes)
       box_homes=$2
       box_homes_given=$((box_homes_given + 1))
-      ;;
-    --box-command)
-      box_command=$2
-      box_command_given=$((box_command_given + 1))
       ;;
     --preview-base)
       preview_base=$2
@@ -170,34 +158,10 @@ check_socket "$socket" "Podman socket" "start the host user's podman system serv
 # button"); without it, Paseo's own npm runs and fails, as the daemon cannot change the install.
 [ -z "$update_socket" ] || check_socket "$update_socket" "update socket" "start the host user's paseo-box-updater.socket"
 
-# The box command (docs/setup.md, "Box mode: the box command"): the daemon gets it only from this argument, as
-# AGENTBOX_BOX_COMMAND, since its environment is set anew. It runs as the boxes' user and drives every box, so it
-# is checked as the program it is: an absolute path to a file reached without links that no one but root and the host
-# user can change, nor any folder above it. paseo-daemon-ns.sh checks that the boxes' user can run it.
-if [ "$box_command_given" -gt 1 ]; then
-  refuse "Box mode: --box-command is given more than once; nothing was started."
-fi
-if [ "$box_command_given" -eq 1 ]; then
-  case "$box_command" in
-    /*) ;;
-    *) refuse "Box mode: the box command $box_command is not an absolute path; nothing was started." ;;
-  esac
-  if [ ! -f "$box_command" ] || [ -L "$box_command" ] || [ "$(realpath -e -- "$box_command")" != "$box_command" ]; then
-    refuse "Box mode: the box command $box_command is no file reached without links; nothing was started."
-  fi
-  path=$box_command
-  while :; do
-    alone_to_change "$path" ||
-      refuse "Box mode: the box command $box_command is not root's or the host user's alone to change; nothing was started."
-    [ "$path" != / ] || break
-    path=$(dirname -- "$path")
-  done
-fi
-
 # The host's own Containerfile and agent rules (docs/setup.md, "Built-in boxes: own Containerfile and agent rules"):
 # the daemon gets each only from its argument, as the daemon variable the plugin reads (server/own-files.ts), and a
 # helper container reads it as the host user. Every built-in box gets what it holds, so each is checked here, as the
-# host user, by the rule for the box command: an absolute path to a file reached without links that no one but root
+# host user: an absolute path to a file reached without links that no one but root
 # and the host user can change, nor any folder above it (so never the boxes' user either); and neither in PASEO_HOME
 # nor in a data root, which hold what boxes and the daemon write, links resolved. The admin's folder of rules per box
 # (--box-project-rules, server/project-rules.ts) is held to the same rule as a folder, and so is everything in it: only
@@ -307,32 +271,6 @@ while :; do
 done
 # The PATH the daemon and everything it starts get (checks.sh).
 daemon_path=$(box_daemon_path "$here" "$node" "$paseo")
-
-# The hardened starter, checked here as the host user (invariant BM15): only a starter this check finds hardened is
-# named to the daemon as such. A check that cannot run says so and leaves the starter as one at the Stage 1 boundary.
-starter=${AGENTBOX_BOX_STARTER:-}
-if [ -n "$starter" ]; then
-  case "$starter" in
-    /*) ;;
-    *) refuse "Box mode: AGENTBOX_BOX_STARTER $starter is not an absolute path; nothing was started." ;;
-  esac
-  # node strips no types from a .ts file below a node_modules folder, where Paseo installs the plugin: the check and
-  # the rule it imports run from a copy in a fresh folder of the host user's, laid out as in the plugin. Its own
-  # output on stderr (a stack trace) stays out of the unit's log; the one line below says it failed.
-  copy=$(mktemp -d) || copy=
-  if [ -n "$copy" ] && mkdir -- "$copy/box-mode" "$copy/server" &&
-    cp -- "$here/check-starter.mjs" "$copy/box-mode/" && cp -- "$here/../server/program-check.ts" "$copy/server/" &&
-    hardened=$("$node" --experimental-strip-types --disable-warning=ExperimentalWarning \
-      "$copy/box-mode/check-starter.mjs" "$starter" "$daemon_path" 2>/dev/null); then
-    :
-  else
-    printf '%s\n' "Box mode could not check the box starter $starter outside the namespace; it is not called hardened." >&2
-    hardened=
-  fi
-  [ -z "$copy" ] || rm -rf -- "$copy"
-  set -- "$@" --box-starter "$starter"
-  [ -z "$hardened" ] || set -- "$@" --box-starter-hardened "$hardened"
-fi
 
 # `podman unshare` runs only locally: a CONTAINER_HOST from the unit would send it to the service, which refuses it.
 exec env -u CONTAINER_HOST podman unshare unshare --mount --propagation private "$here/paseo-daemon-ns.sh" "$@" \

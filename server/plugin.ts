@@ -263,8 +263,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const credentials = new CredentialStore(data, now);
   let credentialGeneration = 0;
   const untrusted = new UntrustedStore(data, stop);
-  // The box command comes from the daemon's environment only, never from the settings. Its runs' deadlines are the
-  // lifetime's; the stop kills its runs under way and keeps new ones from starting.
+  // The one runner of the built-in boxes' programs. Its runs' deadlines are the lifetime's; the stop kills its runs
+  // under way and keeps new ones from starting.
   // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
   const boxCommand: BoxCommand = new BoxCommand({
     daemonEnv,
@@ -299,8 +299,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     log,
     now,
   });
-  // The hardened starter, from the daemon's environment only, else in built-in mode the own starter; decides the wrap
-  // of every start of the launch hooks.
+  // The own starter of the built-in boxes, while Podman is on the daemon's PATH; decides the wrap of every start of the
+  // launch hooks.
   const launchWrap = new LaunchWrap({
     daemonEnv,
     log,
@@ -769,11 +769,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return start(limit).finally(() => limit.release());
   }
 
-  /**
-   * While a starter is named or in built-in mode, a start that comes once the stop has begun is refused, so none runs
-   * unwrapped.
-   */
-  const closedWhenStopped = () => launchWrap.wraps() || setup.mode === "builtIn";
+  /** A start that comes once the stop has begun is refused, so none runs unwrapped. */
+  const closedWhenStopped = () => true;
 
   /**
    * The setup checklist's gate of one start of `hook` (S5, "Setup checklist"): while a line that closes starts is red
@@ -847,7 +844,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
 
   /**
-   * The wrap of one start of `hook` while a starter is named or in built-in mode (`LaunchWrap.wraps`), as a function of
+   * The wrap of one start of `hook` in built-in mode (`LaunchWrap.wraps`), as a function of
    * the start's final variables; the check and the preparation held to the hook's own bound (`deadline`). `grant` then
    * ends by the same bound, so the wrap and the session together stay within it. Called only then, so otherwise a
    * start awaits nothing more than before (the hook budget starts as it did).
@@ -914,9 +911,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         ]);
         if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
         else manager.untrackAgent(request.agentId);
-        // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts. The
-        // wrap today is the hardened starter's, whose host picks the preview port; Paseo before 0.21 sends no
-        // capabilities and has no wrap.
+        // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts; Paseo
+        // before 0.21 sends no capabilities and has no wrap.
         const instructions =
           wrap && request.capabilities?.appendSystemPrompt === true
             ? {
@@ -1133,7 +1129,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.handle(boxesRpc, async () => {
     const [list, mode, image] = await Promise.all([
       boxes.read(),
-      launchWrap.mode().catch((): StarterMode => ({ kind: "refused", reason: logLine`the check could not run` })),
+      launchWrap.mode().catch((): StarterMode => ({ kind: "none" })),
       boxImage.read(),
     ]);
     // In built-in mode the Stage 1 line shows only with the box list, which runs the same Podman check as each start:
