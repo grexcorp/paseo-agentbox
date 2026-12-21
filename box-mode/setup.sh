@@ -219,6 +219,10 @@ STAT
   done
   [ -n "$home" ] && [ -n "$roots" ] && [ -n "$box_homes" ] && [ -n "$paseo" ] && [ -n "$old_unit" ] ||
     no "on needs --home, --root, --box-homes, --paseo and --old-unit"
+  # Without a box starter only built-in boxes wrap the starts (the plugin's own starter), and a box command turns them
+  # off: box mode would start every agent without a wrap.
+  [ -n "$box_starter" ] || [ -z "$box_command" ] ||
+    no "--box-command needs --box-starter, as nothing else wraps the starts of a box command"
 
   if [ -f "$state/setup.env" ]; then
     printf '%s\n' "Box mode is set up already ($state); nothing was changed."
@@ -262,6 +266,16 @@ STAT
       *[!A-Za-z0-9._/@+-]*) no "the path $path holds a character other than letters, digits and . _ / @ + -" ;;
     esac
   done
+  # Built-in boxes need podman on the daemon's PATH, which box mode's starter makes (paseo-daemon.sh): without it the
+  # plugin wraps nothing and its setup checklist closes every start.
+  if [ -z "$box_starter" ]; then
+    daemon_path="$(dirname -- "$node"):$(dirname -- "$paseo"):/usr/bin:/bin"
+    (
+      PATH=$daemon_path
+      command -v podman >/dev/null
+    ) ||
+      no "built-in boxes need podman in a folder of the daemon's PATH ($daemon_path), and it is $podman"
+  fi
   systemctl --user cat "$old_unit" >/dev/null 2>&1 || no "the user unit $old_unit, which runs the daemon now, is not there"
 
   # Paseo: a global npm install of the host user's (<prefix>/lib/node_modules/@getpaseo/cli), which only the host user
@@ -384,7 +398,7 @@ STAT
   done
   # What the daemon runs and reads as the boxes' user: paseo, node and Paseo's server, and every folder on the way.
   failed=$(as_box 'for p; do if ! [ -r "$p" ]; then echo "$p"; exit 1; fi; d=$p; while [ "$d" != / ]; do d=$(dirname "$d"); if ! [ -x "$d" ]; then echo "$d"; exit 1; fi; done; done' \
-    "$entry" "$node" "$server/dist/server/server/exports.js" ${box_starter:+"$box_starter"} ${box_command:+"$box_command"}) ||
+    "$entry" "$node" "$server/dist/server/server/exports.js" "${box_starter:-$podman}" ${box_command:+"$box_command"}) ||
     no "the boxes' user cannot read $failed or pass a folder on the way (chmod o+rx on that file, o+x on the folders)"
   # The sockets' folder and LIB: yours, closed to others, and the boxes' user passes every folder above them (the
   # starter checks the sockets at each start, and the daemon runs the git wrapper in LIB). They are made below, so the

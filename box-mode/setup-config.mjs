@@ -14,9 +14,9 @@
 // without it (built-in boxes, behind the plugin's own starter, which wraps every start itself) the command stays as it
 // is. Either way its agents lose Paseo's agent tools (`paseoTools.enabled` false: `list_agents`, `send_agent_prompt`
 // and the others reach every agent on the host; the starter refuses a provider behind the wrap with them on,
-// paseo-tools.mjs) and, should they be turned on again, `start_workspace_script` and `create_workspace`
-// (`paseoTools.disabledTools`). The credential files
-// the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600), which lies in
+// paseo-tools.mjs, and without a wrap the plugin's setup checklist closes every start then) and, should they be turned
+// on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The credential files the
+// plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600), which lies in
 // PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host user's files. A
 // file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named twice counts once.
 // The credential copies go into <state>, a file of the host user's outside PASEO_HOME. With <state> there already it

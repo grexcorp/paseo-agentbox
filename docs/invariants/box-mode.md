@@ -416,7 +416,8 @@ host user's again, config and settings, Paseo's patched files while all five are
 the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. Without `--box-starter`
 (built-in boxes) the daemon's unit sets no `AGENT_VAULT_BOX_STARTER` and no provider's command is wrapped, the agent
-tools are off all the same, and `off` puts back the same. It runs only from a folder
+tools are off all the same, and `off` puts back the same; it then refuses a `--box-command` (nothing would wrap its
+starts) and a `podman` the daemon's `PATH` does not find. It runs only from a folder
 no one but root and the host user can change, and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
@@ -436,7 +437,9 @@ as the host user with its data.
 
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box
   mode, in that order", "setup: on without --box-starter writes no box starter into the unit and wraps no
-  provider's command; off puts everything back", "setup: on twice changes nothing the second time; off puts everything back, and off twice
+  provider's command; off puts everything back", "setup: a --box-command without --box-starter refuses with its
+  sentence, nothing changed", "setup: without --box-starter, a podman the daemon's PATH does not find refuses with its
+  sentence, nothing changed", "setup: on twice changes nothing the second time; off puts everything back, and off twice
   changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
   refuses with its sentence, nothing changed", "setup: a path with a space refuses with its sentence, nothing
@@ -484,7 +487,8 @@ as the host user with its data.
 ### BM22
 
 Box mode's setup makes each provider's command the way into the box (`<box starter> --wrap -- <the command before>`;
-without a box starter it leaves the command as it is, as the plugin's own starter wraps every start) and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
+without a box starter it leaves the command as it is, as the plugin's own starter wraps every start; there the plugin's
+setup checklist, not the starter, closes every start while a provider has Paseo's agent tools on) and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
 `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`), so Paseo's MCP server lists none to an
 agent; it copies the credential files the
 plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts the whole
