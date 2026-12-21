@@ -343,6 +343,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     image: boxImage,
     connection: () => setupConnection(connection),
     now,
+    inBoxMode: () => boxMode.on,
     boxMode: (paseo) => boxMode.facts(paseo),
   });
   /** Infisical, the proxy and "block on failure" for the checklist, as `connection` and the proxy's CA have them. */

@@ -117,6 +117,8 @@ export interface SetupReaderOptions {
   now: () => number;
   /** The daemon user's group names; by default from the process and `/etc/group`. */
   groups?: () => Promise<readonly string[] | null>;
+  /** Whether Paseo runs in box mode (`BoxModeSetup.on`). */
+  inBoxMode: () => boolean;
   /** The box mode line's facts (`server/box-mode-setup.ts`). */
   boxMode: (paseo: PaseoCalls) => Promise<SetupFacts["boxMode"]>;
 }
@@ -143,7 +145,7 @@ export class SetupReader {
       readAgentTools(paseo),
       this.hostFacts(fresh),
     ]);
-    return { providers, agentTools, ...host };
+    return { providers, inBoxMode: this.options.inBoxMode(), agentTools, ...host };
   }
 
   /** Every fact of the checklist, for the tab. */

@@ -10,6 +10,7 @@ import {
   type SetupLine,
   type SetupReason,
 } from "../shared/setup-checklist";
+import { BOX_MODE_PROVIDERS } from "../box-mode/providers.mjs";
 
 /*
  * The setup checklist's judge (S5, "Setup checklist"): each check a small pure function from facts read on the host to
@@ -85,6 +86,8 @@ export type BoxModeFacts =
 export interface SetupFacts {
   /** Paseo's providers, or null when the snapshot could not be read. */
   providers: readonly ProviderFact[] | null;
+  /** Whether Paseo runs in box mode (`BoxModeSetup.on`): then only Claude and Codex may be on (BM33). */
+  inBoxMode: boolean;
   podman: { onPath: boolean; info: PodmanInfo | null };
   /** The image line of the boxes answer: present (null unknown), a build under way, and whether one could run. */
   image: { present: boolean | null; building: boolean; buildable: boolean };
@@ -122,10 +125,16 @@ export function versionAtLeast(version: string, least: readonly number[]): boole
   return true;
 }
 
-/** Paseo applies the wrap when every enabled provider says so; a provider that is off is not asked. */
-export function judgeWrap(providers: readonly ProviderFact[] | null): Judged {
+/**
+ * Paseo applies the wrap when every enabled provider says so; a provider that is off is not asked. In box mode only
+ * Claude and Codex may be on besides (BM33): Paseo asks every other provider without a hook, and box mode's starter
+ * refuses while config.json leaves one on.
+ */
+export function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: boolean): Judged {
   if (providers === null) return red("wrapUnknown");
-  return providers.every((p) => !p.enabled || p.launchWrap) ? green("wrapReady") : red("wrapMissing");
+  const on = providers.filter((p) => p.enabled);
+  if (inBoxMode && on.some((p) => !BOX_MODE_PROVIDERS.includes(p.id))) return red("wrapOtherProvider");
+  return on.every((p) => p.launchWrap) ? green("wrapReady") : red("wrapMissing");
 }
 
 /** Podman on the daemon's PATH, rootless, and at least 4.2.0. */
@@ -224,7 +233,7 @@ export function boxModeOffered(boxMode: BoxModeFacts): boolean {
 }
 
 /** The facts of the lines that may close every start: read at each start, so the rest is not read then. */
-export type StartFacts = Pick<SetupFacts, "providers" | "podman" | "image" | "agentTools">;
+export type StartFacts = Pick<SetupFacts, "providers" | "inBoxMode" | "podman" | "image" | "agentTools">;
 
 function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean): SetupLine {
   return { check, light: judged.light, reason: judged.reason, closes: mayClose && judged.light === "red" };
@@ -244,7 +253,7 @@ export function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLin
  */
 export function startLines(facts: StartFacts): SetupLine[] {
   return [
-    setupLine("wrap", judgeWrap(facts.providers), true),
+    setupLine("wrap", judgeWrap(facts.providers, facts.inBoxMode), true),
     ...hostLines(facts),
     setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true),
   ];

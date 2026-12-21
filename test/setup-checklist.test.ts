@@ -59,6 +59,7 @@ function readyHost(): SetupFacts {
     git: { name: true, email: true },
     blockOnFailure: false,
     boxMode: { on: true },
+    inBoxMode: true,
   };
 }
 
@@ -72,13 +73,38 @@ test("every check names an anchor that the page Recommended hardening has, each 
 });
 
 test("Paseo can wrap when every enabled provider applies a launch wrap; one that is off is not asked", () => {
-  assert.equal(judgeWrap([{ id: "a", enabled: true, launchWrap: true, loading: false }]).light, "green");
-  assert.equal(judgeWrap([{ id: "a", enabled: false, launchWrap: false, loading: false }]).light, "green");
-  assert.deepEqual(judgeWrap([{ id: "a", enabled: true, launchWrap: false, loading: false }]), {
+  assert.equal(judgeWrap([{ id: "a", enabled: true, launchWrap: true, loading: false }], false).light, "green");
+  assert.equal(judgeWrap([{ id: "a", enabled: false, launchWrap: false, loading: false }], false).light, "green");
+  assert.deepEqual(judgeWrap([{ id: "a", enabled: true, launchWrap: false, loading: false }], false), {
     light: "red",
     reason: "wrapMissing",
   });
-  assert.deepEqual(judgeWrap(null), { light: "red", reason: "wrapUnknown" });
+  assert.deepEqual(judgeWrap(null, false), { light: "red", reason: "wrapUnknown" });
+});
+
+test("BM33: in box mode Paseo can wrap only while no provider but claude and codex is on, as the starter says", () => {
+  const p = (id: string, enabled = true) => ({ id, enabled, launchWrap: true, loading: false });
+  assert.deepEqual(judgeWrap([p("claude"), p("codex"), p("opencode", false)], true), {
+    light: "green",
+    reason: "wrapReady",
+  });
+  for (const other of ["opencode", "copilot", "acp:my agent"]) {
+    assert.deepEqual(judgeWrap([p("claude"), p(other)], true), { light: "red", reason: "wrapOtherProvider" }, other);
+    // Outside box mode a provider that wraps is fine.
+    assert.equal(judgeWrap([p("claude"), p(other)], false).light, "green", other);
+  }
+  // One still loading counts as on: Paseo may yet find its program.
+  assert.equal(judgeWrap([{ ...p("pi"), loading: true }], true).reason, "wrapOtherProvider");
+  assert.match(SETUP_SENTENCES.wrapOtherProvider, /only Claude and Codex/);
+  // The line closes every start, as the starter refuses one.
+  const facts = { ...readyHost(), inBoxMode: true, providers: [p("claude"), p("goose")] };
+  assert.deepEqual(light(setupLines(facts), "wrap"), {
+    check: "wrap",
+    light: "red",
+    reason: "wrapOtherProvider",
+    closes: true,
+  });
+  assert.equal(light(startLines(facts), "wrap")?.closes, true);
 });
 
 test("Podman: missing, unreadable, not rootless and older than 4.2.0 in built-in mode are red", () => {
@@ -173,6 +199,7 @@ const factsArb = fc.record<SetupFacts>({
     ),
     { nil: null },
   ),
+  inBoxMode: fc.boolean(),
   podman: fc.record({
     onPath: fc.boolean(),
     info: fc.option(fc.record({ rootless: fc.boolean(), version: fc.constantFrom("4.1.0", "4.2.0", "5.3.1", "x") }), {
