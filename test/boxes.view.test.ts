@@ -843,7 +843,7 @@ const anyTab = fc.record({
 });
 const params = propertyOptions({ seed: 20261213, numRuns: 300 });
 
-test("B4: a box on an old image shows the Update pill in its row, not only under More, which offers Set Up Again; a box up to date shows none", () => {
+test("a box on an old image shows the Update pill in its row, not only under More, which offers Set Up Again; a box up to date shows none", () => {
   const view = boxesView(
     PROJECTS,
     answer([box("web-shop"), box("research-notes", { state: "exited", imageCurrent: false })]),
@@ -861,7 +861,7 @@ test("B4: a box on an old image shows the Update pill in its row, not only under
     );
 });
 
-test("B4: one image state per box: its row's Update pill and the Version fact under More say the same, for every box, job and action sent", () => {
+test("one image state per box: its row's Update pill and the Version fact under More say the same, for every box, job and action sent", () => {
   fc.assert(
     fc.property(
       anyProjects,
@@ -2231,7 +2231,7 @@ const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", 
 const LISTED = answer([]);
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
-test("B1: while the box list has no overview (Podman did not answer), the setup lines Podman and Box image say Not ready with the card's sentence, never OK beside No box overview", () => {
+test("while the box list has no overview (Podman did not answer), the setup lines Podman and Box image say Not ready with the card's sentence, never OK beside No box overview", () => {
   const lines = [
     setupLine("wrap", "green", "wrapReady"),
     setupLine("podman", "green", "podmanReady"),
@@ -2281,7 +2281,7 @@ const anyBoxList = fc.oneof(
   fc.boolean().map((available) => answer([box("web-shop")], { available })),
 );
 
-test("B1: one state of Podman and the box image on the Boxes tab: wherever the card says No box overview, neither setup line says OK, and each says the card's sentence; elsewhere each line is as the daemon judged it", () => {
+test("one state of Podman and the box image on the Boxes tab: wherever the card says No box overview, neither setup line says OK, and each says the card's sentence; elsewhere each line is as the daemon judged it", () => {
   fc.assert(
     fc.property(fc.array(anySetupLine, { maxLength: 4 }), anyBoxList, fc.boolean(), (lines, list, building) => {
       const none = boxesView(PROJECTS, list, NOW).note !== null;

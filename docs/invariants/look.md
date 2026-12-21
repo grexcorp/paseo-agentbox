@@ -334,8 +334,9 @@ The measures of a More line (`MORE_LINE`, `MORE_LABEL`, `moreLabel`, `MORE_GAP`,
 (`markColors`, `ACCOUNT_MARK`) are the building blocks' alone. A screen draws them as `Facts`, `StatusPill`,
 `CountPill`, `ToneIcon` (a state's icon in its pill's colour), `AccountMark` or `AccountPiece`, and takes an account's
 map line as `accountLineColor` and the room of its mark as `accountMarkRoom`.
-The raw status of a route, a Claude account and a box (the fields of the RPC answers and documents its state comes
-from, `RAW_FIELDS`) is read only in that thing's state modules, however the field is read: a member, a literal key, a
+The raw status of a route, a Claude account, a box and its image, the Agent Vault connection's last test, the setup
+lines and the Messages switch (the fields of the RPC answers and documents its state comes from, `RAW_FIELDS`) is read
+only in that thing's state modules, however the field is read: a member, a literal key, a
 destructured name, and any field for a key that is no literal or a rest element. A home can be one function of a file.
 
 **Test:**
@@ -351,7 +352,9 @@ destructured name, and any field for a key that is no literal or a rest element.
   refused in every form, the edges block passes", "L12: the import allowlist keeps the More line's, the pills' and the
   account mark's measures to the building blocks, in every form a view sized as a More line took", "L12: the import
   allowlist gives the More line's measures to client/visuals.tsx alone: another building block that sizes a view as a
-  More line is refused, however it takes the name", "L12: a route's, a Claude account's and a box's raw status is read
-  only in the thing's state module", "L12: a client file that reads a route's, a Claude account's or a box's raw status
-  outside the thing's state module is refused, however the field is read; other fields and look-alikes pass", "L12: a
+  More line is refused, however it takes the name", "L12: the raw status of a route, a Claude account, a box and its
+  image, the Agent Vault connection's last test, the setup lines and the Messages switch is read only in the thing's
+  state module", "L12: a client file that reads the raw status of a route, a Claude account, a box, the connection test,
+  the setup lines or the Messages switch outside the thing's state module is refused, however the field is read; other
+  fields and look-alikes pass", "L12: a
   home of a raw field that is one function lets that function read it and refuses every other in its file"

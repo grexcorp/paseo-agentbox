@@ -65,8 +65,9 @@ the tiles' pill is Checking or Unknown, never a plugin's name.
   Messages tab is the way on, the token writable only once done, no plugin's pill while unread"
 - "the token form is writable only where the server takes the token, once Agentbox does the job; elsewhere locked
   with the phase's one sentence"
-- In `test/import-allowlist.test.ts`: "L12: a route's, a Claude account's and a box's raw status is read only in the
-  thing's state module", "L12: a home of a raw field that is one function lets that function read it and refuses every
+- In `test/import-allowlist.test.ts`: "L12: the raw status of a route, a Claude account, a box and its image, the
+  Agent Vault connection's last test, the setup lines and the Messages switch is read only in the thing's state
+  module", "L12: a home of a raw field that is one function lets that function read it and refuses every
   other in its file"
 - "C-4: a status that says the part could not read the document is failed, not off: nothing offered on the card, and it
   is read again"

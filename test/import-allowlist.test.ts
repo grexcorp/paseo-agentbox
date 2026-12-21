@@ -1729,7 +1729,7 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
 // ---- raw status only in its state module ------------------------------------------------------------------------------
 
 /**
- * The raw status of a route, a Claude account and a box: the fields of the RPC answers and settings documents a state
+ * The raw status of a route, a Claude account, a box, the connection test, the setup lines and the Messages switch: the fields of the RPC answers and settings documents a state
  * module turns into the thing's state, each by the shared file and the top-level value its schema stands in, with its
  * homes, the client files (or one function of one, `file:function`) that may read them: the thing's state modules.
  * Every other client file takes the state from them, so no surface decides from the raw status on its own. A field
@@ -1742,6 +1742,12 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
  *   with the box list's store client/box-list.ts).
  * - account: the checks of each account and of each model, and whether a check found numbers and why not
  *   (client/claude-account.ts).
+ * - a box's image: whether it is current (client/box-state.ts, `boxUpdate`), B4.
+ * - the Messages switch: the document's `stage2Enabled` (client/sb-phase.ts, `messagesOn`; and a route's Off in
+ *   client/sb-routes.ts), B3.
+ * - the Agent Vault connection: the last connection test and its steps (client/connection-state.ts), B2.
+ * - the setup lines, Podman and the image among them (client/setup-view.ts, which says them Not ready while the box
+ *   list has no overview, as the box card does; client/setup-read.ts for the poll's pace), B1.
  */
 const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly string[]; homes: readonly string[] }> =
   [
@@ -1914,7 +1920,7 @@ function rawReadsOutside(program: ts.Program, file: ts.SourceFile): string[] {
   return found;
 }
 
-test("L12: a route's, a Claude account's and a box's raw status is read only in the thing's state module", () => {
+test("L12: the raw status of a route, a Claude account, a box and its image, the Agent Vault connection's last test, the setup lines and the Messages switch is read only in the thing's state module", () => {
   const program = clientProgram();
   const files = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
   assert.ok(files.length > 20, String(files.length));
@@ -1924,7 +1930,7 @@ test("L12: a route's, a Claude account's and a box's raw status is read only in 
   );
 });
 
-test("L12: a client file that reads a route's, a Claude account's or a box's raw status outside the thing's state module is refused, however the field is read; other fields and look-alikes pass", () => {
+test("L12: a client file that reads the raw status of a route, a Claude account, a box, the connection test, the setup lines or the Messages switch outside the thing's state module is refused, however the field is read; other fields and look-alikes pass", () => {
   const head =
     'import type { z } from "zod";\n' +
     'import type { JobStatus, PairNotes, listenerStatusRpc } from "../shared/switchboard/rpc";\n' +

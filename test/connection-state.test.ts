@@ -32,7 +32,7 @@ const PROXY_404: ConnectionTestResult = {
   ],
 };
 
-test("B2: after a test that failed at the proxy, the status pill is not Ready but the failure, naming the step, as the test's rows say", () => {
+test("after a test that failed at the proxy, the status pill is not Ready but the failure, naming the step, as the test's rows say", () => {
   const head = connectionState(CONNECTED, null, PROXY_404);
   assert.notEqual(head.pill, "Ready");
   assert.equal(head.tone, "danger");
@@ -78,7 +78,7 @@ const anyCatalog: fc.Arbitrary<CatalogResult | undefined> = fc.option(
   { nil: undefined },
 );
 
-test("B2: one state of the Agent Vault connection: for any service list and last test, the status pill never says Ready while the test's rows say Failed, and a failed test's pill names the step that failed", () => {
+test("one state of the Agent Vault connection: for any service list and last test, the status pill never says Ready while the test's rows say Failed, and a failed test's pill names the step that failed", () => {
   fc.assert(
     fc.property(anyCatalog, fc.option(fc.constant("Cannot reach the daemon")), anyTest, (cat, failed, last) => {
       const head = connectionState(cat, failed, last);

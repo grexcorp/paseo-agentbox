@@ -369,7 +369,7 @@ test("while messages are off, the job pill is the muted Off; while on, Working",
   assert.equal(jobCardView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" }))).pill, null);
 });
 
-test("B3: with Messages between projects off, the job card says Off as its pill does and never Turned on; on, it says on as the switch does", () => {
+test("with Messages between projects off, the job card says Off as its pill does and never Turned on; on, it says on as the switch does", () => {
   const off = jobCardView({ ...ON, stage2Enabled: false }, read(STATUS));
   assert.deepEqual([off.pill?.word, off.hint], ["Off", MESSAGES_TEXTS.job.done.off]);
   assert.doesNotMatch(off.hint, /turned on/i);
@@ -377,7 +377,7 @@ test("B3: with Messages between projects off, the job card says Off as its pill 
   assert.deepEqual([on.pill?.word, on.hint], ["Working", MESSAGES_TEXTS.job.done.on]);
 });
 
-test("B3: one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint say the same, for every document's switch and place of the job and every job status", () => {
+test("one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint say the same, for every document's switch and place of the job and every job status", () => {
   for (const stage2Enabled of [false, true])
     for (const activeIn of ["not-here", "agentbox", null] as const)
       for (const status of [
