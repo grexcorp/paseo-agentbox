@@ -829,8 +829,9 @@ system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME`; when 
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
 which others may write); when the boxes' user cannot read `paseo`,
 `node`, Paseo's server, the box starter or the box command, or pass a folder on the way (in CI a home folder of mode
-750 needed `chmod o+x`); when `--box-command` is given without `--box-starter` (nothing would wrap its starts); when `--preview-base` is a base
-the plugin does not take (the starter's own check, run beforehand; `on` writes it into the starter's arguments); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
+750 needed `chmod o+x`); when `--box-command` is given without `--box-starter` (nothing would wrap its starts);
+when `--preview-base` is a base the plugin does not take (the starter's own check, run beforehand; `on` writes it
+into the starter's arguments); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your
 `PATH`; when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
 sets no `worktrees.root`, or that folder lies in `PASEO_HOME`, also through a link on the way or a second path such

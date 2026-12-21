@@ -399,7 +399,7 @@ STAT
   if [ -n "$preview_base" ]; then
     case "$(preview_base_answer "$here" "$node" "$preview_base")" in
       taken) ;;
-      refused) no "--preview-base is no http or https address of a host alone (no port, path, user or upper case)" ;;
+      refused) no "$PREVIEW_BASE_REFUSED" ;;
       *) no "could not check --preview-base" ;;
     esac
   fi

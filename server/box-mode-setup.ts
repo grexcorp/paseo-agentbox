@@ -1,12 +1,11 @@
 import { readFile, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
+import { BOX_COMMAND_ENV, boxCommandNamed, type BoxCommand, type RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
 import { OWN_FILES } from "./own-files";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { boxHomesFolder, DATA_ROOTS_VAR, PREVIEW_BASE_VAR } from "./podman-boxes";
-import { previewBase } from "../shared/preview-base";
+import { boxHomesFolder, DATA_ROOTS_VAR, PREVIEW_BASE_VAR, previewBaseIn } from "./podman-boxes";
 import { checkProgram } from "./program-check";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
 import {
@@ -112,7 +111,10 @@ export function setupPlan(
   // --box-starter); a box command needs one, as nothing else wraps its starts, and a starter named must be absolute.
   const starterSet = (env[BOX_MODE_STARTER_VAR] ?? "") !== "";
   const starter = absolute(env, BOX_MODE_STARTER_VAR);
-  if (starter === null && (starterSet || facts.boxCommand !== null)) return { ok: false, missing: "starter" };
+  // A box command the daemon names counts, also one its check refuses: the host's way stays the box command's.
+  if (starter === null && (starterSet || facts.boxCommand !== null || boxCommandNamed(env))) {
+    return { ok: false, missing: "starter" };
+  }
   const roots = (env[BOX_MODE_ROOTS_VAR] ?? "").split(":").filter((root) => root !== "");
   if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
   const boxHomes = absolute(env, BOX_MODE_BOX_HOMES_VAR);
@@ -131,7 +133,7 @@ export function setupPlan(
   if (facts.boxCommand !== null) setup.push("--box-command", facts.boxCommand);
   // The base the daemon's boxes use now (`previewBaseIn`); one it refuses the daemon does not use either.
   const base = env[PREVIEW_BASE_VAR];
-  if (base !== undefined && previewBase(base) !== null) setup.push("--preview-base", base);
+  if (base && !previewBaseIn(env).refused) setup.push("--preview-base", base);
   const ownArgs = {
     containerfile: "--box-containerfile",
     claudeSettings: "--box-claude-settings",

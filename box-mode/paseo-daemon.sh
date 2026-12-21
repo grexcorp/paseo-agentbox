@@ -240,7 +240,7 @@ fi
 if [ "$preview_base_given" -eq 1 ]; then
   case "$(preview_base_answer "$here" "$node" "$preview_base")" in
     taken) ;;
-    refused) refuse "Box mode: --preview-base is no http or https address of a host alone (no port, path, user or upper case); nothing was started." ;;
+    refused) refuse "Box mode: $PREVIEW_BASE_REFUSED; nothing was started." ;;
     *) refuse "Box mode could not check --preview-base; nothing was started." ;;
   esac
 fi

@@ -78,6 +78,10 @@ kernel_ready() {
   fi
 }
 
+# Why preview_base_answer refused a base, for the refusals of paseo-daemon.sh and setup.sh. It leaves the value out: it
+# may hold a line break.
+PREVIEW_BASE_REFUSED="--preview-base is no http or https address of a host alone (no port, path, user or upper case)"
+
 # Prints `taken` when the plugin's own rule (shared/preview-base.ts) takes $3 as the base of the built-in boxes' preview
 # addresses, `refused` when not, nothing when the check could not run. $1 is a box-mode/ folder with the plugin's
 # shared/ beside it (the plugin's or LIB's copy), $2 the node to run. The check runs from a copy laid out as in the
