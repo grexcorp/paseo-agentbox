@@ -29,6 +29,7 @@ import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import { OWN_FILES, OwnFiles } from "./own-files";
+import { PROJECT_RULES_VARIABLE, ProjectRules } from "./project-rules";
 import {
   BOX_HOME,
   BOX_HOMES_VAR,
@@ -198,11 +199,17 @@ export class BuiltInBoxes {
   private ports: Promise<unknown> = Promise.resolve();
 
   private readonly own: Pick<OwnFiles, "read">;
+  private readonly projectRules: Pick<ProjectRules, "read">;
 
   constructor(private readonly options: BuiltInBoxesOptions) {
     this.own =
       options.own ??
       new OwnFiles({ command: options.command, daemonEnv: options.daemonEnv, dataDir: options.data.dir });
+    this.projectRules = new ProjectRules({
+      command: options.command,
+      daemonEnv: options.daemonEnv,
+      dataDir: options.data.dir,
+    });
   }
 
   private recordPath(name: string): string {
@@ -481,8 +488,8 @@ export class BuiltInBoxes {
       if (own !== null) return own;
     }
     // The agent rules before anything is made: a box never starts without those the daemon names.
-    const rules = await this.rules(left);
-    if (!Array.isArray(rules)) return rules;
+    const rules = await this.rules(name, left);
+    if (!("mounts" in rules)) return rules;
 
     const worktrees = project === null ? null : await this.worktreesFolder(project);
     const port = await this.port(name, project, worktrees);
@@ -510,7 +517,7 @@ export class BuiltInBoxes {
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
     const paseo = await this.paseoMounts();
-    const readOnly = [...paseo.mounts, ...ca, ...rules];
+    const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
     // The rights step is due from before the box runs, so a creation cut off after `run` leaves it to Set Up Again.
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
@@ -522,6 +529,7 @@ export class BuiltInBoxes {
         home,
         readOnly,
         port,
+        preview: rules.preview,
         previewBase: this.previewBase(),
         seccomp,
         image,
@@ -637,14 +645,14 @@ export class BuiltInBoxes {
     // The copies of the CA and of the agent rules before the box goes: one that fails leaves the box as it was.
     const ca = await this.ca(left);
     if (!Array.isArray(ca)) return ca;
-    const rules = await this.rules(left);
-    if (!Array.isArray(rules)) return rules;
+    const rules = await this.rules(name, left);
+    if (!("mounts" in rules)) return rules;
     // Paseo's worktrees folder as it is now; the record names it once the box mounts it.
     const worktrees = project === null ? null : await this.worktreesFolder(project);
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
     const paseo = await this.paseoMounts();
-    const readOnly = [...paseo.mounts, ...ca, ...rules];
+    const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
     const run = await this.step(
       podmanRunArgv({
         name,
@@ -653,6 +661,7 @@ export class BuiltInBoxes {
         home,
         readOnly,
         port,
+        preview: rules.preview,
         previewBase: this.previewBase(),
         seccomp,
         image,
@@ -972,9 +981,13 @@ export class BuiltInBoxes {
    * The host's agent rules the daemon names (`server/own-files.ts`), each read-only where its agent reads its admin's
    * rules: outside box mode the file itself, in box mode its copy, which a helper container writes now beside the CA's
    * (`copyFolder`). A rules file named that cannot be used ends the job as `ownRules`, so no box starts without the
-   * rules; the log names the variable, the path and why. Never throws.
+   * rules; the log names the variable, the path and why. Then the box's own rules (`server/project-rules.ts`), which
+   * also say whether it gets its preview. Never throws.
    */
-  private async rules(left: Deadline): Promise<ReadOnlyMount[] | RunResult> {
+  private async rules(
+    name: string,
+    left: Deadline,
+  ): Promise<{ mounts: ReadOnlyMount[]; preview: boolean } | RunResult> {
     const { log } = this.options;
     const mounts: ReadOnlyMount[] = [];
     for (const file of ["claudeSettings", "codexRequirements"] as const) {
@@ -998,7 +1011,15 @@ export class BuiltInBoxes {
       if (copy !== null) return copy;
       mounts.push({ source: join(folder, RULES_COPY_FILES[file]), target });
     }
-    return mounts;
+    // The box's own rules after those for every box, which stay (`server/project-rules.ts`).
+    const own = await this.projectRules.read(name, left, this.boxMode ? await this.copyFolder() : null);
+    if (!own.ok) {
+      log(logLine`box: ${outside(PROJECT_RULES_VARIABLE)} ${outside(own.path)} ${own.detail}`);
+      return (
+        own.run ?? { ok: false, kind: "ownRules", reason: logLine`${outside(PROJECT_RULES_VARIABLE)} is not usable` }
+      );
+    }
+    return { mounts: [...mounts, ...own.mounts], preview: own.preview };
   }
 }
 
