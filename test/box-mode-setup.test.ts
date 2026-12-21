@@ -406,20 +406,6 @@ refuses(
   },
 );
 refuses(
-  "without --box-starter, a podman the daemon's PATH does not find",
-  /^Box mode setup: built-in boxes need podman in a folder of the daemon's PATH \(\S+\), and it is \S+; nothing was changed\.$/m,
-  (m, args) => {
-    const standIns = join(m.dir, "stand-ins");
-    const elsewhere = join(m.dir, "podman-bin");
-    mkdirSync(elsewhere);
-    cpSync(join(standIns, "podman"), join(elsewhere, "podman"));
-    rmSync(join(standIns, "podman"));
-    m.env.PATH = `${m.env.PATH}:${elsewhere}`;
-    args.splice(args.indexOf("--box-starter"), 2);
-    return args;
-  },
-);
-refuses(
   "a CLI wrapper folder after Paseo's own paseo in PATH",
   /^Box mode setup: put \S+\/\.local\/bin before \S+ in your PATH, so the CLI wrapper comes before Paseo's paseo; nothing was changed\.$/m,
   (m) => {

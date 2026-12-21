@@ -417,7 +417,7 @@ the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. Without `--box-starter`
 (built-in boxes) the daemon's unit sets no `AGENT_VAULT_BOX_STARTER` and no provider's command is wrapped, the agent
 tools are off all the same, and `off` puts back the same; it then refuses a `--box-command` (nothing would wrap its
-starts) and a `podman` the daemon's `PATH` does not find. It runs only from a folder
+starts). It runs only from a folder
 no one but root and the host user can change, and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
@@ -438,7 +438,6 @@ as the host user with its data.
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box
   mode, in that order", "setup: on without --box-starter writes no box starter into the unit and wraps no
   provider's command; off puts everything back", "setup: a --box-command without --box-starter refuses with its
-  sentence, nothing changed", "setup: without --box-starter, a podman the daemon's PATH does not find refuses with its
   sentence, nothing changed", "setup: on twice changes nothing the second time; off puts everything back, and off twice
   changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there

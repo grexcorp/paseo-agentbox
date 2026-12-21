@@ -809,10 +809,8 @@ old unit stopped); when the file
 system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME`; when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
 which others may write); when the boxes' user cannot read `paseo`,
-`node`, Paseo's server, the box starter (without one, `podman`) or the box command, or pass a folder on the way (in CI
-a home folder of mode 750 needed `chmod o+x`); without `--box-starter`, when `--box-command` is given (nothing would
-wrap its starts) or `podman` lies in no folder of the daemon's `PATH` (the folders of `node` and `paseo`, `/usr/bin`,
-`/bin`), as built-in boxes need it there; when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
+`node`, Paseo's server, the box starter or the box command, or pass a folder on the way (in CI a home folder of mode
+750 needed `chmod o+x`); when `--box-command` is given without `--box-starter` (nothing would wrap its starts); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your
 `PATH`; when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
 sets no `worktrees.root`, or that folder lies in `PASEO_HOME`, also through a link on the way or a second path such
