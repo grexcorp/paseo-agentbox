@@ -12,7 +12,7 @@
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
 #          [--box-starter <starter> [--box-starter-hardened <path>]] [--box-homes <data root>]
 #          [--box-command <box command>] [--box-containerfile <file>] [--box-claude-settings <file>]
-#          [--box-codex-requirements <file>]
+#          [--box-codex-requirements <file>] [--preview-base <base>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -64,6 +64,7 @@ starter=
 starter_hardened=
 box_homes=
 box_command=
+preview_base=
 own_vars=
 owner=
 owner_kind=
@@ -81,6 +82,7 @@ while [ $# -gt 0 ]; do
     --box-starter-hardened) starter_hardened=$2 ;;
     --box-homes) box_homes=$2 ;;
     --box-command) box_command=$2 ;;
+    --preview-base) preview_base=$2 ;;
     --box-containerfile | --box-claude-settings | --box-codex-requirements)
       case "$2" in
         /*) ;;
@@ -269,6 +271,9 @@ if [ -n "$box_command" ]; then
     refuse "Box mode: the box's user cannot run the box command $box_command; nothing was started."
   set -- "$@" AGENT_VAULT_BOX_COMMAND="$box_command"
 fi
+# The base of the built-in boxes' preview addresses paseo-daemon.sh checked, as the plugin reads it
+# (server/podman-boxes.ts, `PREVIEW_BASE_VAR`).
+[ -z "$preview_base" ] || set -- "$@" AGENT_VAULT_PREVIEW_BASE="$preview_base"
 # The host's own Containerfile and agent rules paseo-daemon.sh checked, as the plugin reads them (server/own-files.ts).
 while IFS= read -r own_var; do
   [ -z "$own_var" ] || set -- "$@" "$own_var"

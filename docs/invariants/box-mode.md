@@ -659,3 +659,21 @@ yellow, each naming it, and neither closes a start.
   yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
 - "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no
   other line has it" in `test/boxes.view.test.ts`
+
+### BM30
+
+The base of the built-in boxes' previews (`--preview-base`, docs/setup.md, "Box mode: built-in boxes") reaches the
+daemon as `AGENT_VAULT_PREVIEW_BASE` only when the plugin's own rule takes it (invariant B34), checked as the host user
+before the daemon starts by `box-mode/check-preview-base.mjs` from a copy laid out as in the plugin, so it runs also
+below a `node_modules` folder. A base the rule does not take, one given twice, or a check that cannot run: the starter
+prints one sentence without the value, exits 78 and starts nothing. Without `--preview-base` the daemon gets no such
+variable.
+
+**Test:**
+
+- "starter B91: --preview-base, a base the plugin's rule takes, reaches the daemon's half in the namespace", "starter
+  B91: without --preview-base no base reaches the daemon's half", "starter B91: a --preview-base the plugin's rule
+  does not take refuses the start with its sentence, nothing started", "starter B91: the base is checked also where
+  the plugin lies in a node_modules folder, and a check that cannot run refuses" in `test/box-mode-starter.test.ts`
+- "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
+  box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`

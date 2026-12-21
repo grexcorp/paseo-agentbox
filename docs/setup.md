@@ -136,7 +136,7 @@ works again, without a restart.
 | `name` | The box name: lower-case letters, digits and hyphens, starting with a letter or digit, at most 63 characters |
 | `state` | 1 to 16 lower-case letters, such as `running` or `exited` |
 | `imageCurrent` | `true` or `false`: whether the box runs the newest image |
-| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null`; also `http://127.0.0.1:<port>/` with a [preview port](#built-in-boxes-no-box-command) and nothing after the `/` (a built-in box's preview), no other `http` address |
+| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null`; also `<base>:<port>/` with an `http` [preview base](#built-in-boxes-no-box-command) (`http://127.0.0.1` by default), a preview port and nothing after the `/` (a built-in box's preview), no other `http` address |
 | `role` | At most 64 characters of [plain text](reference.md#plain-text), or `null`; an empty role counts as `null` |
 | `profile` | Optional: the box's profile, a name of the profile list ([Profiles](#profiles)), or `null` for Standard |
 | `memory` | Optional: the box's memory, `"4g"`, `"8g"` or `"10g"`, or `null` for Standard (6 GB) |
@@ -298,10 +298,16 @@ version on; an older Podman refuses it and every build fails.
     proxy's CA file launches get, each only when it is there when the box is made. `paseo.json` gets no mount of its
     own.
   - **Preview.** One port per box from 47100 to 47199, published only on `127.0.0.1` with the same port inside the
-    box, and `PREVIEW_URL=http://127.0.0.1:<port>` in the box. The box keeps its port until *Delete Box* with its
-    chats; all 100 taken, a new box fails as *could not start*. The container carries the port as the label
-    `paseo-agent-vault.preview-port`, and the tab shows `http://127.0.0.1:<port>/` as the box's preview address and
-    opens it while the box runs: the one `http` address it opens ([Security](security.md)).
+    box, and `PREVIEW_URL=<base>:<port>` in the box. The base is `http://127.0.0.1` unless the daemon's environment
+    sets `AGENT_VAULT_PREVIEW_BASE` (in box mode the starter's `--preview-base`, never a setting in the app), for a
+    phone or another computer: `http://` or `https://` and a host name or IPv4 address in lower case, with no port,
+    path or user. The base names an address at which the host itself forwards the port (a reverse proxy, say): the
+    port stays published on `127.0.0.1` alone. A base the plugin does not take leaves the default, with one line in
+    the daemon log at the start. A box made before the base changed keeps its `PREVIEW_URL` until *Set Up Again*.
+    The box keeps its port until *Delete Box* with its chats; all 100 taken, a new box fails as *could not start*.
+    The container carries the port as the label `paseo-agent-vault.preview-port`, and the tab shows `<base>:<port>/`
+    as the box's preview address and opens it while the box runs: the one `http` address it opens
+    ([Security](security.md)).
   - **Chat history.** A link `~/.claude/projects/<folder name>` in your home points at the box's transcripts folder,
     so Paseo shows the history. Where something else is already there (your own history of the folder from before),
     it stays, no link is made, and the daemon log says so. Rewinding a conversation fails in a built-in box outside
@@ -685,6 +691,11 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
   when the CA file lies in a data root or the box homes' folder (a box could have changed it), and when the socket's
   folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
+- **Preview base.** The [preview](#built-in-boxes-no-box-command)'s base reaches the daemon only as the starter's
+  argument `--preview-base <base>`, which it passes on as `AGENT_VAULT_PREVIEW_BASE`. The starter checks it with the
+  plugin's own rule before the daemon starts; one it does not take, or one given twice, is one sentence, exit 78,
+  nothing started. The port stays published on `127.0.0.1` alone: the base names an address at which the host
+  forwards it.
 - **Own Containerfile and agent rules** ([above](#built-in-boxes-own-containerfile-and-agent-rules)) reach the daemon
   only as the starter's arguments `--box-containerfile`, `--box-claude-settings` and `--box-codex-requirements` (also
   `setup.sh on`'s), which it passes on as the three variables; one in the unit's environment reaches nothing. The
