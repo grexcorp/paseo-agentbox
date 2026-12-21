@@ -212,7 +212,7 @@ jobs:
         run: >-
           node scripts/box-mode-dev-paseo.mjs && node --import tsx --test --test-reporter=spec
           --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs
-          --test-reporter-destination=stdout 'test/box-mode/portscript*.test.ts'
+          --test-reporter-destination=stdout 'test/box-mode/portscript*.test.ts' test/box-mode/project-code.test.ts
       - name: The version of a failed run, as an annotation
         if: failure()
         env:

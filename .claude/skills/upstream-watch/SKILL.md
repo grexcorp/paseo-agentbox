@@ -542,9 +542,10 @@ Box mode's patch is also checked every night, without a run of this skill: CI's 
 (`.github/workflows/ci.yml`) installs Paseo's newest stable release and newest nightly of `@getpaseo/server` and
 `@getpaseo/cli`, runs `scripts/paseo-patch-check.mjs` on it (every anchor of `box-mode/apply-patch.mjs` fits, each name of its `ONLY`
 stands only where it may: `portScript` in the allocator, one terminal manager, two runs of a worktree command; the
-patched allocator's sha256 is in `box-mode/allocator-sha256.txt`), then the patch's tests
-`test/box-mode/portscript*.test.ts` against it (not yet BM32's in `test/box-mode/project-code.test.ts`). It is a warning, not a gate: no pull request waits for it. A red
-run names the version and the cause in an annotation; a run of this skill on that version then decides:
+patched allocator's sha256 is in `box-mode/allocator-sha256.txt`), then the patch's tests against it:
+`test/box-mode/portscript*.test.ts` (behind a wrap) and `test/box-mode/project-code.test.ts` (without one, BM32's
+among them). It is a warning, not a gate: no pull request waits for it. A red run names the version and the cause
+in an annotation; a run of this skill on that version then decides:
 
 - a moved anchor: adapt the anchor in `box-mode/apply-patch.mjs` to the new code, in a pull request that names the
   version;
