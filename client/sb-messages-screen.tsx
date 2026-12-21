@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Switch, View } from "react-native";
+import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
@@ -8,6 +8,7 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsSelect,
+  SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc } from "../shared/switchboard/rpc";
@@ -190,19 +191,12 @@ function Messages({ theme }: PluginSurfaceProps) {
       {header}
       <JobCard view={card} busy={writing} onAction={act} theme={theme} />
       <AttentionCard theme={theme} lines="strong" tone="neutral">
-        <LineRow
+        <SettingsSwitch
           label={MESSAGES_TEXTS.switch.label}
           hint={toggle.hint}
-          theme={theme}
-          end={
-            <Switch
-              value={toggle.on}
-              disabled={locked}
-              accessibilityLabel={MESSAGES_TEXTS.switch.label}
-              trackColor={{ true: theme.colors.accent }}
-              onValueChange={(on) => write((doc) => setMessagesOn(doc, on))}
-            />
-          }
+          value={toggle.on}
+          disabled={locked}
+          onValueChange={(on) => write((doc) => setMessagesOn(doc, on))}
         />
       </AttentionCard>
       <SettingsSection title={MESSAGES_TEXTS.checklistTitle}>
