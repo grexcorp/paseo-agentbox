@@ -684,9 +684,9 @@ its own `TMPDIR` the daemon fell back to `/tmp/paseo-<uid>`, with the uid it see
 is the same number (often 1001, the second user of a machine), a Paseo of yours may have made that folder first, and
 every terminal and port script of the daemon failed ("... is owned by uid 0, not 1001").
 
-The starter prints one sentence, exits 78 and starts nothing when that folder exists but is a link, no folder, not
-the boxes' user's or not mode 700 (remove it; no Paseo makes that name), or when its path leaves no room for the
-socket. The folder stays after the daemon stops; `/tmp` is emptied at the next boot.
+When a folder of that name is not the boxes' user's with mode 700 (invariant BM31), the starter leaves it as it is,
+gives the daemon a new folder from `mktemp` instead and says so in its log. The folder stays after the daemon stops;
+`/tmp` is emptied at the next boot.
 
 `TMPDIR` is a path of the host. Built-in boxes get only the variables they name; a starter of your own that passes
 the daemon's whole environment into a box should leave `TMPDIR` out.

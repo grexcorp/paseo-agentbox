@@ -250,15 +250,21 @@ git_roots=$roots
 # terminal worker puts its socket in PASEO_HOME, else, when the path is too long for a socket, in
 # `$TMPDIR/paseo-<uid>`, and only then in `/tmp/paseo-<uid>`: with the uid the daemon sees here, which a Paseo of a host
 # user with the same uid may have made first (uid 0 here), and the worker refuses a folder not its own. No Paseo of the
-# host makes this name; a folder of that name the box's uid does not own is refused, never changed.
+# host makes this name. A folder of that name the box's uid does not own with mode 700 is left as it is, and so is a
+# name too long for the socket (`$tmp/paseo-<uid>/tw-<16 hex>-<pid, up to 7 digits>-<uuid>.sock` within 107 bytes):
+# the daemon gets a new folder of the box's uid from mktemp instead, whose name no one can take first.
 host_uid=$(awk '$1 == 0 { print $2 }' /proc/self/uid_map)
 tmp=/tmp/pb-$host_uid-$uid
-# The longest socket path there: `$tmp/paseo-<uid>/tw-<16 hex>-<pid, up to 7 digits>-<uuid>.sock` within 107 bytes.
-[ $((${#tmp} + ${#uid} + 77)) -le 107 ] ||
-  refuse "Box mode: $tmp, the daemon's temporary folder, is too long for the terminal worker's socket; nothing was started."
-setpriv --reuid "$uid" --regid "$gid" --clear-groups mkdir -m 700 -- "$tmp" 2>/dev/null || true
-[ ! -L "$tmp" ] && [ -d "$tmp" ] && [ "$(stat -c %u:%a -- "$tmp")" = "$uid:700" ] ||
-  refuse "Box mode: $tmp, the daemon's temporary folder, is not a folder of the box's user with mode 700 (remove it); nothing was started."
+if [ $((${#tmp} + ${#uid} + 77)) -le 107 ]; then
+  setpriv --reuid "$uid" --regid "$gid" --clear-groups mkdir -m 700 -- "$tmp" 2>/dev/null || true
+fi
+if [ $((${#tmp} + ${#uid} + 77)) -gt 107 ] || [ -L "$tmp" ] || [ ! -d "$tmp" ] ||
+  [ "$(stat -c %u:%a -- "$tmp")" != "$uid:700" ]; then
+  stable=$tmp
+  tmp=$(setpriv --reuid "$uid" --regid "$gid" --clear-groups mktemp -d /tmp/pb-XXXXXX) ||
+    refuse "Box mode could not make the daemon's temporary folder in /tmp; nothing was started."
+  echo "Box mode: $stable is not a folder of the box's user with mode 700, or too long; the daemon's temporary folder is $tmp." >&2
+fi
 
 # CONTAINER_HOST reaches the daemon and every child it starts: their podman talks to the host user's service over the
 # socket (podman runs remote when it is set). HOME is PASEO_HOME, the box's uid's own, which no box mounts (box mode's

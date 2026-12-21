@@ -187,6 +187,7 @@ const TERMINAL_SOCKET_BYTES = "/terminal-worker/sock/tw-".length + 16 + 1 + 7 + 
 function homeFolder(long = false): string {
   if (long) {
     const home = mkdtempSync(join(tmpdir(), `h${"l".repeat(60)}`));
+    // Too long even with a pid of one digit, 6 bytes shorter than the 7 counted.
     assert.ok(Buffer.byteLength(home) + TERMINAL_SOCKET_BYTES - 6 > 107, `PASEO_HOME ${home} is not long enough`);
     return home;
   }
