@@ -5,10 +5,10 @@ import { BOX_TEXTS } from "./boxes-texts";
 import type { Known, KnownState } from "./known";
 
 /*
- * A box's one state: its dot and its word, decided here from the box list (and the actions this tab sent) and nowhere
- * else. The Boxes tab's rows (`boxesView`) and the Connections tab's projects (`connectionsModel`, its list and map)
- * take it from here, so a box shows the same dot and word on both tabs, also while the list loads (being read on
- * both) or can't be read (unreadable on both).
+ * A box's one state: its dot and its word, and whether its image is old (`boxUpdate`), decided here from the box list
+ * (and the actions this tab sent) and nowhere else. The Boxes tab's rows (`boxesView`) and the Connections tab's
+ * projects (`connectionsModel`, its list and map) take it from here, so a box shows the same dot and word on both tabs,
+ * also while the list loads (being read on both) or can't be read (unreadable on both).
  */
 
 export type Dot = "on" | "off" | "bad" | "busy";
@@ -66,6 +66,14 @@ export function boxRuns(box: Box): boolean {
   return box.state === "running";
 }
 
+/**
+ * Whether a box runs an older image than this plugin version builds: its row's Update pill and the Version fact under
+ * More both say it from here, so neither reads the box list's field on its own.
+ */
+export function boxUpdate(box: Box): boolean {
+  return !box.imageCurrent;
+}
+
 /** A box's own state as Podman reports it, shown as a fact under More. */
 export function boxStateFact(box: Box): string {
   return box.state;
@@ -83,6 +91,15 @@ export function boxLine(box: Box | null, busy: BoxAction | null): BoxLine | null
 export function boxListState(answer: Known<BoxesResult>): KnownState | "none" {
   if (answer.state !== "read") return answer.state;
   return answer.value.available ? "read" : "none";
+}
+
+/**
+ * Whether the host shows no box overview: the list can't be read, or Podman did not answer. The box card says so and
+ * the setup lines Podman and Box image say it too (`setupView`), from this one rule.
+ */
+export function noBoxOverview(answer: Known<BoxesResult>): boolean {
+  const state = boxListState(answer);
+  return state === "failed" || state === "none";
 }
 
 /**

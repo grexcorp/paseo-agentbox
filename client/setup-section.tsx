@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { copyText, ExternalLink, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
-import type { SetupResult } from "../shared/rpc";
+import type { BoxesResult, SetupResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Known } from "./known";
 import { setupView, type SetupRowView } from "./setup-view";
@@ -16,6 +16,7 @@ import { AttentionCard, Button, FoldingSection, StatusPill } from "./visuals";
 
 export function SetupSection({
   answer,
+  list,
   building,
   settingUp,
   theme,
@@ -23,15 +24,18 @@ export function SetupSection({
   onSetUpBoxMode,
 }: {
   answer: Known<SetupResult>;
+  /** The box list as the box card reads it: while it has no overview, the Podman and image lines say so too. */
+  list: Known<BoxesResult>;
   building: boolean;
   /** Whether box mode's setup call is under way. */
   settingUp: boolean;
   theme: PluginTheme;
   onBuild(): void;
-  onSetUpBoxMode(): void;
+  /** Opens the box mode dialog with the service the setup stops (`boxModeUnit`). */
+  onSetUpBoxMode(unit: string | null): void;
 }) {
   const toast = useToast();
-  const view = setupView(answer, building, settingUp);
+  const view = setupView(answer, list, building, settingUp);
   /** Folded or opened by hand; until then folded only while every line is green. */
   const [open, setOpen] = useState<boolean | null>(null);
   const collapsed = open === null ? view.folded : !open;
@@ -58,7 +62,13 @@ export function SetupSection({
           {report !== null ? <Button kind="plain" label={words.copyReport} onPress={copy} theme={theme} /> : null}
         </SettingsRow>
         {view.rows.map((row) => (
-          <SetupRow key={row.key} row={row} theme={theme} onBuild={onBuild} onSetUpBoxMode={onSetUpBoxMode} />
+          <SetupRow
+            key={row.key}
+            row={row}
+            theme={theme}
+            onBuild={onBuild}
+            onSetUpBoxMode={() => onSetUpBoxMode(view.boxModeUnit)}
+          />
         ))}
       </AttentionCard>
     </FoldingSection>

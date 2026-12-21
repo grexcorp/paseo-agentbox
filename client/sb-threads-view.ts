@@ -218,9 +218,9 @@ export interface ThreadsView {
 function noteOf(document: Known<Settings>, status: Known<JobRead>): ThreadsView["note"] {
   if (document.state !== "read") return document.state === "reading" ? PHASE_TEXTS.reading : PHASE_TEXTS.unread;
   const values = document.value;
-  const note = phaseView(values, status).note;
+  const { note, messagesOn } = phaseView(values, status);
   if (note !== null) return note;
-  return values.stage2Enabled ? null : PHASE_TEXTS.messagesOff;
+  return messagesOn ? null : PHASE_TEXTS.messagesOff;
 }
 
 /** The threads screen as `input` shows it. It only reads, so it shows the same whoever does the job. */

@@ -275,15 +275,12 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       />
       <SetupSection
         answer={setup.answer}
+        list={answer}
         building={imageSent}
         settingUp={boxModeSent}
         theme={theme}
         onBuild={() => setDialog({ kind: "image" })}
-        onSetUpBoxMode={() => {
-          const line =
-            setup.answer.state === "read" ? setup.answer.value.lines.find((l) => l.check === "boxMode") : null;
-          setDialog({ kind: "boxMode", unit: line?.daemonUnit ?? null });
-        }}
+        onSetUpBoxMode={(unit) => setDialog({ kind: "boxMode", unit })}
       />
       {image !== null ? <ImageLine line={image} theme={theme} onBuild={() => setDialog({ kind: "image" })} /> : null}
       {view.groupsNotice !== null ? (
@@ -566,6 +563,7 @@ function Row({
           {row.state !== null || row.hint !== null ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
               {row.state !== null ? <StateLine word={row.state.word} dot={row.state.dot} theme={theme} /> : null}
+              {row.update !== null ? <StatusPill tone="warning" label={row.update} theme={theme} /> : null}
               {row.hint !== null ? (
                 <Words theme={theme} size="small" line="small" style={{ color: quietText }}>
                   {row.hint}

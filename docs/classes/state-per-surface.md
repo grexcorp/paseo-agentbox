@@ -27,12 +27,24 @@ the port from a port not bound yet or refused keys.
 A test over every phase collects every string of Connections, the job's card, the listener's line and the refused
 writes and fails on one naming Switchboard; a parsed source check fails on a literal naming Switchboard outside a short
 list of tables.
-The raw status of each thing is read only in its state modules, so no surface can decide from it on its own: where
-the job is in `client/sb-phase.ts` (and `jobKnown` in `client/sb-job-reads.ts`, which turns the part's answer into a
-`Known`), a route's listener and the notes on its rule in `client/sb-routes.ts` and `client/sb-route-reads.ts`, the
-box list's jobs and a box's state in `client/box-state.ts` and `client/box-list.ts`, an account's checks in
-`client/claude-account.ts`. The import allowlist (L12, `RAW_FIELDS`) fails on a read of such a field anywhere else,
-however it is written.
+The raw status of each thing is read only in its state modules, so no surface can decide from it on its own: where the
+job is in `client/sb-phase.ts` (and `jobKnown` in `client/sb-job-reads.ts`, which turns the part's answer into a
+`Known`), a route's listener and the notes on its rule in `client/sb-routes.ts` and `client/sb-route-reads.ts`, the box
+list's jobs and a box's state in `client/box-state.ts` and `client/box-list.ts`, an account's checks in
+`client/claude-account.ts`, a box's image in `client/box-state.ts`, the Messages switch in `client/sb-phase.ts`, the
+last connection test in `client/connection-state.ts`, the setup lines in `client/setup-view.ts` (and
+`client/setup-read.ts` for the poll's pace). The import allowlist (L12, `RAW_FIELDS`) fails on a read of such a field
+anywhere else, however it is written.
+Four more things have one source each: whether a box runs an older image is `boxUpdate` in `client/box-state.ts`, which
+the row's Update pill and More's Version fact both take; the switch Messages between projects is the phase's
+`messagesOn` (`phaseView`), which the job card's sentence and pill, the switch and its hint, the checklist, the tile,
+the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the
+card never says on beside the pill Off; the Agent Vault connection's state is `connectionState` in
+`client/connection-state.ts`, from the service list and the last connection test, which the page's status pill and the
+Overview's tile take beside the test's rows (`testView`), so a failed test turns the pill to the failed step; and while
+the box list has no overview (`noBoxOverview` in `client/box-state.ts`, the box card's rule), `setupView` says the setup
+lines Podman and Box image Not ready with the card's sentence (`noBoxOverview` in the setup's sentences), never OK from
+the daemon's earlier read. The daemon's own reads of Podman stay apart: they judge starts, not the tab.
 The document itself names no plugin for a job that is not here: `activeIn` is `agentbox`, `not-here` or not set
 (SB1).
 What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
@@ -57,9 +69,20 @@ whose pill says At limit or Problem, or one Running low while another says Has r
   of Switchboard: Connections (list, map, pills, sheet), the job card, the listener's line and every refused write, in
   every phase", "MT1: a text names Switchboard only in the listed tables of the app, the shared messages code and the
   part's texts; a server refusal or a Connections file never does" (`test/sb-messages-view.test.ts`)
-- L12: "L12: a route's, a Claude account's and a box's raw status is read only in the thing's state module", "L12: a
-  client file that reads a route's, a Claude account's or a box's raw status outside the thing's state module is
-  refused, however the field is read; other fields and look-alikes pass" (`test/import-allowlist.test.ts`)
+- L12: "L12: the raw status of a route, a Claude account, a box and its image, the Agent Vault connection's last test,
+  the setup lines and the Messages switch is read only in the thing's state module", "L12: a client file that reads the
+  raw status of a route, a Claude account, a box, the connection test, the setup lines or the Messages switch outside
+  the thing's state module is refused, however the field is read; other fields and look-alikes pass"
+  (`test/import-allowlist.test.ts`)
+- "one image state per box: its row's Update pill and the Version fact under More say the same, for every box, job
+  and action sent", "one state of Podman and the box image on the Boxes tab: wherever the card says No box
+  overview, neither setup line says OK, and each says the card's sentence; elsewhere each line is as the daemon judged
+  it" (`test/boxes.view.test.ts`)
+- "one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint
+  say the same, for every document's switch and place of the job and every job status" (`test/sb-messages-view.test.ts`)
+- "one state of the Agent Vault connection: for any service list and last test, the status pill never says Ready
+  while the test's rows say Failed, and a failed test's pill names the step that failed"
+  (`test/connection-state.test.ts`)
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
   word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show
   yet" (`test/box-state.test.ts`)

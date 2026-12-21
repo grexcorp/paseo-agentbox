@@ -339,21 +339,37 @@ test("a deletion cut off between the two files leaves nothing that logs in", asy
   await again();
 });
 
-test("a pair stored before there was a fingerprint is still used", async () => {
+test("a pair without a fingerprint is not used, and says so", async () => {
+  // A save writes the fingerprint first and a deletion removes it last, so a pair without one
+  // comes only from data of the old package.
   const { h, stop, dataDir, open } = start();
   const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await stop();
   rmSync(join(dataDir, "credentials", "fingerprint"));
+  mock.loginAttempts = 0;
+  const logs: string[] = [];
   const again = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv: builtInEnv(),
-    log: boundChecked(() => {}),
+    log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,
   });
   await settle(200);
-  assert.ok((await open())?.AGENT_VAULT_PROXY);
+
+  assert.equal((await open())?.AGENT_VAULT_PROXY, undefined, "no session from a pair without a fingerprint");
+  const catalog = await h.rpc("agentbox.catalog", { refresh: true });
+  assert.match(catalog.error ?? "", /The stored client ID and secret do not belong together; store them again/);
+  const test = await h.rpc("agentbox.test-connection", {});
+  const step = test.steps.find((s: { id: string }) => s.id === "credentials");
+  assert.equal(step.status, "failed");
+  assert.match(step.detail, /do not belong together; store them again/);
+  const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.match(status.lastError?.message ?? "", /do not belong together; store them again/, "the panel says so");
+  assert.equal(mock.loginAttempts, 0, "no login with a pair without a fingerprint");
+  const text = JSON.stringify([catalog, test, status, await h.rpc("agentbox.credentials", {})]) + logs.join("\n");
+  for (const secret of [CLIENT_SECRET, CLIENT_ID]) assert.ok(!text.includes(secret), "nothing secret shown");
   await again();
 });
 

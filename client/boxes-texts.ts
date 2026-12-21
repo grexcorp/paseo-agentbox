@@ -10,6 +10,7 @@ import {
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX } from "../shared/boxes";
+import { SETUP_SENTENCES } from "../shared/setup-checklist";
 import type { StarterLine } from "../shared/rpc";
 import { asWritten } from "./ui-texts";
 
@@ -46,7 +47,8 @@ export const BOX_TEXTS = {
   tab: "Boxes",
   loading: "Reading the box list",
   noOverview: "No box overview on this host",
-  noOverviewHint: "Podman is not on the daemon's PATH, or it did not answer; the daemon log says which.",
+  /** The card's sentence, which the setup lines Podman and Box image say too while there is no overview. */
+  noOverviewHint: SETUP_SENTENCES.noBoxOverview,
   /**
    * The line about the box starter (the plugin's own), by `BoxesResult.starter`: what the boxes protect on this
    * computer in plain words first, the reason behind it as the hint.
@@ -165,6 +167,8 @@ export const BOX_TEXTS = {
   },
   upToDate: "Up to date",
   updateAvailable: "Update available: set the box up again to get it",
+  /** The small pill in a box's row while it runs an older image; More says what to do. */
+  updatePill: "Update",
   setUp: "Set Up Again…",
   remove: "Delete Box…",
   sharedNoDelete: "The shared box can't be deleted: other projects need it.",

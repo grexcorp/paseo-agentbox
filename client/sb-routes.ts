@@ -24,19 +24,19 @@ export type ListenerStatus = z.output<typeof listenerStatusRpc.output>;
  * address and port were set), since the part applies a saved change a moment later; a failed bind the part tries
  * again until it binds (`retrying`, `bindRetried`); or not listening, as the document asks or for a reason that lasts
  * until something is changed (`settled`), which the answer's line names. The one comparison the checklist, the
- * routes and the reading again go by. `jobHere`: whether the document gives the job to the plugin here.
+ * routes and the reading again go by. `asked`: whether the document asks this plugin for a listener, the job here and
+ * messages on (`phaseView`'s `settingsWritable` and `messagesOn`).
  */
 export type ListenerFit = "matches" | "moving" | "retrying" | "settled";
 
 export function listenerFit(
-  values: Pick<Settings, "stage2Enabled" | "listenAddress" | "listenPort">,
+  values: Pick<Settings, "listenAddress" | "listenPort">,
   listener: ListenerStatus,
-  jobHere: boolean,
+  on: boolean,
 ): ListenerFit {
   if (listener.state === "pending") return "moving";
   const { listenAddress, listenPort } = values;
-  const asked =
-    jobHere && values.stage2Enabled && listenAddress !== null && listenAddress !== "" && listenPort !== null;
+  const asked = on && listenAddress !== null && listenAddress !== "" && listenPort !== null;
   if (listener.state === "listening")
     return asked && listener.address === listenAddress && listener.port === listenPort ? "matches" : "moving";
   if (!asked) return "settled";
@@ -172,6 +172,8 @@ interface RouteReads {
    * document's writes are taken, when each route says its own state.
    */
   away: PhaseRoute | null;
+  /** Whether messages are on, as the phase reads the switch (`messagesOn`). */
+  messagesOn: boolean;
   listener: Known<ListenerStatus>;
   notes: Known<readonly string[]>;
   /**
@@ -232,7 +234,7 @@ function routeState(
   const notWorking = (reason: string): RouteState => said("not-working", reason);
   const { away } = reads;
   if (away !== null) return away.key === "off" ? said("off", away.reason) : waiting(away.key, "jobStatus");
-  if (!values.stage2Enabled) return said("off", R.off);
+  if (!reads.messagesOn) return said("off", R.off);
   const { fromProject, toProject } = rule;
   if (fromProject === toProject && !sameProjectAllowed(values, fromProject)) return notWorking(R.within);
   if (pairs.pairRule(fromProject, toProject) === null) {
@@ -293,7 +295,7 @@ export interface Route {
 export function routes(inputs: RouteInputs): Route[] {
   const { messages, vault } = inputs;
   const nameOf = inputs.nameOf ?? ((id: string) => id);
-  const away = phaseView(messages, inputs.jobStatus).routes;
+  const { routes: away, messagesOn } = phaseView(messages, inputs.jobStatus);
   const services: Known<RouteServices> =
     vault.state === "read" ? { state: "read", value: { vault: vault.value, nameOf } } : vault;
   const pairs = new PairIndex(messages);
@@ -301,7 +303,12 @@ export function routes(inputs: RouteInputs): Route[] {
   return [...routeRules(messages)].map(([key, rule]) => ({
     key,
     rule,
-    state: routeState(messages, rule, { away, listener: inputs.listener, notes: notesFor(rule), services }, pairs),
+    state: routeState(
+      messages,
+      rule,
+      { away, messagesOn, listener: inputs.listener, notes: notesFor(rule), services },
+      pairs,
+    ),
   }));
 }
 

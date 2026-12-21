@@ -212,21 +212,23 @@ jobs:
         run: >-
           node scripts/box-mode-dev-paseo.mjs && node --import tsx --test --test-reporter=spec
           --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs
-          --test-reporter-destination=stdout 'test/box-mode/portscript*.test.ts'
+          --test-reporter-destination=stdout 'test/box-mode/portscript*.test.ts' test/box-mode/project-code.test.ts
       - name: The version of a failed run, as an annotation
         if: failure()
         env:
           TAG: ${{ matrix.tag }}
         run: echo "::error title=Paseo $TAG ${PASEO_VERSION:-not found}::the nightly check of box mode's patch failed on Paseo's newest $TAG (${PASEO_VERSION:-its version not found}), see the step that failed"
 
-  # The whole suite three times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
-  # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.
-  # Not on pull requests: a red round there is rarely the pull request's fault, and every merge would wait for it.
-  # It runs on each push to main and every night; CONTRIBUTING.md says what a red run on main becomes.
+  # The whole suite in rounds, each with a new seed: CONTRIBUTING.md (top) says why and where the seed comes from;
+  # docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure. The number of rounds is
+  # set here and only here: one on each push to main, so a red round shows a few minutes after the merge, and five
+  # every night, when nobody waits for it. Not on pull requests: a red round there is rarely the pull request's
+  # fault, and every merge would wait for it. CONTRIBUTING.md says what a red run on main becomes.
   stress:
     if: github.event_name == 'push' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A round takes five to six minutes on the runner (2026-12-21: three rounds 15.6 minutes median, 18.3 at most).
+    timeout-minutes: ${{ github.event_name == 'schedule' && 40 || 15 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -236,5 +238,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm run setup
-      - name: The whole suite with a new seed, three times
-        run: scripts/seed-sweep.sh 3
+      - name: The whole suite with a new seed, once per round
+        env:
+          ROUNDS: ${{ github.event_name == 'schedule' && 5 || 1 }}
+        run: scripts/seed-sweep.sh "$ROUNDS"
