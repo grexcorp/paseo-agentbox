@@ -12,8 +12,9 @@ use services without ever holding a token.
 ## The idea
 
 - **One box per project.** Each project runs in its own container, with its own file system and its own network
-  namespace. An agent can install what it needs without changing the host or another project. Without such boxes,
-  agents of different projects can read each other, and the per-project assignment is no boundary
+  namespace. An agent can install what it needs without changing the host or another project. Unless each project runs
+  in its own box or as its own user, agents of different projects can read each other, and the per-project assignment
+  is no boundary
   ([Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
 - **No real tokens in a box.** An egress proxy,
   [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview), adds them to
@@ -49,7 +50,7 @@ flowchart LR
 ## Get started
 
 You need Paseo 0.21.0 or later with plugins switched on, and an Infisical Agent Vault project with a running proxy.
-For boxes, rootless Podman on the host. Install *Agentbox* from the plugin store in Paseo, then
+For the built-in boxes, rootless Podman on the host. Install *Agentbox* from the plugin store in Paseo, then
 follow [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md).
 
 ## Documentation
