@@ -13,6 +13,10 @@
   and `AGENT_VAULT_PREVIEW_BASE`) and its own process, never from settings; a missing one is named in the line. With
   built-in boxes no box starter is needed; a box command needs one. Every provider Paseo can start is passed as
   `--provider`, so none runs in box mode without the wrap (Setup, "Box mode: set up from the app").
+- Box mode: `setup.sh on` without `--box-starter` refuses, before it changes anything, when `podman` lies in no folder
+  of the `PATH` the daemon gets in box mode (box mode's `bin/`, the folders of `node` and `paseo`, `/usr/bin`, `/bin`),
+  naming that `PATH` and where `podman` lies; before, it turned box mode on and the setup checklist refused every start.
+  The boxes' user must also read the `podman` the daemon finds (Setup, "Box mode: set up and back"; invariant BM21).
 - Built-in boxes: the host's admin can add packages and the agents' rules to every built-in box, named only in the
   daemon's environment (in box mode as the starter's arguments): `AGENT_VAULT_BOX_CONTAINERFILE` builds a second
   image on the plugin's, `AGENT_VAULT_BOX_CLAUDE_SETTINGS` and `AGENT_VAULT_BOX_CODEX_REQUIREMENTS` are mounted

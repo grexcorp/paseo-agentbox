@@ -828,8 +828,12 @@ old unit stopped); when the file
 system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME`; when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
 which others may write); when the boxes' user cannot read `paseo`,
-`node`, Paseo's server, the box starter or the box command, or pass a folder on the way (in CI a home folder of mode
-750 needed `chmod o+x`); when `--box-command` is given without `--box-starter` (nothing would wrap its starts);
+`node`, Paseo's server, the box starter or the box command (without a box starter: the `podman` the daemon finds), or
+pass a folder on the way (in CI a home folder of mode 750 needed `chmod o+x`); when `--box-command` is given without
+`--box-starter` (nothing would wrap its starts); when, without `--box-starter`, no folder of the `PATH` the daemon
+gets in box mode (box mode's `bin/`, the folders of `node` and `paseo`, `/usr/bin`, `/bin`) holds `podman`, naming
+that `PATH` and where your `podman` lies, such as `/usr/local/bin` (the plugin would wrap no start, and the setup
+checklist would refuse every start until `off`: so `on` refuses rather than warns);
 when `--preview-base` is a base the plugin does not take (the starter's own check, run beforehand; `on` writes it
 into the starter's arguments); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your
