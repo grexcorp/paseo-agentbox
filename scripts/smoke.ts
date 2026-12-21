@@ -16,6 +16,7 @@ import { join } from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { bundleLoader, compilePackage } from "./paseo-compiler.mjs";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../test/mock-infisical";
+import { nodeFolder, podmanFolder } from "../test/box-fixtures";
 
 type Handler = (payload: any, context: any) => Promise<any>;
 
@@ -133,8 +134,15 @@ function createHost(documents: Record<string, Record<string, unknown>>) {
         archive: missing("workspace archive"),
       }),
     },
-    projects: { list: async () => ({ requestId: "r", projects: [] }) },
+    projects: {
+      list: async () => ({
+        requestId: "r",
+        projects: [{ projectId: "prj-a", projectDisplayName: "Alpha", projectRootPath: "/projects/a" }],
+      }),
+    },
     providers: { snapshot: async () => ({ requestId: "r", entries: [] }) },
+    // Paseo's agent tools off for every provider, as the setup checklist wants them behind the box.
+    config: { get: async () => ({ requestId: "r", config: { tools: { enabled: false } } }) },
     agents: {
       list: async () => ({
         requestId: "r",
@@ -290,12 +298,11 @@ try {
   ];
   // The plugin's data folder and the daemon's environment it reads, kept away from this machine's Paseo.
   process.env.PASEO_HOME = join(folder, "paseo-home");
-  // A box command and no starter: the mode "box command, no wrap", so nothing is wrapped and no box is made. Without
-  // starter and box command the plugin is in built-in mode, where the setup checklist closes every start on a machine
-  // without Podman (server/setup-checklist.ts) and starts each agent in a box on one with it. The command is never
-  // run: only the session opens here.
-  process.env.AGENTBOX_BOX_COMMAND = "/nonexistent/agentbox-box-command";
-  delete process.env.AGENTBOX_BOX_STARTER;
+  // Built-in mode, the one mode there is, on the stand-in for Podman (test/fixtures/podman.mjs): each agent starts in
+  // its project's box, made on its first start. Its runtime folder and home are the smoke's own, never this machine's.
+  process.env.PATH = `${podmanFolder()}:${nodeFolder()}`;
+  process.env.XDG_RUNTIME_DIR = await mkdtemp(join(folder, "run-"));
+  process.env.HOME = await mkdtemp(join(folder, "home-"));
   capture(process.stdout);
   capture(process.stderr);
 

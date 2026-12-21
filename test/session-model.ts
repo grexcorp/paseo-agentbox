@@ -921,15 +921,17 @@ export class World {
       short,
     };
     this.launches.push(rec);
+    // Every start runs in its project's box, so it starts in its project's folder (`workspace` places it there).
+    const cwd = `/projects/${rec.project}`;
     const [hook, request] =
       kind === "agent"
-        ? ["agent.open.before", openRequest({ agentId: `agent-${n}`, workspaceId: ws })]
+        ? ["agent.open.before", openRequest({ agentId: `agent-${n}`, workspaceId: ws, cwd })]
         : kind === "terminal"
           ? [
               "terminal.create.before",
               {
                 workspaceId: ws,
-                cwd: "/",
+                cwd,
                 source: "client",
                 name: null,
                 command: null,
@@ -938,7 +940,7 @@ export class World {
                 env: {},
               },
             ]
-          : ["command.run.before", { workspaceId: ws, cwd: "/", purpose: "setup", command: "true", env: {} }];
+          : ["command.run.before", { workspaceId: ws, cwd, purpose: "setup", command: "true", env: {} }];
     // The hook asks for its time limit before its first wait.
     this.launching = rec;
     const running = this.h.runHook(hook as string, { request });
