@@ -48,6 +48,8 @@ export interface Host {
   /** The port the daemon listens on, old and in box mode. */
   port: number;
   oldUnit: string;
+  /** The old unit's TMPDIR, where its daemon's terminal worker makes the folder for its socket. */
+  workerTmp: string;
 }
 
 export const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });
@@ -216,14 +218,22 @@ export function prepareHost(name: string): Host {
     mode: 0o755,
   });
 
-  // The old unit: the daemon as the host user.
+  // The old unit: the daemon as the host user. Paseo starts its terminal worker with the daemon, as on a real host:
+  // PASEO_HOME here is too long for the worker's socket, so the worker makes its folder in TMPDIR, a fresh folder short
+  // enough, never in a `/tmp/paseo-<uid>` that another run or test may hold.
   const oldUnit = `${name}-old-${process.pid}.service`;
+  const workerTmp = mkdtempSync(join(tmpdir(), "t"));
+  assert.ok(
+    Buffer.byteLength(join(workerTmp, `paseo-${process.getuid?.()}`)) + TERMINAL_SOCKET_FILE_BYTES <= 107,
+    `TMPDIR ${workerTmp} of the old unit leaves Paseo's terminal worker no room for its socket: set TMPDIR to a shorter folder`,
+  );
   mkdirSync(unitDir, { recursive: true });
   writeFileSync(
     join(unitDir, oldUnit),
     [
       "[Service]",
       `Environment=PATH=${dirname(process.execPath)}:/usr/bin:/bin`,
+      `Environment=TMPDIR=${workerTmp}`,
       `ExecStart=${paseo} daemon run --home ${paseoHome}`,
       "",
       "[Install]",
@@ -234,7 +244,21 @@ export function prepareHost(name: string): Host {
   assert.equal(systemctl("daemon-reload").status, 0);
   const started = systemctl("enable", "--now", oldUnit);
   assert.equal(started.status, 0, started.stderr);
-  return { base, user, paseoHome, projects, project, boxHomes, paseo, starter, credential, results, port, oldUnit };
+  return {
+    base,
+    user,
+    paseoHome,
+    projects,
+    project,
+    boxHomes,
+    paseo,
+    starter,
+    credential,
+    results,
+    port,
+    oldUnit,
+    workerTmp,
+  };
 }
 
 /** Takes `host` back (off, if box mode is still on) and removes it with its old unit. */
@@ -244,4 +268,36 @@ export function removeHost(host: Host): void {
   rmSync(join(unitDir, host.oldUnit), { force: true });
   systemctl("daemon-reload");
   spawnSync("podman", ["unshare", "rm", "-rf", host.base]);
+  rmSync(host.workerTmp, { recursive: true, force: true });
+}
+
+/** `/<terminal worker socket's file>` in its folder: `tw-<16 hex>-<pid, up to 7 digits>-<uuid>.sock`. */
+const TERMINAL_SOCKET_FILE_BYTES = "/tw-".length + 16 + 1 + 7 + 1 + 36 + ".sock".length;
+
+/**
+ * The pids of the terminal workers that run in the old unit's cgroup from PASEO_HOME's copy, as Paseo starts them
+ * (`<copy>/terminal-worker.mjs --paseo-terminal-worker <record id>`), once at least one runs.
+ */
+export async function oldUnitWorkers(host: Host): Promise<string[]> {
+  let workers: string[] = [];
+  await until(
+    () => {
+      const group = systemctl("show", host.oldUnit, "--property=ControlGroup", "--value").stdout.trim();
+      const procs =
+        group === "" ? "" : sh("find", [`/sys/fs/cgroup${group}`, "-name", "cgroup.procs", "-exec", "cat", "{}", "+"]);
+      workers = procs.split("\n").filter((pid) => {
+        try {
+          const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+          const marker = argv.indexOf("--paseo-terminal-worker");
+          return marker > 0 && argv[marker - 1]!.startsWith(join(host.paseoHome, "terminal-worker") + "/");
+        } catch {
+          return false;
+        }
+      });
+      return workers.length > 0;
+    },
+    "Paseo's terminal worker runs in the old unit",
+    { timeoutMs: ANSWER_MS, everyMs: 500 },
+  );
+  return workers;
 }
