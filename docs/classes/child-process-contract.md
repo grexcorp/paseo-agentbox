@@ -34,6 +34,6 @@ check found, without a shell, with only the box runner's variables and the named
   before, on the lifetime's clock: both runners" (`test/child-run.test.ts`)
 - B4, B23, B26 (the program check before each start, `server/program-check.ts`), PC2, PC3, PC8 (Paseo's CLI through
   that check)
-- LG3 (`test/plugin.test.ts`)
+- LG3 (`test/shipped.tree.test.ts`)
 - SC5 (`test/sb-rules.test.ts`)
 - PC1, PC6 (`test/sb-paseo-cli.test.ts`)

@@ -118,7 +118,7 @@ Cases it closed: the two runners' allowlist filters, output caps and group kills
 
 **Test:**
 
-- "PC7: one module starts paseo, names the program and makes its argv"
+- "PC7: one module starts paseo, names the program and makes its argv" (`test/shipped.tree.test.ts`)
 
 ### PC8
 

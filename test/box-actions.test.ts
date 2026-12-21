@@ -7,22 +7,13 @@ import fc from "fast-check";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, type RunResult } from "../server/box-command";
 import { createPlugin } from "../server/plugin";
-import {
-  BOX_ACTIONS,
-  BOX_JOB_FAILURES,
-  boxActionArgv,
-  NO_BOX,
-  STOPPED_WITH_PLUGIN,
-  type BoxAction,
-  type BoxJob,
-} from "../shared/box-actions";
+import { BOX_ACTIONS, boxActionArgv, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import { builtInBoxesFor, nodeFolder, podmanFolder } from "./box-fixtures";
 import { createHarness, until, waitAsLongAgain, boundChecked, alive } from "./harness";
 import { manualClock } from "./manual-clock";
-import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
 import { Lifetime } from "../server/lifetime";
 
@@ -179,46 +170,6 @@ test("B11: examples", () => {
     new Proxy({ action: "rm", name: "web-shop" }, { ownKeys: fail }),
   ]) {
     assert.equal(argv(input), null);
-  }
-});
-
-test("B13: one module starts Podman for the box list and the actions, with the builder's argv", () => {
-  const files = shippedSources();
-  const where = (pattern: RegExp) =>
-    files
-      .filter(([, text]) => pattern.test(text))
-      .map(([file]) => file)
-      .sort();
-  // Only this module and the runner of Paseo's CLI, which starts only `paseo` (PC7), use server/child-run.ts, where
-  // every program starts: LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule.
-  // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the
-  // builder too, only whether it accepts a request; no client file touches an argv.
-  assert.deepEqual(where(/as (unknown as )?BoxActionArgv/), ["shared/box-actions.ts"]);
-  assert.deepEqual(where(/\bboxActionArgv\(/), [
-    "client/boxes-view.ts",
-    "server/box-actions.ts",
-    "shared/box-actions.ts",
-  ]);
-  assert.deepEqual(
-    files
-      .filter(([file, text]) => file.startsWith("client/") && /\.argv\b|BoxActionArgv/.test(text))
-      .map(([file]) => file),
-    [],
-  );
-  // The runner is asked by the list (with the fixed list argv) and the jobs (with the builder's argv); the list argv
-  // is made only next to the runner.
-  assert.deepEqual(where(/\.run\(\s*BOX_LIST_ARGV/), ["server/box-source.ts"]);
-  assert.deepEqual(where(/\.run\(\s*plan\.argv/), ["server/box-actions.ts"]);
-  assert.deepEqual(where(/\[\s*"ls",\s*"--json"\s*\]/), ["server/box-command.ts"]);
-  assert.deepEqual(where(/\bnew BoxCommand\(/), ["server/plugin.ts"]);
-});
-
-test("the fixed reasons also used as log text are each written once in the sources", () => {
-  const files = shippedSources();
-  for (const reason of [STOPPED_WITH_PLUGIN]) {
-    assert.ok((BOX_JOB_FAILURES as readonly string[]).includes(reason), reason);
-    const uses = files.flatMap(([file, text]) => (text.match(new RegExp(`["\`]${reason}`, "g")) ?? []).map(() => file));
-    assert.deepEqual(uses, ["shared/box-actions.ts"], reason);
   }
 });
 

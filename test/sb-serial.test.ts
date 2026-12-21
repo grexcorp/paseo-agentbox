@@ -9,7 +9,7 @@ import { propertyOptions } from "./property";
 const params = propertyOptions({ seed: 119, numRuns: 200 });
 
 /** Lets every promise callback queued so far run, a few rounds deep. */
-async function settle(): Promise<void> {
+async function drainTicks(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
@@ -28,15 +28,15 @@ test("serial queue: work for one key runs one after another, different keys side
   const a1 = queue.run("a", work("a1"));
   const a2 = queue.run("a", work("a2"));
   const b1 = queue.run("b", work("b1"));
-  await settle();
+  await drainTicks();
   assert.deepEqual(events, ["start a1", "start b1"]);
   gates.get("a1")!();
-  await settle();
+  await drainTicks();
   assert.deepEqual(events, ["start a1", "start b1", "end a1", "start a2"]);
   gates.get("b1")!();
   gates.get("a2")!();
   assert.deepEqual(await Promise.all([a1, a2, b1]), ["a1", "a2", "b1"]);
-  await settle();
+  await drainTicks();
   assert.equal(queue.size(), 0);
 });
 
@@ -46,12 +46,12 @@ test("serial queue: a failed piece of work fails its own call only, the next for
   const next = queue.run("a", () => Promise.resolve("after"));
   await assert.rejects(failed, /boom/);
   assert.equal(await next, "after");
-  await settle();
+  await drainTicks();
   assert.equal(queue.size(), 0);
 
   const alone = queue.run("b", () => Promise.reject(new Error("alone")));
   await assert.rejects(alone, /alone/);
-  await settle();
+  await drainTicks();
   assert.equal(queue.size(), 0);
 });
 
@@ -85,7 +85,7 @@ test("serial queue: for any keys and outcomes, each key's work runs in order wit
             [...order].sort((x, y) => x - y),
           );
         }
-        await settle();
+        await drainTicks();
         assert.equal(queue.size(), 0, `keys left after ${jobs.length} jobs`);
       },
     ),

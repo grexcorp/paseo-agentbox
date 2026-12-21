@@ -1,0 +1,245 @@
+// The tree checks over the client's code, read file by file (`sourcesIn`, a listing of client/): the actions only as
+// the view model's requests (B18), plain text and openPreview (B9), nothing of the groups on the action path (G7), one
+// hook for the box list (N12), one home per text, changes of several steps through allOrNone, the one composition of
+// a project's list (A8), no SVG. Each reads every file of a folder, so `npm run test:touched` runs this file beside
+// every change (CONTRIBUTING.md, "Where tests live").
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+import { nodesIn, parseSource, printed } from "./source-code";
+import { ROOT, sourcesIn } from "./sources";
+
+test("B18: the screen sends an action only as a request the view model made, through one call", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  const files = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
+  const where = (pattern: RegExp) =>
+    files
+      .filter(([, code]) => pattern.test(code))
+      .map(([f]) => f)
+      .sort();
+  // Only the view model makes the request type.
+  assert.deepEqual(where(/as (unknown as )?TabRequest\b/), ["boxes-view.ts"]);
+  // The action call is made in the screen, once, with a parameter of that type.
+  assert.deepEqual(where(/\bboxActionRpc\b/), ["boxes-screen.tsx"]);
+  const screen = readFileSync(join(dir, "boxes-screen.tsx"), "utf8");
+  assert.equal(screen.match(/useRpc\(boxActionRpc\)/g)?.length, 1);
+  assert.equal(screen.match(/\bact\(/g)?.length, 1);
+  assert.match(screen, /\(request: TabRequest\)[^]*?\bact\(request\)/);
+  // The view model makes requests in one function, which checks each with the daemon's builder.
+  const view = readFileSync(join(dir, "boxes-view.ts"), "utf8");
+  const maker = view.match(/\nfunction request\([^]*?\n\}/)?.[0] ?? "";
+  assert.match(maker, /boxActionArgv\(/);
+  assert.equal(view.match(/as (unknown as )?TabRequest\b/g)?.length, 1);
+  assert.match(maker, /as (unknown as )?TabRequest\b/);
+  // The screen hands on only a request a view-model object holds: a main button's, a dialog's or the name check's.
+  const sent = [...screen.matchAll(/\bsend\(([^)]*)\)/g)].map((m) => m[1]).filter((arg) => !/: TabRequest$/.test(arg!));
+  assert.deepEqual([...new Set(sent)].sort(), ["check.request", "dialog.request", "r", "row.main.request"]);
+  assert.match(screen, /send: \(r: TabRequest\) => void send\(r\)/);
+  // The tab has no select: nothing chosen in a list can make a request.
+  assert.doesNotMatch(screen, /<SettingsSelect\b/);
+});
+
+test("B9: box fields are shown as plain text only, and links open only through openPreview", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  const files = [...readdirSync(dir).map((f) => join(dir, f)), join(import.meta.dirname, "..", "index.client.tsx")];
+  for (const file of files) {
+    const code = readFileSync(file, "utf8");
+    assert.doesNotMatch(code, /dangerouslySetInnerHTML|WebView|innerHTML|Linking\.openURL|react-native-markdown/, file);
+    // The one way the plugin opens a link: handed to openPreview, never called with an address of its own.
+    assert.doesNotMatch(code, /openExternalUrl\(/, file);
+  }
+  assert.match(readFileSync(join(dir, "boxes-screen.tsx"), "utf8"), /openPreview\([^,]+, openExternalUrl\)/);
+});
+
+test("G7: nothing on the box action path reads the groups; the daemon only registers their document", () => {
+  const root = join(import.meta.dirname, "..");
+  const read = (file: string) => readFileSync(join(root, file), "utf8");
+  // The groups' modules make no request and know no action.
+  for (const file of ["shared/box-groups.ts", "client/box-groups-dialogs.ts"]) {
+    assert.doesNotMatch(read(file), /box-actions|TabRequest|boxActionArgv|boxActionRpc/, file);
+  }
+  // The action path imports nothing of the groups.
+  for (const file of [
+    "shared/box-actions.ts",
+    "server/box-actions.ts",
+    "server/box-command.ts",
+    "server/box-source.ts",
+    "shared/rpc.ts",
+  ]) {
+    assert.doesNotMatch(read(file), /box-groups|memberOf|groupOf/, file);
+  }
+  // On the daemon only the plugin's setup names the groups, to register their document.
+  const server = sourcesIn(["server"])
+    .filter(([, text]) => /box-groups/.test(text))
+    .map(([file]) => file);
+  assert.deepEqual(server, [join("server", "plugin.ts")]);
+  const plugin = read("server/plugin.ts");
+  assert.deepEqual(plugin.match(/\bboxGroups\w*/g), ["boxGroupsDefinition", "boxGroupsDefinition"]);
+  assert.match(plugin, /registerSettings\(boxGroupsDefinition\)/);
+  // The tab's one maker of requests and its one sender take nothing from the groups.
+  const view = read("client/boxes-view.ts");
+  const maker = view.match(/function request\([^]*?\n\}/)?.[0] ?? "";
+  assert.ok(maker.length > 0);
+  assert.doesNotMatch(maker, /group|saved|memberOf/i);
+  const screen = read("client/boxes-screen.tsx");
+  const sender = screen.match(/async function send\([^]*?\n {2}\}/)?.[0] ?? "";
+  assert.ok(sender.length > 0);
+  assert.doesNotMatch(sender, /group|saved|memberOf/i);
+});
+
+test("both tabs read the box list through one hook: one query, one key, one pace, one answer", () => {
+  const dir = join(import.meta.dirname, "..", "client");
+  const files = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
+  const where = (pattern: RegExp) =>
+    files
+      .filter(([, code]) => pattern.test(code))
+      .map(([f]) => f)
+      .sort();
+  assert.deepEqual(where(/useRpc\(boxesRpc\)/), ["box-list.ts"]);
+  assert.deepEqual(where(/useQuery\(\{\s*queryKey: BOXES_KEY/), ["box-list.ts"]);
+  assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
+});
+
+test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {
+  const literals = (file: string) =>
+    [...readFileSync(join(ROOT, file), "utf8").matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]);
+  const files = sourcesIn(["client", "shared"]).map(([file]) => file);
+  const writing = (pattern: RegExp) => files.filter((f) => literals(f).some((t) => pattern.test(t)));
+  assert.deepEqual(writing(/^"Add an account"$/i), ["shared/claude-texts.ts"]);
+  // The tile takes the tab's title from its one home, SETTINGS_TABS.
+  assert.deepEqual(
+    writing(/^"Claude accounts"$/).filter((f) => f.startsWith("client/connections-")),
+    [],
+  );
+  assert.equal(literals("client/connections-texts.ts").filter((t) => t === '"Services"').length, 1);
+  assert.match(readFileSync(join(ROOT, "client/claude-screen.tsx"), "utf8"), /label=\{ADD_ACCOUNT\}/);
+});
+
+/**
+ * The functions (and top levels) of a source that call more than one change of the groups, each as
+ * "line: the changes it calls". A step passed to `allOrNone` is a function of its own; a local
+ * function or arrow that calls a change counts as a change where it is called. Steps run another
+ * way (functions of one change each, applied by `reduce`) are not found.
+ */
+function severalChanges(file: string, source: string, changes: readonly string[]): string[] {
+  const code = parseSource(file, source);
+  const scopes: ts.Node[] = [code];
+  const helpers = new Map<string, ts.Node>();
+  const collect = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node)) {
+      scopes.push(node);
+      if (ts.isFunctionDeclaration(node) && node.name !== undefined) helpers.set(node.name.text, node);
+      if (ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name))
+        helpers.set(node.parent.name.text, node);
+    }
+    ts.forEachChild(node, collect);
+  };
+  collect(code);
+  const callsIn = (scope: ts.Node, names: ReadonlySet<string>): string[] => {
+    const found: string[] = [];
+    const walk = (node: ts.Node): void => {
+      if (node !== scope && ts.isFunctionLike(node)) return;
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && names.has(node.expression.text))
+        found.push(node.expression.text);
+      ts.forEachChild(node, walk);
+    };
+    walk(scope);
+    return found;
+  };
+  const names = new Set(changes);
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const [name, helper] of helpers) {
+      if (names.has(name) || callsIn(helper, names).length === 0) continue;
+      names.add(name);
+      grown = true;
+    }
+  }
+  return scopes.flatMap((scope) => {
+    const calls = callsIn(scope, names);
+    return calls.length < 2
+      ? []
+      : [`${code.getLineAndCharacterOfPosition(scope.getStart()).line + 1}: ${calls.join(", ")}`];
+  });
+}
+
+test("a change of several steps is built with allOrNone: outside shared/box-groups.ts, no function in client/ or shared/ calls more than one change of the groups", () => {
+  const root = join(import.meta.dirname, "..");
+  const shared = readFileSync(join(root, "shared", "box-groups.ts"), "utf8");
+  // Every change: an exported function from a document to a document.
+  const changes = [...shared.matchAll(/export function (\w+)\(doc: BoxGroups\b[^)]*\): BoxGroups\b/g)].map(
+    (m) => m[1]!,
+  );
+  assert.deepEqual([...changes].sort(), ["addGroup", "deleteGroup", "moveKey", "renameGroup", "renameGroups"]);
+  const found = (body: string) =>
+    severalChanges("shape.ts", `const change = (latest: BoxGroups) => {\n${body}\n};`, changes);
+  // The check finds both changes made in part in client/box-groups-view.ts before allOrNone (main at 58812f3).
+  const before = readFileSync(join(root, "test", "fixtures", "box-groups-view-58812f3.ts.txt"), "utf8");
+  assert.deepEqual(severalChanges("client/box-groups-view.ts", before, changes), [
+    "109: moveKey, moveKey, addGroup",
+    "180: renameGroups, addGroup",
+  ]);
+  // It finds the usual shapes: nested, through a name (with a type, through a condition), through a local helper.
+  assert.equal(found("return moveKey(addGroup(latest, name, id), key, id);").length, 1);
+  assert.equal(found("const made = addGroup(latest, name, id);\nreturn moveKey(made, key, id);").length, 1);
+  assert.equal(found("const made: BoxGroups = addGroup(latest, name, id);\nreturn moveKey(made, key, id);").length, 1);
+  assert.equal(
+    found(
+      "const renamed = renames.size === 0 ? latest : renameGroups(latest, renames);\nreturn adding ? addGroup(renamed, text, newGroupId(renamed)) : renamed;",
+    ).length,
+    1,
+  );
+  assert.equal(
+    found("const add = (d: BoxGroups) => addGroup(d, name, id);\nreturn moveKey(add(latest), key, id);").length,
+    1,
+  );
+  assert.equal(
+    found("function add(d: BoxGroups) { return addGroup(d, name, id); }\nreturn moveKey(add(latest), key, id);").length,
+    1,
+  );
+  // A step of allOrNone made of two changes is found too; allOrNone's steps of one change each pass.
+  assert.equal(found("return allOrNone((d) => moveKey(addGroup(d, name, id), key, id))(latest);").length, 1);
+  assert.deepEqual(found("return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);"), []);
+  const files = sourcesIn(["client", "shared"]);
+  assert.ok(
+    files.some(([f]) => f === "client/box-groups-dialogs.ts") && files.some(([f]) => f === "client/boxes-screen.tsx"),
+  );
+  for (const [file, source] of files.filter(([f]) => f !== "shared/box-groups.ts")) {
+    assert.deepEqual(severalChanges(file, source, changes), [], file);
+  }
+});
+
+test("A8: one composition: a client file switches a service on only through switchServiceOn (the picker) or addSingleService, calls setSingleService only to switch one off, and setAssignment only to drop a project's own list (null); a list made from the one a project has goes through changeProjectList", () => {
+  const calls = (name: string) =>
+    sourcesIn(["client"]).flatMap(([file, code]) =>
+      nodesIn(parseSource(file, code))
+        .filter(
+          (n): n is ts.CallExpression =>
+            ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name,
+        )
+        .map((call): [string, string[]] => [file, call.arguments.map(printed)]),
+    );
+  assert.deepEqual(
+    calls("setSingleService").map(([file, args]) => [file, args[2]]),
+    [["client/bundle-picker.tsx", "false"]],
+  );
+  assert.deepEqual(
+    calls("switchServiceOn").map(([file]) => file),
+    ["client/bundle-picker.tsx"],
+  );
+  // The sheet's write, and its preview, which tries the write on the document as read.
+  assert.deepEqual(
+    new Set(calls("addSingleService").map(([file]) => file)),
+    new Set(["client/connections-sheet.tsx", "client/connections-sheet-view.ts"]),
+  );
+  assert.deepEqual(new Set(calls("setAssignment").map(([, args]) => args[2])), new Set(["null"]));
+  assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));
+});
+
+test("the lines are no SVG, nor anything else in the client: no file of client/ names it, by text, so a comment fails too", () => {
+  const dir = join(ROOT, "client");
+  for (const file of readdirSync(dir))
+    assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
+});

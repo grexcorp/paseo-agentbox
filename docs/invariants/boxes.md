@@ -127,7 +127,7 @@ directly).
 
 - "B9: a preview shows only as an address safePreview keeps, also when the answer bypassed the schema"
 - "B9: a preview opens only as the address safePreview gives, checked again right before opening"
-- "B9: box fields are shown as plain text only, and links open only through openPreview"
+- "B9: box fields are shown as plain text only, and links open only through openPreview" (`test/client.tree.test.ts`)
 
 ### B10
 
@@ -186,6 +186,7 @@ No setting reaches the program or its arguments.
 **Test:**
 
 - "B13: one module starts Podman for the box list and the actions, with the builder's argv"
+  (`test/shipped.tree.test.ts`)
 
 ### B14
 
@@ -254,6 +255,7 @@ has no select that could send one.
 **Test:**
 
 - "B18: the screen sends an action only as a request the view model made, through one call"
+  (`test/client.tree.test.ts`)
 
 ### B19
 

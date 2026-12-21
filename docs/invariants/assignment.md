@@ -121,7 +121,7 @@ picker) or `addSingleService` (the sheet's write and its preview, which tries th
   of the list, and no write when the project has it already"
 - "A8: one composition: a client file switches a service on only through switchServiceOn (the picker) or
   addSingleService, calls setSingleService only to switch one off, and setAssignment only to drop a project's own list
-  (null); a list made from the one a project has goes through changeProjectList"
+  (null); a list made from the one a project has goes through changeProjectList" (`test/client.tree.test.ts`)
 
 ### A9
 

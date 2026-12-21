@@ -2,7 +2,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { join } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
 import { Lifetime } from "../server/lifetime";
@@ -25,13 +25,12 @@ import { settingsDefinition as messagesDefinition } from "../shared/switchboard/
 import type { CheckAnswer } from "../shared/claude-model";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import type { Settings } from "../shared/settings";
-import { programOf } from "./client-program";
+import { programOf } from "./program-of";
 import { paseoFixture } from "./box-fixtures";
 import { createHarness, openRequest, until, boundChecked, checkPastBound, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
-import { nodesIn } from "./source-code";
-import { ROOT, sourcesIn } from "./sources";
+import { ROOT } from "./sources";
 
 /*
  * Invariants RB1-RB4: every request Paseo makes of the plugin (an RPC, a usage read, a hook with all of the
@@ -1061,85 +1060,5 @@ test("RB3: a waiting agent whose opening again never answers gives up after its 
       line.includes("agent ag1 could go on with Claude account b but could not be opened again and told to"),
     ),
     `the first one's failure is logged: ${logs.join(" | ")}`,
-  );
-});
-
-/** The calls that register with Paseo for a request: they belong only on the `PluginHost` of server/stop.ts. */
-const REGISTRATIONS = ["handle", "addHook"];
-const STOP = join(ROOT, "server", "stop.ts");
-
-/**
- * Every place in the server's code (index.server.ts, server/ and shared/, and `held` files) where a registration
- * of `REGISTRATIONS` is reached on anything but the `PluginHost` of server/stop.ts: as a property (`x.handle`,
- * `x["handle"]`) or by destructuring (`const { handle } = x`). server/stop.ts itself is the choke point.
- */
-function registrationsOffHost(held: ReadonlyMap<string, string> = new Map()): string[] {
-  const roots = [
-    join(ROOT, "index.server.ts"),
-    ...sourcesIn(["server", "shared"]).map(([path]) => join(ROOT, path)),
-  ].filter((f) => /\.tsx?$/.test(f));
-  const program = programOf([...roots, ...held.keys()], held);
-  const checker = program.getTypeChecker();
-  const ours = new Set([...roots, ...held.keys()]);
-  const found: string[] = [];
-  for (const file of program.getSourceFiles()) {
-    if (!ours.has(file.fileName) || file.fileName === STOP) continue;
-    for (const node of nodesIn(file)) {
-      let name: string | undefined;
-      let receiver: ts.Node | undefined;
-      if (ts.isPropertyAccessExpression(node)) [name, receiver] = [node.name.text, node.expression];
-      else if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
-        [name, receiver] = [node.argumentExpression.text, node.expression];
-      else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
-        const key = node.propertyName ?? node.name;
-        name = ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : undefined;
-        receiver = node.parent;
-      }
-      if (name === undefined || receiver === undefined || !REGISTRATIONS.includes(name)) continue;
-      const type = checker.getTypeAtLocation(receiver);
-      const symbol = type.aliasSymbol ?? type.getSymbol();
-      if (
-        symbol?.name === "PluginHost" &&
-        symbol.declarations?.some((d: ts.Declaration) => d.getSourceFile().fileName === STOP)
-      )
-        continue;
-      const { line } = file.getLineAndCharacterOfPosition(node.getStart());
-      found.push(`${relative(ROOT, file.fileName)}:${line + 1}: ${name} on ${checker.typeToString(type)}`);
-    }
-  }
-  return found;
-}
-
-test("RB4: RPCs and hooks are registered only on the PluginHost of server/stop.ts, where every one gets its budget", () => {
-  assert.deepEqual(registrationsOffHost(), []);
-});
-
-test("RB4: the source check finds a registration on Paseo's own context, as a call, by key and by destructuring", () => {
-  const file = join(ROOT, "server", "held-registration.ts");
-  const held = new Map([
-    [
-      file,
-      [
-        'import type { PluginServerContext } from "@getpaseo/plugin/server";',
-        'import type { PluginHost } from "./stop";',
-        "export function register(server: PluginServerContext, host: PluginHost) {",
-        '  server.addHook("agent.turn.after", async () => undefined);',
-        '  const late = server["handle"];',
-        "  const { addHook, handle: answer } = server;",
-        '  host.addHook("agent.turn.after", async () => undefined);',
-        "  const { handle } = host;",
-        "  return [late, addHook, answer, handle];",
-        "}",
-      ].join("\n"),
-    ],
-  ]);
-  assert.deepEqual(
-    registrationsOffHost(held).map((line) => line.replace(/ on .*/, "")),
-    [
-      "server/held-registration.ts:4: addHook",
-      "server/held-registration.ts:5: handle",
-      "server/held-registration.ts:6: addHook",
-      "server/held-registration.ts:6: handle",
-    ],
   );
 });

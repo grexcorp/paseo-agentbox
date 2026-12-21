@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import ts from "typescript";
 import {
   addSingleService,
   switchServiceOn,
@@ -25,8 +24,6 @@ import { MAX_PREFER_ROWS, names, pickerView } from "../client/bundle-picker-view
 import { assignedServices, setAssignment, settingsSchema as vaultSettingsSchema } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
 import { nth } from "./harness";
-import { nodesIn, parseSource, printed } from "./source-code";
-import { sourcesIn } from "./sources";
 import { propertyOptions } from "./property";
 
 /*
@@ -900,31 +897,4 @@ test("A8: Add the Service (the Connections tab) is the picker's switch-on applie
     }),
     params,
   );
-});
-
-test("A8: one composition: a client file switches a service on only through switchServiceOn (the picker) or addSingleService, calls setSingleService only to switch one off, and setAssignment only to drop a project's own list (null); a list made from the one a project has goes through changeProjectList", () => {
-  const calls = (name: string) =>
-    sourcesIn(["client"]).flatMap(([file, code]) =>
-      nodesIn(parseSource(file, code))
-        .filter(
-          (n): n is ts.CallExpression =>
-            ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name,
-        )
-        .map((call): [string, string[]] => [file, call.arguments.map(printed)]),
-    );
-  assert.deepEqual(
-    calls("setSingleService").map(([file, args]) => [file, args[2]]),
-    [["client/bundle-picker.tsx", "false"]],
-  );
-  assert.deepEqual(
-    calls("switchServiceOn").map(([file]) => file),
-    ["client/bundle-picker.tsx"],
-  );
-  // The sheet's write, and its preview, which tries the write on the document as read.
-  assert.deepEqual(
-    new Set(calls("addSingleService").map(([file]) => file)),
-    new Set(["client/connections-sheet.tsx", "client/connections-sheet-view.ts"]),
-  );
-  assert.deepEqual(new Set(calls("setAssignment").map(([, args]) => args[2])), new Set(["null"]));
-  assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));
 });
