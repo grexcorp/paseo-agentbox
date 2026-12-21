@@ -114,6 +114,7 @@ const planFacts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   unit: "paseo.service",
   systemdRun: true,
   boxCommand: null,
+  refusedBoxCommand: null,
   providers: [],
   ...over,
 });
@@ -192,11 +193,12 @@ test("the setup's argv: the first value missing instead, a relative path counted
     setupPlan(planFacts({ daemonEnv: without(BOX_MODE_STARTER_VAR), boxCommand: "/usr/local/bin/box" })),
     { ok: false, missing: "starter" },
   );
-  // A box command named but refused (here not absolute) still is the host's way: no setup without a starter.
-  assert.deepEqual(
-    setupPlan(planFacts({ daemonEnv: { ...without(BOX_MODE_STARTER_VAR), AGENT_VAULT_BOX_COMMAND: "bin/box" } })),
-    { ok: false, missing: "starter" },
-  );
+  // A box command named but refused (here not absolute) is named, also without a starter: setting one would not help.
+  assert.deepEqual(setupPlan(planFacts({ daemonEnv: without(BOX_MODE_STARTER_VAR), refusedBoxCommand: "bin/box" })), {
+    ok: false,
+    missing: "boxCommand",
+    boxCommand: "bin/box",
+  });
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: without(BOX_MODE_ROOTS_VAR) })), { ok: false, missing: "roots" });
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_ROOTS_VAR]: "/srv/a:srv/b" } })), {
     ok: false,
@@ -209,6 +211,15 @@ test("the setup's argv: the first value missing instead, a relative path counted
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_STARTER_VAR]: "box-enter" } })), {
     ok: false,
     missing: "starter",
+  });
+});
+
+test("the setup's argv: a box command the program check refuses is refused with a starter too, never left out", () => {
+  // The program check refused it, so the plan gets no box command; the daemon's environment still names one.
+  assert.deepEqual(setupPlan(planFacts({ refusedBoxCommand: "bin/box" })), {
+    ok: false,
+    missing: "boxCommand",
+    boxCommand: "bin/box",
   });
 });
 
@@ -475,6 +486,21 @@ test("seam 1: a provider ID the line cannot hold (empty, or longer than its fiel
   h.providers.splice(0, 1, { provider: `${"x".repeat(250)} y`, launchWrap: true });
   assert.equal((await boxModeLine(h))?.provider, "x".repeat(200));
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+});
+
+test("seam 1: a box command the program check refuses, with a box starter: no button, and the line names it", async (t) => {
+  const host = readyHost();
+  host.env.AGENT_VAULT_BOX_COMMAND = "bin/box";
+  const { h } = start(t, host);
+  assert.deepEqual(await boxModeLine(h), {
+    check: "boxMode",
+    light: "yellow",
+    reason: "boxModeBoxCommandRefused",
+    closes: false,
+    boxCommand: "bin/box",
+  });
+  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.equal(started(host), null);
 });
 
 test("seam 1: a host with built-in boxes (no box starter) gets the button, which passes no --box-starter and the daemon's preview base", async (t) => {

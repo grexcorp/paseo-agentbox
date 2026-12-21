@@ -2609,6 +2609,18 @@ test("the setup checklist: the box mode line names the provider whose ID the set
   assert.equal(row?.setUpBoxMode, null);
 });
 
+test("the setup checklist: the box mode line names the box command the program check refuses, after its sentence", () => {
+  const line: SetupLine = { ...setupLine("boxMode", "yellow", "boxModeBoxCommandRefused"), boxCommand: "bin/box" };
+  const row = setupView(setupRead([line]), false).rows[0];
+  assert.equal(row?.sentence, `${SETUP_SENTENCES.boxModeBoxCommandRefused} ${BOX_TEXTS.setup.boxCommand("bin/box")}`);
+  assert.match(row?.sentence ?? "", /bin\/box/);
+  assert.equal(
+    row?.pill.tone,
+    setupView(setupRead([setupLine("boxMode", "yellow", "boxModeOff")]), false).rows[0]?.pill.tone,
+  );
+  assert.equal(row?.setUpBoxMode, null);
+});
+
 test("the box mode dialog says what box mode is, that Paseo restarts, and links how to go back", () => {
   const B = BOX_TEXTS.setup.boxMode;
   const dialog = boxModeDialog("paseo.service");

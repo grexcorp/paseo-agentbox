@@ -33,6 +33,7 @@ import {
   BOX_MODE_STARTER_VAR,
   LEAST_PODMAN,
   SETUP_ANCHORS,
+  SETUP_BOX_COMMAND_MAX,
   SETUP_CHECKS,
   SETUP_SENTENCES,
   setupCloses,
@@ -232,8 +233,10 @@ const factsArb = fc.record<SetupFacts>({
         "boxHomes",
         "providers",
         "provider",
+        "boxCommand",
       ),
       provider: fc.option(fc.constantFrom("opencode", "acp:my agent"), { nil: null }),
+      boxCommand: fc.option(fc.constantFrom("bin/box", "box"), { nil: null }),
       unit: fc.constantFrom<SetupUnitState>(null, "running", "failed"),
       daemonUnit: fc.option(fc.constantFrom("paseo.service", "pm2-u.service"), { nil: null }),
     }),
@@ -403,6 +406,7 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   kernel: KERNEL_READY,
   missing: null,
   provider: null,
+  boxCommand: null,
   unit: null,
   daemonUnit: "paseo.service",
   ...over,
@@ -451,6 +455,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
     providers: /provider list/,
     provider: /provider Paseo can start/,
+    boxCommand: /box command the daemon's unit names is not an absolute path/,
   };
   for (const [missing, names] of Object.entries(vars) as [BoxModeMissing, RegExp | null][]) {
     const judged = judgeBoxMode(off({ missing }));
@@ -460,8 +465,26 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
   }
   assert.equal(
     new Set(Object.keys(vars).map((m) => judgeBoxMode(off({ missing: m as BoxModeMissing })).reason)).size,
-    10,
+    11,
   );
+});
+
+test("box mode: a box command the program check refuses is yellow, the line names it, and offers no button", () => {
+  const facts = off({ missing: "boxCommand", boxCommand: "bin/box" });
+  assert.deepEqual(judgeBoxMode(facts), { light: "yellow", reason: "boxModeBoxCommandRefused" });
+  assert.ok(!boxModeOffered(facts));
+  assert.ok(!boxModeOffered(off({ missing: "boxCommand", boxCommand: "bin/box", unit: "failed" })));
+  const line = setupLines({ ...readyHost("builtIn"), boxMode: facts }).find((l) => l.check === "boxMode");
+  assert.deepEqual(line, {
+    check: "boxMode",
+    light: "yellow",
+    reason: "boxModeBoxCommandRefused",
+    closes: false,
+    boxCommand: "bin/box",
+  });
+  const long = off({ missing: "boxCommand", boxCommand: `${"x".repeat(250)}` });
+  const cut = setupLines({ ...readyHost("builtIn"), boxMode: long }).find((l) => l.check === "boxMode");
+  assert.equal(cut?.boxCommand, "x".repeat(SETUP_BOX_COMMAND_MAX));
 });
 
 test("box mode: a provider whose ID the setup does not take is yellow, names it on the line only, and offers no button", () => {

@@ -11,7 +11,8 @@
   starts `box-mode/setup.sh on` in a systemd user unit of its own. The setup's arguments come only from the daemon's
   environment (`AGENT_VAULT_BOX_MODE_ROOTS`, `AGENT_VAULT_BOX_MODE_BOX_HOMES`, and when set `AGENT_VAULT_BOX_STARTER`
   and `AGENT_VAULT_PREVIEW_BASE`) and its own process, never from settings; a missing one is named in the line. With
-  built-in boxes no box starter is needed; a box command needs one. Every provider Paseo can start is passed as
+  built-in boxes no box starter is needed; a box command needs one, and one the program check refuses is named in the
+  line instead of being left out. Every provider Paseo can start is passed as
   `--provider`, so none runs in box mode without the wrap (Setup, "Box mode: set up from the app").
 - Box mode: `setup.sh on` without `--box-starter` refuses, before it changes anything, when `podman` lies in no folder
   of the `PATH` the daemon gets in box mode (box mode's `bin/`, the folders of `node` and `paseo`, `/usr/bin`, `/bin`),
