@@ -887,6 +887,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "TokenStatus",
       "checklist",
       "jobCardView",
+      "messagesSwitchView",
       "messagesTile",
       "runsTile",
       "tokenView",
@@ -1751,6 +1752,13 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       fields: ["activeIn"],
       homes: ["client/sb-phase.ts"],
     },
+    // The switch Messages between projects: the phase's `messagesOn` (B3), and a route's Off in the route module.
+    {
+      file: "shared/switchboard/settings.ts",
+      holder: "settingsSchema",
+      fields: ["stage2Enabled"],
+      homes: ["client/sb-phase.ts", "client/sb-routes.ts"],
+    },
     {
       file: "shared/switchboard/rpc.ts",
       holder: "listenerStatusRpc",
@@ -1911,6 +1919,10 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
     [
       'export const t = ({ activeIn }: Settings) => activeIn === "agentbox";',
       ["shared/switchboard/settings.ts:settingsSchema.activeIn"],
+    ],
+    [
+      'declare const v: Settings;\nexport const t = v.stage2Enabled ? "Working" : "Off";',
+      ["shared/switchboard/settings.ts:settingsSchema.stage2Enabled"],
     ],
     [
       'declare const k: Known<JobRead>;\nexport const t = k.state === "read" && k.value.state === "active";',

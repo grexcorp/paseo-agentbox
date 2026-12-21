@@ -36,6 +36,7 @@ import {
   routeStates,
   runsTile,
   jobCardView,
+  messagesSwitchView,
   tokenView,
   type MessagesReads,
 } from "../client/sb-messages-view";
@@ -152,7 +153,7 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
   assert.deepEqual(card(paseos, "active"), [
     "done",
     "Agentbox does this job",
-    "Turned on on this host.",
+    MESSAGES_TEXTS.job.done.off,
     [],
     "turn-off",
   ]);
@@ -356,7 +357,7 @@ test("the card's words in each phase: Title Case buttons and the starting spinne
   const done = jobCardView(ON, read(STATUS));
   assert.deepEqual(
     [done.busy, done.title, done.hint, done.more?.action.action],
-    [false, "Agentbox does this job", "Turned on on this host.", "turn-off"],
+    [false, "Agentbox does this job", MESSAGES_TEXTS.job.done.on, "turn-off"],
   );
   // No sentence offers a way back to Switchboard.
   assert.doesNotMatch(JSON.stringify([MESSAGES_TEXTS.job, PHASE_TEXTS]), /switch back|way back|again\. Turn it on/i);
@@ -366,6 +367,37 @@ test("while messages are off, the job pill is the muted Off; while on, Working",
   assert.deepEqual(jobCardView(ON, read(STATUS)).pill, { tone: "success", word: "Working" });
   assert.deepEqual(jobCardView({ ...ON, stage2Enabled: false }, read(STATUS)).pill, { tone: "muted", word: "Off" });
   assert.equal(jobCardView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" }))).pill, null);
+});
+
+test("B3: with Messages between projects off, the job card says Off as its pill does and never Turned on; on, it says on as the switch does", () => {
+  const off = jobCardView({ ...ON, stage2Enabled: false }, read(STATUS));
+  assert.deepEqual([off.pill?.word, off.hint], ["Off", MESSAGES_TEXTS.job.done.off]);
+  assert.doesNotMatch(off.hint, /turned on/i);
+  const on = jobCardView(ON, read(STATUS));
+  assert.deepEqual([on.pill?.word, on.hint], ["Working", MESSAGES_TEXTS.job.done.on]);
+});
+
+test("B3: one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint say the same, for every document's switch and place of the job and every job status", () => {
+  for (const stage2Enabled of [false, true])
+    for (const activeIn of ["not-here", "agentbox", null] as const)
+      for (const status of [
+        { state: "reading" } as const,
+        { state: "failed" } as const,
+        ...JOB_STATES.map((state) => jobKnown({ state }, false)),
+      ]) {
+        const values = { ...ON, stage2Enabled, activeIn };
+        const card = jobCardView(values, status);
+        const toggle = messagesSwitchView(values, status);
+        const at = `${stage2Enabled} ${activeIn} ${status.state === "read" ? status.value.state : status.state}`;
+        assert.equal(toggle.on, phaseView(values, status).messagesOn, at);
+        assert.equal(toggle.hint, phaseView(values, status).locked ?? toggle.hint, at);
+        if (!toggle.on) assert.doesNotMatch(card.hint, /turned on/i, at);
+        if (card.pill === null) continue;
+        assert.equal(card.pill.word === "Off", !toggle.on, at);
+        assert.equal(card.hint, toggle.on ? MESSAGES_TEXTS.job.done.on : MESSAGES_TEXTS.job.done.off, at);
+        if (phaseView(values, status).locked === null)
+          assert.equal(toggle.hint, toggle.on ? MESSAGES_TEXTS.switch.on : MESSAGES_TEXTS.switch.off, at);
+      }
 });
 
 test("the phase note in other tabs: Open in Messages wherever the job is not done", () => {
@@ -1795,8 +1827,8 @@ test("the check of where the job is on the Connections tab fails on each planted
   // A Connections file that reads activeIn itself, destructured or indexed too, or the job's status; a new one too.
   edit(
     "sb-route-reads.ts",
-    "[phaseView(values, jobStatus).settingsWritable, values.stage2Enabled",
-    '[values.activeIn === "agentbox", values.stage2Enabled',
+    "[phase.settingsWritable, phase.messagesOn",
+    '[values.activeIn === "agentbox", phase.messagesOn',
   );
   edit(
     "connections-model.ts",

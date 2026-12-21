@@ -79,10 +79,11 @@ export function useListenerStatus(
 ): UseQueryResult<ListenerStatus> {
   const getListener = useRpc(listenerStatusRpc);
   const values = document.state === "read" ? document.value : undefined;
+  const phase = values === undefined ? null : phaseView(values, jobStatus);
   const applied =
-    values === undefined
+    values === undefined || phase === null
       ? null
-      : [phaseView(values, jobStatus).settingsWritable, values.stage2Enabled, values.listenAddress, values.listenPort];
+      : [phase.settingsWritable, phase.messagesOn, values.listenAddress, values.listenPort];
   return useQuery({
     queryKey: [...SB_LISTENER_KEY, applied],
     queryFn: () => getListener({}),

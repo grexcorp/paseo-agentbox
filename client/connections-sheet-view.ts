@@ -367,7 +367,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const index = providerIndex(lists);
   const notice = !editable
     ? { text: lockedText(phase), jump: "messages" as const }
-    : !messages.stage2Enabled
+    : !phase.messagesOn
       ? { text: PHASE_TEXTS.messagesOff, jump: "messages" as const }
       : null;
 
