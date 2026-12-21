@@ -28,6 +28,7 @@ import {
   WRAP_ENV,
   wrapEnvNames,
 } from "../server/own-starter";
+import { BADGE_VARIABLE } from "../server/switchboard/keys";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { nodeFolder } from "./box-fixtures";
 import { until } from "./harness";
@@ -461,19 +462,74 @@ test("OS6: the variables passed by name: the plugin's list only, present ones on
     GIT_CONFIG_KEY_2: "k",
     [ACCOUNT_ENV]: "work",
   };
-  assert.deepEqual(wrapEnvNames(env), [
+  assert.deepEqual(wrapEnvNames(env, {}), [
     "AGENT_VAULT_PROXY",
     "HTTPS_PROXY",
     "GIT_CONFIG_COUNT",
     ACCOUNT_ENV,
+    "TZ",
+    BADGE_VARIABLE,
     "GIT_CONFIG_KEY_0",
     "GIT_CONFIG_VALUE_0",
     "GIT_CONFIG_KEY_1",
     "GIT_CONFIG_VALUE_1",
   ]);
-  assert.equal(wrapEnvNames({ [ACCOUNT_ENV]: "Work; rm" }), null);
-  for (const own of ["PATH", "HOME", "PASEO_HOME", "LANG", "CONTAINER_HOST"])
+  assert.equal(wrapEnvNames({ [ACCOUNT_ENV]: "Work; rm" }, {}), null);
+  for (const own of ["PATH", "HOME", "PASEO_HOME", "LANG", "CONTAINER_HOST", "TZ"])
     assert.ok(!(WRAP_ENV as readonly string[]).includes(own), own);
+});
+
+test("OS6: TZ is named in every wrap, and the Switchboard badge too unless the daemon's environment holds one: their values come later", () => {
+  const envs: Array<Record<string, string>> = [
+    {},
+    { AGENT_VAULT_PROXY: "p" },
+    { TZ: "Europe/Berlin", [BADGE_VARIABLE]: "b" },
+  ];
+  for (const env of envs) {
+    const names = wrapEnvNames(env, {})!;
+    assert.ok(names.includes("TZ"), JSON.stringify(env));
+    assert.ok(names.includes(BADGE_VARIABLE), JSON.stringify(env));
+    assert.equal(new Set(names).size, names.length, `each name once: ${JSON.stringify(env)}`);
+    // The starter would find the daemon's badge where the part set none: never named then.
+    const daemons = wrapEnvNames(env, { [BADGE_VARIABLE]: "daemon" })!;
+    assert.ok(daemons.includes("TZ"), JSON.stringify(env));
+    assert.ok(!daemons.includes(BADGE_VARIABLE), JSON.stringify(env));
+  }
+});
+
+/** The time zone Node finds on this machine without `TZ`: the one of `/etc/localtime`. */
+function hostZone(): string {
+  const out = spawnSync(
+    process.execPath,
+    ["-e", "process.stdout.write(Intl.DateTimeFormat().resolvedOptions().timeZone)"],
+    {
+      env: { PATH: `${nodeFolder()}:/usr/bin:/bin` },
+      encoding: "utf8",
+    },
+  );
+  return out.stdout;
+}
+
+test("OS6: the starter passes a named variable only when its own environment holds it; the badge reaches the box when set, TZ always: its own, or else the host's zone", () => {
+  const b = box();
+  const marker = join(b.dir, "ran");
+  const names = ["AGENT_VAULT_PROXY", "TZ", BADGE_VARIABLE];
+  const script = `printf '%s|%s|%s' "$TZ" "\${${BADGE_VARIABLE}-unset}" "$AGENT_VAULT_PROXY" > ${marker}`;
+  const without = run(b, argv(b, ["sh", "-c", script], { env: names }));
+  assert.equal(without.status, 0, without.stderr);
+  assert.ok(hostZone() !== "", "Node names the host's zone");
+  assert.equal(readFileSync(marker, "utf8"), `${hostZone()}|unset|${SECRET}`);
+  assert.deepEqual(
+    b.runs()[1]!.argv.filter((arg) => arg.startsWith("--env=")),
+    ["--env=AGENT_VAULT_PROXY", "--env=TZ"],
+    "no name Podman would find unset",
+  );
+  b.env.TZ = "Pacific/Chatham";
+  b.env[BADGE_VARIABLE] = SECRET;
+  const set = run(b, argv(b, ["sh", "-c", script], { env: names }));
+  assert.equal(set.status, 0, set.stderr);
+  assert.equal(readFileSync(marker, "utf8"), `Pacific/Chatham|${SECRET}|${SECRET}`);
+  for (const { argv: a } of b.runs()) assert.ok(!a.some((arg) => arg.includes(SECRET)), a.join(" "));
 });
 
 /** The creation marker of `b`'s box (`server/box-lock.ts`), as the creation job writes it: its pid, or `missing`. */

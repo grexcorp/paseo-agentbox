@@ -21,6 +21,7 @@ import {
 } from "./podman-boxes";
 import { checkProgram, type FileFacts } from "./program-check";
 import { RpcError } from "./stop";
+import { BADGE_VARIABLE } from "./switchboard/keys";
 
 /*
  * The own starter (spec S5, "Own starter"; ticket S5 10a): the wrap target in built-in mode, a small Node program the
@@ -40,9 +41,10 @@ import { RpcError } from "./stop";
  * 2. `podman start` of the box (nothing when it runs); a box that does not start, or whose image is missing, starts
  *    nothing.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command in the box as its user, in the
- *    request's working folder, with only the named variables, each taken by Podman from the starter's environment (the
- *    value never stands in an argument). `-t` only when its own input is a terminal. The shell in the box notes its
- *    pid in `/tmp/agent-vault-session-<id>` and then becomes the command.
+ *    request's working folder, with only the named variables its environment holds (a named `TZ` it lacks: the
+ *    host's zone), each taken by Podman from the starter's environment (the value never stands in an argument). `-t`
+ *    only when its own input is a terminal. The shell in the box notes its pid in `/tmp/agent-vault-session-<id>` and
+ *    then becomes the command.
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
  *    (TERM to its process group, KILL after a grace) and exits with the session's code. Its session file goes on
  *    every exit. A watcher of its own (a shell in a session of its own, reading a pipe only the starter holds) ends the
@@ -75,17 +77,26 @@ export const WRAP_ENV = Object.freeze([
   ACCOUNT_ENV,
 ] as const);
 
+/** The variables a built-in start names whatever the request's environment holds (invariant OS6). */
+export const WRAP_ENV_LATE = Object.freeze(["TZ", BADGE_VARIABLE] as const);
+
 /** The most Git entries passed; more than the plugin ever sets. */
 const GIT_ENTRIES_MAX = 256;
 
 /**
- * The names of `env` a built-in start passes into the box, in a fixed order; null when the account name in it does not
- * pass the account name rule (the open then fails). Pure.
+ * The names a built-in start passes into the box, in a fixed order: those of `WRAP_ENV` that `env` holds, then
+ * `WRAP_ENV_LATE` but the badge when `daemonEnv` holds one (the starter would find the daemon's where the part set
+ * none), then Git's entries; null when the account name in `env` does not pass the account name rule (the open then
+ * fails). Pure.
  */
-export function wrapEnvNames(env: Readonly<Record<string, string>>): string[] | null {
+export function wrapEnvNames(
+  env: Readonly<Record<string, string>>,
+  daemonEnv: Readonly<Record<string, string | undefined>>,
+): string[] | null {
   const account = env[ACCOUNT_ENV];
   if (account !== undefined && !ACCOUNT_NAME.test(account)) return null;
-  const names: string[] = WRAP_ENV.filter((name) => env[name] !== undefined);
+  const late = WRAP_ENV_LATE.filter((name) => name !== BADGE_VARIABLE || daemonEnv[name] === undefined);
+  const names: string[] = [...WRAP_ENV.filter((name) => env[name] !== undefined), ...late];
   const count = Number(env.GIT_CONFIG_COUNT);
   if (Number.isInteger(count) && count > 0) {
     for (let i = 0; i < Math.min(count, GIT_ENTRIES_MAX); i++) {
@@ -243,6 +254,11 @@ for (const name of [...PODMAN_ENV, ...(options.containerHost ? BOX_MODE_ENV : []
 /** The session's: Podman's, and the named variables, which \`--env=NAME\` takes from it into the box. */
 const sessionEnv = { ...podmanEnv };
 for (const name of options.env) if (process.env[name] !== undefined) sessionEnv[name] = process.env[name];
+// A named TZ the daemon does not set: the host's zone, as Node reads it from /etc/localtime.
+if (options.env.includes("TZ") && sessionEnv.TZ === undefined) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (typeof zone === "string" && zone !== "") sessionEnv.TZ = zone;
+}
 
 function alive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -337,7 +353,7 @@ const child = spawn(
     ...(process.stdin.isTTY === true ? ["-t"] : []),
     "--user=" + BOX_USER,
     "--workdir=" + workdir,
-    ...options.env.map((name) => "--env=" + name),
+    ...options.env.filter((name) => sessionEnv[name] !== undefined).map((name) => "--env=" + name),
     container,
     "sh",
     "-c",
@@ -567,7 +583,7 @@ export class OwnStarter {
       containerHost: podmanOwnVariables(daemonEnv).includes("CONTAINER_HOST"),
     };
     const finish = (env: Readonly<Record<string, string>>) => {
-      const names = wrapEnvNames(env);
+      const names = wrapEnvNames(env, daemonEnv);
       if (names === null) return refuse(BUILT_IN_REFUSED.account, logLine`the account name fails the rule`);
       return ownStarterWrap({ ...fixed, env: names });
     };

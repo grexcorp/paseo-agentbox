@@ -231,8 +231,9 @@ command (the file and every `PATH` folder, see [What rights it needs](#box-overv
 Without a box starter (`AGENT_VAULT_BOX_STARTER`) every agent, terminal and worktree command of a project then
 starts in the project's box, behind the plugin's own starter: a small program the plugin writes into its
 [data folder](reference.md#files-the-plugin-keeps) and starts with the daemon's Node. It starts a stopped box, runs
-the command there as the box's user in the start's folder, passes the session's variables by name only, and ends the
-session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
+the command there as the box's user in the start's folder, passes the session's variables, the host's time zone
+(`TZ`, the daemon's or else `/etc/localtime`'s) and the Switchboard badge (none while the daemon's own environment
+holds one) by name only, and ends the session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
 does, and waits for it (a few minutes); a terminal shows that the box is being created. A start without
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
 working folder is the box's home. A start from a folder outside the project's folder starts nothing and says why in

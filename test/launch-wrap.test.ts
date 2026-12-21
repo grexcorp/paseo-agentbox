@@ -698,7 +698,7 @@ test("LW3: in built-in mode every start with a project runs behind the own start
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     const env: Record<string, string> = out?.env ?? request.env;
-    const names = wrapEnvNames(env)!;
+    const names = wrapEnvNames(env, BUILT_IN_ENV)!;
     assert.deepEqual(
       out?.wrap,
       [
@@ -728,6 +728,32 @@ test("LW3: in built-in mode every start with a project runs behind the own start
       assert.ok(names.includes("AGENT_VAULT_PROXY"), `the session's proxy by name: ${label(hook, request)}`);
   }
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
+});
+
+test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ", async (t) => {
+  // TZ in the daemon's environment only, never in the request's: Paseo starts the starter with the daemon's.
+  const { h } = builtIn(t, { env: { TZ: "Europe/Berlin" } });
+  h.setMessages({ activeIn: "agent-vault", stage2Enabled: true, agentAddress: "http://192.0.2.10:8787", pairs: [] });
+  await until(
+    async () => (await h.rpc(listenerStatusRpc.name, {})).reason === "missing",
+    "the messages document applied",
+  );
+  const out = await h.runHook("agent.open.before", { request: openRequest() });
+  assert.ok(out.env.SWITCHBOARD_BADGE, "the part added its badge");
+  assert.equal(out.env.TZ, undefined, "the request's environment holds no TZ");
+  const named = (name: string) =>
+    out.wrap.some((arg: string, i: number) => arg === name && out.wrap[i - 1] === "--env");
+  assert.ok(named("SWITCHBOARD_BADGE"), `the badge by name: ${out.wrap.join(" ")}`);
+  assert.ok(named("TZ"), `TZ by name: ${out.wrap.join(" ")}`);
+  assert.ok(!out.wrap.includes(out.env.SWITCHBOARD_BADGE), "never the badge's value");
+});
+
+test("LW3: in built-in mode a badge in the daemon's environment is named in no wrap, so it reaches no box", async (t) => {
+  const { h } = builtIn(t, { env: { SWITCHBOARD_BADGE: "daemon-badge" } });
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    assert.ok(!out.wrap.includes("SWITCHBOARD_BADGE"), label(hook, request));
+  }
 });
 
 test("LW3: in built-in mode a start without a project goes into the neutral box, in its home, and its first start creates it without a project folder", async (t) => {
