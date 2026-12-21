@@ -7,10 +7,10 @@ import { RpcError } from "./stop";
 
 /**
  * The plugin's own folder. Paseo has no data folder API for plugins, so this sits next to
- * Paseo's plugin settings: `$PASEO_HOME/plugin-data/agent-vault`, Paseo's home as Paseo resolves it (`paseoHomeOf`).
+ * Paseo's plugin settings: `$PASEO_HOME/plugin-data/agentbox`, Paseo's home as Paseo resolves it (`paseoHomeOf`).
  */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
-  return join(paseoHomeOf(env), "plugin-data", "agent-vault");
+  return join(paseoHomeOf(env), "plugin-data", "agentbox");
 }
 
 /** Where writes land: the plugin's stop, which refuses them once it is over. */

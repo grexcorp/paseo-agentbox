@@ -634,7 +634,7 @@ test("while the job is turned off, the settings screen lists agent schedules but
   );
   await assert.rejects(
     host.rpc(DELETE_RPC, { id: "a0000001" }),
-    (error: Error) => error.message === "Agent Vault doesn't do this job now, so agent schedules can't be deleted here",
+    (error: Error) => error.message === "Agentbox doesn't do this job now, so agent schedules can't be deleted here",
   );
   assert.deepEqual(callsOf(cli, "delete"), []);
   assert.deepEqual(inPaseo(cli), ["a0000001"]);

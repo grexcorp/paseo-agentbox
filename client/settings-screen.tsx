@@ -599,7 +599,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   : "A file you manage, such as one from systemd LoadCredential ($CREDENTIALS_DIRECTORY works). With paths here, the identity form stores nothing."
               }
               initialValue={current.clientIdFile}
-              placeholder="$CREDENTIALS_DIRECTORY/agent-vault-client-id"
+              placeholder="$CREDENTIALS_DIRECTORY/agentbox-client-id"
               onChangeText={edit("clientIdFile")}
               disabled={saving}
             />
@@ -611,7 +611,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   : "The settings hold the path only, never the secret"
               }
               initialValue={current.clientSecretFile}
-              placeholder="$CREDENTIALS_DIRECTORY/agent-vault-client-secret"
+              placeholder="$CREDENTIALS_DIRECTORY/agentbox-client-secret"
               onChangeText={edit("clientSecretFile")}
               disabled={saving}
             />

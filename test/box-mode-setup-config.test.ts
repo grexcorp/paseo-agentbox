@@ -25,10 +25,10 @@ interface Place {
 function place(config: unknown, values?: Record<string, unknown>): Place {
   const dir = mkdtempSync(join(tmpdir(), "pn06-config-"));
   const home = join(dir, "home");
-  mkdirSync(join(home, "plugin-settings", "agent-vault"), { recursive: true });
+  mkdirSync(join(home, "plugin-settings", "agentbox"), { recursive: true });
   const configPath = join(home, "config.json");
   writeFileSync(configPath, JSON.stringify(config));
-  const settings = join(home, "plugin-settings", "agent-vault", "agent-vault.json");
+  const settings = join(home, "plugin-settings", "agentbox", "vault.json");
   if (values) writeFileSync(settings, JSON.stringify({ version: 1, values }));
   return {
     dir,
@@ -177,7 +177,7 @@ test("setup config: a provider named twice is wrapped once", () => {
 
 test("setup config: a credential file in PASEO_HOME already is named as it is, not copied", () => {
   const p = place({ version: 1 }, {});
-  const own = join(p.home, "plugin-data", "agent-vault", "credentials", "client-id");
+  const own = join(p.home, "plugin-data", "agentbox", "credentials", "client-id");
   mkdirSync(dirname(own), { recursive: true });
   writeFileSync(own, "the id");
   writeFileSync(p.settings, JSON.stringify({ version: 1, values: { clientIdFile: own } }));

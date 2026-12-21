@@ -50,7 +50,11 @@ export interface Changed<Values, Problem = string> {
 
 const trimmed = z.string().trim();
 
-/** Workspace metadata key marking a workspace Paseo reported as untrusted. */
+/**
+ * Workspace metadata key marking a workspace Paseo reported as untrusted. It keeps the name of the old package
+ * `paseo-infisical-agent-vault`: Paseo keeps the metadata when that plugin is removed, so a workspace it marked stays
+ * blocked even when its data folder (with `untrusted.json`) was deleted.
+ */
 export const UNTRUSTED_KEY = "agent-vault.untrusted";
 
 /**
@@ -79,7 +83,7 @@ export const settingsSchema = z.object({
 export type Settings = z.output<typeof settingsSchema>;
 
 export const settingsDefinition = defineSettings({
-  id: "agent-vault",
+  id: "vault",
   scope: "host",
   version: 1,
   schema: settingsSchema,

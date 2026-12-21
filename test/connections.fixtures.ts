@@ -82,7 +82,7 @@ const CLAUDE: ClaudeSettings = claudeSettingsSchema.parse({
 });
 
 /** The messages document of the example host: messages on and done here, no route yet. */
-const MESSAGES: MessagesSettings = messagesSchema.parse({ activeIn: "agent-vault", stage2Enabled: true });
+const MESSAGES: MessagesSettings = messagesSchema.parse({ activeIn: "agentbox", stage2Enabled: true });
 export const read = <T>(value: T): Known<T> => ({ state: "read", value });
 /** The value of a document or a read the test knows is read. */
 export function valueOf<T>(known: Known<T> | undefined): T {
@@ -159,7 +159,7 @@ export const ROUTES: Partial<Inputs> = {
   ),
   messages: read(
     messagesSchema.parse({
-      activeIn: "agent-vault",
+      activeIn: "agentbox",
       stage2Enabled: true,
       messagesService: "messages",
       allowSameProject: { "p-shop": true },
@@ -306,7 +306,7 @@ const anyMessages = (s: Secrets) =>
     NOT_READY,
     fc
       .record({
-        activeIn: fc.constantFrom("not-here", "agent-vault", null),
+        activeIn: fc.constantFrom("not-here", "agentbox", null),
         stage2Enabled: fc.boolean(),
         messagesService: fc.constantFrom(null, "github", "stripe", "messages"),
         allowSameProject: fc.dictionary(fc.constantFrom(...ROUTE_ENDS), fc.boolean(), { maxKeys: 4 }),

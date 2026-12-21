@@ -265,9 +265,9 @@ export interface RouteInputs {
   messages: Settings;
   /** Where the job is, as the part says it; read only through `phaseView`. */
   jobStatus: Known<JobRead>;
-  /** The listener's state (`agent-vault.sb.listener.status`). */
+  /** The listener's state (`agentbox.sb.listener.status`). */
   listener: Known<ListenerStatus>;
-  /** The notes on the pair rules (`agent-vault.sb.pair-notes`). */
+  /** The notes on the pair rules (`agentbox.sb.pair-notes`). */
   notes: Known<PairNotes>;
   /** The Agent Vault document, for whether a route's projects have the messages service. */
   vault: Known<VaultSettings>;

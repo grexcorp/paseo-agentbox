@@ -1,6 +1,6 @@
-# paseo-agent-vault
+# paseo-agentbox
 
-Paseo plugin "Agent Vault for Infisical".
+Paseo plugin "Agentbox".
 
 ## Read first
 

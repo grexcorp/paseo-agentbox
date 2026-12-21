@@ -29,7 +29,7 @@ import { wallMs } from "./time";
  */
 
 /** The box image's Containerfile: a Node base with Git, Claude Code and Codex, run as the box user 1000:1000. */
-export const CONTAINERFILE = `# The box image of the Paseo plugin "Agent Vault for Infisical", built by the plugin with Podman on this host.
+export const CONTAINERFILE = `# The box image of the Paseo plugin "Agentbox", built by the plugin with Podman on this host.
 FROM docker.io/library/node:22-bookworm-slim
 RUN apt-get update \\
  && apt-get install -y --no-install-recommends ca-certificates curl git less procps ripgrep \\
@@ -52,10 +52,10 @@ export function imageTag(version: string): string {
 }
 
 /** The image of this plugin version: the one the build makes and a box is up to date with (`imageCurrent`). */
-export const BOX_IMAGE = `localhost/paseo-agent-vault-box:${imageTag(PLUGIN_VERSION)}`;
+export const BOX_IMAGE = `localhost/paseo-agentbox-box:${imageTag(PLUGIN_VERSION)}`;
 
 /** The own image's name without its tag. */
-const OWN_IMAGE_REPOSITORY = "localhost/paseo-agent-vault-box-own";
+const OWN_IMAGE_REPOSITORY = "localhost/paseo-agentbox-box-own";
 
 /**
  * The own image of the Containerfile text `text` on this plugin version's image: the plugin version and the first 12

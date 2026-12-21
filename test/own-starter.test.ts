@@ -191,7 +191,7 @@ test("OS2: a job of a live process on the box refuses the start: the one sentenc
   writeFileSync(join(b.state, "job"), ME);
   const out = run(b, argv(b, ["true"]));
   assert.equal(out.status, 1);
-  assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.busy}\n`);
+  assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.busy}\n`);
   assert.deepEqual(b.runs(), []);
   assert.deepEqual(sessions(b), []);
 });
@@ -251,7 +251,7 @@ test("OS3: a box that does not start (or whose image is missing) starts nothing:
   writeFileSync(join(b.dir, "podman-fail"), "start\n");
   const out = run(b, argv(b, ["true"]));
   assert.equal(out.status, 1);
-  assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.start}\n`);
+  assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.start}\n`);
   assert.deepEqual(
     b.runs().map((r) => r.argv[0]),
     ["start"],
@@ -281,7 +281,7 @@ test("OS3: arguments it does not take start nothing", () => {
   ]) {
     const out = run(b, args);
     assert.equal(out.status, 2, args.join(" "));
-    assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.usage}\n`);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.usage}\n`);
   }
   assert.deepEqual(b.runs(), []);
 });
@@ -555,7 +555,7 @@ test("OS7: while the box is being created, two starters each say so once, wait f
   const b = box();
   creating(b, ME);
   const starters = [background(b, argv(b, ["true"])), background(b, argv(b, ["true"]))];
-  const said = `Agent Vault: ${OWN_STARTER_SENTENCES.creating}\n`;
+  const said = `Agentbox: ${OWN_STARTER_SENTENCES.creating}\n`;
   await until(() => starters.every((s) => s.stderr() === said), "both say the box is being created");
   assert.deepEqual(b.runs(), [], "no Podman while the job runs");
   assert.equal(sessions(b).length, 2, "each holds the box shared while it waits");
@@ -582,7 +582,7 @@ test("OS7: a creation that fails while starters wait refuses both: the one sente
     assert.equal(await ended(s.child), 1);
     assert.equal(
       s.stderr(),
-      `Agent Vault: ${OWN_STARTER_SENTENCES.creating}\nAgent Vault: ${OWN_STARTER_SENTENCES.created}\n`,
+      `Agentbox: ${OWN_STARTER_SENTENCES.creating}\nAgentbox: ${OWN_STARTER_SENTENCES.created}\n`,
     );
   }
   assert.deepEqual(b.runs(), []);
@@ -598,7 +598,7 @@ test("OS7: a creation that failed before, or whose job is gone or its pid used a
     creating(b, content);
     const out = run(b, argv(b, ["true"]));
     assert.equal(out.status, 1, content);
-    assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.created}\n`, content);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.created}\n`, content);
     assert.equal(await creationMark(b.state), "missing", content);
   }
   assert.deepEqual(b.runs(), []);
@@ -610,7 +610,7 @@ test("OS7: the wait has a fixed limit: a job that runs past it refuses the start
   creating(b, ME, CREATE_WAIT_MS + 1000);
   const out = run(b, argv(b, ["true"]));
   assert.equal(out.status, 1);
-  assert.equal(out.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.waited}\n`);
+  assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.waited}\n`);
   assert.deepEqual(b.runs(), []);
   assert.ok(CREATE_WAIT_MS > BOX_ACTION_TIMEOUT_MS.new, "longer than the job may run");
   assert.ok(CREATE_WAIT_MS <= BOX_ACTION_TIMEOUT_MS.new + 5 * 60_000, "and not much longer");

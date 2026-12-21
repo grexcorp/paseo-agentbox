@@ -30,7 +30,7 @@ share of more than 0 ms, without a bound of 0 ms or more, or when the shares of 
 the budget.
 Once its share has run out, a handler of a launch hook (`LaunchHook`: a hook Paseo's SDK lets answer with `env`, the
 variables a launch gets: `agent.open.before`, `terminal.create.before`, `command.run.before`, `agent.create.before`)
-throws `PluginLateLaunchError`, whose message (its one home, in `server/stop.ts`) follows Paseo's "Plugin agent-vault
+throws `PluginLateLaunchError`, whose message (its one home, in `server/stop.ts`) follows Paseo's "Plugin agentbox
 <hook> failed: " with one plain sentence: the start took too long and was held back, start it again; so Paseo fails the
 launch whatever `onFailure` says, as it did when its own time for the request ran out, and never lets the launch go on
 without its session; a handler of any other hook answers `undefined` (Paseo goes on with the request as it is).

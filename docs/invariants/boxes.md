@@ -2,13 +2,13 @@
 
 Code: `shared/boxes.ts`, `shared/box-profiles.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
 
-The box overview and the box actions run the program named by `AGENT_VAULT_BOX_COMMAND` in the daemon's
+The box overview and the box actions run the program named by `AGENTBOX_BOX_COMMAND` in the daemon's
 environment, started only in `server/box-command.ts`; without the variable, the built-in Podman way answers behind the
 same interface (B27). Property tests of the box list, the profile list and the
-join in `test/boxes.test.ts`; the lists and the `agent-vault.boxes` RPC in `test/box-source.test.ts`, against the
+join in `test/boxes.test.ts`; the lists and the `agentbox.boxes` RPC in `test/box-source.test.ts`, against the
 programs in `test/fixtures/box-*.mjs`, one behavior each (`box-profiles.mjs` reads the behavior of its
 `profiles --json` from a file); the argv builder, the actions, their jobs and the
-`agent-vault.boxes.action` RPC in `test/box-actions.test.ts`, against `test/fixtures/box-act.mjs`, which
+`agentbox.boxes.action` RPC in `test/box-actions.test.ts`, against `test/fixtures/box-act.mjs`, which
 behaves by the box name it gets; what the *Boxes* tab shows and may send (`client/boxes-view.ts`) in
 `test/boxes.view.test.ts`; a box's one state, its dot and word for the Boxes and Connections tabs
 (`client/box-state.ts`), in `test/box-state.test.ts`.
@@ -500,14 +500,14 @@ The tests start the box fixtures and the stand-in for Paseo's CLI from copies in
 
 ### B27
 
-Without `AGENT_VAULT_BOX_COMMAND`, the built-in Podman way (`server/podman-boxes.ts`) answers behind the box command's
+Without `AGENTBOX_BOX_COMMAND`, the built-in Podman way (`server/podman-boxes.ts`) answers behind the box command's
 interface (`server/box-command.ts`): the list and the actions do not see which way answered, and the jobs, their limits,
 B14's outcomes and B16's stop hold alike. The program is `podman`, a bare name looked up on the `PATH` of B4's
 variables and checked by B26 before each start, never named by a setting; no shell, in `/`, with B4's variables. The
-list runs exactly `ps --all --filter label=paseo-agent-vault.box --format json`; a container is a box when it carries
-that label and its one name is `agent-vault-<label value>`, and becomes an entry of B1's form with that name, Podman's
+list runs exactly `ps --all --filter label=paseo-agentbox.box --format json`; a container is a box when it carries
+that label and its one name is `paseo-agentbox-<label value>`, and becomes an entry of B1's form with that name, Podman's
 state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `<base>:<port>/` (B34) from the
-label `paseo-agent-vault.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
+label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept), no role, no profile and no memory;
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. No profile list runs
 and `profiles` is null, without a log line. *Stop* and *Start* run exactly `stop` or `start` with the box's container
@@ -531,11 +531,11 @@ without a log line and an action fails as *could not start*. With the variable s
 
 ### B28
 
-The box image of the built-in Podman way (`server/box-image.ts`). Its name is `localhost/paseo-agent-vault-box:` with
+The box image of the built-in Podman way (`server/box-image.ts`). Its name is `localhost/paseo-agentbox-box:` with
 the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
 characters a tag cannot hold become `-`), so a box is up to date
 exactly when its image is this one. The Containerfile is part of the server bundle and copies nothing of the host in.
-A build starts only through `agent-vault.boxes.image.build`, which the tab sends only from its build dialog, and
+A build starts only through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, and
 answers at once: one build at a time (`busy`), none with a box command set (`unavailable`, the image is the host's) or
 once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
@@ -546,7 +546,7 @@ latest build. The *Boxes* tab shows the image line (`imageLine`) only then, with
 build dialog (`imageBuildDialog`: what the build does, about how long it takes); a failed build is told by its fixed
 reason in plain words; while a build runs, the list is read every 2 s.
 
-With an own Containerfile (`AGENT_VAULT_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
+With an own Containerfile (`AGENTBOX_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
 "Built-in boxes: own Containerfile and agent rules") a build that made the plugin's image reads it now (B29's path
 rules; in box mode through a helper container) and builds a second image on it: its first two instructions, after
 blank lines and comments, have to be `ARG BOX_IMAGE` and `FROM ${BOX_IMAGE}`, else nothing of it is built and the job
@@ -556,7 +556,7 @@ fails as `own Containerfile not usable`, the log naming the path and why, never 
 of the same 30 minutes (`--pull=missing`: the base is the plugin's image, which lies only on this host, so no
 registry is asked for it; the real Podman test builds so on a `localhost/` base); an exit other than 0 fails as `own
 build failed`. The own image is
-`localhost/paseo-agent-vault-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
+`localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
 box is up to date exactly when it runs from the own image of the file's text now (in box mode read for the list at
 most every 30 s); without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
 whether the own image exists, its hint adds that this computer's additions are in it, and the build dialog says so.
@@ -610,15 +610,15 @@ outside the range counts as none), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
 escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
-user's (so a creation that failed before is made up for), then exactly `run --detach --name=agent-vault-<name> --label=paseo-agent-vault.box=<name>
---label=paseo-agent-vault.preview-port=<port>`,
+user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
+--label=paseo-agentbox.preview-port=<port>`,
 the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
 daemon user's history link, which is made only where nothing else is. Delete runs exactly
-`rm --force --ignore agent-vault-<name>`; with data also `unshare rm -rf -- <home>` and removes every link in the
+`rm --force --ignore paseo-agentbox-<name>`; with data also `unshare rm -rf -- <home>` and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
 that ends otherwise ends the job `refused` and runs no later step; the job's limit holds for all its steps together,
@@ -642,7 +642,7 @@ the daemon user's history of its working folder into the box's home as creation 
 made only where nothing else is and not for a name Claude would shorten (each a log line). A worktree Paseo removes
 leaves its link, which still points only into the box's home, until *Delete Box* with data.
 
-In box mode (`AGENT_VAULT_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
+In box mode (`AGENTBOX_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
 Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and with
 it the daemon's `HOME` (`BOX_MODE_PODMAN_ENV`: rootless Podman fails without a folder for its configuration), and
 outside box mode neither; the box command never gets it. *Create Box*, and *Delete Box* with data, first check the box
@@ -663,11 +663,11 @@ nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=n
 runs before the box's `run` (at *Set Up Again* before its `rm`), writes the text as `proxy-ca.pem` there (0644, the
 folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
 line. So no other mount lies in or above Paseo's home. Delete with data
-runs only `rm --force --ignore agent-vault-<name>` and removes the home itself, following no link, read-only folders
+runs only `rm --force --ignore paseo-agentbox-<name>` and removes the home itself, following no link, read-only folders
 in it too, within the job's limit.
 
 The host's own files (`server/own-files.ts`) come only from the daemon's environment, never from a setting:
-`AGENT_VAULT_BOX_CONTAINERFILE`, `AGENT_VAULT_BOX_CLAUDE_SETTINGS` and `AGENT_VAULT_BOX_CODEX_REQUIREMENTS`; in box mode
+`AGENTBOX_BOX_CONTAINERFILE`, `AGENTBOX_BOX_CLAUDE_SETTINGS` and `AGENTBOX_BOX_CODEX_REQUIREMENTS`; in box mode
 only through the starter's `--box-containerfile`, `--box-claude-settings` and `--box-codex-requirements`. Outside box
 mode the plugin checks each before every use: an absolute path a box can mount, reached without links, of a regular
 file of at most 64 KiB, neither in Paseo's home nor in the data folder (links resolved), and B26's rule for the file
@@ -800,7 +800,7 @@ built anew as the image line's job (B28's exact `build`; a build under way is jo
 beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
 and leaves the box as it was (with an own Containerfile both of B28's builds); in box mode B29's copy of the CA,
 which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
-mode copied anew, which leave the box as it was when they cannot be used; exactly `rm --force --ignore agent-vault-<name>`; then the same `run` as B29's, with the
+mode copied anew, which leave the box as it was when they cannot be used; exactly `rm --force --ignore paseo-agentbox-<name>`; then the same `run` as B29's, with the
 port and project folder of the record and the same home; then one `exec` as the box user that sets the daemon
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
@@ -925,7 +925,7 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
 ### B34
 
 The base of a built-in box's preview (`shared/preview-base.ts`, the one rule for the plugin, the app and box mode's
-starter) is `AGENT_VAULT_PREVIEW_BASE` of the daemon's environment, never a setting of the app, when that rule takes it:
+starter) is `AGENTBOX_PREVIEW_BASE` of the daemon's environment, never a setting of the app, when that rule takes it:
 `http://` or `https://` and a host of lower-case letters, digits, dots and hyphens (labels of at most 63, at most 253
 in all) that URL parsing writes back as it is, with no port, path, user, password, query or fragment. Unset or empty,
 the base is `http://127.0.0.1`; one the rule does not take leaves that default, and the plugin writes one log line at
@@ -954,13 +954,13 @@ alone, and the box command never gets it.
 
 ### B35
 
-Rules per built-in box (`server/project-rules.ts`): a folder named only by `AGENT_VAULT_BOX_PROJECT_RULES` of the
+Rules per built-in box (`server/project-rules.ts`): a folder named only by `AGENTBOX_BOX_PROJECT_RULES` of the
 daemon's environment (in box mode only the starter's `--box-project-rules`), never a setting of the app. Its subfolder
 named as the box, a name of the box name pattern (never `.`, `..` or one with `/`), goes to that box alone; a box
 without one gets nothing of it, and the rules for every box (B29) stay mounted in each. Each part of the subfolder is
 mounted read-only: `managed-settings.json` at `/etc/claude-code/managed-settings.d/50-<box>.json`, `CLAUDE.md`,
 `.claude/`, `hooks/` and `bin/` at their names under `/etc/claude-code`, `codex-skills/` at `/etc/codex/skills`; the
-file `no-preview` makes the box without `--label=paseo-agent-vault.preview-port`, `--publish` and `PREVIEW_URL`. Any
+file `no-preview` makes the box without `--label=paseo-agentbox.preview-port`, `--publish` and `PREVIEW_URL`. Any
 other entry, a part of the other kind (file or folder), or a `managed-settings.json` that is no JSON object or larger
 than 64 KiB starts no box: *Create Box* and *Set Up Again* end as *agent rules not usable* with nothing run after the
 check (at *Set Up Again* the box is left as it was), and the log names the variable, the path and why, never a text.
@@ -998,6 +998,6 @@ own.
   (`test/box-mode-starter.test.ts`)
 - With a real rootless Podman (`npm run test:box-mode`): "B95 box mode: a --box-project-rules folder holding a file
   the boxes' uid owns refuses the start with exit 78, nothing started", "B95: outside box mode the plugin refuses
-  AGENT_VAULT_BOX_PROJECT_RULES when the boxes' uid owns a file in a box's subfolder"
+  AGENTBOX_BOX_PROJECT_RULES when the boxes' uid owns a file in a box's subfolder"
   (`test/box-mode/own-files-owner.test.ts`), "B95 box mode: a helper lists and copies a box's project rules as the host
   user; the box reads them and cannot write its 50-<name>.json" (`test/box-mode/own-files.test.ts`)

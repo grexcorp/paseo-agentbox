@@ -113,7 +113,7 @@ export interface PluginDeps {
   hookBudgetMs?: number;
   /** Replaces parts of the connection test, for tests. */
   connectionTest?: Partial<ConnectionTestDeps>;
-  /** The plugin's own folder; defaults to `$PASEO_HOME/plugin-data/agent-vault`. */
+  /** The plugin's own folder; defaults to `$PASEO_HOME/plugin-data/agentbox`. */
   dataDir?: string;
   fetchCa?: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa>;
   /**
@@ -208,7 +208,7 @@ const NOTHING_FOR_NEXT_START: NextStart = Object.freeze({ next: null, replaced: 
  * It takes only a `LogText` (server/log-text.ts), so a string handed to it fails the typecheck.
  */
 export function logSink(write: ((message: LogText) => void) | undefined): (message: LogText) => void {
-  const out = write ?? ((line: LogText) => console.log(`[agent-vault] ${line}`));
+  const out = write ?? ((line: LogText) => console.log(`[agentbox] ${line}`));
   return (message) => out(outside(message, LOG_LINE_MAX));
 }
 
@@ -753,7 +753,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     } catch (error) {
       if (projectId) manager.recordError(projectId, errorText(error));
       log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
-      if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agent Vault: ${errorText(error)}`);
+      if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agentbox: ${errorText(error)}`);
       return null;
     } finally {
       limit.release();

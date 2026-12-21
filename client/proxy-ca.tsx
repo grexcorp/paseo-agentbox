@@ -5,7 +5,7 @@ import { SettingsAction, SettingsRow, useToast } from "@getpaseo/plugin/client/u
 import { proxyCaRpc, type ProxyCaStatus } from "../shared/rpc";
 import { messageOf } from "../shared/one-line";
 
-const caKey = (proxyUrl: string, caFile: string) => ["agent-vault", "proxy-ca", proxyUrl, caFile];
+const caKey = (proxyUrl: string, caFile: string) => ["agentbox", "proxy-ca", proxyUrl, caFile];
 
 function date(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "unknown";

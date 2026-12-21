@@ -48,7 +48,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
   await withCoverageVar(async (coverage) => {
     const dir = runDir();
     const daemonEnv: NodeJS.ProcessEnv = {
-      AGENT_VAULT_BOX_COMMAND: boxFixture("box-echo.mjs"),
+      AGENTBOX_BOX_COMMAND: boxFixture("box-echo.mjs"),
       PATH: NODE_PATH,
       XDG_RUNTIME_DIR: dir,
       NODE_V8_COVERAGE: coverage,
@@ -131,7 +131,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       programWithHelper(program, pidFile);
       try {
         const box = new BoxCommand({
-          daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
+          daemonEnv: { AGENTBOX_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
           lifetime: new Lifetime(),
         });
         const run = box.run(BOX_LIST_ARGV, {
@@ -216,14 +216,14 @@ test("B26: a stop that begins while the program check runs starts nothing: the b
   // How long a whole run takes now, its check and its start included: the time a start would have had to note itself.
   const started = Date.now();
   const measured = await new BoxCommand({
-    daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
+    daemonEnv: { AGENTBOX_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
     lifetime: new Lifetime(),
   }).run(BOX_LIST_ARGV, limits);
   const runMs = Date.now() - started;
   assert.equal(measured.ok && measured.code, 0, "a run without a stop starts the program");
   assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n");
   const box = new BoxCommand({
-    daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
+    daemonEnv: { AGENTBOX_BOX_COMMAND: program, PATH: "/usr/bin:/bin" },
     lifetime: new Lifetime(),
   });
   const run = box.run(BOX_LIST_ARGV, limits);
@@ -331,7 +331,7 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
   const limitMs = 5000;
   const runners = {
     "box command": (lifetime: Lifetime, program: string) =>
-      new BoxCommand({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: program, PATH: "/usr/bin:/bin" }, lifetime })
+      new BoxCommand({ daemonEnv: { AGENTBOX_BOX_COMMAND: program, PATH: "/usr/bin:/bin" }, lifetime })
         .run(BOX_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })
         .then((r) => (r.ok ? "ok" : r.kind)),
     "Paseo's CLI": (lifetime: Lifetime, program: string) =>

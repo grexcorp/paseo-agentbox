@@ -188,7 +188,7 @@ export function prepareHost(name: string): Host {
   // PASEO_HOME of the old daemon, with the plugin's settings naming a credential file outside it.
   const port = 20_000 + Math.floor(Math.random() * 20_000);
   const paseoHome = join(user, ".paseo");
-  mkdirSync(join(paseoHome, "plugin-settings", "agent-vault"), { recursive: true });
+  mkdirSync(join(paseoHome, "plugin-settings", "agentbox"), { recursive: true });
   writeFileSync(
     join(paseoHome, "config.json"),
     JSON.stringify({
@@ -210,7 +210,7 @@ export function prepareHost(name: string): Host {
   const credential = join(user, "secrets", "client-id");
   writeFileSync(credential, "the client id\n", { mode: 0o600 });
   writeFileSync(
-    join(paseoHome, "plugin-settings", "agent-vault", "agent-vault.json"),
+    join(paseoHome, "plugin-settings", "agentbox", "vault.json"),
     JSON.stringify({ version: 1, values: { clientIdFile: credential } }),
   );
   const starter = join(user, "box-enter");

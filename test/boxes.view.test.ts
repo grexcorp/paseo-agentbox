@@ -2424,7 +2424,7 @@ test("B28: the image line with an own Containerfile adds that this computer's ad
   // The details stand behind the build button's click: the dialog names the daemon's variable.
   assert.equal(imageBuildDialog(false).text, T.what);
   assert.equal(imageBuildDialog(true).text, `${T.what} ${T.ownWhat}`);
-  assert.ok(T.ownWhat.includes("AGENT_VAULT_BOX_CONTAINERFILE"));
+  assert.ok(T.ownWhat.includes("AGENTBOX_BOX_CONTAINERFILE"));
 });
 
 test("B28: the build dialog says what the build does and about how long it takes before anything starts", () => {

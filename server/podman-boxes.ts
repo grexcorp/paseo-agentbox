@@ -16,12 +16,12 @@ import type { SeccompProfilePath } from "./box-seccomp";
  */
 
 /** The label every built-in box carries, its value the box name. */
-export const BOX_LABEL = "paseo-agent-vault.box";
+export const BOX_LABEL = "paseo-agentbox.box";
 /** The label with a built-in box's preview port, in decimal, which the box list reports as its preview. */
-export const PREVIEW_PORT_LABEL = "paseo-agent-vault.preview-port";
+export const PREVIEW_PORT_LABEL = "paseo-agentbox.preview-port";
 
 /** The prefix of a built-in box's container name, so a box never acts on a container of the user's own name. */
-const CONTAINER_PREFIX = "agent-vault-";
+const CONTAINER_PREFIX = "paseo-agentbox-";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
 export const PODMAN = "podman";
@@ -72,7 +72,7 @@ function podmanCandidates(pathValue: string | undefined): string[] {
  */
 
 /** The daemon variable box mode's starter names the box homes' folder in; set, the daemon runs in box mode. */
-export const BOX_HOMES_VAR = "AGENT_VAULT_BOX_HOMES";
+export const BOX_HOMES_VAR = "AGENTBOX_BOX_HOMES";
 /** The daemon variable box mode's starter names its data roots in, one per line (also read by `box-mode/bin/git`). */
 export const DATA_ROOTS_VAR = "BOX_MODE_GIT_ROOTS";
 
@@ -85,7 +85,7 @@ export function boxHomesFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
  * The daemon variable that names the base of built-in boxes' preview addresses (`shared/preview-base.ts`): box mode's
  * starter sets it from `--preview-base`, another daemon from its own environment; never a setting of the app.
  */
-export const PREVIEW_BASE_VAR = "AGENT_VAULT_PREVIEW_BASE";
+export const PREVIEW_BASE_VAR = "AGENTBOX_PREVIEW_BASE";
 
 /**
  * The base of built-in boxes' preview addresses: `PREVIEW_BASE_VAR` when `previewBase` takes it, else

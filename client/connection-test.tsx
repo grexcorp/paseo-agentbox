@@ -6,7 +6,7 @@ import { testConnectionRpc, type ConnectionTestResult } from "../shared/rpc";
 import { CATALOG_KEY } from "./keys";
 import { messageOf } from "../shared/one-line";
 
-const TEST_KEY = ["agent-vault", "connection-test"];
+const TEST_KEY = ["agentbox", "connection-test"];
 
 /** Runs the server's connection test; the last result is shared between screens. */
 export function useConnectionTest() {

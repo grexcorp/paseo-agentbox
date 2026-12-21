@@ -113,21 +113,21 @@ Severity:
   reaches a log, an error, an RPC answer or a job (other than the checked fields of the box list and
   the profile list), or is shown as anything but plain text; or a preview link that is not https
   (other than `<base>:<port>/` with a port from 47100 to 47199 and the preview base: for built-in
-  boxes `http://127.0.0.1` unless the daemon's `AGENT_VAULT_PREVIEW_BASE` names another, for a box
+  boxes `http://127.0.0.1` unless the daemon's `AGENTBOX_PREVIEW_BASE` names another, for a box
   command's list always `http://127.0.0.1`) can be opened. Any value
   of the groups (a group ID or name, a key, a membership) that reaches the box action path (an action request, the argv, the box command or its jobs).
   For the Connections tab: it shows an address, a port, a token, a folder path or a credential file
   (also behind More or in the map's card), makes a request other than the box list and the two reads
-  of a route's state (`agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, through
-  client/sb-route-reads.ts), where the job is (`agent-vault.sb.job.status`, through
-  client/sb-job-reads.ts) and the sheet's (`agent-vault.sb.lists`, `agent-vault.sb.agent-schedules`,
-  `agent-vault.sb.instructions`, `agent-vault.catalog` and `agent-vault.sb.agent-schedules.delete`,
+  of a route's state (`agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, through
+  client/sb-route-reads.ts), where the job is (`agentbox.sb.job.status`, through
+  client/sb-job-reads.ts) and the sheet's (`agentbox.sb.lists`, `agentbox.sb.agent-schedules`,
+  `agentbox.sb.instructions`, `agentbox.catalog` and `agentbox.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts), decides where the job of messages is other than by
   `phaseView` (client/sb-phase.ts), changes anything but which view this device shows, a project's
   routes, messages within it, its rules for schedules set by agents and its service list through
   `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`,
   `withoutProject` and `addSingleService`, offers a change while the job is turned off, deletes
-  anything but one agent schedule through `agent-vault.sb.agent-schedules.delete`, or changes a box.
+  anything but one agent schedule through `agentbox.sb.agent-schedules.delete`, or changes a box.
   For the screens of the messages job (Scheduled runs, Messages, the threads screen and their
   tiles): one shows a prompt, a run's answer, a message, a reply, the service token or a badge (also
   behind More), offers or makes a change while the job is not this plugin's (MT6), decides where the

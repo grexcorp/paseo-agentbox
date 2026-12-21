@@ -165,7 +165,7 @@ export function paseoFixture(folder: string, mode = 0o755): string {
 }
 
 /**
- * A stand-in for the hardened starter (`AGENT_VAULT_BOX_STARTER`, server/launch-wrap.ts) in a fresh folder of its own
+ * A stand-in for the hardened starter (`AGENTBOX_BOX_STARTER`, server/launch-wrap.ts) in a fresh folder of its own
  * (0700, under the temp folder), 0755 and the test user's, so B26's check passes it but not as all root's. The plugin
  * never starts it, it only puts it into the wrap; it runs what follows `--wrap --` should anything start it. Answers
  * its path as written and as the check resolves it.

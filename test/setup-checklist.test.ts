@@ -292,9 +292,9 @@ test("the lines a start asks are the checklist's lines that close, apart from In
 });
 
 test("the host mode: a starter named first, then a box command, else built-in", () => {
-  assert.equal(hostMode({ AGENT_VAULT_BOX_STARTER: "/s", AGENT_VAULT_BOX_COMMAND: "/b" }), "starter");
-  assert.equal(hostMode({ AGENT_VAULT_BOX_COMMAND: "/b" }), "boxCommand");
-  assert.equal(hostMode({ AGENT_VAULT_BOX_STARTER: "" }), "builtIn");
+  assert.equal(hostMode({ AGENTBOX_BOX_STARTER: "/s", AGENTBOX_BOX_COMMAND: "/b" }), "starter");
+  assert.equal(hostMode({ AGENTBOX_BOX_COMMAND: "/b" }), "boxCommand");
+  assert.equal(hostMode({ AGENTBOX_BOX_STARTER: "" }), "builtIn");
   assert.equal(hostMode({}), "builtIn");
 });
 

@@ -113,7 +113,7 @@ test("LG1 for the builders: outside keeps a value on one line, never past its ca
 
 test("LG1 for the builders: a log line of fixed words and values is one line, its values as outside made them", () => {
   assert.equal(logLine`plain words`, "plain words");
-  assert.equal(logLine`agent ${outside("ws\n[agent-vault] fake")} started`, "agent ws [agent-vault] fake started");
+  assert.equal(logLine`agent ${outside("ws\n[agentbox] fake")} started`, "agent ws [agentbox] fake started");
   assert.equal(logLine`${outside("a")} and ${outside(1)}`, "a and 1");
   fc.assert(
     fc.property(text, text, (a, b) => {
@@ -203,8 +203,8 @@ test("infisicalFailure: another error than Infisical's is its code or class name
   assert.equal(infisicalFailure(new Error("secret text")), "error (Error)");
   assert.equal(infisicalFailure(Object.assign(new Error("secret text"), { code: "ENOENT" })), "error (ENOENT)");
   assert.equal(
-    infisicalFailure(new InfisicalError("Infisical refused GET /x\n[agent-vault] fake", 403, "Forbidden")),
-    "Infisical refused GET /x [agent-vault] fake",
+    infisicalFailure(new InfisicalError("Infisical refused GET /x\n[agentbox] fake", 403, "Forbidden")),
+    "Infisical refused GET /x [agentbox] fake",
   );
 });
 

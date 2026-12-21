@@ -141,7 +141,7 @@ interface ScheduleRules {
 }
 /** The settings document as the model saves it; always complete and valid, and the part does the job. */
 export interface Doc {
-  activeIn: "agent-vault";
+  activeIn: "agentbox";
   stage2Enabled: boolean;
   listenAddress: string;
   listenPort: number;
@@ -169,7 +169,7 @@ const scheduleRules = (): ScheduleRules => ({
 
 export function initialDoc(port: number): Doc {
   return {
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
     listenPort: port,
@@ -1352,7 +1352,7 @@ export class World {
     if (read.version === null) return { inv: "I1", message: "the settings read answered with no document" };
     // The owner's delete needs only that the part does the job.
     if (ex === undefined || kind === "owner-delete") {
-      return this.versions[read.version]!.activeIn === "agent-vault"
+      return this.versions[read.version]!.activeIn === "agentbox"
         ? null
         : { inv: "I1", message: `under settings v${read.version}: Switchboard does the job` };
     }

@@ -9,7 +9,7 @@ import { StatusPill } from "./visuals";
 import { SETTINGS_TEXTS } from "./settings-update";
 import { messageOf } from "../shared/one-line";
 
-const CREDENTIALS_KEY = ["agent-vault", "credentials"];
+const CREDENTIALS_KEY = ["agentbox", "credentials"];
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });

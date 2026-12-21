@@ -41,7 +41,7 @@ function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<str
 function parts(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
-  const dataDir = join(mkdtempSync(join(tmpdir(), "av-image-data-")), "agent-vault");
+  const dataDir = join(mkdtempSync(join(tmpdir(), "av-image-data-")), "agentbox");
   const data = new DataFolder(dataDir, { land: (write) => write() });
   const image = new BoxImage({ command, data, log: (m) => logs.push(m), timeoutMs });
   return { image, command, logs, dataDir };
@@ -50,7 +50,7 @@ function parts(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
 test("B28: the image name carries the plugin version, as a tag Podman takes", () => {
   // The code's copy of the version is package.json's, so a release that raises one without the other fails here.
   assert.equal(PLUGIN_VERSION, pkg.version);
-  assert.equal(BOX_IMAGE, `localhost/paseo-agent-vault-box:${pkg.version}`);
+  assert.equal(BOX_IMAGE, `localhost/paseo-agentbox-box:${pkg.version}`);
   assert.equal(imageTag("2.0.0-rc.1"), "2.0.0-rc.1");
   assert.equal(imageTag("2.0.0+build.7"), "2.0.0-build.7");
   fc.assert(
@@ -179,7 +179,7 @@ test("B28: a second build while one runs is busy; without Podman the image line 
 
 test("B28: with a box command set, the image comes from the host: no image line, no build, Podman never runs", async () => {
   const dir = runDir();
-  const { image, logs } = parts({ ...env(dir), AGENT_VAULT_BOX_COMMAND: boxFixture("box-act.mjs") });
+  const { image, logs } = parts({ ...env(dir), AGENTBOX_BOX_COMMAND: boxFixture("box-act.mjs") });
   assert.equal(await image.read(), null);
   assert.deepEqual(image.build(), { ok: false, reason: "unavailable" });
   await image.settled();
@@ -198,9 +198,9 @@ test("B28: through the plugin, the boxes answer carries the image line and the b
     dataDir: join(h.dir, "data"),
     time: manualClock().clock,
   });
-  const read = async () => boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  const read = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   assert.deepEqual((await read()).image, { present: false, own: false, job: null });
-  assert.deepEqual(await h.rpc("agent-vault.boxes.image.build", {}), { ok: true });
+  assert.deepEqual(await h.rpc("agentbox.boxes.image.build", {}), { ok: true });
   await until(async () => (await read()).image?.job?.state === "done", "the build is done");
   assert.equal((await read()).image?.present, true);
   assert.equal(readFileSync(join(h.dir, "data", "box-image", "Containerfile"), "utf8"), CONTAINERFILE);
@@ -210,12 +210,12 @@ test("B28: through the plugin, the boxes answer carries the image line and the b
   const h2 = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
   const stop2 = createPlugin(h2.server, {
     hostId: "testhost-1234",
-    daemonEnv: { ...env(dir), AGENT_VAULT_BOX_COMMAND: boxFixture("box-act.mjs") },
+    daemonEnv: { ...env(dir), AGENTBOX_BOX_COMMAND: boxFixture("box-act.mjs") },
     log: boundChecked(() => undefined),
     dataDir: join(h2.dir, "data"),
     time: manualClock().clock,
   });
-  assert.equal(boxesRpc.output.parse(await h2.rpc("agent-vault.boxes", {})).image, null);
-  assert.deepEqual(await h2.rpc("agent-vault.boxes.image.build", {}), { ok: false, reason: "unavailable" });
+  assert.equal(boxesRpc.output.parse(await h2.rpc("agentbox.boxes", {})).image, null);
+  assert.deepEqual(await h2.rpc("agentbox.boxes.image.build", {}), { ok: false, reason: "unavailable" });
   await stop2();
 });

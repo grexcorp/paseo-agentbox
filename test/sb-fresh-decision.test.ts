@@ -294,7 +294,7 @@ const pair = (from: FakeProject, to: FakeProject) => ({
 });
 /** Messages and replies between Alpha and Beta, Alpha's agent schedules on, the job here. */
 const OPEN_SETTINGS = settingsSchema.parse({
-  activeIn: "agent-vault",
+  activeIn: "agentbox",
   stage2Enabled: true,
   pairs: [pair(ALPHA, BETA), pair(BETA, ALPHA)],
   agentSchedules: ALPHA_ON,

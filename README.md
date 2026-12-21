@@ -1,4 +1,4 @@
-# Agent Vault for Infisical
+# Agentbox
 
 > Community plugin, not affiliated with or endorsed by Infisical or Paseo.
 >
@@ -26,11 +26,11 @@ the assignment then keeps projects tidy, nothing more. See [Security](https://gi
 You need Paseo 0.21.0 or later with plugins switched on, and an Infisical Agent Vault project with a running
 proxy and access bundles that hold the services you want to hand out.
 
-1. Install *Agent Vault for Infisical* from the plugin store in Paseo, or run
-   `paseo plugin install mygrexit/infisical-agent-vault` on the daemon host.
+1. Install *Agentbox* from the plugin store in Paseo, or run
+   `paseo plugin install npm:paseo-agentbox` on the daemon host.
 2. In Infisical, add a machine identity with Universal Auth to the Agent Vault project as **Member**, create a
    client secret and grant it the access bundles.
-3. In Paseo, open *Settings → Plugins → Agent Vault* (the *Agent Vault* tab), enter the Infisical URL, project ID and proxy URL, save,
+3. In Paseo, open *Settings → Plugins → Agentbox* (the *Agent Vault* tab), enter the Infisical URL, project ID and proxy URL, save,
    then store the client ID and secret. The plugin tests the connection step by step.
 4. Under *Projects*, switch on bundles or single services per project. The next agent or terminal started in
    that project gets them.

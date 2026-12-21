@@ -649,7 +649,7 @@ STAT
   if [ -n "$box_starter" ]; then
     starter_line="s|@STARTER@|$box_starter|g"
   else
-    starter_line="/^Environment=AGENT_VAULT_BOX_STARTER=/d"
+    starter_line="/^Environment=AGENTBOX_BOX_STARTER=/d"
   fi
   sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "$starter_line" \
     -e "s|@PATH@|$unit_path|g" \

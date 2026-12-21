@@ -589,7 +589,7 @@ for (const { active, stage2, rule: hasRule, archiveWhenDone } of product({
   SETTINGS_VALUES.set(
     `${active}/${stage2}/${hasRule}/${archiveWhenDone}`,
     settingsSchema.parse({
-      activeIn: active ? "agent-vault" : "not-here",
+      activeIn: active ? "agentbox" : "not-here",
       stage2Enabled: stage2,
       // Without the rule, only the pair the other way round is allowed.
       pairs: [
@@ -693,7 +693,7 @@ async function runDone(
     },
     secret: () => (c.secret === "present" ? SECRET : null),
     stopped: () => stopped,
-    active: (values) => values.activeIn === "agent-vault",
+    active: (values) => values.activeIn === "agentbox",
   };
   const snapshot = c.snapshot === "none" ? undefined : RECORDS[c.snapshot];
   const event = {

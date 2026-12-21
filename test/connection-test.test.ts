@@ -47,7 +47,7 @@ function start(settings: Record<string, unknown> = {}, extra: Record<string, unk
     dataDir: join(h.dir, "data"),
     ...extra,
   });
-  const test = () => h.rpc("agent-vault.test-connection", {});
+  const test = () => h.rpc("agentbox.test-connection", {});
   return { h, stop, logs, test };
 }
 

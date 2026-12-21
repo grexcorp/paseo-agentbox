@@ -20,9 +20,9 @@ import { wallMs } from "./time";
 
 /** The three files, each with the daemon variable naming it and, for the rules, the path in the box. */
 export const OWN_FILES = Object.freeze({
-  containerfile: { variable: "AGENT_VAULT_BOX_CONTAINERFILE", target: null },
-  claudeSettings: { variable: "AGENT_VAULT_BOX_CLAUDE_SETTINGS", target: "/etc/claude-code/managed-settings.json" },
-  codexRequirements: { variable: "AGENT_VAULT_BOX_CODEX_REQUIREMENTS", target: "/etc/codex/requirements.toml" },
+  containerfile: { variable: "AGENTBOX_BOX_CONTAINERFILE", target: null },
+  claudeSettings: { variable: "AGENTBOX_BOX_CLAUDE_SETTINGS", target: "/etc/claude-code/managed-settings.json" },
+  codexRequirements: { variable: "AGENTBOX_BOX_CODEX_REQUIREMENTS", target: "/etc/codex/requirements.toml" },
 } as const);
 export type OwnFile = keyof typeof OWN_FILES;
 

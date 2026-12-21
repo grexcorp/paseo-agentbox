@@ -41,7 +41,7 @@ const BASE = "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b
 const NAME = `b76-${process.pid}`;
 const RULES_NAME = `b95-${process.pid}`;
 /** The stand-in for the image of this plugin version, a tag of this test's own. */
-const IMAGE = `localhost/paseo-agent-vault-box:b76-test-${process.pid}`;
+const IMAGE = `localhost/paseo-agentbox-box:b76-test-${process.pid}`;
 const OWN = `# Our tools\nARG BOX_IMAGE\nFROM \${BOX_IMAGE}\nUSER 0:0\nRUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*\nUSER 1000:1000\n`;
 const CLAUDE = '{"permissions":{"deny":["Bash(curl:*)"]}}\n';
 const LIMITS = { timeoutMs: 15 * 60_000, maxBytes: 64 * 1024, whenOver: "cut", stderr: false } as const;
@@ -101,9 +101,9 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
     HOME: process.env.HOME,
     XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
     CONTAINER_HOST: `unix://${join(base, "sockets", "podman.sock")}`,
-    AGENT_VAULT_BOX_HOMES: homes,
-    AGENT_VAULT_BOX_CONTAINERFILE: join(etc, "Containerfile"),
-    AGENT_VAULT_BOX_CLAUDE_SETTINGS: join(etc, "managed-settings.json"),
+    AGENTBOX_BOX_HOMES: homes,
+    AGENTBOX_BOX_CONTAINERFILE: join(etc, "Containerfile"),
+    AGENTBOX_BOX_CLAUDE_SETTINGS: join(etc, "managed-settings.json"),
   };
   const real = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
   // The plugin's argv, with the stand-in in place of the image of this plugin version.
@@ -200,8 +200,8 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
     HOME: process.env.HOME,
     XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
     CONTAINER_HOST: `unix://${join(base, "sockets", "podman.sock")}`,
-    AGENT_VAULT_BOX_HOMES: homes,
-    AGENT_VAULT_BOX_PROJECT_RULES: rules,
+    AGENTBOX_BOX_HOMES: homes,
+    AGENTBOX_BOX_PROJECT_RULES: rules,
   };
   const real = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
   const command: Pick<BoxCommand, "podman"> = {

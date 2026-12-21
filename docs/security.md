@@ -33,7 +33,7 @@ variable itself. Separate accounts at the gateway, not in the plugin.
 
 <a id="box-command-start"></a>
 
-The program behind the *Boxes* tab is named only by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment, never
+The program behind the *Boxes* tab is named only by `AGENTBOX_BOX_COMMAND` in the daemon's environment, never
 by a plugin setting: settings can be changed from every connected app, and a setting would let whoever changes
 them make the daemon run a program of their choice. The program runs as the daemon user, without a shell, in the
 folder `/`, and gets only the few variables of the daemon's environment that
@@ -51,8 +51,8 @@ trustworthy as those sources.
 <a id="own-files"></a>
 
 The host's own Containerfile and agent rules for every built-in box (docs: [Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules))
-come from the admin of the host through the daemon's environment alone (`AGENT_VAULT_BOX_CONTAINERFILE`,
-`AGENT_VAULT_BOX_CLAUDE_SETTINGS`, `AGENT_VAULT_BOX_CODEX_REQUIREMENTS`; in box mode the starter's arguments), for the
+come from the admin of the host through the daemon's environment alone (`AGENTBOX_BOX_CONTAINERFILE`,
+`AGENTBOX_BOX_CLAUDE_SETTINGS`, `AGENTBOX_BOX_CODEX_REQUIREMENTS`; in box mode the starter's arguments), for the
 same reason as the box command: a path in the settings would let any connected app mount a file of its choice, such
 as a private key, into every box, or start a build with `RUN` lines of its choice. Each file has to be one no box can
 change: reached without links, root's or the host user's alone to change with every folder above it (the rule of the
@@ -60,7 +60,7 @@ program check), and neither in Paseo's home, the plugin's data folder nor (box m
 folder. The build copies only the Containerfile's text into a folder of its own in the data folder, so `COPY` reaches
 nothing of the host, and it must build on the plugin's image (`FROM ${BOX_IMAGE}`). The rules files are mounted
 read-only, so the agents in a box cannot change their own admin's rules (invariants B28 and B29). The rules per box
-(`AGENT_VAULT_BOX_PROJECT_RULES`, in box mode the starter's argument) come the same way and keep the same rules, for the
+(`AGENTBOX_BOX_PROJECT_RULES`, in box mode the starter's argument) come the same way and keep the same rules, for the
 folder and everything in it; a box gets only its own subfolder, read-only, beside the rules for every box, which it
 never replaces (invariant B35).
 
@@ -190,7 +190,7 @@ In wrap mode agentbox makes the boxes and sets the same profile; that is built i
 
 ## Hardened starter
 
-`AGENT_VAULT_BOX_STARTER` is read from the daemon's environment only; no setting names a program, a path or an
+`AGENTBOX_BOX_STARTER` is read from the daemon's environment only; no setting names a program, a path or an
 argument, so a connected app cannot pick what every start runs behind. The plugin puts the starter in front of every
 start of the three launch hooks (`server/launch-wrap.ts`, invariant LW1) and fails closed (invariant LW2). Where a
 part of the starter's way belongs to the daemon's user, whoever runs as that user (the daemon, this plugin, a program
@@ -308,8 +308,8 @@ and on again, since its count only grows (SN4).
 The *Connections* tab adds no daemon code and no request of its own: it reads the project list, the box list the
 *Boxes* tab reads, the plugin's own settings documents (the Agent Vault, Claude account and messages documents), which
 every connected app gets anyway, and, for the state of the routes between projects, the two reads the *Messages* tab
-makes, with the same query keys: `agent-vault.sb.pair-notes` and `agent-vault.sb.listener.status`, as often as the
-box list, and where the job is (`agent-vault.sb.job.status`, the key every tab reads it with), which it uses only
+makes, with the same query keys: `agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, as often as the
+box list, and where the job is (`agentbox.sb.job.status`, the key every tab reads it with), which it uses only
 to decide whether the job is here. Outside a project's sheet (below) it changes only whether this device shows the
 list or the map, kept in the plugin's device settings, never on the host. It shows names and fixed words only: no
 address (Infisical, proxy, gateway, Git, preview, the listener's address or port, the address for agents), token,
@@ -320,8 +320,8 @@ shown with the fixed text the server sends for its kind. It reads no data of ano
 A project's sheet is the tab's one place that writes: what it writes and deletes is invariant N7, its route
 writes refuse while the job is turned off (invariant RW1), and its delete takes only an agent schedule with a valid
 mark (invariant SS2). For its choices it reads, only while a sheet is open, the agent schedules
-(`agent-vault.sb.agent-schedules`), what the project's agents are told (`agent-vault.sb.instructions`) and Agent
-Vault's catalog (`agent-vault.catalog`); and, while the job is here, Paseo's lists (`agent-vault.sb.lists`), of whose
+(`agentbox.sb.agent-schedules`), what the project's agents are told (`agentbox.sb.instructions`) and Agent
+Vault's catalog (`agentbox.catalog`); and, while the job is here, Paseo's lists (`agentbox.sb.lists`), of whose
 projects it uses only the ID, the name and whether a root path is set, never the path. These are the plugin's own
 RPCs, which its server part already offers (the catalog is the one the *Agent Vault* tab reads); the sheet adds no
 request to Paseo or Infisical of its own.
@@ -436,7 +436,7 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   that runs a `portScript`, asks the plugins' `command.run.before` for a wrap and runs the script behind it; with no
   wrap it refuses, and the service shows that error in the app. So a `portScript` that names the shell, `perl`,
   `python3` or `node` with a file of the box as the service's name never runs that file in the daemon. The plugin's
-  wrap is its hardened starter (`AGENT_VAULT_BOX_STARTER`,
+  wrap is its hardened starter (`AGENTBOX_BOX_STARTER`,
   [Setup](setup.md#hardened-starter-optional)), the way into the box, which box mode's starter passes to the daemon
   (invariant BM15); without it every port script is refused in box mode. The patch also refuses a Paseo where another
   file of the package's code names `portScript`.

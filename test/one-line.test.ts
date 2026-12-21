@@ -11,7 +11,7 @@ const params = propertyOptions({ seed: 20261217, numRuns: 400 });
 
 test("oneLine: line breaks, carriage returns, NUL, line and paragraph separators and bidi controls become one space, trimmed", () => {
   const cases: Array<[string, string]> = [
-    ["ws-a\n[agent-vault] fake", "ws-a [agent-vault] fake"],
+    ["ws-a\n[agentbox] fake", "ws-a [agentbox] fake"],
     ["a\r\nb", "a b"],
     ["a\rb", "a b"],
     ["a\u0000b", "a b"],

@@ -149,7 +149,7 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
   const clock = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: { AGENT_VAULT_BOX_COMMAND: boxFixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: boxDir },
+    daemonEnv: { AGENTBOX_BOX_COMMAND: boxFixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: boxDir },
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -197,12 +197,7 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   };
   const names = h.rpcNames();
   // Every RPC the plugin registers, including the Claude accounts' and the box list.
-  for (const name of [
-    "agent-vault.status",
-    "agent-vault.credentials.save",
-    "agent-vault.claude.reopen",
-    "agent-vault.boxes",
-  ]) {
+  for (const name of ["agentbox.status", "agentbox.credentials.save", "agentbox.claude.reopen", "agentbox.boxes"]) {
     assert.ok(names.includes(name), `${name} is registered`);
   }
   // One input with the fields of every RPC's input; the stop answers before an input is read.
@@ -282,7 +277,7 @@ test("S6: an RPC whose handler throws another error carrying a secret answers a 
     assert.equal(error.message, RPC_FAILED);
     return true;
   });
-  assert.deepEqual(lines, ["agent-vault.status failed: error (ENOENT)"]);
+  assert.deepEqual(lines, ["agentbox.status failed: error (ENOENT)"]);
 });
 
 /** A hook share far beyond what the tests below take: they end at once. */
@@ -328,7 +323,7 @@ test("a hook handler's RpcError, PluginLateLaunchError and DeadlineError reach P
   const lines: string[] = [];
   const host = new PluginStop({ log: (line) => lines.push(line) }).host(h.server);
   const errors: Array<[Error, string]> = [
-    [new RpcError(logLine`Agent Vault: the vault is locked`), "Agent Vault: the vault is locked"],
+    [new RpcError(logLine`Agentbox: the vault is locked`), "Agentbox: the vault is locked"],
     [new PluginLateLaunchError(), new PluginLateLaunchError().message],
     [new DeadlineError(0), "The time limit ran out"],
   ];
@@ -490,7 +485,7 @@ test("P2: an RPC under way when the stop begins ends before the stop does", asyn
       await ref(id).setMetadata(patch);
     },
   });
-  const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" });
+  const trusting = h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
   await settle(10);
   await stop();
   const atStop = files(h.dir);
@@ -517,7 +512,7 @@ test("P2: a credential change whose turn comes after the stop's revocations chan
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
   // The answer is taken at once: the change may be refused while the stop runs, before the stop returns.
-  const answer = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
+  const answer = h.rpc("agentbox.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
     () => "saved",
     (error: unknown) => messageOf(error),
   );
@@ -546,7 +541,7 @@ test("P2: a connection test under way at the stop keeps no CA it fetches after t
   });
   h.setSettings({ proxyUrl: mock.url, caFile: "" });
   await settle(300);
-  const testing = h.rpc("agent-vault.test-connection", {});
+  const testing = h.rpc("agentbox.test-connection", {});
   await fetching;
   await stop();
   const atStop = files(h.dir);
@@ -573,7 +568,7 @@ test("P2: allowing a workspace still under way when the stop ran out of time lea
     },
   });
   // The answer is taken at once: the allowing may be refused while the stop runs, before the stop returns.
-  const answer = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" }).then(
+  const answer = h.rpc("agentbox.trust", { workspaceId: "ws-fork" }).then(
     () => "allowed",
     (error: unknown) => messageOf(error),
   );
@@ -751,7 +746,7 @@ test("P3: a credential save under way when the stop ran out of time stores nothi
   const { h, stop } = start({ timeLimit });
   h.setSettings({ clientIdFile: "", clientSecretFile: "" });
   await settle(200);
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await settle(200);
   assert.ok(
@@ -760,7 +755,7 @@ test("P3: a credential save under way when the stop ran out of time stores nothi
   );
   // Infisical takes its time with the revocation, so the save is inside its turn at the stop.
   mock.delays = { "/api/v1/agent-vault/sessions/": 1000 };
-  const saving = h.rpc("agent-vault.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
+  const saving = h.rpc("agentbox.credentials.save", { clientId: "id-new", clientSecret: "secret-new" }).then(
     () => "saved",
     (error: unknown) => messageOf(error),
   );
@@ -803,11 +798,11 @@ test("P3: a failed turn handled across the stop moves no agent after it", async 
     { providers: ["claude"], autoSwitch: true },
   );
   await settle(200);
-  await h.rpc("agent-vault.claude.check", {});
+  await h.rpc("agentbox.claude.check", {});
   await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
   // Account a is at its limit by a check made before the turn.
   answers.a = usage(1, 0.7, 429);
-  await h.rpc("agent-vault.claude.check", { account: "a" });
+  await h.rpc("agentbox.claude.check", { account: "a" });
   // Paseo is slow to describe the agent, so the failed turn is handled across the stop.
   let refreshing!: () => void;
   const asked = new Promise<void>((resolve) => (refreshing = resolve));
@@ -856,10 +851,10 @@ async function claudeAcrossStop() {
   );
   const { h } = run;
   await settle(200);
-  await h.rpc("agent-vault.claude.check", {});
+  await h.rpc("agentbox.claude.check", {});
   await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
   answers.a = usage(1, 0.7, 429);
-  await h.rpc("agent-vault.claude.check", { account: "a" });
+  await h.rpc("agentbox.claude.check", { account: "a" });
   let ask!: () => void;
   const asked = new Promise<void>((resolve) => (ask = resolve));
   let release!: () => void;
@@ -957,11 +952,11 @@ async function claudeWaiting(extra: Parameters<typeof createPlugin>[1] = {}) {
   const answers: Record<string, CheckAnswer> = { a: usage(0.4, 0.6), b: usage(0.2, 0.3) };
   const run = start({ ...claudeAnswers(answers), ...extra }, { providers: ["claude"], autoSwitch: true });
   const { h } = run;
-  await h.rpc("agent-vault.claude.check", {});
+  await h.rpc("agentbox.claude.check", {});
   await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
   answers.a = usage(1, 0.7, 429);
   answers.b = usage(1, 0.9, 429);
-  await h.rpc("agent-vault.claude.check", { account: "b" });
+  await h.rpc("agentbox.claude.check", { account: "b" });
   await h.runHook("agent.turn.after", anyHook);
   const waiting = () =>
     Object.keys(
@@ -981,7 +976,7 @@ test("P2: a waiting agent whose resume the stop's begin refuses stays on the wai
     if (id === "agent-1" && !stopping) stopping = stop();
     return ref(id);
   };
-  await h.rpc("agent-vault.claude.check", { account: "b" });
+  await h.rpc("agentbox.claude.check", { account: "b" });
   assert.ok(stopping, "the resume opened agent-1 again");
   await stopping;
   assert.deepEqual(h.reloaded, [], "the reload was refused");
@@ -1005,7 +1000,7 @@ test("P2: a waiting agent opened again while the stop ends stays on the waiting 
       return ref(id).reload();
     },
   });
-  const checked = h.rpc("agent-vault.claude.check", { account: "b" });
+  const checked = h.rpc("agentbox.claude.check", { account: "b" });
   await asked;
   await stop();
   release();
@@ -1027,7 +1022,7 @@ test("P2: a waiting agent whose message to go on fails as the stop begins stays 
       throw new Error("the connection to Paseo closed");
     },
   });
-  await h.rpc("agent-vault.claude.check", { account: "b" }).catch(() => undefined);
+  await h.rpc("agentbox.claude.check", { account: "b" }).catch(() => undefined);
   await until(() => stopping !== null, "the resume tells agent-1 to go on");
   await stopping;
   assert.deepEqual(h.reloaded, ["agent-1"], "opened again before the stop");
@@ -1057,7 +1052,7 @@ for (const answer of ["taken", "failed"] as const) {
         return ref(id).send(text);
       },
     });
-    const checked = h.rpc("agent-vault.claude.check", { account: "b" });
+    const checked = h.rpc("agentbox.claude.check", { account: "b" });
     await asked;
     await stop();
     release();
@@ -1073,7 +1068,7 @@ for (const answer of ["taken", "failed"] as const) {
     );
     // Paseo still has the agent: only the plugin restarted.
     next.h.agent("agent-1");
-    await next.h.rpc("agent-vault.claude.check", { account: "b" });
+    await next.h.rpc("agentbox.claude.check", { account: "b" });
     assert.deepEqual(
       next.h.sent.map((m) => m.id),
       ["agent-1"],
@@ -1102,7 +1097,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
   await settle(200);
   // An RPC under way holds the stop, so the CA's write is handed in while the stop waits.
   const releaseTrust = holdMetadata(h);
-  const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" }).catch(() => undefined);
+  const trusting = h.rpc("agentbox.trust", { workspaceId: "ws-fork" }).catch(() => undefined);
   await settle(10);
   const stopping = stop();
   await settle(50);
@@ -1127,7 +1122,7 @@ test("P3: allowing a workspace whose write was handed in before the stop ran out
     await h.runHook("workspace.create.after", untrustedFork);
     await settle();
     const releaseTrust = holdMetadata(h);
-    const trusting = h.rpc("agent-vault.trust", { workspaceId: "ws-fork" }).catch(() => undefined);
+    const trusting = h.rpc("agentbox.trust", { workspaceId: "ws-fork" }).catch(() => undefined);
     await settle(10);
     const stopping = stop();
     await settle(50);
@@ -1289,7 +1284,7 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   let cli: PaseoCli | null = null;
   const { h, stop, boxDir } = start({
     daemonEnv: {
-      AGENT_VAULT_BOX_COMMAND: boxFixture("box-hang-noted.mjs"),
+      AGENTBOX_BOX_COMMAND: boxFixture("box-hang-noted.mjs"),
       PATH: `${bin}:${PATH}`,
       PASEO_HOME: dir,
       XDG_RUNTIME_DIR: tmpdir(),

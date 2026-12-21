@@ -35,11 +35,11 @@ export interface Inputs {
   claude: Known<ClaudeSettings>;
   /** The messages document, which holds the routes. */
   messages: Known<MessagesSettings>;
-  /** The notes on the pair rules (`agent-vault.sb.pair-notes`), read beside the box list. */
+  /** The notes on the pair rules (`agentbox.sb.pair-notes`), read beside the box list. */
   notes: Known<PairNotes>;
-  /** The listener's state (`agent-vault.sb.listener.status`), read beside the box list; only its state is used. */
+  /** The listener's state (`agentbox.sb.listener.status`), read beside the box list; only its state is used. */
   listener: Known<ListenerStatus>;
-  /** Where the job is (`agent-vault.sb.job.status`), as the part says it; read only through `phaseView`. */
+  /** Where the job is (`agentbox.sb.job.status`), as the part says it; read only through `phaseView`. */
   jobStatus: Known<JobRead>;
   now: number;
 }

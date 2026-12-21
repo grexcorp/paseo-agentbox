@@ -22,13 +22,13 @@ export const RUN_RECORD_KEY = "switchboard/handled";
 const ONE_SCHEDULE = { schedules: [{ scheduleId: "sched-1", push: true }] };
 
 /**
- * `settings` with the job moved to this plugin (`activeIn: "agent-vault"`), unless it names `activeIn`
+ * `settings` with the job moved to this plugin (`activeIn: "agentbox"`), unless it names `activeIn`
  * itself; anything but a plain object stays as it is (an invalid document stays invalid).
  */
 export function active(settings: unknown): unknown {
   if (typeof settings !== "object" || settings === null || Array.isArray(settings) || "activeIn" in settings)
     return settings;
-  return { ...settings, activeIn: "agent-vault" };
+  return { ...settings, activeIn: "agentbox" };
 }
 
 const partOptions = (settings: unknown, deps: PartOptions["deps"]): PartOptions => ({

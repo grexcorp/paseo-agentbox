@@ -80,7 +80,7 @@ SMOKE_PROXY_URL=https://proxy.example.com:17324 \
 npm run smoke:live
 ```
 
-It reads `client-id`, `client-secret` and `project-id` from `~/.config/paseo-agent-vault` (or
+It reads `client-id`, `client-secret` and `project-id` from `~/.config/paseo-agentbox` (or
 `SMOKE_CREDENTIALS_DIR`). The other settings are listed at the top of [scripts/smoke-live.ts](scripts/smoke-live.ts).
 
 ## Upstream watch

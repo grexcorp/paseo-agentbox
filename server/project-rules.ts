@@ -31,7 +31,7 @@ import { checkFolder, checkProgram } from "./program-check";
  */
 
 /** The daemon variable that names the admin's folder of rules per box. */
-export const PROJECT_RULES_VARIABLE = "AGENT_VAULT_BOX_PROJECT_RULES";
+export const PROJECT_RULES_VARIABLE = "AGENTBOX_BOX_PROJECT_RULES";
 
 /** The most entries (files and folders, the subfolder itself counted) of one box's subfolder. */
 export const PROJECT_RULES_MAX_ENTRIES = 256;

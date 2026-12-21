@@ -8,7 +8,7 @@ the tab's line in `test/boxes.view.test.ts`; the own starter as a program, with 
 
 ### LW1
 
-With `AGENT_VAULT_BOX_STARTER` set in the daemon's environment, every start of `agent.open.before` (each reason and
+With `AGENTBOX_BOX_STARTER` set in the daemon's environment, every start of `agent.open.before` (each reason and
 purpose, also to read the history), `terminal.create.before` (each source, also without a command) and
 `command.run.before` gets the wrap `[starter, "--wrap", "--"]`, the starter as the program check resolved it.
 Nothing else of the request changes but the agent instructions an interactive open gets (invariant AI3): no variable name, no project, no argument of the plugin's.
@@ -32,7 +32,7 @@ in time is such a failure.
 While a starter is named or in built-in mode (LW3, with Podman or without), a start that comes once the plugin's stop
 has begun is refused too, never let through without its wrap.
 Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `startLines` in
-`server/setup-checklist.ts`): while one is red, the hook throws `SETUP_NOT_COMPLETE` ("Agent Vault: setup is not
+`server/setup-checklist.ts`): while one is red, the hook throws `SETUP_NOT_COMPLETE` ("Agentbox: setup is not
 complete. Open Setup to see what is missing."), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
 closes, or `the setup check` when it failed), and no
 session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
@@ -68,7 +68,7 @@ once Paseo finds it not installed; still loading then, it is refused and the log
 
 Without a starter (the variable unset or empty) and without a box command, with `podman` on the daemon's PATH
 (built-in mode), every start of the three hooks runs behind the own starter:
-`[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container agent-vault-<box>,
+`[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container paseo-agentbox-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
 (outside box mode), --container-host (in box mode), --]`.
 The box is the one of the project's folder (its last segment); the names are those of the
@@ -94,7 +94,7 @@ account name rule refuses, starts nothing: the hook throws one of the fixed sent
 session is made.
 With a box command nothing is wrapped. Without a starter and a box command, Podman missing from the PATH, not rootless
 or older than 4.2.0 closes every start through the setup checklist (LW2). With a starter and a box command the
-checklist closes nothing, without Podman too, and the tab's checklist (`agent-vault.setup`) has no Podman, image or Git
+checklist closes nothing, without Podman too, and the tab's checklist (`agentbox.setup`) has no Podman, image or Git
 line; in built-in mode it has them, and its read of Podman only asks (`info`, `image exists`). The tab's starter line in
 built-in mode: invariant LW4.
 
@@ -127,7 +127,7 @@ The tab says hardened only when the starter passed the check and every part the 
 answer of invariant B26), every interpreter its `#!` line leads to (and theirs in turn, as deep as Linux follows)
 passes the same check with every part root's, and the daemon does not run as root.
 Judged in a user namespace (box mode, B26), the check inside never finds a part root's, so there the tab says hardened
-only when the daemon's environment names, as `AGENT_VAULT_BOX_STARTER_HARDENED`, the same file the check inside
+only when the daemon's environment names, as `AGENTBOX_BOX_STARTER_HARDENED`, the same file the check inside
 resolved the starter to: box mode's starter sets it only for a starter it found hardened by this same rule outside the
 namespace, as the host user (BM15). Without a namespace that variable counts for nothing.
 Otherwise a starter that passed the check shows the Stage 1 boundary; a refused one shows the refusal in the danger

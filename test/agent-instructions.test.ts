@@ -195,14 +195,14 @@ function start(t: TestContext, daemonEnv: NodeJS.ProcessEnv) {
   return h;
 }
 
-const MARK = /^# Agent Vault: your box/;
+const MARK = /^# Agentbox: your box/;
 
 test("AI3: with a starter, an interactive open gets the instructions after the texts it came with, and the Switchboard part's after them", async (t) => {
   const h = start(t, { [BOX_STARTER_VAR]: starterFixture().path, PATH });
   h.projects.set(ALPHA, { projectId: ALPHA, name: "Alpha", rootPath: "/projects/alpha" });
   h.projects.set(BETA, { projectId: BETA, name: "Beta", rootPath: "/projects/beta" });
   h.setMessages({
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     stage2Enabled: true,
     agentAddress: "http://192.0.2.10:8787",
     pairs: [{ fromProject: ALPHA, toProject: BETA, provider: "claude", model: "opus", mode: "plan" }],

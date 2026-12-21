@@ -109,7 +109,7 @@ const RULE: PairRule = {
 /** The messages document with the job here, messages on, a listener, one route and a messages service. */
 const ON: Settings = {
   ...settingsSchema.parse({}),
-  activeIn: "agent-vault",
+  activeIn: "agentbox",
   stage2Enabled: true,
   listenAddress: "127.0.0.1",
   listenPort: 8787,
@@ -151,7 +151,7 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
   };
   assert.deepEqual(card(paseos, "active"), [
     "done",
-    "Agent Vault does this job",
+    "Agentbox does this job",
     "Turned on on this host.",
     [],
     "turn-off",
@@ -165,7 +165,7 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
   assert.deepEqual(items(paseos, { status: at("active") }).on, ["todo", "Turn on Messages between projects above."]);
   assert.deepEqual(card(turnedOff, "inactive"), [
     "fresh",
-    "Agent Vault can do this job",
+    "Agentbox can do this job",
     "Turn it on to receive messages and schedules set by agents here.",
     ["turn-on"],
     null,
@@ -190,7 +190,7 @@ test("the phases are those of a plugin on its own: the document as Paseo creates
 
 test("the buttons of the card of where the job is follow the status RPC: a table over every state and where the job is set, each of them not read", () => {
   const rows: string[] = [];
-  for (const activeIn of ["not-here", "agent-vault", null] as const) {
+  for (const activeIn of ["not-here", "agentbox", null] as const) {
     for (const state of JOB_STATES) {
       const view = jobCardView({ ...ON, activeIn }, jobKnown({ state }, false));
       const shown = [...view.actions, ...(view.more === null ? [] : [`more:${view.more.action.action}`])];
@@ -261,7 +261,7 @@ test("C-4: a status that says the part could not read the document is failed, no
   assert.deepEqual(jobCardView(FRESH, unread).actions, []);
   assert.equal(statusPollMs(read(FRESH), unread, 2000), 2000);
   // A-N7: the same with the job set here: not starting, but failed, and read again.
-  const here = { ...FRESH, activeIn: "agent-vault" as const };
+  const here = { ...FRESH, activeIn: "agentbox" as const };
   assert.equal(phaseView(here, unread).key, "failed");
   assert.equal(statusPollMs(read(here), unread, 2000), 2000);
   // Once the part reads it again, the job is here and done: no more reads; nor while the document or the status is read.
@@ -338,13 +338,13 @@ test("the card's words in each phase: Title Case buttons and the starting spinne
   const fresh = jobCardView({ ...ON, activeIn: "not-here" }, read(statusOf({ state: "inactive" })));
   assert.deepEqual(
     [fresh.title, fresh.hint, fresh.actions],
-    ["Agent Vault can do this job", "Turn it on to receive messages and schedules set by agents here.", ["turn-on"]],
+    ["Agentbox can do this job", "Turn it on to receive messages and schedules set by agents here.", ["turn-on"]],
   );
   assert.deepEqual(Object.values(MESSAGES_TEXTS.job.actions), ["Turn On", "Turn Off"]);
   const starting = jobCardView(ON, read(statusOf({ state: "starting" })));
   assert.deepEqual(
     [starting.title, starting.busy, starting.actions],
-    ["Agent Vault is starting this job", true, ["turn-off"]],
+    ["Agentbox is starting this job", true, ["turn-off"]],
   );
   // Another program holds the port: the hint says what to do then.
   assert.match(starting.hint, /another program uses the port: choose another under Advanced/);
@@ -356,7 +356,7 @@ test("the card's words in each phase: Title Case buttons and the starting spinne
   const done = jobCardView(ON, read(STATUS));
   assert.deepEqual(
     [done.busy, done.title, done.hint, done.more?.action.action],
-    [false, "Agent Vault does this job", "Turned on on this host.", "turn-off"],
+    [false, "Agentbox does this job", "Turned on on this host.", "turn-off"],
   );
   // No sentence offers a way back to Switchboard.
   assert.doesNotMatch(JSON.stringify([MESSAGES_TEXTS.job, PHASE_TEXTS]), /switch back|way back|again\. Turn it on/i);
@@ -373,16 +373,16 @@ test("the phase note in other tabs: Open in Messages wherever the job is not don
     phaseView({ ...ON, activeIn }, read(statusOf(patch))).note;
   assert.deepEqual(note("not-here", { state: "inactive" }), "This job is off. Turn it on in the Messages tab.");
   assert.deepEqual(
-    note("agent-vault", { state: "starting" }),
-    "Agent Vault is starting this job. The Messages tab says what it waits for.",
+    note("agentbox", { state: "starting" }),
+    "Agentbox is starting this job. The Messages tab says what it waits for.",
   );
   assert.deepEqual(
-    note("agent-vault", { state: "keys-refused" }),
-    "Agent Vault can't use its keys. Turn it off in the Messages tab.",
+    note("agentbox", { state: "keys-refused" }),
+    "Agentbox can't use its keys. Turn it off in the Messages tab.",
   );
-  assert.equal(note("agent-vault", { state: "active" }), null);
+  assert.equal(note("agentbox", { state: "active" }), null);
   // Before the status is read, or while it can't be, the note claims nothing of where the job is, and leads to the Messages tab.
-  for (const activeIn of ["not-here", "agent-vault"] as const) {
+  for (const activeIn of ["not-here", "agentbox"] as const) {
     assert.deepEqual(phaseView({ ...ON, activeIn }, { state: "reading" }).note, "Reading where this job is…");
     assert.deepEqual(
       phaseView({ ...ON, activeIn }, { state: "failed" }).note,
@@ -413,7 +413,7 @@ test("the checklist: switched on, receives messages, agents know where to send, 
   assert.deepEqual(off.routes, ["waiting", "Starts once Messages between projects is on."]);
   const turnedOff = items({ ...ON, activeIn: "not-here" }, { status: read(statusOf({ state: "inactive" })) });
   assert.deepEqual(turnedOff.listener, ["waiting", "Starts once this job is turned on above."]);
-  assert.deepEqual(turnedOff.routes, ["waiting", "Checked once Agent Vault does this job."]);
+  assert.deepEqual(turnedOff.routes, ["waiting", "Checked once Agentbox does this job."]);
   const starting = items(ON, { status: read(statusOf({ state: "starting" })) });
   assert.deepEqual(starting.listener, ["waiting", "Starts once the listen port is free; see Advanced."]);
 });
@@ -786,7 +786,7 @@ test("Scheduled runs tile: while this plugin does not do the job, the phase's se
   });
   assert.deepEqual(
     runs(TIDIED, listOf([ROW]), read(statusOf({ state: "starting" }))).line,
-    "Agent Vault is starting this job. The Messages tab says what it waits for.",
+    "Agentbox is starting this job. The Messages tab says what it waits for.",
   );
 });
 
@@ -822,7 +822,7 @@ test("Messages tile: off, a phase of the job, steps left, routes that do not wor
   assert.deepEqual(message(ON, { status: read(statusOf({ state: "keys-refused" })) }), {
     tone: "danger",
     pill: "Problem",
-    line: "Agent Vault can't use its keys. Turn it off in the Messages tab.",
+    line: "Agentbox can't use its keys. Turn it off in the Messages tab.",
   });
   // An unfinished setup is not broken and may just be unused: the calm state, with the next step in everyday words.
   assert.deepEqual(
@@ -1059,7 +1059,7 @@ test("every save is safe on any document: it reads back as written, changes only
   );
   fc.assert(
     fc.property(
-      fc.constantFrom<Settings["activeIn"]>("not-here", "agent-vault"),
+      fc.constantFrom<Settings["activeIn"]>("not-here", "agentbox"),
       fc.record(
         { listenAddress: text, listenPort: text, agentAddress: text, rateLimitPerHour: text },
         { requiredKeys: [] },
@@ -1320,7 +1320,7 @@ test("the listener's state is read again every 2 s while it differs from what th
   assert.equal(listenerPollMs(ON, read(STATUS), OFF, 1), 2000);
   assert.equal(listenerPollMs(ON, read(STATUS), OFF, 2), 2000);
   // Not known yet (the first apply outran the RPC's time limit): read again, wherever the job is.
-  for (const activeIn of ["agent-vault", "not-here", null] as const)
+  for (const activeIn of ["agentbox", "not-here", null] as const)
     assert.equal(
       listenerPollMs({ ...ON, activeIn }, read(STATUS), { state: "pending", text: "Not known yet" }, 2),
       2000,
@@ -1361,7 +1361,7 @@ test("the listener's state is read again every 2 s while it differs from what th
  */
 function phaseCases(): { label: string; values: Settings; status: Known<JobRead>; here: boolean }[] {
   const cases: { label: string; values: Settings; status: Known<JobRead>; here: boolean }[] = [];
-  for (const activeIn of ["not-here", "agent-vault", null] as const) {
+  for (const activeIn of ["not-here", "agentbox", null] as const) {
     const values: Settings = { ...ON, activeIn };
     const here = activeIn !== "not-here";
     for (const state of ["reading", "failed"] as const)
@@ -1521,7 +1521,7 @@ test("refused keys: the card says a restart does not help and the keys must be m
   assert.doesNotMatch(hint, /Switchboard/);
 });
 
-test("the token form is writable only where the server takes the token, once Agent Vault does the job; elsewhere locked with the phase's one sentence", () => {
+test("the token form is writable only where the server takes the token, once Agentbox does the job; elsewhere locked with the phase's one sentence", () => {
   const token = (status: Known<JobRead>) => tokenView(read({ set: true, usable: true }), phaseView(ON, status));
   assert.deepEqual([token(read(STATUS)).writable, token(read(STATUS)).note], [true, null]);
   for (const status of [
@@ -1796,12 +1796,12 @@ test("the check of where the job is on the Connections tab fails on each planted
   edit(
     "sb-route-reads.ts",
     "[phaseView(values, jobStatus).settingsWritable, values.stage2Enabled",
-    '[values.activeIn === "agent-vault", values.stage2Enabled',
+    '[values.activeIn === "agentbox", values.stage2Enabled',
   );
   edit(
     "connections-model.ts",
     "const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);",
-    'const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);\n  let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agent-vault";\n  }\n  void active;',
+    'const phase = messages === null ? null : phaseView(messages, inputs.jobStatus);\n  let active = false;\n  if (messages !== null) {\n    const { activeIn } = messages;\n    active = activeIn === "agentbox";\n  }\n  void active;',
   );
   edit(
     "sb-routes.ts",
@@ -1844,7 +1844,7 @@ test("the check of where the job is on the Connections tab fails on each planted
   edit(
     "sb-phase.ts",
     "const settingsWritable = jobHere(values);",
-    'const settingsWritable = values.activeIn === "agent-vault";',
+    'const settingsWritable = values.activeIn === "agentbox";',
   );
   edit("sb-phase.ts", "\nfunction jobHere(", "\nexport function jobHere(");
   const problems = jobHomeProblems(planted);

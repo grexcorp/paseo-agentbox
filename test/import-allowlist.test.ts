@@ -1898,11 +1898,11 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
     ['declare const s: JobStatus;\nexport const t = s["state"];', [job]],
     ['declare const k: Known<JobStatus>;\nexport const t = k.state === "read" ? k.value.state : null;', [job]],
     [
-      'declare const v: Settings;\nexport const t = v.activeIn === "agent-vault";',
+      'declare const v: Settings;\nexport const t = v.activeIn === "agentbox";',
       ["shared/switchboard/settings.ts:settingsSchema.activeIn"],
     ],
     [
-      'export const t = ({ activeIn }: Settings) => activeIn === "agent-vault";',
+      'export const t = ({ activeIn }: Settings) => activeIn === "agentbox";',
       ["shared/switchboard/settings.ts:settingsSchema.activeIn"],
     ],
     [

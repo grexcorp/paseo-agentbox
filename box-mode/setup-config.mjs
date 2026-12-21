@@ -28,7 +28,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 const TOOLS = ["start_workspace_script", "create_workspace"];
 const CREDENTIAL_KEYS = ["clientIdFile", "clientSecretFile", "caFile"];
 /** The plugin's settings document (Paseo's PluginSettingsStore: plugin-settings/<plugin id>/<settings id>.json). */
-const SETTINGS = join("plugin-settings", "agent-vault", "agent-vault.json");
+const SETTINGS = join("plugin-settings", "agentbox", "vault.json");
 
 function refuse(sentence) {
   process.stderr.write(`Box mode setup: ${sentence}; nothing was changed.\n`);

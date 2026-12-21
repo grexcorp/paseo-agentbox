@@ -20,7 +20,7 @@ so another key refuses the document; and a project's approvals for schedules set
 first given (a later copy, also one that differs only by whitespace, is left out; the cap counts them as written), so no
 document holds one twice.
 Two entries are one approval exactly when the schema reads them the same (`approvalKey`).
-`activeIn` and `messagesService` are strict, so a bad value refuses the document; `activeIn` is `agent-vault` (the job
+`activeIn` and `messagesService` are strict, so a bad value refuses the document; `activeIn` is `agentbox` (the job
 is here), `not-here` (turned off: nobody does it) or not set (here too, MT6), and the value earlier
 builds wrote for a job not here is refused.
 The document holds no token, secret, hash or badge.
@@ -39,7 +39,7 @@ The document holds no token, secret, hash or badge.
   approval each, first given first"
 - "approvalKey reads an approval as the schema does: two entries are one approval exactly when the schema reads them the
   same"
-- "activeIn takes only not-here, agent-vault or null (not set); messagesService a service name or null"
+- "activeIn takes only not-here, agentbox or null (not set); messagesService a service name or null"
 - "the messages document holds no secret: no token, no hash, no badge"
 
 ### SB2

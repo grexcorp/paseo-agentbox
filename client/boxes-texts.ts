@@ -39,8 +39,8 @@ const TRY_AGAIN = "That didn't work. Refresh and try again.";
 export type CallRefusalReason = Extract<BoxActionAnswer, { ok: false }>["reason"] | "error";
 
 /**
- * The general note on a plugin with a wrapper of its own (S5, "Wrap conflict"): one Paseo runs after Agent Vault fails
- * every open, and Agent Vault never learns of it, so the tab says it whenever agents start through the box starter.
+ * The general note on a plugin with a wrapper of its own (S5, "Wrap conflict"): one Paseo runs after Agentbox fails
+ * every open, and Agentbox never learns of it, so the tab says it whenever agents start through the box starter.
  */
 const OTHER_WRAPPER =
   "If another plugin starts agents in its own wrapper, agents and terminals can't open here: turn that plugin off.";
@@ -51,7 +51,7 @@ export const BOX_TEXTS = {
   noOverview: "No box overview on this host",
   noOverviewHint: "The daemon has no box command set, or it did not answer; the daemon log says which.",
   /**
-   * The line about the box starter (`AGENT_VAULT_BOX_STARTER`, or the plugin's own in built-in mode), by
+   * The line about the box starter (`AGENTBOX_BOX_STARTER`, or the plugin's own in built-in mode), by
    * `BoxesResult.starter`: what the boxes protect on this computer in plain words first, the reason behind it as the
    * hint.
    */
@@ -94,7 +94,7 @@ export const BOX_TEXTS = {
     own: "With this computer's own additions.",
     /** Added to the build dialog then, behind its click. */
     ownWhat:
-      "Then it builds this computer's own additions on top, from the Containerfile its daemon names (AGENT_VAULT_BOX_CONTAINERFILE). Boxes start from that image.",
+      "Then it builds this computer's own additions on top, from the Containerfile its daemon names (AGENTBOX_BOX_CONTAINERFILE). Boxes start from that image.",
     build: "Build Image…",
     buildAgain: "Build Again…",
     buildingButton: "Building…",

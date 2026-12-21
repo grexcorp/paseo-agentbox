@@ -228,7 +228,7 @@ test("the part itself sends at most 5 replies per thread, also after the job was
   // Back here within the thread's days; its agent puts back the record the part sealed after its own reply.
   // Listening again binds anew: on a free port, since the one closed above may have been taken meanwhile.
   const { listenPort: _closed, ...on } = settings;
-  const back = await listenOnFreePort(host, { ...on, activeIn: "agent-vault" });
+  const back = await listenOnFreePort(host, { ...on, activeIn: "agentbox" });
   const { reply } = withRequests(started, back.listenPort);
   assert.equal((await reply(holder)).status, 404, "used up as the record says");
   putBack(host, holder, partSealed);

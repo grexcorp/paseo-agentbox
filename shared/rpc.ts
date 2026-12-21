@@ -35,7 +35,7 @@ export type CatalogService = z.output<typeof catalogServiceSchema>;
 export const MAX_CATALOG = 1000;
 
 export const catalogRpc = defineRpc({
-  name: "agent-vault.catalog",
+  name: "agentbox.catalog",
   input: z.object({ refresh: z.boolean().optional() }),
   output: z.object({
     services: z.array(catalogServiceSchema).max(MAX_CATALOG),
@@ -75,26 +75,26 @@ export type ProjectStatus = z.output<typeof projectStatusSchema>;
 export type ProjectStatusAnswer = z.input<typeof projectStatusSchema>;
 
 export const statusRpc = defineRpc({
-  name: "agent-vault.status",
+  name: "agentbox.status",
   input: z.object({ projectId: z.string().min(1), workspaceId: z.string().min(1).optional() }),
   output: projectStatusSchema,
 });
 
 export const revokeRpc = defineRpc({
-  name: "agent-vault.revoke",
+  name: "agentbox.revoke",
   input: z.object({ projectId: z.string().min(1) }),
   output: z.object({ revoked: z.number().int(), failed: z.number().int() }),
 });
 
 export const restartRpc = defineRpc({
-  name: "agent-vault.restart",
+  name: "agentbox.restart",
   input: z.object({ projectId: z.string().min(1) }),
   output: z.object({ reloaded: z.number().int(), failed: z.number().int() }),
 });
 
 /** Lets a workspace Paseo marked untrusted (a fork's change request) get sessions again. */
 export const trustRpc = defineRpc({
-  name: "agent-vault.trust",
+  name: "agentbox.trust",
   input: z.object({ workspaceId: z.string().min(1) }),
   output: z.object({ ok: z.boolean() }),
 });
@@ -120,7 +120,7 @@ export type ConnectionTestAnswer = z.input<typeof connectionTestResultSchema>;
 
 /** Checks the saved setup step by step, with one login and a test session revoked right away. */
 export const testConnectionRpc = defineRpc({
-  name: "agent-vault.test-connection",
+  name: "agentbox.test-connection",
   input: z.object({}),
   output: connectionTestResultSchema,
 });
@@ -142,7 +142,7 @@ export type ProxyCaAnswer = z.input<typeof proxyCaStatusSchema>;
 
 /** The proxy CA the plugin hands to launches; can fetch it again or hide the change notice. */
 export const proxyCaRpc = defineRpc({
-  name: "agent-vault.proxy-ca",
+  name: "agentbox.proxy-ca",
   input: z.object({ refresh: z.boolean().optional(), dismissChange: z.boolean().optional() }),
   output: proxyCaStatusSchema,
 });
@@ -162,7 +162,7 @@ export const credentialsStatusSchema = z.object({
 export type CredentialsStatus = z.output<typeof credentialsStatusSchema>;
 
 export const credentialsRpc = defineRpc({
-  name: "agent-vault.credentials",
+  name: "agentbox.credentials",
   input: z.object({}),
   output: credentialsStatusSchema,
 });
@@ -172,7 +172,7 @@ export const credentialsRpc = defineRpc({
  * call only, never in the settings document, and are never sent back.
  */
 export const saveCredentialsRpc = defineRpc({
-  name: "agent-vault.credentials.save",
+  name: "agentbox.credentials.save",
   input: z.object({ clientId: z.string().max(1024), clientSecret: z.string().max(4096) }),
   output: z.object({
     clientIdFile: z.string(),
@@ -184,7 +184,7 @@ export const saveCredentialsRpc = defineRpc({
 });
 
 export const deleteCredentialsRpc = defineRpc({
-  name: "agent-vault.credentials.delete",
+  name: "agentbox.credentials.delete",
   input: z.object({}),
   output: z.object({ removed: z.boolean(), unrevoked: z.number().int().nonnegative().default(0) }),
 });
@@ -211,7 +211,7 @@ const previewBaseSchema = z.custom<PreviewBase>((value) => previewBase(value) !=
  * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */
 export const boxesRpc = defineRpc({
-  name: "agent-vault.boxes",
+  name: "agentbox.boxes",
   input: z.object({}),
   output: z
     .object({
@@ -237,7 +237,7 @@ export type BoxesResult = z.output<typeof boxesRpc.output>;
  * answer. Never an error for a request it does not start: the answer says why.
  */
 export const boxActionRpc = defineRpc({
-  name: "agent-vault.boxes.action",
+  name: "agentbox.boxes.action",
   input: boxActionInputSchema,
   output: boxActionAnswerSchema,
 });
@@ -248,7 +248,7 @@ export const boxActionRpc = defineRpc({
  * image name and Podman's arguments are the plugin's own.
  */
 export const boxImageBuildRpc = defineRpc({
-  name: "agent-vault.boxes.image.build",
+  name: "agentbox.boxes.image.build",
   input: z.object({}).strict(),
   output: boxActionAnswerSchema,
 });
@@ -259,7 +259,7 @@ export const boxImageBuildRpc = defineRpc({
  * time.
  */
 export const setupRpc = defineRpc({
-  name: "agent-vault.setup",
+  name: "agentbox.setup",
   input: z.object({}).strict(),
   output: z.object({ lines: cappedArray(setupLineSchema, SETUP_CHECKS.length) }),
 });
@@ -275,7 +275,7 @@ export type BoxModeSetupRefusal = (typeof BOX_MODE_SETUP_REFUSALS)[number];
  * from the daemon's environment and its own process, never from a request or the settings.
  */
 export const boxModeSetupRpc = defineRpc({
-  name: "agent-vault.setup.box-mode",
+  name: "agentbox.setup.box-mode",
   input: z.object({}).strict(),
   output: z.discriminatedUnion("ok", [
     z.object({ ok: z.literal(true) }),

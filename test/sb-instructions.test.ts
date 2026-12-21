@@ -2,7 +2,7 @@
 // `test/instructions.test.ts`: while stage 2 is on and the part does the job, the part's `agent.open.before` appends
 // the text of `instructionsFor` to the system prompt of an agent in a project it concerns, after what earlier
 // handlers appended, and never waits past its time limit. What the text says is in `test/sb-message-parts.test.ts`.
-// The messages screen reads a project's text through `agent-vault.sb.instructions`.
+// The messages screen reads a project's text through `agentbox.sb.instructions`.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { rpcError } from "../server/switchboard/texts";

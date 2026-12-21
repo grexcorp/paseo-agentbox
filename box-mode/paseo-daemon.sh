@@ -9,18 +9,18 @@
 #          --podman-socket <socket of the host user's `podman system service`>
 #          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
 #          [--box-homes <the data root the plugin makes its built-in boxes' homes in>]
-#          [--box-command <the box command, AGENT_VAULT_BOX_COMMAND of the daemon>]
-#          [--preview-base <the base of the built-in boxes' preview addresses, AGENT_VAULT_PREVIEW_BASE of the daemon>]
+#          [--box-command <the box command, AGENTBOX_BOX_COMMAND of the daemon>]
+#          [--preview-base <the base of the built-in boxes' preview addresses, AGENTBOX_PREVIEW_BASE of the daemon>]
 #          [--box-containerfile <file>] [--box-claude-settings <file>] [--box-codex-requirements <file>]
-#            (the host's own Containerfile and agent rules for every built-in box, AGENT_VAULT_BOX_CONTAINERFILE,
-#            AGENT_VAULT_BOX_CLAUDE_SETTINGS and AGENT_VAULT_BOX_CODEX_REQUIREMENTS of the daemon)
+#            (the host's own Containerfile and agent rules for every built-in box, AGENTBOX_BOX_CONTAINERFILE,
+#            AGENTBOX_BOX_CLAUDE_SETTINGS and AGENTBOX_BOX_CODEX_REQUIREMENTS of the daemon)
 #          [--box-project-rules <folder>]
-#            (the admin's folder of rules per built-in box, AGENT_VAULT_BOX_PROJECT_RULES of the daemon)
+#            (the admin's folder of rules per built-in box, AGENTBOX_BOX_PROJECT_RULES of the daemon)
 # Takes nothing from the plugin's settings. Starts only a Paseo patched for box mode (apply-patch.mjs) that no one but
 # root and the host user can change. Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts
 # nothing.
 #
-# AGENT_VAULT_BOX_STARTER, from the unit's environment, names the hardened starter (docs/setup.md, "Hardened starter"):
+# AGENTBOX_BOX_STARTER, from the unit's environment, names the hardened starter (docs/setup.md, "Hardened starter"):
 # set, it has to be an absolute path, and it reaches the daemon, which wraps every start in it. Before the daemon enters
 # the namespace this script checks it here, as the host user, with the plugin's own rule (check-starter.mjs), and tells
 # the daemon the starter it found hardened: inside, root of the host looks like any other user of it.
@@ -171,7 +171,7 @@ check_socket "$socket" "Podman socket" "start the host user's podman system serv
 [ -z "$update_socket" ] || check_socket "$update_socket" "update socket" "start the host user's paseo-box-updater.socket"
 
 # The box command (docs/setup.md, "Box mode: the box command"): the daemon gets it only from this argument, as
-# AGENT_VAULT_BOX_COMMAND, since its environment is set anew. It runs as the boxes' user and drives every box, so it
+# AGENTBOX_BOX_COMMAND, since its environment is set anew. It runs as the boxes' user and drives every box, so it
 # is checked as the program it is: an absolute path to a file reached without links that no one but root and the host
 # user can change, nor any folder above it. paseo-daemon-ns.sh checks that the boxes' user can run it.
 if [ "$box_command_given" -gt 1 ]; then
@@ -310,11 +310,11 @@ daemon_path=$(box_daemon_path "$here" "$node" "$paseo")
 
 # The hardened starter, checked here as the host user (invariant BM15): only a starter this check finds hardened is
 # named to the daemon as such. A check that cannot run says so and leaves the starter as one at the Stage 1 boundary.
-starter=${AGENT_VAULT_BOX_STARTER:-}
+starter=${AGENTBOX_BOX_STARTER:-}
 if [ -n "$starter" ]; then
   case "$starter" in
     /*) ;;
-    *) refuse "Box mode: AGENT_VAULT_BOX_STARTER $starter is not an absolute path; nothing was started." ;;
+    *) refuse "Box mode: AGENTBOX_BOX_STARTER $starter is not an absolute path; nothing was started." ;;
   esac
   # node strips no types from a .ts file below a node_modules folder, where Paseo installs the plugin: the check and
   # the rule it imports run from a copy in a fresh folder of the host user's, laid out as in the plugin. Its own

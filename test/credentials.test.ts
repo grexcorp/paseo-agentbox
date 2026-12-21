@@ -1,6 +1,16 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import fsp from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -63,8 +73,8 @@ function start(settings: Record<string, unknown> = {}, deps: Parameters<typeof c
 
 test("stored credentials land in private files and only their paths come back", async () => {
   const { h, stop, dataDir, logs } = start();
-  assert.equal((await h.rpc("agent-vault.credentials", {})).storedAt, null);
-  const stored = await h.rpc("agent-vault.credentials.save", {
+  assert.equal((await h.rpc("agentbox.credentials", {})).storedAt, null);
+  const stored = await h.rpc("agentbox.credentials.save", {
     clientId: ` ${CLIENT_ID} `,
     clientSecret: CLIENT_SECRET + "\n",
   });
@@ -79,7 +89,7 @@ test("stored credentials land in private files and only their paths come back", 
   assert.equal(statSync(stored.clientSecretFile).mode & 0o777, 0o600);
   assert.deepEqual(readdirSync(dir).sort(), ["client-id", "client-secret", "fingerprint"], "no temporary files left");
 
-  const status = await h.rpc("agent-vault.credentials", {});
+  const status = await h.rpc("agentbox.credentials", {});
   assert.ok(status.storedAt);
   assert.equal(status.inUse, false);
   const text = JSON.stringify(stored) + JSON.stringify(status) + logs.join("\n");
@@ -88,13 +98,33 @@ test("stored credentials land in private files and only their paths come back", 
   await stop();
 });
 
+test("credentials stored before the rename are read after their folder moves to plugin-data/agentbox", async () => {
+  const home = mkdtempSync(join(tmpdir(), "agentbox-home-"));
+  // The data folder as the plugin wrote it before the rename, under its old name.
+  const old = join(home, "plugin-data", "agent-vault");
+  const before = start({}, { dataDir: old });
+  await before.h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  await before.stop();
+  // The step the changelog names: move the folder, then the new plugin starts on Paseo's home with no folder given.
+  renameSync(old, join(home, "plugin-data", "agentbox"));
+  const { h, stop, open } = start({}, { dataDir: undefined, daemonEnv: { ...noWrapEnv(), PASEO_HOME: home } });
+  const status = await h.rpc("agentbox.credentials", {});
+  assert.ok(status.storedAt, "the moved credentials count as stored");
+  const dir = join(home, "plugin-data", "agentbox", "credentials");
+  h.setSettings({ clientIdFile: join(dir, "client-id"), clientSecretFile: join(dir, "client-secret") });
+  assert.equal((await h.rpc("agentbox.credentials", {})).inUse, true);
+  assert.ok((await open()).AGENT_VAULT_PROXY, "the moved credentials log in");
+  await stop();
+  rmSync(home, { recursive: true, force: true });
+});
+
 test("from an empty host: store, point the settings at the files, test, launch", async () => {
   const { h, stop, open } = start();
   assert.equal(await open(), undefined, "nothing set up: launches are left alone");
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
-  assert.equal((await h.rpc("agent-vault.credentials", {})).inUse, true);
-  const result = await h.rpc("agent-vault.test-connection", {});
+  assert.equal((await h.rpc("agentbox.credentials", {})).inUse, true);
+  const result = await h.rpc("agentbox.test-connection", {});
   assert.equal(result.ok, true, JSON.stringify(result.steps));
   const env = await open();
   assert.ok(env.AGENT_VAULT_PROXY);
@@ -106,58 +136,55 @@ test("from an empty host: store, point the settings at the files, test, launch",
 test("hand-set credential paths: the form stores nothing", async () => {
   const { h, stop, dataDir } = start({ clientIdFile: "/etc/paseo/id", clientSecretFile: "" });
   await assert.rejects(
-    h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET }),
+    h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET }),
     /set by hand/,
   );
   assert.equal(existsSync(join(dataDir, "credentials")), false);
-  assert.equal((await h.rpc("agent-vault.credentials", {})).setByHand, true);
+  assert.equal((await h.rpc("agentbox.credentials", {})).setByHand, true);
   await stop();
 });
 
 test("replacing or deleting the credentials revokes this host's sessions", async () => {
   const { h, stop, open } = start();
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await open();
   assert.equal(mock.activeSessions().length, 1);
 
-  await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   await settle(100);
   assert.equal(mock.activeSessions().length, 0, "replace revokes");
   const again = await open();
   assert.ok(again.AGENT_VAULT_PROXY, "the new credentials work");
   assert.equal(mock.activeSessions().length, 1);
 
-  assert.deepEqual(await h.rpc("agent-vault.credentials.delete", {}), { removed: true, unrevoked: 0 });
+  assert.deepEqual(await h.rpc("agentbox.credentials.delete", {}), { removed: true, unrevoked: 0 });
   await settle(100);
   assert.equal(mock.activeSessions().length, 0, "delete revokes");
   assert.equal(existsSync(stored.clientSecretFile), false);
-  assert.equal((await h.rpc("agent-vault.credentials", {})).storedAt, null);
-  assert.deepEqual(await h.rpc("agent-vault.credentials.delete", {}), { removed: false, unrevoked: 0 });
+  assert.equal((await h.rpc("agentbox.credentials", {})).storedAt, null);
+  assert.deepEqual(await h.rpc("agentbox.credentials.delete", {}), { removed: false, unrevoked: 0 });
   await stop();
 });
 
 test("malformed values are refused without repeating them", async () => {
   const { h, stop } = start();
   await assert.rejects(
-    h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: "two words" }),
+    h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: "two words" }),
     (error: Error) => /client secret looks wrong/.test(error.message) && !error.message.includes("two words"),
   );
-  await assert.rejects(
-    h.rpc("agent-vault.credentials.save", { clientId: "", clientSecret: CLIENT_SECRET }),
-    /client ID/,
-  );
+  await assert.rejects(h.rpc("agentbox.credentials.save", { clientId: "", clientSecret: CLIENT_SECRET }), /client ID/);
   await stop();
 });
 
 test("review: deleting revokes even when the access token has expired meanwhile", async () => {
   const { h, stop, open } = start();
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await open();
   assert.equal(mock.activeSessions().length, 1);
   mock.expireAccessTokens();
-  await h.rpc("agent-vault.credentials.delete", {});
+  await h.rpc("agentbox.credentials.delete", {});
   assert.equal(mock.activeSessions().length, 0, "revoked while the files were still there");
   await stop();
 });
@@ -177,16 +204,16 @@ test("review: a rate-limited login is not remembered as refused credentials", as
 
 test("review: a test asked for after a change does not join a run that started before it", async () => {
   const { h, stop } = start();
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await settle();
   mock.delays = { "/api/v1/agent-vault/services": 300 };
   mock.loginAttempts = 0;
-  const first = h.rpc("agent-vault.test-connection", {});
+  const first = h.rpc("agentbox.test-connection", {});
   await settle(50);
-  const joined = h.rpc("agent-vault.test-connection", {});
-  await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  const fresh = h.rpc("agent-vault.test-connection", {});
+  const joined = h.rpc("agentbox.test-connection", {});
+  await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const fresh = h.rpc("agentbox.test-connection", {});
   const [a, b, c] = await Promise.all([first, joined, fresh]);
   assert.equal(a, b, "same settings: same run");
   assert.notEqual(a, c, "new credentials: a run of its own");
@@ -196,11 +223,11 @@ test("review: a test asked for after a change does not join a run that started b
 
 test("hardening: deleting while Infisical is down reports the sessions it could not revoke", async () => {
   const { h, stop, open } = start();
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await open();
   mock.failAll = 503;
-  const r = await h.rpc("agent-vault.credentials.delete", {});
+  const r = await h.rpc("agentbox.credentials.delete", {});
   mock.failAll = null;
   assert.deepEqual(r, { removed: true, unrevoked: 1 });
   await stop();
@@ -220,10 +247,10 @@ test("backlog 33: a revocation refused with undefined counts as failed, is logge
         })),
     },
   );
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await open();
-  const r = await h.rpc("agent-vault.credentials.delete", {});
+  const r = await h.rpc("agentbox.credentials.delete", {});
   assert.deepEqual(r, { removed: true, unrevoked: 1 });
   assert.ok(
     logs.some((l) => /could not revoke a session/.test(l)),
@@ -236,20 +263,20 @@ test("backlog 33: a revocation refused with undefined counts as failed, is logge
 
 test("final review: a refused save changes nothing, and revokes nothing", async () => {
   const { h, stop, logs, open } = start();
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await settle(200);
   assert.ok((await open())?.AGENT_VAULT_PROXY);
   assert.equal(mock.activeSessions().length, 1);
   // A space inside the secret: the app's form lets it through, the daemon refuses it.
   await assert.rejects(
-    h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: "pasted with a space" }),
+    h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: "pasted with a space" }),
     /client secret looks wrong/,
   );
   await settle(200);
   assert.equal(mock.activeSessions().length, 1, "the session in use stays");
   assert.equal(readFileSync(stored.clientSecretFile, "utf8").trim(), CLIENT_SECRET);
-  assert.equal((await h.rpc("agent-vault.status", { projectId: "prj-a" })).restartNeeded, null);
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded, null);
   assert.ok(!logs.some((l) => /before changing the credentials/.test(l)));
   assert.ok((await open())?.AGENT_VAULT_PROXY, "and launches go on with it");
   assert.equal(mock.activeSessions().length, 1);
@@ -261,7 +288,7 @@ test("a pair whose save was cut off between its two files is not used, and says 
   // new pair next to one of the old pair. Either file may be the one that was replaced.
   for (const replaced of ["client-secret", "client-id"]) {
     const { h, stop, dataDir, open } = start();
-    const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+    const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
     h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
     await settle(200);
     assert.ok((await open())?.AGENT_VAULT_PROXY, "the pair as stored works");
@@ -281,25 +308,25 @@ test("a pair whose save was cut off between its two files is not used, and says 
     await settle(200);
 
     assert.equal((await open())?.AGENT_VAULT_PROXY, undefined, `${replaced}: no session from a mixed pair`);
-    const catalog = await h.rpc("agent-vault.catalog", { refresh: true });
+    const catalog = await h.rpc("agentbox.catalog", { refresh: true });
     assert.match(
       catalog.error ?? "",
       /The stored client ID and secret do not belong together; store them again/,
       replaced,
     );
-    const test = await h.rpc("agent-vault.test-connection", {});
+    const test = await h.rpc("agentbox.test-connection", {});
     const step = test.steps.find((s: { id: string }) => s.id === "credentials");
     assert.equal(step.status, "failed", replaced);
     assert.match(step.detail, /do not belong together; store them again/, replaced);
     assert.equal(mock.loginAttempts, 0, `${replaced}: no login with a mixed pair`);
 
-    const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
+    const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
     assert.match(
       status.lastError?.message ?? "",
       /do not belong together; store them again/,
       `${replaced}: the panel says so`,
     );
-    const text = JSON.stringify([catalog, test, status, await h.rpc("agent-vault.credentials", {})]) + logs.join("\n");
+    const text = JSON.stringify([catalog, test, status, await h.rpc("agentbox.credentials", {})]) + logs.join("\n");
     for (const secret of [CLIENT_SECRET, CLIENT_ID, newValue])
       assert.ok(!text.includes(secret), `${replaced}: nothing secret shown`);
     await again();
@@ -308,7 +335,7 @@ test("a pair whose save was cut off between its two files is not used, and says 
 
 test("a deletion cut off between the two files leaves nothing that logs in", async () => {
   const { h, stop, dataDir, open } = start();
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await settle(200);
   assert.ok((await open())?.AGENT_VAULT_PROXY);
@@ -326,16 +353,16 @@ test("a deletion cut off between the two files leaves nothing that logs in", asy
   });
   await settle(200);
   assert.equal((await open())?.AGENT_VAULT_PROXY, undefined);
-  const catalog = await h.rpc("agent-vault.catalog", { refresh: true });
+  const catalog = await h.rpc("agentbox.catalog", { refresh: true });
   assert.match(catalog.error ?? "", /Cannot read the client secret file .* \(ENOENT\)/);
-  assert.equal((await h.rpc("agent-vault.credentials", {})).storedAt, null, "the form shows nothing stored");
+  assert.equal((await h.rpc("agentbox.credentials", {})).storedAt, null, "the form shows nothing stored");
   assert.equal(mock.loginAttempts, 0);
   await again();
 });
 
 test("a pair stored before there was a fingerprint is still used", async () => {
   const { h, stop, dataDir, open } = start();
-  const stored = await h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
+  const stored = await h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
   h.setSettings({ clientIdFile: stored.clientIdFile, clientSecretFile: stored.clientSecretFile });
   await stop();
   rmSync(join(dataDir, "credentials", "fingerprint"));
@@ -357,7 +384,7 @@ test("a login never sends a client ID and secret that were not stored together, 
   // login's file reads until a save is done, as a busy thread pool may; the login then sends the
   // old pair, the new one, or nothing, never one of each.
   const original = fsp.readFile;
-  const dir = mkdtempSync(join(tmpdir(), "agent-vault-login-"));
+  const dir = mkdtempSync(join(tmpdir(), "agentbox-login-"));
   let reads = 0;
   let held = new Set<number>();
   let saved: Promise<void> = Promise.resolve();

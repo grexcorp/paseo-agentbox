@@ -173,7 +173,7 @@ const label = (hook: string, request: Record<string, unknown>) =>
 
 test("LW1: with a starter, every start of the three launch hooks runs as [starter, --wrap, --], and nothing else of the request changes", async (t) => {
   const starter = starterFixture();
-  const plain = start(t, { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH });
+  const plain = start(t, { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH });
   const wrapped = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
   for (const [hook, request] of STARTS) {
     const without = await plain.h.runHook(hook, { request: structuredClone(request) });
@@ -187,7 +187,7 @@ test("LW1: with a starter, every start of the three launch hooks runs as [starte
     const { env: plainEnv, ...plainRest } = without ?? request;
     const instructed = hook === "agent.open.before" && request.purpose === "interactive";
     assert.equal(appendSystemPrompt?.length, instructed ? 1 : undefined, label(hook, request));
-    if (instructed) assert.match(appendSystemPrompt[0], /^# Agent Vault: your box/, label(hook, request));
+    if (instructed) assert.match(appendSystemPrompt[0], /^# Agentbox: your box/, label(hook, request));
     assert.deepEqual(rest, plainRest, label(hook, request));
     assert.deepEqual(Object.keys(env).sort(), Object.keys(plainEnv).sort(), label(hook, request));
   }
@@ -210,7 +210,7 @@ test("LW1: the Switchboard part runs after the vault and leaves its wrap as it i
   const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
   // The part doing the job with stage 2 on, so its handler returns a request of its own (the badge) after the vault's;
   // one that returned another wrap would fail the open in Paseo (E220), as in the fake host.
-  h.setMessages({ activeIn: "agent-vault", stage2Enabled: true, agentAddress: "http://192.0.2.10:8787", pairs: [] });
+  h.setMessages({ activeIn: "agentbox", stage2Enabled: true, agentAddress: "http://192.0.2.10:8787", pairs: [] });
   await until(
     async () => (await h.rpc(listenerStatusRpc.name, {})).reason === "missing",
     "the messages document applied",
@@ -253,9 +253,9 @@ test("LW2: a starter the check refuses starts nothing in any hook: the one sente
       );
     }
     assert.deepEqual(mock.sessions, [], `${what}: no session for a start that never comes`);
-    assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, "refused", what);
+    assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, "refused", what);
   }
-  assert.match(STARTER_REFUSED, /^Agent Vault: /);
+  assert.match(STARTER_REFUSED, /^Agentbox: /);
 });
 
 test("LW2: an error while the wrap is built refuses the start too", async () => {
@@ -279,7 +279,7 @@ test("LW2: while a provider of Paseo cannot start behind a wrap, the setup check
   const starter = starterFixture();
   for (const env of [
     { [BOX_STARTER_VAR]: starter.path, PATH },
-    { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
+    { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
   ]) {
     const { h, logs } = start(t, env);
     h.providers.push({ provider: "codex", launchWrap: false });
@@ -314,7 +314,7 @@ test("LW3: on a host with a starter and a box command the setup checklist closes
   const starter = starterFixture();
   const { h } = start(t, {
     [BOX_STARTER_VAR]: starter.path,
-    AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"),
+    AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"),
     PATH,
   });
   h.providers.push({ provider: "claude", launchWrap: true }, { provider: "codex", launchWrap: true });
@@ -339,20 +339,20 @@ test("LW3: without a starter and a box command, and without Podman on the PATH, 
       );
     }
     assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
-    assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, null);
+    assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, null);
   }
-  const { h } = start(t, { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH });
+  const { h } = start(t, { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH });
   for (const [hook, request] of STARTS) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     assert.equal(out?.wrap, undefined, `box command: ${label(hook, request)}`);
   }
-  assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, null);
+  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, null);
 });
 
 test("LW4: a starter that passed the check with a part of the daemon's user shows the Stage 1 boundary, not hardened", async (t) => {
   const starter = starterFixture();
   const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
-  assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, "boundary");
+  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, "boundary");
 });
 
 const ok = (allRoot: boolean, namespace = false): ProgramCheck => ({
@@ -561,7 +561,7 @@ test("LW2: with a starter or in built-in mode (with Podman or without), a start 
     [{ [BOX_STARTER_VAR]: starter.path, PATH }, true],
     [BUILT_IN_ENV, true],
     [{ PATH }, true],
-    [{ AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH }, false],
+    [{ AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH }, false],
   ] as const) {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
     h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
@@ -581,7 +581,7 @@ test("LW2: with a starter or in built-in mode (with Podman or without), a start 
       const request = STARTS.find(([hook]) => hook === name)![1];
       const answer = handler({ request: structuredClone(request) });
       if (closed)
-        await assert.rejects(answer, (e: Error) => e.message.startsWith("Agent Vault: the plugin is stopping"), name);
+        await assert.rejects(answer, (e: Error) => e.message.startsWith("Agentbox: the plugin is stopping"), name);
       else assert.equal(await answer, undefined, name);
     }
     t.diagnostic(`${closed ? "wrapped" : "not wrapped"}: ${kept.length} handlers`);
@@ -608,11 +608,11 @@ test("LW5: a start that comes with another plugin's wrap starts nothing in any h
     assert.ok(logs.includes(`${hook}: another plugin set a wrap, nothing starts`), `${hook}: ${logs.join(" | ")}`);
   }
   assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
-  const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
+  const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.equal(status.lastError?.message, WRAP_CONFLICT_REASON);
   assert.match(
     WRAP_CONFLICT,
-    /^Agent Vault: another plugin starts agents in its own wrapper, so the box can't be used\. Turn that plugin off or ask whoever set up this computer\.$/,
+    /^Agentbox: another plugin starts agents in its own wrapper, so the box can't be used\. Turn that plugin off or ask whoever set up this computer\.$/,
   );
 });
 
@@ -642,7 +642,7 @@ test("LW5: another plugin that sets no wrap changes nothing, before or after the
 test("LW5: with a box command and no starter the vault sets no wrap, so another plugin's wrap goes through as it is", async (t) => {
   const { h } = start(
     t,
-    { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
+    { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
     {},
     { order: "first", wrap: OTHER_WRAP },
   );
@@ -707,7 +707,7 @@ test("LW3: in built-in mode every start with a project runs behind the own start
         "--podman",
         realpathSync(join(podmanFolder(), "podman")),
         "--container",
-        "agent-vault-a",
+        "paseo-agentbox-a",
         "--state",
         join(data, "boxes", "a"),
         "--workdir",
@@ -733,7 +733,7 @@ test("LW3: in built-in mode every start with a project runs behind the own start
 test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ", async (t) => {
   // TZ in the daemon's environment only, never in the request's: Paseo starts the starter with the daemon's.
   const { h } = builtIn(t, { env: { TZ: "Europe/Berlin" } });
-  h.setMessages({ activeIn: "agent-vault", stage2Enabled: true, agentAddress: "http://192.0.2.10:8787", pairs: [] });
+  h.setMessages({ activeIn: "agentbox", stage2Enabled: true, agentAddress: "http://192.0.2.10:8787", pairs: [] });
   await until(
     async () => (await h.rpc(listenerStatusRpc.name, {})).reason === "missing",
     "the messages document applied",
@@ -768,7 +768,7 @@ test("LW3: in built-in mode a start without a project goes into the neutral box,
         "--podman",
         realpathSync(join(podmanFolder(), "podman")),
         "--container",
-        "agent-vault-none",
+        "paseo-agentbox-none",
         "--state",
         join(data, "boxes", "none"),
         "--workdir",
@@ -806,10 +806,10 @@ test("LW3: in built-in mode the first starts of a project without its box start 
     ["terminal.create.before", terminal()],
   ] as const) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
-    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "agent-vault-a", hook);
+    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "paseo-agentbox-a", hook);
     assert.equal(readFileSync(mark, "utf8"), holderOf(process.pid), `the starter finds the job's mark: ${hook}`);
   }
-  const { jobs } = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  const { jobs } = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   assert.deepEqual(
     jobs.filter((j) => j.name === "a").map((j) => [j.action, j.state]),
     [["new", "running"]],
@@ -880,7 +880,7 @@ test("LW3: in built-in mode a start in a worktree runs in the box only in the wo
   ] as const) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     assert.equal(out.wrap[out.wrap.indexOf("--workdir") + 1], request.cwd, hook);
-    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "agent-vault-a", hook);
+    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "paseo-agentbox-a", hook);
   }
   for (const cwd of ["/paseo/worktrees", "/paseo/worktrees/abcd12345", "/paseo/worktrees/other/x", `${worktrees}/../x`])
     await assert.rejects(
@@ -972,7 +972,7 @@ test("LW3: in box mode every start in a built-in box sets Paseo's attachment fol
     join(run, "podman-ps.json"),
     JSON.stringify([{ Names: [containerName("a")], Labels: { [BOX_LABEL]: "a" }, State: "running", Image: BOX_IMAGE }]),
   );
-  const env = { AGENT_VAULT_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: run };
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: run };
   const { h, logs } = builtIn(t, { env });
   await h.runHook("terminal.create.before", { request: terminal() });
   assert.equal(lstatSync(join(paseo, "uploads")).mode & 0o7777, 0o300);
@@ -988,7 +988,7 @@ test("LW3: in box mode every start in a built-in box sets Paseo's attachment fol
     ),
     logs.join("\n"),
   );
-  assert.deepEqual(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).attachmentsOld, ["a"]);
+  assert.deepEqual(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).attachmentsOld, ["a"]);
 });
 
 test("LW3: in box mode a start while its box is being created does not check the attachment folders, which the creation sets up itself", async (t) => {
@@ -997,7 +997,7 @@ test("LW3: in box mode a start while its box is being created does not check the
   const homes = join(root, "box-homes");
   for (const folder of [join(paseo, "uploads"), homes]) mkdirSync(folder, { recursive: true });
   chmodSync(join(paseo, "uploads"), 0o755);
-  const { h, logs, data } = builtIn(t, { env: { AGENT_VAULT_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
+  const { h, logs, data } = builtIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
   // The creation runs (its mark names this live process) and has written the record, not yet the folders' file.
   writeFileSync(join(data, "boxes", "a", "creating"), holderOf(process.pid)!);
   await h.runHook("terminal.create.before", { request: terminal() });
@@ -1012,13 +1012,13 @@ test("LW3: outside box mode the tab names no box to set up again for attachments
     JSON.stringify([{ Names: [containerName("a")], Labels: { [BOX_LABEL]: "a" }, State: "running", Image: BOX_IMAGE }]),
   );
   const { h } = builtIn(t, { env: { XDG_RUNTIME_DIR: run } });
-  const answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  const answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   assert.deepEqual([answer.boxes.map((b) => b.name), answer.attachmentsOld], [["a"], []]);
 });
 
 test("LW4: in built-in mode the tab shows the Stage 1 boundary", async (t) => {
   const { h } = builtIn(t);
-  assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, "boundary");
+  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, "boundary");
 });
 
 test("LW4: in built-in mode with a Podman the check refuses, the tab shows no starter line, as the setup checklist refuses starts", async (t) => {
@@ -1032,7 +1032,7 @@ test("LW4: in built-in mode with a Podman the check refuses, the tab shows no st
     h.runHook("terminal.create.before", { request: terminal() }),
     (error: Error) => error.message === SETUP_NOT_COMPLETE,
   );
-  assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, null);
+  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, null);
 });
 
 test("LW3: in built-in mode Git's entries are numbered from 0, as the box does not have the daemon's own", async (t) => {
@@ -1045,7 +1045,7 @@ test("LW3: in built-in mode Git's entries are numbered from 0, as the box does n
 });
 
 test("LW3: with a box command built-in mode wraps nothing; without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts", async (t) => {
-  const { h } = start(t, { ...BUILT_IN_ENV, AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs") });
+  const { h } = start(t, { ...BUILT_IN_ENV, AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs") });
   for (const [hook, request] of STARTS) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     assert.equal(out?.wrap, undefined, `box command: ${label(hook, request)}`);
@@ -1081,11 +1081,11 @@ test("LW5: in built-in mode a start that comes with another plugin's wrap starts
       (error: Error) => error.message === WRAP_CONFLICT,
       label(hook, request),
     );
-  const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
+  const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.equal(status.lastError?.message, WRAP_CONFLICT_REASON);
 });
 
-/** The setup checklist as the tab reads it (`agent-vault.setup`). */
+/** The setup checklist as the tab reads it (`agentbox.setup`). */
 async function setupAnswer(h: ReturnType<typeof createHarness>) {
   return setupRpc.output.parse(await h.rpc(setupRpc.name, {})).lines;
 }
@@ -1094,7 +1094,7 @@ test("LW3: on a host with a starter and a box command the setup tab closes nothi
   const starter = starterFixture();
   const { h } = start(t, {
     [BOX_STARTER_VAR]: starter.path,
-    AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"),
+    AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"),
     PATH,
   });
   h.providers.push({ provider: "claude", launchWrap: true });
@@ -1143,7 +1143,7 @@ test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines,
 });
 
 test("LW2: with block on failure the setup tab says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses", async (t) => {
-  const env = { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH };
+  const env = { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH };
   const { h: unset } = start(t, env, { infisicalUrl: "", onFailure: "block" });
   const infisical = (await setupAnswer(unset)).find((l) => l.check === "infisical");
   assert.deepEqual([infisical?.reason, infisical?.closes], ["infisicalNotSetUp", false]);
@@ -1243,7 +1243,7 @@ test("LW2: a provider with Paseo's agent tools on that is still loading after th
 test("LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for it", async (t) => {
   const { h } = start(
     t,
-    { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
+    { AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
     {
       infisicalUrl: "http://infisical.example.com",
       proxyUrl: "",

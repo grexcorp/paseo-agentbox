@@ -22,7 +22,7 @@ the marks of agent schedules, each described below.
 
 ## Where the job is
 
-The plugin does these jobs from the start. The *Messages* tab's card says *Agent Vault does this job*; *Turn Off*
+The plugin does these jobs from the start. The *Messages* tab's card says *Agentbox does this job*; *Turn Off*
 under *More* there gives the job up and keeps your settings, and *Turn On* takes it again.
 [Limits](limits.md#messages-and-scheduled-runs) says when the job waits for the listen port.
 

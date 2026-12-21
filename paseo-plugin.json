@@ -1,6 +1,6 @@
 {
-  "id": "agent-vault",
-  "name": "Agent Vault for Infisical",
+  "id": "agentbox",
+  "name": "Agentbox",
   "description": "Short-lived Infisical Agent Vault sessions for agents and terminals, chosen per project, the Claude account each agent uses, messages between projects and tidy scheduled runs",
   "icon": "assets/icon.png",
   "media": [

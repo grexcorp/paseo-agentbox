@@ -1,5 +1,5 @@
 // Ported from Switchboard's `test/schedule-list.test.ts`; the GLOSSARY is Switchboard's, and its RPC
-// `switchboard.schedules` is `agent-vault.sb.schedules` here.
+// `switchboard.schedules` is `agentbox.sb.schedules` here.
 // The schedule list's read: GLOSSARY "Schedule list". The RPC `switchboard.schedules` answers every schedule
 // `paseo schedule ls --json` lists, with its name (an agent schedule's without its mark), its project (an agent
 // schedule's from its mark, any other's from the placement of its newest run), its cadence, status and next run, and

@@ -47,7 +47,7 @@ test("A-N5, A-N7: right after a start the status waits for the first apply: list
   let host: Host | undefined;
   let first: Record<string, unknown> = {};
   const { listenPort: port } = await bindOnFreePort(
-    { ...at(), activeIn: "agent-vault" },
+    { ...at(), activeIn: "agentbox" },
     {
       begin: async (settings) => {
         ({ host } = await start(t, settings));

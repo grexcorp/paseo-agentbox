@@ -167,12 +167,12 @@ export const settingsSchema = z.object({
   silentConfirmed: cappedRecordOrEmpty(z.string().max(200), z.string().max(64), MAX_LIST).default({}),
   /**
    * Whether this plugin does the job of messages and schedules set by agents. Not set (null) on the document
-   * as Paseo creates it and `agent-vault` after Turn On: the job is here either way
+   * as Paseo creates it and `agentbox` after Turn On: the job is here either way
    * (`jobAssigned`, MT6). `not-here` after Turn Off: nobody does it. While the job is turned off, the part
    * changes nothing in Paseo; it still answers the owner's reads and writes its keys on a start with none
    * (invariant SC2).
    */
-  activeIn: z.enum(["not-here", "agent-vault"]).nullable().default(null),
+  activeIn: z.enum(["not-here", "agentbox"]).nullable().default(null),
   /**
    * The Agent Vault service, by name from this plugin's catalog, through which agents reach the
    * listener; null when none is named. The Connections tab tells a project with a pair that lacks it.
@@ -192,7 +192,7 @@ export function jobAssigned(activeIn: Settings["activeIn"]): boolean {
 
 /** The document with the job moved to this plugin; the same document when it is there already, so nothing is written. */
 export function switchTo(doc: Settings): Settings {
-  return doc.activeIn === "agent-vault" ? doc : { ...doc, activeIn: "agent-vault" };
+  return doc.activeIn === "agentbox" ? doc : { ...doc, activeIn: "agentbox" };
 }
 
 /** The document with the job given up here (*Turn Off*): this plugin does none of it; the same document when it is given up already. */

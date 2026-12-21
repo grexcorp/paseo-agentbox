@@ -36,7 +36,7 @@ function pluginLog(): string {
   return daemon!
     .output()
     .split("\n")
-    .filter((line) => line.includes("agent-vault") && !/Client connected|Loading plugin|Plugin ready/.test(line))
+    .filter((line) => line.includes("agentbox") && !/Client connected|Loading plugin|Plugin ready/.test(line))
     .slice(-25)
     .map((line) => line.slice(0, 700))
     .join("\n");
@@ -48,11 +48,11 @@ function pluginLog(): string {
  */
 async function diagnosis(): Promise<string> {
   const boxes = await c()
-    .invokePluginRpc("agent-vault", "agent-vault.boxes", {})
+    .invokePluginRpc("agentbox", "agentbox.boxes", {})
     .then((answer) => JSON.stringify(answer).slice(0, 2000))
     .catch((error: unknown) => `no boxes answer: ${String(error)}`);
   const setup = await c()
-    .invokePluginRpc("agent-vault", "agent-vault.setup", {})
+    .invokePluginRpc("agentbox", "agentbox.setup", {})
     .then((answer) => JSON.stringify(answer).slice(0, 2000))
     .catch((error: unknown) => `no setup answer: ${String(error)}`);
   const containers = spawnSync("podman", ["ps", "--all", "--format", "{{.Names}} {{.Status}}"], { encoding: "utf8" });
@@ -105,7 +105,7 @@ before(async () => {
   daemon = await startBoxDaemon("pnown", {
     config: (layout) => ({
       pluginsEnabled: true,
-      plugins: { "agent-vault": { source: "directory", path: plugin } },
+      plugins: { agentbox: { source: "directory", path: plugin } },
       agents: {
         providers: {
           // `node` by name: Paseo checks it on the daemon's PATH, the own starter runs it from the box's.
@@ -125,7 +125,7 @@ before(async () => {
       writeFileSync(join(project, "fake-acp-agent.mjs"), readFileSync(join(import.meta.dirname, "fake-acp-agent.mjs")));
     },
     env: {
-      // No AGENT_VAULT_BOX_STARTER and no AGENT_VAULT_BOX_COMMAND: built-in mode, with Podman on the daemon's PATH.
+      // No AGENTBOX_BOX_STARTER and no AGENTBOX_BOX_COMMAND: built-in mode, with Podman on the daemon's PATH.
       // node from a copy outside /opt: the plugin's program check refuses Podman while a folder of the daemon's PATH
       // lies below one others may write, as /opt is on GitHub's runners.
       PATH: `${nodeFolder()}:${process.env.PATH ?? ""}`,

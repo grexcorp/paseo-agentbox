@@ -38,8 +38,8 @@ test("the token RPC when the hash cannot be stored: the log line gives the error
   mkdirSync(join(dataDir(host), "token-sha256", "in-the-way"), { recursive: true });
   await assert.rejects(host.rpc(setTokenRpc.name, { token: TOKEN }), /could not be stored/);
   assert.match(
-    lineWith(host, "agent-vault.sb.token.set failed"),
-    /^switchboard: agent-vault\.sb\.token\.set failed: error \(E[A-Z]+\)$/,
+    lineWith(host, "agentbox.sb.token.set failed"),
+    /^switchboard: agentbox\.sb\.token\.set failed: error \(E[A-Z]+\)$/,
   );
   assert.deepEqual(carrying(host, host.dir), [], "log lines with the private folder's path");
 });

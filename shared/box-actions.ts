@@ -178,11 +178,11 @@ export const BAD_ARGUMENTS = "bad arguments";
 export const STOPPED_WITH_PLUGIN = "stopped with the plugin";
 /** Podman's image build ended with an exit code other than 0: of the image build, and of *Set Up Again*'s first step. */
 export const BUILD_FAILED = "build failed";
-/** Built-in way: the host's own Containerfile (`AGENT_VAULT_BOX_CONTAINERFILE`) cannot be used; nothing of it built. */
+/** Built-in way: the host's own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`) cannot be used; nothing of it built. */
 export const OWN_CONTAINERFILE_INVALID = "own Containerfile not usable";
 /** Built-in way: Podman's build of the own image from the host's Containerfile ended with an exit code other than 0. */
 export const OWN_BUILD_FAILED = "own build failed";
-/** Built-in way: an agent rules file of the host (`AGENT_VAULT_BOX_CLAUDE_SETTINGS`, ..._CODEX_REQUIREMENTS) cannot be used. */
+/** Built-in way: an agent rules file of the host (`AGENTBOX_BOX_CLAUDE_SETTINGS`, ..._CODEX_REQUIREMENTS) cannot be used. */
 export const OWN_RULES_INVALID = "agent rules not usable";
 
 /** Why a job failed: a fixed text, never anything the program printed. */

@@ -51,7 +51,7 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i);
  */
 function messages(incomplete: boolean, rules: number): Settings {
   const doc = messagesSchema.parse({
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     stage2Enabled: true,
     listenAddress: LISTENING.state === "listening" ? LISTENING.address : "",
     listenPort: LISTENING.state === "listening" ? LISTENING.port : null,
@@ -240,7 +240,7 @@ const anySettings = fc
   .record({ pairs: fc.array(anyRule, { maxLength: 12 }), within: fc.subarray(PROJECTS), stage2Enabled: fc.boolean() })
   .map(({ pairs, within, stage2Enabled }) =>
     messagesSchema.parse({
-      activeIn: "agent-vault",
+      activeIn: "agentbox",
       stage2Enabled,
       listenAddress: LISTENING.state === "listening" ? LISTENING.address : "",
       listenPort: LISTENING.state === "listening" ? LISTENING.port : null,

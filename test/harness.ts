@@ -17,7 +17,7 @@ import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
  * be a built-in host without Podman, whose starts the checklist closes. The tests never run the command.
  */
 export function noWrapEnv(): NodeJS.ProcessEnv {
-  return { AGENT_VAULT_BOX_COMMAND: "/nonexistent/agent-vault-box-command" };
+  return { AGENTBOX_BOX_COMMAND: "/nonexistent/agentbox-box-command" };
 }
 
 /** The lines a plugin's stop logged in this test that say a hook handler ran past its own bound (`boundChecked`). */

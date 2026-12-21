@@ -164,7 +164,7 @@ the secret or an error's message.
 - "settings that cannot be applied: the log line gives the error's code, not its message"
 - "an error of the running listener: the log line gives the error's code, not its message"
 - "the instructions RPC with Paseo's project list failing: the log line carries no part of the upstream message", and
-  the same for `lists`, `pair-notes` and `agent-schedules` ("agent-vault.sb.lists with providers.snapshot failing: the
+  the same for `lists`, `pair-notes` and `agent-schedules` ("agentbox.sb.lists with providers.snapshot failing: the
   log line carries no part of the upstream message" and its two siblings)
 
 ### SL8
