@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { containerName } from "../server/podman-boxes";
 import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
 import { CREATE_MISSING, CREATING_FILE, creationMark } from "../server/box-lock";
-import { holderOf } from "../server/lock-reader.mjs";
+import { holderOf, holds } from "../server/lock-reader.mjs";
 import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
 import {
   CREATE_WAIT_MS,
@@ -217,6 +217,15 @@ test("OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SO
   assert.equal(parts.length, 2, "the starter text holds the source once");
   for (const name of names)
     assert.doesNotMatch(parts.join(""), new RegExp(`\\b(function|const|let|var|class) ${name}\\b`), name);
+});
+
+test("OS2: a lock file names a live process only by the pid and start time of one that runs, read by the one source of plugin and starter", () => {
+  const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+  const other = holderOf(1);
+  const live = [ME, `${ME}\n`, ...(other === null ? [] : [other])];
+  const dead = [REUSED, String(process.pid), `${gone.stdout} 1`, "", "x 1", `0 ${ME.split(" ")[1]}`];
+  for (const content of live) assert.equal(holds(content), true, content);
+  for (const content of dead) assert.equal(holds(content), false, content);
 });
 
 test("OS2: the session file stands while the session runs", async () => {

@@ -203,8 +203,9 @@ The session file stands while the session runs and is gone after any end.
 - "OS2: a job of a live process on the box refuses the start: the one sentence, no session, no Podman", "OS2: a job
   file left by a process that is gone, or whose pid a live process of another start time has now, does not refuse the
   start", "OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the
-  starter text holds it once and defines none of its names again", "OS2: the session file stands while the session
-  runs" (`test/own-starter.test.ts`)
+  starter text holds it once and defines none of its names again", "OS2: a lock file names a live process only by the
+  pid and start time of one that runs, read by the one source of plugin and starter", "OS2: the session file stands
+  while the session runs" (`test/own-starter.test.ts`)
 
 ### OS3
 

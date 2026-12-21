@@ -11,9 +11,10 @@ import { errorCode, logLine, outside } from "./log-text";
  * every own starter, each a process of its own: `sessions/<pid>`, one per session the own starter holds, and `job`,
  * held by the daemon while one of those jobs runs. Each names its process by pid and start time (`HOLDER`), read by
  * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
- * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it reads, so of a start and a job at the same time at least one sees the other and gives
- * way. A file whose process is gone counts for nothing (a daemon or starter killed hard leaves it behind, and its
- * pid may later be another process's); a stale session file is removed here.
+ * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
+ * reads, so of a start and a job at the same time at least one sees the other and gives way. A file whose process is
+ * gone counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another
+ * process's); a stale session file is removed here.
  */
 
 /** The job file, and the folder of the session files, in a box's state folder. */
