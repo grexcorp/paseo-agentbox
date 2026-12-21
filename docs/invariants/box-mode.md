@@ -2,7 +2,7 @@
 
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
-`box-mode/check-starter.mjs`, `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
+`box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
 `server/box-mode-setup.ts`
@@ -174,14 +174,12 @@ also with `CONTAINER_HOST` set in the unit.
 
 The daemon and its children reach Podman through `CONTAINER_HOST`: a terminal of the app that runs `podman exec`
 lands in the project's box (its pid namespace), with input and a tty, and `podman start` from a terminal starts a
-stopped box. The box command gets no `CONTAINER_HOST` from the daemon: it sets it itself.
+stopped box.
 
 **Test:**
 
 - "box mode podman: a terminal of the app lands in the box, and input and a tty work there", "box mode podman: a
   stopped box is started from a terminal of the app" in `test/box-mode/podman.test.ts`
-- "B4: the box command's environment holds only the allowed variables, and only those set" in
-  `test/box-source.test.ts`
 
 ### BM11
 
@@ -191,7 +189,7 @@ holds for a program of the project or a worktree, for the shell, `perl`, `python
 named like the service, in the project, a worktree (also of a branch that carries it), a folder of the box opened as a
 project, after the box swapped `paseo.json` (rename, link, hard link, the worktree folder itself, while a worktree is
 made, after the app saved it), and for an agent that makes a workspace and starts the service through Paseo's tools.
-Behind a wrap into the box (in the tests a stand-in plugin's; in box mode the plugin's hardened starter), a legitimate
+Behind a wrap into the box (in the tests a stand-in plugin's; in box mode the plugin's own starter), a legitimate
 port script runs there and its port reaches the service; worktrees are made, archived and restored as before.
 
 **Test:**
@@ -268,30 +266,6 @@ only file of the package's code (`dist`, without types and the app's web bundle)
 - "starter: a CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally" in
   `test/box-mode-starter.test.ts` (a patched Paseo starts)
 
-### BM15
-
-The hardened starter reaches the daemon in box mode only as `AGENTBOX_BOX_STARTER` of the unit's environment, and
-only as an absolute path: one that is not refuses the start with one sentence, exit 78, podman not called; unset or
-empty, the daemon gets no starter. Before the daemon enters the namespace, the starter checks it as the host user with
-the plugin's own rule (`box-mode/check-starter.mjs` runs `checkStarter` and `hardenedHere` of
-`server/program-check.ts`, B26 and LW4) and the `PATH` the daemon gets, and hands the daemon the resolved path as
-`AGENTBOX_BOX_STARTER_HARDENED` only when that check finds it hardened. Node strips no types below a
-`node_modules` folder, where Paseo installs the plugin, so the check runs from a copy of the two files in a fresh
-folder of the host user's, removed afterwards. A check that cannot run prints one line (none of its own output),
-names nothing hardened, and the daemon starts.
-
-**Test:**
-
-- "starter: AGENTBOX_BOX_STARTER, set to an absolute path, reaches the daemon's half in the namespace, and no path
-  the check outside did not find hardened", "starter: without AGENTBOX_BOX_STARTER, or with it empty, no box
-  starter reaches the daemon", "starter: AGENTBOX_BOX_STARTER that is no absolute path refuses the start with its
-  sentence, nothing started", "starter: the path the check outside finds hardened reaches the daemon's half with the
-  starter, and a check that cannot run calls nothing hardened", "starter: the check outside runs also where the plugin
-  lies in a node_modules folder, as Paseo installs it", "starter: a check outside that fails prints its one line and
-  nothing more" in `test/box-mode-starter.test.ts`
-- "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
-  box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
-
 ### BM16
 
 Box mode's updater changes Paseo's install only to the exact release the registry names for `latest` or a release
@@ -365,8 +339,7 @@ no such variable.
   started", "starter: a --box-homes that holds another data root refuses the start with its sentence, as a box home
   could be a project, nothing started", "starter: a --box-homes that lies in another data root refuses the start
   with its sentence, as a box home could be a project, nothing started" in `test/box-mode-starter.test.ts`
-- "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
-  box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
+- "box mode: the daemon gets the box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
 
 ### BM19
 
@@ -386,26 +359,6 @@ beside the transcript, there.
   link the box puts in its transcripts' folder leads neither a read nor a rewind out of the box" in
   `test/box-mode/files.test.ts`
 
-### BM20
-
-In box mode the box command reaches the daemon only from the starter's argument `--box-command`, as
-`AGENTBOX_BOX_COMMAND`, never from the unit's environment, and only an absolute path to a file reached without links
-that no one but root and the host user can change, nor any folder above it, and that the boxes' user can run;
-otherwise the starter prints one sentence, exits 78 and starts nothing.
-
-**Test:**
-
-- "starter: --box-command, an absolute path no one but the host user can change, reaches the daemon's half",
-  "starter: without --box-command no box command reaches the daemon's half, and the unit's AGENTBOX_BOX_COMMAND
-  neither", "starter: a --box-command that is no absolute path refuses the start with its sentence, nothing started",
-  "starter: a --box-command that is a link refuses the start with its sentence, nothing started", "starter: a
-  --box-command that is missing refuses the start with its sentence, nothing started", "starter: a --box-command that
-  is writable by others refuses the start with its sentence, nothing started", "starter: a --box-command that is in a
-  folder the group may write refuses the start with its sentence, nothing started", "starter: a --box-command that is
-  given twice refuses the start with its sentence, nothing started" in `test/box-mode-starter.test.ts`
-- "box mode: the box command given to the starter reaches the daemon, and the unit's variable alone does not", "box
-  mode: a box command in a folder others may write starts nothing" in `test/box-mode/box-command.test.ts`
-
 ### BM21
 
 Box mode's setup (`box-mode/setup.sh`) changes nothing when one of its checks fails (docs/setup.md, "Box mode: set up
@@ -414,11 +367,10 @@ run again, it changes nothing. A step that fails, or a signal, puts back everyth
 again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
 the CLI link and the copies
-gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. Without `--box-starter`
-(built-in boxes) the daemon's unit sets no `AGENTBOX_BOX_STARTER` and no provider's command is wrapped, the agent
-tools are off all the same, and `off` puts back the same; it then refuses a `--box-command` (nothing would wrap its
-starts) and a daemon `PATH` without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user
-must read the `podman` the daemon finds there. It runs only from a folder
+gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. No provider's command is
+wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
+without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
+daemon finds there. It runs only from a folder
 no one but root and the host user can change, and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
@@ -441,11 +393,9 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
 **Test:**
 
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box
-  mode, in that order", "setup: on without --box-starter writes no box starter into the unit and wraps no
-  provider's command; off puts everything back", "setup: a --box-command without --box-starter refuses with its
-  sentence, nothing changed", "setup B94: on without --box-starter refuses with its sentence, nothing changed, when
-  the daemon's PATH holds no podman", "setup B94: on without --box-starter checks as the boxes' user the podman the
-  daemon finds, not the host user's", "setup B94: on without --box-starter looks for podman on the PATH of the node the
+  mode, in that order", "setup B94: on refuses with its sentence, nothing changed, when
+  the daemon's PATH holds no podman", "setup B94: on checks as the boxes' user the podman the
+  daemon finds, not the host user's", "setup B94: on looks for podman on the PATH of the node the
   daemon finds, also when node is a link to a file of another name", "setup: on twice changes nothing the second time; off puts everything back, and off twice
   changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
@@ -501,9 +451,8 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
 
 ### BM22
 
-Box mode's setup makes each provider's command the way into the box (`<box starter> --wrap -- <the command before>`;
-without a box starter it leaves the command as it is, as the plugin's own starter wraps every start; there the plugin's
-setup checklist, not the starter, closes every start while a provider has Paseo's agent tools on) and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
+Box mode's setup leaves each provider's command as it is, as the plugin's own starter wraps every start (the plugin's
+setup checklist, not the starter, closes every start while a provider has Paseo's agent tools on), and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
 `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`), so Paseo's MCP server lists none to an
 agent; it copies the credential files the
 plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts the whole
@@ -512,13 +461,12 @@ file it cannot read stops it before anything changes, and setup's checks read th
 
 **Test:**
 
-- "setup config: on makes each provider's command the way into the box and turns off the two tools", "setup config:
-  on turns Paseo's agent tools off for each provider behind the wrap", "setup config: on without --box-entry leaves
-  each provider's command as it is and turns off the tools", "setup config: --provider names the providers
+- "setup config: on turns Paseo's agent tools off for each provider behind the wrap", "setup config: on leaves each
+  provider's command as it is and turns off the tools", "setup config: --provider names the providers
   instead of claude and codex", "setup config: on twice changes nothing more", "setup config: the credential files
   the settings name are copied into PASEO_HOME, 0600, and named there", "setup config: without settings, or with empty paths, no credential file is copied", "setup config: a
   credential file it cannot read stops it with its sentence before anything changes", "setup config: a config.json
-  that is no JSON object stops it with its sentence, nothing changed", "setup config: a provider named twice is wrapped once", "setup config: a credential file in PASEO_HOME already is named as it is, not copied", "setup
+  that is no JSON object stops it with its sentence, nothing changed", "setup config: a provider named twice counts once", "setup config: a credential file in PASEO_HOME already is named as it is, not copied", "setup
   config: check reads what on reads and changes nothing", "setup config: the config keeps its mode" in
   `test/box-mode-setup-config.test.ts`
 - "box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
@@ -526,18 +474,13 @@ file it cannot read stops it before anything changes, and setup's checks read th
 
 ### BM23
 
-In box mode, with the plugin itself as the daemon's plugin and a hardened starter named to the starter
-(`AGENTBOX_BOX_STARTER`), an agent, a terminal and a legitimate `portScript` run in the project's box behind the
-plugin's wrap, and a `portScript` of an interpreter with a project file named like the service does not run in the
-daemon. The plugin's Infisical connection logs in with credential files in `PASEO_HOME`, and its Switchboard part
-reads Paseo's schedules through the `paseo` the daemon's `PATH` names.
+In box mode, with the plugin itself as the daemon's plugin, its Infisical connection logs in with credential files in
+`PASEO_HOME`, and its Switchboard part reads Paseo's schedules through the `paseo` the daemon's `PATH` names. Agents,
+terminals and port scripts in the project's box: BM27.
 
 **Test:**
 
-- "box mode with the plugin: an agent starts through the hardened starter and runs in the project's box", "box mode
-  with the plugin: a terminal runs in the project's box", "box mode with the plugin: a legitimate portScript runs in
-  the box and its port reaches the service", "box mode with the plugin: a portScript of an interpreter with a project
-  file named like the service never runs in the daemon", "box mode with the plugin: the Infisical connection test
+- "box mode with the plugin: the Infisical connection test
   logs in with the credential files in PASEO_HOME", "box mode with the plugin: the Switchboard part reads Paseo's
   schedules through Paseo's CLI" in `test/box-mode/plugin.test.ts`
 
@@ -595,11 +538,11 @@ chats.
 
 ### BM27
 
-In box mode in built-in mode (neither a box starter nor a box command named, Podman on the daemon's `PATH`), with the
+In box mode in built-in mode (Podman on the daemon's `PATH`), with the
 plugin itself as the daemon's plugin, the first agent of a project creates the project's built-in box over the Podman
 socket and runs in it behind the plugin's own starter, as the box's user; a terminal and a legitimate `portScript` run
 in that box the same way, and a `portScript` of an interpreter with a project file named like the service does not run
-in the daemon. BM23 holds the same with a hardened starter.
+in the daemon.
 
 **Test:**
 
@@ -699,8 +642,7 @@ variable.
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode,
   in that order", "setup B91: on refuses a plugin whose shared/ folder was handed over, as LIB's copy of the preview
   base rule runs as the host user" in `test/box-mode-setup.test.ts`
-- "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
-  box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
+- "box mode: the daemon gets the box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
 
 ### BM31
 

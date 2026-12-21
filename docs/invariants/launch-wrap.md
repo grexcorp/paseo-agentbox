@@ -133,7 +133,7 @@ A plugin that sets no wrap changes nothing, before or after the vault.
 
 The own starter runs the command in the box as `podman exec -i [-t] --user=1000:1000 --workdir=<folder> --env=NAME…
 <container> sh -c …`, `-t` only when its own input is a terminal, after `podman start` of the box.
-Podman gets only the box runner's variables (B4) (and with `--container-host`, in box mode, `CONTAINER_HOST` and the
+Podman gets only the box runner's variables (B4; and with `--container-host`, in box mode, `CONTAINER_HOST` and the
 daemon's `HOME`, `BOX_MODE_PODMAN_ENV`) and the named ones, whose values it takes from its environment; no argument
 carries a value, the daemon's own variables (`HOME` outside box mode, `PASEO_HOME`) never reach Podman, and none of
 them reaches the box.
