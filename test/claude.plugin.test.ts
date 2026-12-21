@@ -527,7 +527,7 @@ test("C6: Paseo's usage cards: every account, the agent's own in its popover, nu
   const before = gateway.seen.length;
   await source.fetch({ account: "a" });
   assert.equal(gateway.seen.length, before, "a second card within ten minutes reads the last check");
-  gateway.answers.b = { status: 403, headers: { "x-agentbox-error": "host_not_allowed" } };
+  gateway.answers.b = { status: 403, headers: { "x-agent-vault-error": "host_not_allowed" } };
   const missing = await source.fetch({ account: "b" });
   assert.equal(missing.status, "error");
   assert.match(missing.error, /Claude service is missing/);

@@ -3,7 +3,7 @@
 **How it is handled:**
 
 A check keeps only the status and the headers of Anthropic and the proxy (`request-id`, `retry-after`, `anthropic-*`,
-`x-agentbox-*`) and drops the answer unread (`server/claude-probe.ts`); a reading is numbers and an error kind
+`x-agent-vault-*`) and drops the answer unread (`server/claude-probe.ts`); a reading is numbers and an error kind
 (`classify` in `shared/claude-model.ts`), and the record's schema takes nothing else (`server/claude-store.ts`).
 A limit is told by a fresh check, never by an agent's error text; the switch log holds IDs, account names and the
 project name.

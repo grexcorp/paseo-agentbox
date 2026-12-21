@@ -193,8 +193,8 @@ function throughProxy(url: string, token: string, caFile: string): Promise<Proxy
         };
         resolve({
           status: statuses.pop() ?? null,
-          decision: header("x-agentbox-decision"),
-          error: header("x-agentbox-error"),
+          decision: header("x-agent-vault-decision"),
+          error: header("x-agent-vault-error"),
           curlError: error ? stderr.trim().split("\n").pop() || error.message : null,
         });
       },

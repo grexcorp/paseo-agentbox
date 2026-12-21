@@ -7,7 +7,10 @@ export const PROBE_TIMEOUT_MS = 10_000;
 /** The headers the check reads; every other header of the answer is dropped unread. */
 function keep(name: string): boolean {
   return (
-    name === "request-id" || name === "retry-after" || name.startsWith("anthropic-") || name.startsWith("x-agentbox-")
+    name === "request-id" ||
+    name === "retry-after" ||
+    name.startsWith("anthropic-") ||
+    name.startsWith("x-agent-vault-")
   );
 }
 

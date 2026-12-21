@@ -197,7 +197,7 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
     },
   });
   assert.deepEqual(h.ops("workspace.setMetadata"), [
-    { op: "workspace.setMetadata", id: "ws-fork", arg: { "agentbox.untrusted": true } },
+    { op: "workspace.setMetadata", id: "ws-fork", arg: { "agent-vault.untrusted": true } },
   ]);
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   assert.equal(mock.sessions.length, 0);
@@ -207,8 +207,17 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
 test("untrusted marker survives a plugin restart through workspace metadata", async () => {
   const { h, stop } = start({ defaultServices: ["test-b"] });
   await settle();
-  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha", { metadata: { "agentbox.untrusted": true } }));
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha", { metadata: { "agent-vault.untrusted": true } }));
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
+  await stop();
+});
+
+test("a workspace that paseo-infisical-agent-vault marked untrusted stays blocked after the rename, its data folder gone", async () => {
+  // The key in Paseo's workspace metadata outlives the old plugin and its deleted data folder: it keeps its name.
+  const { h, stop } = start({ defaultServices: ["test-b"] });
+  h.workspaces.set("ws-fork", workspace("ws-fork", "prj-a", "Alpha", { metadata: { "agent-vault.untrusted": true } }));
+  assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a", workspaceId: "ws-fork" })).untrusted, true);
   await stop();
 });
 
@@ -1427,7 +1436,7 @@ test("review: an untrusted workspace can be allowed from the panel", async () =>
   });
   assert.equal(await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) }), undefined);
   await h.rpc("agentbox.trust", { workspaceId: "ws-fork" });
-  assert.deepEqual(nth(h.ops("workspace.setMetadata"), -1).arg, { "agentbox.untrusted": null });
+  assert.deepEqual(nth(h.ops("workspace.setMetadata"), -1).arg, { "agent-vault.untrusted": null });
   const out = await h.runHook("agent.open.before", { request: openRequest({ workspaceId: "ws-fork" }) });
   assert.ok(out.env.AGENT_VAULT_PROXY);
   await stop();
@@ -2437,7 +2446,7 @@ test("review 4: restart needed gives the reason of the session the agent uses, n
 
 test("review 4: status reports a workspace blocked by its metadata alone as untrusted", async () => {
   const { h, stop } = start({ assignments: { "prj-a": ["test-b"] } });
-  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { metadata: { "agentbox.untrusted": true } }));
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { metadata: { "agent-vault.untrusted": true } }));
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined);
   const status = await h.rpc("agentbox.status", { projectId: "prj-a", workspaceId: "ws-a" });
   assert.equal(status.untrusted, true);

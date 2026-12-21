@@ -43,7 +43,7 @@ import { BADGE_VARIABLE } from "./switchboard/keys";
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command in the box as its user, in the
  *    request's working folder, with only the named variables its environment holds (a named `TZ` it lacks: the
  *    host's zone), each taken by Podman from the starter's environment (the value never stands in an argument). `-t`
- *    only when its own input is a terminal. The shell in the box notes its pid in `/tmp/agent-vault-session-<id>` and
+ *    only when its own input is a terminal. The shell in the box notes its pid in `/tmp/agentbox-session-<id>` and
  *    then becomes the command.
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
  *    (TERM to its process group, KILL after a grace) and exits with the session's code. Its session file goes on
@@ -164,7 +164,7 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
 export const CREATE_WAIT_MS = BOX_ACTION_TIMEOUT_MS.new + 60_000;
 
 /** Where the shell in the box notes its pid, before the session id. */
-export const SESSION_PID_PREFIX = "/tmp/agent-vault-session-";
+export const SESSION_PID_PREFIX = "/tmp/agentbox-session-";
 
 /** The starter's sentences, each after "Agentbox: ". */
 export const OWN_STARTER_SENTENCES = Object.freeze({

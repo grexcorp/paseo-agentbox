@@ -5,7 +5,7 @@
 // CONTAINER COMMAND…` runs COMMAND here, without a shell of its own, with only PATH and the variables of its
 // `--env=NAME` options, taken from its own environment; an `-i` exec runs it in a process group of its own, as the
 // session in a box is, and ends as it ends. `find` is only noted. An argument beginning with the starter's pid file
-// prefix in the box (`/tmp/agent-vault-session-`) is moved into $XDG_RUNTIME_DIR, so the tests touch no shared /tmp.
+// prefix in the box (`/tmp/agentbox-session-`) is moved into $XDG_RUNTIME_DIR, so the tests touch no shared /tmp.
 // An `-i` exec waits first while $XDG_RUNTIME_DIR/podman-exec-hold exists, as a session whose shell in the box has not
 // yet noted its pid.
 import { spawn } from "node:child_process";
@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 const args = process.argv.slice(2);
 const dir = process.env.XDG_RUNTIME_DIR;
-const PID_PREFIX = "/tmp/agent-vault-session-";
+const PID_PREFIX = "/tmp/agentbox-session-";
 appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, env: process.env }) + "\n");
 const failing = existsSync(join(dir, "podman-fail")) ? readFileSync(join(dir, "podman-fail"), "utf8").split("\n") : [];
 

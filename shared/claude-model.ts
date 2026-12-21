@@ -116,18 +116,18 @@ function otherWindows(headers: Readonly<Record<string, string>>): OtherWindow[] 
 
 /**
  * Who answered: Claude's API (its `request-id` and `anthropic-*` headers), the Agent Vault proxy
- * (its `x-agentbox-*` headers, on every answer it gives or passes on), or else the gateway.
+ * (its `x-agent-vault-*` headers, on every answer it gives or passes on), or else the gateway.
  */
 function answeredBy(headers: Readonly<Record<string, string>>): "anthropic" | "proxy" | "gateway" {
   const names = Object.keys(headers);
   if (names.some((name) => name === "request-id" || name.startsWith("anthropic-"))) return "anthropic";
-  if (names.some((name) => name.startsWith("x-agentbox-"))) return "proxy";
+  if (names.some((name) => name.startsWith("x-agent-vault-"))) return "proxy";
   return "gateway";
 }
 
 /**
  * What one usage check found. Only the status and headers count; the text of the answer is
- * never read. An error the proxy names (`x-agentbox-error`) wins; an answer with neither
+ * never read. An error the proxy names (`x-agent-vault-error`) wins; an answer with neither
  * Anthropic's nor the proxy's headers comes from the gateway: 404 means it does not know the
  * account, 502 that the way behind it is broken (no session, or the proxy is gone).
  */
@@ -141,7 +141,7 @@ export function classify(answer: CheckAnswer, at: number): Reading {
   });
   if ("failure" in answer) return error(answer.failure);
   const { status, headers } = answer;
-  const vaultError = headers["x-agentbox-error"];
+  const vaultError = headers["x-agent-vault-error"];
   if (vaultError === "session_invalid") return error("session-invalid", status);
   if (vaultError === "host_not_allowed") return error("service-missing", status);
   if (vaultError) return error("gateway", status);

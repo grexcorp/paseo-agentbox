@@ -103,24 +103,24 @@ test("C1: a check's answer: numbers from Anthropic's headers, else the error the
     ["way behind the gateway broken", { status: 502, headers: {} }, { kind: "error", error: "route-broken" }],
     [
       "proxy: session invalid",
-      { status: 403, headers: { "x-agentbox-error": "session_invalid" } },
+      { status: 403, headers: { "x-agent-vault-error": "session_invalid" } },
       { kind: "error", error: "session-invalid" },
     ],
     // Not documented for the proxy, so no guess: a plain gateway error with its status.
     ["407 without a proxy error", { status: 407, headers: {} }, { kind: "error", error: "gateway", status: 407 }],
     [
       "a 404 the proxy passed on is not the gateway's",
-      { status: 404, headers: { "x-agentbox-decision": "blocked" } },
+      { status: 404, headers: { "x-agent-vault-decision": "blocked" } },
       { kind: "error", error: "gateway", status: 404 },
     ],
     [
       "a 502 the proxy passed on is not the way behind the gateway",
-      { status: 502, headers: { "x-agentbox-decision": "error" } },
+      { status: 502, headers: { "x-agent-vault-decision": "error" } },
       { kind: "error", error: "gateway", status: 502 },
     ],
     [
       "proxy: Claude service missing",
-      { status: 403, headers: { "x-agentbox-error": "host_not_allowed" } },
+      { status: 403, headers: { "x-agent-vault-error": "host_not_allowed" } },
       { kind: "error", error: "service-missing" },
     ],
     [

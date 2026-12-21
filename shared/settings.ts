@@ -50,8 +50,12 @@ export interface Changed<Values, Problem = string> {
 
 const trimmed = z.string().trim();
 
-/** Workspace metadata key marking a workspace Paseo reported as untrusted. */
-export const UNTRUSTED_KEY = "agentbox.untrusted";
+/**
+ * Workspace metadata key marking a workspace Paseo reported as untrusted. It keeps the name of the old package
+ * `paseo-infisical-agent-vault`: Paseo keeps the metadata when that plugin is removed, so a workspace it marked stays
+ * blocked even when its data folder (with `untrusted.json`) was deleted.
+ */
+export const UNTRUSTED_KEY = "agent-vault.untrusted";
 
 /**
  * The host settings document. It is plain JSON on the daemon and is sent to every connected
