@@ -27,6 +27,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { HOST_GUARD_FILE } from "../../server/own-starter";
+import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { BOX_HOME } from "../../server/podman-boxes";
 import { until } from "../harness";
 
@@ -169,7 +170,10 @@ export interface Setup {
   files?: (layout: Layout) => void;
   /** Runs in the box before the daemon starts: what the box wrote before. */
   box?: (inBox: (script: string) => string, layout: Layout) => void;
-  /** More keys of the daemon's config.json, also as a function of the layout. */
+  /**
+   * More keys of the daemon's config.json, also as a function of the layout. Its `agents.providers` go over the
+   * default, in which every provider Paseo brings is off: box mode's starter refuses one on without the guard (BM33).
+   */
   config?: Record<string, unknown> | ((layout: Layout) => Record<string, unknown>);
   /** Another Paseo program than the patched copy of the devDependency's (a global npm install, for the update test). */
   paseo?: string;
@@ -243,6 +247,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const socket = moved?.socket ?? join(base, "podman.sock");
   const layout: Layout = { base, projects, project, worktrees, outside, boxHomes, home, socket };
   const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const more = (typeof setup.config === "function" ? setup.config(layout) : setup.config) ?? {};
+  const agents = (more.agents ?? {}) as { providers?: Record<string, unknown> };
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
@@ -250,7 +256,14 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
       daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
       worktrees: { root: worktrees },
-      ...(typeof setup.config === "function" ? setup.config(layout) : setup.config),
+      ...more,
+      agents: {
+        ...agents,
+        providers: {
+          ...Object.fromEntries(PASEO_PROVIDERS.map((id) => [id, { enabled: false }])),
+          ...agents.providers,
+        },
+      },
     }),
   );
   writeFileSync(join(outside, "host-secret.txt"), "outside\n");

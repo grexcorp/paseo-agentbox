@@ -50,14 +50,6 @@ if (!isObject(config)) {
 }
 const providers = isObject(config.agents) && isObject(config.agents.providers) ? config.agents.providers : {};
 
-if (guard !== undefined) {
-  const id = unguardedProvider(providers, guard);
-  if (id !== undefined) {
-    process.stdout.write(`${named(id)}\n`);
-    process.exit(3);
-  }
-}
-
 /** A provider's own command as Paseo reads it: an argv array, or the old form `{ mode: "replace", argv }`. */
 function ownCommand(provider) {
   if (Array.isArray(provider.command)) return { argv: provider.command, old: false };
@@ -86,4 +78,13 @@ for (const [id, provider] of Object.entries(providers)) {
   if (!command.old && isObject(provider.paseoTools) && provider.paseoTools.enabled === false) continue;
   process.stdout.write(`${named(id)}\n`);
   process.exit(1);
+}
+
+// After the agent tools, so a provider behind the wrap with them on is named for them first.
+if (guard !== undefined) {
+  const id = unguardedProvider(providers, guard);
+  if (id !== undefined) {
+    process.stdout.write(`${named(id)}\n`);
+    process.exit(3);
+  }
 }

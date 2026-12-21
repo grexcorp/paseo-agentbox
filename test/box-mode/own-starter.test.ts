@@ -2,8 +2,8 @@
 // publishes them) as the daemon's plugin, so every start runs behind the
 // plugin's own starter (server/own-starter.ts) in the project's built-in box, which the first start creates over the
 // Podman socket. The box image is a small one built from a node image under the plugin version's name (BOX_IMAGE), so
-// the plugin's own build (10 to 20 minutes) does not run, and the stand-in agent (fake-acp-agent.mjs) runs with the
-// box's node; the image also holds a pinned Codex (CODEX_VERSION), started in the box as setup's config names it. The
+// the plugin's own build (10 to 20 minutes) does not run; the image holds a pinned Codex (CODEX_VERSION), the agent,
+// started in the box as setup's config names it (box mode runs only Claude and Codex, BM33). The
 // project folder is mounted on its own path, so the
 // agent's command and every folder are the same inside and outside. Not part of `npm test`: `npm run test:box-mode`,
 // and CI's job `box-mode-tests`.
@@ -19,7 +19,6 @@ import { BOX_IMAGE } from "../../server/box-image";
 import { BOX_LABEL, BOX_USER, containerName } from "../../server/podman-boxes";
 import { NO_BOX } from "../../shared/box-actions";
 import { until } from "../harness";
-import { AGENT_PROVIDER } from "./boxwrap";
 import {
   NODE_IMAGE,
   nodeFolder,
@@ -121,26 +120,10 @@ before(async () => {
   const plugin = await packageCopy(join(import.meta.dirname, "..", ".."));
   sh("chmod", ["-R", "a+rX,go-w", plugin]);
   daemon = await startBoxDaemon("pnown", {
-    config: (layout) => ({
-      pluginsEnabled: true,
-      plugins: { agentbox: { source: "directory", path: plugin } },
-      agents: {
-        providers: {
-          // `node` by name: Paseo checks it on the daemon's PATH, the own starter runs it from the box's.
-          [AGENT_PROVIDER]: {
-            extends: "acp",
-            label: "Fake ACP (test)",
-            command: ["node", join(layout.projects, NAME, "fake-acp-agent.mjs")],
-            // As a host behind the wrap must have it: else the setup checklist closes every start.
-            paseoTools: { enabled: false },
-          },
-        },
-      },
-    }),
+    config: { pluginsEnabled: true, plugins: { agentbox: { source: "directory", path: plugin } } },
     files: (layout) => {
       project = join(layout.projects, NAME);
       mkdirSync(project);
-      writeFileSync(join(project, "fake-acp-agent.mjs"), readFileSync(join(import.meta.dirname, "fake-acp-agent.mjs")));
       // Codex as box mode's setup leaves it: the guard before its command, Paseo's agent tools off.
       setUpConfig(layout, ["codex"]);
     },
@@ -165,20 +148,13 @@ after(async () => {
 });
 
 test("built-in mode in box mode: the first agent creates the project's box and runs in it through the own starter", async () => {
-  const out = join(project, "agent-run.json");
   const agent = (await c()
-    .createAgent({
-      provider: AGENT_PROVIDER as never,
-      cwd: project,
-      workspaceId: wsId,
-      initialPrompt: JSON.stringify({ out, steps: [] }),
-    })
+    .createAgent({ provider: "codex" as never, cwd: project, workspaceId: wsId })
     .catch(async (error: unknown) => {
       throw new Error(`${String(error)} || ${await diagnosis()}`);
     })) as { id?: string; agentId?: string };
   const agentId = agent.id ?? agent.agentId;
   assert.ok(agentId, `${JSON.stringify(agent).slice(0, 300)}\n${pluginLog()}`);
-  await c().waitForFinish(agentId, 120_000);
   // The box the plugin made for the project: its label, from the plugin version's image.
   const inspect = sh("podman", [
     "inspect",
@@ -187,9 +163,18 @@ test("built-in mode in box mode: the first agent creates the project's box and r
     CONTAINER,
   ]).trim();
   assert.equal(inspect, `${NAME} ${BOX_IMAGE}`, pluginLog());
-  const ran = JSON.parse(readAsBox(out)) as { uid: number };
-  // 1000 is the box's user inside the box; the daemon's processes see themselves as another uid.
-  assert.equal(ran.uid, Number(BOX_USER.split(":")[0]), pluginLog());
+  // Codex's app-server runs in it as the box's user: 1000 inside the box; the daemon's processes see themselves as
+  // another uid.
+  const uids = inBuiltInBox(
+    `for d in /proc/[0-9]*; do if tr '\\0' ' ' < "$d/cmdline" 2>/dev/null | grep -q 'codex app-server'; then stat -c %u "$d"; fi; done`,
+  )
+    .split("\n")
+    .filter((line) => line !== "");
+  assert.ok(uids.length > 0, `no codex app-server in the box: ${inBuiltInBox("ps -o args").replace(/\n/g, " | ")}`);
+  assert.deepEqual([...new Set(uids)], [BOX_USER.split(":")[0]], pluginLog());
+  await c()
+    .archiveAgent(agentId)
+    .catch(() => {});
 });
 
 interface ProviderEntry {

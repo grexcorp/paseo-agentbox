@@ -4,7 +4,7 @@
 #
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
 #     --old-unit <the user unit that runs the daemon now> [--box-containerfile <file>] [--box-claude-settings <file>]
-#     [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>] [--provider <id>]...
+#     [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>] [--provider claude|codex]...
 #   setup.sh off
 #
 # on checks everything first and changes nothing when a check fails. Then it copies box-mode/ and the program check
@@ -12,9 +12,10 @@
 # ~/.local/bin), patches Paseo (apply-patch.mjs, keeping the files as they were), writes the user units (the daemon's
 # starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
 # unit, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
-# starts box mode. The plugin's own starter wraps every start in its project's built-in box; each provider's command
-# gets box mode's guard before it (no-host-start in LIB), so a start Paseo makes without the plugin's hook runs in the
-# neutral box, never on the host. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
+# starts box mode. The plugin's own starter wraps every start in its project's built-in box. Box mode runs only Claude
+# and Codex (both, or those --provider names): their commands get box mode's guard before them (no-host-start in LIB),
+# so a start Paseo makes without the plugin's hook runs in the neutral box, never on the host, and every other provider
+# is turned off in Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
 # off undoes every step `on` took, as far as it got: the new units go, PASEO_HOME is the host user's again, config and
 # settings are put back, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
 # starts. Run again, it says so and changes nothing.
@@ -658,9 +659,12 @@ EOF
   mv -T -- "$state/home.new" "$state/home"
 
   step="change Paseo's config and the plugin's settings"
+  # The guard's path as the starter names it (its own folder, links resolved): it refuses a provider whose command does
+  # not start with exactly that (paseo-tools.mjs), and a HOME behind a link would differ.
+  guard="$(readlink -f -- "$lib/box-mode")/no-host-start"
   # shellcheck disable=SC2086
   "$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" \
-    --creds "$home/box-mode-credentials" --guard "$lib/box-mode/no-host-start" \
+    --creds "$home/box-mode-credentials" --guard "$guard" \
     $(for id in $providers; do printf ' --provider %s' "$id"; done)
 
   step="hand PASEO_HOME to the boxes' user"

@@ -1,13 +1,17 @@
 // What the patch tests share (not a test file): a test plugin that stands in for box mode's launch wrap (its
 // `command.run.before` and `terminal.create.before` answer with a wrap that runs the command in the box with podman
-// exec), and a stand-in agent (fake-acp-agent.mjs) that Paseo runs as a custom ACP provider without any account.
+// exec), and a stand-in agent (fake-codex.mjs) that Paseo runs as the provider codex without any account: box mode runs
+// only Claude and Codex (BM33).
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BOX_USER, NS_UID_OF_BOX_USER, sh, type BoxDaemon, type Layout } from "./daemon";
+import { defaultDataDir } from "../../server/data-dir";
+import { HOST_GUARD_FILE, NEUTRAL_START_FILE } from "../../server/own-starter";
+import { BOX_MODE, BOX_USER, NS_UID_OF_BOX_USER, sh, type BoxDaemon, type Layout } from "./daemon";
 
-export const AGENT_PROVIDER = "fakeacp";
+/** The provider the stand-in agent runs as. */
+export const AGENT_PROVIDER = "codex";
 
 /** The wrap of a trusted plugin that starts the command as it is, in the daemon: for a test of the daemon itself. */
 export const PASS_THROUGH = ["/usr/bin/env"];
@@ -34,26 +38,36 @@ export function makePluginDir(wrap?: string[]): string {
 }
 `,
   );
-  copyFileSync(join(import.meta.dirname, "fake-acp-agent.mjs"), join(dir, "fake-acp-agent.mjs"));
-  chmodSync(join(dir, "fake-acp-agent.mjs"), 0o644);
+  copyFileSync(join(import.meta.dirname, "fake-codex.mjs"), join(dir, "fake-codex.mjs"));
+  chmodSync(join(dir, "fake-codex.mjs"), 0o644);
   return dir;
 }
 
-/** The daemon config for the plugin and the stand-in agent. */
+/**
+ * The daemon config for the plugin and the stand-in agent: codex with box mode's guard before its command, as setup
+ * writes it (the starter refuses it without), every other provider off (startBoxDaemon).
+ */
 export function pluginConfig(dir: string) {
   return {
     pluginsEnabled: true,
     plugins: { "box-wrap": { source: "directory", path: dir, required: true } },
     agents: {
       providers: {
-        [AGENT_PROVIDER]: {
-          extends: "acp",
-          label: "Fake ACP (test)",
-          command: [process.execPath, join(dir, "fake-acp-agent.mjs")],
-        },
+        [AGENT_PROVIDER]: { command: [join(BOX_MODE, HOST_GUARD_FILE), process.execPath, join(dir, "fake-codex.mjs")] },
       },
     },
   };
+}
+
+/**
+ * A stand-in for the plugin's neutral start file in the daemon's PASEO_HOME (the agentbox plugin does not run with the
+ * test plugin): box mode's guard runs it for each start of the provider, and it runs the command as it is, in the
+ * daemon, as the daemon's uid. For `Setup.files`.
+ */
+export function neutralPassThrough(layout: Layout): void {
+  const data = defaultDataDir({ PASEO_HOME: layout.home });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, NEUTRAL_START_FILE), 'exec "$@"\n', { mode: 0o600 });
 }
 
 /** The wrap: maps the daemon's cwd to the box's path and runs the command there, as the box's user. */
