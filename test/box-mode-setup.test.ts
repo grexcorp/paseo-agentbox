@@ -438,13 +438,6 @@ refuses(
     return args.map((arg) => (arg === m.paseoHome ? inRoot : arg));
   },
 );
-for (const gone of ["--box-command", "--box-starter"]) {
-  refuses(
-    `the admin's ${gone}, gone with built-in boxes alone,`,
-    new RegExp(`^Box mode setup: unknown argument ${gone}; nothing was changed\\.$`, "m"),
-    (m, args) => [...args, gone, join(m.user, "box")],
-  );
-}
 for (const base of ["https://box.example:8080", "http://Box.example", "https://a|b", "https://a b"]) {
   refuses(
     `a --preview-base the plugin does not take (${base})`,

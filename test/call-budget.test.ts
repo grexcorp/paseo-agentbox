@@ -133,7 +133,7 @@ interface Options {
 
 /**
  * The plugin with a stand-in Paseo whose calls (its API, settings reads, notifications) hang once `hang` is set,
- * an Infisical, a proxy, a box command and a Paseo CLI that never answer, and Claude account checks as
+ * an Infisical, a proxy and a Paseo CLI that never answer, and Claude account checks as
  * `options.answer` says. The plugin's clock (`clock`), on which every time of the plugin runs (the request budget, the
  * hook bounds, the Claude accounts' waits), moves only when the test advances it.
  */

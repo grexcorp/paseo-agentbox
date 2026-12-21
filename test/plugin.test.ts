@@ -775,7 +775,7 @@ const SHIPPED_PACKAGES = new Set([
 ]);
 /** The one module that starts a program: the only one that imports `child_process`, as a named `spawn` and nothing else. */
 const CHILD_RUN = "server/child-run.ts";
-/** The only modules that use `CHILD_RUN`: the box command's runner (B13) and the runner of Paseo's CLI (PC7). */
+/** The only modules that use `CHILD_RUN`: the box runner (B13) and the runner of Paseo's CLI (PC7). */
 const CHILD_RUN_USERS = new Set(["server/box-command.ts", "server/paseo-cli.ts"]);
 /**
  * The one shipped file that may import `child_process` besides `CHILD_RUN`: box mode's updater, which runs never in the

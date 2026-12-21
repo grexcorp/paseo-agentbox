@@ -2042,7 +2042,7 @@ test("B28: the image line shows only in built-in mode with a list, says whether 
   const T = BOX_TEXTS.image;
   const withImage = (image: BoxesResult["image"], patch: Partial<BoxesResult> = {}) =>
     answer([box("web-shop")], { image, ...patch });
-  // A box command (no image line), no list, or still reading: no line.
+  // No image line (no Podman), no list, or still reading: no line.
   assert.equal(imageLine(withImage(null), false), null);
   assert.equal(imageLine(withImage({ present: true, own: false, job: null }, { available: false }), false), null);
   assert.equal(imageLine(READING, false), null);
