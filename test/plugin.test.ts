@@ -226,7 +226,7 @@ test("no workspace, history opens and untrusted workspaces get nothing", async (
     },
   });
   assert.deepEqual(h.ops("workspace.setMetadata"), [
-    { op: "workspace.setMetadata", id: "ws-fork", arg: { [UNTRUSTED_KEY]: true } },
+    { op: "workspace.setMetadata", id: "ws-fork", arg: { "agentbox.untrusted": true } },
   ]);
   assert.equal(
     sessionOf(await h.runHook("agent.open.before", { request: openIn({ workspaceId: "ws-fork" }) })),

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### Renamed
+### New package
 
 `paseo-agentbox` is a new package and starts at 1.0.0: the plugin *Agentbox* with the plugin ID `agentbox`, its data
 folder `$PASEO_HOME/plugin-data/agentbox`.
@@ -72,7 +72,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   longer counts once another process has its pid. The first start of a project without its box creates it and waits for it; a start
   without a project goes into the shared box `none`, made without a project folder. A box also mounts Paseo's
   worktrees folder of its project, so agents, terminals and setup and teardown commands in a worktree run in the box
-  too; in box mode only when that folder lies in a data root. A box made before mounts none until *Set Up Again*.
+  too; in box mode only when that folder lies in a data root.
   Each start in a worktree links the chat history of its working folder, so Paseo shows, resumes and rewinds those
   chats too; *Delete Box* with the chats removes every history link into the box's home.
   A start from a folder outside the project and that worktrees folder starts nothing (invariants LW3, OS1 to OS7,
@@ -92,9 +92,8 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   beside it.
 - Boxes: every built-in box runs with the plugin's own seccomp profile, Podman's default with new namespaces blocked
   (`unshare`, `clone3`, and `clone` with a namespace flag). A sandbox inside the box, Claude Code's `bwrap` among
-  them, no longer starts there: the box is the sandbox. Without the profile no box is made. A box made before gets
-  the profile only with *Set Up Again* (Security, "Seccomp profile of the boxes"; Limits, "Inside a built-in box";
-  invariant B31).
+  them, no longer starts there: the box is the sandbox. Without the profile no box is made (Security, "Seccomp
+  profile of the boxes"; Limits, "Inside a built-in box"; invariant B31).
 - Box mode: *Create Box* and *Delete Box* work in box mode. The starter's new `--box-homes <data root>`
   names the folder for the boxes' homes (one of its `--root`s, never in or above `PASEO_HOME` or another root, and
   never writable by Paseo's git) and tells the plugin

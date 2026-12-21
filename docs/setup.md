@@ -224,8 +224,7 @@ version on; an older Podman refuses it and every build fails.
     Agents, terminals and worktree setup and teardown commands start in the box only in the project folder and this
     folder; a start anywhere else is refused. A project whose Git repository root lies above the project folder gets
     its worktrees from Paseo in another folder, and starts there are refused. Changing `worktrees.root` reaches a box
-    with *Set Up Again*, after a restart of the daemon. A box made before this plugin version mounts no worktrees
-    folder until *Set Up Again*. Each start in a worktree makes the chat history link for its working folder, as for
+    with *Set Up Again*, after a restart of the daemon. Each start in a worktree makes the chat history link for its working folder, as for
     the project folder, so Paseo shows, resumes and rewinds its chats too (rewinding outside box mode fails as above).
     A worktree Paseo removes leaves its link in `~/.claude/projects`: it still points only into the box's home and
     goes with *Delete Box* with the chats.
