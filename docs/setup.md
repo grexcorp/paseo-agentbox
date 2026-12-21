@@ -136,7 +136,7 @@ works again, without a restart.
 | `name` | The box name: lower-case letters, digits and hyphens, starting with a letter or digit, at most 63 characters |
 | `state` | 1 to 16 lower-case letters, such as `running` or `exited` |
 | `imageCurrent` | `true` or `false`: whether the box runs the newest image |
-| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null`; also `<base>:<port>/` with an `http` [preview base](#built-in-boxes-no-box-command) (`http://127.0.0.1` by default), a preview port and nothing after the `/` (a built-in box's preview), no other `http` address |
+| `preview` | An `https://` address without user name or password, at most 2048 characters, or `null`; also `http://127.0.0.1:<port>/` with a [preview port](#built-in-boxes-no-box-command) and nothing after the `/`, no other `http` address (the preview base is the built-in boxes' alone) |
 | `role` | At most 64 characters of [plain text](reference.md#plain-text), or `null`; an empty role counts as `null` |
 | `profile` | Optional: the box's profile, a name of the profile list ([Profiles](#profiles)), or `null` for Standard |
 | `memory` | Optional: the box's memory, `"4g"`, `"8g"` or `"10g"`, or `null` for Standard (6 GB) |
@@ -304,6 +304,7 @@ version on; an older Podman refuses it and every build fails.
     path or user. The base names an address at which the host itself forwards the port (a reverse proxy, say): the
     port stays published on `127.0.0.1` alone. A base the plugin does not take leaves the default, with one line in
     the daemon log at the start. A box made before the base changed keeps its `PREVIEW_URL` until *Set Up Again*.
+    The base is the built-in boxes' alone: a box command's list is checked at `http://127.0.0.1` as before.
     The box keeps its port until *Delete Box* with its chats; all 100 taken, a new box fails as *could not start*.
     The container carries the port as the label `paseo-agent-vault.preview-port`, and the tab shows `<base>:<port>/`
     as the box's preview address and opens it while the box runs: the one `http` address it opens

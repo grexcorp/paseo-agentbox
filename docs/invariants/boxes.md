@@ -933,6 +933,8 @@ its start that names the variable, never its value.
 From that one base: a new box's `PREVIEW_URL` is `<base>:<port>` (B29), the built-in list's preview is `<base>:<port>/`
 (B27), the boxes answer names the base as `previewBase` and holds every preview to `safePreview` at it, and the tab
 shows and opens a preview only at it (B9). The port stays published on `127.0.0.1` alone, whatever the base.
+With a box command the list is checked at the default base, and the answer names that: the base is the built-in boxes'
+alone, and the box command never gets it.
 
 **Test:**
 
@@ -940,6 +942,8 @@ shows and opens a preview only at it (B9). The port stays published on `127.0.0.
 - "B2 B91: with a base set, an http preview survives only as exactly <base>:<port>/, and the loopback preview no more"
 - "B1 B91: the box list keeps an http preview only at the base it is read with, and skips the entry otherwise"
   (`test/boxes.test.ts`)
+- "B91: a preview base applies to built-in boxes alone: a box command's loopback preview stays, at the default base"
+  (`test/box-source.test.ts`)
 - "B91: with ... , Create Box gives the box PREVIEW_URL ... and publishes the port on 127.0.0.1 alone"
   (`test/built-in-boxes.test.ts`)
 - "B91: through the plugin, the boxes answer names the preview base of the daemon's environment and lists each preview

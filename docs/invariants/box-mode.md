@@ -665,7 +665,8 @@ yellow, each naming it, and neither closes a start.
 The base of the built-in boxes' previews (`--preview-base`, docs/setup.md, "Box mode: built-in boxes") reaches the
 daemon as `AGENT_VAULT_PREVIEW_BASE` only when the plugin's own rule takes it (invariant B34), checked as the host user
 before the daemon starts by `box-mode/check-preview-base.mjs` from a copy laid out as in the plugin, so it runs also
-below a `node_modules` folder. A base the rule does not take, one given twice, or a check that cannot run: the starter
+below a `node_modules` folder; `setup.sh on` copies the rule (`shared/preview-base.ts`) beside its copy of
+`box-mode/`. A base the rule does not take, one given twice, or a check that cannot run: the starter
 prints one sentence without the value, exits 78 and starts nothing. Without `--preview-base` the daemon gets no such
 variable.
 
@@ -675,5 +676,7 @@ variable.
   B91: without --preview-base no base reaches the daemon's half", "starter B91: a --preview-base the plugin's rule
   does not take refuses the start with its sentence, nothing started", "starter B91: the base is checked also where
   the plugin lies in a node_modules folder, and a check that cannot run refuses" in `test/box-mode-starter.test.ts`
+- "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode,
+  in that order" in `test/box-mode-setup.test.ts`
 - "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
   box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`

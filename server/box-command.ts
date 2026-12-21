@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
-import type { PreviewBase } from "../shared/preview-base";
+import { DEFAULT_PREVIEW_BASE, type PreviewBase } from "../shared/preview-base";
 import type { IMAGE_EXISTS_ARGV, ImageBuildArgv } from "./box-image";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Deadline } from "./deadline";
@@ -159,15 +159,16 @@ export class BoxCommand {
     return { ok: true, way: "command", path };
   }
 
-  /** A deadline `ms` from now on the plugin's clock, for a job of several runs (`server/built-in-boxes.ts`). */
   /**
-   * The base of built-in boxes' previews from the daemon's environment (`previewBaseIn`): the list's previews are
-   * checked at it, of the built-in way and of a box command alike.
+   * The base the list's previews are checked at: in the built-in way the daemon's (`previewBaseIn`), which its boxes'
+   * `PREVIEW_URL` names; with a box command the default, as the base is the built-in boxes' alone and the box command
+   * never gets it.
    */
   previewBase(): PreviewBase {
-    return previewBaseIn(this.options.daemonEnv).base;
+    return boxCommandNamed(this.options.daemonEnv) ? DEFAULT_PREVIEW_BASE : previewBaseIn(this.options.daemonEnv).base;
   }
 
+  /** A deadline `ms` from now on the plugin's clock, for a job of several runs (`server/built-in-boxes.ts`). */
   deadline(ms: number): Deadline {
     return this.lifetime.deadline(ms);
   }

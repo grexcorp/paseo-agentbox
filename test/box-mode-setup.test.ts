@@ -168,12 +168,14 @@ function setup(m: Machine, args: string[], env: NodeJS.ProcessEnv = {}) {
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
-/** A copy of the plugin (box-mode/ and the program check) in `m`'s folder, to run setup.sh from. */
+/** A copy of the plugin (box-mode/, the program check and the preview base's rule) in `m`'s folder, to run setup.sh from. */
 function pluginCopy(m: Machine): string {
   const copy = join(m.dir, "plugin");
   mkdirSync(join(copy, "server"), { recursive: true });
   cpSync(join(ROOT, "box-mode"), join(copy, "box-mode"), { recursive: true });
   cpSync(join(ROOT, "server", "program-check.ts"), join(copy, "server", "program-check.ts"));
+  mkdirSync(join(copy, "shared"), { recursive: true });
+  cpSync(join(ROOT, "shared", "preview-base.ts"), join(copy, "shared", "preview-base.ts"));
   return copy;
 }
 
@@ -201,6 +203,11 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
     assert.ok(existsSync(join(lib, "box-mode", file)), file);
   }
   assert.ok(existsSync(join(lib, "server", "program-check.ts")));
+  // The rule the starter checks --preview-base with (B91), laid out as in the plugin beside box-mode/.
+  assert.equal(
+    readFileSync(join(lib, "shared", "preview-base.ts"), "utf8"),
+    readFileSync(join(ROOT, "shared", "preview-base.ts"), "utf8"),
+  );
   assert.equal(readlinkSync(join(m.user, ".local", "bin", "paseo")), join(lib, "box-mode", "paseo-cli.sh"));
   assert.match(allocator(m), /BOX-MODE PATCH/);
   // The daemon's unit names the starter's arguments and the way into the box.
@@ -637,6 +644,8 @@ function pluginInHome(m: Machine, install: string): string {
   mkdirSync(join(plugin, "server"), { recursive: true });
   cpSync(join(ROOT, "box-mode"), join(plugin, "box-mode"), { recursive: true });
   cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
+  mkdirSync(join(plugin, "shared"), { recursive: true });
+  cpSync(join(ROOT, "shared", "preview-base.ts"), join(plugin, "shared", "preview-base.ts"));
   cpSync(join(ROOT, "package.json"), join(plugin, "package.json"));
   return plugin;
 }
@@ -763,6 +772,8 @@ test("setup: the PASEO_HOME off moved aside is closed to everyone but you, and o
   mkdirSync(join(plugin, "server"), { recursive: true });
   cpSync(join(ROOT, "box-mode"), join(plugin, "box-mode"), { recursive: true });
   cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
+  mkdirSync(join(plugin, "shared"), { recursive: true });
+  cpSync(join(ROOT, "shared", "preview-base.ts"), join(plugin, "shared", "preview-base.ts"));
   const r = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
   assert.equal(r.status, REFUSED, r.stdout + r.stderr);
   assert.match(

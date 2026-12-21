@@ -95,6 +95,21 @@ test("B3: without the variable and without Podman on the PATH there is no box li
   }
 });
 
+test("B91: a preview base applies to built-in boxes alone: a box command's loopback preview stays, at the default base", async () => {
+  const { boxes } = source({
+    AGENT_VAULT_BOX_COMMAND: fixture("box-loopback.mjs"),
+    AGENT_VAULT_PREVIEW_BASE: "https://box.example.com",
+    PATH,
+  });
+  const answer = await boxes.read();
+  assert.equal(answer.skipped, 0);
+  assert.deepEqual(
+    answer.boxes.map((b) => [b.name, b.preview]),
+    [["web", "http://127.0.0.1:47100/"]],
+  );
+  assert.equal(answer.previewBase, DEFAULT_PREVIEW_BASE);
+});
+
 test("B4: a box command's list comes back checked: valid boxes kept, the rest counted", async () => {
   const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-list.mjs"), PATH });
   const answer = await boxes.read();
