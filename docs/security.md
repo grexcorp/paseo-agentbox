@@ -59,7 +59,10 @@ change: reached without links, root's or the host user's alone to change with ev
 program check), and neither in Paseo's home, the plugin's data folder nor (box mode) a data root or the box homes'
 folder. The build copies only the Containerfile's text into a folder of its own in the data folder, so `COPY` reaches
 nothing of the host, and it must build on the plugin's image (`FROM ${BOX_IMAGE}`). The rules files are mounted
-read-only, so the agents in a box cannot change their own admin's rules (invariants B28 and B29).
+read-only, so the agents in a box cannot change their own admin's rules (invariants B28 and B29). The rules per box
+(`AGENT_VAULT_BOX_PROJECT_RULES`, in box mode the starter's argument) come the same way and keep the same rules, for the
+folder and everything in it; a box gets only its own subfolder, read-only, beside the rules for every box, which it
+never replaces (invariant B35).
 
 <a id="built-in-create"></a>
 

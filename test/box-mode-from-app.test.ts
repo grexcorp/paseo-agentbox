@@ -175,6 +175,16 @@ test("the setup's argv: the box homes once among the roots, the box command and 
   ]);
 });
 
+test("B95: the setup's argv passes the rules per box folder on as --box-project-rules when the daemon names one", () => {
+  const env = { ...FULL_ENV, AGENT_VAULT_BOX_PROJECT_RULES: "/etc/agentbox/roles" };
+  const plan = setupPlan(planFacts({ daemonEnv: env }));
+  assert.ok(plan.ok);
+  assert.deepEqual(plan.argv.slice(-2), ["--box-project-rules", "/etc/agentbox/roles"]);
+  const none = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, AGENT_VAULT_BOX_PROJECT_RULES: "roles" } }));
+  assert.ok(none.ok);
+  assert.ok(!none.argv.includes("--box-project-rules"), "a relative path counts as none");
+});
+
 test("the setup's argv: the first value missing instead, a relative path counted as missing", () => {
   const without = (name: string) => {
     const env = { ...FULL_ENV };

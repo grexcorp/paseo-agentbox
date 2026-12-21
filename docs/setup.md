@@ -510,6 +510,40 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
   Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*).
 - The exact calls and rules: invariants B28 and B29.
+
+### Built-in boxes: rules per box
+
+Boxes can be kept differently strict (a box that only reads beside one that sends), with a folder of rules per box
+that adds to the rules for every box above and never replaces them. The daemon's environment names the folder,
+`AGENT_VAULT_BOX_PROJECT_RULES` (in box mode `--box-project-rules`, see [Box mode](#box-mode-built-in-boxes)); without
+it nothing changes. In it, one subfolder per box, named as the box; a box without one gets only the rules for every box.
+Each part of a box's subfolder is optional, and the box gets it read-only:
+
+| In the subfolder | In the box |
+| --- | --- |
+| `managed-settings.json` (a JSON object) | `/etc/claude-code/managed-settings.d/50-<box>.json`: Claude Code merges it after `managed-settings.json` |
+| `CLAUDE.md` | `/etc/claude-code/CLAUDE.md`, Claude Code's rules text of its admin |
+| `.claude/` (skills, subagents) | `/etc/claude-code/.claude` |
+| `hooks/`, `bin/` | `/etc/claude-code/hooks`, `/etc/claude-code/bin`, for the settings to name |
+| `codex-skills/` | `/etc/codex/skills`, Codex's skills of its system layer |
+| `no-preview` (a file, empty) | nothing: the box has no preview (no port published, no `PREVIEW_URL`, no link in the tab) |
+
+- **Rules text.** Put a box's text in its `CLAUDE.md`, never as `claudeMd` in its settings: a key of a later file
+  replaces the same key of the rules for every box.
+- **What the settings do.** What a box may do is the settings' work, not the plugin's: turn the image's plugins off
+  (`enabledPlugins`), allow only Claude's own hooks and permission rules (`allowManagedHooksOnly`,
+  `allowManagedPermissionRulesOnly`), so hooks and `Bash(*)` allowances in the box's home and project do not work,
+  and name a hook from `/etc/claude-code/hooks`.
+- **Codex.** Codex reads one `requirements.toml` and no drop-in folder for it, so a box gets Codex's skills only; its
+  requirements stay those for every box.
+- **The folder** has to be one no box can change: an absolute path reached without links, root's or yours alone to
+  change, with every folder above it (the rule of the program check), not in Paseo's home, the plugin's data folder, a
+  data root or the box homes' folder. Everything in it is a file or a folder that only root or you can change; at
+  most 256 entries and 1 MiB of files per box. Outside box mode the box reads the parts itself, so they have to be
+  readable by others (`chmod -R o+rX`). Any other entry in a subfolder, or settings that are no JSON object, start no
+  box: *Create Box* and *Set Up Again* fail with *agent rules not usable*; the daemon log names the path and why.
+- **Changes** reach a box with *Set Up Again* (outside box mode, a file changed in place at once).
+- The exact calls and rules: invariant B35.
 ### In your terminal, in box mode
 
 In box mode the daemon runs as the boxes' user (`box-mode/paseo-daemon.sh`, and
@@ -706,6 +740,13 @@ not know it and *Create Box* fails, as the daemon cannot run Podman itself.
   started. The daemon, the boxes' user, need not read them: a helper container as above reads each as you, with only
   that file mounted read-only. The rules files reach the box as copies next to the CA's
   (`proxy-ca/claude-managed-settings.json`, `proxy-ca/codex-requirements.toml`), which the box mounts read-only.
+- **Rules per box** ([above](#built-in-boxes-rules-per-box)) reach the daemon only as the starter's argument
+  `--box-project-rules <folder>` (also `setup.sh on`'s). The starter checks the folder as you, as it checks the files
+  above (the folder itself not writable by group or others, sticky or not), and everything in it: only files and
+  folders, readable by you, root's or yours alone to change (so never the boxes' user's); otherwise one sentence, exit
+  78, nothing started. At *Create Box* and *Set Up Again* a helper container as you checks the box's subfolder again
+  and lists it, and a second one copies it into `proxy-ca/project-rules/<box>.<random>`, which the box mounts
+  read-only; once the box runs on the new copy, its older copies go.
 - **Attachments.** Paseo's server hands an agent a file you attach in the app as a path in
   `<PASEO_HOME>/uploads`, and an image for Codex (for pi and omp too, with a model without image input) as a path in
   `<PASEO_HOME>/paseo-attachments`. Each box mounts these two folders read-only on their own paths, so the agent finds
@@ -757,7 +798,7 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--paseo` | `paseo` on the daemon's `PATH` |
 | `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup`, only when its main process is the daemon, or above it with only the daemon's own program (Node) between them: a daemon started from a shell inside another service (such as tmux) lies in that service's cgroup. A unit that runs more than the daemon (a Node process manager such as pm2 passes this check) is refused by `setup.sh` itself ([below](#box-mode-set-up-and-back)) |
 | `--box-starter` | `AGENT_VAULT_BOX_STARTER`, only when set: without it (the [built-in boxes](#box-mode-built-in-boxes)) the plugin's own starter wraps every start. With `AGENT_VAULT_BOX_COMMAND` it must be set, as nothing else wraps a box command's starts: the line stays yellow without a button and names it |
-| `--box-command`, `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements` | `AGENT_VAULT_BOX_COMMAND` and the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules), only when set. A box command the program check refuses gives no `--box-command` and no setup: the line stays yellow without a button and names it |
+| `--box-command`, `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements`, `--box-project-rules` | `AGENT_VAULT_BOX_COMMAND`, the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules) and `AGENT_VAULT_BOX_PROJECT_RULES` ([rules per box](#built-in-boxes-rules-per-box)), only when set. A box command the program check refuses gives no `--box-command` and no setup: the line stays yellow without a button and names it |
 | `--preview-base` | `AGENT_VAULT_PREVIEW_BASE`, only when set to a base the plugin takes (the [preview](#built-in-boxes-no-box-command)'s rule), so box mode keeps the base the daemon has now |
 | `--provider` | each provider Paseo can start (enabled and not `unavailable`, as the checklist counts them), so none runs in box mode without the wrap: it would see `PASEO_HOME` with every project's chats |
 

@@ -24,6 +24,10 @@
   read-only at `/etc/claude-code/managed-settings.json` and `/etc/codex/requirements.toml`. A file a box could change,
   or a Claude file that is no JSON object, starts no box (Setup, "Built-in boxes: own Containerfile and agent rules";
   invariants B28 and B29).
+- Built-in boxes: rules per box. `AGENT_VAULT_BOX_PROJECT_RULES` (in box mode `--box-project-rules`) names a folder
+  with a subfolder per box; that box alone gets its Claude Code settings as a drop-in beside the rules for every box,
+  its `CLAUDE.md`, skills, hooks and programs, Codex's skills, and can be made without preview (Setup, "Built-in
+  boxes: rules per box"; invariant B35).
 - The plugin's data folder and host id take `PASEO_HOME` as Paseo resolves it: a leading `~` is the daemon's home,
   and an empty one is taken as Paseo takes it. Before, such a value put the data folder somewhere Paseo does not
   look.

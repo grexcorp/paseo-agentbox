@@ -326,6 +326,36 @@ export async function checkProgram(request: ProgramRequest, facts: FileFacts = d
   return { ok: false, kind: "notFound", code: "ENOENT" };
 }
 
+/**
+ * A folder the plugin hands to a box as it is (an admin's project rules, `server/project-rules.ts`), by the same judge:
+ * every folder above it by the folder rule, the folder itself as a PATH entry's (no sticky exception, no link), so
+ * nobody but root and the daemon's user can add, remove or replace what lies in it. Never throws.
+ */
+export async function checkFolder(
+  request: { folder: string; uid: number | undefined },
+  facts: FileFacts = diskFacts,
+): Promise<{ ok: true } | { ok: false; path: string; reason: string }> {
+  const { folder } = request;
+  const no = (path: string, reason: string) => ({ ok: false as const, path, reason });
+  if (!isAbsolute(folder)) return no(folder, REFUSAL.notAbsoluteEntry);
+  if (request.uid === undefined || !Number.isSafeInteger(request.uid) || request.uid < 0)
+    return no(folder, REFUSAL.ownerUnknown);
+  const owners = facts.idMap ? ownersOf(await facts.idMap()) : { namespace: false as const };
+  if (owners === null) return no(folder, REFUSAL.ownerUnknown);
+  const judge: Judge = { uid: request.uid, owners, allRoot: true };
+  const above = await checkFolders(prefixes(folder).slice(0, -1), judge, facts, notFound);
+  if (!above.ok) {
+    const check = above.check;
+    return check.ok || check.kind !== "refused" ? no(folder, "is not there") : no(check.path, check.reason);
+  }
+  const own = await facts.lstat(folder);
+  if (!own.ok) return no(folder, absent(own.code) ? "is not there" : cannotBeChecked(own.code));
+  if (own.type !== "directory") return no(folder, "is not a folder reached without links");
+  if (!ownerOk(own.uid, judge)) return no(folder, REFUSAL.otherUser);
+  if ((own.mode & 0o022) !== 0) return no(folder, REFUSAL.writable);
+  return { ok: true };
+}
+
 /** What decides "hardened" besides the check's answer for the starter itself (S5's hardened starter, LW4). */
 export interface HardenedFacts {
   /** The daemon runs as root: then a part of root is one the daemon's user can change, so nothing is hardened. */

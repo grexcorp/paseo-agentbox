@@ -163,11 +163,8 @@ export class OwnFiles {
     const real = await realpath(path).catch(() => null);
     if (real === null) return "is not there";
     if (real !== path) return "is not reached without links";
-    const { daemonEnv, dataDir } = this.options;
-    const closed = [paseoHomeOf(daemonEnv), dataDir, ...dataRoots(daemonEnv)];
-    for (const folder of await Promise.all(closed.map((c) => realpath(c).catch(() => resolve(c))))) {
-      if (path === folder || path.startsWith(`${folder}/`)) return "lies in Paseo's home or the plugin's data folder";
-    }
+    const closed = await closedProblem(path, this.options.daemonEnv, this.options.dataDir);
+    if (closed !== null) return closed;
     const check = await checkProgram({ program: path, uid: process.getuid?.() });
     if (!check.ok) {
       if (check.kind === "notFound") return "is not there";
@@ -178,6 +175,23 @@ export class OwnFiles {
     }
     return null;
   }
+}
+
+/**
+ * Why `path` (links resolved) may not hold the admin's own files, or null: it is Paseo's home, the plugin's data
+ * folder, a data root or the box homes' folder, or lies in one, all of which hold what boxes and the daemon write.
+ */
+export async function closedProblem(
+  path: string,
+  daemonEnv: NodeJS.ProcessEnv,
+  dataDir: string,
+): Promise<string | null> {
+  const homes = boxHomesFolder(daemonEnv);
+  const closed = [paseoHomeOf(daemonEnv), dataDir, ...dataRoots(daemonEnv), ...(homes === null ? [] : [homes])];
+  for (const folder of await Promise.all(closed.map((c) => realpath(c).catch(() => resolve(c))))) {
+    if (path === folder || path.startsWith(`${folder}/`)) return "lies in Paseo's home or the plugin's data folder";
+  }
+  return null;
 }
 
 /** The file `path` read without following a link or waiting on a FIFO, at most one byte over the limit. */

@@ -12,7 +12,7 @@
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
 #          [--box-starter <starter> [--box-starter-hardened <path>]] [--box-homes <data root>]
 #          [--box-command <box command>] [--box-containerfile <file>] [--box-claude-settings <file>]
-#          [--box-codex-requirements <file>] [--preview-base <base>]
+#          [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
 
@@ -83,7 +83,7 @@ while [ $# -gt 0 ]; do
     --box-homes) box_homes=$2 ;;
     --box-command) box_command=$2 ;;
     --preview-base) preview_base=$2 ;;
-    --box-containerfile | --box-claude-settings | --box-codex-requirements)
+    --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
       case "$2" in
         /*) ;;
         *) refuse "Box mode: $1 $2 is not an absolute path; nothing was started." ;;
@@ -96,6 +96,8 @@ while [ $# -gt 0 ]; do
         --box-containerfile) own_vars="${own_vars}AGENT_VAULT_BOX_CONTAINERFILE=$2
 " ;;
         --box-claude-settings) own_vars="${own_vars}AGENT_VAULT_BOX_CLAUDE_SETTINGS=$2
+" ;;
+        --box-project-rules) own_vars="${own_vars}AGENT_VAULT_BOX_PROJECT_RULES=$2
 " ;;
         *) own_vars="${own_vars}AGENT_VAULT_BOX_CODEX_REQUIREMENTS=$2
 " ;;

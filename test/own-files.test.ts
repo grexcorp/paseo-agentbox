@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   statSync,
   symlinkSync,
@@ -18,8 +19,18 @@ import { BOX_IMAGE, BoxImage, CONTAINERFILE, ownImageName } from "../server/box-
 import { boxStateFolder, BuiltInBoxes, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
+import { Deadline } from "../server/deadline";
 import { containerfileStartsRight, jsonObject, OwnFiles } from "../server/own-files";
-import { BOX_LABEL, containerName, COPY_SCRIPT, RULES_COPY_FILES } from "../server/podman-boxes";
+import {
+  BOX_LABEL,
+  containerName,
+  COPY_SCRIPT,
+  podmanProjectRulesCopyArgv,
+  podmanProjectRulesPruneArgv,
+  podmanProjectRulesReadArgv,
+  RULES_COPY_FILES,
+} from "../server/podman-boxes";
+import { projectRulesFolder, ProjectRules } from "../server/project-rules";
 import { OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, OWN_RULES_INVALID } from "../shared/box-actions";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
 
@@ -38,7 +49,7 @@ const CLAUDE = '{"permissions":{"deny":["Bash(curl:*)"]}}\n';
 const CODEX = 'approval_policy = "on-request"\n';
 
 /** A host with one project folder, the plugin's parts, and the own files in a folder of their own (`etc`). */
-function world(own: { containerfile?: string; claude?: string; codex?: string } = {}, boxMode = false) {
+function world(own: { containerfile?: string; claude?: string; codex?: string; rules?: true } = {}, boxMode = false) {
   const root = mkdtempSync(join(tmpdir(), "av-own-"));
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -56,6 +67,12 @@ function world(own: { containerfile?: string; claude?: string; codex?: string } 
   put("Containerfile", own.containerfile, "AGENT_VAULT_BOX_CONTAINERFILE");
   put("managed-settings.json", own.claude, "AGENT_VAULT_BOX_CLAUDE_SETTINGS");
   put("requirements.toml", own.codex, "AGENT_VAULT_BOX_CODEX_REQUIREMENTS");
+  // The admin's folder of rules per box (B95), closed to group and others like `etc`.
+  const rules = join(etc, "rules");
+  if (own.rules) {
+    mkdirSync(rules, { mode: 0o755 });
+    files.AGENT_VAULT_BOX_PROJECT_RULES = rules;
+  }
   const daemonEnv: NodeJS.ProcessEnv = {
     PATH,
     XDG_RUNTIME_DIR: run,
@@ -115,7 +132,23 @@ function world(own: { containerfile?: string; claude?: string; codex?: string } 
     await image!.settled();
     return image!.job();
   };
-  return { root, run, etc, paseoHome, dataDir, files, image, command, builtIn, project, act, podmanRuns, build, logs };
+  return {
+    root,
+    run,
+    etc,
+    rules,
+    paseoHome,
+    dataDir,
+    files,
+    image,
+    command,
+    builtIn,
+    project,
+    act,
+    podmanRuns,
+    build,
+    logs,
+  };
 }
 
 /** The `--volume=` options of the box's `run`, in order. */
@@ -501,4 +534,290 @@ test("B28 B76 box mode: the own Containerfile is read through the helper contain
   assert.equal(await w.image.listImage(), ownImageName(OWN));
   assert.equal(reads(), 1);
   assert.equal(readFileSync(join(w.dataDir, "box-image", "own", "Containerfile"), "utf8"), OWN);
+});
+
+/*
+ * B95: the admin's rules per box (`server/project-rules.ts`, invariant B35): a folder the daemon's environment names
+ * (`AGENT_VAULT_BOX_PROJECT_RULES`), a subfolder per box named as the box.
+ */
+
+const SETTINGS = '{"enabledPlugins":{"tools@market":false}}\n';
+/** The subfolder of the box `box` in `w.rules`, with `files` (a name ending in `/` is a folder), 0644 and 0755. */
+function rulesOf(w: ReturnType<typeof world>, box: string, files: Record<string, string>): string {
+  const folder = join(w.rules, box);
+  mkdirSync(folder, { mode: 0o755 });
+  for (const [name, text] of Object.entries(files)) {
+    const path = join(folder, name);
+    if (name.endsWith("/")) mkdirSync(path, { mode: 0o755, recursive: true });
+    else {
+      mkdirSync(join(path, ".."), { mode: 0o755, recursive: true });
+      writeFileSync(path, text, { mode: 0o644 });
+    }
+  }
+  return folder;
+}
+const ROLE = {
+  "managed-settings.json": SETTINGS,
+  "CLAUDE.md": "# Role\n",
+  ".claude/skills/send/SKILL.md": "---\nname: send\n---\n",
+  "hooks/approve.sh": "#!/bin/sh\nexit 2\n",
+  "bin/send": "#!/bin/sh\n",
+  "codex-skills/send/SKILL.md": "---\nname: send\n---\n",
+};
+
+test("B95 B35: box a with a subfolder gets its parts read-only after the rules for every box, box b without one gets none of it", async () => {
+  const w = world({ claude: CLAUDE, codex: CODEX, rules: true });
+  const a = rulesOf(w, "a", ROLE);
+  w.project("a");
+  w.project("b");
+  w.podmanRuns();
+  const global = [
+    `--volume=${w.files.AGENT_VAULT_BOX_CLAUDE_SETTINGS!}:/etc/claude-code/managed-settings.json:ro`,
+    `--volume=${w.files.AGENT_VAULT_BOX_CODEX_REQUIREMENTS!}:/etc/codex/requirements.toml:ro`,
+  ];
+  const own = [
+    `--volume=${join(a, ".claude")}:/etc/claude-code/.claude:ro`,
+    `--volume=${join(a, "CLAUDE.md")}:/etc/claude-code/CLAUDE.md:ro`,
+    `--volume=${join(a, "bin")}:/etc/claude-code/bin:ro`,
+    `--volume=${join(a, "codex-skills")}:/etc/codex/skills:ro`,
+    `--volume=${join(a, "hooks")}:/etc/claude-code/hooks:ro`,
+    `--volume=${join(a, "managed-settings.json")}:/etc/claude-code/managed-settings.d/50-a.json:ro`,
+  ];
+  const madeA = await w.act({ action: "new", name: "a", project: "prj_a" });
+  assert.deepEqual([madeA.state, madeA.reason], ["done", null], w.logs.join("\n"));
+  const runA = boxRuns(w.podmanRuns())[0]!;
+  assert.deepEqual(volumes(runA).slice(-8), [...global, ...own]);
+  assert.ok(
+    runA.some((arg) => arg.startsWith("--env=PREVIEW_URL=")),
+    "box a keeps its preview",
+  );
+
+  const madeB = await w.act({ action: "new", name: "b", project: "prj_b" });
+  assert.deepEqual([madeB.state, madeB.reason], ["done", null], w.logs.join("\n"));
+  const runB = boxRuns(w.podmanRuns())[0]!;
+  assert.deepEqual(volumes(runB).slice(-2), global);
+  assert.ok(!volumes(runB).some((v) => v.includes(w.rules)), "nothing of the rules folder in box b");
+
+  // Set Up Again mounts them too.
+  assert.equal((await w.act({ action: "renew", name: "a" })).state, "done");
+  assert.deepEqual(volumes(boxRuns(w.podmanRuns())[0]!).slice(-8), [...global, ...own]);
+});
+
+test("B95 B35: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no --publish, no label", async () => {
+  const w = world({ rules: true });
+  rulesOf(w, "quiet", { "no-preview": "" });
+  w.project("quiet");
+  w.podmanRuns();
+  const made = await w.act({ action: "new", name: "quiet", project: "prj_quiet" });
+  assert.deepEqual([made.state, made.reason], ["done", null], w.logs.join("\n"));
+  const run = boxRuns(w.podmanRuns())[0]!;
+  assert.deepEqual(
+    run.filter((a) => /PREVIEW_URL|--publish|preview-port/.test(a)),
+    [],
+  );
+  assert.ok(!volumes(run).some((v) => v.includes(w.rules)), "no-preview is mounted nowhere");
+});
+
+test("B95 B35: a box name is a path part only as the box's name pattern allows it, never .. or a /", () => {
+  assert.equal(projectRulesFolder("/etc/rules", "web-1"), "/etc/rules/web-1");
+  for (const name of ["..", ".", "a/b", "../x", "", "A", "a.b"]) {
+    assert.equal(projectRulesFolder("/etc/rules", name), null, name);
+    assert.throws(
+      () => podmanProjectRulesReadArgv("/etc/rules", name, { entries: 1, bytes: 1, settingsBytes: 1 }),
+      name,
+    );
+    assert.throws(() => podmanProjectRulesCopyArgv("/etc/rules", name, "/run/p/proxy-ca"), name);
+  }
+});
+
+test("B95 B35: a rules folder or subfolder that breaks a rule starts nothing; the log names only the path and why", async () => {
+  const cases: Array<{ what: string; make(w: ReturnType<typeof world>): NodeJS.ProcessEnv | void; why: string }> = [
+    {
+      what: "the folder is a link",
+      make: (w) => {
+        const link = join(w.etc, "rules-link");
+        symlinkSync(w.rules, link);
+        return { AGENT_VAULT_BOX_PROJECT_RULES: link };
+      },
+      why: "is not a folder reached without links",
+    },
+    {
+      what: "the folder group writable",
+      make: (w) => chmodSync(w.rules, 0o775),
+      why: "is writable by group or others",
+    },
+    {
+      what: "a folder above writable",
+      make: (w) => {
+        const open = join(w.etc, "open");
+        mkdirSync(join(open, "rules"), { recursive: true });
+        chmodSync(open, 0o777);
+        return { AGENT_VAULT_BOX_PROJECT_RULES: join(open, "rules") };
+      },
+      why: "is writable by group or others",
+    },
+    {
+      what: "in PASEO_HOME",
+      make: (w) => {
+        mkdirSync(join(w.paseoHome, "rules"));
+        return { AGENT_VAULT_BOX_PROJECT_RULES: join(w.paseoHome, "rules") };
+      },
+      why: "lies in Paseo's home or the plugin's data folder",
+    },
+    {
+      what: "in a data root",
+      make: (w) => {
+        mkdirSync(join(w.root, "code", "rules"));
+        return {
+          AGENT_VAULT_BOX_PROJECT_RULES: join(w.root, "code", "rules"),
+          BOX_MODE_GIT_ROOTS: join(w.root, "code"),
+        };
+      },
+      why: "lies in Paseo's home or the plugin's data folder",
+    },
+    {
+      what: "a file in the subfolder group writable",
+      make: (w) => chmodSync(join(w.rules, "web", "CLAUDE.md"), 0o664),
+      why: "is writable by group or others",
+    },
+    {
+      what: "a link in the subfolder",
+      make: (w) => symlinkSync(join(w.rules, "web", "CLAUDE.md"), join(w.rules, "web", "hooks", "link")),
+      why: "is neither a file nor a folder",
+    },
+    {
+      what: "a file the box cannot read",
+      make: (w) => chmodSync(join(w.rules, "web", "CLAUDE.md"), 0o600),
+      why: "is not readable by others, as the box reads it",
+    },
+    {
+      what: "an entry that is no part",
+      make: (w) => writeFileSync(join(w.rules, "web", "settings.json"), "{}", { mode: 0o644 }),
+      why: "holds settings.json, which is none of the parts a box gets",
+    },
+    {
+      what: "a part of the other kind",
+      make: (w) => mkdirSync(join(w.rules, "web", "CLAUDE.md.d", "x"), { recursive: true }),
+      why: "holds CLAUDE.md.d",
+    },
+    {
+      what: "settings that are no JSON object",
+      make: (w) => writeFileSync(join(w.rules, "web", "managed-settings.json"), "[1]"),
+      why: "managed-settings.json is not a JSON object",
+    },
+    {
+      what: "too many entries",
+      make: (w) => {
+        for (let i = 0; i < 256; i++) writeFileSync(join(w.rules, "web", "hooks", `h${i}`), "", { mode: 0o644 });
+      },
+      why: "holds more than 256 entries",
+    },
+  ];
+  for (const { what, make, why } of cases) {
+    // Box mode's variables only where a case sets them: the plugin checks the folder itself here.
+    const w = world({ claude: CLAUDE, rules: true });
+    rulesOf(w, "web", { "CLAUDE.md": "# Role\n", "hooks/": "", "managed-settings.json": SETTINGS });
+    const env = { ...w.files, PASEO_HOME: w.paseoHome, ...(make(w) ?? {}) };
+    const rules = new ProjectRules({ command: w.command, daemonEnv: env, dataDir: w.dataDir });
+    const read = await rules.read("web", Deadline.start(30_000), null);
+    assert.ok(!read.ok, what);
+    assert.ok(String(read.detail).includes(why), `${what}: ${String(read.detail)}`);
+  }
+  // Through Create Box: nothing runs, the job fails with the fixed reason, the log names the variable and the path.
+  const w = world({ claude: CLAUDE, rules: true });
+  rulesOf(w, "web", { "CLAUDE.md": "# Role\n" });
+  chmodSync(join(w.rules, "web", "CLAUDE.md"), 0o666);
+  w.project("web");
+  w.podmanRuns();
+  const refused = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([refused.state, refused.reason], ["failed", OWN_RULES_INVALID]);
+  assert.deepEqual(boxRuns(w.podmanRuns()), []);
+  assert.ok(
+    w.logs.some((l) => l.includes("AGENT_VAULT_BOX_PROJECT_RULES") && l.includes(join(w.rules, "web"))),
+    w.logs.join("\n"),
+  );
+  // A box without a subfolder is made as before.
+  w.project("api");
+  assert.equal((await w.act({ action: "new", name: "api", project: "prj_api" })).state, "done");
+});
+
+test("B95 B35 box mode: a helper lists the box's subfolder as the host user, another copies it; the box mounts the copy read-only", async () => {
+  const w = world({ claude: CLAUDE, rules: true }, true);
+  rulesOf(w, "web", { "CLAUDE.md": "# Role\n", "managed-settings.json": SETTINGS, "bin/send": "#!/bin/sh\n" });
+  chmodSync(join(w.rules, "web", "bin", "send"), 0o755);
+  w.project("web");
+  w.podmanRuns();
+  const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([made.state, made.reason], ["done", null], w.logs.join("\n"));
+  const folder = join(w.root, "sock", "proxy-ca");
+  const runs = w.podmanRuns();
+  const helpers = runs.filter((r) => r.includes("--rm"));
+  assert.deepEqual(helpers.at(-3), [
+    ...podmanProjectRulesReadArgv(w.rules, "web", { entries: 256, bytes: 1024 * 1024, settingsBytes: 64 * 1024 }),
+  ]);
+  assert.deepEqual(helpers.at(-2), [...podmanProjectRulesCopyArgv(w.rules, "web", folder)]);
+  const copies = readdirSync(join(folder, "project-rules"));
+  // After the box runs, the prune helper keeps its copy alone.
+  assert.deepEqual(helpers.at(-1), [...podmanProjectRulesPruneArgv("web", folder, copies[0]!)]);
+  assert.equal(copies.length, 1);
+  const copy = join(folder, "project-rules", copies[0]!);
+  assert.equal(readFileSync(join(copy, "CLAUDE.md"), "utf8"), "# Role\n");
+  assert.equal(statSync(join(copy, "bin", "send")).mode & 0o777, 0o755);
+  assert.equal(statSync(join(copy, "CLAUDE.md")).mode & 0o777, 0o644);
+  assert.deepEqual(volumes(boxRuns(runs)[0]!).slice(-4), [
+    `--volume=${join(folder, "claude-managed-settings.json")}:/etc/claude-code/managed-settings.json:ro`,
+    `--volume=${join(copy, "CLAUDE.md")}:/etc/claude-code/CLAUDE.md:ro`,
+    `--volume=${join(copy, "bin")}:/etc/claude-code/bin:ro`,
+    `--volume=${join(copy, "managed-settings.json")}:/etc/claude-code/managed-settings.d/50-web.json:ro`,
+  ]);
+
+  // A file group or others may write: the helper refuses, nothing is copied, the box is left as it was.
+  chmodSync(join(w.rules, "web", "CLAUDE.md"), 0o666);
+  const renewed = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([renewed.state, renewed.reason], ["failed", OWN_RULES_INVALID]);
+  const after = w.podmanRuns();
+  assert.deepEqual(boxRuns(after), []);
+  assert.ok(!after.some((r) => r[0] === "rm"), "the box stays");
+  assert.deepEqual(readdirSync(join(folder, "project-rules")), copies);
+  assert.ok(
+    w.logs.some((l) => l.includes("holds something group or others may write")),
+    w.logs.join("\n"),
+  );
+
+  // Set Up Again that fails at `rm`, twice: the box still runs on its copy, which stays; once a box runs on a new
+  // copy, only that copy is kept.
+  chmodSync(join(w.rules, "web", "CLAUDE.md"), 0o644);
+  writeFileSync(join(w.run, "podman-fail"), "rm\n");
+  for (let i = 0; i < 2; i++) assert.equal((await w.act({ action: "renew", name: "web" })).state, "refused");
+  assert.ok(readdirSync(join(folder, "project-rules")).includes(copies[0]!), "the running box's copy is gone");
+  assert.equal(readdirSync(join(folder, "project-rules")).length, 3);
+  writeFileSync(join(w.run, "podman-fail"), "");
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  const kept = readdirSync(join(folder, "project-rules"));
+  assert.equal(kept.length, 1);
+  assert.ok(volumes(boxRuns(w.podmanRuns())[0]!).some((v) => v.includes(join(folder, "project-rules", kept[0]!))));
+});
+
+test("B95 B35 box mode: a rules folder or subfolder the host user cannot read whole refuses, never counts as no rules", async () => {
+  for (const [what, closed] of [
+    ["the folder", (w: ReturnType<typeof world>) => w.rules],
+    ["the subfolder", (w: ReturnType<typeof world>) => join(w.rules, "web")],
+    ["a folder in it", (w: ReturnType<typeof world>) => join(w.rules, "web", "hooks")],
+  ] as const) {
+    const w = world({ rules: true }, true);
+    rulesOf(w, "web", { "CLAUDE.md": "# Role\n", "hooks/": "" });
+    chmodSync(closed(w), 0o000);
+    w.project("web");
+    try {
+      const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+      assert.deepEqual([made.state, made.reason], ["failed", OWN_RULES_INVALID], what);
+      assert.ok(
+        w.logs.some((l) => l.includes("cannot be read whole by the host user")),
+        `${what}: ${w.logs.join("\n")}`,
+      );
+    } finally {
+      chmodSync(closed(w), 0o755);
+    }
+  }
 });
