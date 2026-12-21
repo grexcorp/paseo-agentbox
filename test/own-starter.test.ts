@@ -480,7 +480,11 @@ test("OS6: the variables passed by name: the plugin's list only, present ones on
 });
 
 test("OS6: TZ and the Switchboard badge are named in every wrap, whatever the request's environment holds: their values come later", () => {
-  const envs: Array<Record<string, string>> = [{}, { AGENT_VAULT_PROXY: "p" }, { TZ: "Europe/Berlin", [BADGE_VARIABLE]: "b" }];
+  const envs: Array<Record<string, string>> = [
+    {},
+    { AGENT_VAULT_PROXY: "p" },
+    { TZ: "Europe/Berlin", [BADGE_VARIABLE]: "b" },
+  ];
   for (const env of envs) {
     const names = wrapEnvNames(env)!;
     assert.ok(names.includes("TZ"), JSON.stringify(env));

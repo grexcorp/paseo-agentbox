@@ -741,7 +741,8 @@ test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part
   const out = await h.runHook("agent.open.before", { request: openRequest() });
   assert.ok(out.env.SWITCHBOARD_BADGE, "the part added its badge");
   assert.equal(out.env.TZ, undefined, "the request's environment holds no TZ");
-  const named = (name: string) => out.wrap.some((arg: string, i: number) => arg === name && out.wrap[i - 1] === "--env");
+  const named = (name: string) =>
+    out.wrap.some((arg: string, i: number) => arg === name && out.wrap[i - 1] === "--env");
   assert.ok(named("SWITCHBOARD_BADGE"), `the badge by name: ${out.wrap.join(" ")}`);
   assert.ok(named("TZ"), `TZ by name: ${out.wrap.join(" ")}`);
   assert.ok(!out.wrap.includes(out.env.SWITCHBOARD_BADGE), "never the badge's value");
