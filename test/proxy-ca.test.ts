@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, nth, openRequest, settle, boundChecked, builtInEnv } from "./harness";
+import { createHarness, nth, openRequest, settle, boundChecked, builtInEnv, until } from "./harness";
 import { workspace } from "./fake-host";
 
 /** The plugin's folder at `dir`, written to as while the plugin runs. */
@@ -256,10 +256,14 @@ test("review: a hanging CA fetch does not cost a launch its session", async () =
 });
 
 test("review 2: a proxy change while a start waits for the CA: that start keeps one snapshot, the next gets the new proxy", async () => {
-  mock.delays = { "/_agent-vault/ca": 300 };
+  // The CA fetch begins as the plugin starts; it lasts past the start's setup check and wrap (Podman's stand-in runs).
+  mock.delays = { "/_agent-vault/ca": 1500 };
   const { h, stop } = start();
+  const sessions = () =>
+    mock.calls.filter((c) => c.method === "POST" && c.path === "/api/v1/agent-vault/sessions").length;
   const pending = h.runHook("agent.open.before", { request: openRequest() });
-  await settle(100);
+  // The start has taken its settings with its session; the change comes while the CA still loads.
+  await until(() => sessions() > 0, "the start makes its session");
   const other = mock.url.replace("127.0.0.1", "localhost");
   h.setSettings({ proxyUrl: other });
   const out = (await pending).env;
