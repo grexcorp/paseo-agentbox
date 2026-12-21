@@ -90,7 +90,8 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
     assert.ok(opened.workspace, JSON.stringify(opened));
     const file = await inBoxMode.readFile(project, "secret.txt");
     assert.equal(Buffer.from(file.bytes).toString(), "secret\n");
-    // An agent starts, and Paseo hands it none of its agent tools: setup turned them off for the provider
+    // An agent starts behind the test plugin's hook, which takes box mode's guard off as the own starter does
+    // (host.ts, `unguardPlugin`), and Paseo hands it none of its agent tools: setup turned them off for the provider
     // (`paseoTools.enabled` false), so the agent gets no MCP server of Paseo's at all.
     const out = join(results, "tools.json");
     const agent = (await inBoxMode.createAgent({

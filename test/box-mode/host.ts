@@ -50,6 +50,36 @@ export interface Host {
   workerTmp: string;
 }
 
+/**
+ * A test plugin in a folder of the host user's that stands in for the plugin's own starter at an agent's start: its
+ * `agent.open.before` wraps the start in a program that takes box mode's guard (box-mode/no-host-start, which setup
+ * puts before each provider's command) off the command and runs the rest, here on the host, as no box is set up.
+ * Without the hook the guard would refuse the start (invariant BM12).
+ */
+function unguardPlugin(user: string): string {
+  const dir = join(user, "unguard-plugin");
+  mkdirSync(dir, { mode: 0o755 });
+  chmodSync(dir, 0o755);
+  const run = join(dir, "unguard");
+  writeFileSync(run, '#!/bin/sh\ncase "$1" in */no-host-start) shift ;; esac\nexec "$@"\n', { mode: 0o755 });
+  chmodSync(run, 0o755);
+  writeFileSync(
+    join(dir, "paseo-plugin.json"),
+    JSON.stringify({ id: "unguard", name: "Unguard (test)", requirements: { paseo: ">=0.19.0" } }),
+  );
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "unguard", version: "0.0.1", type: "module" }));
+  writeFileSync(
+    join(dir, "index.server.ts"),
+    `export default function contribute(server: any) {
+  server.addHook("agent.open.before", async ({ request }: any) => ({ ...request, wrap: [${JSON.stringify(run)}] }));
+  return () => {};
+}
+`,
+  );
+  for (const file of ["paseo-plugin.json", "package.json", "index.server.ts"]) chmodSync(join(dir, file), 0o644);
+  return dir;
+}
+
 export const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });
 
 /** The environment setup.sh runs in on `host`. */
@@ -180,6 +210,7 @@ export function prepareHost(name: string): Host {
   const results = join(base, "results");
   mkdirSync(results);
   sh("podman", ["unshare", "chown", BOX, results]);
+  const unguard = unguardPlugin(user);
 
   // PASEO_HOME of the old daemon, with the plugin's settings naming a credential file outside it.
   const port = 20_000 + Math.floor(Math.random() * 20_000);
@@ -193,6 +224,8 @@ export function prepareHost(name: string): Host {
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
       // Outside PASEO_HOME, in a data root, as setup requires.
       worktrees: { root: join(projects, "worktrees") },
+      pluginsEnabled: true,
+      plugins: { unguard: { source: "directory", path: unguard } },
       // The stand-in agent (fake-acp-agent.mjs), a provider setup changes like any other.
       agents: {
         providers: {
