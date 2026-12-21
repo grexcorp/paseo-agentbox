@@ -130,8 +130,8 @@ Groups whose read failed offer *Reload*, never a clear.
 
 ### G7
 
-Groups are display only: for any box list, profile list, jobs, projects, tab state and groups, the requests the tab can
-send (the profile and memory changes too) are exactly those it sends without groups.
+Groups are display only: for any box list, jobs, projects, tab state and groups, the requests the tab can send are
+exactly those it sends without groups.
 The groups' modules make no request; the action path (`shared/box-actions.ts`, `shared/rpc.ts`, `server/box-actions.ts`,
 `server/box-command.ts`, `server/box-source.ts`) imports nothing of them; the tab's maker and sender of requests read
 nothing of them; on the daemon only `server/plugin.ts` names them, to register their document.

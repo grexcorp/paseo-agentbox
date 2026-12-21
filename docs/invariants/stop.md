@@ -124,7 +124,7 @@ The same holds for the proxy CA and its record: a CA file its record does not de
 The stop returns within its time whatever an outside call on its path does. The stop is `Lifetime.stopWithin`
 (`server/lifetime.ts`), and the plugin's stop function (`stopPlugin` in `server/plugin.ts`) only makes the stop's
 deadline (`STOP_BUDGET_MS`) and calls it. Each owner registers where it is created (`Lifetime.own`), with a phase and its
-step: at `begin` the box command and the Paseo CLI runner kill their runs, the plugin ends its upkeep timer and its
+step: at `begin` the box runner and the Paseo CLI runner kill their runs, the plugin ends its upkeep timer and its
 settings subscription; then, in the order of `STOP_PHASES`, `read` (the sessions' turn under the host lock reads the
 settings the stop decides with), `revoke` (the rest of that turn: every session and the checks for leftovers),
 `write` (it begins once the calls under way and the work they handed on have ended, waited for at this one place
@@ -133,7 +133,7 @@ Switchboard part close) and `report` (what the stop revoked, or what may stay ac
 The stop waits for each phase only through the stop's deadline, so no owner holds it past its time (only `PluginStop.end`, see *Narrowed*); a step's error is
 dropped, and every step is started also once the time is up, so each owner closes.
 The owners the plugin builds (the proxy CA store, the untrusted store, the Claude accounts, the Switchboard part, the
-box command and the Paseo CLI runner) take `Registrar`, which offers nothing but `own`, so each reaches the clock and
+box runner and the Paseo CLI runner) take `Registrar`, which offers nothing but `own`, so each reaches the clock and
 the stop's state only by registering. The type holds it for every part: what starts work past a call or hangs on the
 stop's begin (`background`, `answerWithin`, `later`, `every`, `signal`) exists only on the `Registration` that `own`
 answers, not on `Lifetime`, so a part that takes the whole `Lifetime` cannot start such work without registering (the

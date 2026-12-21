@@ -200,9 +200,8 @@ One log line per finished job; neither it, nor the call's answer, nor the job ho
 
 ### B15
 
-The action call answers at once (well before a slow program ends) with `ok` or `unavailable`, `invalid`, `busy`, `full`
-(`stopping` comes only from the jobs asked directly, see B16); `unavailable` only for a start's creation by jobs
-without a state folder (B33).
+The action call answers at once (well before a slow program ends) with `ok` or `invalid`, `noProject`, `busy`, `full`
+(`stopping` comes only from the jobs asked directly, see B16).
 A box has at most one job under way and at most 4 run at once: a request for a box with a job under way is `busy`, any
 other past the 4 is `full`, and neither starts anything.
 The boxes answer lists each job under way and each that ended within 10 minutes, until the next job for its box replaces
@@ -326,7 +325,7 @@ and gives a request (`rm NAME --data`) only when what was typed equals the box n
 otherwise *Delete Box, Files and Chats* is disabled. With the option off nothing is asked and the request stands with
 nothing typed. The screen clears what was typed when the option is switched, and closing the dialog unmounts it (read
 from its source, not tested, like the rest of the screen below). The guard is in the app only: the server and the argv
-do not change ([Security](../security.md#box-overview-and-actions)).
+do not change ([Security](../security.md#box-delete)).
 
 **Test:**
 

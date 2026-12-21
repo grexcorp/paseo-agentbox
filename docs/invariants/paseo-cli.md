@@ -108,7 +108,7 @@ hands its parsed JSON to the caller.
 
 ### PC7
 
-Only `server/paseo-cli.ts` (besides the box command's runner) uses `server/child-run.ts`, where every program starts
+Only `server/paseo-cli.ts` (besides the box runner, `server/box-command.ts`) uses `server/child-run.ts`, where every program starts
 (held by LG3's check of the shipped code), names the program (`PASEO_PROGRAM`) and makes the argv type, with one cast;
 no setting reaches the program or its arguments.
 In tests a real `paseo` program (`test/fixtures/paseo-cli.mjs`) starts only in the runner's own tests and those about

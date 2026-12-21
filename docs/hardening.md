@@ -15,38 +15,38 @@ Nothing to set up. Each item links to the paragraph of [Security](security.md) t
 
 ### Every program checked before it starts
 
-Before each run the plugin checks who can change the program it starts: the box command
-([Security](security.md#box-check)) and `paseo`, which it looks up on the daemon's `PATH` itself
+Before each run the plugin checks who can change the program it starts: `podman`
+([Security](security.md#box-check)) and `paseo`, both of which it looks up on the daemon's `PATH` itself
 ([Security](security.md#paseo-cli-check)), and every folder of the `PATH` each of them gets, where `paseo` finds
-its `node` and the box command finds `podman`. A program another user could swap is not started.
+its `node`. A program another user could swap is not started.
 
 <a id="standard-no-program-from-settings"></a>
 
 ### No program named by a setting
 
-The box command comes only from the daemon's environment, `paseo` only from the daemon's `PATH`; no setting a
-connected app can change names a program ([box command](security.md#box-start),
+`podman` and `paseo` come only from the daemon's `PATH`; no setting a
+connected app can change names a program ([Podman](security.md#box-start),
 [Paseo CLI](security.md#paseo-cli-start)).
 
 <a id="standard-environment-allowlist"></a>
 
 ### Only the variables a program needs
 
-The box command and `paseo` get a short list of the daemon's variables, never a token, credential path or proxy
-variable of this plugin ([box command](security.md#box-start), [Paseo CLI](security.md#paseo-cli-start)).
+`podman` and `paseo` get a short list of the daemon's variables, never a token, credential path or proxy
+variable of this plugin ([Podman](security.md#box-start), [Paseo CLI](security.md#paseo-cli-start)).
 
 <a id="standard-no-shell"></a>
 
 ### No shell
 
 Every program runs without a shell, in the folder `/`, with arguments only from the plugin's own builders
-([box command](security.md#box-arguments), [Paseo CLI](security.md#paseo-cli-arguments)).
+([Podman](security.md#box-arguments), [Paseo CLI](security.md#paseo-cli-arguments)).
 
 <a id="standard-output-kept-out"></a>
 
 ### A program's output stays out of logs and answers
 
-([box command](security.md#box-output), [Paseo CLI](security.md#paseo-cli-arguments))
+([Podman](security.md#box-output), [Paseo CLI](security.md#paseo-cli-arguments))
 
 <a id="standard-one-log-line-per-value"></a>
 
@@ -92,7 +92,7 @@ setup is not complete. Open Setup to see what is missing." ([Setup](setup.md#set
 
 ### Paseo applies the launch wrap
 
-Every start goes behind the plugin's wrap (the hardened starter or the plugin's own starter), and only a provider
+Every start goes behind the plugin's wrap (the plugin's own starter), and only a provider
 whose entry in Paseo's provider list says it applies a launch wrap does so. The checklist reads that list rather than a
 version number; a provider that cannot apply the wrap closes every start until Paseo is updated or the provider is
 turned off ([Limits](limits.md#paseo-version-checked-on-install)).
@@ -102,15 +102,14 @@ turned off ([Limits](limits.md#paseo-version-checked-on-install)).
 ### Rootless Podman
 
 Built-in boxes run in rootless Podman, 4.2.0 or later, found on the daemon's `PATH`
-([Setup](setup.md#built-in-boxes-no-box-command)). Without a starter and without a box command, a host where Podman
-is missing, runs as root or is older closes every start rather than running agents outside a box.
+([Setup](setup.md#built-in-boxes)). A host where Podman is missing, runs as root or is older closes every start rather than running agents outside a box.
 
 <a id="standard-box-image"></a>
 
 ### The box image
 
 Built-in boxes start from the image of the plugin's Containerfile, built on the host only after you confirm it
-([Setup](setup.md#built-in-boxes-no-box-command)). A missing image that cannot be built closes every start.
+([Setup](setup.md#built-in-boxes)). A missing image that cannot be built closes every start.
 
 <a id="standard-infisical-connection"></a>
 
@@ -133,7 +132,7 @@ missing proxy URL closes every start that needs a session. A CA that cannot be f
 ### The Git identity of built-in boxes
 
 A built-in box gets the daemon user's Git `user.name` and `user.email`, these two values only, never the file
-([Setup](setup.md#built-in-boxes-no-box-command)). Without them commits in the box carry no author; the checklist shows
+([Setup](setup.md#built-in-boxes)). Without them commits in the box carry no author; the checklist shows
 it yellow and closes nothing.
 
 <a id="simple"></a>
@@ -254,14 +253,6 @@ The firewall blocks `169.254.1.2` for the daemon user, so no box reaches a servi
 listens on. Rootless Podman may pass that traffic on through a helper process of the daemon user, so the packets
 the host sees need not name `169.254.1.2`: write the rule for what your network setup shows, then try from inside a box
 that a service of the host no longer answers.
-
-<a id="hardened-root-owned-starter"></a>
-
-### A root-owned starter as the launch wrap's target
-
-Paseo starts agents through the program a plugin sets as its launch wrap. On a hardened host that program, and every
-folder above it, belongs to root, and it builds the box from fixed rules: the daemon user can run it but not change
-it, so neither an agent nor a program running as the daemon user can loosen the box.
 
 <a id="hardened-token-gateway"></a>
 
