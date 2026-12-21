@@ -860,7 +860,9 @@ unit is not there; when the old unit runs more than Paseo's daemon, naming the f
 like pm2 with apps of its own (`on` would stop them with the daemon, and `off` start that unit as the daemon's), or a
 process that left the daemon, such as a tmux server started in one of its terminals, which you end (a process in the
 unit's cgroup counts as the daemon's when it, or a process above it in that cgroup, runs a file of Paseo's CLI or
-server, or is the supervisor `PASEO_HOME/paseo.pid` names); when `~/.local/bin/paseo` is there and is not box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
+server, or is the supervisor `PASEO_HOME/paseo.pid` names, or is Paseo's terminal worker: it runs detached from the
+daemon, from its copy in `PASEO_HOME/terminal-worker/`, and counts as the daemon's only while its record there,
+`PASEO_HOME/terminal-worker/<pid>.json`, names it, the record id on its command line and that copy); when `~/.local/bin/paseo` is there and is not box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
 folder reached without links, is yours or belongs to no user of your namespace, or the data roots have different
 owners; when the boxes' user may rename a data root or a folder on the way to it (in a sticky folder such as `/tmp`
 only its own entries); when `PASEO_HOME` is not yours, not reached without links, or lies in a data root, also
@@ -898,7 +900,8 @@ aside.
    arguments and, with `--box-starter`, `AGENT_VAULT_BOX_STARTER`), `paseo-box-podman.socket` and `.service` (your Podman service on
    `~/.local/share/paseo-box/podman.sock`) and `paseo-box-updater.socket` and `.service`
    ([update button](#box-mode-paseos-update-button), on `update.sock` there);
-5. stops the old unit, and disables it if it was enabled;
+5. stops the old unit, and disables it if it was enabled; this ends every process in it, Paseo's terminal worker
+   too, so the terminals of the old daemon end with it (box mode's daemon starts no old terminal again);
 6. copies the whole `PASEO_HOME` as it is into `~/.local/lib/paseo-box/state/home`, for `off`;
 7. changes Paseo's `config.json`: each provider's command (`agents.providers.<id>.command`; `claude` and `codex`
    unless `--provider` names others) becomes `<box starter> --wrap -- <the command before, or the provider's id>`

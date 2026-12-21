@@ -351,9 +351,28 @@ STAT
         exit 1
       }
     }
+    # Whether process $1 is a terminal worker of this PASEO_HOME's daemon. Paseo starts it detached from the daemon (so
+    # neither below the supervisor nor running a file of the CLI or server) from its copy in
+    # PASEO_HOME/terminal-worker/<runtime>/terminal-worker.mjs, with `--paseo-terminal-worker <record id>` right after
+    # that file, and the worker writes its record PASEO_HOME/terminal-worker/<pid>.json (with its pid, record id and
+    # runtime) before its launcher, a child of the daemon, ends. The record must name this process, and its command line
+    # the record's id and copy: the command line alone vouches for nothing.
+    terminal_worker() {
+      [ -f "$home/terminal-worker/$1.json" ] && [ -r "$proc/$1/cmdline" ] || return 1
+      "$node" -e 'const fs = require("node:fs"), path = require("node:path");
+        const [record, pid, home, cmdline] = process.argv.slice(1);
+        const r = JSON.parse(fs.readFileSync(record, "utf8"));
+        const argv = fs.readFileSync(cmdline, "utf8").split("\0");
+        const ok = r !== null && r.pid === Number(pid) && typeof r.recordId === "string" && r.recordId !== "" &&
+          typeof r.runtime === "string" && /^[A-Za-z0-9._-]+$/.test(r.runtime) && !/^\.\.?$/.test(r.runtime) &&
+          argv.some((arg, i) => i > 0 && arg === "--paseo-terminal-worker" && argv[i + 1] === r.recordId &&
+            path.isAbsolute(argv[i - 1]) && fs.realpathSync(argv[i - 1]) ===
+              fs.realpathSync(path.join(home, "terminal-worker", r.runtime, "terminal-worker.mjs")));
+        process.exit(ok ? 0 : 1);' "$home/terminal-worker/$1.json" "$1" "$home" "$proc/$1/cmdline" 2>/dev/null
+    }
     # Whether process $1 is the daemon's: the supervisor or below it (first, by /proc/<pid>/stat alone), else running
-    # a file of Paseo's or below one, each walk up only as far as the cgroup goes. A process that ended during the read
-    # is not looked at.
+    # a file of Paseo's, or being its terminal worker, or below one, each walk up only as far as the cgroup goes. A
+    # process that ended during the read is not looked at.
     daemons_own() {
       [ -e "$proc/$1" ] || return 0
       for way in supervisor file; do
@@ -361,7 +380,7 @@ STAT
         while [ "$steps" -lt 64 ]; do
           case "$way" in
             supervisor) [ "$own" != "$supervisor" ] || return 0 ;;
-            file) ! paseo_file "$own" || return 0 ;;
+            file) ! paseo_file "$own" && ! terminal_worker "$own" || return 0 ;;
           esac
           parent_of "$own" || break
           case "$members" in *" $parent "*) ;; *) break ;; esac
