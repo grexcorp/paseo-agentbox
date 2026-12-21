@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
-import { BoxActions } from "../server/box-actions";
+import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, type RunResult } from "../server/box-command";
 import { createPlugin } from "../server/plugin";
 import {
@@ -297,6 +297,14 @@ test("B12: a request the builder refuses starts nothing", async () => {
 });
 
 test("B14: each outcome gives its kind; neither log nor answer nor job holds Podman's output", async () => {
+  // The limits B14 names: 15 minutes for new and renew, 2 for the others.
+  assert.deepEqual(BOX_ACTION_TIMEOUT_MS, {
+    new: 15 * 60_000,
+    renew: 15 * 60_000,
+    stop: 120_000,
+    start: 120_000,
+    rm: 120_000,
+  });
   const dir = runDir();
   const cases: Array<[string, BoxJob["state"], BoxJob["reason"], string]> = [
     ["web-shop", "done", null, "box action: stop web-shop: done"],

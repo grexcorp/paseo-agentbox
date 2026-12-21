@@ -24,9 +24,6 @@ from the old package to the new one, and the new plugin reads none of the old se
 
 ### Changed
 
-- Boxes: every box is a built-in box, run with Podman and handled from the app. The admin's own box command, its
-  profiles, the memory choice and the admin's box starter are gone, and with them `setup.sh`'s `--box-command` and
-  `--box-starter` (Setup, "Built-in boxes").
 - Box mode: the daemon gets a temporary folder of its own (`TMPDIR=/tmp/pb-<host uid>-<boxes' uid>`). Before, with a
   `PASEO_HOME` too long for the terminal worker's socket, every terminal and port script failed when the host user
   had the uid the daemon has in the namespace and a Paseo of the host user had made `/tmp/paseo-<uid>` first

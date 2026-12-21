@@ -172,6 +172,7 @@ variables of B4. A request the builder refuses starts no program and no job.
 
 - "B12: a request the builder refuses starts nothing"
 - "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output"
+  (`test/podman-boxes.test.ts`, with the folder and the variables of each run)
 
 ### B13
 

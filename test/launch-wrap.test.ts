@@ -21,7 +21,7 @@ import { PROVIDERS_LOADING_MS, PROVIDERS_POLL_MS } from "../server/setup-facts";
 import { forgetRefusedLogins } from "../server/infisical";
 import { LaunchWrap, starterLine, WRAP_CONFLICT, WRAP_CONFLICT_REASON } from "../server/launch-wrap";
 import { boxesRpc, setupRpc } from "../shared/rpc";
-import { createHarness, openRequest as harnessOpenRequest, boundChecked, until } from "./harness";
+import { createHarness, openRequest as harnessOpenRequest, boundChecked, builtInEnv, until } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
@@ -287,13 +287,8 @@ test("LW5: another plugin that sets no wrap changes nothing, before or after the
   }
 });
 
-/** Built-in mode: Podman (the stand-in of test/fixtures/podman.mjs) on the PATH. */
-const BUILT_IN_ENV: NodeJS.ProcessEnv = {
-  PATH: `${podmanFolder()}:${nodeFolder()}`,
-  XDG_RUNTIME_DIR: mkdtempSync(join(tmpdir(), "av-lw-run-")),
-  // The daemon user's home, where the history links go: never the real one.
-  HOME: mkdtempSync(join(tmpdir(), "av-lw-home-")),
-};
+/** Built-in mode, one environment for the file: the shared helper's. */
+const BUILT_IN_ENV: NodeJS.ProcessEnv = builtInEnv();
 
 /** The project folder of ws-a in built-in mode, and its box's name. */
 const PROJECT = "/projects/a";

@@ -215,6 +215,11 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
       ["stop", containerName("web")],
     ],
   );
+  // Each action ran with no shell, in /, with only the allowed variables (B12).
+  for (const run of runs(dir)) {
+    assert.equal(run.cwd, "/");
+    assert.deepEqual(run.env, { PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8" });
+  }
   assert.deepEqual(logs.sort(), [
     "box action: start db: done",
     "box action: stop refuse-web: refused",
