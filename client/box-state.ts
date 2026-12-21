@@ -4,6 +4,7 @@ import type { BoxesResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Known, KnownState } from "./known";
 
+/*
  * A box's one state: its dot and its word, and whether its image is old (`boxUpdate`), decided here from the box list
  * (and the actions this tab sent) and nowhere else. The Boxes tab's rows (`boxesView`) and the Connections tab's
  * projects (`connectionsModel`, its list and map) take it from here, so a box shows the same dot and word on both tabs,
