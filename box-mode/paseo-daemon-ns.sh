@@ -246,12 +246,26 @@ git_roots=$roots
 [ -z "$git_roots" ] || git_roots="$git_roots
 "
 
+# The daemon's TMPDIR, the box's uid's own, made by it with mode 700 and named after the host user and that uid. Paseo's
+# terminal worker puts its socket in PASEO_HOME, else, when the path is too long for a socket, in
+# `$TMPDIR/paseo-<uid>`, and only then in `/tmp/paseo-<uid>`: with the uid the daemon sees here, which a Paseo of a host
+# user with the same uid may have made first (uid 0 here), and the worker refuses a folder not its own. No Paseo of the
+# host makes this name; a folder of that name the box's uid does not own is refused, never changed.
+host_uid=$(awk '$1 == 0 { print $2 }' /proc/self/uid_map)
+tmp=/tmp/pb-$host_uid-$uid
+# The longest socket path there: `$tmp/paseo-<uid>/tw-<16 hex>-<pid, up to 7 digits>-<uuid>.sock` within 107 bytes.
+[ $((${#tmp} + ${#uid} + 77)) -le 107 ] ||
+  refuse "Box mode: $tmp, the daemon's temporary folder, is too long for the terminal worker's socket; nothing was started."
+setpriv --reuid "$uid" --regid "$gid" --clear-groups mkdir -m 700 -- "$tmp" 2>/dev/null || true
+[ ! -L "$tmp" ] && [ -d "$tmp" ] && [ "$(stat -c %u:%a -- "$tmp")" = "$uid:700" ] ||
+  refuse "Box mode: $tmp, the daemon's temporary folder, is not a folder of the box's user with mode 700 (remove it); nothing was started."
+
 # CONTAINER_HOST reaches the daemon and every child it starts: their podman talks to the host user's service over the
 # socket (podman runs remote when it is set). HOME is PASEO_HOME, the box's uid's own, which no box mounts (box mode's
 # setup copies the credential files the plugin's settings name there).
 # BOX_MODE_UPDATE_SOCKET names the updater's socket to the npm shim (bin/npm), empty without --update-socket.
 # The hardened starter reaches it only as an absolute path, and the path paseo-daemon.sh found hardened only with it.
-set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
+set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
   BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
   BOX_MODE_GIT_ROOTS="$git_roots"

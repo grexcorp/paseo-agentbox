@@ -25,7 +25,8 @@ before(async () => {
   const shared = lstatSync(SHARED);
   assert.ok(
     shared.isDirectory() && shared.uid === process.getuid?.(),
-    `${SHARED} must be the host user's folder, as a Paseo of the host user leaves it; remove it and run again`,
+    `${SHARED} (uid ${shared.uid}, mode ${(shared.mode & 0o777).toString(8)}) must be the host user's folder, as a ` +
+      "Paseo of the host user leaves it; remove it and run again",
   );
   daemon = await startBoxDaemon("b99", { longHome: true });
 });

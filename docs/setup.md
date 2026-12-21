@@ -675,6 +675,22 @@ Through the socket, `podman exec` with input and with a terminal works, so does 
 must belong to you is done by a short helper container over the socket (`podman run --rm`: uid 0 in the container is
 you).
 
+## Box mode: the daemon's temporary folder
+
+At each start the starter makes `/tmp/pb-<your uid>-<the boxes' uid>` as the boxes' user, mode 700, and sets it as
+the daemon's `TMPDIR`. Paseo's terminal worker puts its socket in `PASEO_HOME` and, when that path is too long for a
+socket (107 bytes; with `~/.paseo` already at a user name of about five letters), in `$TMPDIR/paseo-<uid>`. Without
+its own `TMPDIR` the daemon fell back to `/tmp/paseo-<uid>`, with the uid it sees in your namespace: when your own uid
+is the same number (often 1001, the second user of a machine), a Paseo of yours may have made that folder first, and
+every terminal and port script of the daemon failed ("... is owned by uid 0, not 1001").
+
+The starter prints one sentence, exits 78 and starts nothing when that folder exists but is a link, no folder, not
+the boxes' user's or not mode 700 (remove it; no Paseo makes that name), or when its path leaves no room for the
+socket. The folder stays after the daemon stops; `/tmp` is emptied at the next boot.
+
+`TMPDIR` is a path of the host. Built-in boxes get only the variables they name; a starter of your own that passes
+the daemon's whole environment into a box should leave `TMPDIR` out.
+
 ## Box mode: built-in boxes
 
 Without a box command, the [built-in boxes](#built-in-boxes-no-box-command) work in box mode too, with these

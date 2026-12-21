@@ -691,3 +691,18 @@ variable.
   base rule runs as the host user" in `test/box-mode-setup.test.ts`
 - "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
   box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
+
+### BM31
+
+The daemon's `TMPDIR` is `/tmp/pb-<host uid>-<the boxes' uid>`, made by the boxes' user with mode 700 (docs/setup.md,
+"Box mode: the daemon's temporary folder").
+So with a `PASEO_HOME` too long for the terminal worker's socket, the worker never falls back to `/tmp/paseo-<uid>`,
+which a Paseo of a host user with the same uid may own.
+A folder of that name that is a link, no folder, not the boxes' user's or not mode 700, or a path too long for the
+socket: the starter prints one sentence, exits 78 and starts nothing.
+
+**Test:**
+
+- "box mode: a terminal starts with a long PASEO_HOME while the host user's /tmp/paseo-<uid> exists" in
+  `test/box-mode/terminal-socket.test.ts`; the refusals are not tested: no Paseo makes that name, and a test would
+  have to plant the folder beside the daemons of the other test files.
