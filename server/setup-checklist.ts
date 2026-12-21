@@ -4,6 +4,7 @@ import {
   LEAST_NOSYMFOLLOW,
   LEAST_PODMAN,
   LEAST_SETPRIV,
+  SETUP_BOX_COMMAND_MAX,
   SETUP_PROVIDER_MAX,
   SETUP_CHECKS,
   type SetupLight,
@@ -75,7 +76,8 @@ export type BoxModeMissing =
   | "roots"
   | "boxHomes"
   | "providers"
-  | "provider";
+  | "provider"
+  | "boxCommand";
 
 /** The setup's own unit: running, failed (and not yet reset), or neither. */
 export type SetupUnitState = "running" | "failed" | null;
@@ -89,6 +91,8 @@ export type BoxModeFacts =
       missing: BoxModeMissing | null;
       /** With `missing` "provider": the ID of the provider the setup does not take. */
       provider: string | null;
+      /** With `missing` "boxCommand": the box command the daemon names, which the program check refuses. */
+      boxCommand: string | null;
       unit: SetupUnitState;
       /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
       daemonUnit: string | null;
@@ -210,6 +214,7 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
   boxHomes: "boxModeNoBoxHomes",
   providers: "boxModeNoProviders",
   provider: "boxModeUnknownProvider",
+  boxCommand: "boxModeBoxCommandRefused",
 });
 
 /**
@@ -285,11 +290,14 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
   const unknown = !facts.boxMode.on && boxMode.reason === "boxModeUnknownProvider" ? facts.boxMode.provider : null;
   // Named as far as the line's field holds it; an empty ID is not named.
   const named = unknown?.slice(0, SETUP_PROVIDER_MAX) ?? "";
+  const refused = !facts.boxMode.on && boxMode.reason === "boxModeBoxCommandRefused" ? facts.boxMode.boxCommand : null;
+  const command = refused?.slice(0, SETUP_BOX_COMMAND_MAX) ?? "";
   // The unit the setup stops goes with the button, for its dialog.
   const stops = !facts.boxMode.on && BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
   lines.push({
     ...boxMode,
     ...(named === "" ? {} : { provider: named }),
+    ...(command === "" ? {} : { boxCommand: command }),
     ...(stops === null ? {} : { daemonUnit: stops }),
   });
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));

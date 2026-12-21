@@ -66,7 +66,10 @@ export const NOT_ABSOLUTE = `${BOX_COMMAND_VAR} is not an absolute path`;
  * (`builtIn`, `server/podman-boxes.ts`), or nobody, because the variable names no absolute path.
  */
 export type BoxProgram =
-  { ok: true; way: "command"; path: string } | { ok: true; way: "builtIn" } | { ok: false; reason: "notAbsolute" };
+  | { ok: true; way: "command"; path: string }
+  | { ok: true; way: "builtIn" }
+  /** `named`: the variable's value, which names no absolute path. */
+  | { ok: false; reason: "notAbsolute"; named: string };
 
 /** What a run may take and read. */
 export interface RunLimits {
@@ -155,7 +158,7 @@ export class BoxCommand {
   program(): BoxProgram {
     const path = this.options.daemonEnv[BOX_COMMAND_VAR];
     if (!path) return { ok: true, way: "builtIn" };
-    if (!isAbsolute(path)) return { ok: false, reason: "notAbsolute" };
+    if (!isAbsolute(path)) return { ok: false, reason: "notAbsolute", named: path };
     return { ok: true, way: "command", path };
   }
 

@@ -142,6 +142,8 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeNoProviders: "Paseo's provider list could not be read, so box mode setup can't start here.",
   boxModeUnknownProvider:
     "A provider Paseo can start has an ID box mode's setup does not take, so it would run without the box: turn it off in Paseo to set up box mode here.",
+  boxModeBoxCommandRefused:
+    "The box command the daemon's unit names is not an absolute path, so box mode setup can't start here: set it to the box command's absolute path, or remove it for the built-in boxes.",
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
 });
 export type SetupReason = keyof typeof SETUP_SENTENCES;
@@ -155,6 +157,9 @@ const SETUP_REASONS = Object.keys(SETUP_SENTENCES) as [SetupReason, ...SetupReas
 
 /** The most characters of a provider's ID the box mode line names; a longer one is cut. */
 export const SETUP_PROVIDER_MAX = 200;
+
+/** The most characters of a refused box command the box mode line names; a longer one is cut. */
+export const SETUP_BOX_COMMAND_MAX = 200;
 
 /** A systemd service's name as box mode's setup takes it for `--old-unit` (box-mode/setup.sh checks the same characters). */
 export const SERVICE_NAME = /^[A-Za-z0-9@._:-]+\.service$/;
@@ -170,6 +175,11 @@ export const setupLineSchema = z.object({
    * after the sentence, never in the report, which keeps to the fixed words.
    */
   provider: z.string().min(1).max(SETUP_PROVIDER_MAX).optional(),
+  /**
+   * The box mode line only: the box command the daemon names and the program check refuses
+   * (`boxModeBoxCommandRefused`). Shown in the tab after the sentence, never in the report.
+   */
+  boxCommand: z.string().min(1).max(SETUP_BOX_COMMAND_MAX).optional(),
   /**
    * The box mode line only, while it offers the setup: the daemon's systemd user service the setup stops and turns
    * off. Shown in the setup's dialog, never in the report.

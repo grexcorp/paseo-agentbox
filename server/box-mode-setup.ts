@@ -1,7 +1,7 @@
 import { readFile, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { BOX_COMMAND_ENV, boxCommandNamed, type BoxCommand, type RunLimits } from "./box-command";
+import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
 import { OWN_FILES } from "./own-files";
 import { paseoHomeOf } from "./paseo-worktrees";
@@ -78,8 +78,10 @@ export interface PlanFacts {
   unit: string | null;
   /** Whether `systemd-run` is on the daemon's PATH. */
   systemdRun: boolean;
-  /** The box command the daemon names (`BoxCommand.program`), or null. */
+  /** The box command the daemon names as the program check accepts it (`BoxCommand.program`), or null. */
   boxCommand: string | null;
+  /** The box command the daemon names and the program check refuses (`BoxProgram`'s `named`), or null. */
+  refusedBoxCommand: string | null;
   /** Paseo's providers as the setup checklist reads them (`providerFacts`), or null when unread. */
   providers: readonly ProviderFact[] | null;
 }
@@ -100,19 +102,24 @@ function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
  */
 export function setupPlan(
   facts: PlanFacts,
-): { ok: true; argv: string[]; unit: string } | { ok: false; missing: BoxModeMissing; provider?: string } {
+):
+  | { ok: true; argv: string[]; unit: string }
+  | { ok: false; missing: BoxModeMissing; provider?: string; boxCommand?: string } {
   const env = facts.daemonEnv;
   if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
   if (facts.unit === null) return { ok: false, missing: "unit" };
   if (!absolute(env, "XDG_RUNTIME_DIR")) return { ok: false, missing: "runtimeDir" };
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
+  // A box command the daemon names but the program check refuses is refused here too, never left out: without
+  // --box-command box mode would run built-in boxes instead of the box command the admin set.
+  if (facts.refusedBoxCommand !== null)
+    return { ok: false, missing: "boxCommand", boxCommand: facts.refusedBoxCommand };
   // Without a box starter the plugin's own starter wraps the starts of built-in boxes (setup.sh on without
   // --box-starter); a box command needs one, as nothing else wraps its starts, and a starter named must be absolute.
   const starterSet = (env[BOX_MODE_STARTER_VAR] ?? "") !== "";
   const starter = absolute(env, BOX_MODE_STARTER_VAR);
-  // A box command the daemon names counts, also one its check refuses: the host's way stays the box command's.
-  if (starter === null && (starterSet || facts.boxCommand !== null || boxCommandNamed(env))) {
+  if (starter === null && (starterSet || facts.boxCommand !== null)) {
     return { ok: false, missing: "starter" };
   }
   const roots = (env[BOX_MODE_ROOTS_VAR] ?? "").split(":").filter((root) => root !== "");
@@ -202,8 +209,9 @@ export class BoxModeSetup {
     ]);
     const missing = plan.ok ? null : plan.missing;
     const provider = plan.ok ? null : (plan.provider ?? null);
+    const boxCommand = plan.ok ? null : (plan.boxCommand ?? null);
     const daemonUnit = plan.ok ? plan.unit : null;
-    return { facts: { on: false, kernel, missing, provider, unit, daemonUnit }, plan };
+    return { facts: { on: false, kernel, missing, provider, boxCommand, unit, daemonUnit }, plan };
   }
 
   /**
@@ -240,7 +248,17 @@ export class BoxModeSetup {
     ]);
     const program = this.options.command.program();
     const boxCommand = program.ok && program.way === "command" ? program.path : null;
-    return setupPlan({ daemonEnv, pluginFolder, paseo: paseoPath, unit, systemdRun, boxCommand, providers });
+    const refusedBoxCommand = program.ok ? null : program.named;
+    return setupPlan({
+      daemonEnv,
+      pluginFolder,
+      paseo: paseoPath,
+      unit,
+      systemdRun,
+      boxCommand,
+      refusedBoxCommand,
+      providers,
+    });
   }
 
   /** The folder Paseo loaded this plugin from (its config's `plugins`), when it holds the setup; else null. */
