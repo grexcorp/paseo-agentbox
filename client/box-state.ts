@@ -66,7 +66,7 @@ export function boxRuns(box: Box): boolean {
   return box.state === "running";
 }
 
-/** A box's own state as the box command wrote it, shown as a fact under More. */
+/** A box's own state as Podman reports it, shown as a fact under More. */
 export function boxStateFact(box: Box): string {
   return box.state;
 }

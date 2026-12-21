@@ -299,8 +299,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     log,
     now,
   });
-  // The hardened starter, from the daemon's environment only, else in built-in mode the own starter; decides the wrap
-  // of every start of the launch hooks.
+  // The own starter of the built-in boxes, while Podman is on the daemon's PATH; decides the wrap of every start of the
+  // launch hooks.
   const launchWrap = new LaunchWrap({
     daemonEnv,
     log,
@@ -844,7 +844,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
 
   /**
-   * The wrap of one start of `hook` while a starter is named or in built-in mode (`LaunchWrap.wraps`), as a function of
+   * The wrap of one start of `hook` in built-in mode (`LaunchWrap.wraps`), as a function of
    * the start's final variables; the check and the preparation held to the hook's own bound (`deadline`). `grant` then
    * ends by the same bound, so the wrap and the session together stay within it. Called only then, so otherwise a
    * start awaits nothing more than before (the hook budget starts as it did).
@@ -911,9 +911,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         ]);
         if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
         else manager.untrackAgent(request.agentId);
-        // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts. The
-        // wrap today is the hardened starter's, whose host picks the preview port; Paseo before 0.21 sends no
-        // capabilities and has no wrap.
+        // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts; Paseo
+        // before 0.21 sends no capabilities and has no wrap.
         const instructions =
           wrap && request.capabilities?.appendSystemPrompt === true
             ? {

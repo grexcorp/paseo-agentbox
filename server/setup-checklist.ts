@@ -63,15 +63,7 @@ export interface KernelFacts {
 
 /** The first value box mode's setup lacks on this host (`server/box-mode-setup.ts`, `setupPlan`). */
 export type BoxModeMissing =
-  | "plugin"
-  | "unit"
-  | "runtimeDir"
-  | "systemdRun"
-  | "paseo"
-  | "roots"
-  | "boxHomes"
-  | "providers"
-  | "provider";
+  "plugin" | "unit" | "runtimeDir" | "systemdRun" | "paseo" | "roots" | "boxHomes" | "providers" | "provider";
 
 /** The setup's own unit: running, failed (and not yet reset), or neither. */
 export type SetupUnitState = "running" | "failed" | null;

@@ -109,7 +109,6 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 type Dialog =
   | { kind: "setUp"; name: string }
   | { kind: "delete"; name: string }
-  /** A profile or memory change, as the view model made it when the value was chosen. */
   | { kind: "new" }
   | { kind: "move"; group: string; title: string }
   | { kind: "groups" }
@@ -303,12 +302,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         </ListSection>
       ))}
       {dialog?.kind === "setUp" ? (
-        <SetUpModal
-          name={dialog.name}
-          theme={theme}
-          close={() => setDialog(null)}
-          send={rowProps.send}
-        />
+        <SetUpModal name={dialog.name} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
       ) : null}
       {dialog?.kind === "delete" ? (
         <DeleteModal
@@ -750,7 +744,7 @@ function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
   return dialog === null ? null : <ConfirmModal dialog={dialog} {...props} />;
 }
 
-/** Set Up Again, or a profile or memory change: what happens, then Cancel or the verb; sends the request of the dialog shown. */
+/** Set Up Again: what happens, then Cancel or the verb; sends the request of the dialog shown. */
 function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: ConfirmDialog }) {
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>

@@ -223,8 +223,7 @@ export interface BoxesView {
   /** Instead of box data, when the host has no box overview. */
   note: string | null;
   /**
-   * The line about the hardened starter, with the danger tone when nothing starts; null without a starter or before
-   * the first answer.
+   * The line about the box starter (the plugin's own, at the Stage 1 boundary); null before the first answer.
    */
   starter: { text: string; hint: string; tone: "neutral" | "danger" } | null;
   /** "3 running · 2 stopped"; null without box data. */
@@ -508,8 +507,7 @@ export function boxesView(
   const starter = answer.state === "read" ? answer.value.starter : null;
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice" | "starter">): BoxesView => ({
     ...view,
-    starter:
-      starter === null ? null : { ...BOX_TEXTS.starter[starter], tone: "neutral" },
+    starter: starter === null ? null : { ...BOX_TEXTS.starter[starter], tone: "neutral" },
     sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
     groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
     groupsNotice:
@@ -696,9 +694,7 @@ export function deleteDialog(name: string, withData: boolean, typed: string): De
     text: BOX_TEXTS.removeWhat,
     option: BOX_TEXTS.removeData,
     optionHint: BOX_TEXTS.removeDataHint,
-    typeName: withData
-      ? { hint: BOX_TEXTS.removeTypeName(name), label: BOX_TEXTS.removeTypeNameLabel }
-      : null,
+    typeName: withData ? { hint: BOX_TEXTS.removeTypeName(name), label: BOX_TEXTS.removeTypeNameLabel } : null,
     confirm: withData ? BOX_TEXTS.removeAllConfirm : BOX_TEXTS.removeConfirm,
     request: withData && typed !== name ? null : rm,
   };

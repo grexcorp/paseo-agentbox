@@ -36,7 +36,7 @@ export const PLUGIN_ID = "agentbox";
 export const SETUP_SHELL = "/bin/sh";
 const SETUP_SCRIPT = join("box-mode", "setup.sh");
 
-/** What `systemd-run` and `systemctl` get of the daemon's environment: the box command's list (PATH and the user bus). */
+/** What `systemd-run` and `systemctl` get of the daemon's environment: Podman's list (PATH and the user bus). */
 const SYSTEMD_ENV = BOX_COMMAND_ENV;
 
 /**
@@ -98,9 +98,7 @@ function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
  */
 export function setupPlan(
   facts: PlanFacts,
-):
-  | { ok: true; argv: string[]; unit: string }
-  | { ok: false; missing: BoxModeMissing; provider?: string } {
+): { ok: true; argv: string[]; unit: string } | { ok: false; missing: BoxModeMissing; provider?: string } {
   const env = facts.daemonEnv;
   if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
   if (facts.unit === null) return { ok: false, missing: "unit" };

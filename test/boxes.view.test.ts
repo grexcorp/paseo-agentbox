@@ -58,13 +58,7 @@ import {
   NO_BOX,
   type BoxJob,
 } from "../shared/box-actions";
-import {
-  boxNameOf,
-  BOX_NAME_MAX,
-  BOX_NAME_PATTERN,
-  MAX_BOXES,
-  type Box,
-} from "../shared/boxes";
+import { boxNameOf, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { sourcesIn } from "./sources";
@@ -530,7 +524,6 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
   for (const action of BOX_ACTIONS) assert.deepEqual(outcome({ action, state: "done" }), [], action);
 });
 
-
 test("after a new box is made: what to do next, only when no project uses it yet", () => {
   const made = (name: string) =>
     boxesView(PROJECTS, answer([box(name)], { jobs: [job(name, { action: "new" })] }), NOW);
@@ -725,11 +718,6 @@ const MEMORY_OPTIONS = [
   { label: "10 GB", value: "10g" },
 ];
 
-
-
-
-
-
 test("New Box: the name is checked while typing with the daemon's rule; not none, not taken; says which project will use it", () => {
   const list = answer([box("web-shop"), box(NO_BOX)], {
     jobs: [job("web-tools", { action: "new", state: "running", endedAt: null })],
@@ -872,7 +860,11 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
           const keys = Object.keys(request).sort().join(",");
           // Create Box in a project's row also names that project, by its id (B29); New Box names none.
           const create = from === "main" && plan.action === "new";
-          const expected = create ? "action,name,project" : from === "delete with data" ? "action,data,name" : "action,name";
+          const expected = create
+            ? "action,name,project"
+            : from === "delete with data"
+              ? "action,data,name"
+              : "action,name";
           assert.equal(keys, expected, `${from}: ${keys}`);
           if (create) {
             const project = projects.find((p) => p.id === (request as { project: string }).project);
@@ -1813,9 +1805,7 @@ test("B10: the view of the projects at the schema's limits is made within a budg
   const pad = (i: number) => String(i).padStart(5, "0");
   const range = (n: number) => Array.from({ length: n }, (_, i) => i);
   const boxes = (n: number) => {
-    const listed = range(n).map((i) =>
-      box(`box-${pad(2 * i)}`, { state: i % 3 === 0 ? "running" : "exited" }),
-    );
+    const listed = range(n).map((i) => box(`box-${pad(2 * i)}`, { state: i % 3 === 0 ? "running" : "exited" }));
     return [...listed, ...listed.filter((_, i) => i % 10 === 0).map((b) => ({ ...b, state: "exited" }))];
   };
   const jobs = (n: number) => {
@@ -2294,7 +2284,6 @@ test("the setup checklist: the box mode line names the provider whose ID the set
   assert.match(row?.sentence ?? "", /acp:my agent/);
   assert.equal(row?.setUpBoxMode, null);
 });
-
 
 test("the box mode dialog says what box mode is, that Paseo restarts, and links how to go back", () => {
   const B = BOX_TEXTS.setup.boxMode;
