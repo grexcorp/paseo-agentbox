@@ -698,7 +698,7 @@ test("LW3: in built-in mode every start with a project runs behind the own start
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     const env: Record<string, string> = out?.env ?? request.env;
-    const names = wrapEnvNames(env)!;
+    const names = wrapEnvNames(env, BUILT_IN_ENV)!;
     assert.deepEqual(
       out?.wrap,
       [
@@ -746,6 +746,14 @@ test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part
   assert.ok(named("SWITCHBOARD_BADGE"), `the badge by name: ${out.wrap.join(" ")}`);
   assert.ok(named("TZ"), `TZ by name: ${out.wrap.join(" ")}`);
   assert.ok(!out.wrap.includes(out.env.SWITCHBOARD_BADGE), "never the badge's value");
+});
+
+test("LW3: in built-in mode a badge in the daemon's environment is named in no wrap, so it reaches no box", async (t) => {
+  const { h } = builtIn(t, { env: { SWITCHBOARD_BADGE: "daemon-badge" } });
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    assert.ok(!out.wrap.includes("SWITCHBOARD_BADGE"), label(hook, request));
+  }
 });
 
 test("LW3: in built-in mode a start without a project goes into the neutral box, in its home, and its first start creates it without a project folder", async (t) => {
