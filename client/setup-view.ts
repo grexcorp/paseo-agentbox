@@ -99,6 +99,9 @@ function boxModeButton(reason: SetupReason, settingUp: boolean): SetupRowView["s
   return settingUp ? { label: words.busyButton, disabled: true } : { label: words.button, disabled: false };
 }
 
+/** Where the docs give the steps in Infisical and Paseo (docs/setup.md, "In Infisical and Paseo"). */
+export const SETUP_GUIDE_URL = `${REPO_URL}/blob/main/docs/setup.md#in-infisical-and-paseo`;
+
 /** Where the docs say how to leave box mode again (docs/setup.md, "Box mode: set up and back"). */
 export const BOX_MODE_BACK_URL = `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`;
 

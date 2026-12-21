@@ -49,9 +49,7 @@ import { count } from "./count";
 import { AttentionCard, StatusPill, type Tone } from "./visuals";
 import { SoftPart } from "./soft";
 import { messageOf } from "../shared/one-line";
-import { REPO_URL } from "../shared/plugin-version";
-
-const GUIDE = `${REPO_URL}#set-up`;
+import { SETUP_GUIDE_URL } from "./setup-view";
 
 const FIELD_LABELS: Record<Field, string> = {
   infisicalUrl: "Infisical URL",
@@ -515,7 +513,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
           />
           <SettingsCard>
             <SettingsRow label="Setup guide" hint="Where to click in Infisical, step by step">
-              <ExternalLink href={GUIDE}>README</ExternalLink>
+              <ExternalLink href={SETUP_GUIDE_URL}>Setup</ExternalLink>
             </SettingsRow>
           </SettingsCard>
         </SettingsSection>

@@ -955,7 +955,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/setup-read.ts": ["useSetup"],
     "client/setup-section.tsx": ["SetupSection"],
-    "client/setup-view.ts": ["SetupRowView", "boxModeDialog", "setupView"],
+    "client/setup-view.ts": ["SETUP_GUIDE_URL", "SetupRowView", "boxModeDialog", "setupView"],
     "client/shapes.ts": ["PROJECT_MARK", "accountMarkRoom"],
     "client/soft.tsx": ["GlideView", "SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],

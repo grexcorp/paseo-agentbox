@@ -75,7 +75,7 @@ import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { sourcesIn } from "./sources";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
-import { BOX_MODE_BACK_URL, boxModeDialog, setupView } from "../client/setup-view";
+import { BOX_MODE_BACK_URL, boxModeDialog, SETUP_GUIDE_URL, setupView } from "../client/setup-view";
 import {
   BOX_MODE_OFFERED,
   HARDENING_PAGE_URL,
@@ -2632,6 +2632,12 @@ test("the box mode dialog says what box mode is, that Paseo restarts, and links 
   assert.deepEqual(dialog.back, { label: B.backLink, href: BOX_MODE_BACK_URL });
   assert.equal(BOX_MODE_BACK_URL, `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`);
   assert.equal(dialog.confirm, B.confirm);
+});
+
+test("the settings' setup guide links to the Infisical steps in docs/setup.md, a heading that is there", () => {
+  assert.equal(SETUP_GUIDE_URL, `${REPO_URL}/blob/main/docs/setup.md#in-infisical-and-paseo`);
+  const setup = readFileSync(join(import.meta.dirname, "..", "docs", "setup.md"), "utf8");
+  assert.match(setup, /^## In Infisical and Paseo$/m);
 });
 
 test("the box mode dialog names the systemd user service the setup stops and turns off, as the line names it", () => {
