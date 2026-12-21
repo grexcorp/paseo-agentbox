@@ -5,6 +5,7 @@ import { SettingsAction, SettingsRow } from "@getpaseo/plugin/client/ui";
 import { testConnectionRpc, type ConnectionTestResult } from "../shared/rpc";
 import { CATALOG_KEY } from "./keys";
 import { messageOf } from "../shared/one-line";
+import { testPassed, testView } from "./connection-state";
 
 const TEST_KEY = ["agentbox", "connection-test"];
 
@@ -26,7 +27,7 @@ export function useConnectionTest() {
     try {
       const result = await invoke({});
       queryClient.setQueryData(TEST_KEY, result);
-      if (result.ok) void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
+      if (testPassed(result)) void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
       return result;
     } catch (error) {
       const failed: ConnectionTestResult = {
@@ -44,45 +45,22 @@ export function useConnectionTest() {
   return { run, running, result: last.data ?? null };
 }
 
-function time(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { timeStyle: "short" });
-}
-
 /**
- * The test as rows for the caller's card: the Test button, then one line per step of the last run.
- * Returned as a list, so the card draws its dividers between them.
+ * The test as rows for the caller's card: the Test button, then one line per step of the last run (`testView`, from
+ * the same last test as the page's status pill). Returned as a list, so the card draws its dividers between them.
  */
 export function connectionTestRows(test: ReturnType<typeof useConnectionTest>, unsaved = false) {
   const { result, running, run } = test;
-  const about = "One login and a test session that is revoked right away";
+  const view = testView(result, running, unsaved);
   return [
     <SettingsAction
       key="test"
       label="Test the connection"
-      hint={
-        unsaved
-          ? "Save or discard your changes first; the test checks the saved settings"
-          : running
-            ? "Checking the saved settings..."
-            : result
-              ? `${result.ok ? "Passed" : "Failed"} at ${time(result.ranAt)}. ${about}.`
-              : about
-      }
+      hint={view.hint}
       actionLabel={running ? "Testing..." : "Test"}
       disabled={running || unsaved}
       onPress={() => void run()}
     />,
-    ...(result && !running
-      ? result.steps.map((step) => (
-          <SettingsRow
-            key={`step-${step.id}`}
-            label={`${step.status === "ok" ? "✓" : step.status === "failed" ? "✗" : "–"}  ${step.label}`}
-            hint={
-              step.status === "skipped" ? "Not checked" : step.status === "ok" ? (step.detail ?? undefined) : undefined
-            }
-            error={step.status === "failed" ? step.detail : null}
-          />
-        ))
-      : []),
+    ...view.steps.map((step) => <SettingsRow key={step.key} label={step.label} hint={step.hint} error={step.error} />),
   ];
 }

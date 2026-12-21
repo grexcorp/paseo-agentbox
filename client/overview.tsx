@@ -15,7 +15,8 @@ import { loaded } from "./known";
 import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
 import { SETTINGS_TABS, useNav, type TabId } from "./nav";
 import { useDeviceSetting } from "./settings-store";
-import { headline } from "./settings-screen";
+import { connectionState } from "./connection-state";
+import { useConnectionTest } from "./connection-test";
 import { Prose, Tile } from "./visuals";
 import { messageOf } from "../shared/one-line";
 
@@ -96,7 +97,8 @@ export function Overview({ theme }: PluginSurfaceProps) {
   const catalog = useQuery({ queryKey: CATALOG_KEY, queryFn: () => getCatalog({}) });
   const claude = useSettings(claudeSettingsDefinition);
   const status = useClaudeStatus();
-  const head = headline(catalog.data, catalog.isError ? messageOf(catalog.error) : null);
+  const connectionTest = useConnectionTest();
+  const head = connectionState(catalog.data, catalog.isError ? messageOf(catalog.error) : null, connectionTest.result);
   const vault: OverviewTileView = {
     id: "vault",
     title: "Sessions for agents",

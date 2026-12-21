@@ -1,0 +1,113 @@
+import { bundleGroups } from "../shared/assignment";
+import type { CatalogResult, ConnectionTestResult } from "../shared/rpc";
+import { count } from "./count";
+import type { Tone } from "./colors";
+
+/*
+ * The Agent Vault connection's one state: decided here from the service list and the last connection test, and
+ * nowhere else. The page's status pill, the Overview's tile (`connectionState`) and the test's rows (`testView`) take
+ * it from here, so a test that failed never sits under a pill that says Ready (B2).
+ */
+
+/** The connection's state: one word on the pill, the reason or the reach under it. */
+export interface ConnectionState {
+  label: string;
+  hint: string;
+  tone: Tone;
+  pill: string;
+}
+
+function clock(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { timeStyle: "short" });
+}
+
+/**
+ * The connection's state from the service list (`cat`, undefined while read), why the plugin could not be asked
+ * (`failed`), and the last connection test (null before one ran). A test that failed shows its failed step on the
+ * pill once the settings are set up, until a test passes again.
+ */
+export function connectionState(
+  cat: CatalogResult | undefined,
+  failed: string | null,
+  test: ConnectionTestResult | null,
+): ConnectionState {
+  if (failed !== null) return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error" };
+  if (!cat)
+    return { label: "Checking the connection", hint: "Reading the service list...", tone: "muted", pill: "Checking" };
+  if (cat.configProblems.length > 0) {
+    return {
+      label: "Not set up yet",
+      hint: `${cat.configProblems.join(". ")}. The sections below go in order.`,
+      tone: "warning",
+      pill: "Setup needed",
+    };
+  }
+  if (test !== null && !test.ok) {
+    const at = test.steps.find((step) => step.status === "failed");
+    return {
+      label: `Test failed at ${clock(test.ranAt)}`,
+      hint: at === undefined ? "The connection test failed." : `${at.label}: ${at.detail ?? "failed"}`,
+      tone: "danger",
+      pill: at === undefined ? "Test failed" : `${at.label} failed`,
+    };
+  }
+  if (cat.error) return { label: "Cannot read the services", hint: cat.error, tone: "danger", pill: "Error" };
+  if (!cat.fetchedAt) {
+    return {
+      label: "Checking the connection",
+      hint: "Infisical has not answered yet. Refresh the service list in a moment.",
+      tone: "muted",
+      pill: "Checking",
+    };
+  }
+  const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
+  return {
+    label: "Connected",
+    hint: `${count(cat.services.length, "service")} in ${count(bundles, "bundle")} granted to this host, read at ${clock(cat.fetchedAt)}`,
+    tone: "success",
+    pill: "Ready",
+  };
+}
+
+/** A step of the last test as its row shows it. */
+export interface TestStepView {
+  key: string;
+  label: string;
+  hint: string | undefined;
+  error: string | null;
+}
+
+/** The test's rows: the Test button's hint, and one row per step of the last run while none runs. */
+export interface TestView {
+  hint: string;
+  steps: TestStepView[];
+}
+
+const ABOUT = "One login and a test session that is revoked right away";
+
+/** The test as its rows show it, from the same last test `connectionState` takes. */
+export function testView(test: ConnectionTestResult | null, running: boolean, unsaved: boolean): TestView {
+  const hint = unsaved
+    ? "Save or discard your changes first; the test checks the saved settings"
+    : running
+      ? "Checking the saved settings..."
+      : test
+        ? `${test.ok ? "Passed" : "Failed"} at ${clock(test.ranAt)}. ${ABOUT}.`
+        : ABOUT;
+  const steps =
+    test && !running
+      ? test.steps.map((step): TestStepView => ({
+          key: `step-${step.id}`,
+          label: `${step.status === "ok" ? "✓" : step.status === "failed" ? "✗" : "–"}  ${step.label}`,
+          hint:
+            step.status === "skipped" ? "Not checked" : step.status === "ok" ? (step.detail ?? undefined) : undefined,
+          error: step.status === "failed" ? step.detail : null,
+        }))
+      : [];
+  return { hint, steps };
+}
+
+/** Whether the last test passed: then the service list is read again. */
+export function testPassed(test: ConnectionTestResult): boolean {
+  return test.ok;
+}
