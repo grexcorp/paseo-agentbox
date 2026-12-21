@@ -74,6 +74,8 @@ The Claude accounts have a settings document of their own (`claude-accounts`), d
 [Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see
 [The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab with the state of both parts.
 
+![Settings, Overview tab: one tile each for sessions, Claude accounts and automatic switching](../assets/screenshot-overview.png)
+
 Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
 (`SettingsRow`, such as the *Error* pill when the Claude account settings cannot be read) stands where Paseo puts it,
 also on a phone: the plugin moves a pill under its line's text on a phone only in its own rows, tiles, *More* lines
