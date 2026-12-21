@@ -232,24 +232,15 @@ OWN
 node=$(command -v node) || refuse "Box mode needs node in PATH; nothing was started."
 
 # The base of the built-in boxes' preview addresses (docs/setup.md, "Box mode: built-in boxes"): the daemon gets only a
-# base the plugin's own rule takes (shared/preview-base.ts), checked by check-preview-base.mjs from a copy laid out as in
-# the plugin, as node strips no types below a node_modules folder. The sentence leaves the value out: it may hold a line
-# break.
+# base the plugin's own rule takes (shared/preview-base.ts, checks.sh's `preview_base_answer`). The sentence leaves the
+# value out: it may hold a line break.
 if [ "$preview_base_given" -gt 1 ]; then
   refuse "Box mode: --preview-base is given more than once; nothing was started."
 fi
 if [ "$preview_base_given" -eq 1 ]; then
-  answer=
-  copy=$(mktemp -d) || copy=
-  if [ -n "$copy" ] && mkdir -- "$copy/box-mode" "$copy/shared" &&
-    cp -- "$here/check-preview-base.mjs" "$copy/box-mode/" && cp -- "$here/../shared/preview-base.ts" "$copy/shared/"; then
-    answer=$("$node" --experimental-strip-types --disable-warning=ExperimentalWarning \
-      "$copy/box-mode/check-preview-base.mjs" "$preview_base" 2>/dev/null) || answer=
-  fi
-  [ -z "$copy" ] || rm -rf -- "$copy"
-  case "$answer" in
+  case "$(preview_base_answer "$here" "$node" "$preview_base")" in
     taken) ;;
-    refused) refuse "Box mode: --preview-base is no http or https address of a host alone (no port, path, user or upper case); nothing was started." ;;
+    refused) refuse "Box mode: $PREVIEW_BASE_REFUSED; nothing was started." ;;
     *) refuse "Box mode could not check --preview-base; nothing was started." ;;
   esac
 fi

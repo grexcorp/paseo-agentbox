@@ -137,7 +137,7 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeNoRuntimeDir: "XDG_RUNTIME_DIR is not set for the daemon, so box mode setup can't start here.",
   boxModeNoSystemdRun: "systemd-run is not on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoPaseo: "paseo is not on the daemon's PATH, so box mode setup can't start here.",
-  boxModeNoStarter: `Set ${BOX_MODE_STARTER_VAR} (the way into the box) in the daemon's unit to set up box mode here.`,
+  boxModeNoStarter: `Set ${BOX_MODE_STARTER_VAR} (the way into the box) to an absolute path in the daemon's unit to set up box mode here.`,
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
   boxModeNoProviders: "Paseo's provider list could not be read, so box mode setup can't start here.",
   boxModeUnknownProvider:

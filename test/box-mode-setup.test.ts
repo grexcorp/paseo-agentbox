@@ -313,6 +313,14 @@ test("setup: on without --box-starter writes no box starter into the unit and wr
   assert.deepEqual(m.calls().slice(-2), [`systemctl --user enable ${OLD_UNIT}`, `systemctl --user start ${OLD_UNIT}`]);
 });
 
+test("setup: on with --preview-base writes it into the starter's arguments in the unit", () => {
+  const m = machine();
+  const r = setup(m, [...onArgsBuiltIn(m), "--preview-base", "https://box.example"]);
+  assert.equal(r.status, 0, r.stderr);
+  const unit = readFileSync(join(unitsDir(m), "paseo-box-daemon.service"), "utf8");
+  assert.match(unit, /^ExecStart=\S+\/paseo-daemon\.sh --home .* --preview-base https:\/\/box\.example( |$)/m);
+});
+
 test("setup: a daemon that does not stay up puts everything back and starts the old unit again", () => {
   const m = machine();
   const before = { config: config(m), patched: patchedTexts(m) };
@@ -413,6 +421,13 @@ refuses(
     return [...args, "--box-command", m.starter];
   },
 );
+for (const base of ["https://box.example:8080", "http://Box.example", "https://a|b", "https://a b"]) {
+  refuses(
+    `a --preview-base the plugin does not take (${base})`,
+    /^Box mode setup: --preview-base is no http or https address of a host alone \(no port, path, user or upper case\); nothing was changed\.$/m,
+    (_m, args) => [...args, "--preview-base", base],
+  );
+}
 refuses(
   "a CLI wrapper folder after Paseo's own paseo in PATH",
   /^Box mode setup: put \S+\/\.local\/bin before \S+ in your PATH, so the CLI wrapper comes before Paseo's paseo; nothing was changed\.$/m,
