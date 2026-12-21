@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Built-in boxes: an agent in a box gets the daemon's time zone (`TZ`) and, with Switchboard on, its badge
+  (`SWITCHBOARD_BADGE`). Before, times in a box stood in UTC and an agent's requests to Switchboard failed for lack of
+  a badge (invariant OS6).
 - Box mode from the app: the setup checklist has a line *Box mode*. It is green in box mode, red while the kernel
   lacks a feature box mode needs (naming it), and otherwise offers *Set Up Box Mode…*, which asks first and then
   starts `box-mode/setup.sh on` in a systemd user unit of its own. The setup's arguments come only from the daemon's

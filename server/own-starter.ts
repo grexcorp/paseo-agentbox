@@ -21,6 +21,7 @@ import {
 } from "./podman-boxes";
 import { checkProgram, type FileFacts } from "./program-check";
 import { RpcError } from "./stop";
+import { BADGE_VARIABLE } from "./switchboard/keys";
 
 /*
  * The own starter (spec S5, "Own starter"; ticket S5 10a): the wrap target in built-in mode, a small Node program the
@@ -40,8 +41,8 @@ import { RpcError } from "./stop";
  * 2. `podman start` of the box (nothing when it runs); a box that does not start, or whose image is missing, starts
  *    nothing.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command in the box as its user, in the
- *    request's working folder, with only the named variables, each taken by Podman from the starter's environment (the
- *    value never stands in an argument). `-t` only when its own input is a terminal. The shell in the box notes its
+ *    request's working folder, with only the named variables its environment holds, each taken by Podman from the
+ *    starter's environment (the value never stands in an argument). `-t` only when its own input is a terminal. The shell in the box notes its
  *    pid in `/tmp/agent-vault-session-<id>` and then becomes the command.
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
  *    (TERM to its process group, KILL after a grace) and exits with the session's code. Its session file goes on
@@ -58,7 +59,7 @@ export const OWN_STARTER_FILE = "own-starter.mjs";
 /**
  * The variables a start in a built-in box gets by name, when the request's environment has them: what `grant` sets
  * (server/env.ts), the account name for the gateway (checked), and Git's numbered entries up to `GIT_CONFIG_COUNT`.
- * Never one of the daemon's own (PATH, HOME, PASEO_HOME, …): the box has its own.
+ * Never one of the daemon's own (PATH, HOME, PASEO_HOME, …): the box has its own; only `TZ` (`WRAP_ENV_LATE`).
  */
 export const WRAP_ENV = Object.freeze([
   "AGENT_VAULT_PROXY",
@@ -75,17 +76,26 @@ export const WRAP_ENV = Object.freeze([
   ACCOUNT_ENV,
 ] as const);
 
+/**
+ * The variables every start in a built-in box names, whether the request's environment holds them or not: their values
+ * reach the starter only after the wrap is made. `TZ` comes from the daemon's environment, which Paseo starts the
+ * starter with; the badge from the Switchboard part's `agent.open.before` handler, which runs after the vault's, and
+ * Paseo lets no later handler change a wrap. The starter passes each only when its own environment holds it.
+ */
+export const WRAP_ENV_LATE = Object.freeze(["TZ", BADGE_VARIABLE] as const);
+
 /** The most Git entries passed; more than the plugin ever sets. */
 const GIT_ENTRIES_MAX = 256;
 
 /**
- * The names of `env` a built-in start passes into the box, in a fixed order; null when the account name in it does not
- * pass the account name rule (the open then fails). Pure.
+ * The names a built-in start passes into the box, in a fixed order: those of `WRAP_ENV` that `env` holds, then
+ * `WRAP_ENV_LATE`, then Git's entries; null when the account name in `env` does not pass the account name rule (the
+ * open then fails). Pure.
  */
 export function wrapEnvNames(env: Readonly<Record<string, string>>): string[] | null {
   const account = env[ACCOUNT_ENV];
   if (account !== undefined && !ACCOUNT_NAME.test(account)) return null;
-  const names: string[] = WRAP_ENV.filter((name) => env[name] !== undefined);
+  const names: string[] = [...WRAP_ENV.filter((name) => env[name] !== undefined), ...WRAP_ENV_LATE];
   const count = Number(env.GIT_CONFIG_COUNT);
   if (Number.isInteger(count) && count > 0) {
     for (let i = 0; i < Math.min(count, GIT_ENTRIES_MAX); i++) {
@@ -337,7 +347,7 @@ const child = spawn(
     ...(process.stdin.isTTY === true ? ["-t"] : []),
     "--user=" + BOX_USER,
     "--workdir=" + workdir,
-    ...options.env.map((name) => "--env=" + name),
+    ...options.env.filter((name) => process.env[name] !== undefined).map((name) => "--env=" + name),
     container,
     "sh",
     "-c",

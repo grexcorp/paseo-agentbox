@@ -251,13 +251,21 @@ cannot enter), run in the box as its user, never from the host.
 ### OS6
 
 The variables a start in a built-in box gets by name are those of the plugin's one list present in its final
-variables, and Git's numbered entries up to `GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`,
-`PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is on the list. An account name the account name rule refuses fails the open.
+variables, `TZ` and the Switchboard badge (`SWITCHBOARD_BADGE`), and Git's numbered entries up to
+`GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`, `PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is on the list.
+`TZ` and the badge are named in every wrap: their values reach the starter only after the wrap is made (`TZ` from the
+daemon's environment, the badge from the Switchboard part's handler after the vault's, and Paseo lets no later handler
+change a wrap). The starter passes a named variable only when its own environment holds it. An account name the
+account name rule refuses fails the open.
 
 **Test:**
 
 - "OS6: the variables passed by name: the plugin's list only, present ones only, Git's entries up to their count, the
-  account name only checked" (`test/own-starter.test.ts`)
+  account name only checked", "OS6: TZ and the Switchboard badge are named in every wrap, whatever the request's
+  environment holds: their values come later", "OS6: the starter passes a named variable only when its own
+  environment holds it: TZ and the badge reach the box when set" (`test/own-starter.test.ts`), "LW3: in built-in mode
+  an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ"
+  (`test/launch-wrap.test.ts`)
 
 ### OS7
 
