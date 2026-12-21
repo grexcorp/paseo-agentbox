@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "../box-mode/providers.mjs";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "setup-config.mjs");
 const TOOLS = ["start_workspace_script", "create_workspace"];
@@ -79,32 +80,61 @@ test("setup config: on puts the guard before each provider's command, Paseo's de
   assert.deepEqual(providers.codex.paseoTools, { enabled: false, disabledTools: ["speak", ...TOOLS] });
 });
 
-test("setup config: --provider names the providers instead of claude and codex", () => {
-  const p = place({ version: 1 });
-  assert.equal(run(p, ["--provider", "opencode"]).status, 0);
-  assert.deepEqual(Object.keys(json(p.config).agents.providers), ["opencode"]);
-  assert.deepEqual(json(p.config).agents.providers.opencode.command, [GUARD, "opencode"]);
-});
-
-test("setup config: a provider that extends another without a command of its own gets the guard before the command it would run", () => {
+test("setup config: on turns off every provider but claude and codex: Paseo's own, its built-in plugins' and each in config.json", () => {
   const p = place({
     version: 1,
     agents: {
       providers: {
-        work: { extends: "claude" },
-        "work-2": { extends: "work" },
-        own: { extends: "codex" },
-        codex: { command: ["/opt/codex", "--x"] },
+        copilot: { command: ["/opt/copilot", "--acp"] },
+        opencode: { enabled: true },
+        work: { extends: "claude", label: "Work" },
+        mine: { extends: "acp", label: "Mine", command: ["/opt/mine"] },
       },
     },
   });
-  const r = run(p, ["--provider", "work-2", "--provider", "own", "--provider", "claude"]);
+  const r = run(p);
   assert.equal(r.status, 0, r.stderr);
   const providers = json(p.config).agents.providers;
-  assert.deepEqual(providers["work-2"].command, [GUARD, "claude"]);
-  assert.deepEqual(providers.own.command, [GUARD, "/opt/codex", "--x"]);
-  assert.deepEqual(providers.claude.command, [GUARD, "claude"]);
-  assert.equal(providers.work.command, undefined, "not named, not changed");
+  for (const id of PASEO_PROVIDERS.filter((id) => !BOX_MODE_PROVIDERS.includes(id)))
+    assert.equal(providers[id]?.enabled, false, id);
+  for (const id of ["work", "mine"]) assert.equal(providers[id].enabled, false, id);
+  assert.deepEqual(providers.copilot.command, ["/opt/copilot", "--acp"], "the rest of an entry stays");
+  assert.equal(providers.mine.extends, "acp");
+  for (const id of BOX_MODE_PROVIDERS) {
+    assert.equal(providers[id].enabled, undefined, id);
+    assert.deepEqual(providers[id].command, [GUARD, id]);
+  }
+});
+
+test("setup config: --provider names which of claude and codex stay on; the other is turned off too", () => {
+  const p = place({ version: 1 });
+  assert.equal(run(p, ["--provider", "codex"]).status, 0);
+  const providers = json(p.config).agents.providers;
+  assert.deepEqual(providers.codex.command, [GUARD, "codex"]);
+  assert.deepEqual(providers.claude, { enabled: false });
+});
+
+test("setup config: --provider other than claude or codex is refused with its sentence, in check too, before anything changes", () => {
+  for (const id of ["opencode", "copilot", "mine"]) {
+    const p = place({ version: 1 });
+    const before = readFileSync(p.config, "utf8");
+    const r = run(p, ["--provider", id]);
+    assert.equal(r.status, 78);
+    assert.match(
+      r.stderr,
+      new RegExp(
+        `^Box mode setup: box mode runs only the providers claude and codex, not ${id}; nothing was changed\\.$`,
+        "m",
+      ),
+    );
+    assert.equal(readFileSync(p.config, "utf8"), before);
+    assert.equal(existsSync(p.state), false);
+    const c = spawnSync(process.execPath, [SCRIPT, "check", "--home", p.home, "--provider", id], {
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.equal(c.status, 78, c.stderr);
+  }
 });
 
 test("setup config: a command that starts with the guard already gets no second one", () => {
@@ -113,25 +143,19 @@ test("setup config: a command that starts with the guard already gets no second 
   assert.deepEqual(json(p.config).agents.providers.claude.command, [GUARD, "/opt/claude"]);
 });
 
-test("setup config: a provider without a command whose default setup does not know stops it with its sentence, in check too, before anything changes", () => {
-  for (const config of [
-    { version: 1 },
-    { version: 1, agents: { providers: { pi: { extends: "pi-base" }, "pi-base": { extends: "pi" } } } },
-  ]) {
-    const p = place(config);
+test("setup config: a command of claude or codex that is no list of words stops it with its sentence, in check too, before anything changes", () => {
+  for (const command of [[], [1], { mode: "append", args: [] }]) {
+    const p = place({ version: 1, agents: { providers: { claude: { command } } } });
     const before = readFileSync(p.config, "utf8");
-    const r = run(p, ["--provider", "pi"]);
+    const r = run(p);
     assert.equal(r.status, 78);
     assert.match(
       r.stderr,
-      /^Box mode setup: the provider pi names no command, and setup knows Paseo's default command only for claude, codex and opencode; set agents\.providers\.pi\.command in Paseo's config or turn the provider off; nothing was changed\.$/m,
+      /^Box mode setup: the provider claude names a command setup cannot read; set agents\.providers\.claude\.command in Paseo's config to a list of words; nothing was changed\.$/m,
     );
     assert.equal(readFileSync(p.config, "utf8"), before);
     assert.equal(existsSync(p.state), false);
-    const c = spawnSync(process.execPath, [SCRIPT, "check", "--home", p.home, "--provider", "pi"], {
-      encoding: "utf8",
-      timeout: 30_000,
-    });
+    const c = spawnSync(process.execPath, [SCRIPT, "check", "--home", p.home], { encoding: "utf8", timeout: 30_000 });
     assert.equal(c.status, 78, c.stderr);
   }
 });
@@ -218,8 +242,9 @@ test("setup config: a config.json that is no JSON object stops it with its sente
 test("setup config: a provider named twice counts once", () => {
   const p = place({ version: 1 });
   assert.equal(run(p, ["--provider", "claude", "--provider", "claude"]).status, 0);
-  assert.deepEqual(json(p.config).agents.providers, {
-    claude: { command: [GUARD, "claude"], paseoTools: { disabledTools: TOOLS, enabled: false } },
+  assert.deepEqual(json(p.config).agents.providers.claude, {
+    command: [GUARD, "claude"],
+    paseoTools: { disabledTools: TOOLS, enabled: false },
   });
 });
 

@@ -6,15 +6,21 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PASEO_PROVIDERS } from "../box-mode/providers.mjs";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "paseo-tools.mjs");
 const WRAP = ["/usr/local/bin/box-enter", "--wrap", "--", "claude"];
 
-function check(config: string | null, at: (dir: string) => string = (dir) => join(dir, "config.json")) {
+function check(
+  config: string | null,
+  at: (dir: string) => string = (dir) => join(dir, "config.json"),
+  guard?: string,
+) {
   const dir = mkdtempSync(join(tmpdir(), "b80-paseo-tools-"));
   const path = at(dir);
   if (config !== null) writeFileSync(path, config);
-  return spawnSync(process.execPath, [SCRIPT, path], { encoding: "utf8", timeout: 30_000 });
+  const args = guard === undefined ? [SCRIPT, path] : [SCRIPT, path, guard];
+  return spawnSync(process.execPath, args, { encoding: "utf8", timeout: 30_000 });
 }
 
 const providers = (value: Record<string, unknown>) => JSON.stringify({ version: 1, agents: { providers: value } });
@@ -112,4 +118,38 @@ test("paseo tools: a provider behind the wrap in Paseo's old command form is nam
   );
   assert.equal(r.status, 1);
   assert.equal(r.stdout, "claude\n");
+});
+
+/** The guard as the starter names it: no-host-start in box mode's folder. */
+const GUARD = "/home/<user>/.local/lib/paseo-box/box-mode/no-host-start";
+/** Every provider Paseo brings off, claude and codex on with the guard and the tools off: as box mode's setup leaves it. */
+const SET_UP = Object.fromEntries([
+  ...PASEO_PROVIDERS.map((id) => [id, { enabled: false }]),
+  ...["claude", "codex"].map((id) => [id, { command: [GUARD, id], paseoTools: { enabled: false } }]),
+]);
+
+test("BM33: paseo tools with the guard: a config as box mode's setup leaves it passes", () => {
+  const r = check(providers(SET_UP), undefined, GUARD);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "");
+});
+
+test("BM33: paseo tools with the guard: a provider on that box mode does not run is named, also one config.json does not name", () => {
+  const without = { ...SET_UP };
+  delete without.opencode;
+  for (const [config, id] of [
+    [providers(without), "opencode"],
+    [providers({ ...SET_UP, copilot: { enabled: true } }), "copilot"],
+    [providers({ ...SET_UP, mine: { extends: "acp", label: "Mine", command: [GUARD, "mine"] } }), "mine"],
+    [providers({ ...SET_UP, claude: { command: ["claude"], paseoTools: { enabled: false } } }), "claude"],
+    [providers({ ...SET_UP, codex: {} }), "codex"],
+    [JSON.stringify({ version: 1 }), PASEO_PROVIDERS[0]],
+  ] as const) {
+    const r = check(config, undefined, GUARD);
+    assert.equal(r.status, 3, `${config}: ${r.stderr}`);
+    assert.equal(r.stdout, `${id}\n`);
+  }
+  const missing = check(null, undefined, GUARD);
+  assert.equal(missing.status, 3, "no config.json: every provider Paseo brings is on");
+  assert.equal(missing.stdout, `${PASEO_PROVIDERS[0]}\n`);
 });
