@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue's runs: every job with `if: github.event_name != 'schedule'` (each a required check) runs there
+  # too, under the same name.
+  merge_group:
+    types: [checks_requested]
   # Every night, for the stress job (new seeds find failures without any change) and the job paseo-upstream only.
   schedule:
     - cron: "17 3 * * *"
@@ -88,9 +92,9 @@ jobs:
         run: npm run build:check
 
   # Box mode (box-mode/paseo-daemon.sh): the real daemon in a real rootless Podman box, spoken to with Paseo's own
-  # client, and a built-in box's seccomp profile in a real box (test/box-mode/*.test.ts). On every pull request and
-  # push, never skipped: a runner without a kernel feature box mode needs, or without user namespaces in a box, fails
-  # it. The label stays ubuntu-26.04 (util-linux 2.40 or later for setpriv's Landlock),
+  # client, and a built-in box's seccomp profile in a real box (test/box-mode/*.test.ts). On every pull request,
+  # merge queue run and push, never skipped: a runner without a kernel feature box mode needs, or without user
+  # namespaces in a box, fails it. The label stays ubuntu-26.04 (util-linux 2.40 or later for setpriv's Landlock),
   # not ubuntu-latest, so a move of latest does not change this job unseen.
   # Two jobs side by side, each a required check under its own name: box-mode-tests runs `npm run test:box-mode`;
   # box-mode-moved runs the box mode tests of PN01 to PN05 again, on a host box mode's setup moved into box mode

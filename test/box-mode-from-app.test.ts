@@ -168,9 +168,38 @@ test("B95: the setup's argv passes the rules per box folder on as --box-project-
   const plan = setupPlan(planFacts({ daemonEnv: env }));
   assert.ok(plan.ok);
   assert.deepEqual(plan.argv.slice(-2), ["--box-project-rules", "/etc/agentbox/roles"]);
-  const none = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, AGENTBOX_BOX_PROJECT_RULES: "roles" } }));
+  const none = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, AGENTBOX_BOX_PROJECT_RULES: "" } }));
   assert.ok(none.ok);
-  assert.ok(!none.argv.includes("--box-project-rules"), "a relative path counts as none");
+  assert.ok(!none.argv.includes("--box-project-rules"), "an empty value counts as none");
+});
+
+test("B106: a file variable set to a path a box cannot mount is missing with its name instead, never dropped", () => {
+  const variables = [
+    "AGENTBOX_BOX_CONTAINERFILE",
+    "AGENTBOX_BOX_CLAUDE_SETTINGS",
+    "AGENTBOX_BOX_CODEX_REQUIREMENTS",
+    "AGENTBOX_BOX_PROJECT_RULES",
+  ];
+  // Relative, not normalized, with a separator `--volume` reads, the root: `mountable` refuses each, not only the first.
+  for (const variable of variables) {
+    for (const path of ["etc/agentbox/x", "/etc/agentbox/../x", "/etc/agent:box/x", "/"]) {
+      assert.deepEqual(
+        setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [variable]: path } })),
+        { ok: false, missing: "ownFile", variable },
+        `${variable}=${path}`,
+      );
+    }
+  }
+});
+
+test("B106: a preview base the plugin refuses is missing with its name instead, never dropped", () => {
+  for (const base of ["https://box.example:8080", "http://Box.example"]) {
+    assert.deepEqual(
+      setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [PREVIEW_BASE_VAR]: base } })),
+      { ok: false, missing: "previewBase", variable: PREVIEW_BASE_VAR },
+      base,
+    );
+  }
 });
 
 test("the setup's argv: the first value missing instead, a relative path counted as missing", () => {
@@ -198,7 +227,7 @@ test("the setup's argv: the first value missing instead, a relative path counted
   });
 });
 
-test("the setup's argv: --preview-base when the daemon's base is one the plugin takes, else none", () => {
+test("the setup's argv: --preview-base when the daemon names a base, none when it names none", () => {
   const withBase = (base: string | undefined) => {
     const env: NodeJS.ProcessEnv = { ...FULL_ENV, [PREVIEW_BASE_VAR]: base };
     if (base === undefined) delete env[PREVIEW_BASE_VAR];
@@ -211,7 +240,7 @@ test("the setup's argv: --preview-base when the daemon's base is one the plugin 
     "--preview-base",
     "https://box.example",
   ]);
-  for (const base of [undefined, "", "https://box.example:8080", "http://Box.example"]) {
+  for (const base of [undefined, ""]) {
     assert.ok(!withBase(base).includes("--preview-base"), String(base));
   }
 });
@@ -475,6 +504,21 @@ test("seam 1: a variable the setup needs is missing: the line names it, and the 
   });
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
   assert.equal(started(host), null);
+});
+
+test("B106: a file variable box mode cannot mount, or a refused preview base: the line names the variable, and the button starts nothing", async (t) => {
+  const cases: [string, string, string][] = [
+    ["AGENTBOX_BOX_CLAUDE_SETTINGS", "managed-settings.json", "boxModeOwnFileRefused"],
+    [PREVIEW_BASE_VAR, "https://box.example:8080", "boxModePreviewBaseRefused"],
+  ];
+  for (const [variable, value, reason] of cases) {
+    const host = readyHost();
+    host.env[variable] = value;
+    const { h } = start(t, host);
+    assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "yellow", reason, closes: false, variable });
+    assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+    assert.equal(started(host), null);
+  }
 });
 
 test("seam 1: a kernel feature missing: the line is red and names it, and the button starts nothing", async (t) => {
