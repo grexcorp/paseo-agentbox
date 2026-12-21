@@ -253,9 +253,8 @@ export class ThreadState {
   /**
    * Counts a reply of `holder` on its record `record` (as `held` read it): sealed again with one reply more, and done
    * once `done` or the record says so; written through `write`, then counted here (`#count`) at `clock()`, read once
-   * the write is done. A failure after the
-   * write costs a reply but can never let one more through, and a record the agent puts back later counts for no more
-   * than this count. A record write that fails counts nothing (`record`); a count whose file write fails still counts
+   * the write is done. A failure after the write costs a reply but can never let one more through, and a record the
+   * agent puts back later counts for no more than this count. A record write that fails counts nothing (`record`); a count whose file write fails still counts
    * in memory (`count`).
    */
   async countReply(
