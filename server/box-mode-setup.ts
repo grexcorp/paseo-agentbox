@@ -11,12 +11,12 @@ import { checkProgram } from "./program-check";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
 import {
   BOX_MODE_BOX_HOMES_VAR,
+  BOX_MODE_PROVIDERS,
   BOX_MODE_ROOTS_VAR,
   BOX_MODE_SETUP_UNIT,
   SERVICE_NAME,
 } from "../shared/setup-checklist";
 import type { BoxModeFacts, BoxModeMissing, KernelFacts, SetupUnitState } from "./setup-checklist";
-import { BOX_MODE_PROVIDERS } from "../box-mode/providers.mjs";
 import type { PaseoCalls } from "./stop";
 
 /*

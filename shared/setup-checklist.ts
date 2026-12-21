@@ -77,6 +77,11 @@ export const ADMIN_GROUPS = Object.freeze(["sudo", "wheel", "admin"] as const);
 export const BOX_MODE_ROOTS_VAR = "AGENTBOX_BOX_MODE_ROOTS";
 /** The daemon variable naming the box homes' folder for the setup, one of the data roots or beside them. */
 export const BOX_MODE_BOX_HOMES_VAR = "AGENTBOX_BOX_MODE_BOX_HOMES";
+/**
+ * The providers box mode runs (invariant BM33), for the plugin: Paseo's compiler takes no module from box-mode/, whose
+ * own list (`BOX_MODE_PROVIDERS` in box-mode/providers.mjs) setup and the starter read; a test compares the two.
+ */
+export const BOX_MODE_PROVIDERS: readonly string[] = Object.freeze(["claude", "codex"]);
 /** The systemd user unit the setup runs in, apart from the daemon's own, so stopping the daemon does not end it. */
 export const BOX_MODE_SETUP_UNIT = "agentbox-box-mode-setup.service";
 /** The least util-linux whose `setpriv` sets up Landlock (box-mode/checks.sh, `kernel_ready`). */

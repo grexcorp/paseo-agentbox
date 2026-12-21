@@ -1,6 +1,6 @@
 // The providers box mode knows (invariant BM33): the one home of the list, for setup
-// (setup-config.mjs), the starter's check (paseo-tools.mjs) and the plugin (server/box-mode-setup.ts,
-// server/setup-checklist.ts). Box mode runs only Claude and Codex: their commands carry the guard (no-host-start), and
+// (setup-config.mjs) and the starter's check (paseo-tools.mjs); the plugin, which Paseo's compiler builds only from
+// client/, server/ and shared/, has its copy of BOX_MODE_PROVIDERS in shared/setup-checklist.ts, compared by a test. Box mode runs only Claude and Codex: their commands carry the guard (no-host-start), and
 // every other provider is off. Paseo turns a provider on by itself, and asks it without any hook, unless config.json
 // turns it off. Imports nothing, so node runs it as it is, wherever box mode's folder lies.
 

@@ -7,6 +7,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS, fitsOverride, unguardedProvider } from "../box-mode/providers.mjs";
+import { BOX_MODE_PROVIDERS as PLUGIN_BOX_MODE_PROVIDERS } from "../shared/setup-checklist";
 
 /** The installed Paseo: the devDependency @getpaseo/cli's server. */
 const SERVER = join(import.meta.dirname, "..", "node_modules", "@getpaseo", "server");
@@ -37,6 +38,8 @@ test("BM33: the providers box mode knows are Paseo's: its manifest's and those i
   assert.deepEqual([...PASEO_PROVIDERS].sort(), [...new Set(paseo)].sort());
   for (const id of BOX_MODE_PROVIDERS) assert.ok(PASEO_PROVIDERS.includes(id), id);
   assert.deepEqual([...BOX_MODE_PROVIDERS], ["claude", "codex"]);
+  // The plugin's copy, which Paseo's compiler can build, is the same list.
+  assert.deepEqual([...PLUGIN_BOX_MODE_PROVIDERS], [...BOX_MODE_PROVIDERS]);
 });
 
 test("BM33: a provider Paseo brings is on without an entry, and refused; one turned off passes", () => {

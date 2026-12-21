@@ -1,6 +1,7 @@
 import {
   ADMIN_GROUPS,
   BOX_MODE_OFFERED,
+  BOX_MODE_PROVIDERS,
   LEAST_NOSYMFOLLOW,
   LEAST_PODMAN,
   LEAST_SETPRIV,
@@ -10,7 +11,6 @@ import {
   type SetupLine,
   type SetupReason,
 } from "../shared/setup-checklist";
-import { BOX_MODE_PROVIDERS } from "../box-mode/providers.mjs";
 
 /*
  * The setup checklist's judge (S5, "Setup checklist"): each check a small pure function from facts read on the host to
