@@ -84,7 +84,9 @@ export const MESSAGES_TEXTS = {
     },
     done: {
       title: "Agentbox does this job",
-      hint: "Turned on on this host.",
+      /** The card's sentence by the switch, as its pill says it (Working or Off). */
+      on: "Messages between projects are on here.",
+      off: "Messages between projects are off here: turn them on below.",
     },
     actions: {
       "turn-on": "Turn On",
@@ -271,7 +273,7 @@ const agentScheduleProjects = (values: Settings) =>
 export function jobCardView(values: Settings, status: Known<JobRead>): JobCardView {
   const T = MESSAGES_TEXTS.job;
   const empty = { busy: false, actions: [], pill: null, more: null };
-  const { key: phase } = phaseView(values, status);
+  const { key: phase, messagesOn } = phaseView(values, status);
   if (phase === "reading" || phase === "failed")
     return { ...empty, phase: null, title: phase === "reading" ? T.reading : T.unread, hint: "" };
   const view = { ...empty, phase };
@@ -283,17 +285,28 @@ export function jobCardView(values: Settings, status: Known<JobRead>): JobCardVi
     case "keys-refused":
       return { ...view, ...T.keysRefused, actions: ["turn-off"] };
     case "done": {
-      const pill = values.stage2Enabled
+      const pill = messagesOn
         ? ({ tone: "success", word: "Working" } as const)
         : ({ tone: "muted", word: "Off" } as const);
       return {
         ...view,
-        ...T.done,
+        title: T.done.title,
+        hint: messagesOn ? T.done.on : T.done.off,
         pill,
         more: { action: { label: T.more.turnOff, value: T.more.turnOffText, action: "turn-off" } },
       };
     }
   }
+}
+
+/** The switch Messages between projects: on as the document has it, and its hint, or the phase's while locked. */
+export function messagesSwitchView(
+  values: Pick<Settings, "activeIn" | "stage2Enabled">,
+  status: Known<JobRead>,
+): { on: boolean; hint: string } {
+  const { locked, messagesOn } = phaseView(values, status);
+  const S = MESSAGES_TEXTS.switch;
+  return { on: messagesOn, hint: locked ?? (messagesOn ? S.on : S.off) };
 }
 
 /** The words of the job card's pill, so its slot is as wide as the widest. */
@@ -408,7 +421,7 @@ export function checklist(values: Settings, reads: MessagesReads): CheckItem[] {
     { state, hint }: Pick<CheckItem, "state" | "hint">,
     jump: CheckJump | null = null,
   ): CheckItem => ({ step, label, state, hint, jump });
-  const on = values.stage2Enabled;
+  const on = phaseView(values, reads.status).messagesOn;
 
   const listener = !on
     ? { state: "waiting" as const, hint: C.startsOnceOn }
@@ -575,7 +588,7 @@ export function messagesTile(
   });
   const phased = phaseTile("messages", values, reads.status);
   if (phased !== null) return phased;
-  if (!values.stage2Enabled) return tile("muted", "Off", T.off);
+  if (!phaseView(values, reads.status).messagesOn) return tile("muted", "Off", T.off);
   const items = checklist(values, reads);
   // A listener with its address and port saved that does not receive was set up and stopped: broken, not unfinished.
   const stopped =
@@ -660,7 +673,8 @@ export function listenerPollMs(
 ): number | false {
   if (listener === undefined) return false;
   // Whether the job is here as the one table says it, which the listener's query key goes by too.
-  const fit = listenerFit(values, listener, phaseView(values, status).settingsWritable);
+  const phase = phaseView(values, status);
+  const fit = listenerFit(values, listener, phase.settingsWritable && phase.messagesOn);
   if (fit === "matches") return false;
   if (fit === "settled") return answers >= 2 ? false : LISTENER_POLL_MS;
   return LISTENER_POLL_MS;

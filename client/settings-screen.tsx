@@ -14,7 +14,7 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { catalogRpc, type CatalogResult } from "../shared/rpc";
-import { bundleGroups, entryLabel } from "../shared/assignment";
+import { entryLabel } from "../shared/assignment";
 import {
   gitUrlProblem,
   infisicalUrlProblem,
@@ -39,6 +39,7 @@ import {
   type KeptDraft,
 } from "./draft";
 import { connectionTestRows, useConnectionTest } from "./connection-test";
+import { connectionState } from "./connection-state";
 import { CredentialsCard, useCredentialStatus } from "./credentials";
 import { CATALOG_KEY } from "./keys";
 import { ProjectsSection } from "./project-services";
@@ -46,7 +47,7 @@ import { useProxyCaRows } from "./proxy-ca";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { count } from "./count";
-import { AttentionCard, StatusPill, type Tone } from "./visuals";
+import { AttentionCard, StatusPill } from "./visuals";
 import { SoftPart } from "./soft";
 import { messageOf } from "../shared/one-line";
 import { SETUP_GUIDE_URL } from "./setup-view";
@@ -117,45 +118,6 @@ function hostOf(url: string): string {
   } catch {
     return url || "not set";
   }
-}
-
-function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { timeStyle: "short" });
-}
-
-/** The page's headline: one word on the pill, the reason or the reach under it. */
-export function headline(
-  cat: CatalogResult | undefined,
-  failed: string | null,
-): { label: string; hint: string; tone: Tone; pill: string } {
-  if (failed !== null) return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error" };
-  if (!cat)
-    return { label: "Checking the connection", hint: "Reading the service list...", tone: "muted", pill: "Checking" };
-  if (cat.configProblems.length > 0) {
-    return {
-      label: "Not set up yet",
-      hint: `${cat.configProblems.join(". ")}. The sections below go in order.`,
-      tone: "warning",
-      pill: "Setup needed",
-    };
-  }
-  if (cat.error) return { label: "Cannot read the services", hint: cat.error, tone: "danger", pill: "Error" };
-  if (!cat.fetchedAt) {
-    return {
-      label: "Checking the connection",
-      hint: "Infisical has not answered yet. Refresh the service list in a moment.",
-      tone: "muted",
-      pill: "Checking",
-    };
-  }
-  const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
-  const read = cat.fetchedAt ? `, read at ${clock(cat.fetchedAt)}` : "";
-  return {
-    label: "Connected",
-    hint: `${count(cat.services.length, "service")} in ${count(bundles, "bundle")} granted to this host${read}`,
-    tone: "success",
-    pill: "Ready",
-  };
 }
 
 export function SettingsScreen(props: PluginSurfaceProps) {
@@ -360,7 +322,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const knownProjects = new Set(projectRefs.map((r) => r.id));
   const stale = projectRefs.length > 0 ? Object.keys(values.assignments).filter((id) => !knownProjects.has(id)) : [];
   const cat = catalog.data;
-  const head = headline(cat, catalog.isError ? messageOf(catalog.error) : null);
+  const head = connectionState(cat, catalog.isError ? messageOf(catalog.error) : null, connectionTest.result);
   // Projects can be listed while the service list fails or is not read yet; the dialog then says why.
   const ready = !!cat && cat.configProblems.length === 0;
   const catalogProblem = cat

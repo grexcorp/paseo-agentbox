@@ -395,6 +395,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "box-state.ts",
     "claude-account.ts",
     "collapsed.ts",
+    "connection-state.ts",
     "connections-choice.ts",
     "connections-sheet-reads.ts",
     "connections-state.ts",
@@ -542,6 +543,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/boxes-view.ts": ["NO_TAB_STATE", "POLL_FAST_MS", "POLL_MS", "TabProject", "TabState", "pollMs"],
     "client/clock.ts": ["clock"],
     "client/collapsed.ts": ["collapsedSchema"],
+    "client/count.ts": ["count"],
     "client/colors.ts": ["Tone"],
     "client/connections-choice.ts": ["ConnectionsView", "viewChoiceSchema"],
     "client/connections-texts.ts": ["CONNECTION_TEXTS"],
@@ -578,7 +580,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/sb-threads-view.ts": ["threadsRead"],
     "client/settings-store.ts": ["useVaultSettings"],
     "client/settings-update.ts": ["Updatable", "logFailure", "updateDocument"],
-    "shared/assignment.ts": ["isBundleEntry"],
+    "shared/assignment.ts": ["bundleGroups", "isBundleEntry"],
     "shared/box-actions.ts": ["BoxAction", "BoxJob"],
     "shared/box-groups.ts": ["GROUP_ID_PATTERN", "OTHER_SECTION"],
     "shared/boxes.ts": ["Box", "boxNameOf", "boxesForProjects"],
@@ -597,7 +599,15 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/claude-rpc.ts": ["ClaudeStatus"],
     "shared/claude-settings.ts": ["ClaudeAccount", "ClaudeSettings", "gatewayUrlProblem"],
     "shared/claude-texts.ts": ["NOT_CHECKED", "NO_GATEWAY", "checkErrorText", "limitNotice"],
-    "shared/rpc.ts": ["BoxesResult", "CatalogService", "boxesRpc", "catalogRpc", "setupRpc"],
+    "shared/rpc.ts": [
+      "BoxesResult",
+      "CatalogResult",
+      "CatalogService",
+      "ConnectionTestResult",
+      "boxesRpc",
+      "catalogRpc",
+      "setupRpc",
+    ],
     "shared/settings.ts": ["Changed", "Settings", "assignedServices", "settingsDefinition"],
     "shared/switchboard/rpc.ts": [
       "JobState",
@@ -686,7 +696,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "boxRuns",
       "boxStateFact",
       "boxStates",
+      "boxUpdate",
       "jobEnded",
+      "noBoxOverview",
       "underWayNames",
     ],
     "client/boxes-texts.ts": ["BOX_TEXTS", "CallRefusalReason"],
@@ -738,6 +750,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/clock.ts": ["clock", "dayClock"],
     "client/collapsed.ts": ["collapsedIn", "setCollapsed"],
     "client/colors.ts": ["ButtonKind", "Tone", "accountLineColor", "mapLineColors", "quietTextColor", "routeLineColor"],
+    "client/connection-state.ts": ["connectionState", "testPassed", "testView"],
     "client/connection-test.tsx": ["connectionTestRows", "useConnectionTest"],
     "client/connections-choice.ts": ["ConnectionsView", "VIEWS", "shownView"],
     "client/connections-layout.ts": [
@@ -886,6 +899,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "TokenStatus",
       "checklist",
       "jobCardView",
+      "messagesSwitchView",
       "messagesTile",
       "runsTile",
       "tokenView",
@@ -942,7 +956,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "threadsRead",
       "threadsView",
     ],
-    "client/settings-screen.tsx": ["headline"],
     "client/settings-store.ts": ["useDeviceSetting", "useSettingsUpdater", "useVaultSettings", "useViewChoice"],
     "client/settings-update.ts": [
       "ResetOffer",
@@ -1152,6 +1165,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SETUP_TITLES",
       "SetupCheck",
       "SetupLight",
+      "SetupLine",
       "SetupReason",
       "setupCloses",
       "setupLink",
@@ -1715,12 +1729,12 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
 // ---- raw status only in its state module ------------------------------------------------------------------------------
 
 /**
- * The raw status of a route, a Claude account and a box: the fields of the RPC answers and settings documents a state
- * module turns into the thing's state, each by the shared file and the top-level value its schema stands in, with its
- * homes, the client files (or one function of one, `file:function`) that may read them: the thing's state modules.
- * Every other client file takes the state from them, so no surface decides from the raw status on its own. A field
- * not listed (a box's name, the profiles, the switches and waiting agents of the Claude status) is data a surface
- * shows, not a state it could decide differently.
+ * The raw status of a route, a Claude account, a box, the connection test, the setup lines and the Messages switch: the
+ * fields of the RPC answers and settings documents a state module turns into the thing's state, each by the shared file
+ * and the top-level value its schema stands in, with its homes, the client files (or one function of one,
+ * `file:function`) that may read them: the thing's state modules. Every other client file takes the state from them, so
+ * no surface decides from the raw status on its own. A field not listed (a box's name, the profiles, the switches and
+ * waiting agents of the Claude status) is data a surface shows, not a state it could decide differently.
  * - route: where the job is (the job status's `state`, read where the part's answer becomes a `Known`, and the
  *   document's `activeIn`, both decided by client/sb-phase.ts, MT1, and the status as read, `JobRead`), the listener's answer and the notes on the rules
  *   (client/sb-routes.ts, read by client/sb-route-reads.ts).
@@ -1728,6 +1742,11 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
  *   with the box list's store client/box-list.ts).
  * - account: the checks of each account and of each model, and whether a check found numbers and why not
  *   (client/claude-account.ts).
+ * - a box's image: whether it is current (client/box-state.ts, `boxUpdate`), B4.
+ * - the Messages switch: the document's `stage2Enabled` (client/sb-phase.ts, `messagesOn`), B3.
+ * - the Agent Vault connection: the last connection test and its steps (client/connection-state.ts), B2.
+ * - the setup lines, Podman and the image among them (client/setup-view.ts, which says them Not ready while the box
+ *   list has no overview, as the box card does; client/setup-read.ts for the poll's pace), B1.
  */
 const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly string[]; homes: readonly string[] }> =
   [
@@ -1748,6 +1767,13 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       file: "shared/switchboard/settings.ts",
       holder: "settingsSchema",
       fields: ["activeIn"],
+      homes: ["client/sb-phase.ts"],
+    },
+    // The switch Messages between projects: the phase's `messagesOn` (B3), which every other module takes.
+    {
+      file: "shared/switchboard/settings.ts",
+      holder: "settingsSchema",
+      fields: ["stage2Enabled"],
       homes: ["client/sb-phase.ts"],
     },
     {
@@ -1774,11 +1800,40 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       fields: ["state"],
       homes: ["client/box-state.ts", "client/box-list.ts"],
     },
+    // The setup lines, the Podman and image lines among them: shown through `setupView`, which says them Not ready
+    // while the box list has no overview, as the box card does (B1); the poll's pace reads them too.
+    {
+      file: "shared/rpc.ts",
+      holder: "setupRpc",
+      fields: ["lines"],
+      homes: ["client/setup-view.ts", "client/setup-read.ts"],
+    },
+    // Whether a box runs an older image: the row's Update pill and More's Version fact (B4).
+    {
+      file: "shared/boxes.ts",
+      holder: "boxSchema",
+      fields: ["imageCurrent"],
+      homes: ["client/box-state.ts"],
+    },
     {
       file: "shared/box-actions.ts",
       holder: "boxJobSchema",
       fields: ["state", "endedAt"],
       homes: ["client/box-state.ts", "client/box-list.ts"],
+    },
+    // The last connection test (`testConnectionRpc`'s answer) and its steps: the Agent Vault page's status pill and the
+    // test's rows (B2).
+    {
+      file: "shared/rpc.ts",
+      holder: "connectionTestResultSchema",
+      fields: ["ok", "steps", "ranAt"],
+      homes: ["client/connection-state.ts"],
+    },
+    {
+      file: "shared/rpc.ts",
+      holder: "testStepSchema",
+      fields: ["status", "detail"],
+      homes: ["client/connection-state.ts"],
     },
     {
       file: "shared/claude-rpc.ts",
@@ -1864,7 +1919,7 @@ function rawReadsOutside(program: ts.Program, file: ts.SourceFile): string[] {
   return found;
 }
 
-test("L12: a route's, a Claude account's and a box's raw status is read only in the thing's state module", () => {
+test("L12: the raw status of a route, a Claude account, a box and its image, the Agent Vault connection's last test, the setup lines and the Messages switch is read only in the thing's state module", () => {
   const program = clientProgram();
   const files = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
   assert.ok(files.length > 20, String(files.length));
@@ -1874,7 +1929,7 @@ test("L12: a route's, a Claude account's and a box's raw status is read only in 
   );
 });
 
-test("L12: a client file that reads a route's, a Claude account's or a box's raw status outside the thing's state module is refused, however the field is read; other fields and look-alikes pass", () => {
+test("L12: a client file that reads the raw status of a route, a Claude account, a box, the connection test, the setup lines or the Messages switch outside the thing's state module is refused, however the field is read; other fields and look-alikes pass", () => {
   const head =
     'import type { z } from "zod";\n' +
     'import type { JobStatus, PairNotes, listenerStatusRpc } from "../shared/switchboard/rpc";\n' +
@@ -1883,6 +1938,7 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
     'import type { Box } from "../shared/boxes";\n' +
     'import type { BoxJob } from "../shared/box-actions";\n' +
     'import type { ClaudeStatus } from "../shared/claude-rpc";\n' +
+    'import type { ConnectionTestResult, SetupResult } from "../shared/rpc";\n' +
     'import type { Known } from "./known";\n' +
     'import type { JobRead } from "./sb-job-reads";\n' +
     'import type { Reading } from "../shared/claude-model";\n' +
@@ -1905,6 +1961,10 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
       ["shared/switchboard/settings.ts:settingsSchema.activeIn"],
     ],
     [
+      'declare const v: Settings;\nexport const t = v.stage2Enabled ? "Working" : "Off";',
+      ["shared/switchboard/settings.ts:settingsSchema.stage2Enabled"],
+    ],
+    [
       'declare const k: Known<JobRead>;\nexport const t = k.state === "read" && k.value.state === "active";',
       ["client/sb-job-reads.ts:JobRead.state"],
     ],
@@ -1921,6 +1981,7 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
       ["shared/rpc.ts:boxesRpc.available", "shared/rpc.ts:boxesRpc.jobs", "shared/rpc.ts:boxesRpc.checkedAt"],
     ],
     ['declare const b: Box;\nexport const t = b.state === "running";', ["shared/boxes.ts:boxSchema.state"]],
+    ["export const t = ({ imageCurrent }: Box) => !imageCurrent;", ["shared/boxes.ts:boxSchema.imageCurrent"]],
     [
       "export const t = ({ endedAt, state: s }: BoxJob) => [endedAt, s];",
       ["shared/box-actions.ts:boxJobSchema.endedAt", "shared/box-actions.ts:boxJobSchema.state"],
@@ -1930,6 +1991,20 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
       ["shared/rpc.ts:boxesRpc.*"],
     ],
     ["declare const r: BoxesResult;\nexport const { boxes, ...rest } = r;", ["shared/rpc.ts:boxesRpc.*"]],
+    // The setup lines.
+    [
+      'declare const r: SetupResult;\nexport const t = r.lines.find((l) => l.check === "podman");',
+      ["shared/rpc.ts:setupRpc.lines"],
+    ],
+    // The last connection test and its steps.
+    [
+      'declare const r: ConnectionTestResult;\nexport const t = r.ok ? "Ready" : r.steps[0]?.status;',
+      [
+        "shared/rpc.ts:connectionTestResultSchema.ok",
+        "shared/rpc.ts:testStepSchema.status",
+        "shared/rpc.ts:connectionTestResultSchema.steps",
+      ],
+    ],
     // An account's checks.
     [
       'declare const c: ClaudeStatus;\nexport const t = [c.histories, c["models"]];',

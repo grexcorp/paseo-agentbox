@@ -23,6 +23,8 @@ import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
 import type { Known } from "./known";
 import {
   boxLine,
+  boxUpdate,
+  noBoxOverview,
   boxListState,
   boxRuns,
   boxStateFact,
@@ -173,6 +175,8 @@ export interface BoxRow {
   name: string | null;
   /** The state line with its dot (`boxLine`); null without a box and with nothing under way. */
   state: BoxLine | null;
+  /** The small yellow pill beside the state line while the box runs an older image (`boxUpdate`); else null. */
+  update: string | null;
   hint: string | null;
   /** An address `safePreview` keeps at the answer's base, to open only while the box reads as running; else null. */
   preview: PreviewLink | null;
@@ -348,11 +352,9 @@ function boxRow(
   let main: MainButton | null = null;
   let preview: PreviewLink | null = null;
   let more: MoreView = { ...NO_MORE, facts };
+  const update = box !== null && boxUpdate(box);
   if (box) {
-    facts.push({
-      label: BOX_TEXTS.facts.version,
-      value: box.imageCurrent ? BOX_TEXTS.upToDate : BOX_TEXTS.updateAvailable,
-    });
+    facts.push({ label: BOX_TEXTS.facts.version, value: update ? BOX_TEXTS.updateAvailable : BOX_TEXTS.upToDate });
     const safe = safePreview(box.preview, previewBase);
     if (safe !== null) facts.push({ label: BOX_TEXTS.facts.preview, value: safe });
     facts.push({ label: BOX_TEXTS.facts.state, value: boxStateFact(box) });
@@ -384,7 +386,16 @@ function boxRow(
     main = { label: titleCase(BOX_TEXTS.underWay[busy]), kind: "default", request: null };
     preview = null;
   }
-  return { ...base, name: actionable ? name : null, state, preview, main, notices: activity.notices, more };
+  return {
+    ...base,
+    name: actionable ? name : null,
+    state,
+    update: update ? BOX_TEXTS.updatePill : null,
+    preview,
+    main,
+    notices: activity.notices,
+    more,
+  };
 }
 
 function countsOf(boxes: readonly Box[]): string {
@@ -520,7 +531,7 @@ export function boxesView(
   const states = boxStates(projects, answer, tab.pending);
   if (answer.state !== "read" || states.state !== "read") {
     return finish({
-      note: answer.state === "reading" ? null : BOX_TEXTS.noOverview,
+      note: noBoxOverview(answer) ? BOX_TEXTS.noOverview : null,
       counts: null,
       updated: null,
       skipped: null,
@@ -532,6 +543,7 @@ export function boxesView(
         title,
         name: null,
         state: null,
+        update: null,
         hint: null,
         preview: null,
         main: null,
@@ -556,6 +568,7 @@ export function boxesView(
       ...base,
       name: null,
       state: null,
+      update: null,
       preview: null,
       main: null,
       notices: [],

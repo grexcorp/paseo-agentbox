@@ -102,6 +102,11 @@ export const SETUP_SENTENCES = Object.freeze({
   imageBuilding: "The box image is being built.",
   imageMissing: "The box image is not built yet: build it here, or the first box builds it.",
   imageNotBuildable: "The box image is missing and cannot be built.",
+  /**
+   * The Podman and image lines while the box list has no overview: the app says it from the box list, which the box
+   * card says too, never the daemon (client/setup-view.ts).
+   */
+  noBoxOverview: "Podman is not on the daemon's PATH, or it did not answer; the daemon log says which.",
   infisicalReady: "The plugin reads its services from Infisical.",
   infisicalNotSetUp: "The connection to Infisical is not set up.",
   infisicalFailed: "Infisical did not answer the last read of the services.",

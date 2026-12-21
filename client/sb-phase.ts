@@ -133,6 +133,11 @@ export interface PhaseView {
   connections: { text: string; hint: string } | null;
   /** Whether the token form can be used: the server takes a token only while the part does the job (`doesTheJob`). */
   tokenWritable: boolean;
+  /**
+   * Whether Messages between projects are switched on in the document: read here alone, so the job card, its pill,
+   * the switch and every other surface say the same (B3).
+   */
+  messagesOn: boolean;
 }
 
 interface Row {
@@ -196,10 +201,11 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
 };
 
 /** What every surface shows and allows under the document as saved and the job's status. */
-export function phaseView(values: Pick<Settings, "activeIn">, status: Known<JobRead>): PhaseView {
+export function phaseView(values: Pick<Settings, "activeIn" | "stage2Enabled">, status: Known<JobRead>): PhaseView {
   const key: PhaseKey = status.state === "read" ? phaseOf(values, status.value) : status.state;
   const settingsWritable = jobHere(values);
   const tokenWritable = key === "done";
+  const messagesOn = values.stage2Enabled;
   if (key === "done")
     return {
       key,
@@ -211,6 +217,7 @@ export function phaseView(values: Pick<Settings, "activeIn">, status: Known<JobR
       tokenWritable,
       routes: null,
       connections: null,
+      messagesOn,
     };
   const row = TABLE[key];
   const { tone, pill } = row.tile;
@@ -225,6 +232,7 @@ export function phaseView(values: Pick<Settings, "activeIn">, status: Known<JobR
     tokenWritable,
     routes: away === null ? null : { key: away.route, reason: away.text },
     connections: away === null ? null : { text: away.text, hint: away.hint },
+    messagesOn,
   };
 }
 

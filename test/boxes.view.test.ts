@@ -69,6 +69,7 @@ import {
   BOX_MODE_OFFERED,
   HARDENING_PAGE_URL,
   SETUP_ANCHORS,
+  SETUP_LIGHT_WORDS,
   SETUP_SENTENCES,
   SETUP_TITLES,
   setupReport,
@@ -841,6 +842,44 @@ const anyTab = fc.record({
   dismissed: fc.constant(new Set<string>()),
 });
 const params = propertyOptions({ seed: 20261213, numRuns: 300 });
+
+test("a box on an old image shows the Update pill in its row, not only under More, which offers Set Up Again; a box up to date shows none", () => {
+  const view = boxesView(
+    PROJECTS,
+    answer([box("web-shop"), box("research-notes", { state: "exited", imageCurrent: false })]),
+    NOW,
+  );
+  assert.equal(row(view, "Research notes").update, BOX_TEXTS.updatePill);
+  assert.equal(row(view, "Research notes").more.setUp?.label, BOX_TEXTS.setUp);
+  assert.equal(row(view, "Web shop").update, null);
+  const other = boxesView([], answer([box("spare", { imageCurrent: false })]), NOW).others[0]!;
+  assert.equal(other.update, BOX_TEXTS.updatePill);
+  for (const unread of [READING, FAILED])
+    assert.deepEqual(
+      boxesView(PROJECTS, unread, NOW).projects.map((r) => r.update),
+      [null, null],
+    );
+});
+
+test("one image state per box: its row's Update pill and the Version fact under More say the same, for every box, job and action sent", () => {
+  fc.assert(
+    fc.property(
+      anyProjects,
+      fc.array(anyBox, { maxLength: 8 }),
+      fc.array(anyJob, { maxLength: 4 }),
+      anyTab,
+      (projects, boxes, jobs, state) => {
+        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[] }), NOW, state);
+        for (const r of [...view.projects, ...view.others]) {
+          const version = r.more.facts.find((f) => f.label === BOX_TEXTS.facts.version)?.value ?? null;
+          if (version === null) assert.equal(r.update, null, r.key);
+          else assert.equal(r.update !== null, version === BOX_TEXTS.updateAvailable, r.key);
+        }
+      },
+    ),
+    params,
+  );
+});
 
 test("B17: every request the tab can send is one the daemon runs: {action, name}, rm with data only from the delete option; never rm of none", () => {
   fc.assert(
@@ -2188,25 +2227,95 @@ const setupLine = (check: SetupCheck, light: SetupLine["light"], reason: SetupRe
   closes,
 });
 const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", value: { lines } });
+/** A box list as read: Podman answered, so the setup lines show as the daemon judged them. */
+const LISTED = answer([]);
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
+
+test("while the box list has no overview (Podman did not answer), the setup lines Podman and Box image say Not ready with the card's sentence, never OK beside No box overview", () => {
+  const lines = [
+    setupLine("wrap", "green", "wrapReady"),
+    setupLine("podman", "green", "podmanReady"),
+    setupLine("image", "green", "imageReady"),
+  ];
+  for (const list of [answer([], { available: false }), FAILED]) {
+    const card = boxesView(PROJECTS, list, NOW);
+    assert.equal(card.note, BOX_TEXTS.noOverview);
+    const view = setupView(setupRead(lines), list, false);
+    assert.deepEqual(
+      view.rows.map((r) => [r.key, r.pill.label, r.sentence]),
+      [
+        ["wrap", "OK", SETUP_SENTENCES.wrapReady],
+        ["podman", "Not ready", BOX_TEXTS.noOverviewHint],
+        ["image", "Not ready", BOX_TEXTS.noOverviewHint],
+      ],
+    );
+    assert.equal(view.folded, false);
+    assert.ok(view.report?.includes(BOX_TEXTS.noOverviewHint), view.report ?? "");
+  }
+  // Read with an overview, or still being read: the lines as the daemon judged them.
+  for (const list of [LISTED, READING])
+    assert.deepEqual(
+      setupView(setupRead(lines), list, false).rows.map((r) => r.pill.label),
+      ["OK", "OK", "OK"],
+    );
+});
+
+const anySetupLine = fc
+  .tuple(
+    fc.constantFrom<SetupCheck>("wrap", "podman", "image", "infisical"),
+    fc.constantFrom<SetupLine["light"]>("green", "yellow", "red"),
+    fc.constantFrom<SetupReason>(
+      "wrapReady",
+      "podmanReady",
+      "podmanMissing",
+      "imageReady",
+      "imageMissing",
+      "imageBuilding",
+    ),
+    fc.boolean(),
+  )
+  .map(([check, light, reason, closes]) => setupLine(check, light, reason, closes));
+const anyBoxList = fc.oneof(
+  fc.constant(READING),
+  fc.constant(FAILED),
+  fc.boolean().map((available) => answer([box("web-shop")], { available })),
+);
+
+test("one state of Podman and the box image on the Boxes tab: wherever the card says No box overview, neither setup line says OK, and each says the card's sentence; elsewhere each line is as the daemon judged it", () => {
+  fc.assert(
+    fc.property(fc.array(anySetupLine, { maxLength: 4 }), anyBoxList, fc.boolean(), (lines, list, building) => {
+      const none = boxesView(PROJECTS, list, NOW).note !== null;
+      const plain = setupView(setupRead(lines), LISTED, building).rows;
+      setupView(setupRead(lines), list, building).rows.forEach((row, i) => {
+        if (none && (row.key === "podman" || row.key === "image")) {
+          assert.notEqual(row.pill.label, SETUP_LIGHT_WORDS.green);
+          assert.equal(row.pill.tone, "danger");
+          assert.equal(row.sentence, BOX_TEXTS.noOverviewHint);
+        } else assert.deepEqual(row, plain[i]);
+      });
+    }),
+    params,
+  );
+});
 
 test("the setup checklist: still read or not readable says so with no lines and no report", () => {
   const T = BOX_TEXTS.setup;
-  assert.deepEqual(setupView({ state: "reading" }, false), {
+  assert.deepEqual(setupView({ state: "reading" }, LISTED, false), {
     summary: T.reading,
     tone: "neutral",
     folded: false,
     rows: [],
     report: null,
+    boxModeUnit: null,
   });
-  assert.equal(setupView({ state: "failed" }, false).summary, T.failed);
-  assert.equal(setupView({ state: "failed" }, false).report, null);
+  assert.equal(setupView({ state: "failed" }, LISTED, false).summary, T.failed);
+  assert.equal(setupView({ state: "failed" }, LISTED, false).report, null);
 });
 
 test("the setup checklist: each line its title, sentence, light as a pill and one link to its anchor of the hardening page; folded while all is green", () => {
   const T = BOX_TEXTS.setup;
   const green = [setupLine("wrap", "green", "wrapReady"), setupLine("infisical", "green", "infisicalReady")];
-  const view = setupView(setupRead(green), false);
+  const view = setupView(setupRead(green), LISTED, false);
   assert.equal(view.summary, T.ready);
   assert.equal(view.tone, "neutral");
   assert.equal(view.folded, true);
@@ -2221,12 +2330,13 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
   });
   assert.equal(view.report, setupReport(green, PLUGIN_VERSION));
 
-  const yellow = setupView(setupRead([...green, setupLine("adminGroup", "yellow", "adminGroupMember")]), false);
+  const yellow = setupView(setupRead([...green, setupLine("adminGroup", "yellow", "adminGroupMember")]), LISTED, false);
   assert.deepEqual([yellow.summary, yellow.tone, yellow.folded], [T.check, "warning", false]);
   assert.deepEqual(yellow.rows[2]?.pill, { tone: "warning", label: "Check" });
 
   const closed = setupView(
     setupRead([setupLine("wrap", "red", "wrapMissing", true), setupLine("proxy", "red", "proxyFailed")]),
+    LISTED,
     false,
   );
   assert.deepEqual([closed.summary, closed.tone, closed.folded], [T.closed, "danger", false]);
@@ -2237,20 +2347,20 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
 test("the setup checklist: the image line has the build button while the image is missing, disabled while it is built; no other line has one", () => {
   const I = BOX_TEXTS.image;
   const imageRow = (reason: SetupReason, light: SetupLine["light"], building = false) =>
-    setupView(setupRead([setupLine("image", light, reason)]), building).rows[0]?.build;
+    setupView(setupRead([setupLine("image", light, reason)]), LISTED, building).rows[0]?.build;
   assert.deepEqual(imageRow("imageMissing", "yellow"), { label: I.build, disabled: false });
   assert.deepEqual(imageRow("imageMissing", "yellow", true), { label: I.buildingButton, disabled: true });
   assert.deepEqual(imageRow("imageBuilding", "yellow"), { label: I.buildingButton, disabled: true });
   assert.equal(imageRow("imageReady", "green"), null);
   assert.equal(imageRow("imageNotBuildable", "red"), null);
-  const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), true);
+  const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), LISTED, true);
   assert.equal(others.rows[0]?.build, null, "a build under way gives no other line a button");
 });
 
 test("the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no other line has it", () => {
   const B = BOX_TEXTS.setup.boxMode;
   const row = (reason: SetupReason, light: SetupLine["light"], settingUp = false) =>
-    setupView(setupRead([setupLine("boxMode", light, reason)]), false, settingUp).rows[0];
+    setupView(setupRead([setupLine("boxMode", light, reason)]), LISTED, false, settingUp).rows[0];
   assert.deepEqual(row("boxModeOff", "yellow")?.setUpBoxMode, { label: B.button, disabled: false });
   assert.deepEqual(row("boxModeFailed", "yellow")?.setUpBoxMode, { label: B.button, disabled: false });
   assert.deepEqual(row("boxModeOff", "yellow", true)?.setUpBoxMode, { label: B.busyButton, disabled: true });
@@ -2268,7 +2378,7 @@ test("the setup checklist: the box mode line has Set Up Box Mode while the daemo
     [on?.pill, on?.setUpBoxMode, on?.link],
     [{ tone: "success", label: "OK" }, null, `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}`],
   );
-  const others = setupView(setupRead([setupLine("image", "yellow", "imageMissing")]), false, true);
+  const others = setupView(setupRead([setupLine("image", "yellow", "imageMissing")]), LISTED, false, true);
   assert.equal(others.rows[0]?.setUpBoxMode, null, "a setup under way gives no other line its button");
   assert.equal(
     row("boxModeOn", "green", true)?.setUpBoxMode,
@@ -2279,7 +2389,7 @@ test("the setup checklist: the box mode line has Set Up Box Mode while the daemo
 
 test("the setup checklist: the box mode line names the provider whose ID the setup does not take, after its sentence", () => {
   const line: SetupLine = { ...setupLine("boxMode", "yellow", "boxModeUnknownProvider"), provider: "acp:my agent" };
-  const row = setupView(setupRead([line]), false).rows[0];
+  const row = setupView(setupRead([line]), LISTED, false).rows[0];
   assert.equal(row?.sentence, `${SETUP_SENTENCES.boxModeUnknownProvider} ${BOX_TEXTS.setup.provider("acp:my agent")}`);
   assert.match(row?.sentence ?? "", /acp:my agent/);
   assert.equal(row?.setUpBoxMode, null);
@@ -2290,7 +2400,7 @@ test("B106: the setup checklist: the box mode line names the variable whose valu
     ...setupLine("boxMode", "yellow", "boxModeOwnFileRefused"),
     variable: "AGENTBOX_BOX_CLAUDE_SETTINGS",
   };
-  const row = setupView(setupRead([line]), false).rows[0];
+  const row = setupView(setupRead([line]), LISTED, false).rows[0];
   assert.equal(
     row?.sentence,
     `${SETUP_SENTENCES.boxModeOwnFileRefused} ${BOX_TEXTS.setup.variable("AGENTBOX_BOX_CLAUDE_SETTINGS")}`,

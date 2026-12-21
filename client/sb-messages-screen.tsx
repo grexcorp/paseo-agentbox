@@ -52,6 +52,7 @@ import {
   MESSAGES_TEXTS,
   JOB_PILL_WORDS,
   jobCardView,
+  messagesSwitchView,
   tokenView,
   type CheckItem,
   type CheckJump,
@@ -179,6 +180,7 @@ function Messages({ theme }: PluginSurfaceProps) {
 
   const phase = phaseView(values, reads.status);
   const card = jobCardView(values, reads.status);
+  const toggle = messagesSwitchView(values, reads.status);
   const items = checklist(values, reads);
   const locked = writing || !phase.settingsWritable;
 
@@ -189,11 +191,11 @@ function Messages({ theme }: PluginSurfaceProps) {
       <AttentionCard theme={theme} lines="strong" tone="neutral">
         <LineRow
           label={MESSAGES_TEXTS.switch.label}
-          hint={phase.locked ?? (values.stage2Enabled ? MESSAGES_TEXTS.switch.on : MESSAGES_TEXTS.switch.off)}
+          hint={toggle.hint}
           theme={theme}
           end={
             <Switch
-              value={values.stage2Enabled}
+              value={toggle.on}
               disabled={locked}
               accessibilityLabel={MESSAGES_TEXTS.switch.label}
               trackColor={{ true: theme.colors.accent }}
