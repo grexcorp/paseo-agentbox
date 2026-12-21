@@ -6,9 +6,8 @@ import { canAddProject, MAX_PROJECTS, projectRecord, type Changed } from "./sett
 
 /**
  * Claude accounts: which account agents use, where the plugin checks each account's usage, and
- * whether it moves agents off an account at its limit. A settings document of its own, so an
- * older plugin version neither reads nor rewrites it. Plain JSON sent to every client: names,
- * dates and an address, never a token.
+ * whether it moves agents off an account at its limit. A settings document of its own. Plain JSON
+ * sent to every client: names, dates and an address, never a token.
  */
 
 /** The most characters of an account's name. */
