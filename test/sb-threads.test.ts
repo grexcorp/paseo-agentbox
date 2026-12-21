@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { setTokenRpc, threadsRpc } from "../shared/switchboard/rpc";
 import { wallAt, type FakeProject } from "./switchboard/harness";
 import { TOKEN, addAgent, badgeOf, clock, send, start, startOnFreePort } from "./switchboard/stage2";
+import { putRecord, recordIn, withRecord } from "./switchboard/thread-record";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -18,7 +19,6 @@ const A_TO_B = {
   model: "opus",
   mode: "plan",
 };
-const RECORD = "switchboard/thread";
 const DAY = 24 * 60 * 60 * 1000;
 
 async function ready(t: TestContext) {
@@ -142,14 +142,14 @@ test("a project Paseo no longer lists is named by its ID only", async (t) => {
 test("only agents whose thread record verifies for them are listed: none, an edited or a copied record list nothing", async (t) => {
   const { host, thread, threads } = await ready(t);
   const holder = await thread();
-  const record = structuredClone(host.agents.get(holder)!.metadata[RECORD]) as Record<string, unknown>;
+  const record = structuredClone(recordIn(host.agents.get(holder)!.metadata)) as Record<string, unknown>;
   addAgent(
     host,
     "agent-2",
     { id: BETA.projectId, name: BETA.name },
-    { metadata: { [RECORD]: structuredClone(record) as never } },
+    { metadata: withRecord(structuredClone(record) as never) },
   );
-  host.agents.get(holder)!.metadata[RECORD] = { ...record, replies: 0, toProject: ALPHA.projectId } as never;
+  putRecord(host.agents.get(holder)!.metadata, { ...record, replies: 0, toProject: ALPHA.projectId });
   assert.deepEqual(await threads(), []);
 });
 

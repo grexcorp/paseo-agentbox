@@ -130,7 +130,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     keysOpened.then((value) =>
       value === null
         ? null
-        : ThreadState.open(deps.data).catch((error: unknown) => {
+        : ThreadState.open(deps.data, value).catch((error: unknown) => {
             log(partText.threadsUnusable(error));
             return null;
           }),
@@ -315,7 +315,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   rpc(threadsRpc, "agentsUnlisted", async (_input, { reads }) => {
     const [opened, counts] = await Promise.all([keys, threads]);
     if (opened === null || counts === null) throw rpcError.storeUnusable();
-    return { threads: await readThreads(reads, opened.secret, counts, now()) };
+    return { threads: await readThreads(reads, counts, now()) };
   });
 
   rpc(schedulesRpc, "notAnswered", async (_input, { reads }) => {

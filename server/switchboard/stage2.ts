@@ -314,7 +314,6 @@ export function createStage2(deps: Stage2Deps) {
       try {
         const done = {
           reads,
-          secret: () => keys?.secret ?? null,
           threads: () => threads,
           stopped,
           active: deps.active,

@@ -9,6 +9,7 @@ import { setTokenRpc } from "../shared/switchboard/rpc";
 import type { PartOptions } from "./switchboard/harness";
 import type { FakeProject, Host } from "./switchboard/harness";
 import { TOKEN, addAgent, badgeOf, duringCreate, send, start, startOnFreePort, waitFor } from "./switchboard/stage2";
+import { recordIn, withRecord, writesRecord } from "./switchboard/thread-record";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -19,7 +20,6 @@ const A_TO_B = {
   model: "opus",
   mode: "plan",
 };
-const RECORD = "switchboard/thread";
 /** The time limit for Paseo calls in these tests. */
 const LIMIT_MS = 50;
 
@@ -169,7 +169,7 @@ test("SX7: an agent left open at the stop after its thread record was written ca
       ...inner,
       setMetadata: async (patch: Parameters<typeof inner.setMetadata>[0]) => {
         await inner.setMetadata(patch);
-        if ((patch as Record<string, unknown>)[RECORD]) first.part.stop.begin();
+        if (writesRecord(patch)) first.part.stop.begin();
       },
     };
   };
@@ -198,7 +198,7 @@ test("SX7: an agent left open at the stop before its thread record was written c
   await waitFor(() => host.logs.slice(before).some((line) => line.includes("created-1")), "the request's log line");
   const agent = host.agents.get("created-1")!;
   assert.equal(agent.archivedAt, null, "left open");
-  assert.equal(agent.metadata[RECORD], undefined, "no record");
+  assert.equal(recordIn(agent.metadata), undefined, "no record");
   await first.stop();
   const again = await ready(t, {}, host);
   const logged = host.logs.length;
@@ -306,5 +306,5 @@ test("the record is removed before the agent is archived", async (t) => {
   const steps = host.calls
     .filter((c) => c.id === "created-1" && (c.op === "agent.archive" || c.op === "agent.setMetadata"))
     .map((c) => (c.op === "agent.archive" ? "archive" : c.arg));
-  assert.deepEqual(steps.slice(1), [{ [RECORD]: null }, "archive"]);
+  assert.deepEqual(steps.slice(1), [withRecord(null), "archive"]);
 });

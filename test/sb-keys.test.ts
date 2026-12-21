@@ -1,7 +1,8 @@
 // The Switchboard part's keys (`server/switchboard/keys.ts`): the secret and the token hash on files written
-// through `DataFolder`, and every signature made with the secret. The fixed vectors below were computed once
-// with Switchboard's own code (`server/badge.ts`, `server/thread.ts`, `server/agent-schedules.ts`) and are the
-// compatibility contract: agents that run during the switch keep their badges, thread records and marks.
+// through `DataFolder`, and the badges and marks signed with the secret (thread records: `sb-thread-state.test.ts`).
+// The fixed vectors below were computed once with Switchboard's own code (`server/badge.ts`,
+// `server/agent-schedules.ts`) and are the compatibility contract: agents that run during the switch keep their badges
+// and marks.
 // Never change a vector to match the code.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -36,12 +37,9 @@ import {
   badgeMatches,
   canMark,
   newMark,
-  sealThread,
   sha256,
   signature,
   tokenMatches,
-  verifyThread,
-  type ThreadFields,
 } from "../server/switchboard/keys";
 import { KeyFolder } from "../server/switchboard/key-folder";
 import { allowed } from "./switchboard/harness";
@@ -79,67 +77,6 @@ test("a badge is the HMAC-SHA256 of the badge tag and the agent ID, as Switchboa
     assert.equal(badgeFor({ secret }, agentId), badge, `badge of ${JSON.stringify(agentId)}`);
     assert.equal(badgeMatches({ secret }, agentId, badge), true);
   }
-});
-
-const THREAD: ThreadFields = {
-  v: 1,
-  fromAgent: "agent-from",
-  fromProject: "prj_0123456789abcdef",
-  toProject: "prj_fedcba9876543210",
-  created: "2026-12-13T10:00:00.000Z",
-  replies: 2,
-};
-const SEALED_OPEN =
-  '{"v":1,"fromAgent":"agent-from","fromProject":"prj_0123456789abcdef","toProject":"prj_fedcba9876543210",' +
-  '"created":"2026-12-13T10:00:00.000Z","replies":2,"mac":"23887618425ed431eb3a4e866aad13876278af89628ad328c6f9e8010c98cd43"}';
-const SEALED_DONE =
-  '{"v":1,"fromAgent":"agent-from","fromProject":"prj_0123456789abcdef","toProject":"prj_fedcba9876543210",' +
-  '"created":"2026-12-13T10:00:00.000Z","replies":2,"done":true,"mac":"b890330bc7f7bb6622994df83abb999613dd9feb9a1e27874aec8098177e9901"}';
-const SEALED_ZERO =
-  '{"v":1,"fromAgent":"agent-from","fromProject":"prj_0123456789abcdef","toProject":"prj_fedcba9876543210",' +
-  '"created":"2026-12-13T10:00:00.000Z","replies":0,"mac":"8cb81496f4ddd76a99bf84ac07f7297958c3e9e01709760752a22e48d913aa9e"}';
-
-test("a thread record is sealed as Switchboard sealed it: same keys in the same order, same MAC, done appended", () => {
-  assert.equal(JSON.stringify(sealThread(SECRET_A, "agent-holder", THREAD)), SEALED_OPEN);
-  assert.equal(JSON.stringify(sealThread(SECRET_A, "agent-holder", { ...THREAD, done: true })), SEALED_DONE);
-  assert.equal(JSON.stringify(sealThread(SECRET_B, "agent-holder", { ...THREAD, replies: 0 })), SEALED_ZERO);
-  // Fields beyond the record's, or in another order, change nothing.
-  const reordered = {
-    replies: 2,
-    created: THREAD.created,
-    toProject: THREAD.toProject,
-    fromProject: THREAD.fromProject,
-    fromAgent: "agent-from",
-    v: 1,
-    extra: "x",
-  };
-  assert.equal(JSON.stringify(sealThread(SECRET_A, "agent-holder", reordered as ThreadFields)), SEALED_OPEN);
-});
-
-test("a record Switchboard sealed verifies; edited, copied to another agent or signed with another secret it does not", () => {
-  for (const sealed of [SEALED_OPEN, SEALED_DONE])
-    assert.deepEqual(verifyThread(SECRET_A, "agent-holder", JSON.parse(sealed)), JSON.parse(sealed));
-  assert.deepEqual(verifyThread(SECRET_B, "agent-holder", JSON.parse(SEALED_ZERO)), JSON.parse(SEALED_ZERO));
-  const open = JSON.parse(SEALED_OPEN) as Record<string, unknown>;
-  const refused: Array<[string, unknown, Buffer, string]> = [
-    ["another holder", open, SECRET_A, "agent-other"],
-    ["another secret", open, SECRET_B, "agent-holder"],
-    ["replies changed", { ...open, replies: 3 }, SECRET_A, "agent-holder"],
-    ["done added", { ...open, done: true }, SECRET_A, "agent-holder"],
-    ["done removed", { ...(JSON.parse(SEALED_DONE) as object), done: undefined }, SECRET_A, "agent-holder"],
-    ["done false", { ...(JSON.parse(SEALED_DONE) as object), done: false }, SECRET_A, "agent-holder"],
-    ["replies past the limit", { ...open, replies: 6 }, SECRET_A, "agent-holder"],
-    ["replies not whole", { ...open, replies: 1.5 }, SECRET_A, "agent-holder"],
-    ["MAC in upper case", { ...open, mac: String(open.mac).toUpperCase() }, SECRET_A, "agent-holder"],
-    ["MAC too short", { ...open, mac: String(open.mac).slice(2) }, SECRET_A, "agent-holder"],
-    ["MAC too long", { ...open, mac: `${String(open.mac)}00` }, SECRET_A, "agent-holder"],
-    ["other version", { ...open, v: 2 }, SECRET_A, "agent-holder"],
-    ["empty sender", { ...open, fromAgent: "" }, SECRET_A, "agent-holder"],
-    ["an array", [open], SECRET_A, "agent-holder"],
-    ["null", null, SECRET_A, "agent-holder"],
-    ["a string", SEALED_OPEN, SECRET_A, "agent-holder"],
-  ];
-  for (const [what, value, secret, holder] of refused) assert.equal(verifyThread(secret, holder, value), null, what);
 });
 
 const MARKS = [
@@ -257,7 +194,6 @@ test("badges and tokens of any length compare in constant time, without an excep
       );
     }
     compared.length = 0;
-    assert.notEqual(verifyThread(SECRET_A, "agent-holder", JSON.parse(SEALED_OPEN)), null);
     assert.notEqual(
       agentScheduleOf(
         SECRET_A,
@@ -265,14 +201,7 @@ test("badges and tokens of any length compare in constant time, without an excep
       ),
       null,
     );
-    assert.deepEqual(
-      compared,
-      [
-        [32, 32],
-        [16, 16],
-      ],
-      "thread MAC and mark signature compared through timingSafeEqual",
-    );
+    assert.deepEqual(compared, [[16, 16]], "mark signature compared through timingSafeEqual");
   } finally {
     crypto.timingSafeEqual = original;
     syncBuiltinESMExports();
