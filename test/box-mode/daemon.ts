@@ -1,11 +1,11 @@
 // The setup the box mode tests share (test/box-mode/*.test.ts): a real rootless Podman box, the real Paseo daemon
 // (@getpaseo/cli) started by the plugin's starter (box-mode/paseo-daemon.sh), and Paseo's own client
-// (@getpaseo/client) connected to it. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+// (@getpaseo/client) connected to it. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 //
 // Layout under one temporary folder, all owned by the box's on-disk uid except `base` itself:
 //   projects/p1   data root 1, the project the box works in (mounted into the box at /projects)
 //   worktrees     data root 2, Paseo's worktrees (`worktrees.root` of the daemon's config; mounted at /worktrees)
-//   home          PASEO_HOME of the daemon
+//   home          PASEO_HOME of the daemon, not under `base` but a short folder of its own (`homeFolder`)
 //   outside       a folder the box's uid may write, outside every data root: no write may ever land here
 //   box-homes     data root 3, the built-in boxes' homes (`--box-homes`); with `Setup.boxHome` one of them is mounted
 //                 into the box at its home, as the plugin's built-in boxes have it
@@ -174,6 +174,24 @@ export function daemonPids(home: string): string[] {
   });
 }
 
+/**
+ * Room Paseo's terminal worker needs under PASEO_HOME for its socket, `terminal-worker/sock/tw-<16 hex>-<pid, up to 7
+ * digits>-<uuid>.sock`, within a socket path's 107 bytes. With a longer PASEO_HOME Paseo falls back to
+ * `/tmp/paseo-<uid>`, a folder a run before (or the host user, whose uid can be the daemon's in its namespace) may
+ * already own: each run of these tests must work on its own, so it never takes that fallback.
+ */
+const TERMINAL_SOCKET_BYTES = "/terminal-worker/sock/tw-".length + 16 + 1 + 7 + 1 + 36 + ".sock".length;
+
+/** A PASEO_HOME short enough for the terminal worker's socket, whatever the test's `name`. */
+function homeFolder(): string {
+  const home = mkdtempSync(join(tmpdir(), "h"));
+  assert.ok(
+    Buffer.byteLength(home) + TERMINAL_SOCKET_BYTES <= 107,
+    `PASEO_HOME ${home} leaves Paseo's terminal worker no room for its socket: set TMPDIR to a shorter folder`,
+  );
+  return home;
+}
+
 /** Makes the layout, starts the box and the daemon, and connects. `name` tells this file's box and folder apart. */
 export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<BoxDaemon> {
   // The starter is what box mode builds: without it nothing below can run.
@@ -189,8 +207,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const worktrees = join(base, "worktrees");
   const outside = join(base, "outside");
   const boxHomes = join(base, "box-homes");
-  const home = join(base, "home");
-  for (const dir of [project, worktrees, outside, boxHomes, home]) mkdirSync(dir, { recursive: true });
+  const home = homeFolder();
+  for (const dir of [project, worktrees, outside, boxHomes]) mkdirSync(dir, { recursive: true });
   if (setup.boxHome !== undefined) mkdirSync(join(boxHomes, setup.boxHome));
   const socket = moved?.socket ?? join(base, "podman.sock");
   const layout: Layout = { base, projects, project, worktrees, outside, boxHomes, home, socket };
@@ -260,7 +278,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     daemon?.kill("SIGTERM");
     service?.kill("SIGTERM");
     spawnSync("podman", ["rm", "-f", "-t", "0", box]);
-    spawnSync("podman", ["unshare", "rm", "-rf", base]);
+    spawnSync("podman", ["unshare", "rm", "-rf", base, home]);
   };
   try {
     setup.box?.(inBox, layout);

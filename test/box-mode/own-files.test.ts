@@ -6,7 +6,7 @@
 // cannot write its managed settings. The image of this plugin version is a small stand-in under a tag of this test's
 // own, put in place of `BOX_IMAGE` in each argv the plugin makes (as seccomp.test.ts does), so the plugin's own build
 // does not run and the tests beside it that borrow `BOX_IMAGE` (own-starter.test.ts) keep theirs. Fails, never
-// skips, without Podman. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+// skips, without Podman. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";

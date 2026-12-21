@@ -1,8 +1,8 @@
-// Box mode (box-mode/paseo-daemon.sh): the real Paseo daemon (@getpaseo/cli), started by the plugin's starter,
-// spoken to with Paseo's own client (@getpaseo/client), against a real rootless Podman box (test/box-mode/daemon.ts
-// has the setup and its layout); and the host user's `paseo` through box-mode/paseo-cli.sh against that daemon. Not part of `npm test` (it needs Podman, user namespaces, `nosymfollow`, Landlock and
-// setpriv >= 2.40): `npm run test:box-mode`, and CI's job `box-mode` on every pull request. A missing kernel feature
-// fails the run, it never skips it.
+// Box mode (box-mode/paseo-daemon.sh): the real Paseo daemon (@getpaseo/cli), started by the plugin's starter, spoken
+// to with Paseo's own client (@getpaseo/client), against a real rootless Podman box (test/box-mode/daemon.ts has the
+// setup and its layout); and the host user's `paseo` through box-mode/paseo-cli.sh against that daemon. Not part of
+// `npm test` (it needs Podman, user namespaces, `nosymfollow`, Landlock and setpriv >= 2.40): `npm run test:box-mode`,
+// and CI's job `box-mode-tests` on every pull request. A missing kernel feature fails the run, it never skips it.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

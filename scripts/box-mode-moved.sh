@@ -1,5 +1,5 @@
 #!/bin/sh
-# The box mode tests of PN01 to PN05 on a host box mode's setup moved (CI's job box-mode, after `npm run test:box-mode`):
+# The box mode tests of PN01 to PN05 on a host box mode's setup moved (CI's job box-mode-moved):
 # test/box-mode/moved-on.ts runs `setup.sh on`, the tests run with what it installed (test/box-mode/daemon.ts), and
 # test/box-mode/moved-off.ts runs `setup.sh off` and starts the old daemon as it was. Needs Podman, a systemd user
 # manager and the npm registry, as test/box-mode/setup.test.ts.

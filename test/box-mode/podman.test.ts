@@ -1,7 +1,7 @@
 // Box mode (box-mode/paseo-daemon.sh): Podman over the host user's API socket. The starter hands the socket to the
 // box's uid alone and names it in CONTAINER_HOST for the daemon and its children, so a terminal of the app enters the
 // project's box: the real daemon, Paseo's own client and a real rootless Podman box (setup in test/box-mode/daemon.ts).
-// Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+// Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

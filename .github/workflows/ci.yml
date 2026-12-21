@@ -4,9 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The merge queue's runs: every job of a pull request runs there too, under
-  # the same name.
-  merge_group:
   # Every night, for the stress job (new seeds find failures without any change) and the job paseo-upstream only.
   schedule:
     - cron: "17 3 * * *"
@@ -95,13 +92,24 @@ jobs:
   # push, never skipped: a runner without a kernel feature box mode needs, or without user namespaces in a box, fails
   # it. The label stays ubuntu-26.04 (util-linux 2.40 or later for setpriv's Landlock),
   # not ubuntu-latest, so a move of latest does not change this job unseen.
+  # Two jobs side by side, each a required check under its own name: box-mode-tests runs `npm run test:box-mode`;
+  # box-mode-moved runs the box mode tests of PN01 to PN05 again, on a host box mode's setup moved into box mode
+  # (setup.sh on), then setup.sh off and the old daemon's start as it was (scripts/box-mode-moved.sh). Each is about
+  # 4 minutes on a pull request (in box-mode-tests most of it the 3 minutes of the git test's fetch rounds); the run
+  # names each test's time in one notice annotation (scripts/gh-durations.mjs).
   box-mode:
     if: github.event_name != 'schedule'
+    name: ${{ matrix.check }}
     runs-on: ubuntu-26.04
-    # About 4 minutes on a pull request, most of it the 3 minutes of the git test's fetch rounds, and as long again for
-    # the same tests on a host setup.sh moved; the run names each test's time in one notice annotation
-    # (scripts/gh-durations.mjs).
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: box-mode-tests
+            script: test:box-mode
+          - check: box-mode-moved
+            script: test:box-mode:moved
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,31 +144,31 @@ jobs:
           echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
           XDG_RUNTIME_DIR="$runtime" systemctl --user show-environment > /dev/null
-      - run: npm run test:box-mode 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
-        shell: bash -o pipefail {0}
-      # The box mode tests of PN01 to PN05 again, on a host box mode's setup moved into box mode (setup.sh on), then
-      # setup.sh off and the old daemon's start as it was (scripts/box-mode-moved.sh).
-      - run: npm run test:box-mode:moved 2>&1 | tee -a "$RUNNER_TEMP/box-mode.log"
+      - run: npm run "$SCRIPT" 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
         shell: bash -o pipefail {0}
         env:
+          SCRIPT: ${{ matrix.script }}
+          # Read by box-mode-moved only (scripts/box-mode-moved.sh).
           BOX_MODE_MOVE_STATE: ${{ runner.temp }}/box-mode-moved.json
       # The job log cannot be read everywhere the checks API can: the run's last lines as one annotation.
       - name: The end of a failed run, as an annotation
         if: failure()
+        env:
+          CHECK: ${{ matrix.check }}
         run: |
           tail -n 80 "$RUNNER_TEMP/box-mode.log" | node -e '
             let text = "";
             process.stdin.on("data", (chunk) => (text += chunk));
             process.stdin.on("end", () => {
               const data = text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
-              console.log(`::error title=box-mode run, last lines::${data}`);
+              console.log(`::error title=${process.env.CHECK} run, last lines::${data}`);
             });'
 
   # Box mode's patch (box-mode/apply-patch.mjs) against Paseo's newest stable release and newest nightly, every night
   # only: an early warning that an update would be refused, since the starter starts only a Paseo whose patched
-  # allocator box-mode/allocator-sha256.txt lists. A warning, not a gate: it never runs on a pull request or in the
-  # merge queue. A red run names the version and the cause in an annotation; what to do then:
-  # .claude/skills/upstream-watch/SKILL.md, "Keeping it current".
+  # allocator box-mode/allocator-sha256.txt lists. A warning, not a gate: it never runs on a pull request. A red run
+  # names the version and the cause in an annotation; what to do then: .claude/skills/upstream-watch/SKILL.md, "Keeping
+  # it current".
   paseo-upstream:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-26.04
@@ -193,7 +201,7 @@ jobs:
             "@getpaseo/client@$version" "@getpaseo/plugin@$version"
       - name: The patch fits, the patched allocator is allowed
         run: node scripts/paseo-patch-check.mjs node_modules/@getpaseo/server
-      # As in the job box-mode: the box's uid must reach the checkout's node_modules.
+      # As in the box mode jobs: the box's uid must reach the checkout's node_modules.
       - name: Let the box's uid reach the checkout
         run: chmod o+x "$HOME"
       - name: The patch's tests against it
@@ -209,8 +217,7 @@ jobs:
 
   # The whole suite three times, each round with a new seed: CONTRIBUTING.md (top) says why and where the seed
   # comes from; docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure.
-  # Not on pull requests nor in the merge queue: a red round there is rarely the pull request's fault, and every
-  # merge would wait for it.
+  # Not on pull requests: a red round there is rarely the pull request's fault, and every merge would wait for it.
   # It runs on each push to main and every night; CONTRIBUTING.md says what a red run on main becomes.
   stress:
     if: github.event_name == 'push' || github.event_name == 'schedule'

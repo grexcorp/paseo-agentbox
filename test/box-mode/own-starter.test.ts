@@ -5,7 +5,7 @@
 // the plugin's own build (10 to 20 minutes) does not run, and the stand-in agent (fake-acp-agent.mjs) runs with the
 // box's node. The project folder is mounted on its own path, so the
 // agent's command and every folder are the same inside and outside. Not part of `npm test`: `npm run test:box-mode`,
-// and CI's job `box-mode`.
+// and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

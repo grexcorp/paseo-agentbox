@@ -17,8 +17,8 @@ The daemon itself, in a real rootless Podman box and spoken to with Paseo's own 
 `test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`
 and `test/box-mode/paseo-update.test.ts`
 (setup in
-`test/box-mode/daemon.ts`): they run in CI's job `box-mode` and with `npm run test:box-mode`, not in `npm test`; the
-first six run there a second time on a host box mode's setup moved (BM24).
+`test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
+the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
 The starter's checks before anything starts, with stand-ins for `setpriv`, `podman` and the kernel's files, in
 `test/box-mode-starter.test.ts`; the git wrapper with stand-ins for `setpriv` and git in
 `test/box-mode-git-wrapper.test.ts`. The host user's `paseo` through the wrapper, with stand-ins for `podman`,

@@ -2,7 +2,7 @@
 // of the host user, made so with `podman unshare chown`, no root needed) could be rewritten by a box and so reach every
 // box. Box mode's starter refuses each with exit 78 before the daemon starts (`box-mode/paseo-daemon.sh`), and the
 // plugin outside box mode refuses it before any use (`server/own-files.ts`). Not part of `npm test`:
-// `npm run test:box-mode`, and CI's job `box-mode`.
+// `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

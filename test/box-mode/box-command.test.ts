@@ -1,7 +1,7 @@
 // Box mode (box-mode/paseo-daemon.sh): the box command reaches the daemon only as the starter's argument
 // `--box-command`, checked by the starter, since the daemon's environment is set anew. The real daemon and a real
 // rootless Podman box (setup in test/box-mode/daemon.ts). Not part of `npm test`: `npm run test:box-mode`, and CI's
-// job `box-mode`.
+// job `box-mode-tests`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";

@@ -1,7 +1,8 @@
 // Box mode's setup (box-mode/setup.sh) on a real host (test/box-mode/host.ts): a Paseo installed as the test's user
 // with npm -g, its daemon run by a user unit of the test's user (the old unit), moved into box mode and back with
 // systemd user units and a real rootless Podman. Checks what the daemon does through Paseo's own client
-// (@getpaseo/client), as the user would. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode`.
+// (@getpaseo/client), as the user would. Not part of `npm test`: `npm run test:box-mode`, and CI's job
+// `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
