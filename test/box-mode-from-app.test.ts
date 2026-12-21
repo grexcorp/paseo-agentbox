@@ -193,7 +193,7 @@ test("the setup's argv: the first value missing instead, a relative path counted
     setupPlan(planFacts({ daemonEnv: without(BOX_MODE_STARTER_VAR), boxCommand: "/usr/local/bin/box" })),
     { ok: false, missing: "starter" },
   );
-  // A box command named but refused (here not absolute) still is the host's way: no setup, and the line names it.
+  // A box command named but refused (here not absolute) is named, also without a starter: setting one would not help.
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: without(BOX_MODE_STARTER_VAR), refusedBoxCommand: "bin/box" })), {
     ok: false,
     missing: "boxCommand",
