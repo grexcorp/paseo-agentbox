@@ -441,7 +441,8 @@ as the host user with its data.
   provider's command; off puts everything back", "setup: a --box-command without --box-starter refuses with its
   sentence, nothing changed", "setup B94: on without --box-starter refuses with its sentence, nothing changed, when
   the daemon's PATH holds no podman", "setup B94: on without --box-starter checks as the boxes' user the podman the
-  daemon finds, not the host user's", "setup: on twice changes nothing the second time; off puts everything back, and off twice
+  daemon finds, not the host user's", "setup B94: on without --box-starter looks for podman on the PATH of the node the
+  daemon finds, also when node is a link to a file of another name", "setup: on twice changes nothing the second time; off puts everything back, and off twice
   changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
   refuses with its sentence, nothing changed", "setup: an old unit that runs more than the daemon (a process manager

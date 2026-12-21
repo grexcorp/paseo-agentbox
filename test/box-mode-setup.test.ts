@@ -368,6 +368,20 @@ test("setup B94: on without --box-starter refuses with its sentence, nothing cha
   assert.equal(starter.status, 0, starter.stderr);
 });
 
+test("setup B94: on without --box-starter looks for podman on the PATH of the node the daemon finds, also when node is a link to a file of another name", () => {
+  const m = machine();
+  const { setup: script, hostPodman } = podmanOffDaemonPath(m, false);
+  // node a link to node-22: the unit's PATH starts with node-22's folder, which holds no `node`, so the daemon finds
+  // the link beside podman, and that folder goes on the daemon's PATH.
+  const optNode = join(m.dir, "opt-node");
+  mkdirSync(optNode);
+  cpSync(join(m.dir, "stand-ins", "node"), join(optNode, "node-22"));
+  rmSync(join(m.dir, "stand-ins", "node"));
+  symlinkSync(join(optNode, "node-22"), join(dirname(hostPodman), "node"));
+  const r = spawnSync(script, onArgsBuiltIn(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test("setup B94: on without --box-starter checks as the boxes' user the podman the daemon finds, not the host user's", () => {
   const m = machine();
   const { setup: script, hostPodman, system } = podmanOffDaemonPath(m, true);

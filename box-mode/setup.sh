@@ -262,6 +262,8 @@ STAT
   done
   node=$(readlink -f -- "$(command -v node)")
   podman=$(readlink -f -- "$(command -v podman)")
+  # The PATH of the daemon's unit, where paseo-daemon.sh looks up the node whose folder goes on the daemon's PATH.
+  unit_path=$(dirname "$node"):$(dirname "$podman"):/usr/local/bin:/usr/bin:/bin
   # The paths found here go into the units and the state file as well: the same plain characters.
   for path in "$node" "$podman"; do
     case "$path" in
@@ -395,7 +397,7 @@ STAT
   # check that would leave box mode starting nothing. The podman found is the one the boxes' user must read below.
   daemon_podman=
   if [ -z "$box_starter" ]; then
-    daemon_path=$(box_daemon_path "$lib/box-mode" "$node" "$paseo")
+    daemon_path=$(box_daemon_path "$lib/box-mode" "$(PATH=$unit_path command -v node)" "$paseo")
     set -f
     old_ifs=$IFS
     IFS=:
@@ -630,7 +632,7 @@ STAT
     starter_line="/^Environment=AGENT_VAULT_BOX_STARTER=/d"
   fi
   sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "$starter_line" \
-    -e "s|@PATH@|$(dirname "$node"):$(dirname "$podman"):/usr/local/bin:/usr/bin:/bin|g" \
+    -e "s|@PATH@|$unit_path|g" \
     "$here/paseo-box-daemon.service" >"$units/$DAEMON_UNIT"
   systemctl --user daemon-reload
 
