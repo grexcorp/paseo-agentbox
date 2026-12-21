@@ -1957,13 +1957,14 @@ test("review 3: a start that runs out of time during its workspace lookup does n
   mock.now = () => now;
   const { h, stop } = start(
     { defaultServices: ["test-b"], sessionTtlHours: 24 },
-    { time: wallAt(() => new Date(now)), hookBudgetMs: 200 },
+    // In built-in mode a start runs the Podman stand-in too: a budget that holds under load, a lookup past it.
+    { time: wallAt(() => new Date(now)), hookBudgetMs: 1500 },
   );
   h.workspaces.set("ws-slow", workspace("ws-slow", "prj-a", "Alpha"));
   const ref = h.paseo.workspaces.ref;
   (h.paseo.workspaces as any).ref = (id: string) => {
     const r = ref(id);
-    return id === "ws-slow" ? { ...r, refresh: async () => (await settle(400), r.refresh()) } : r;
+    return id === "ws-slow" ? { ...r, refresh: async () => (await settle(3000), r.refresh()) } : r;
   };
   await settle();
   const first = await h.runHook("agent.open.before", { request: openIn() });
@@ -1973,7 +1974,7 @@ test("review 3: a start that runs out of time during its workspace lookup does n
     sessionOf(await h.runHook("agent.open.before", { request: openIn({ agentId: "slow", workspaceId: "ws-slow" }) })),
     undefined,
   );
-  await settle(400);
+  await settle(3000);
   await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
   await settle(150);
   const renewed = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });

@@ -147,7 +147,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
   in client/ is in Title Case, and each can be followed to its text", "L6: the toggle check finds each toggle's open
   word: on its state, from LearnMore, and in a Paseo settings row", "L6: the toggle check finds a toggle without
   expanded, an inverted one, one on another state, and RowNotice's open word", "L6: every disclosure toggle says Less
-  while open, checked in each screen: Boxes' More and Advanced, Scheduled runs' More, Messages' More and Advanced, the
+  while open, checked in each screen: Boxes' More, Scheduled runs' More, Messages' More and Advanced, the
   Connections sheet's Details and its text too"
 - in `test/boxes.view.test.ts`: "B19: while a job runs its row shows the job's word with a spinner, and nothing else can
   be started there"
@@ -282,7 +282,7 @@ hairlines and card radii stay.
 
 ### L11
 
-Five places move softly, nothing else: a Boxes row's More and the Advanced inside it, an own group of the Boxes tab,
+Four places move softly, nothing else: a Boxes row's More, an own group of the Boxes tab,
 More at Connection settings in the Agent Vault tab, and on the Connections map a node's highlight, the dimming of the
 others and each line's strength. Dialogs, the sheet, the folding sections of Scheduled runs and the threads screen
 change at once.
@@ -305,7 +305,7 @@ closing ends without a jump and nothing above the part moves.
   move ends exactly at its target, and a part at rest is drawn as without a move: open free, closed not there", "L11: a
   second click during a move turns it back from where it stands, at the same speed, and it ends at its target"
 - in `test/look.test.ts`: "L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length
-  and curve, and Reduce Motion turns it off", "L11: a Boxes row's More and its Advanced open and close as a SoftPart, not at once", "L11: an
+  and curve, and Reduce Motion turns it off", "L11: a Boxes row's More opens and closes as a SoftPart, not at once", "L11: an
   own group of the Boxes tab opens and closes softly, the folding
   sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings open and
   close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
