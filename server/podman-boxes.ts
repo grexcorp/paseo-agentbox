@@ -2,6 +2,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import { previewAddress } from "../shared/boxes";
+import { DEFAULT_PREVIEW_BASE, type PreviewBase, previewBase } from "../shared/preview-base";
 import type { BoxCommandArgv } from "./box-command";
 import { BOX_IMAGE, boxImageName, IMAGE_EXISTS_ARGV, OWN_CONTAINERFILE_NAME, podmanImageArgv } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
@@ -78,6 +79,24 @@ export const DATA_ROOTS_VAR = "BOX_MODE_GIT_ROOTS";
 /** The box homes' folder as box mode's starter names it, or null outside box mode. Pure. */
 export function boxHomesFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
   return daemonEnv[BOX_HOMES_VAR] || null;
+}
+
+/**
+ * The daemon variable that names the base of built-in boxes' preview addresses (`shared/preview-base.ts`): box mode's
+ * starter sets it from `--preview-base`, another daemon from its own environment; never a setting of the app.
+ */
+export const PREVIEW_BASE_VAR = "AGENT_VAULT_PREVIEW_BASE";
+
+/**
+ * The base of built-in boxes' preview addresses: `PREVIEW_BASE_VAR` when `previewBase` takes it, else
+ * `DEFAULT_PREVIEW_BASE`; `refused` when the variable is set to one it does not take (the plugin logs that once at its
+ * start). Pure.
+ */
+export function previewBaseIn(daemonEnv: NodeJS.ProcessEnv): { base: PreviewBase; refused: boolean } {
+  const value = daemonEnv[PREVIEW_BASE_VAR];
+  if (value === undefined || value === "") return { base: DEFAULT_PREVIEW_BASE, refused: false };
+  const base = previewBase(value);
+  return base === null ? { base: DEFAULT_PREVIEW_BASE, refused: true } : { base, refused: false };
 }
 
 /** Box mode's data roots, as its starter names them; none outside box mode. Pure. */
@@ -207,6 +226,11 @@ export interface BoxSetup {
    */
   readOnly: readonly ReadOnlyMount[];
   port: number;
+  /**
+   * The base of the box's `PREVIEW_URL` (`previewBaseIn`): an address at which the host itself forwards the port,
+   * published only on 127.0.0.1 whatever the base.
+   */
+  previewBase: PreviewBase;
   /** The box's seccomp profile as `server/box-seccomp.ts` wrote it; every box runs with it (B31). */
   seccomp: SeccompProfilePath;
   /** The image the box starts from: `BOX_IMAGE`, or the own image built on it (`ownImageName`). */
@@ -215,7 +239,7 @@ export interface BoxSetup {
 
 /** Podman's argv that creates and starts the box `setup` names, from its image. Pure. */
 export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
-  const { name, project, worktrees, home, readOnly, port, seccomp, image } = setup;
+  const { name, project, worktrees, home, readOnly, port, previewBase: base, seccomp, image } = setup;
   if (!boxImageName(image)) throw new Error("not a box image");
   const paths = [
     ...(project === null ? [] : [project]),
@@ -225,7 +249,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     ...readOnly.flatMap(({ source, target }) => [source, target]),
   ];
   for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
-  if (previewAddress(port) === null) throw new Error("not a preview port");
+  if (previewAddress(base, port) === null) throw new Error("not a preview port");
   return podman([
     "run",
     "--detach",
@@ -236,7 +260,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     "--security-opt",
     `seccomp=${seccomp}`,
     `--publish=127.0.0.1:${port}:${port}`,
-    `--env=PREVIEW_URL=http://127.0.0.1:${port}`,
+    `--env=PREVIEW_URL=${base}:${port}`,
     `--env=HOME=${BOX_HOME}`,
     ...(project === null ? [] : [`--volume=${project}:${project}`]),
     ...(worktrees === null ? [] : [`--volume=${worktrees}:${worktrees}`]),
@@ -461,8 +485,9 @@ export function podmanRmArgv(name: string): PodmanArgv {
  * `containerName` of it), which the list's check then counts as skipped. Output that is not a JSON array is passed on
  * as it is, so the check refuses it as it would the box command's. Never throws; names no part of the output itself.
  * `image` is the image boxes start from now (`BoxImage.target`), or null when that cannot be told: then none is up to date.
+ * A box's preview is its port's address at `base` (`previewBaseIn`), the base the list is checked with.
  */
-export function boxListFromPodman(stdout: string, image: string | null = BOX_IMAGE): string {
+export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null = BOX_IMAGE): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -470,14 +495,14 @@ export function boxListFromPodman(stdout: string, image: string | null = BOX_IMA
     return stdout;
   }
   if (!Array.isArray(parsed)) return stdout;
-  return JSON.stringify(parsed.map((container) => boxFromContainer(container, image)));
+  return JSON.stringify(parsed.map((container) => boxFromContainer(container, base, image)));
 }
 
 /**
  * One container as a box entry, or null when it is not a built-in box; up to date when it runs from `image`, the image
  * boxes start from now (none when that cannot be told).
  */
-function boxFromContainer(container: unknown, image: string | null): unknown {
+function boxFromContainer(container: unknown, base: PreviewBase, image: string | null): unknown {
   if (typeof container !== "object" || container === null) return null;
   const { Labels, Names, State, Image } = container as Record<string, unknown>;
   const labels = typeof Labels === "object" && Labels !== null ? (Labels as Record<string, unknown>) : {};
@@ -489,7 +514,7 @@ function boxFromContainer(container: unknown, image: string | null): unknown {
     // Podman writes its states in lower case (`running`, `exited`, `created`); the list's check holds them to its rule.
     state: State,
     imageCurrent: image !== null && Image === image,
-    preview: previewOf(labels[PREVIEW_PORT_LABEL]),
+    preview: previewOf(labels[PREVIEW_PORT_LABEL], base),
     role: null,
     profile: null,
     memory: null,
@@ -497,7 +522,7 @@ function boxFromContainer(container: unknown, image: string | null): unknown {
 }
 
 /** The preview of a preview port label: only a port of `PREVIEW_PORTS` written as `podmanRunArgv` writes it, else null. */
-function previewOf(label: unknown): string | null {
+function previewOf(label: unknown, base: PreviewBase): string | null {
   if (typeof label !== "string" || !/^[1-9][0-9]{0,4}$/.test(label)) return null;
-  return previewAddress(Number(label));
+  return previewAddress(base, Number(label));
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { withoutTrailing } from "./outside-text";
+import type { PreviewBase } from "./preview-base";
 
 /*
  * The box overview: the list of boxes an outside program (the box command, see
@@ -36,20 +37,24 @@ export const BOX_MEMORIES = MEMORY_SIZES.filter((size): size is BoxMemory => siz
  */
 export const PREVIEW_PORTS = Object.freeze({ first: 47100, last: 47199 });
 
-/** The preview address of a built-in box's preview port, as URL parsing writes it; null for any other number. */
-export function previewAddress(port: number): string | null {
+/**
+ * The preview address of a built-in box's preview port at `base` (`shared/preview-base.ts`), `<base>:<port>/` as URL
+ * parsing writes it; null for any other number. `PREVIEW_URL` in the box is the same without the last `/`.
+ */
+export function previewAddress(base: PreviewBase, port: number): string | null {
   if (!Number.isInteger(port) || port < PREVIEW_PORTS.first || port > PREVIEW_PORTS.last) return null;
-  return `http://127.0.0.1:${port}/`;
+  return `${base}:${port}/`;
 }
 
 /**
  * The preview address to open, or null when it is not one to open: an `https:` address that URL
  * parsing accepts, without user name or password, at most 2048 characters; or, the one exception,
- * a built-in box's preview, exactly `previewAddress` of a port (http on 127.0.0.1, at its root, no
- * user, query or fragment). Gives the address as URL parsing writes it (scheme and host in lower
- * case), so what is opened is what was checked. The app checks again with this before it opens a link.
+ * a built-in box's preview, exactly `previewAddress` of `base` and a port (http on the base's host,
+ * at its root, no user, query or fragment). Gives the address as URL parsing writes it (scheme and
+ * host in lower case), so what is opened is what was checked. The app checks again with this, and
+ * the base the boxes answer names, before it opens a link.
  */
-export function safePreview(value: unknown): string | null {
+export function safePreview(value: unknown, base: PreviewBase): string | null {
   if (typeof value !== "string" || value.length > MAX_PREVIEW_LENGTH) return null;
   let url: URL;
   try {
@@ -59,7 +64,7 @@ export function safePreview(value: unknown): string | null {
   }
   if (url.protocol === "http:") {
     // The whole address is compared, so no host spelling, user, path, query or fragment gets through.
-    return url.port !== "" && url.href === previewAddress(Number(url.port)) ? url.href : null;
+    return url.port !== "" && url.href === previewAddress(base, Number(url.port)) ? url.href : null;
   }
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return null;
   return url.href.length <= MAX_PREVIEW_LENGTH ? url.href : null;
@@ -94,15 +99,11 @@ export const boxSchema = z.object({
   name: z.string().regex(BOX_NAME_PATTERN),
   state: z.string().regex(/^[a-z]{1,16}$/),
   imageCurrent: z.boolean(),
-  preview: z
-    .string()
-    .nullable()
-    .transform((value, ctx) => {
-      if (value === null) return null;
-      const safe = safePreview(value);
-      if (safe === null) ctx.addIssue({ code: "custom", message: "not a safe preview address" });
-      return safe;
-    }),
+  /**
+   * Any string here: whether it is safe depends on the base it is read with. The list is read with `boxSchemaFor`, and
+   * the boxes answer holds each preview to its own `previewBase` (`shared/rpc.ts`).
+   */
+  preview: z.string().max(MAX_PREVIEW_LENGTH).nullable(),
   // An empty role is no role.
   role: z
     .string()
@@ -116,6 +117,26 @@ export const boxSchema = z.object({
   memory: z.enum(BOX_MEMORIES).nullable().catch(null),
 });
 export type Box = z.output<typeof boxSchema>;
+
+/** `boxSchema` with its preview held to `safePreview` at `base`: an unsafe preview skips the entry. */
+export function boxSchemaFor(base: PreviewBase) {
+  return boxSchema.extend({
+    preview: z
+      .string()
+      .nullable()
+      .transform((value, ctx) => {
+        if (value === null) return null;
+        const safe = safePreview(value, base);
+        if (safe === null) ctx.addIssue({ code: "custom", message: "not a safe preview address" });
+        return safe;
+      }),
+  });
+}
+
+/** Whether every box's preview is one `safePreview` keeps as it is at `base`. */
+export function previewsSafe(boxes: readonly Box[], base: PreviewBase): boolean {
+  return boxes.every((box) => box.preview === null || safePreview(box.preview, base) === box.preview);
+}
 
 /** Why a list the box command printed gives nothing; never names any part of the output. */
 export type ListRefusal<Max extends number = never> =
@@ -166,8 +187,8 @@ export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false;
  * Reads the box command's output (`readNamedList`): invalid entries and all entries of a name
  * given twice are skipped and counted, and so is every entry past the first 1000 boxes. Never throws.
  */
-export function parseBoxList(stdout: string): BoxList {
-  const list = readNamedList(stdout, boxSchema, { keepFirst: MAX_BOXES });
+export function parseBoxList(stdout: string, base: PreviewBase): BoxList {
+  const list = readNamedList(stdout, boxSchemaFor(base), { keepFirst: MAX_BOXES });
   return list.ok ? { ok: true, boxes: list.items, skipped: list.skipped } : list;
 }
 

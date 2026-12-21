@@ -602,6 +602,71 @@ test("starter: a check outside that fails prints its one line and nothing more",
   );
 });
 
+test("starter B91: --preview-base, a base the plugin's rule takes, reaches the daemon's half in the namespace", () => {
+  for (const base of ["https://box.example.com", "http://192.0.2.10", "http://server-a"]) {
+    const r = startWithEnv({}, undefined, () => ["--preview-base", base]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, "");
+    assert.ok(r.podmanArgs);
+    assert.equal(after(r.podmanArgs, "--preview-base"), base);
+  }
+});
+
+test("starter B91: without --preview-base no base reaches the daemon's half", () => {
+  const r = startWithEnv({});
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.podmanArgs);
+  assert.equal(r.podmanArgs.includes("--preview-base"), false);
+});
+
+test("starter B91: a --preview-base the plugin's rule does not take refuses the start with its sentence, nothing started", () => {
+  for (const base of [
+    "",
+    "box.example.com",
+    "ftp://box.example.com",
+    "https://box.example.com/preview",
+    "https://box.example.com:8443",
+    "https://u:p@box.example.com",
+    "https://Box.example.com",
+    "http://0x7f.1",
+    "https://box.example.com\nhttp://other",
+  ]) {
+    const r = startWithEnv({}, undefined, () => ["--preview-base", base]);
+    assert.equal(r.status, REFUSED, base);
+    assert.equal(
+      r.stderr,
+      "Box mode: --preview-base is no http or https address of a host alone (no port, path, user or upper case); nothing was started.\n",
+      base,
+    );
+    assert.equal(r.podmanArgs, null, base);
+  }
+  const twice = startWithEnv({}, undefined, () => [
+    "--preview-base",
+    "https://box.example.com",
+    "--preview-base",
+    "https://box.example.com",
+  ]);
+  assert.equal(twice.status, REFUSED);
+  assert.equal(twice.stderr, "Box mode: --preview-base is given more than once; nothing was started.\n");
+  assert.equal(twice.podmanArgs, null);
+});
+
+test("starter B91: the base is checked also where the plugin lies in a node_modules folder, and a check that cannot run refuses", () => {
+  const dir = mkdtempSync(join(tmpdir(), "b91-installed-"));
+  const pkg = join(dir, "node_modules", "paseo-infisical-agent-vault");
+  cpSync(join(ROOT, "box-mode"), join(pkg, "box-mode"), { recursive: true });
+  cpSync(join(ROOT, "shared"), join(pkg, "shared"), { recursive: true });
+  const ok = startWithEnv({}, join(pkg, "box-mode"), () => ["--preview-base", "https://box.example.com"]);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stderr, "");
+  assert.equal(after(ok.podmanArgs ?? [], "--preview-base"), "https://box.example.com");
+  writeFileSync(join(pkg, "box-mode", "check-preview-base.mjs"), "throw new Error('a stack trace\\nover lines');\n");
+  const broken = startWithEnv({}, join(pkg, "box-mode"), () => ["--preview-base", "https://box.example.com"]);
+  assert.equal(broken.status, REFUSED);
+  assert.equal(broken.stderr, "Box mode could not check --preview-base; nothing was started.\n");
+  assert.equal(broken.podmanArgs, null);
+});
+
 test("starter: --box-homes, one of its data roots, reaches the daemon's half in the namespace", () => {
   const r = startWithEnv({}, undefined, (dir) => [
     "--root",

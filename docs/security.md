@@ -146,9 +146,10 @@ strictly ([Setup](setup.md#profiles)), and one of more than 50 entries is refuse
 only a fixed kind, such as *done*, *in use* or *timed out*. The app shows the values as plain text, never as
 markup, and opens a preview only as an `https://` address, checked again right before it is opened. The one
 exception is a built-in box's preview: an `http:` address opens only when URL parsing writes it exactly as
-`http://127.0.0.1:<port>/` with one of the [preview ports](setup.md#built-in-boxes-no-box-command), and then as that
-address; no other host (not `localhost` or IPv6), port, path, query or user name gets through. It reaches only this
-machine's loopback, where the box's port is published.
+`<base>:<port>/` with the preview base and one of the [preview ports](setup.md#built-in-boxes-no-box-command), and
+then as that address; no other host (not `localhost` or IPv6), port, path, query or user name gets through. The base
+is `http://127.0.0.1` (this machine's loopback, where the box's port is published) unless the host's owner names
+another in the daemon's environment, never in the app: an address at which the host itself forwards the port.
 
 <a id="box-seccomp"></a>
 

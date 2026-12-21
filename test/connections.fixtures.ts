@@ -27,6 +27,7 @@ import { pairNoteText } from "../server/switchboard/texts";
 import type { Known } from "../client/known";
 import type { ListenerStatus } from "../client/sb-routes";
 import { propertyOptions } from "./property";
+import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 
 export const NOW = Date.UTC(2026, 11, 13, 12, 0);
 export const CHECKED = NOW - 60_000;
@@ -54,6 +55,7 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     starter: null,
     image: null,
     attachmentsOld: [],
+    previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },
 });

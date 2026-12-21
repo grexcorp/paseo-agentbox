@@ -10,6 +10,7 @@
 #          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
 #          [--box-homes <the data root the plugin makes its built-in boxes' homes in>]
 #          [--box-command <the box command, AGENT_VAULT_BOX_COMMAND of the daemon>]
+#          [--preview-base <the base of the built-in boxes' preview addresses, AGENT_VAULT_PREVIEW_BASE of the daemon>]
 #          [--box-containerfile <file>] [--box-claude-settings <file>] [--box-codex-requirements <file>]
 #            (the host's own Containerfile and agent rules for every built-in box, AGENT_VAULT_BOX_CONTAINERFILE,
 #            AGENT_VAULT_BOX_CLAUDE_SETTINGS and AGENT_VAULT_BOX_CODEX_REQUIREMENTS of the daemon)
@@ -31,7 +32,7 @@ set -eu
 here=$(dirname "$(readlink -f "$0")")
 . "$here/checks.sh"
 
-# The arguments: only these ten, each with a value. They are passed on unchanged once known.
+# The arguments: only these eleven, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
@@ -40,13 +41,15 @@ box_homes=
 box_homes_given=0
 box_command=
 box_command_given=0
+preview_base=
+preview_base_given=0
 own_files=
 roots=0
 root_list=
 n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
-    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --box-command) ;;
+    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --box-command | --preview-base) ;;
     --box-containerfile | --box-claude-settings | --box-codex-requirements) ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
@@ -63,6 +66,10 @@ while [ "$n" -gt 0 ]; do
     --box-command)
       box_command=$2
       box_command_given=$((box_command_given + 1))
+      ;;
+    --preview-base)
+      preview_base=$2
+      preview_base_given=$((preview_base_given + 1))
       ;;
     --box-containerfile | --box-claude-settings | --box-codex-requirements)
       case "
@@ -223,6 +230,29 @@ OWN
 
 # node from the unit's PATH: paseo starts with `#!/usr/bin/env node`, and the daemon's PATH is cleared.
 node=$(command -v node) || refuse "Box mode needs node in PATH; nothing was started."
+
+# The base of the built-in boxes' preview addresses (docs/setup.md, "Box mode: built-in boxes"): the daemon gets only a
+# base the plugin's own rule takes (shared/preview-base.ts), checked by check-preview-base.mjs from a copy laid out as in
+# the plugin, as node strips no types below a node_modules folder. The sentence leaves the value out: it may hold a line
+# break.
+if [ "$preview_base_given" -gt 1 ]; then
+  refuse "Box mode: --preview-base is given more than once; nothing was started."
+fi
+if [ "$preview_base_given" -eq 1 ]; then
+  answer=
+  copy=$(mktemp -d) || copy=
+  if [ -n "$copy" ] && mkdir -- "$copy/box-mode" "$copy/shared" &&
+    cp -- "$here/check-preview-base.mjs" "$copy/box-mode/" && cp -- "$here/../shared/preview-base.ts" "$copy/shared/"; then
+    answer=$("$node" --experimental-strip-types --disable-warning=ExperimentalWarning \
+      "$copy/box-mode/check-preview-base.mjs" "$preview_base" 2>/dev/null) || answer=
+  fi
+  [ -z "$copy" ] || rm -rf -- "$copy"
+  case "$answer" in
+    taken) ;;
+    refused) refuse "Box mode: --preview-base is no http or https address of a host alone (no port, path, user or upper case); nothing was started." ;;
+    *) refuse "Box mode could not check --preview-base; nothing was started." ;;
+  esac
+fi
 
 # The Paseo the daemon runs must be patched for box mode (box-mode/apply-patch.mjs): its port allocator is the only
 # place that runs a `portScript` from paseo.json, and patched it runs one only behind a plugin's wrap, never in the

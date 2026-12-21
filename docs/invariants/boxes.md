@@ -34,9 +34,10 @@ name, at most the first 1000 are kept, and kept plus skipped is the number of en
 
 A preview survives only as an `https:` address that URL parsing accepts, without user name or password, at most 2048
 characters, or as a built-in box's preview: an `http:` address survives only when URL parsing writes it exactly as
-`http://127.0.0.1:<port>/` with a port of `PREVIEW_PORTS` (`shared/boxes.ts`, the one home of the range), so no other
-host (`localhost`, IPv6, `127.0.0.2`), port, path, query, fragment, user name or password gets through; another
-spelling of that same address (`127.1`, `047100`, `/a/..`) is kept as that address. A kept preview is written as URL
+`<base>:<port>/` with the preview base it is checked at (B34, `http://127.0.0.1` by default) and a port of
+`PREVIEW_PORTS` (`shared/boxes.ts`, the one home of the range), so no other host (`localhost`, IPv6, `127.0.0.2`),
+port, path, query, fragment, user name or password gets through; another spelling of that same address (`127.1`,
+`047100`, `/a/..`) is kept as that address. A kept preview is written as URL
 parsing writes it; checking it again keeps it.
 
 **Test:**
@@ -130,8 +131,8 @@ again, also not for a read queued behind that run, and such reads answer "not av
 
 ### B9
 
-The tab offers a preview only as the address `safePreview` gives, also for an answer that bypassed the schema, and opens
-one only through `openPreview`, which checks it again right before opening.
+The tab offers a preview only as the address `safePreview` gives at the boxes answer's preview base (B34), also for an
+answer that bypassed the schema, and opens one only through `openPreview`, which checks it again right before opening.
 No client file renders markup or a web view, or opens a link any other way (`Linking.openURL`, `openExternalUrl` called
 directly).
 
@@ -505,7 +506,7 @@ B14's outcomes and B16's stop hold alike. The program is `podman`, a bare name l
 variables and checked by B26 before each start, never named by a setting; no shell, in `/`, with B4's variables. The
 list runs exactly `ps --all --filter label=paseo-agent-vault.box --format json`; a container is a box when it carries
 that label and its one name is `agent-vault-<label value>`, and becomes an entry of B1's form with that name, Podman's
-state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `http://127.0.0.1:<port>/` from the
+state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `<base>:<port>/` (B34) from the
 label `paseo-agent-vault.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept), no role, no profile and no memory;
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. No profile list runs
@@ -611,7 +612,7 @@ escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=agent-vault-<name> --label=paseo-agent-vault.box=<name>
 --label=paseo-agent-vault.preview-port=<port>`,
-the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` and `HOME`, the project folder on itself, the home
+the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
@@ -920,3 +921,33 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   a creation of its box name for another project folder; the tab never makes `none` for a project", "B33: Set Up Again
   of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark"
   (`test/built-in-boxes.test.ts`)
+
+### B34
+
+The base of a built-in box's preview (`shared/preview-base.ts`, the one rule for the plugin, the app and box mode's
+starter) is `AGENT_VAULT_PREVIEW_BASE` of the daemon's environment, never a setting of the app, when that rule takes it:
+`http://` or `https://` and a host of lower-case letters, digits, dots and hyphens (labels of at most 63, at most 253
+in all) that URL parsing writes back as it is, with no port, path, user, password, query or fragment. Unset or empty,
+the base is `http://127.0.0.1`; one the rule does not take leaves that default, and the plugin writes one log line at
+its start that names the variable, never its value.
+From that one base: a new box's `PREVIEW_URL` is `<base>:<port>` (B29), the built-in list's preview is `<base>:<port>/`
+(B27), the boxes answer names the base as `previewBase` and holds every preview to `safePreview` at it, and the tab
+shows and opens a preview only at it (B9). The port stays published on `127.0.0.1` alone, whatever the base.
+With a box command the list is checked at the default base, and the answer names that: the base is the built-in boxes'
+alone, and the box command never gets it.
+
+**Test:**
+
+- "B2 B91: a preview base is http or https and a host of letters, digits, dots and hyphens, nothing more"
+- "B2 B91: with a base set, an http preview survives only as exactly <base>:<port>/, and the loopback preview no more"
+- "B1 B91: the box list keeps an http preview only at the base it is read with, and skips the entry otherwise"
+  (`test/boxes.test.ts`)
+- "B91: a preview base applies to built-in boxes alone: a box command's loopback preview stays, at the default base"
+  (`test/box-source.test.ts`)
+- "B91: with ... , Create Box gives the box PREVIEW_URL ... and publishes the port on 127.0.0.1 alone"
+  (`test/built-in-boxes.test.ts`)
+- "B91: through the plugin, the boxes answer names the preview base of the daemon's environment and lists each preview
+  at it", "B91: a preview base the plugin does not take is logged once at the start, and the default stands"
+  (`test/podman-boxes.test.ts`)
+- "B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base"
+  (`test/boxes.view.test.ts`)

@@ -112,7 +112,9 @@ Severity:
   `none`; the program gets environment variables beyond the allowlist in docs/setup.md; its output
   reaches a log, an error, an RPC answer or a job (other than the checked fields of the box list and
   the profile list), or is shown as anything but plain text; or a preview link that is not https
-  (other than `http://127.0.0.1:<port>/` with a port from 47100 to 47199) can be opened. Any value
+  (other than `<base>:<port>/` with a port from 47100 to 47199 and the preview base: for built-in
+  boxes `http://127.0.0.1` unless the daemon's `AGENT_VAULT_PREVIEW_BASE` names another, for a box
+  command's list always `http://127.0.0.1`) can be opened. Any value
   of the groups (a group ID or name, a key, a membership) that reaches the box action path (an action request, the argv, the box command or its jobs).
   For the Connections tab: it shows an address, a port, a token, a folder path or a credential file
   (also behind More or in the map's card), makes a request other than the box list and the two reads

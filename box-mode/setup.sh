@@ -56,7 +56,7 @@ STAT
   # A folder above the plugin the boxes' user had must be yours and closed to group and others, so no one swaps what
   # setup reads.
   if [ -f "$handed" ]; then
-    if grep -qxF -e "$here" -e "$plugin/server" -- "$handed"; then
+    if grep -qxF -e "$here" -e "$plugin/server" -e "$plugin/shared" -- "$handed"; then
       printf '%s\n' "Box mode setup: $plugin lay in PASEO_HOME while box mode was on; install the plugin anew and run the setup.sh of that install; nothing was changed." >&2
       exit 78
     fi
@@ -171,7 +171,7 @@ STAT
     [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
       printf '%s\n' "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
-    rm -rf -- "$state" "$lib/server" "$lib/box-mode"
+    rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode"
   }
 
   if [ "$how" = off ]; then
@@ -313,8 +313,8 @@ STAT
       path=$(dirname -- "$path")
     done
   done
-  # The plugin's box-mode/ and its program check, which the copies in LIB are made from.
-  for path in "$here" "$plugin/server/program-check.ts"; do
+  # The plugin's box-mode/, its program check and the preview base's rule, which the copies in LIB are made from.
+  for path in "$here" "$plugin/server/program-check.ts" "$plugin/shared/preview-base.ts"; do
     [ -e "$path" ] || no "$path of the plugin is missing"
   done
 
@@ -480,13 +480,14 @@ STAT
   trap on_exit EXIT
 
   step="copy box mode's files into $lib"
-  rm -rf -- "$lib/box-mode.new" "$lib/server"
+  rm -rf -- "$lib/box-mode.new" "$lib/server" "$lib/shared"
   cp -R -- "$here" "$lib/box-mode.new"
-  mkdir -p -- "$lib/server"
+  mkdir -p -- "$lib/server" "$lib/shared"
   cp -- "$plugin/server/program-check.ts" "$lib/server/"
+  cp -- "$plugin/shared/preview-base.ts" "$lib/shared/"
   rm -rf -- "$lib/box-mode"
   mv -- "$lib/box-mode.new" "$lib/box-mode"
-  chmod -R go-w,a+rX -- "$lib/box-mode" "$lib/server"
+  chmod -R go-w,a+rX -- "$lib/box-mode" "$lib/server" "$lib/shared"
 
   step="link the CLI wrapper as $bin/paseo"
   mkdir -p -- "$bin"

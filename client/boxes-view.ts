@@ -21,6 +21,7 @@ import {
   type MemorySize,
 } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
+import type { PreviewBase } from "../shared/preview-base";
 import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
@@ -208,8 +209,8 @@ export interface BoxRow {
   /** The state line with its dot (`boxLine`); null without a box and with nothing under way. */
   state: BoxLine | null;
   hint: string | null;
-  /** An address `safePreview` keeps, to open only while the box reads as running; else null. */
-  preview: string | null;
+  /** An address `safePreview` keeps at the answer's base, to open only while the box reads as running; else null. */
+  preview: PreviewLink | null;
   main: MainButton | null;
   notices: RowNotice[];
   more: MoreView;
@@ -292,13 +293,19 @@ export interface TabProject {
   title: string;
 }
 
+/** A preview to open: the address, and the preview base of the boxes answer it came with (`shared/preview-base.ts`). */
+export interface PreviewLink {
+  address: string;
+  base: PreviewBase;
+}
+
 /**
  * Opens a box's preview with `open` (Paseo's `openExternalUrl`), only as the address
- * `safePreview` gives right now, whatever was checked before. Gives what `open` gave, or null when
- * it opened nothing.
+ * `safePreview` gives right now at its base, whatever was checked before. Gives what `open` gave,
+ * or null when it opened nothing.
  */
-export function openPreview<T>(value: string | null, open: (url: string) => T): T | null {
-  const url = safePreview(value);
+export function openPreview<T>(link: PreviewLink | null, open: (url: string) => T): T | null {
+  const url = link === null ? null : safePreview(link.address, link.base);
   return url === null ? null : open(url);
 }
 
@@ -401,6 +408,7 @@ function boxRow(
   box: Box | null,
   activity: Activity,
   profiles: readonly BoxProfile[] | null,
+  previewBase: PreviewBase,
 ): BoxRow {
   const actionable = BOX_NAME_PATTERN.test(name);
   const busy = activity.busy;
@@ -409,7 +417,7 @@ function boxRow(
   facts.push({ label: BOX_TEXTS.facts.name, value: name });
   const state = boxLine(box, busy);
   let main: MainButton | null = null;
-  let preview: string | null = null;
+  let preview: PreviewLink | null = null;
   let more: MoreView = { ...NO_MORE, facts };
   if (box) {
     if (box.role !== null) facts.push({ label: BOX_TEXTS.facts.role, value: box.role });
@@ -417,11 +425,11 @@ function boxRow(
       label: BOX_TEXTS.facts.version,
       value: box.imageCurrent ? BOX_TEXTS.upToDate : BOX_TEXTS.updateAvailable,
     });
-    const safe = safePreview(box.preview);
+    const safe = safePreview(box.preview, previewBase);
     if (safe !== null) facts.push({ label: BOX_TEXTS.facts.preview, value: safe });
     facts.push({ label: BOX_TEXTS.facts.state, value: boxStateFact(box) });
     const running = boxRuns(box);
-    if (busy === null && running) preview = safe;
+    if (busy === null && running && safe !== null) preview = { address: safe, base: previewBase };
     const next = request({ action: running ? "stop" : "start", name });
     if (next !== null)
       main = {
@@ -616,7 +624,8 @@ export function boxesView(
     const base = { key: id, ...projectPlace(id), projectId: id, title, rootPath, hint: one.hint };
     if (one.name !== null) {
       const profiles = one.box === null ? null : list.profiles;
-      return boxRow(base, one.name, one.box, activityOf(one.name, read, tab, true, attachmentsOld), profiles);
+      const activity = activityOf(one.name, read, tab, true, attachmentsOld);
+      return boxRow(base, one.name, one.box, activity, profiles, list.previewBase);
     }
     return {
       ...base,
@@ -642,6 +651,7 @@ export function boxesView(
       box,
       activityOf(box.name, read, tab, false, attachmentsOld),
       list.profiles,
+      list.previewBase,
     ),
   );
   // A name only a job, a request sent or a refusal knows (a box being made, or one that could not be).
@@ -658,6 +668,7 @@ export function boxesView(
         null,
         activity,
         null,
+        list.previewBase,
       ),
     );
   }

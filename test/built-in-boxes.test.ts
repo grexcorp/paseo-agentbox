@@ -906,6 +906,30 @@ const caCopyRun = (root: string, pem = CA_PEM) => [
   CA_COPY_FILE,
 ];
 
+for (const [what, value, url] of [
+  ["a preview base set", "https://box.example.com", "https://box.example.com:47100"],
+  ["an http preview base of a host on the LAN", "http://192.0.2.10", "http://192.0.2.10:47100"],
+  ["no preview base", undefined, "http://127.0.0.1:47100"],
+  ["an empty preview base", "", "http://127.0.0.1:47100"],
+  ["a preview base with a path", "http://box.example.com/preview", "http://127.0.0.1:47100"],
+  ["a preview base with credentials", "https://u:p@box.example.com", "http://127.0.0.1:47100"],
+  ["a preview base of another scheme", "ftp://box.example.com", "http://127.0.0.1:47100"],
+] as const) {
+  test(`B91: with ${what}, Create Box gives the box PREVIEW_URL ${url} and publishes the port on 127.0.0.1 alone`, async () => {
+    const w = world();
+    w.project("web");
+    if (value !== undefined) w.daemonEnv.AGENT_VAULT_PREVIEW_BASE = value;
+    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([job.state, job.reason], ["done", null]);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.ok(run);
+    assert.deepEqual(
+      run.filter((arg) => arg.startsWith("--env=PREVIEW_URL=") || arg.startsWith("--publish")),
+      [`--publish=127.0.0.1:47100:47100`, `--env=PREVIEW_URL=${url}`],
+    );
+  });
+}
+
 test("B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step; Podman gets CONTAINER_HOST and HOME", async () => {
   const w = world(undefined, undefined, true);
   const web = w.project("web");

@@ -55,8 +55,9 @@ export class BoxSource {
 
   private async run(): Promise<Omit<BoxesResult, "jobs" | "starter" | "image" | "attachmentsOld">> {
     const checkedAt = new Date(this.now()).toISOString();
-    const none = { available: false, boxes: [], skipped: 0, profiles: null, checkedAt };
     const { command, log } = this.options;
+    const previewBase = command.previewBase();
+    const none = { available: false, boxes: [], skipped: 0, profiles: null, checkedAt, previewBase };
     const program = command.program();
     if (!program.ok) {
       log(logLine`box command: ${outside(NOT_ABSOLUTE)}`);
@@ -84,7 +85,7 @@ export class BoxSource {
       log(logLine`box command: exit ${outside(outcome.code)}`);
       return none;
     }
-    const list = parseBoxList(outcome.stdout);
+    const list = parseBoxList(outcome.stdout, previewBase);
     if (!list.ok) {
       log(logLine`box command: ${outside(list.reason)}`);
       return none;
@@ -95,6 +96,7 @@ export class BoxSource {
       skipped: list.skipped,
       profiles: this.profiles(profilesOutcome),
       checkedAt,
+      previewBase,
     };
   }
 
