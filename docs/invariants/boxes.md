@@ -951,3 +951,45 @@ alone, and the box command never gets it.
   (`test/podman-boxes.test.ts`)
 - "B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base"
   (`test/boxes.view.test.ts`)
+
+### B35
+
+Rules per built-in box (`server/project-rules.ts`): a folder named only by `AGENT_VAULT_BOX_PROJECT_RULES` of the
+daemon's environment (in box mode only the starter's `--box-project-rules`), never a setting of the app. Its subfolder
+named as the box, a name of the box name pattern (never `.`, `..` or one with `/`), goes to that box alone; a box
+without one gets nothing of it, and the rules for every box (B29) stay mounted in each. Each part of the subfolder is
+mounted read-only: `managed-settings.json` at `/etc/claude-code/managed-settings.d/50-<box>.json`, `CLAUDE.md`,
+`.claude/`, `hooks/` and `bin/` at their names under `/etc/claude-code`, `codex-skills/` at `/etc/codex/skills`; the
+file `no-preview` makes the box without `--label=paseo-agent-vault.preview-port`, `--publish` and `PREVIEW_URL`. Any
+other entry, a part of the other kind (file or folder), or a `managed-settings.json` that is no JSON object or larger
+than 64 KiB starts no box: *Create Box* and *Set Up Again* end as *agent rules not usable* with nothing run after the
+check (at *Set Up Again* the box is left as it was), and the log names the variable, the path and why, never a text.
+Outside box mode the plugin checks the folder by the program check's folder rule (`checkFolder`, every folder above it
+too, no link, no sticky exception), not in Paseo's home, the data folder, a data root or the box homes' folder, and
+every entry of the subfolder: only files and folders, files by the program check's file rule and readable by others,
+folders by the folder rule and readable and searchable by others, at most 256 entries and 1 MiB of files; the box
+mounts the parts as they are. In box mode the starter refuses with exit 78 a folder that is no folder reached without
+links, lies in or is `PASEO_HOME` or a data root, is not root's or the host user's alone to change with every folder
+above it, or holds anything that is no file or folder, not root's or the host user's, or writable by group or others.
+At each *Create Box* and *Set Up Again* a helper container as the host user (`podmanProjectRulesReadArgv`, the folder
+read-only) refuses the same of the subfolder (exit 11 to 16; the boxes' uid owns nothing in it) and lists it; only
+when the plugin takes the list, a second helper (`podmanProjectRulesCopyArgv`) copies it into a fresh folder
+`proxy-ca/project-rules/<box>.XXXXXX` beside the Podman socket (folders 755, files readable by all, nobody but the host
+user may write) and removes all but the box's two newest copies; the box mounts the copy's parts.
+
+**Test:**
+
+- "B95 B35: box a with a subfolder gets its parts read-only after the rules for every box, box b without one gets none
+  of it", "B95 B35: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no
+  --publish, no label", "B95 B35: a box name is a path part only as the box's name pattern allows it, never .. or a /",
+  "B95 B35: a rules folder or subfolder that breaks a rule starts nothing; the log names only the path and why", "B95
+  B35 box mode: a helper lists the box's subfolder as the host user, another copies it; the box mounts the copy
+  read-only" (`test/own-files.test.ts`)
+- "starter B95: --box-project-rules, a folder no one but the host user can change, reaches the daemon's half",
+  "starter B95: a --box-project-rules that is ... refuses the start with exit 78 and its sentence, nothing started"
+  (`test/box-mode-starter.test.ts`)
+- With a real rootless Podman (`npm run test:box-mode`): "B95 box mode: a --box-project-rules folder holding a file
+  the boxes' uid owns refuses the start with exit 78, nothing started", "B95: outside box mode the plugin refuses
+  AGENT_VAULT_BOX_PROJECT_RULES when the boxes' uid owns a file in a box's subfolder"
+  (`test/box-mode/own-files-owner.test.ts`), "B95 box mode: a helper lists and copies a box's project rules as the host
+  user; the box reads them and cannot write its 50-<name>.json" (`test/box-mode/own-files.test.ts`)

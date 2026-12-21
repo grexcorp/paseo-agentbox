@@ -6,10 +6,12 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Deadline } from "../../server/deadline";
 import { OwnFiles, OWN_FILES, type OwnFile } from "../../server/own-files";
+import { ProjectRules } from "../../server/project-rules";
 import { NS_UID_OF_BOX_USER, sh, startBoxDaemon } from "./daemon";
 
 const folders: string[] = [];
@@ -74,3 +76,47 @@ for (const file of Object.keys(OWN_FILES) as OwnFile[]) {
     assert.equal(String(read.detail), "belongs to another user");
   });
 }
+
+/** The admin's folder of rules per box (B95), 0755, whose subfolder `web` holds a file the boxes' uid owns. */
+function boxOwnedRules(): string {
+  const folder = mkdtempSync(join(tmpdir(), "b95-owner-"));
+  folders.push(folder);
+  chmodSync(folder, 0o755);
+  const rules = join(folder, "rules");
+  mkdirSync(join(rules, "web"), { recursive: true, mode: 0o755 });
+  const file = join(rules, "web", "CLAUDE.md");
+  writeFileSync(file, "# Role\n", { mode: 0o644 });
+  sh("podman", ["unshare", "chown", `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`, file]);
+  assert.notEqual(statSync(file).uid, process.getuid?.(), "the file is still the host user's");
+  return rules;
+}
+
+test("B95 box mode: a --box-project-rules folder holding a file the boxes' uid owns refuses the start with exit 78, nothing started", async () => {
+  const rules = boxOwnedRules();
+  let output = "";
+  try {
+    const daemon = await startBoxDaemon("b95-owner", { starterArgs: ["--box-project-rules", rules] });
+    await daemon.stop();
+  } catch (error) {
+    output = (error as Error).message;
+  }
+  assert.match(output, /the starter exited 78 before the daemon answered/, "the daemon started");
+  assert.ok(
+    output.includes(
+      `Box mode: --box-project-rules ${rules} holds what is no file or folder, or what is not root's or the host user's alone to change; nothing was started.`,
+    ),
+    output,
+  );
+});
+
+test("B95: outside box mode the plugin refuses AGENT_VAULT_BOX_PROJECT_RULES when the boxes' uid owns a file in a box's subfolder", async () => {
+  const rules = boxOwnedRules();
+  const projectRules = new ProjectRules({
+    command: { podman: () => Promise.reject(new Error("no Podman call outside box mode")) },
+    daemonEnv: { PASEO_HOME: join(tmpdir(), "b95-no-paseo-home"), AGENT_VAULT_BOX_PROJECT_RULES: rules },
+    dataDir: join(tmpdir(), "b95-no-data"),
+  });
+  const read = await projectRules.read("web", Deadline.start(30_000), null);
+  assert.ok(!read.ok, JSON.stringify(read));
+  assert.equal(String(read.detail), `${join(rules, "web", "CLAUDE.md")} belongs to another user`);
+});

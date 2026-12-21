@@ -5,7 +5,7 @@
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
 #     --old-unit <the user unit that runs the daemon now> [--box-starter <the way into the box>]
 #     [--box-command <program>] [--box-containerfile <file>] [--box-claude-settings <file>]
-#     [--box-codex-requirements <file>] [--preview-base <base>] [--provider <id>]...
+#     [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>] [--provider <id>]...
 #   setup.sh off
 #
 # on checks everything first and changes nothing when a check fails. Then it copies box-mode/ and the program check
@@ -210,7 +210,7 @@ STAT
       --box-starter) box_starter=$2 ;;
       --box-command) box_command=$2 ;;
       --preview-base) preview_base=$2 ;;
-      --box-containerfile | --box-claude-settings | --box-codex-requirements)
+      --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
         own_args="$own_args $1 $2"
         own_paths="$own_paths $2"
         ;;

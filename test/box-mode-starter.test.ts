@@ -841,6 +841,96 @@ for (const option of OWN_OPTIONS) {
   });
 }
 
+/** The admin's folder of rules per box (B95) in a fresh folder of the test user's, with a subfolder `web`. */
+function rulesFolder(mode = 0o755, folderMode = 0o755): string {
+  const dir = mkdtempSync(join(tmpdir(), "b95-rules-"));
+  chmodSync(dir, folderMode);
+  const rules = join(dir, "rules");
+  mkdirSync(join(rules, "web", "hooks"), { recursive: true });
+  writeFileSync(join(rules, "web", "CLAUDE.md"), "# Role\n", { mode: 0o644 });
+  chmodSync(rules, mode);
+  return rules;
+}
+
+test("starter B95: --box-project-rules, a folder no one but the host user can change, reaches the daemon's half", () => {
+  const rules = rulesFolder();
+  const r = startWithEnv({}, undefined, () => ["--box-project-rules", rules]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(after(r.podmanArgs!, "--box-project-rules"), rules);
+  assert.equal(r.stderr, "");
+});
+
+for (const [what, args, sentence] of [
+  ["no absolute path", () => ["rules"], "rules is not an absolute path"],
+  [
+    "a link",
+    () => {
+      const rules = rulesFolder();
+      symlinkSync(rules, join(dirname(rules), "link"));
+      return [join(dirname(rules), "link")];
+    },
+    "\\S+/link is no folder reached without links",
+  ],
+  ["writable by the group", () => [rulesFolder(0o775)], "\\S+/rules is not root's or the host user's alone to change"],
+  [
+    "in a folder others may write",
+    () => [rulesFolder(0o755, 0o757)],
+    "\\S+/rules is not root's or the host user's alone to change",
+  ],
+  [
+    "holding a file the group may write",
+    () => {
+      const rules = rulesFolder();
+      chmodSync(join(rules, "web", "CLAUDE.md"), 0o664);
+      return [rules];
+    },
+    "\\S+/rules holds what is no file or folder, or what is not root's or the host user's alone to change",
+  ],
+  [
+    "holding a link",
+    () => {
+      const rules = rulesFolder();
+      symlinkSync("/etc/passwd", join(rules, "web", "hooks", "passwd"));
+      return [rules];
+    },
+    "\\S+/rules holds what is no file or folder, or what is not root's or the host user's alone to change",
+  ],
+  [
+    "in PASEO_HOME",
+    (dir: string) => {
+      mkdirSync(join(dir, "home", "rules"), { recursive: true });
+      return [join(dir, "home", "rules")];
+    },
+    "\\S+/home/rules lies in PASEO_HOME or a data root, where boxes write",
+  ],
+  [
+    "a data root",
+    (dir: string) => {
+      mkdirSync(join(dir, "projects"), { recursive: true });
+      return [join(dir, "projects")];
+    },
+    "\\S+/projects lies in PASEO_HOME or a data root, where boxes write",
+  ],
+  [
+    "in the box homes' folder",
+    (dir: string) => {
+      mkdirSync(join(dir, "box-homes", "rules"), { recursive: true });
+      return [join(dir, "box-homes", "rules"), "--root", join(dir, "box-homes"), "--box-homes", join(dir, "box-homes")];
+    },
+    "\\S+/box-homes/rules lies in PASEO_HOME or a data root, where boxes write",
+  ],
+] as const) {
+  test(`starter B95: a --box-project-rules that is ${what} refuses the start with exit 78 and its sentence, nothing started`, () => {
+    const r = startWithEnv({}, undefined, (dir: string) => {
+      const [path, ...rest] = (args as (dir: string) => string[])(dir);
+      return ["--box-project-rules", path!, ...rest];
+    });
+    assert.equal(r.status, REFUSED);
+    assert.match(r.stderr, new RegExp(`^Box mode: --box-project-rules ${sentence}; nothing was started\\.$`, "m"));
+    assert.equal(r.podmanArgs, null);
+  });
+}
+
 /** A box command in a fresh folder of the test user's: a file `box` with `mode`, its folder with `folderMode`. */
 function boxCommand(mode = 0o755, folderMode = 0o755): string {
   const dir = mkdtempSync(join(tmpdir(), "pn06-box-command-"));

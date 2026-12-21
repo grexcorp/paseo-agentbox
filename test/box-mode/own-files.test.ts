@@ -6,7 +6,7 @@
 // cannot write its managed settings. The image of this plugin version is a small stand-in under a tag of this test's
 // own, put in place of `BOX_IMAGE` in each argv the plugin makes (as seccomp.test.ts does), so the plugin's own build
 // does not run and the tests beside it that borrow `BOX_IMAGE` (own-starter.test.ts) keep theirs. Fails, never
-// skips, without Podman. Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
+// skips, without Podman. B95 the same way for a box's project rules (`server/project-rules.ts`). Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -18,7 +18,9 @@ import { BOX_IMAGE, ownImageName } from "../../server/box-image";
 import { writeSeccompProfile } from "../../server/box-seccomp";
 import { DataFolder } from "../../server/data-dir";
 import { Lifetime } from "../../server/lifetime";
+import { Deadline } from "../../server/deadline";
 import { OwnFiles } from "../../server/own-files";
+import { ProjectRules } from "../../server/project-rules";
 import {
   BOX_USER,
   caCopyFolder,
@@ -31,12 +33,13 @@ import {
 } from "../../server/podman-boxes";
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { until } from "../harness";
-import { sh } from "./daemon";
+import { NS_UID_OF_BOX_USER, sh } from "./daemon";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 
 /** The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest as in seccomp.test.ts. */
 const BASE = "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
 const NAME = `b76-${process.pid}`;
+const RULES_NAME = `b95-${process.pid}`;
 /** The stand-in for the image of this plugin version, a tag of this test's own. */
 const IMAGE = `localhost/paseo-agent-vault-box:b76-test-${process.pid}`;
 const OWN = `# Our tools\nARG BOX_IMAGE\nFROM \${BOX_IMAGE}\nUSER 0:0\nRUN apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*\nUSER 1000:1000\n`;
@@ -78,6 +81,7 @@ before(async () => {
 after(() => {
   service?.kill("SIGTERM");
   spawnSync("podman", ["rm", "--force", "--time=0", containerName(NAME)]);
+  spawnSync("podman", ["rm", "--force", "--time=0", containerName(RULES_NAME)]);
   spawnSync("podman", ["rmi", "--force", ownImageName(OWN)]);
   spawnSync("podman", ["rmi", "--force", IMAGE]);
   if (base !== "") spawnSync("podman", ["unshare", "rm", "-rf", base]);
@@ -174,4 +178,88 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
   assert.notEqual(write.status, 0, "the box wrote its managed settings");
   assert.equal(inBox("test -w /etc/claude-code/managed-settings.json").status, 1);
   assert.equal(readFileSync(join(copies, RULES_COPY_FILES.claudeSettings), "utf8"), CLAUDE);
+});
+
+test("B95 box mode: a helper lists and copies a box's project rules as the host user; the box reads them and cannot write its 50-<name>.json", async () => {
+  // The admin's folder, closed to the boxes' user, with a subfolder for the box and one file the boxes' uid owns in
+  // another box's subfolder, which the helper refuses.
+  const rules = join(base, "rules");
+  mkdirSync(join(rules, RULES_NAME, "bin"), { recursive: true, mode: 0o755 });
+  chmodSync(rules, 0o700);
+  writeFileSync(join(rules, RULES_NAME, "managed-settings.json"), CLAUDE, { mode: 0o644 });
+  writeFileSync(join(rules, RULES_NAME, "CLAUDE.md"), "# Role\n", { mode: 0o600 });
+  writeFileSync(join(rules, RULES_NAME, "bin", "send"), "#!/bin/sh\necho sent\n", { mode: 0o755 });
+  mkdirSync(join(rules, "taken"), { mode: 0o755 });
+  writeFileSync(join(rules, "taken", "CLAUDE.md"), "# Role\n", { mode: 0o644 });
+  sh("podman", ["unshare", "chown", `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`, join(rules, "taken", "CLAUDE.md")]);
+  const homes = join(base, "box-homes");
+  mkdirSync(homes, { recursive: true });
+  const daemonEnv: NodeJS.ProcessEnv = {
+    PATH: "/usr/bin:/bin",
+    LANG: "C.UTF-8",
+    HOME: process.env.HOME,
+    XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+    CONTAINER_HOST: `unix://${join(base, "sockets", "podman.sock")}`,
+    AGENT_VAULT_BOX_HOMES: homes,
+    AGENT_VAULT_BOX_PROJECT_RULES: rules,
+  };
+  const real = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const command: Pick<BoxCommand, "podman"> = {
+    podman: (argv, limits) =>
+      real.podman(
+        argv.map((a) => a.replace(BOX_IMAGE, IMAGE)) as unknown as Parameters<BoxCommand["podman"]>[0],
+        limits,
+      ),
+  };
+  const dataDir = join(base, "data-b95");
+  const copies = caCopyFolder(daemonEnv);
+  assert.ok(copies);
+  const projectRules = new ProjectRules({ command, daemonEnv, dataDir });
+
+  const taken = await projectRules.read("taken", Deadline.start(120_000), copies);
+  assert.ok(!taken.ok, JSON.stringify(taken));
+  assert.equal(String(taken.detail), "holds something of an owner other than root and the host user");
+
+  const read = await projectRules.read(RULES_NAME, Deadline.start(120_000), copies);
+  assert.ok(read.ok, JSON.stringify(read));
+  assert.equal(read.preview, true);
+  assert.deepEqual(
+    read.mounts.map((m) => m.target),
+    ["/etc/claude-code/CLAUDE.md", "/etc/claude-code/bin", `/etc/claude-code/managed-settings.d/50-${RULES_NAME}.json`],
+  );
+
+  const home = join(homes, RULES_NAME);
+  mkdirSync(home);
+  sh("podman", [...podmanChownArgv([home])]);
+  const seccomp = await writeSeccompProfile(new DataFolder(dataDir, { land: (write) => write() }));
+  assert.ok(seccomp);
+  const run = await command.podman(
+    podmanRunArgv({
+      name: RULES_NAME,
+      project: null,
+      worktrees: null,
+      home,
+      previewBase: DEFAULT_PREVIEW_BASE,
+      readOnly: read.mounts,
+      port: PREVIEW_PORTS.first + ((process.pid + 1) % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),
+      preview: false,
+      seccomp,
+      image: IMAGE,
+    }),
+    LIMITS,
+  );
+  assert.deepEqual(run.ok ? run.code : run, 0);
+  const inBox = (script: string) =>
+    spawnSync("podman", ["exec", `--user=${BOX_USER}`, containerName(RULES_NAME), "sh", "-c", script], {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+  const settings = `/etc/claude-code/managed-settings.d/50-${RULES_NAME}.json`;
+  assert.equal(inBox(`cat ${settings}`).stdout, CLAUDE);
+  assert.equal(inBox("cat /etc/claude-code/CLAUDE.md").stdout, "# Role\n");
+  assert.equal(inBox("/etc/claude-code/bin/send").stdout, "sent\n");
+  assert.notEqual(inBox(`echo '{}' > ${settings}`).status, 0, "the box wrote its 50-<name>.json");
+  assert.equal(inBox(`test -w ${settings}`).status, 1);
+  assert.notEqual(inBox("touch /etc/claude-code/managed-settings.d/60-own.json").status, 0, "the box added a drop-in");
+  assert.equal(inBox("printenv PREVIEW_URL").status, 1, "no preview");
 });

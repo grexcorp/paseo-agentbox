@@ -536,7 +536,7 @@ test("B28 B76 box mode: the own Containerfile is read through the helper contain
 });
 
 /*
- * B95: the admin's rules per box (`server/project-rules.ts`, invariant B30a): a folder the daemon's environment names
+ * B95: the admin's rules per box (`server/project-rules.ts`, invariant B35): a folder the daemon's environment names
  * (`AGENT_VAULT_BOX_PROJECT_RULES`), a subfolder per box named as the box.
  */
 
@@ -564,7 +564,7 @@ const ROLE = {
   "codex-skills/send/SKILL.md": "---\nname: send\n---\n",
 };
 
-test("B95 B30a: box a with a subfolder gets its parts read-only after the rules for every box, box b without one gets none of it", async () => {
+test("B95 B35: box a with a subfolder gets its parts read-only after the rules for every box, box b without one gets none of it", async () => {
   const w = world({ claude: CLAUDE, codex: CODEX, rules: true });
   const a = rulesOf(w, "a", ROLE);
   w.project("a");
@@ -602,7 +602,7 @@ test("B95 B30a: box a with a subfolder gets its parts read-only after the rules 
   assert.deepEqual(volumes(boxRuns(w.podmanRuns())[0]!).slice(-8), [...global, ...own]);
 });
 
-test("B95 B30a: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no --publish, no label", async () => {
+test("B95 B35: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no --publish, no label", async () => {
   const w = world({ rules: true });
   rulesOf(w, "quiet", { "no-preview": "" });
   w.project("quiet");
@@ -617,7 +617,7 @@ test("B95 B30a: a no-preview file in a box's subfolder makes the box without pre
   assert.ok(!volumes(run).some((v) => v.includes(w.rules)), "no-preview is mounted nowhere");
 });
 
-test("B95 B30a: a box name is a path part only as the box's name pattern allows it, never .. or a /", () => {
+test("B95 B35: a box name is a path part only as the box's name pattern allows it, never .. or a /", () => {
   assert.equal(projectRulesFolder("/etc/rules", "web-1"), "/etc/rules/web-1");
   for (const name of ["..", ".", "a/b", "../x", "", "A", "a.b"]) {
     assert.equal(projectRulesFolder("/etc/rules", name), null, name);
@@ -626,7 +626,7 @@ test("B95 B30a: a box name is a path part only as the box's name pattern allows 
   }
 });
 
-test("B95 B30a: a rules folder or subfolder that breaks a rule starts nothing; the log names only the path and why", async () => {
+test("B95 B35: a rules folder or subfolder that breaks a rule starts nothing; the log names only the path and why", async () => {
   const cases: Array<{ what: string; make(w: ReturnType<typeof world>): NodeJS.ProcessEnv | void; why: string }> = [
     {
       what: "the folder is a link",
@@ -737,7 +737,7 @@ test("B95 B30a: a rules folder or subfolder that breaks a rule starts nothing; t
   assert.equal((await w.act({ action: "new", name: "api", project: "prj_api" })).state, "done");
 });
 
-test("B95 B30a box mode: a helper lists the box's subfolder as the host user, another copies it; the box mounts the copy read-only", async () => {
+test("B95 B35 box mode: a helper lists the box's subfolder as the host user, another copies it; the box mounts the copy read-only", async () => {
   const w = world({ claude: CLAUDE, rules: true }, true);
   rulesOf(w, "web", { "CLAUDE.md": "# Role\n", "managed-settings.json": SETTINGS, "bin/send": "#!/bin/sh\n" });
   chmodSync(join(w.rules, "web", "bin", "send"), 0o755);

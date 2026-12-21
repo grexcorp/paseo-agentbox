@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
 import type { BoxCommand, RunResult } from "./box-command";
 import type { Deadline } from "./deadline";
-import { logLine, outside, type LogText } from "./log-text";
+import { errorCode, logLine, outside, type LogText } from "./log-text";
 import { closedProblem, jsonObject, OWN_FILE_MAX_BYTES } from "./own-files";
 import {
   boxHomesFolder,
@@ -16,7 +16,7 @@ import {
 import { checkFolder, checkProgram } from "./program-check";
 
 /*
- * The admin's rules per project for built-in boxes (docs/setup.md, "Built-in boxes: rules per box"; invariant B30a):
+ * The admin's rules per project for built-in boxes (docs/setup.md, "Built-in boxes: rules per box"; invariant B35):
  * a folder the daemon's environment alone names (`PROJECT_RULES_VARIABLE`; in box mode the starter's argument
  * `--box-project-rules`), never a setting of the app, which any connected app may change. In it a subfolder per box,
  * named as the box. The box of that name, and no other, gets the parts of its subfolder read-only where its agents read
@@ -166,9 +166,9 @@ export class ProjectRules {
     const uid = process.getuid?.();
     const top = await checkFolder({ folder: root, uid });
     if (!top.ok) return outside(top.path === root ? top.reason : `${top.path} ${top.reason}`);
-    const own = await lstat(folder).catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? null : error));
+    const own = await lstat(folder).catch((error: unknown) => (errorCode(error) === "ENOENT" ? null : "unreadable"));
     if (own === null) return { ok: true, mounts: [], preview: true };
-    if (own instanceof Error || !own.isDirectory()) return outside("is not a folder reached without links");
+    if (own === "unreadable" || !own.isDirectory()) return outside("is not a folder reached without links");
     // Every entry by the rules, breadth first; the box reads them as another user, so others have to read them.
     let entries = 0;
     let bytes = 0;
@@ -258,7 +258,7 @@ export class ProjectRules {
     });
     if (!copy.ok) return fail(logLine`the copy's helper container: ${copy.reason}`, copy);
     const name = copy.stdout;
-    if (copy.code !== 0 || !new RegExp(`^${box}\\.[A-Za-z0-9]{6}$`).test(name))
+    if (copy.code !== 0 || !name.startsWith(`${box}.`) || !/^[A-Za-z0-9]{6}$/.test(name.slice(box.length + 1)))
       return fail(logLine`the copy's helper container could not copy it (exit ${outside(copy.code)})`);
     const plan = rulesPlan(box, join(copyFolder, PROJECT_RULES_COPY_FOLDER, name), list);
     return typeof plan === "string" ? fail(outside(plan)) : { ok: true, ...plan };

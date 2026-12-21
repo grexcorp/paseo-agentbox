@@ -14,6 +14,8 @@
 #          [--box-containerfile <file>] [--box-claude-settings <file>] [--box-codex-requirements <file>]
 #            (the host's own Containerfile and agent rules for every built-in box, AGENT_VAULT_BOX_CONTAINERFILE,
 #            AGENT_VAULT_BOX_CLAUDE_SETTINGS and AGENT_VAULT_BOX_CODEX_REQUIREMENTS of the daemon)
+#          [--box-project-rules <folder>]
+#            (the admin's folder of rules per built-in box, AGENT_VAULT_BOX_PROJECT_RULES of the daemon)
 # Takes nothing from the plugin's settings. Starts only a Paseo patched for box mode (apply-patch.mjs) that no one but
 # root and the host user can change. Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts
 # nothing.
@@ -32,7 +34,7 @@ set -eu
 here=$(dirname "$(readlink -f "$0")")
 . "$here/checks.sh"
 
-# The arguments: only these eleven, each with a value. They are passed on unchanged once known.
+# The arguments: only these twelve, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
@@ -50,7 +52,7 @@ n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
     --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --box-command | --preview-base) ;;
-    --box-containerfile | --box-claude-settings | --box-codex-requirements) ;;
+    --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules) ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
   [ "$n" -ge 2 ] || refuse "Box mode: $1 needs a value; nothing was started."
@@ -71,7 +73,7 @@ while [ "$n" -gt 0 ]; do
       preview_base=$2
       preview_base_given=$((preview_base_given + 1))
       ;;
-    --box-containerfile | --box-claude-settings | --box-codex-requirements)
+    --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
       case "
 $own_files" in
         *"
@@ -197,21 +199,30 @@ fi
 # helper container reads it as the host user. Every built-in box gets what it holds, so each is checked here, as the
 # host user, by the rule for the box command: an absolute path to a file reached without links that no one but root
 # and the host user can change, nor any folder above it (so never the boxes' user either); and neither in PASEO_HOME
-# nor in a data root, which hold what boxes and the daemon write, links resolved.
+# nor in a data root, which hold what boxes and the daemon write, links resolved. The admin's folder of rules per box
+# (--box-project-rules, server/project-rules.ts) is held to the same rule as a folder, and so is everything in it: only
+# files and folders, each root's or the host user's (never the boxes' user's) and not writable by group or others.
 while IFS=' ' read -r option file; do
   [ -n "$option" ] || continue
   case "$file" in
     /*) ;;
     *) refuse "Box mode: $option $file is not an absolute path; nothing was started." ;;
   esac
-  if [ ! -f "$file" ] || [ -L "$file" ] || [ "$(realpath -e -- "$file")" != "$file" ]; then
+  if [ "$option" = --box-project-rules ]; then
+    if [ ! -d "$file" ] || [ -L "$file" ] || [ "$(realpath -e -- "$file")" != "$file" ]; then
+      refuse "Box mode: $option $file is no folder reached without links; nothing was started."
+    fi
+    if [ -n "$(find "$file" -mindepth 1 \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$(id -u)" \) -o -perm /022 \) -print -quit)" ]; then
+      refuse "Box mode: $option $file holds what is no file or folder, or what is not root's or the host user's alone to change; nothing was started."
+    fi
+  elif [ ! -f "$file" ] || [ -L "$file" ] || [ "$(realpath -e -- "$file")" != "$file" ]; then
     refuse "Box mode: $option $file is no file reached without links; nothing was started."
   fi
   while IFS= read -r closed; do
     [ -n "$closed" ] || continue
     closed=$(realpath -m -- "$closed")
     case "$file" in
-      "${closed%/}"/*) refuse "Box mode: $option $file lies in PASEO_HOME or a data root, where boxes write; nothing was started." ;;
+      "${closed%/}" | "${closed%/}"/*) refuse "Box mode: $option $file lies in PASEO_HOME or a data root, where boxes write; nothing was started." ;;
     esac
   done <<CLOSED
 $home
