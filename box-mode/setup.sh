@@ -319,7 +319,7 @@ STAT
     # The parent of process $1 into `parent`, its name into `comm`, from /proc/<pid>/stat (the name may hold spaces and
     # parentheses: the fields after it follow the last ") ").
     parent_of() {
-      parent= comm=
+      parent='' comm=''
       [ -r "$proc/$1/stat" ] && IFS= read -r stat_line <"$proc/$1/stat" || return 1
       comm=${stat_line#*(}
       comm=${comm%)*}
@@ -361,7 +361,7 @@ STAT
     }
     for pid in $procs; do
       daemons_own "$pid" || {
-        parent_of "$pid" || comm=?
+        parent_of "$pid" || comm='?'
         no "the user unit $old_unit runs more than Paseo's daemon (process $pid, $comm): on would stop it with the daemon, and off would start it as the daemon; run Paseo's daemon in a user unit of its own"
       }
     done

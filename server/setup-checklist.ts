@@ -90,6 +90,8 @@ export type BoxModeFacts =
       /** With `missing` "provider": the ID of the provider the setup does not take. */
       provider: string | null;
       unit: SetupUnitState;
+      /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
+      daemonUnit: string | null;
     };
 
 export interface SetupFacts {
@@ -283,6 +285,12 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
   const unknown = !facts.boxMode.on && boxMode.reason === "boxModeUnknownProvider" ? facts.boxMode.provider : null;
   // Named as far as the line's field holds it; an empty ID is not named.
   const named = unknown?.slice(0, SETUP_PROVIDER_MAX) ?? "";
-  lines.push(named === "" ? boxMode : { ...boxMode, provider: named });
+  // The unit the setup stops goes with the button, for its dialog.
+  const stops = !facts.boxMode.on && BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
+  lines.push({
+    ...boxMode,
+    ...(named === "" ? {} : { provider: named }),
+    ...(stops === null ? {} : { daemonUnit: stops }),
+  });
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
 }

@@ -235,6 +235,7 @@ const factsArb = fc.record<SetupFacts>({
       ),
       provider: fc.option(fc.constantFrom("opencode", "acp:my agent"), { nil: null }),
       unit: fc.constantFrom<SetupUnitState>(null, "running", "failed"),
+      daemonUnit: fc.option(fc.constantFrom("paseo.service", "pm2-u.service"), { nil: null }),
     }),
   ),
 });
@@ -403,6 +404,7 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   missing: null,
   provider: null,
   unit: null,
+  daemonUnit: "paseo.service",
   ...over,
 });
 
@@ -471,6 +473,26 @@ test("box mode: a provider whose ID the setup does not take is yellow, names it 
   // The report keeps to the fixed words: the provider's ID is not in it.
   assert.doesNotMatch(setupReport(setupLines({ ...readyHost("starter"), boxMode: facts }), "2.0.0"), /acp:my agent/);
   assert.equal(judgeBoxMode(off({ missing: "providers" })).reason, "boxModeNoProviders");
+});
+
+test("box mode: a line that offers the setup names the unit it stops; no other line does, nor the report", () => {
+  const lineFor = (facts: BoxModeFacts) =>
+    setupLines({ ...readyHost("starter"), boxMode: facts }).find((l) => l.check === "boxMode");
+  assert.equal(lineFor(off({ daemonUnit: "pm2-u.service" }))?.daemonUnit, "pm2-u.service");
+  assert.equal(lineFor(off({ daemonUnit: "pm2-u.service", unit: "failed" }))?.daemonUnit, "pm2-u.service");
+  for (const facts of [
+    off({ daemonUnit: "pm2-u.service", unit: "running" }),
+    off({ daemonUnit: "pm2-u.service", kernel: { ...KERNEL_READY, landlock: false } }),
+    off({ missing: "unit" }),
+    { on: true as const },
+  ]) {
+    assert.equal(lineFor(facts)?.daemonUnit, undefined, JSON.stringify(facts));
+  }
+  const report = setupReport(
+    setupLines({ ...readyHost("starter"), boxMode: off({ daemonUnit: "pm2-u.service" }) }),
+    "2.0.0",
+  );
+  assert.doesNotMatch(report, /pm2-u/);
 });
 
 test("box mode: the shared starter variable is the launch wrap's", () => {

@@ -441,7 +441,9 @@ as the host user with its data.
   sentence, nothing changed", "setup: on twice changes nothing the second time; off puts everything back, and off twice
   changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
-  refuses with its sentence, nothing changed", "setup: a path with a space refuses with its sentence, nothing
+  refuses with its sentence, nothing changed", "setup: an old unit that runs more than the daemon (a process manager
+  with apps of its own) refuses with its sentence, nothing changed", "setup: an old unit that runs only the daemon,
+  its CLI, supervisor, worker and their processes is taken", "setup: a path with a space refuses with its sentence, nothing
   changed", "setup: a --box-homes that is no data root refuses with its sentence, nothing changed", "setup: a Paseo
   that is no global npm install refuses with its sentence, nothing changed", "setup: a Paseo install others may write
   refuses with its sentence, nothing changed", "setup: a folder above a data root the boxes' user may write refuses
@@ -639,8 +641,9 @@ same rule read anew. The setup is `box-mode/setup.sh on` from the folder Paseo l
 environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
 unit's main process is the daemon, or above it with only the daemon's own program between them), never from the
 plugin's settings or the request. It passes `--provider` for every provider Paseo can start (enabled and not
-`unavailable`), and offers no button while one of them has an ID the setup does not take, naming it on the line. The
-line itself only reads; a missing kernel feature makes it red, a missing value
+`unavailable`), and offers no button while one of them has an ID the setup does not take, naming it on the line. While
+it offers the button, the line names the unit it passes as `--old-unit`, and the button's dialog names that unit as
+the one the setup stops and turns off; the report does not. The line itself only reads; a missing kernel feature makes it red, a missing value
 yellow, each naming it, and neither closes a start.
 
 **Test:**
@@ -657,8 +660,11 @@ yellow, each naming it, and neither closes a start.
   `test/box-mode-from-app.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
   yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
+- "box mode: a line that offers the setup names the unit it stops; no other line does, nor the report" in
+  `test/setup-checklist.test.ts`
 - "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no
-  other line has it" in `test/boxes.view.test.ts`
+  other line has it", "the box mode dialog names the systemd user service the setup stops and turns off, as the line
+  names it" in `test/boxes.view.test.ts`
 
 ### BM30
 

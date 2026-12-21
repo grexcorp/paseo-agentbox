@@ -13,6 +13,7 @@ import {
   BOX_MODE_ROOTS_VAR,
   BOX_MODE_SETUP_UNIT,
   BOX_MODE_STARTER_VAR,
+  SERVICE_NAME,
 } from "../shared/setup-checklist";
 import type { BoxModeFacts, BoxModeMissing, KernelFacts, ProviderFact, SetupUnitState } from "./setup-checklist";
 import { providerFacts } from "./setup-facts";
@@ -61,7 +62,7 @@ export function daemonUnit(cgroup: string): string | null {
     const manager = parts.findIndex((part) => /^user@\d+\.service$/.test(part));
     const unit = parts.at(-1) ?? "";
     // The unit's name goes into setup.sh's state file: its characters only (setup.sh, `--old-unit`).
-    if (manager >= 0 && manager < parts.length - 1 && /^[A-Za-z0-9@._:-]+\.service$/.test(unit)) return unit;
+    if (manager >= 0 && manager < parts.length - 1 && SERVICE_NAME.test(unit)) return unit;
   }
   return null;
 }
@@ -99,7 +100,7 @@ function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
  */
 export function setupPlan(
   facts: PlanFacts,
-): { ok: true; argv: string[] } | { ok: false; missing: BoxModeMissing; provider?: string } {
+): { ok: true; argv: string[]; unit: string } | { ok: false; missing: BoxModeMissing; provider?: string } {
   const env = facts.daemonEnv;
   if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
   if (facts.unit === null) return { ok: false, missing: "unit" };
@@ -138,7 +139,7 @@ export function setupPlan(
   // setup.sh looks for podman, node, systemctl and paseo on its PATH: the daemon's, not the user manager's.
   if (env.PATH) argv.push(`--setenv=PATH=${env.PATH}`);
   argv.push("--", SETUP_SHELL, join(facts.pluginFolder, SETUP_SCRIPT), ...setup);
-  return { ok: true, argv };
+  return { ok: true, argv, unit: facts.unit };
 }
 
 /** The setup unit's state from `systemctl show --property=ActiveState --value`'s output. Pure. */
@@ -191,7 +192,8 @@ export class BoxModeSetup {
     ]);
     const missing = plan.ok ? null : plan.missing;
     const provider = plan.ok ? null : (plan.provider ?? null);
-    return { facts: { on: false, kernel, missing, provider, unit }, plan };
+    const daemonUnit = plan.ok ? plan.unit : null;
+    return { facts: { on: false, kernel, missing, provider, unit, daemonUnit }, plan };
   }
 
   /**

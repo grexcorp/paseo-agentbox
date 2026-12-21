@@ -123,7 +123,7 @@ type Dialog =
   /** The box image's build, asked before it starts. */
   | { kind: "image" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
-  | { kind: "boxMode" }
+  | { kind: "boxMode"; unit: string | null }
   | null;
 
 const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.less, dismiss: BOX_TEXTS.dismiss } as const;
@@ -286,7 +286,11 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         settingUp={boxModeSent}
         theme={theme}
         onBuild={() => setDialog({ kind: "image" })}
-        onSetUpBoxMode={() => setDialog({ kind: "boxMode" })}
+        onSetUpBoxMode={() => {
+          const line =
+            setup.answer.state === "read" ? setup.answer.value.lines.find((l) => l.check === "boxMode") : null;
+          setDialog({ kind: "boxMode", unit: line?.daemonUnit ?? null });
+        }}
       />
       {image !== null ? <ImageLine line={image} theme={theme} onBuild={() => setDialog({ kind: "image" })} /> : null}
       {view.groupsNotice !== null ? (
@@ -359,7 +363,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         />
       ) : null}
       {dialog?.kind === "boxMode" ? (
-        <BoxModeModal theme={theme} close={() => setDialog(null)} setUp={() => void sendBoxMode()} />
+        <BoxModeModal unit={dialog.unit} theme={theme} close={() => setDialog(null)} setUp={() => void sendBoxMode()} />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (
         <GroupsModal saved={saved} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
@@ -870,9 +874,22 @@ function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boo
   );
 }
 
-/** Box mode's setup, asked first: what box mode is, that Paseo restarts, and how to go back (a link to the docs). */
-function BoxModeModal({ theme, close, setUp }: { theme: PluginTheme; close(): void; setUp(): void }) {
-  const dialog = boxModeDialog();
+/**
+ * Box mode's setup, asked first: what box mode is, that Paseo restarts, the service it stops (`unit`, as the line named
+ * it when the button was pressed), and how to go back (a link to the docs).
+ */
+function BoxModeModal({
+  unit,
+  theme,
+  close,
+  setUp,
+}: {
+  unit: string | null;
+  theme: PluginTheme;
+  close(): void;
+  setUp(): void;
+}) {
+  const dialog = boxModeDialog(unit);
   return (
     <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
       <Modal.Content>

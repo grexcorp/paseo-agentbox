@@ -181,9 +181,12 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `isPaseoToolPolicyEnabled`; `box-mode/paseo-tools.mjs` relies on it), and the MCP tools
   `start_workspace_script` and `create_workspace` keep these names; plugin settings lie in
   `plugin-settings/<plugin id>/<settings id>.json` as `{ version, values }` (`plugins/settings/index.ts`); a terminal
-  without a command starts the daemon's `SHELL`, which the starter sets to `/bin/sh` and the launch hook wraps. A
-  changed key, layout or tool name, a unit Paseo starts shipping, or a terminal without a command that no longer
-  goes through the hook is a finding.
+  without a command starts the daemon's `SHELL`, which the starter sets to `/bin/sh` and the launch hook wraps. To tell
+  the daemon's processes in the old unit from others, `on` relies on Paseo's supervisor writing its PID as `pid` into
+  `PASEO_HOME/paseo.pid` (`server/src/server/pid-lock.ts`) and on its CLI and terminal workers running with a path into
+  `@getpaseo/cli` or `@getpaseo/server` on their command line (the supervisor and worker set a title of their own).
+  A changed key, layout or tool name, a unit Paseo starts shipping, a lock file moved or reshaped, or a terminal
+  without a command that no longer goes through the hook is a finding.
 - **Paseo, Connections tab** (`client/connections-*.ts*`, `client/settings-store.ts`): the tab reads the
   documents and lists of the other tabs and writes one setting only, the List or Map choice, as the key
   `connectionsView` of the device-scope document through `useDeviceSetting` (one key on the stored document;

@@ -666,7 +666,10 @@ function oldUnitRuns(m: Machine, inUnit: StandInProcess[], listedGone: number[] 
   );
   for (const p of [MANAGER, ...inUnit]) {
     mkdirSync(join(sys, "proc", String(p.pid)), { recursive: true });
-    writeFileSync(join(sys, "proc", String(p.pid), "stat"), `${p.pid} (${p.comm}) S ${p.ppid} ${p.pid} ${p.pid} 0 -1\n`);
+    writeFileSync(
+      join(sys, "proc", String(p.pid), "stat"),
+      `${p.pid} (${p.comm}) S ${p.ppid} ${p.pid} ${p.pid} 0 -1\n`,
+    );
     writeFileSync(join(sys, "proc", String(p.pid), "cmdline"), p.argv.map((arg) => `${arg}\0`).join(""));
   }
   if (supervisor !== undefined) {

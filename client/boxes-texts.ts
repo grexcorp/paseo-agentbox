@@ -342,6 +342,9 @@ export const BOX_TEXTS = {
       what: "Box mode runs Paseo as the boxes' user, so Paseo reads and saves box files safely and runs nothing a box wrote.",
       restart:
         "The setup checks this computer first and changes nothing if a check fails. Then it stops Paseo, hands Paseo's folder to the boxes' user and starts Paseo again in box mode. Agents and terminals that run now end, and the app connects again after about a minute. If a step fails, the setup puts everything back and Paseo runs as before.",
+      /** The daemon's systemd user service the setup stops, as the box mode line names it. */
+      stops: (unit: string) =>
+        `The setup stops and turns off ${unit}, the systemd user service that runs Paseo now, with everything that runs in it. Box mode runs Paseo in a service of its own.`,
       back: "To go back later, run the setup's off step on this computer. It brings Paseo back as it was before.",
       backLink: "How to go back",
       confirm: "Set Up Box Mode",
