@@ -10,7 +10,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "setup-config.mjs");
-const ENTRY = "/usr/local/bin/box-enter";
 const TOOLS = ["start_workspace_script", "create_workspace"];
 
 interface Place {
@@ -41,26 +40,11 @@ function place(config: unknown, values?: Record<string, unknown>): Place {
 }
 
 function run(p: Place, more: string[] = []) {
-  const args = ["on", "--home", p.home, "--state", p.state, "--box-entry", ENTRY, "--creds", p.creds, ...more];
+  const args = ["on", "--home", p.home, "--state", p.state, "--creds", p.creds, ...more];
   return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 30_000 });
 }
 
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Record<string, any>;
-
-test("setup config: on makes each provider's command the way into the box and turns off the two tools", () => {
-  const p = place({
-    version: 1,
-    agents: { providers: { codex: { command: ["/opt/codex"], paseoTools: { disabledTools: ["speak"] } } } },
-  });
-  const r = run(p);
-  assert.equal(r.status, 0, r.stderr);
-  const providers = json(p.config).agents.providers;
-  assert.deepEqual(providers.claude.command, [ENTRY, "--wrap", "--", "claude"]);
-  assert.deepEqual(providers.claude.paseoTools.disabledTools, TOOLS);
-  assert.deepEqual(providers.codex.command, [ENTRY, "--wrap", "--", "/opt/codex"]);
-  assert.deepEqual(providers.codex.paseoTools.disabledTools, ["speak", ...TOOLS]);
-  assert.equal(json(p.config).version, 1);
-});
 
 test("setup config: on turns Paseo's agent tools off for each provider behind the wrap", () => {
   const before = {
@@ -77,15 +61,14 @@ test("setup config: on turns Paseo's agent tools off for each provider behind th
   assert.equal(providers.codex.paseoTools.enabled, false);
 });
 
-test("setup config: on without --box-entry leaves each provider's command as it is and turns off the tools", () => {
+test("setup config: on leaves each provider's command as it is and turns off the tools", () => {
   const p = place({
     version: 1,
     agents: {
       providers: { codex: { command: ["/opt/codex"], paseoTools: { enabled: true, disabledTools: ["speak"] } } },
     },
   });
-  const args = ["on", "--home", p.home, "--state", p.state, "--creds", p.creds];
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 30_000 });
+  const r = run(p);
   assert.equal(r.status, 0, r.stderr);
   const providers = json(p.config).agents.providers;
   assert.equal(providers.claude.command, undefined);
@@ -169,10 +152,12 @@ test("setup config: a config.json that is no JSON object stops it with its sente
   assert.match(r.stderr, /^Box mode setup: \S+config\.json is no JSON object; nothing was changed\.$/m);
 });
 
-test("setup config: a provider named twice is wrapped once", () => {
+test("setup config: a provider named twice counts once", () => {
   const p = place({ version: 1 });
   assert.equal(run(p, ["--provider", "claude", "--provider", "claude"]).status, 0);
-  assert.deepEqual(json(p.config).agents.providers.claude.command, [ENTRY, "--wrap", "--", "claude"]);
+  assert.deepEqual(json(p.config).agents.providers, {
+    claude: { paseoTools: { disabledTools: TOOLS, enabled: false } },
+  });
 });
 
 test("setup config: a credential file in PASEO_HOME already is named as it is, not copied", () => {

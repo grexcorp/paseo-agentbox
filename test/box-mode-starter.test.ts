@@ -505,95 +505,29 @@ const after = (args: string[], flag: string) => {
   return at === -1 ? undefined : args[at + 1];
 };
 
-/** A copy of box-mode/ in a fresh folder, beside a copy of server/, whose check-starter.mjs is `check` (a script). */
-function boxModeCopy(check: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "pn07-box-mode-"));
-  cpSync(join(ROOT, "box-mode"), join(dir, "box-mode"), { recursive: true });
-  cpSync(join(ROOT, "server"), join(dir, "server"), { recursive: true });
-  writeFileSync(join(dir, "box-mode", "check-starter.mjs"), check);
-  return join(dir, "box-mode");
-}
-
-test("starter: AGENTBOX_BOX_STARTER, set to an absolute path, reaches the daemon's half in the namespace, and no path the check outside did not find hardened", () => {
-  // The test user's own file, in the test user's folders: the check passes it, but it is not all root's.
-  const dir = mkdtempSync(join(tmpdir(), "pn07-box-enter-"));
-  const starter = join(dir, "box-enter");
-  writeFileSync(starter, "#!/bin/sh\nexit 0\n");
-  chmodSync(starter, 0o755);
-  const r = startWithEnv({ AGENTBOX_BOX_STARTER: starter });
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.podmanArgs);
-  assert.equal(after(r.podmanArgs, "--box-starter"), starter);
-  assert.equal(after(r.podmanArgs, "--box-starter-hardened"), undefined);
-  // The daemon's PATH, which the check outside took in, is the one the daemon gets.
-  assert.match(after(r.podmanArgs, "--path") ?? "", /\/box-mode\/bin:.*:\/usr\/bin:\/bin$/);
-  assert.equal(r.stderr, "");
-});
-
-test("starter: without AGENTBOX_BOX_STARTER, or with it empty, no box starter reaches the daemon", () => {
-  for (const env of [{}, { AGENTBOX_BOX_STARTER: "" }]) {
-    const r = startWithEnv(env);
+test("starter: the unit's old AGENTBOX_BOX_STARTER, AGENTBOX_BOX_STARTER_HARDENED and AGENTBOX_BOX_COMMAND are not read: nothing of them reaches the daemon's half, and the start runs on", () => {
+  for (const value of ["/usr/local/bin/box-enter", "box-enter", ""]) {
+    const r = startWithEnv({
+      AGENTBOX_BOX_STARTER: value,
+      AGENTBOX_BOX_STARTER_HARDENED: value,
+      AGENTBOX_BOX_COMMAND: value,
+    });
     assert.equal(r.status, 0, r.stderr);
     assert.ok(r.podmanArgs);
-    assert.equal(r.podmanArgs.includes("--box-starter"), false);
-    assert.equal(r.podmanArgs.includes("--box-starter-hardened"), false);
+    assert.deepEqual(
+      r.podmanArgs.filter((arg) => /^--box-(starter|starter-hardened|command)$/.test(arg)),
+      [],
+      value,
+    );
+    assert.equal(r.stderr, "", value);
   }
 });
 
-test("starter: AGENTBOX_BOX_STARTER that is no absolute path refuses the start with its sentence, nothing started", () => {
-  const r = startWithEnv({ AGENTBOX_BOX_STARTER: "box-enter" });
+test("starter: the admin's --box-command, gone with built-in boxes alone, refuses the start as an unknown argument", () => {
+  const r = startWithEnv({}, undefined, () => ["--box-command", "/usr/local/bin/box"]);
   assert.equal(r.status, REFUSED);
-  assert.match(r.stderr, /^Box mode: AGENTBOX_BOX_STARTER box-enter is not an absolute path; nothing was started\.$/m);
+  assert.match(r.stderr, /^Box mode: unknown argument --box-command; nothing was started\.$/m);
   assert.equal(r.podmanArgs, null);
-});
-
-test("starter: the path the check outside finds hardened reaches the daemon's half with the starter, and a check that cannot run calls nothing hardened", () => {
-  // A stand-in for the check: it answers the path it was given, as a starter all root's would be answered.
-  const found = startWithEnv(
-    { AGENTBOX_BOX_STARTER: "/usr/local/bin/box-enter" },
-    boxModeCopy("process.stdout.write('/opt/box-enter-real');\n"),
-  );
-  assert.equal(found.status, 0, found.stderr);
-  assert.ok(found.podmanArgs);
-  assert.equal(after(found.podmanArgs, "--box-starter"), "/usr/local/bin/box-enter");
-  assert.equal(after(found.podmanArgs, "--box-starter-hardened"), "/opt/box-enter-real");
-  const failing = startWithEnv({ AGENTBOX_BOX_STARTER: "/usr/local/bin/box-enter" }, boxModeCopy("process.exit(1);\n"));
-  assert.equal(failing.status, 0, failing.stderr);
-  assert.ok(failing.podmanArgs);
-  assert.equal(after(failing.podmanArgs, "--box-starter"), "/usr/local/bin/box-enter");
-  assert.equal(after(failing.podmanArgs, "--box-starter-hardened"), undefined);
-  assert.match(
-    failing.stderr,
-    /^Box mode could not check the box starter \/usr\/local\/bin\/box-enter outside the namespace; it is not called hardened\.$/m,
-  );
-});
-
-test("starter: the check outside runs also where the plugin lies in a node_modules folder, as Paseo installs it", () => {
-  // The plugin's box-mode/ and server/ under node_modules, where node strips no types from a .ts file.
-  const dir = mkdtempSync(join(tmpdir(), "pn07-installed-"));
-  const pkg = join(dir, "node_modules", "paseo-agentbox");
-  cpSync(join(ROOT, "box-mode"), join(pkg, "box-mode"), { recursive: true });
-  cpSync(join(ROOT, "server"), join(pkg, "server"), { recursive: true });
-  const starter = join(dir, "box-enter");
-  writeFileSync(starter, "#!/bin/sh\nexit 0\n");
-  chmodSync(starter, 0o755);
-  const r = startWithEnv({ AGENTBOX_BOX_STARTER: starter }, join(pkg, "box-mode"));
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stderr, "");
-  assert.ok(r.podmanArgs);
-  assert.equal(after(r.podmanArgs, "--box-starter"), starter);
-});
-
-test("starter: a check outside that fails prints its one line and nothing more", () => {
-  const r = startWithEnv(
-    { AGENTBOX_BOX_STARTER: "/usr/local/bin/box-enter" },
-    boxModeCopy("throw new Error('a stack trace\\nover lines');\n"),
-  );
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(
-    r.stderr,
-    "Box mode could not check the box starter /usr/local/bin/box-enter outside the namespace; it is not called hardened.\n",
-  );
 });
 
 test("starter B91: --preview-base, a base the plugin's rule takes, reaches the daemon's half in the namespace", () => {
@@ -935,77 +869,6 @@ for (const [what, args, sentence] of [
     });
     assert.equal(r.status, REFUSED);
     assert.match(r.stderr, new RegExp(`^Box mode: --box-project-rules ${sentence}; nothing was started\\.$`, "m"));
-    assert.equal(r.podmanArgs, null);
-  });
-}
-
-/** A box command in a fresh folder of the test user's: a file `box` with `mode`, its folder with `folderMode`. */
-function boxCommand(mode = 0o755, folderMode = 0o755): string {
-  const dir = mkdtempSync(join(tmpdir(), "pn06-box-command-"));
-  chmodSync(dir, folderMode);
-  const command = join(dir, "box");
-  writeFileSync(command, "#!/bin/sh\nexit 0\n");
-  chmodSync(command, mode);
-  return command;
-}
-
-test("starter: --box-command, an absolute path no one but the host user can change, reaches the daemon's half", () => {
-  const command = boxCommand();
-  const r = startWithEnv({}, undefined, () => ["--box-command", command]);
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.podmanArgs);
-  assert.equal(after(r.podmanArgs, "--box-command"), command);
-  assert.equal(r.stderr, "");
-});
-
-test("starter: without --box-command no box command reaches the daemon's half, and the unit's AGENTBOX_BOX_COMMAND neither", () => {
-  const r = startWithEnv({ AGENTBOX_BOX_COMMAND: boxCommand() });
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.podmanArgs);
-  assert.equal(r.podmanArgs.includes("--box-command"), false);
-});
-
-for (const [what, args, sentence] of [
-  [
-    "no absolute path",
-    () => ["--box-command", "box"],
-    /^Box mode: the box command box is not an absolute path; nothing was started\.$/m,
-  ],
-  [
-    "a link",
-    () => {
-      const command = boxCommand();
-      const link = join(dirname(command), "link");
-      symlinkSync(command, link);
-      return ["--box-command", link];
-    },
-    /^Box mode: the box command \S+\/link is no file reached without links; nothing was started\.$/m,
-  ],
-  [
-    "missing",
-    () => ["--box-command", join(dirname(boxCommand()), "missing")],
-    /^Box mode: the box command \S+\/missing is no file reached without links; nothing was started\.$/m,
-  ],
-  [
-    "writable by others",
-    () => ["--box-command", boxCommand(0o757)],
-    /^Box mode: the box command \S+\/box is not root's or the host user's alone to change; nothing was started\.$/m,
-  ],
-  [
-    "in a folder the group may write",
-    () => ["--box-command", boxCommand(0o755, 0o775)],
-    /^Box mode: the box command \S+\/box is not root's or the host user's alone to change; nothing was started\.$/m,
-  ],
-  [
-    "given twice",
-    () => ["--box-command", boxCommand(), "--box-command", boxCommand()],
-    /^Box mode: --box-command is given more than once; nothing was started\.$/m,
-  ],
-] as const) {
-  test(`starter: a --box-command that is ${what} refuses the start with its sentence, nothing started`, () => {
-    const r = startWithEnv({}, undefined, args);
-    assert.equal(r.status, REFUSED);
-    assert.match(r.stderr, sentence);
     assert.equal(r.podmanArgs, null);
   });
 }
