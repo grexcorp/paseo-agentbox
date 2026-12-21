@@ -26,6 +26,7 @@ import {
   stored,
   waitFor,
 } from "./switchboard/stage2";
+import { putRecord, recordIn, withRecord } from "./switchboard/thread-record";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -37,7 +38,6 @@ const A_TO_B = {
   mode: "plan",
   archiveWhenDone: true,
 };
-const RECORD = "switchboard/thread";
 
 /** Stage 2 on and listening with A → B allowed (archive when done on), a token set, agent-1 in Alpha. */
 async function ready(t: TestContext, host?: Host) {
@@ -82,9 +82,9 @@ function withRequests(started: Awaited<ReturnType<typeof start>>, port: number) 
 }
 
 const recordOf = (host: Host, agentId: string) =>
-  structuredClone(host.agents.get(agentId)!.metadata[RECORD]) as Record<string, any>;
+  structuredClone(recordIn(host.agents.get(agentId)!.metadata)) as Record<string, any>;
 const putBack = (host: Host, agentId: string, record: Record<string, any>) =>
-  (host.agents.get(agentId)!.metadata[RECORD] = structuredClone(record) as never);
+  putRecord(host.agents.get(agentId)!.metadata, structuredClone(record));
 const repliesSent = (host: Host) => host.ops("agent.send").filter((c) => c.id === "agent-1").length;
 
 /** Switchboard's thread MAC (its GLOSSARY "Thread record"), computed here from its definition. */
@@ -182,7 +182,7 @@ test("an open thread whose sealed record already counts 3 replies the part never
     {
       title: "Message from Alpha",
       labels: { switchboard: "message", "switchboard.from-project": ALPHA.projectId },
-      metadata: { [RECORD]: record },
+      metadata: withRecord(record),
     },
   );
   assert.equal((await reply("sb-thread-1")).status, 202);

@@ -89,6 +89,7 @@ import {
   stored,
   type Exchange as SweptExchange,
 } from "./stage2";
+import { RECORD_REMOVAL, recordIn } from "./thread-record";
 
 // ---- the world the events act on ----
 
@@ -370,8 +371,6 @@ interface Thread {
 }
 
 const MODEL_HEADER = "x-model-request";
-/** The thread record's metadata key (GLOSSARY "Thread record"). */
-const THREAD_KEY = "switchboard/thread";
 /** The fake calls that write (GLOSSARY "Write"); the workspace archive is stage 1's only. */
 const WRITE_OPS = new Set([
   "agents.create",
@@ -1231,7 +1230,7 @@ export class World {
     }
     // Writes that need no read (`server/writes.ts`): a message request discards an agent it created.
     const own = rec.id !== undefined && this.threads.get(rec.id)?.creator === ex.n;
-    const removal = op === "agent.setMetadata" && isDeepStrictEqual(rec.arg, { [THREAD_KEY]: null });
+    const removal = op === "agent.setMetadata" && isDeepStrictEqual(rec.arg, RECORD_REMOVAL);
     if (op === "agent.archive" || removal) {
       if (ex.route === "message" && own)
         return this.count(`I1 needs no read: ${removal ? "record removal" : "archive"}`);
@@ -1597,7 +1596,7 @@ export class World {
         continue;
       }
       const ws = agent.workspaceId ? this.host.workspaces.get(agent.workspaceId) : undefined;
-      const record = agent.metadata["switchboard/thread"] as Record<string, unknown> | undefined;
+      const record = recordIn(agent.metadata) as Record<string, unknown> | undefined;
       const placed = ws?.projectId === thread.toProject;
       const valid =
         record !== undefined &&

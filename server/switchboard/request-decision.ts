@@ -35,21 +35,13 @@ import {
   type CliDeps,
   type UnclearCreates,
 } from "./agent-schedules";
-import {
-  THREAD_KEY,
-  THREAD_LIFETIME_MS,
-  agentScheduleOf,
-  canMark,
-  verifyThread,
-  type BadgeKey,
-  type ThreadRecord,
-} from "./keys";
+import { THREAD_LIFETIME_MS, agentScheduleOf, canMark, type BadgeKey } from "./keys";
 import type { Limits } from "./limits";
 import type { Counted } from "./rate";
 import type { AgentNow, Reads, ReadsModule } from "./reads";
 import { checkRuns, checkSchedule, type CheckedSchedule } from "./schedule-request";
 import { messageTargets, PASEO_FIELDS, startRoot } from "./targets";
-import type { ThreadState } from "./thread-state";
+import type { ThreadRecord, ThreadState } from "./thread-state";
 import { detailText, refusalFor, type DecisionReason, type Response, type WriteKind } from "./texts";
 import type { PartTime } from "./within";
 
@@ -140,9 +132,9 @@ export interface RequestContext extends CliDeps {
   clock(): Date;
   /** The plugin's lifetime, for each write's own time limit. */
   time: PartTime;
-  /** The secret thread records and marks are signed with. */
+  /** The secret marks are signed with (thread records are `threads`'s). */
   secret: Buffer;
-  /** The part's count of each thread's replies. */
+  /** The part's thread records and its count of each thread's replies. */
   threads: ThreadState;
   /** The time limits of a Paseo call, an agent create and a CLI call. */
   limits: RequestLimits;
@@ -323,7 +315,7 @@ export async function decideMessage(ctx: RequestContext, to: unknown, at: Messag
 export type ReplyDecision = (
   | {
       ok: true;
-      /** The replying agent's thread record as fresh as the part knows it (`ThreadState.fresh`). */
+      /** The replying agent's thread record as fresh as the part knows it (`ThreadState.held`). */
       record: ThreadRecord;
       /** The thread's origin agent, as Paseo has it now. */
       origin: AgentNow;
@@ -344,11 +336,10 @@ export async function decideReply(ctx: RequestContext, counted: ThreadRecord | n
   if (ctx.stopped()) return { ...no(refuse("plugin-stopped")), thread: null };
   const own = await senderNow(ctx);
   if (isRefusal(own)) return { ...no(own), thread: null };
-  const held = verifyThread(ctx.secret, ctx.sender.agentId, own.metadata[THREAD_KEY]);
-  if (held === null) return { ...no(refuse("no-thread")), thread: null };
-  const thread = ctx.sender.agentId;
   // A record the agent put back counts for no more than the part last counted.
-  const record = ctx.threads.fresh(ctx.secret, thread, held);
+  const record = ctx.threads.held(ctx.sender.agentId, own.metadata);
+  if (record === null) return { ...no(refuse("no-thread")), thread: null };
+  const thread = ctx.sender.agentId;
   const refusedOn = (refusal: Refusal): ReplyDecision => ({ ...no(refusal), thread });
   if (counted !== null && !sameData(record, counted)) return refusedOn(refuse("thread-changed"));
   if (record.toProject !== ctx.sender.projectId) return refusedOn(refuse("thread-elsewhere"));

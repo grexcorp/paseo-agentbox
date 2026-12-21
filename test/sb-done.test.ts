@@ -8,6 +8,7 @@ import { setTokenRpc } from "../shared/switchboard/rpc";
 import type { FakeProject, Host } from "./switchboard/harness";
 import { turnAfter } from "./switchboard/runs";
 import { TOKEN, addAgent, badgeOf, send, start, startOnFreePort } from "./switchboard/stage2";
+import { putRecord, recordIn } from "./switchboard/thread-record";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -20,7 +21,6 @@ const A_TO_B = {
   model: "opus",
   mode: "plan",
 };
-const RECORD = "switchboard/thread";
 
 /** Stage 2 on with A → B allowed under `rule`, a token set, agent-1 in Alpha and agent-2 in Beta. */
 async function ready(
@@ -103,9 +103,9 @@ test("done is kept in the sealed thread record and stays set: a later plain repl
   const { host, thread, reply, turnEnds } = await ready(t);
   const holder = await thread();
   await reply(holder, { done: true });
-  assert.equal((host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>).done, true);
+  assert.equal((recordIn(host.agents.get(holder)!.metadata) as Record<string, unknown>).done, true);
   await reply(holder);
-  assert.equal((host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>).done, true);
+  assert.equal((recordIn(host.agents.get(holder)!.metadata) as Record<string, unknown>).done, true);
   await turnEnds(holder);
   assert.deepEqual(archived(host), [holder]);
 });
@@ -113,8 +113,8 @@ test("done is kept in the sealed thread record and stays set: a later plain repl
 test("done set in the record by anyone but the plugin does not verify, and the agent stays open", async (t) => {
   const { host, thread, turnEnds } = await ready(t);
   const holder = await thread();
-  const record = host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>;
-  host.agents.get(holder)!.metadata[RECORD] = { ...record, done: true } as never;
+  const record = recordIn(host.agents.get(holder)!.metadata) as Record<string, unknown>;
+  putRecord(host.agents.get(holder)!.metadata, { ...record, done: true });
   await turnEnds(holder);
   assert.deepEqual(archived(host), []);
 });
@@ -130,7 +130,7 @@ test("a reply whose done is not true or false gets 400 and uses up nothing", asy
     });
     assert.equal(answer.status, 400, JSON.stringify(done));
   }
-  assert.equal((host.agents.get(holder)!.metadata[RECORD] as Record<string, unknown>).replies, 0);
+  assert.equal((recordIn(host.agents.get(holder)!.metadata) as Record<string, unknown>).replies, 0);
 });
 
 test("the message tells the started agent about done only while its pair's switch is on", async (t) => {
@@ -157,7 +157,7 @@ test("a switch that is not true counts as off and keeps the rest of the settings
   const holder = await doneThread();
   await turnEnds(holder);
   assert.deepEqual(archived(host), []);
-  assert.equal(host.agents.get(holder)!.metadata[RECORD] !== undefined, true, "the message was still delivered");
+  assert.equal(recordIn(host.agents.get(holder)!.metadata) !== undefined, true, "the message was still delivered");
 });
 
 test("a turn that failed or was canceled leaves the message agent open for the owner to see", async (t) => {
@@ -171,14 +171,14 @@ test("a turn that failed or was canceled leaves the message agent open for the o
 test("only an agent whose thread record verifies is archived: no record, an edited or a copied one keep it open", async (t) => {
   const { host, doneThread, turnEnds } = await ready(t);
   const holder = await doneThread();
-  const original = structuredClone(host.agents.get(holder)!.metadata[RECORD]) as Record<string, unknown>;
+  const original = structuredClone(recordIn(host.agents.get(holder)!.metadata)) as Record<string, unknown>;
   // agent-2 is in Beta and holds no record.
   await turnEnds("agent-2");
   // A copy of the record on another agent in Beta does not verify for it.
-  host.agents.get("agent-2")!.metadata[RECORD] = structuredClone(original) as never;
+  putRecord(host.agents.get("agent-2")!.metadata, structuredClone(original));
   await turnEnds("agent-2");
   // An edited record on the message agent itself.
-  host.agents.get(holder)!.metadata[RECORD] = { ...original, toProject: GAMMA.projectId } as never;
+  putRecord(host.agents.get(holder)!.metadata, { ...original, toProject: GAMMA.projectId });
   await turnEnds(holder);
   assert.deepEqual(archived(host), []);
 });
@@ -187,7 +187,7 @@ test("the agent is read again when the turn ends: a record removed since the eve
   const { host, doneThread, turnEnds } = await ready(t);
   const holder = await doneThread();
   const event = turnAfter(host.agents.get(holder)!);
-  host.agents.get(holder)!.metadata[RECORD] = null as never;
+  putRecord(host.agents.get(holder)!.metadata, null);
   await host.fire("agent.turn.after", event);
   assert.deepEqual(archived(host), []);
   void turnEnds;

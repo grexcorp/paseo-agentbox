@@ -16,7 +16,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { THREAD_KEY } from "../server/switchboard/keys";
 import type { RequestSubject } from "../server/switchboard/texts";
 import { setTokenRpc, jobStatusRpc } from "../shared/switchboard/rpc";
 import { settingsSchema, turnOff, type Settings } from "../shared/switchboard/settings";
@@ -25,6 +24,7 @@ import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { createHost, spyKeys, startPart, wallAt, type Host, type PacedCall } from "./switchboard/harness";
 import { NOW, addAgent, send, type Reply } from "./switchboard/stage2";
 import { ALPHA, BETA, ready } from "./switchboard/stage3";
+import { writesRecord } from "./switchboard/thread-record";
 
 /** Set while a change of a case is made: what the part does in reply to it is not the flow's. */
 const outside = new AsyncLocalStorage<true>();
@@ -121,8 +121,7 @@ const message = (part: Routed) =>
   send(part.port, { headers: part.headers("agent-1"), body: JSON.stringify({ to: "Beta", text: "hello" }) });
 
 /** A write of a thread record: a message's record or a reply's count, not the removal of a record. */
-const recordWrite = (call: PacedCall) =>
-  call.op === "agent.setMetadata" && (call.arg as Record<string, unknown> | undefined)?.[THREAD_KEY] != null;
+const recordWrite = (call: PacedCall) => call.op === "agent.setMetadata" && writesRecord(call.arg);
 
 /** The IDs a GET /schedules answer lists. */
 const listed = (answer: Reply): string[] =>

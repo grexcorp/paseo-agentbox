@@ -1,16 +1,16 @@
-// The Switchboard part's keys, and every signature made with them: this module alone reads and writes the
-// secret and the SHA-256 hash of the service token, and makes and checks badges, thread MACs and schedule
-// marks. Inputs and outputs are byte-identical to Switchboard's (`server/badge.ts`, `server/thread.ts`,
-// `server/agent-schedules.ts`), so agents that run during the switch keep working; `test/sb-keys.test.ts`
-// holds the vectors.
+// The Switchboard part's keys, and the signatures made with them: this module alone reads and writes the
+// secret and the SHA-256 hash of the service token, and makes and checks badges and schedule marks (thread MACs are
+// `thread-state.ts`'s, which holds the thread record). Inputs and outputs are byte-identical to Switchboard's
+// (`server/badge.ts`, `server/agent-schedules.ts`), so agents that run during the switch keep working;
+// `test/sb-keys.test.ts` holds the vectors.
 //
 // The files sit in `<data dir>/switchboard/` and are read and written only through `KeyFolder` (`key-folder.ts`),
 // which writes them only for a first start's secret or after the change's `KeyCheck`. They are read once at the
 // start, so the hooks can compute badges without waiting. Every change but a first start's carries the decision it
 // rests on (`KeyCheck`), which the folder runs when the change's turn in the queue comes, right before its files.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { REPLY_LIMIT, THREAD_DAYS } from "../../shared/switchboard/rpc";
-import { HEX_32, type KeyCheck, type KeyFolder } from "./key-folder";
+import { THREAD_DAYS } from "../../shared/switchboard/rpc";
+import { type KeyCheck, type KeyFolder } from "./key-folder";
 import { storeError } from "./texts";
 
 export type { KeyCheck } from "./key-folder";
@@ -56,90 +56,8 @@ export function tokenMatches(storedHash: Buffer | null, presented: string): bool
 
 // ---- Thread records ----
 
-/** The metadata key a thread record is kept under. */
-export const THREAD_KEY = "switchboard/thread";
-
 /** How long a thread takes replies, from the message. */
 export const THREAD_LIFETIME_MS = THREAD_DAYS * 24 * 60 * 60 * 1000;
-
-/**
- * A thread record's fields: kept in the metadata of the agent a message started, not in a store of the
- * plugin. The holder is not stored: it is the agent the record sits on.
- */
-export interface ThreadFields {
-  v: 1;
-  /** The agent that sent the message; replies go there. */
-  fromAgent: string;
-  /** Paseo project IDs. */
-  fromProject: string;
-  toProject: string;
-  /** ISO time. */
-  created: string;
-  /** Replies accepted so far, 0..5. */
-  replies: number;
-  /** Set once a reply of the holder said its work is done; absent until then, and never removed again. */
-  done?: true;
-}
-
-export type ThreadRecord = ThreadFields & { mac: string };
-
-/**
- * HMAC-SHA256(secret, JSON of [v, holder, fromAgent, fromProject, toProject, created, replies]), hex; with
- * `true` appended to the array once the record is done, so a record sealed before done existed still verifies
- * and done can be neither added nor removed by anyone but the plugin.
- */
-function macOf(secret: Buffer, holder: string, f: ThreadFields): string {
-  const fields: unknown[] = [f.v, holder, f.fromAgent, f.fromProject, f.toProject, f.created, f.replies];
-  const input = JSON.stringify(f.done === true ? [...fields, true] : fields);
-  return createHmac("sha256", secret).update(input, "utf8").digest("hex");
-}
-
-/** The record for the agent `holder`, with its MAC, its keys in the spec's order. */
-export function sealThread(secret: Buffer, holder: string, fields: ThreadFields): ThreadRecord {
-  const { v, fromAgent, fromProject, toProject, created, replies, done } = fields;
-  const plain: ThreadFields = {
-    v,
-    fromAgent,
-    fromProject,
-    toProject,
-    created,
-    replies,
-    ...(done === true ? { done } : {}),
-  };
-  return { ...plain, mac: macOf(secret, holder, plain) };
-}
-
-const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
-
-/**
- * The record `value` if it is a thread record the plugin sealed for the agent `holder`, else null:
- * the fields with their types, `replies` a whole number from 0 to 5, `done` absent or true, and a MAC that
- * verifies (constant-time). A record edited, or copied from another agent, is null. The MAC says nothing of
- * freshness: an older record sealed for the same holder (fewer replies, no `done`) verifies too, so a decision
- * takes the record through `ThreadState.fresh` (`thread-state.ts`), which counts it for no more than the part did.
- */
-export function verifyThread(secret: Buffer, holder: string, value: unknown): ThreadRecord | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const r = value as Record<string, unknown>;
-  if (r.v !== 1 || !isText(r.fromAgent) || !isText(r.fromProject) || !isText(r.toProject) || !isText(r.created))
-    return null;
-  if (typeof r.replies !== "number" || !Number.isInteger(r.replies) || r.replies < 0 || r.replies > REPLY_LIMIT)
-    return null;
-  if (r.done !== undefined && r.done !== true) return null;
-  if (typeof r.mac !== "string" || !HEX_32.test(r.mac)) return null;
-  const fields: ThreadFields = {
-    v: 1,
-    fromAgent: r.fromAgent,
-    fromProject: r.fromProject,
-    toProject: r.toProject,
-    created: r.created,
-    replies: r.replies,
-    ...(r.done === true ? { done: true as const } : {}),
-  };
-  const expected = Buffer.from(macOf(secret, holder, fields), "hex");
-  if (!timingSafeEqual(expected, Buffer.from(r.mac, "hex"))) return null;
-  return { ...fields, mac: r.mac };
-}
 
 // ---- Schedule marks ----
 

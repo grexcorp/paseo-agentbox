@@ -26,6 +26,7 @@ import {
   stored,
   waitFor,
 } from "./switchboard/stage2";
+import { RECORD_PATCH_KEYS, recordIn, removesRecord, withRecord } from "./switchboard/thread-record";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -102,7 +103,7 @@ test("with A → B allowed, exactly one agent is created in B's project root and
   const ids = [...host.agents.keys()].filter((id) => id !== "agent-1" && id !== "agent-2");
   assert.equal(ids.length, 1);
   assert.deepEqual(JSON.parse(reply.body), { thread: ids[0] });
-  assert.ok(host.agents.get(ids[0]!)!.metadata["switchboard/thread"], "the thread record is in the agent's metadata");
+  assert.ok(recordIn(host.agents.get(ids[0]!)!.metadata), "the thread record is in the agent's metadata");
   assert.equal(reply.headers["content-type"], "application/json");
 });
 
@@ -161,7 +162,7 @@ test("nothing in the request affects the created agent's configuration", async (
     cwd: "/",
     title: "Owner says",
     labels: { "switchboard.from-project": GAMMA.projectId },
-    metadata: { "switchboard/thread": { v: 1, replies: 0 } },
+    metadata: withRecord({ v: 1, replies: 0 }),
     env: { SWITCHBOARD_BADGE: "x" },
     agentId: "agent-2",
     background: true,
@@ -200,10 +201,7 @@ test("the sender is the agent whose ID and badge passed: `from` fields in the bo
   );
   assert.equal(allowed.status, 202);
   const options = created(host)[0]!;
-  const record = host.agents.get(JSON.parse(allowed.body).thread)!.metadata["switchboard/thread"] as Record<
-    string,
-    unknown
-  >;
+  const record = recordIn(host.agents.get(JSON.parse(allowed.body).thread)!.metadata) as Record<string, unknown>;
   assert.equal(record.fromAgent, "agent-2");
   assert.equal(record.fromProject, BETA.projectId);
   assert.deepEqual(options.labels, { "switchboard.from-project": BETA.projectId, switchboard: "message" });
@@ -276,7 +274,7 @@ function threadMac(host: Parameters<typeof stored>[0], holder: string, record: R
 test("the thread record has the spec's shape and its MAC verifies with the plugin's secret", async (t) => {
   const { host, message } = await ready(t);
   const thread = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
-  const record = host.agents.get(thread)!.metadata["switchboard/thread"] as Record<string, any>;
+  const record = recordIn(host.agents.get(thread)!.metadata) as Record<string, any>;
   assert.deepEqual(Object.keys(record), ["v", "fromAgent", "fromProject", "toProject", "created", "replies", "mac"]);
   const { mac, ...fields } = record;
   assert.deepEqual(fields, {
@@ -295,7 +293,7 @@ test("the thread record's created is the decision time of the record write: the 
   const { host, message } = await ready(t, {}, {}, { time: wallAt(time.now) });
   duringCreate(host, () => time.advance(5000));
   const thread = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
-  const record = host.agents.get(thread)!.metadata["switchboard/thread"] as Record<string, any>;
+  const record = recordIn(host.agents.get(thread)!.metadata) as Record<string, any>;
   assert.equal(record.created, new Date(Date.parse(NOW) + 5000).toISOString());
   assert.equal(record.mac, threadMac(host, thread, record));
 });
@@ -304,8 +302,8 @@ test("the record's MAC binds the agent it sits on: a copy on another agent does 
   const { host, message } = await ready(t);
   const first = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
   const second = JSON.parse((await message({ to: "Beta", text: "hello" })).body).thread;
-  const one = host.agents.get(first)!.metadata["switchboard/thread"] as Record<string, any>;
-  const two = host.agents.get(second)!.metadata["switchboard/thread"] as Record<string, any>;
+  const one = recordIn(host.agents.get(first)!.metadata) as Record<string, any>;
+  const two = recordIn(host.agents.get(second)!.metadata) as Record<string, any>;
   // Same fields, different holders: different MACs, and each verifies only for its own agent.
   assert.deepEqual({ ...one, mac: null }, { ...two, mac: null });
   assert.notEqual(one.mac, two.mac);
@@ -320,7 +318,7 @@ test("the record is written only after the placement check, never with the creat
   assert.equal(created(host)[0]!.metadata, undefined, "no metadata in the create call");
   const order = host.calls.filter((c) => c.id === thread).map((c) => c.op);
   assert.deepEqual(order, ["agent.refresh", "agent.setMetadata", "agent.refresh", "agent.send"]);
-  assert.deepEqual(Object.keys(host.ops("agent.setMetadata")[0]!.arg as object), ["switchboard/thread"]);
+  assert.deepEqual(Object.keys(host.ops("agent.setMetadata")[0]!.arg as object), RECORD_PATCH_KEYS);
 });
 
 test("the text reaches the new agent only after the placement check and the record: create carries no prompt", async (t) => {
@@ -347,7 +345,7 @@ test("an agent Paseo places outside project B gets no thread record and no text;
   assert.equal(reply.body, (await refusal()).body);
   assert.equal(created(host).length, 1);
   assert.deepEqual(host.ops("agent.setMetadata"), [], "no thread record written");
-  assert.equal(host.agents.get("created-1")!.metadata["switchboard/thread"], undefined);
+  assert.equal(recordIn(host.agents.get("created-1")!.metadata), undefined);
   assert.deepEqual(host.ops("agent.send"), [], "no text sent");
   assert.deepEqual(
     host.ops("agent.archive").map((c) => c.id),
@@ -437,9 +435,9 @@ test("a thread record write that completes after its time limit leaves no thread
     const { setMetadata, archive } = handle;
     // Paseo applies the record write only after the plugin's time limit; every later change waits for it.
     handle.setMetadata = (patch) => {
-      if (patch["switchboard/thread"] === null) removing = true;
+      if (removesRecord(patch)) removing = true;
       return inOrder(async () => {
-        if (patch["switchboard/thread"] !== null) {
+        if (!removesRecord(patch)) {
           writing = true;
           await new Promise<void>((resolve) => (complete = resolve));
         }
@@ -459,7 +457,7 @@ test("a thread record write that completes after its time limit leaves no thread
   assert.equal(reply.status, 404, "the record write ran over its time limit: refused");
   await waitFor(() => host.agents.get("created-1")!.archivedAt != null, "the message agent archived");
   assert.equal(
-    host.agents.get("created-1")!.metadata["switchboard/thread"],
+    recordIn(host.agents.get("created-1")!.metadata),
     undefined,
     "the discarded agent holds no thread record",
   );

@@ -2,7 +2,7 @@
 // lists them. It only reads; a row carries no message or reply text, the plugin never reads one.
 import { REPLY_LIMIT, type ThreadRow } from "../../shared/switchboard/rpc";
 import { firstBy } from "../../shared/first-by";
-import { THREAD_KEY, THREAD_LIFETIME_MS, verifyThread } from "./keys";
+import { THREAD_LIFETIME_MS } from "./keys";
 import type { Reads } from "./reads";
 import type { ThreadState } from "./thread-state";
 
@@ -27,11 +27,11 @@ function stateOf(agent: Snapshot, done: boolean): ThreadRow["state"] {
 }
 
 /**
- * The threads at `now`, newest first, each record as fresh as the part's count knows it (`ThreadState.fresh`).
+ * The threads at `now`, newest first, each record as fresh as the part's count knows it (`ThreadState.held`).
  * Rejects with the list's error when Paseo's agent list or project list cannot be read; an origin agent that cannot
  * be read is `unknown`.
  */
-export async function readThreads(reads: Reads, secret: Buffer, threads: ThreadState, now: Date): Promise<ThreadRow[]> {
+export async function readThreads(reads: Reads, threads: ThreadState, now: Date): Promise<ThreadRow[]> {
   const [agents, projects] = await Promise.all([
     reads.recentAgents(new Date(now.getTime() - THREAD_LIFETIME_MS - CREATE_MARGIN_MS)),
     reads.projects(),
@@ -42,9 +42,8 @@ export async function readThreads(reads: Reads, secret: Buffer, threads: ThreadS
   const byId = firstBy(projects.value, (p) => p.projectId);
   const nameOf = (id: string) => byId.get(id)?.projectDisplayName ?? null;
   const held = agents.value.flatMap(({ agent }) => {
-    const held = verifyThread(secret, agent.id, agent.metadata?.[THREAD_KEY]);
-    if (held === null) return [];
-    const record = threads.fresh(secret, agent.id, held);
+    const record = threads.held(agent.id, agent.metadata);
+    if (record === null) return [];
     const created = Date.parse(record.created);
     if (!(now.getTime() - created < THREAD_LIFETIME_MS)) return [];
     return [{ agent, record, created }];
