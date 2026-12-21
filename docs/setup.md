@@ -273,8 +273,8 @@ daemon user without admin group, the Git identity, and box mode (with the button
 these lines while Paseo may start it: enabled and its program found (Paseo lists claude, codex, copilot, opencode and
 pi as enabled until told otherwise, installed or not; one it reports `unavailable` counts as off). Right after the
 daemon starts, Paseo still looks for its providers' programs: while a provider that would get the agent tools is still
-loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode Paseo can wrap starts is
-red too while a provider other than Claude and Codex counts as on ([Box mode: set up and back](#box-mode-set-up-and-back)).
+loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode the line "Paseo can wrap
+starts" is red too while a provider other than Claude and Codex counts as on ([Box mode: set up and back](#box-mode-set-up-and-back)).
 
 A red line closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts; Podman and the image (missing and not buildable); Paseo's agent tools,

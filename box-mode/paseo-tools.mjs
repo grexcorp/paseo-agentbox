@@ -16,7 +16,7 @@
 // the first provider on that box mode may not run (each id in JSON quotes unless of letters, digits and `. _ -` only),
 // 2 with one line on stderr when the file cannot be read (a link or no plain file) or is no JSON object.
 import { constants, fstatSync, openSync, readFileSync } from "node:fs";
-import { unguardedProvider } from "./providers.mjs";
+import { fitsOverride, unguardedProvider } from "./providers.mjs";
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -24,7 +24,7 @@ const [path, guard] = process.argv.slice(2);
 /** An id as the starter's one sentence names it: a key the daemon wrote, so only a plain one is named as it is. */
 const named = (id) => (/^[A-Za-z0-9._-]+$/.test(id) ? id : JSON.stringify(id));
 if (!path) {
-  process.stderr.write("usage: paseo-tools.mjs <config.json>\n");
+  process.stderr.write("usage: paseo-tools.mjs <config.json> [<guard>]\n");
   process.exit(2);
 }
 // The starter runs this as root of the namespace, and the boxes' user owns PASEO_HOME: no link is followed and only a
@@ -72,6 +72,8 @@ function commandOf(id, seen = new Set()) {
 }
 
 for (const [id, provider] of Object.entries(providers)) {
+  // A provider turned off Paseo never starts (an entry it takes as it stands keeps `enabled`), as setup leaves one.
+  if (fitsOverride(provider) && provider.enabled === false) continue;
   const command = commandOf(id);
   if (!command || command.argv[1] !== "--wrap") continue;
   // Paseo keeps only `command` and `env` of an entry in the old form: its `paseoTools` never reach the policy.

@@ -95,16 +95,15 @@ function writeJson(path, value) {
 
 /**
  * The command claude or codex runs as Paseo reads the config (`agents.providers`): its own (an argv array, or the old
- * form `{ mode: "replace", argv }`, which setup writes as an array), else Paseo's default. Undefined for a command of
- * another shape.
+ * form `{ mode: "replace", argv }`, which setup writes as an array), else Paseo's default, also for the old forms
+ * `{ mode: "default" }` and `{ mode: "append" }` (Paseo's `migrateProviderSettings` keeps no command of either).
  */
 function commandOf(providers, id) {
   const provider = isObject(providers[id]) ? providers[id] : undefined;
-  if (provider?.command === undefined) return DEFAULT_COMMANDS[id];
-  if (Array.isArray(provider.command)) return provider.command;
-  if (isObject(provider.command) && provider.command.mode === "replace" && Array.isArray(provider.command.argv))
+  if (Array.isArray(provider?.command)) return provider.command;
+  if (isObject(provider?.command) && provider.command.mode === "replace" && Array.isArray(provider.command.argv))
     return provider.command.argv;
-  return undefined;
+  return DEFAULT_COMMANDS[id];
 }
 
 /**

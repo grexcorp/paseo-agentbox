@@ -486,7 +486,8 @@ file it cannot read stops it before anything changes, and setup's checks read th
 
 - "setup config: on turns Paseo's agent tools off for each provider behind the wrap", "setup config: on puts the guard
   before each provider's command, Paseo's default where it names none, and turns off the tools", "setup config: a
-  command that starts with the guard already gets no second one", "setup config: a command of claude or codex that is
+  command that starts with the guard already gets no second one", "setup config: claude and codex in Paseo's old
+  command forms default and append get the guard before Paseo's default, as Paseo runs it", "setup config: a command of claude or codex that is
   no list of words stops it with its sentence, in check too, before anything changes", "setup config: on without
   --guard is refused,
   nothing changed", "setup config: on twice changes nothing more", "setup config: the credential files
@@ -545,7 +546,8 @@ In box mode the starter starts the daemon only while every provider behind the w
 Paseo's agent tools off (`paseoTools.enabled` false); a provider behind the wrap in Paseo's old command form
 (`{ mode: "replace", argv }`) refuses always, as Paseo drops its `paseoTools`, and a config.json it cannot read as a
 JSON object, a link or no plain file, refuses too. Otherwise it prints one sentence, exits 78 and starts
-nothing. No config.json passes this check (BM33 refuses it).
+nothing. A provider turned off (`enabled` false in an entry Paseo takes as it stands) does not count. No config.json
+passes this check (BM33 refuses it).
 
 **Test:**
 

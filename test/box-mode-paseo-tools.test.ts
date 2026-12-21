@@ -145,6 +145,12 @@ test("BM33: paseo tools with the guard: a provider on that box mode does not run
     assert.equal(r.status, 3, `${config}: ${r.stderr}`);
     assert.equal(r.stdout, `${id}\n`);
   }
+  // A provider turned off is never started: its command and tools do not count, as setup leaves an entry it turns off.
+  const off = providers({
+    ...SET_UP,
+    opencode: { command: ["/usr/local/bin/box-enter", "--wrap", "--", "opencode"], enabled: false },
+  });
+  assert.deepEqual([check(off, undefined, GUARD).status, check(off).status], [0, 0]);
   // A provider behind the wrap with the tools on is named for them first (exit 1), with the guard or without.
   const wrapped = providers({ ...SET_UP, claude: { command: ["/usr/local/bin/box-enter", "--wrap", "--", "claude"] } });
   assert.deepEqual([check(wrapped, undefined, GUARD).status, check(wrapped, undefined, GUARD).stdout], [1, "claude\n"]);

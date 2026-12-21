@@ -455,12 +455,10 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   BM22). So a draft's lists and the model lists come from `none`, with the provider of the box image and without
   the account's login there. The archive and import of a Codex thread and the app's update of a provider run in
   `none` too, where no project's threads lie and the image's provider cannot be changed: they do nothing useful.
-- **Box mode runs only Claude and Codex** (invariant BM33). Paseo turns on copilot, opencode, pi and the providers of
-  its built-in plugins by itself and asks each whose program it finds on the daemon's `PATH` without a hook, an ACP
-  agent with the project folder as its folder and with file reads and writes in the daemon that check no path. The
-  setup turns every provider but claude and codex off in Paseo's config, the starter refuses while one is on (named
-  in the config or on by Paseo's default) or claude or codex is on without the guard, and the setup checklist closes
-  every start while Paseo lists another provider as on. Claude Code and Codex ask the daemon for no file.
+- **Box mode runs only Claude and Codex** (invariant BM33 says how setup, the starter and the setup checklist hold
+  it). Paseo asks every other provider it turns on by itself without a hook, an ACP agent with the project folder and
+  with file reads and writes in the daemon that check no path
+  ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Claude Code and Codex ask the daemon for no file.
 
 What it does not close:
 
