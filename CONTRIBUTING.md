@@ -95,6 +95,11 @@ The actions in `.github/workflows/` stay pinned by commit hash with their versio
 (`.github/dependabot.yml`) opens a pull request each month that moves both. The Node version in `.nvmrc` is raised
 by hand to the newest release of its major version: Dependabot never updates that file.
 
+`overrides` in `package.json` lift the packages with known vulnerabilities that the Paseo devDependencies pin exactly
+or by `~` (so neither raising Paseo nor Dependabot can lift them; the package has no runtime dependencies). `ai` stays
+exact: from 5.0.223 on, its `@ai-sdk/provider-utils` brings undici 5, which has high advisories of its own. When the
+Paseo devDependencies move, run `npm audit` and drop each override that the new Paseo no longer needs.
+
 ## Never a required plugin
 
 Paseo lets a plugin be marked `required`. This plugin never is: no code, setup step or default sets it,
