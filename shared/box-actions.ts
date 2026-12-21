@@ -59,9 +59,7 @@ const INPUT_KEYS: ReadonlySet<string> = new Set(
 
 declare const builtHere: unique symbol;
 /** Arguments only `boxActionArgv` makes; the type keeps any other code from passing its own. */
-export type BoxActionArgv = (
-  readonly [BoxAction, string] | readonly ["rm", string, "--data"]
-) & {
+export type BoxActionArgv = (readonly [BoxAction, string] | readonly ["rm", string, "--data"]) & {
   readonly [builtHere]: true;
 };
 
@@ -139,8 +137,6 @@ export type BoxActionAnswer = z.output<typeof boxActionAnswerSchema>;
  */
 export const BOX_JOB_STATES = ["running", "done", "inUse", "refused", "failed"] as const;
 
-/** Exit 2: the box command did not take the arguments, a bug of the plugin or the command. */
-export const BAD_ARGUMENTS = "bad arguments";
 /** A run the plugin's stop ended, or that was asked for after it began; also the runner's reason. */
 export const STOPPED_WITH_PLUGIN = "stopped with the plugin";
 /** Podman's image build ended with an exit code other than 0: of the image build, and of *Set Up Again*'s first step. */
@@ -154,9 +150,6 @@ export const OWN_RULES_INVALID = "agent rules not usable";
 
 /** Why a job failed: a fixed text, never anything the program printed. */
 export const BOX_JOB_FAILURES = [
-  BAD_ARGUMENTS,
-  /** An exit code other than 0, 1 or 2. */
-  "unexpected exit code",
   "timed out",
   "ended by a signal",
   "could not start",
