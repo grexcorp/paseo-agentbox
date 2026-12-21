@@ -45,7 +45,7 @@ import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
 import { boxFixture, nodeFolder, podmanFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
 import { BUILT_IN_REFUSED, OWN_STARTER_SOURCE, wrapEnvNames } from "../server/own-starter";
-import { holderOf } from "../server/box-lock";
+import { holderOf } from "../server/lock-reader.mjs";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { transcriptsSlug } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";

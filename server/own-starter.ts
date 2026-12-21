@@ -5,17 +5,10 @@ import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import { BOX_COMMAND_ENV } from "./box-command";
 import { BOX_ACTION_TIMEOUT_MS, type BoxActions } from "./box-actions";
-import {
-  CREATE_MISSING,
-  CREATING_FILE,
-  creationMark,
-  HOLDER,
-  JOB_FILE,
-  SESSIONS_FOLDER,
-  START_TIME_FIELD,
-} from "./box-lock";
+import { CREATE_MISSING, CREATING_FILE, creationMark, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
 import { boxStateFolder, inside, transcriptsInBox, type BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
+import { LOCK_READER_SOURCE } from "./lock-reader-source";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import {
   BOX_HOME,
@@ -39,7 +32,8 @@ import { RpcError } from "./stop";
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
  *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Stop* or *Delete* under way,
  *    `server/box-lock.ts`) refuses the start. Each side writes before it reads, so one of the two always sees the
- *    other. Each file counts only while a process with its pid and start time lives (`holds`, server/box-lock.ts).
+ *    other. Each file counts only while a process with its pid and start time lives (`holds` of server/lock-reader.mjs,
+ *    whose text the starter's holds as it is: `LOCK_READER_SOURCE`).
  * 1b. A box being created (`CREATING_FILE` names the daemon of the creation job, server/box-lock.ts): it says so
  *    once on its error output and waits until the job ends, at most `CREATE_WAIT_MS` from its own start and from the
  *    mark's. A creation that failed, or whose job is gone, or a wait past the limit starts nothing.
@@ -178,10 +172,11 @@ export const OWN_STARTER_SOURCE = `// The own starter of the Paseo plugin "Agent
 // Changes here are lost: the plugin writes this file anew before each start.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { isAbsolute, join } from "node:path";
 
+${LOCK_READER_SOURCE}
 const BOX_USER = ${JSON.stringify(BOX_USER)};
 const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
 const BOX_MODE_ENV = ${JSON.stringify(BOX_MODE_PODMAN_ENV)};
@@ -199,8 +194,6 @@ const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const HOLDER = new RegExp(${JSON.stringify(HOLDER.source)});
-const START_TIME_FIELD = ${JSON.stringify(START_TIME_FIELD)};
 
 let leave = () => {};
 function fail(key, code = 1) {
@@ -259,33 +252,6 @@ function alive(pid) {
   } catch (error) {
     return error.code === "EPERM";
   }
-}
-
-// A process as the lock files name it, pid and start time, read as the plugin reads it (server/box-lock.ts).
-function startTimeIn(stat) {
-  const field = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[START_TIME_FIELD - 3];
-  return field !== undefined && /^[0-9]+$/.test(field) ? field : null;
-}
-function holderOf(pid) {
-  let stat;
-  try {
-    stat = readFileSync("/proc/" + pid + "/stat", "utf8");
-  } catch {
-    return null;
-  }
-  const start = startTimeIn(stat);
-  return start === null ? null : pid + " " + start;
-}
-function holds(text) {
-  const match = HOLDER.exec(text.trim());
-  if (match === null) return false;
-  let stat;
-  try {
-    stat = readFileSync("/proc/" + match[1] + "/stat", "utf8");
-  } catch (error) {
-    return error.code !== "ENOENT" && error.code !== "ESRCH";
-  }
-  return startTimeIn(stat) === match[2];
 }
 
 // 1. The shared lock: the own file first, then the job.

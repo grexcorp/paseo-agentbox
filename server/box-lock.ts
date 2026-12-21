@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { RunResult } from "./box-command";
+import { holderOf, holds } from "./lock-reader.mjs";
 import { errorCode, logLine, outside } from "./log-text";
 
 /*
@@ -9,11 +9,12 @@ import { errorCode, logLine, outside } from "./log-text";
  * Again*, *Stop*, *Delete* take it alone and answer 'is in use' otherwise; a start during such a job is refused").
  * Two kinds of files in the box's state folder (`boxStateFolder`, server/built-in-boxes.ts), shared by the daemon and
  * every own starter, each a process of its own: `sessions/<pid>`, one per session the own starter holds, and `job`,
- * held by the daemon while one of those jobs runs. Each names its process by pid and start time (`HOLDER`). The own
- * starter writes its session file first and then reads `job`; a job writes `job` first and then reads the session
- * files. Each writes before it reads, so of a start and a job at the same time at least one sees the other and gives
- * way. A file whose process is gone counts for nothing (a daemon or starter killed hard leaves it behind, and its
- * pid may later be another process's); a stale session file is removed here.
+ * held by the daemon while one of those jobs runs. Each names its process by pid and start time (`HOLDER`), read by
+ * the plugin and the own starter from one source, server/lock-reader.mjs. The own starter writes its session file
+ * first and then reads `job`; a job writes `job` first and then reads the session files. Each writes before it
+ * reads, so of a start and a job at the same time at least one sees the other and gives way. A file whose process is
+ * gone counts for nothing (a daemon or starter killed hard leaves it behind, and its pid may later be another
+ * process's); a stale session file is removed here.
  */
 
 /** The job file, and the folder of the session files, in a box's state folder. */
@@ -31,55 +32,6 @@ export const CREATE_MISSING = "missing";
 
 /** What the box command prints when a session runs in the box; the box actions read it as "is in use". */
 export const IN_USE = "is in use";
-
-/**
- * The field of `/proc/<pid>/stat` with the process's start time (in clock ticks since boot): 22 counted from 1, the
- * pid; counted from the field after the name, which ends with the last ")", it is the 20th.
- */
-export const START_TIME_FIELD = 22;
-
-/**
- * A process as the lock files name it: its pid and its start time, `<pid> <start time>`. A pid alone is not enough: a
- * process killed hard leaves its file, and the kernel may give its pid to another process later.
- */
-export const HOLDER = /^([1-9][0-9]*) ([0-9]+)$/;
-
-/** The start time of the process `pid` from the text of its `/proc/<pid>/stat`; null if the text has none. Pure. */
-export function startTimeIn(stat: string): string | null {
-  const field = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[START_TIME_FIELD - 3];
-  return field !== undefined && /^[0-9]+$/.test(field) ? field : null;
-}
-
-/** The process `pid` as a lock file names it (`HOLDER`); null when it is gone. */
-export function holderOf(pid: number): string | null {
-  let stat: string;
-  try {
-    stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-  } catch {
-    return null;
-  }
-  const start = startTimeIn(stat);
-  return start === null ? null : `${pid} ${start}`;
-}
-
-/**
- * Whether the text of a lock file names a live process (`HOLDER`): one with its pid and its start time. A file without
- * a start time counts for nothing; a process the daemon cannot look at (its `/proc` entry there but unreadable) counts
- * as live, so a lock is never taken from a process that may hold it. The own starter reads a file the same way
- * (`OWN_STARTER_SOURCE`, server/own-starter.ts, with `HOLDER` and `START_TIME_FIELD`).
- */
-export function holds(text: string): boolean {
-  const match = HOLDER.exec(text.trim());
-  if (match === null) return false;
-  let stat: string;
-  try {
-    stat = readFileSync(`/proc/${match[1]}/stat`, "utf8");
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    return code !== "ENOENT" && code !== "ESRCH";
-  }
-  return startTimeIn(stat) === match[2];
-}
 
 /** This daemon as a lock file names it; throws when its start time cannot be read. */
 function ownHolder(): string {

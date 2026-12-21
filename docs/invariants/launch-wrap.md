@@ -192,17 +192,20 @@ The starter ends with the session's exit code.
 
 The own starter holds the box shared (invariant B32): it writes `<state>/sessions/<its pid>`, holding its pid and start
 time, first and then reads `<state>/job`; a job file naming a live process refuses the start with one sentence and
-runs no Podman. A file names a live process only while a process with its pid and start time runs, read as the plugin
-reads it (`HOLDER` and `START_TIME_FIELD` of `server/box-lock.ts`): a job file of a process that is gone, of a pid
-another process has now, or without a start time counts for nothing.
+runs no Podman. A file names a live process only while a process with its pid and start time runs, read by the
+module the plugin reads with: the starter text holds `server/lock-reader.mjs` as it is (`LOCK_READER_SOURCE`) and
+defines none of its names again (class [starter-copy-of-plugin-logic](../classes/starter-copy-of-plugin-logic.md)): a
+job file of a process that is gone, of a pid another process has now, or without a start time counts for nothing.
 The session file stands while the session runs and is gone after any end.
 
 **Test:**
 
 - "OS2: a job of a live process on the box refuses the start: the one sentence, no session, no Podman", "OS2: a job
   file left by a process that is gone, or whose pid a live process of another start time has now, does not refuse the
-  start", "OS2: the starter and the plugin read a job file and a creation mark alike: pid and start time of a live
-  process, nothing else", "OS2: the session file stands while the session runs" (`test/own-starter.test.ts`)
+  start", "OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the
+  starter text holds it once and defines none of its names again", "OS2: a lock file names a live process only by the
+  pid and start time of one that runs, read by the one source of plugin and starter", "OS2: the session file stands
+  while the session runs" (`test/own-starter.test.ts`)
 
 ### OS3
 
