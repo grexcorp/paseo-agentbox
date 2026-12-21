@@ -634,12 +634,17 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
     notifications: h.notifications.length,
     probes: probes.length,
   };
+  const seen = new Set<string>();
   for (const [name, handler] of hooks) {
-    // A launch hook refuses its start instead: it would start outside the box (S5, "Launch wrap").
-    if ((WRAP_HOOKS as readonly string[]).includes(name))
+    // A launch hook's first handler, the vault's, refuses its start instead: it would start outside the box (S5,
+    // "Launch wrap"), and that refuses the whole start. A later one (the Switchboard part's) leaves the request as it is.
+    const first = !seen.has(name);
+    seen.add(name);
+    if (first && (WRAP_HOOKS as readonly string[]).includes(name))
       await assert.rejects(handler(anyHook), PluginStoppingLaunchError, `${name} refuses its start`);
     else assert.equal(await handler(anyHook), undefined, `${name} leaves its request as it is`);
   }
+  for (const name of WRAP_HOOKS) assert.ok(seen.has(name), `${name} is registered`);
   await settle(300);
   assert.equal(mock.calls.length, before.infisical, "no request to Infisical");
   assert.deepEqual(files(h.dir), before.files, "no file written or deleted");

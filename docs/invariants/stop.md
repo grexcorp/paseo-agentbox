@@ -20,8 +20,9 @@ Once the stop has begun, nothing new starts, and nothing changes Paseo or sends 
 under way.
 Every RPC the plugin registered and every usage read answers "The plugin stopped" before its handler runs, pure reads
 too, so no answer shows state from before the stop; every hook Paseo still calls does nothing and leaves its request as
-it is, but a launch hook, which refuses its start as the plugin stopping (it would start outside its box); a write of a
-settings document starts no work of the plugin.
+it is, but the vault's handler of a launch hook, which refuses its start as the plugin stopping (it would start
+outside its box; the Switchboard part's handler of `agent.open.before`, after it, leaves its request as it is); a write
+of a settings document starts no work of the plugin.
 What these start does not happen: no request to Infisical, no file written or deleted, no Claude account checked, no
 Podman started.
 Every Paseo call of the kind "change" in `PASEO_CALLS` (a workspace's metadata or archive; an agent's create, reload,
