@@ -294,3 +294,6 @@ one class meet in a line only when they change the same sentence.
   (`server/lock-reader.mjs`), with OS2's check (`test/own-starter.test.ts`).
 - [read-after-handover](docs/classes/read-after-handover.md): a script that reads its own file after handing
   `PASEO_HOME` over; enforced by BM25's check of every script that hands it over (`test/box-mode-read-whole.test.ts`).
+- [unhooked-host-start](docs/classes/unhooked-host-start.md): a program Paseo starts on the host without a plugin hook;
+  enforced in box mode by the guard before each provider's command (BM12, BM22), the port script patch, the git
+  wrapper and `nosymfollow` (BM13).

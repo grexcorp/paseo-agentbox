@@ -67,7 +67,8 @@ it`. A creation under way is joined: two first starts make one job. A creation t
 start.
 In box mode the plugin at its start prepares such a start without a project (creating `none` when it is missing) and
 writes its wrap as the neutral start file (`NEUTRAL_START_FILE`, mode 0600), which box mode's guard runs for every
-start without a hook (invariant BM12); outside box mode it does neither.
+start without a hook (invariant BM12); it does so again at each upkeep tick while `none` is missing (no record, or its
+creation marked missing) or the last write failed. Outside box mode it does neither.
 A start in a worktree runs in the box only in the worktrees folder its box mounts (the record's `worktrees`, B29;
 while the box is missing or being created, the one its creation mounts, made by the start then; none when it cannot
 be made), in it or a folder below it.
@@ -99,7 +100,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
   at each read, so a build that ended shows at once", "LW3: in box mode the plugin at its start writes the neutral start
-  file with the neutral box's wrap and creates that box; outside box mode neither" (`test/launch-wrap.test.ts`)
+  file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode
+  neither" (`test/launch-wrap.test.ts`)
 
 ### LW4
 

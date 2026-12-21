@@ -513,6 +513,32 @@ export interface OwnStarterOptions {
 export class OwnStarter {
   constructor(private readonly options: OwnStarterOptions) {}
 
+  /** The `keepNeutral` under way, joined by the next call. */
+  private neutral: Promise<void> | null = null;
+  /** Whether the last `writeNeutralStart` ended written. */
+  private neutralWritten = false;
+
+  /**
+   * In box mode, at the plugin's start and at each upkeep tick: `writeNeutralStart` again when the last one did not
+   * end written, or the neutral box is missing now (no record, or its creation marked missing: deleted in the Boxes
+   * tab, or a creation that failed), so the starts without a hook find it again; otherwise nothing. One at a time: a
+   * call while one runs joins it. Throws as `writeNeutralStart` does.
+   */
+  keepNeutral(): Promise<void> {
+    this.neutral ??= (async () => {
+      if (this.neutralWritten) {
+        const record = await this.options.boxes.recordOf(NO_BOX);
+        if (record !== null && (await creationMark(boxStateFolder(this.options.data, NO_BOX))) !== "missing") return;
+      }
+      this.neutralWritten = false;
+      await this.writeNeutralStart();
+      this.neutralWritten = true;
+    })().finally(() => {
+      this.neutral = null;
+    });
+    return this.neutral;
+  }
+
   /**
    * In box mode, at the plugin's start: prepares a start without a project (into the neutral box `NO_BOX`, in its home,
    * which starts its creation when it is missing, `prepare`) and writes its wrap, with the variables a start without

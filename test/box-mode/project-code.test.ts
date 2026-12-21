@@ -245,11 +245,11 @@ test("box mode project code: with the config as setup writes it, listing a draft
       );
     }
   }
-  // Paseo checks the installed version through the guard before Claude Code's query: the guard handed it to the
-  // neutral start file, with the provider's command whole.
+  // Paseo checks the installed version through the guard before Claude Code's query, and lists Codex's commands and
+  // controls through `codex app-server`: the guard handed both to the neutral start file, the command whole.
   await until(
-    () => /(^|\/)claude( |$)/m.test(neutralStarts()),
-    "the guard handed Claude Code's start to the neutral start file",
+    () => /(^|\/)claude( |$)/m.test(neutralStarts()) && /(^|\/)codex app-server/m.test(neutralStarts()),
+    "the guard handed Claude Code's and Codex's starts to the neutral start file",
     {
       timeoutMs: ASKED_MS,
       everyMs: 500,

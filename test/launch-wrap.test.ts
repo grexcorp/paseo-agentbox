@@ -427,13 +427,13 @@ test("LW3: in built-in mode a start without a project goes into the neutral box,
   assert.ok(creating.length >= 1, logs.join("\n"));
 });
 
-test("LW3: in box mode the plugin at its start writes the neutral start file with the neutral box's wrap and creates that box; outside box mode neither", async (t) => {
+test("LW3: in box mode the plugin at its start writes the neutral start file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode neither", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "av-lw-neutral-"));
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
   const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo };
-  const { data, logs } = builtIn(t, { env });
+  const { data, logs, advance } = builtIn(t, { env });
   const file = join(data, NEUTRAL_START_FILE);
   await until(() => existsSync(file), "the neutral start file is written");
   const wrap: [string, ...string[]] = [
@@ -453,7 +453,13 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   assert.equal(readFileSync(file, "utf8"), neutralStartScript(wrap));
   assert.equal(lstatSync(file).mode & 0o777, 0o600);
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
-  await until(() => logs.some((l) => l.startsWith("box action: new none")), "the neutral box's creation ends");
+  const created = () => logs.filter((l) => l.startsWith("box action: new none")).length;
+  await until(() => created() === 1, "the neutral box's creation ends");
+  // The creation here fails (the stand-in Podman has no box image): the box stays missing, so the next upkeep tick
+  // creates it again, as it would after a *Delete* in the Boxes tab.
+  assert.ok(!existsSync(join(data, "boxes", "none", "box.json")), logs.join(" | "));
+  advance(60_000);
+  await until(() => created() === 2, `the neutral box is created again: ${logs.join(" | ")}`);
 
   // Outside box mode the decision is taken at the plugin's start, before any call it answers.
   const outside = builtIn(t);

@@ -239,7 +239,7 @@ box.
   is", "OS3: a start without the hook goes through box mode's guard and the neutral start file into the box, never on
   the host" in `test/own-starter.test.ts`
 - "LW3: in box mode the plugin at its start writes the neutral start file with the neutral box's wrap and creates that
-  box; outside box mode neither" in `test/launch-wrap.test.ts`
+  box, again at an upkeep tick while it is missing; outside box mode neither" in `test/launch-wrap.test.ts`
 - "built-in mode in box mode: with setup's guard before Codex's command, Codex's model list comes from the neutral box,
   and a Codex agent is created and starts in the project's box" in `test/box-mode/own-starter.test.ts`
 
