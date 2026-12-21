@@ -685,20 +685,22 @@ const daemonRun = (m: Machine): StandInProcess[] => [
   { pid: 104, ppid: 103, comm: "claude", argv: ["claude", "--print"] },
 ];
 
-refuses(
-  "an old unit that runs more than the daemon (a process manager with apps of its own)",
-  /^Box mode setup: the user unit paseo-old\.service runs more than Paseo's daemon \(process 100, PM2 v5: God\): on would stop it with the daemon, and off would start it as the daemon; run Paseo's daemon in a user unit of its own; nothing was changed\.$/m,
-  (m) =>
-    oldUnitRuns(
-      m,
-      [
-        { pid: 100, ppid: MANAGER.pid, comm: "PM2 v5: God", argv: ["PM2 v5: God Daemon (/home/u/.pm2)"] },
-        ...daemonRun(m).map((p) => (p.pid === 101 ? { ...p, ppid: 100 } : p)),
-        { pid: 105, ppid: 100, comm: "node", argv: ["node", "/home/u/other-app/index.js"] },
-      ],
-      [],
-      102,
-    ),
+/** pm2 running Paseo's daemon beside an app of its own, all in the old unit. */
+const pm2Runs = (m: Machine): StandInProcess[] => [
+  { pid: 100, ppid: MANAGER.pid, comm: "PM2 v5: God", argv: ["PM2 v5: God Daemon (/home/u/.pm2)"] },
+  ...daemonRun(m).map((p) => (p.pid === 101 ? { ...p, ppid: 100 } : p)),
+  { pid: 105, ppid: 100, comm: "node", argv: ["node", "/home/u/other-app/index.js"] },
+];
+const SHARED_UNIT =
+  /^Box mode setup: the user unit paseo-old\.service runs more than Paseo's daemon \(process 100, PM2 v5: God\), and on would stop that process with the daemon; end it, or run Paseo's daemon in a user unit of its own; nothing was changed\.$/m;
+
+refuses("an old unit that runs more than the daemon (a process manager with apps of its own)", SHARED_UNIT, (m) =>
+  oldUnitRuns(m, pm2Runs(m), [], 102),
+);
+// A paseo.pid left from an earlier run may name any process; one outside the old unit (here the user manager, above
+// every process of it) vouches for nothing in it.
+refuses("an old unit that runs more than the daemon, with a paseo.pid naming a process outside it", SHARED_UNIT, (m) =>
+  oldUnitRuns(m, pm2Runs(m), [], MANAGER.pid),
 );
 
 test("setup: an old unit that runs only the daemon, its CLI, supervisor, worker and their processes is taken", () => {

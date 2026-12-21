@@ -812,10 +812,11 @@ Every path must be absolute and of letters, digits and `. _ / @ + -` only, the o
 `@ . _ : -`. **`on` checks first** and changes nothing
 when a check fails; it prints one sentence and exits 78. It refuses when the kernel lacks a feature box mode needs
 ([Limits](limits.md#box-mode-what-the-kernel-must-offer)); when `systemctl`, `podman` or `node` is missing or the old
-unit is not there; when the old unit runs more than Paseo's daemon, naming the first other process (such as a process
-manager like pm2 that runs apps of its own: `on` would stop them with the daemon and `off` start that unit as the
-daemon's). A process in the old unit's cgroup counts as the daemon's when it, or a process above it, runs a file of
-Paseo's CLI or server, or is the supervisor `PASEO_HOME/paseo.pid` names; when `~/.local/bin/paseo` is there and is not box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
+unit is not there; when the old unit runs more than Paseo's daemon, naming the first other process: a process manager
+like pm2 with apps of its own (`on` would stop them with the daemon, and `off` start that unit as the daemon's), or a
+process that left the daemon, such as a tmux server started in one of its terminals, which you end (a process in the
+unit's cgroup counts as the daemon's when it, or a process above it in that cgroup, runs a file of Paseo's CLI or
+server, or is the supervisor `PASEO_HOME/paseo.pid` names); when `~/.local/bin/paseo` is there and is not box mode's CLI link; when Paseo is no global npm install of yours or others may change it; when a data root is no
 folder reached without links, is yours or belongs to no user of your namespace, or the data roots have different
 owners; when the boxes' user may rename a data root or a folder on the way to it (in a sticky folder such as `/tmp`
 only its own entries); when `PASEO_HOME` is not yours, not reached without links, or lies in a data root, also

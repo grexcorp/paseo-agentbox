@@ -301,9 +301,11 @@ STAT
 
   # The old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
   # runs other programs too (a process manager such as pm2 with apps of its own) is refused. A process in its cgroup
-  # counts as the daemon's when it, or a process above it, runs a file of Paseo's (its CLI, a terminal worker) or is the
-  # supervisor PASEO_HOME/paseo.pid names (Paseo's supervisor and worker run under titles of their own, without a
-  # path). BOX_MODE_SYS_ROOT (the tests') goes in front of /proc and /sys, as in checks.sh.
+  # counts as the daemon's when it, or a process above it in the cgroup, runs a file of Paseo's (its CLI, a terminal
+  # worker) or is the supervisor PASEO_HOME/paseo.pid names, while that one lies in the cgroup too (Paseo's supervisor
+  # and worker run under titles of their own, without a path; a paseo.pid of an earlier run may name anything).
+  # A process that left the daemon (a tmux server started in a terminal) is refused too: on would stop it.
+  # BOX_MODE_SYS_ROOT (the tests') goes in front of /proc and /sys, as in checks.sh.
   proc=${BOX_MODE_SYS_ROOT:-}/proc
   group=$(systemctl --user show "$old_unit" --property=ControlGroup --value 2>/dev/null) || group=
   if [ -n "$group" ]; then
@@ -316,6 +318,9 @@ STAT
     [ -d "$cgroup" ] || no "cannot read which processes run in the user unit $old_unit ($group)"
     procs=$(find "$cgroup" -name cgroup.procs -exec cat -- {} +) ||
       no "cannot read which processes run in the user unit $old_unit ($group)"
+    # The PIDs as one line between spaces, to look one up.
+    members=" $(printf '%s ' $procs)"
+    case "$members" in *" $supervisor "*) ;; *) supervisor='' ;; esac
     # The parent of process $1 into `parent`, its name into `comm`, from /proc/<pid>/stat (the name may hold spaces and
     # parentheses: the fields after it follow the last ") ").
     parent_of() {
@@ -343,7 +348,8 @@ STAT
       }
     }
     # Whether process $1 is the daemon's: the supervisor or below it (first, by /proc/<pid>/stat alone), else running
-    # a file of Paseo's or below one. A process that ended during the read is not looked at.
+    # a file of Paseo's or below one, each walk up only as far as the cgroup goes. A process that ended during the read
+    # is not looked at.
     daemons_own() {
       [ -e "$proc/$1" ] || return 0
       for way in supervisor file; do
@@ -353,7 +359,8 @@ STAT
             supervisor) [ "$own" != "$supervisor" ] || return 0 ;;
             file) ! paseo_file "$own" || return 0 ;;
           esac
-          parent_of "$own" && [ "$parent" -gt 1 ] || break
+          parent_of "$own" || break
+          case "$members" in *" $parent "*) ;; *) break ;; esac
           own=$parent steps=$((steps + 1))
         done
       done
@@ -362,7 +369,7 @@ STAT
     for pid in $procs; do
       daemons_own "$pid" || {
         parent_of "$pid" || comm='?'
-        no "the user unit $old_unit runs more than Paseo's daemon (process $pid, $comm): on would stop it with the daemon, and off would start it as the daemon; run Paseo's daemon in a user unit of its own"
+        no "the user unit $old_unit runs more than Paseo's daemon (process $pid, $comm), and on would stop that process with the daemon; end it, or run Paseo's daemon in a user unit of its own"
       }
     done
   fi

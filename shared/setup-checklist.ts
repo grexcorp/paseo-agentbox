@@ -157,7 +157,7 @@ const SETUP_REASONS = Object.keys(SETUP_SENTENCES) as [SetupReason, ...SetupReas
 export const SETUP_PROVIDER_MAX = 200;
 
 /** A systemd service's name as box mode's setup takes it for `--old-unit` (box-mode/setup.sh checks the same characters). */
-export const SERVICE_NAME = /^[A-Za-z0-9@._:-]{1,240}\.service$/;
+export const SERVICE_NAME = /^[A-Za-z0-9@._:-]+\.service$/;
 
 /** One line as the daemon answers it: `closes` when its red closes every start. */
 export const setupLineSchema = z.object({
