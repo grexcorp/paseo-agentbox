@@ -312,7 +312,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // In box mode, Paseo's starts without a hook go through box mode's guard into the neutral box (box-mode/no-host-start):
   // its start file and the box itself come now, as early as the plugin can, and again at each upkeep tick while they are
   // not there. A start without a hook that comes before them (Paseo's model lists at the daemon's start may) is refused
-  // by the guard, and Paseo's provider entry shows an error until its next refresh. One log line per failing spell.
+  // by the guard, and Paseo's provider entry shows an error until its next refresh. A write that throws logs one line per
+  // failing spell; a creation of `none` that fails in its job logs as every box action does, at each tick it is tried.
   const inBoxMode = boxHomesFolder(daemonEnv) !== null;
   let neutralFailed = false;
   const keepNeutral = () =>
