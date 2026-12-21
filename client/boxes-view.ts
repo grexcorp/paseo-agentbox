@@ -24,6 +24,7 @@ import type { Known } from "./known";
 import {
   boxLine,
   boxUpdate,
+  noBoxOverview,
   boxListState,
   boxRuns,
   boxStateFact,
@@ -530,7 +531,7 @@ export function boxesView(
   const states = boxStates(projects, answer, tab.pending);
   if (answer.state !== "read" || states.state !== "read") {
     return finish({
-      note: answer.state === "reading" ? null : BOX_TEXTS.noOverview,
+      note: noBoxOverview(answer) ? BOX_TEXTS.noOverview : null,
       counts: null,
       updated: null,
       skipped: null,

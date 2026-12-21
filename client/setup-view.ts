@@ -8,10 +8,12 @@ import {
   setupReport,
   type SetupCheck,
   type SetupLight,
+  type SetupLine,
   type SetupReason,
 } from "../shared/setup-checklist";
 import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
-import type { SetupResult } from "../shared/rpc";
+import type { BoxesResult, SetupResult } from "../shared/rpc";
+import { noBoxOverview } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
 import type { Known } from "./known";
@@ -20,7 +22,8 @@ import type { Known } from "./known";
  * The setup checklist of the Boxes tab (S5, "Setup checklist"), worked out without React: a summary line, then each
  * line with its light as a pill, its one sentence and a link to its one topic of "Recommended hardening"; the image
  * line also with the build button while the image is missing, and the box mode line with *Set Up Box Mode…* while
- * the daemon offers it (`BOX_MODE_OFFERED`). Every word is one of the fixed texts; nothing read on
+ * the daemon offers it (`BOX_MODE_OFFERED`). While the box list has no overview (`noBoxOverview`, the box card's rule)
+ * the Podman and image lines say Not ready with the card's sentence, whatever the daemon judged before. Every word is one of the fixed texts; nothing read on
  * the host is shown, so the copyable report holds no token, path or host name.
  */
 
@@ -46,21 +49,40 @@ export interface SetupView {
   rows: SetupRowView[];
   /** The copyable report, once the lines are read. */
   report: string | null;
+  /** The daemon's systemd user service box mode's setup stops, for its dialog; null while the line names none. */
+  boxModeUnit: string | null;
 }
 
 const TONES: Readonly<Record<SetupLight, Tone>> = Object.freeze({ green: "success", yellow: "warning", red: "danger" });
 
+/** The checks the box list decides too: while it has no overview, neither may say OK. */
+const LISTED_CHECKS: ReadonlySet<SetupLine["check"]> = new Set(["podman", "image"]);
+
+/** The lines as the tab shows them: the Podman and image lines Not ready while the box list has no overview. */
+function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>): SetupLine[] {
+  if (!noBoxOverview(list)) return [...lines];
+  return lines.map((line) =>
+    LISTED_CHECKS.has(line.check) ? { ...line, light: "red", reason: "noBoxOverview", closes: line.closes } : line,
+  );
+}
+
 /**
- * The checklist as the tab shows it. `building` is whether the build call is under way, so the image line's button is
- * disabled until the answer shows the build; `settingUp` the same for the box mode setup's call.
+ * The checklist as the tab shows it, with the box list as the box card reads it (`list`). `building` is whether the
+ * build call is under way, so the image line's button is disabled until the answer shows the build; `settingUp` the
+ * same for the box mode setup's call.
  */
-export function setupView(answer: Known<SetupResult>, building: boolean, settingUp = false): SetupView {
+export function setupView(
+  answer: Known<SetupResult>,
+  list: Known<BoxesResult>,
+  building: boolean,
+  settingUp = false,
+): SetupView {
   const words = BOX_TEXTS.setup;
   if (answer.state !== "read") {
     const summary = answer.state === "reading" ? words.reading : words.failed;
-    return { summary, tone: "neutral", folded: false, rows: [], report: null };
+    return { summary, tone: "neutral", folded: false, rows: [], report: null, boxModeUnit: null };
   }
-  const { lines } = answer.value;
+  const lines = linesShown(answer.value.lines, list);
   const closed = setupCloses(lines);
   const look = lines.some((line) => line.light !== "green");
   const rows = lines.map((line): SetupRowView => ({
@@ -81,6 +103,7 @@ export function setupView(answer: Known<SetupResult>, building: boolean, setting
     folded: !look,
     rows,
     report: setupReport(lines, PLUGIN_VERSION),
+    boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
   };
 }
 

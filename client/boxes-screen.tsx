@@ -275,15 +275,12 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       />
       <SetupSection
         answer={setup.answer}
+        list={answer}
         building={imageSent}
         settingUp={boxModeSent}
         theme={theme}
         onBuild={() => setDialog({ kind: "image" })}
-        onSetUpBoxMode={() => {
-          const line =
-            setup.answer.state === "read" ? setup.answer.value.lines.find((l) => l.check === "boxMode") : null;
-          setDialog({ kind: "boxMode", unit: line?.daemonUnit ?? null });
-        }}
+        onSetUpBoxMode={(unit) => setDialog({ kind: "boxMode", unit })}
       />
       {image !== null ? <ImageLine line={image} theme={theme} onBuild={() => setDialog({ kind: "image" })} /> : null}
       {view.groupsNotice !== null ? (

@@ -698,6 +698,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "boxStates",
       "boxUpdate",
       "jobEnded",
+      "noBoxOverview",
       "underWayNames",
     ],
     "client/boxes-texts.ts": ["BOX_TEXTS", "CallRefusalReason"],
@@ -1164,6 +1165,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SETUP_TITLES",
       "SetupCheck",
       "SetupLight",
+      "SetupLine",
       "SetupReason",
       "setupCloses",
       "setupLink",
@@ -1793,6 +1795,14 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       fields: ["state"],
       homes: ["client/box-state.ts", "client/box-list.ts"],
     },
+    // The setup lines, the Podman and image lines among them: shown through `setupView`, which says them Not ready
+    // while the box list has no overview, as the box card does (B1); the poll's pace reads them too.
+    {
+      file: "shared/rpc.ts",
+      holder: "setupRpc",
+      fields: ["lines"],
+      homes: ["client/setup-view.ts", "client/setup-read.ts"],
+    },
     // Whether a box runs an older image: the row's Update pill and More's Version fact (B4).
     {
       file: "shared/boxes.ts",
@@ -1923,7 +1933,7 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
     'import type { Box } from "../shared/boxes";\n' +
     'import type { BoxJob } from "../shared/box-actions";\n' +
     'import type { ClaudeStatus } from "../shared/claude-rpc";\n' +
-    'import type { ConnectionTestResult } from "../shared/rpc";\n' +
+    'import type { ConnectionTestResult, SetupResult } from "../shared/rpc";\n' +
     'import type { Known } from "./known";\n' +
     'import type { JobRead } from "./sb-job-reads";\n' +
     'import type { Reading } from "../shared/claude-model";\n' +
@@ -1976,6 +1986,11 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
       ["shared/rpc.ts:boxesRpc.*"],
     ],
     ["declare const r: BoxesResult;\nexport const { boxes, ...rest } = r;", ["shared/rpc.ts:boxesRpc.*"]],
+    // The setup lines.
+    [
+      'declare const r: SetupResult;\nexport const t = r.lines.find((l) => l.check === "podman");',
+      ["shared/rpc.ts:setupRpc.lines"],
+    ],
     // The last connection test and its steps.
     [
       'declare const r: ConnectionTestResult;\nexport const t = r.ok ? "Ready" : r.steps[0]?.status;',

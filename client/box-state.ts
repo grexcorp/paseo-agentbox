@@ -94,6 +94,15 @@ export function boxListState(answer: Known<BoxesResult>): KnownState | "none" {
 }
 
 /**
+ * Whether the host shows no box overview: the list can't be read, or Podman did not answer. The box card says so and
+ * the setup lines Podman and Box image say it too (`setupView`), from this one rule.
+ */
+export function noBoxOverview(answer: Known<BoxesResult>): boolean {
+  const state = boxListState(answer);
+  return state === "failed" || state === "none";
+}
+
+/**
  * Each box's state from the box list and the actions this tab sent: being read while the list loads, unreadable when
  * it can't be read or the host has no box overview.
  */
