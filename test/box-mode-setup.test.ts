@@ -261,6 +261,50 @@ test("setup: on twice changes nothing the second time; off puts everything back,
   assert.match(offAgain.stdout, /^Box mode is not set up by this setup \(.*\); nothing was changed\.$/m);
 });
 
+/** `onArgs` without `--box-starter` and its value: built-in boxes, behind the plugin's own starter. */
+const onArgsBuiltIn = (m: Machine) => {
+  const args = onArgs(m);
+  args.splice(args.indexOf("--box-starter"), 2);
+  return args;
+};
+
+test("setup: on without --box-starter writes no box starter into the unit and wraps no provider's command; off puts everything back", () => {
+  const m = machine();
+  const before = { config: config(m), patched: patchedTexts(m) };
+  const r = setup(m, onArgsBuiltIn(m));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^Box mode is on: the daemon runs as paseo-box-daemon\.service; /m);
+  // The unit's settings, without its comments.
+  const unit = readFileSync(join(unitsDir(m), "paseo-box-daemon.service"), "utf8")
+    .split("\n")
+    .filter((line) => !line.startsWith("#"))
+    .join("\n");
+  assert.doesNotMatch(unit, /AGENT_VAULT_BOX_STARTER/);
+  assert.doesNotMatch(unit, /@[A-Z]+@/);
+  assert.match(unit, /^ExecStart=\S+\/paseo-daemon\.sh --home /m);
+  const providers = JSON.parse(config(m)).agents.providers;
+  for (const id of ["claude", "codex"]) {
+    assert.equal(providers[id].command, undefined, id);
+    assert.equal(providers[id].paseoTools.enabled, false, id);
+  }
+  assert.ok(
+    m
+      .calls()
+      .includes(
+        "systemctl --user enable --now paseo-box-podman.socket paseo-box-updater.socket paseo-box-daemon.service",
+      ),
+  );
+
+  const off = setup(m, ["off"]);
+  assert.equal(off.status, 0, off.stderr);
+  assert.equal(config(m), before.config);
+  assert.deepEqual(patchedTexts(m), before.patched);
+  assert.equal(existsSync(join(m.user, ".local", "bin", "paseo")), false);
+  assert.equal(existsSync(join(unitsDir(m), "paseo-box-daemon.service")), false);
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "box-mode")), false);
+  assert.deepEqual(m.calls().slice(-2), [`systemctl --user enable ${OLD_UNIT}`, `systemctl --user start ${OLD_UNIT}`]);
+});
+
 test("setup: a daemon that does not stay up puts everything back and starts the old unit again", () => {
   const m = machine();
   const before = { config: config(m), patched: patchedTexts(m) };

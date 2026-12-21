@@ -3,7 +3,7 @@
 # up and back").
 #
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
-#     --old-unit <the user unit that runs the daemon now> --box-starter <the way into the box>
+#     --old-unit <the user unit that runs the daemon now> [--box-starter <the way into the box>]
 #     [--box-command <program>] [--box-containerfile <file>] [--box-claude-settings <file>]
 #     [--box-codex-requirements <file>] [--provider <id>]...
 #   setup.sh off
@@ -13,7 +13,8 @@
 # ~/.local/bin), patches Paseo (apply-patch.mjs, keeping the files as they were), writes the user units (the daemon's
 # starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
 # unit, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
-# starts box mode. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
+# starts box mode. Without --box-starter (built-in boxes) the plugin's own starter wraps every start: the unit names no
+# box starter and no provider's command is wrapped. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
 # again.
 # off undoes every step `on` took, as far as it got: the new units go, PASEO_HOME is the host user's again, config and
 # settings are put back, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
@@ -216,9 +217,8 @@ STAT
     esac
     shift 2
   done
-  [ -n "$home" ] && [ -n "$roots" ] && [ -n "$box_homes" ] && [ -n "$paseo" ] && [ -n "$old_unit" ] &&
-    [ -n "$box_starter" ] ||
-    no "on needs --home, --root, --box-homes, --paseo, --old-unit and --box-starter"
+  [ -n "$home" ] && [ -n "$roots" ] && [ -n "$box_homes" ] && [ -n "$paseo" ] && [ -n "$old_unit" ] ||
+    no "on needs --home, --root, --box-homes, --paseo and --old-unit"
 
   if [ -f "$state/setup.env" ]; then
     printf '%s\n' "Box mode is set up already ($state); nothing was changed."
@@ -384,7 +384,7 @@ STAT
   done
   # What the daemon runs and reads as the boxes' user: paseo, node and Paseo's server, and every folder on the way.
   failed=$(as_box 'for p; do if ! [ -r "$p" ]; then echo "$p"; exit 1; fi; d=$p; while [ "$d" != / ]; do d=$(dirname "$d"); if ! [ -x "$d" ]; then echo "$d"; exit 1; fi; done; done' \
-    "$entry" "$node" "$server/dist/server/server/exports.js" "$box_starter" ${box_command:+"$box_command"}) ||
+    "$entry" "$node" "$server/dist/server/server/exports.js" ${box_starter:+"$box_starter"} ${box_command:+"$box_command"}) ||
     no "the boxes' user cannot read $failed or pass a folder on the way (chmod o+rx on that file, o+x on the folders)"
   # The sockets' folder and LIB: yours, closed to others, and the boxes' user passes every folder above them (the
   # starter checks the sockets at each start, and the daemon runs the git wrapper in LIB). They are made below, so the
@@ -512,7 +512,13 @@ STAT
   [ -z "$box_command" ] || args="$args --box-command $box_command"
   # The starter checks the own Containerfile and agent rules at each start (paseo-daemon.sh).
   args="$args$own_args"
-  sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@STARTER@|$box_starter|g" \
+  # Without a box starter its line goes whole: the variable is not set at all, not set empty.
+  if [ -n "$box_starter" ]; then
+    starter_line="s|@STARTER@|$box_starter|g"
+  else
+    starter_line="/^Environment=AGENT_VAULT_BOX_STARTER=/d"
+  fi
+  sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "$starter_line" \
     -e "s|@PATH@|$(dirname "$node"):$(dirname "$podman"):/usr/local/bin:/usr/bin:/bin|g" \
     "$here/paseo-box-daemon.service" >"$units/$DAEMON_UNIT"
   systemctl --user daemon-reload
@@ -530,8 +536,9 @@ STAT
 
   step="change Paseo's config and the plugin's settings"
   # shellcheck disable=SC2086
-  "$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" --box-entry "$box_starter" \
-    --creds "$home/box-mode-credentials" $(for id in $providers; do printf ' --provider %s' "$id"; done)
+  "$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" \
+    ${box_starter:+--box-entry "$box_starter"} --creds "$home/box-mode-credentials" \
+    $(for id in $providers; do printf ' --provider %s' "$id"; done)
 
   step="hand PASEO_HOME to the boxes' user"
   podman unshare chown -R -h "$box_uid:$box_gid" "$home"

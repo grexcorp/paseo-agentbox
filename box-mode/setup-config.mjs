@@ -3,17 +3,19 @@
 // part of it: setup.sh's `off` puts back the whole PASEO_HOME it copied before `on` ran this.
 //
 //   check --home <PASEO_HOME>
-//   on    --home <PASEO_HOME> --state <file> --box-entry <program> --creds <folder> [--provider <id>]...
+//   on    --home <PASEO_HOME> --state <file> [--box-entry <program>] --creds <folder> [--provider <id>]...
 //
 // check: reads what `on` reads (config.json, the settings, each credential file) and changes nothing; setup.sh runs it
 // with its other checks, before it changes anything. Prints the folder Paseo makes worktrees in (`worktrees.root`,
 // resolved as Paseo does for the daemon in box mode), or nothing when the config sets none.
 //
-// on: each provider's command (`agents.providers.<id>.command` in config.json; claude and codex unless --provider
-// names others) becomes the way into the box, `<box entry> --wrap -- <the command before, or the id>`, and its agents
-// lose Paseo's agent tools (`paseoTools.enabled` false: `list_agents`, `send_agent_prompt` and the others reach every
-// agent on the host; the starter refuses a provider behind the wrap with them on, paseo-tools.mjs) and, should they be
-// turned on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The credential files
+// on: with --box-entry each provider's command (`agents.providers.<id>.command` in config.json; claude and codex unless
+// --provider names others) becomes the way into the box, `<box entry> --wrap -- <the command before, or the id>`;
+// without it (built-in boxes, behind the plugin's own starter, which wraps every start itself) the command stays as it
+// is. Either way its agents lose Paseo's agent tools (`paseoTools.enabled` false: `list_agents`, `send_agent_prompt`
+// and the others reach every agent on the host; the starter refuses a provider behind the wrap with them on,
+// paseo-tools.mjs) and, should they be turned on again, `start_workspace_script` and `create_workspace`
+// (`paseoTools.disabledTools`). The credential files
 // the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600), which lies in
 // PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host user's files. A
 // file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named twice counts once.
@@ -44,7 +46,7 @@ function parse(argv) {
     else if (["--home", "--state", "--box-entry", "--creds"].includes(flag)) given[flag.slice(2)] = value;
     else refuse(`setup-config.mjs does not know ${flag}`);
   }
-  const needs = { check: ["home"], on: ["home", "state", "box-entry", "creds"] }[how];
+  const needs = { check: ["home"], on: ["home", "state", "creds"] }[how];
   for (const needed of needs) {
     if (!given[needed]) refuse(`setup-config.mjs needs --${needed}`);
   }
@@ -108,13 +110,16 @@ function on(given) {
   if (!isObject(config.agents.providers)) config.agents.providers = {};
   for (const id of given.providers) {
     const provider = isObject(config.agents.providers[id]) ? config.agents.providers[id] : {};
-    const before = Array.isArray(provider.command) && provider.command.length > 0 ? provider.command : [id];
-    const command = before[0] === given["box-entry"] ? before : [given["box-entry"], "--wrap", "--", ...before];
     const tools = isObject(provider.paseoTools) ? { ...provider.paseoTools } : {};
     const disabled = Array.isArray(tools.disabledTools) ? tools.disabledTools : [];
     tools.disabledTools = [...disabled, ...TOOLS.filter((tool) => !disabled.includes(tool))];
     tools.enabled = false;
-    config.agents.providers[id] = { ...provider, command, paseoTools: tools };
+    config.agents.providers[id] = { ...provider, paseoTools: tools };
+    const entry = given["box-entry"];
+    if (entry !== undefined) {
+      const before = Array.isArray(provider.command) && provider.command.length > 0 ? provider.command : [id];
+      config.agents.providers[id].command = before[0] === entry ? before : [entry, "--wrap", "--", ...before];
+    }
   }
 
   if (copies.length > 0) {
