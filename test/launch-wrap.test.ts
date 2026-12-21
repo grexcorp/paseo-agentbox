@@ -97,7 +97,8 @@ function start(
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   if (other?.order === "first") otherPlugin(h, other.wrap);
   const logs: string[] = [];
-  const { clock, advance } = manualClock();
+  const manual = manualClock();
+  const { clock, advance } = manual;
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv,
@@ -109,7 +110,7 @@ function start(
   });
   t.after(() => stopOnManualClock(stop, advance));
   if (other?.order === "last") otherPlugin(h, other.wrap);
-  return { h, logs, advance };
+  return { h, logs, advance, manual };
 }
 
 /** Another plugin's wrap, an absolute path as Paseo wants. */
@@ -1140,64 +1141,72 @@ test("LW3: in built-in mode the setup tab reads Podman and the image anew at eac
 });
 
 /**
- * Lets `work` run on the manual clock: turns the event loop, then moves the clock by `stepMs`, until `work` settles or
- * `totalMs` has passed; its outcome.
+ * Lets a start run on the manual clock while it waits for a provider still loading: it moves the clock only while the
+ * gate's pause (`PROVIDERS_POLL_MS`) is the next timer due, so the real work between (the starter check, the reads)
+ * runs at its own pace on any machine. `between` gets how far the clock has moved before each step. Fails with what the
+ * plugin logged and the timers pending when the start has not settled within `REAL_MS` of real time; also when the
+ * clock moved past the wait's bound (`PROVIDERS_LOADING_MS`): a start that waits never takes longer.
  */
-async function onClock<T>(
+async function whileLoading<T>(
   work: Promise<T>,
-  advance: (ms: number) => void,
-  stepMs: number,
-  totalMs: number,
-  between: (at: number) => void = () => undefined,
+  started: Pick<ReturnType<typeof start>, "manual" | "logs">,
+  between: (moved: number) => void = () => undefined,
 ): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
+  const REAL_MS = 20_000;
   let outcome: { ok: true; value: T } | { ok: false; error: unknown } | null = null;
   void work.then(
     (value) => (outcome = { ok: true, value }),
     (error: unknown) => (outcome = { ok: false, error }),
   );
-  for (let at = 0; outcome === null && at <= totalMs; at += stepMs) {
-    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-    if (outcome !== null) break;
-    between(at);
-    advance(stepMs);
-  }
-  for (let i = 0; i < 20 && outcome === null; i++) await new Promise((r) => setImmediate(r));
-  assert.ok(outcome !== null, "the start did not settle");
-  return outcome;
+  const { manual, logs } = started;
+  let moved = 0;
+  const diagnosis = () =>
+    `moved ${moved} ms; timers due in ${JSON.stringify(manual.dueIn())}; the plugin logged: ${logs.join(" | ")}`;
+  await until(
+    () => {
+      if (outcome !== null) return true;
+      assert.ok(moved <= PROVIDERS_LOADING_MS + PROVIDERS_POLL_MS, `the start waited past its bound: ${diagnosis()}`);
+      const due = manual.dueIn().filter((ms) => ms >= 0);
+      const next = due.length > 0 ? Math.min(...due) : null;
+      // Only the gate's pause, or the wait's own end once the pauses have used it up, is moved past.
+      if (next !== null && next <= PROVIDERS_POLL_MS) {
+        between(moved);
+        manual.advance(next);
+        moved += next;
+      }
+      return false;
+    },
+    "the start settled",
+    { timeoutMs: REAL_MS, everyMs: 5 },
+  ).catch((error: unknown) => {
+    throw new Error(`${String(error)}: ${diagnosis()}`);
+  });
+  return outcome!;
 }
 
 test("LW2: while a provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot start no longer counts", async (t) => {
   const starter = starterFixture();
-  const { h, advance } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  const started = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  const { h } = started;
   h.providers.push(
     { provider: "claude", launchWrap: true, status: "ready" },
     { provider: "copilot", launchWrap: true, status: "loading" },
   );
   h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: false } } } };
-  const out = await onClock(
-    h.runHook("terminal.create.before", { request: terminal() }),
-    advance,
-    PROVIDERS_POLL_MS,
-    PROVIDERS_LOADING_MS,
-    (at) => {
-      if (at >= PROVIDERS_POLL_MS) h.providers[1]!.status = "unavailable";
-    },
-  );
+  const out = await whileLoading(h.runHook("terminal.create.before", { request: terminal() }), started, (moved) => {
+    if (moved >= PROVIDERS_POLL_MS) h.providers[1]!.status = "unavailable";
+  });
   assert.ok(out.ok, String(!out.ok && out.error));
   assert.deepEqual((out.value as { wrap?: string[] }).wrap, [starter.real, "--wrap", "--"]);
 });
 
 test("LW2: a provider with Paseo's agent tools on that is still loading after the wait closes the start, and the log names loading", async (t) => {
   const starter = starterFixture();
-  const { h, logs, advance } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  const started = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  const { h, logs } = started;
   h.providers.push({ provider: "copilot", launchWrap: true, status: "loading" });
   h.daemonConfig.value = { tools: { enabled: true } };
-  const out = await onClock(
-    h.runHook("terminal.create.before", { request: terminal() }),
-    advance,
-    PROVIDERS_POLL_MS,
-    PROVIDERS_LOADING_MS * 2,
-  );
+  const out = await whileLoading(h.runHook("terminal.create.before", { request: terminal() }), started);
   assert.ok(!out.ok && (out.error as Error).message === SETUP_NOT_COMPLETE, String(!out.ok && out.error));
   assert.ok(
     logs.includes("terminal.create.before: setup is not complete, nothing starts: agentTools (agentToolsLoading)"),
@@ -1220,4 +1229,26 @@ test("LW2: an Infisical URL the plugin refuses counts as not set up in the setup
   assert.deepEqual([of("infisical")?.reason, of("infisical")?.closes], ["infisicalNotSetUp", false]);
   assert.deepEqual([of("proxy")?.reason, of("proxy")?.closes], ["proxyNotSetUp", false]);
   assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the start goes on");
+});
+
+test("LW2: a start another line closes is refused at once, without waiting for a provider still loading", async (t) => {
+  const starter = starterFixture();
+  const { h, logs } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  h.providers.push(
+    { provider: "codex", launchWrap: false },
+    { provider: "copilot", launchWrap: true, status: "loading" },
+  );
+  h.daemonConfig.value = { tools: { enabled: true }, providers: { codex: { paseoTools: { enabled: false } } } };
+  let settled = false;
+  const run = h.runHook("terminal.create.before", { request: terminal() }).finally(() => (settled = true));
+  run.catch(() => undefined);
+  // The clock never moves: a start that waited for the provider would not settle; real work gets 20 s.
+  await until(() => settled, "the start settled", { timeoutMs: 20_000, everyMs: 5 }).catch((error: unknown) => {
+    throw new Error(`${String(error)}: the start waited; the plugin logged: ${logs.join(" | ")}`);
+  });
+  await assert.rejects(run, (error: Error) => error.message === SETUP_NOT_COMPLETE);
+  assert.ok(
+    logs.some((line) => line.includes("wrap (wrapMissing)")),
+    logs.join(" | "),
+  );
 });

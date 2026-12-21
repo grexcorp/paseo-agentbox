@@ -769,7 +769,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           }),
         );
       let lines = await read();
-      const loading = () => lines.some((line) => line.closes && line.reason === "agentToolsLoading");
+      // Only while a provider still loading is all that closes: with another line closing, the refusal stands.
+      const loading = () => {
+        const closing = lines.filter((line) => line.closes);
+        return closing.length > 0 && closing.every((line) => line.reason === "agentToolsLoading");
+      };
       if (loading()) {
         const settle = stop.deadline(PROVIDERS_LOADING_MS, deadline.signal(Infinity));
         try {

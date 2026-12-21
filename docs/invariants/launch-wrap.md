@@ -58,7 +58,8 @@ once Paseo finds it not installed; still loading then, it is refused and the log
   "LW2: while a provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo
   then cannot start no longer counts", "LW2: a provider with Paseo's agent tools on that is still loading after the
   wait closes the start, and the log names loading", "LW2: an Infisical URL the plugin refuses counts as not set up in
-  the setup tab, so no line is green or closes for it"
+  the setup tab, so no line is green or closes for it", "LW2: a start another line closes is refused at once, without
+  waiting for a provider still loading"
   (`test/launch-wrap.test.ts`)
 - "the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy"
   (`test/setup-checklist.test.ts`)
