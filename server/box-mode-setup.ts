@@ -290,9 +290,9 @@ export interface ProcessFact {
 export function unitRunsDaemon(main: number, chain: readonly ProcessFact[]): boolean {
   const own = chain[0]?.exe ?? null;
   if (own === null) return false;
-  for (const process of chain) {
-    if (process.exe !== own) return false;
-    if (process.pid === main) return true;
+  for (const step of chain) {
+    if (step.exe !== own) return false;
+    if (step.pid === main) return true;
   }
   return false;
 }
