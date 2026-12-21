@@ -39,7 +39,7 @@ leaves the start as it is.
 - "reads that hang end at the instructions' time limit: the agent opens with its badge and without a text"
 - "an opened agent gets both its session's variables and SWITCHBOARD_BADGE, and the instructions after them"
 - "with onFailure block, an Infisical failure refuses the start as before, whatever the part would add"
-- "a failed read of the agent instructions keeps the session and the badge, without a text"
+- "a failed read of the agent instructions keeps the session and the badge, without the part's text"
 - "turned off while the instructions are read: the agent's start is left as it is, without a badge"
 
 ### SL2

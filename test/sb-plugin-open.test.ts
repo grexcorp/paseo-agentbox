@@ -95,8 +95,9 @@ test("an opened agent gets both its session's variables and SWITCHBOARD_BADGE, a
   assert.match(opened.env.AGENT_VAULT_PROXY, /^http:\/\/x-agent-vault:agv_[^@]+@vault\.internal:17323$/, "the session");
   assert.equal(opened.env.OTHER, "1", "the variables it came with");
   assert.equal(opened.env[BADGE], badgeOf("agent-1"), "the badge");
-  assert.equal(opened.appendSystemPrompt?.length, 1);
-  assert.ok(opened.appendSystemPrompt[0].includes("Projects: Beta."), "the instructions");
+  // The box's instructions from the plugin's own handler first, then the part's.
+  assert.equal(opened.appendSystemPrompt?.length, 2);
+  assert.ok(opened.appendSystemPrompt[1].includes("Projects: Beta."), "the instructions");
 });
 
 test("with onFailure start-without, an Infisical failure starts the agent without a session, with its badge", async (t) => {
@@ -116,14 +117,19 @@ test("with onFailure block, an Infisical failure refuses the start as before, wh
   await assert.rejects(open(), /^Error: Agentbox: /);
 });
 
-test("a failed read of the agent instructions keeps the session and the badge, without a text", async (t) => {
+test("a failed read of the agent instructions keeps the session and the badge, without the part's text", async (t) => {
   const { h, open, badgeOf } = start(t);
   await applied(h);
-  h.paseo.projects.list = async () => {
-    throw new Error("project list failed");
+  // The start in its box reads the project list first (a failed read there starts nothing); the part's read fails.
+  const list = h.paseo.projects.list.bind(h.paseo.projects);
+  let reads = 0;
+  h.paseo.projects.list = async (...args: Parameters<typeof list>) => {
+    if (++reads > 1) throw new Error("project list failed");
+    return list(...args);
   };
   const opened = await open();
   assert.ok(opened.env.AGENT_VAULT_PROXY, "the session");
   assert.equal(opened.env[BADGE], badgeOf("agent-1"));
-  assert.equal(opened.appendSystemPrompt, undefined);
+  assert.equal(opened.appendSystemPrompt?.length, 1, "the box's instructions alone");
+  assert.ok(!opened.appendSystemPrompt[0].includes("Projects:"));
 });
