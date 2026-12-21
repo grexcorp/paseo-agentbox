@@ -7,8 +7,8 @@ Switchboard's `POST /message` and `POST /reply`, archive when done on a message 
 its own count of each thread's replies, so a thread record put back into an agent's metadata counts for no more than
 the part last counted. Tests in `test/sb-message.test.ts`, `test/sb-subject.test.ts`, `test/sb-same-project.test.ts`,
 `test/sb-reply.test.ts`, `test/sb-late-send.test.ts`, `test/sb-misuse.test.ts`, `test/sb-done.test.ts`,
-`test/sb-threads.test.ts`, `test/sb-pair-notes.test.ts`, `test/sb-message-targets.test.ts` and
-`test/sb-thread-replay.test.ts`.
+`test/sb-threads.test.ts`, `test/sb-pair-notes.test.ts`, `test/sb-message-targets.test.ts`,
+`test/sb-thread-replay.test.ts` and `test/sb-thread-state.test.ts`.
 
 ### SN1
 
@@ -64,6 +64,10 @@ or gone origin agent is counted and dropped.
 A thread record counts for no more than the part last counted: the part keeps each thread's replies and done in
 `switchboard/threads.json` (through `DataFolder`, read once at the start), and every decision, archive when done and the
 threads screen take the higher count and done once either says so.
+They can take no other: the record is read, written and removed only through `ThreadState`
+(`server/switchboard/thread-state.ts`), whose one read (`held`) verifies the record and hands it out as fresh as its
+count, and whose reply count writes the record and the count in one step; no other file names the record's key, seal or
+check (`test/thread-record-owner.test.ts`).
 The record in the metadata keeps Switchboard's format and MAC, so a record sealed with the part's secret replies here
 from its record as it stands, whoever sealed it.
 A count file the part cannot read keeps messages off.
@@ -82,6 +86,10 @@ count in `threads.json` only grows.
 - "the count outlives a restart: a record put back after it still takes no sixth reply"
 - "an open thread whose sealed record already counts 3 replies the part never sent replies here, up to the limit its record and this part's count allow"
 - "a count file that is not the part's keeps messages off, says so in the log, and changes nothing"
+- "a counted reply is written into the record and the count; an older record put back is read only as fresh as the count"
+  (`test/sb-thread-state.test.ts`)
+- "no file but the thread record's owner, its test and the tests' one helper names the record's key, seal or check"
+  (`test/thread-record-owner.test.ts`)
 
 ### SN5
 

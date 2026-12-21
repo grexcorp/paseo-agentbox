@@ -168,7 +168,6 @@ The profile is part of the server bundle and written into the plugin's data fold
 from the data folder alone, which the daemon's own environment places (`PASEO_HOME`) as it places every file of the
 plugin, never from a setting, a name or a request. When the file cannot be written, no box is made or replaced
 (invariant B31). Every `podman exec` into the box (the git wrapper, a terminal, an agent) runs under the same filter.
-A box made by an earlier version of the plugin keeps Podman's default profile until it is set up again.
 
 The `clone` rule reads the flags in argument 0, where x86_64 and arm64 pass them; on s390x, where they come second,
 the profile does not hold. It stays as measured; CI checks it on x86_64.
@@ -281,7 +280,8 @@ Neither a message, a reply nor a subject reaches a log line, an error, an answer
 the started agent's title. A reply is bound to the thread record in the replying agent's own metadata, sealed with
 the part's secret for that agent. The agent can write its metadata, so it could put back an older record the part
 sealed for it; the part therefore keeps its own count of each thread's replies and done in
-`switchboard/threads.json`, and a record counts for no more than that (invariants SN1 to SN6).
+`switchboard/threads.json`, and a record counts for no more than that (invariants SN1 to SN6): the record is read
+only through the one module that keeps that count, which hands it out no fresher than counted.
 What holds without exception: the part itself sends at most 5 replies per thread, also when the job is turned off
 and on again, since its count only grows (SN4).
 

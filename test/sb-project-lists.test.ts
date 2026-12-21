@@ -4,21 +4,19 @@
 // and the schedule list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DataFolder } from "../server/data-dir";
 import { instructionsFor } from "../server/switchboard/instructions";
-import { THREAD_KEY, newMark, sealThread } from "../server/switchboard/keys";
+import { newMark } from "../server/switchboard/keys";
 import type { PaseoProject, Reads } from "../server/switchboard/reads";
 import { RUN_RECORD_KEY } from "../server/switchboard/run-decision";
 import { readScheduleList } from "../server/switchboard/schedule-list";
 import { RECENT_RUNS } from "../shared/switchboard/rpc";
-import { MAX_THREADS, ThreadState } from "../server/switchboard/thread-state";
+import { MAX_THREADS } from "../server/switchboard/thread-state";
 import { readThreads } from "../server/switchboard/threads";
 import { MAX_LIST, settingsSchema } from "../shared/switchboard/settings";
 import { costsOnePassMore, linearOnLongList } from "./linear-cost";
 import { fakeReads } from "./switchboard/fake-reads";
+import { emptyThreadState, sealedRecord, withRecord } from "./switchboard/thread-record";
 
 /**
  * Paseo's project list grown to `n` projects; none of them is one a test looks up but the last, so a walk reads to its
@@ -53,8 +51,7 @@ const onePass = (projects: readonly PaseoProject[]) => () => new Map(projects.ma
  */
 
 test("the threads screen looks each thread's two projects up through one map: the cap of threads against 50,000 projects", async () => {
-  const data = new DataFolder(join(mkdtempSync(join(tmpdir(), "av-sb-lists-")), "data"), { land: (write) => write() });
-  const threads = await ThreadState.open(data);
+  const threads = await emptyThreadState(SECRET);
   const agents = Array.from({ length: MAX_THREADS }, (_, i) => {
     const id = `agent-${i}`;
     const fields = {
@@ -71,7 +68,7 @@ test("the threads screen looks each thread's two projects up through one map: th
         title: null,
         status: "idle",
         archivedAt: null,
-        metadata: { [THREAD_KEY]: sealThread(SECRET, id, fields) },
+        metadata: withRecord(sealedRecord(SECRET, id, fields)),
       },
     };
   });
@@ -82,12 +79,12 @@ test("the threads screen looks each thread's two projects up through one map: th
       agent: async () => ({ state: "unknown" }),
     });
   const [short, long] = [listed(1), listed(LONG)];
-  const read = await readThreads(reads(long), SECRET, threads, NOW);
+  const read = await readThreads(reads(long), threads, NOW);
   assert.equal(read.length, MAX_THREADS);
   assert.equal(read.filter((row) => row.fromProject.name === "Listed").length, MAX_THREADS / 2);
   await costsOnePassMore("readThreads", {
-    short: () => readThreads(reads(short), SECRET, threads, NOW),
-    long: () => readThreads(reads(long), SECRET, threads, NOW),
+    short: () => readThreads(reads(short), threads, NOW),
+    long: () => readThreads(reads(long), threads, NOW),
     pass: onePass(long),
   });
 });

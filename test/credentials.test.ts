@@ -6,7 +6,6 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -96,26 +95,6 @@ test("stored credentials land in private files and only their paths come back", 
   assert.ok(!text.includes(CLIENT_SECRET));
   assert.ok(!text.includes(CLIENT_ID));
   await stop();
-});
-
-test("credentials stored before the rename are read after their folder moves to plugin-data/agentbox", async () => {
-  const home = mkdtempSync(join(tmpdir(), "agentbox-home-"));
-  // The data folder as the plugin wrote it before the rename, under its old name.
-  const old = join(home, "plugin-data", "agent-vault");
-  const before = start({}, { dataDir: old });
-  await before.h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET });
-  await before.stop();
-  // The step the changelog names: move the folder, then the new plugin starts on Paseo's home with no folder given.
-  renameSync(old, join(home, "plugin-data", "agentbox"));
-  const { h, stop, open } = start({}, { dataDir: undefined, daemonEnv: { ...builtInEnv(), PASEO_HOME: home } });
-  const status = await h.rpc("agentbox.credentials", {});
-  assert.ok(status.storedAt, "the moved credentials count as stored");
-  const dir = join(home, "plugin-data", "agentbox", "credentials");
-  h.setSettings({ clientIdFile: join(dir, "client-id"), clientSecretFile: join(dir, "client-secret") });
-  assert.equal((await h.rpc("agentbox.credentials", {})).inUse, true);
-  assert.ok((await open()).AGENT_VAULT_PROXY, "the moved credentials log in");
-  await stop();
-  rmSync(home, { recursive: true, force: true });
 });
 
 test("from an empty host: store, point the settings at the files, test, launch", async () => {

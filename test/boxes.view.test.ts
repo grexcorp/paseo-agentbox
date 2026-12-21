@@ -2395,6 +2395,20 @@ test("the setup checklist: the box mode line names the provider whose ID the set
   assert.equal(row?.setUpBoxMode, null);
 });
 
+test("B106: the setup checklist: the box mode line names the variable whose value box mode does not take, after its sentence", () => {
+  const line: SetupLine = {
+    ...setupLine("boxMode", "yellow", "boxModeOwnFileRefused"),
+    variable: "AGENTBOX_BOX_CLAUDE_SETTINGS",
+  };
+  const row = setupView(setupRead([line]), false).rows[0];
+  assert.equal(
+    row?.sentence,
+    `${SETUP_SENTENCES.boxModeOwnFileRefused} ${BOX_TEXTS.setup.variable("AGENTBOX_BOX_CLAUDE_SETTINGS")}`,
+  );
+  assert.match(row?.sentence ?? "", /AGENTBOX_BOX_CLAUDE_SETTINGS/);
+  assert.equal(row?.setUpBoxMode, null);
+});
+
 test("the box mode dialog says what box mode is, that Paseo restarts, and links how to go back", () => {
   const B = BOX_TEXTS.setup.boxMode;
   const dialog = boxModeDialog("paseo.service");

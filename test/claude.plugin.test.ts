@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { getEventListeners } from "node:events";
 import { probe } from "../server/claude-probe";
 import type { AddressInfo } from "node:net";
@@ -275,26 +275,6 @@ test("C1: a check goes only to the gateway address, as Claude Code asks, with a 
   await stop();
   const record = readFileSync(join(h.dir, "data", "claude-accounts.json"), "utf8");
   assert.doesNotMatch(record, /SECRET-ANSWER-TEXT|req_0123456789|placeholder/);
-});
-
-test("Claude account checks kept before the rename are read after their folder moves to plugin-data/agentbox", async () => {
-  const home = mkdtempSync(join(tmpdir(), "agentbox-home-"));
-  // The data folder as the plugin wrote it before the rename, under its old name.
-  const old = join(home, "plugin-data", "agent-vault");
-  const first = start({}, { dataDir: old });
-  await first.h.rpc("agentbox.claude.check", { account: "a" });
-  await first.stop();
-  // The step the changelog names: move the folder, then the new plugin starts on Paseo's home with no folder given.
-  renameSync(old, join(home, "plugin-data", "agentbox"));
-  const onHome: typeof createPlugin = (server, deps = {}) => {
-    const { dataDir: _given, ...rest } = deps;
-    return createPlugin(server, { ...rest, daemonEnv: { ...rest.daemonEnv, PASEO_HOME: home } });
-  };
-  const second = start({}, { plugin: onHome });
-  const status = await second.h.rpc("agentbox.claude.status", {});
-  assert.equal(status.histories.a?.at(-1)?.fiveHour?.used, 0.42, JSON.stringify(status.histories));
-  await second.stop();
-  rmSync(home, { recursive: true, force: true });
 });
 
 test("checks leave no listener on the plugin's stop signal", async () => {

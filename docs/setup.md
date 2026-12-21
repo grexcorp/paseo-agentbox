@@ -12,10 +12,6 @@ paseo plugin install npm:paseo-agentbox
 
 Or install *Agentbox* from the plugin store in Paseo.
 
-Coming from `paseo-infisical-agent-vault` (*Agent Vault for Infisical*, up to 1.5.0): Agentbox is a new plugin, so
-remove the old one first, move or delete its data folder `plugin-data/agent-vault`, then install Agentbox and enter
-the settings again. The [changelog](../CHANGELOG.md#renamed) has the steps and commands, box mode included.
-
 Do not mark the plugin `required` in Paseo; it is not required. Since Paseo 0.21, a required plugin that stops
 unexpectedly stops the whole daemon, and with it every agent on the host.
 
@@ -228,9 +224,9 @@ version on; an older Podman refuses it and every build fails.
     Agents, terminals and worktree setup and teardown commands start in the box only in the project folder and this
     folder; a start anywhere else is refused. A project whose Git repository root lies above the project folder gets
     its worktrees from Paseo in another folder, and starts there are refused. Changing `worktrees.root` reaches a box
-    with *Set Up Again*, after a restart of the daemon. A box made before this plugin version mounts no worktrees
-    folder until *Set Up Again*. Each start in a worktree makes the chat history link for its working folder, as for
-    the project folder, so Paseo shows, resumes and rewinds its chats too (rewinding outside box mode fails as above).
+    with *Set Up Again*, after a restart of the daemon. Each start in a worktree makes the chat history link for its
+    working folder, as for the project folder, so Paseo shows, resumes and rewinds its chats too (rewinding outside
+    box mode fails as above).
     A worktree Paseo removes leaves its link in `~/.claude/projects`: it still points only into the box's home and
     goes with *Delete Box* with the chats.
   - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
@@ -654,7 +650,11 @@ take it, without a step on the command line:
   it failed, the line says so and offers the button again.
 - **Yellow without a button** while a value the setup needs is missing; the sentence names it. So too while a
   provider Paseo can start has an ID the setup does not take (letters, digits and `. _ -` only); the line names that
-  provider. Turn it off in Paseo, or the setup would leave it without the wrap.
+  provider. Turn it off in Paseo, or the setup would leave it without the wrap. So too while one of the own files'
+  variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can mount (the check
+  the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take; the line
+  names that variable. The setup never leaves such a value out, or box mode would run without it and nothing would
+  say so.
 
 The button's request carries nothing. Every argument comes from the daemon's environment, which you write into the
 daemon's unit, and from the daemon's own process, never from the plugin's settings:
@@ -667,8 +667,8 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--box-homes` | `AGENTBOX_BOX_MODE_BOX_HOMES` |
 | `--paseo` | `paseo` on the daemon's `PATH` |
 | `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup`, only when its main process is the daemon, or above it with only the daemon's own program (Node) between them: a daemon started from a shell inside another service (such as tmux) lies in that service's cgroup. A unit that runs more than the daemon (a Node process manager such as pm2 passes this check) is refused by `setup.sh` itself ([below](#box-mode-set-up-and-back)) |
-| `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements`, `--box-project-rules` | the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules) and `AGENTBOX_BOX_PROJECT_RULES` ([rules per box](#built-in-boxes-rules-per-box)), only when set |
-| `--preview-base` | `AGENTBOX_PREVIEW_BASE`, only when set to a base the plugin takes (the [preview](#built-in-boxes)'s rule), so box mode keeps the base the daemon has now |
+| `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements`, `--box-project-rules` | the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules) and `AGENTBOX_BOX_PROJECT_RULES` ([rules per box](#built-in-boxes-rules-per-box)): not set, the argument is left out; set to a path a box can't mount, the setup does not start |
+| `--preview-base` | `AGENTBOX_PREVIEW_BASE`, so box mode keeps the base the daemon has now: not set, the argument is left out; set to a base the plugin does not take (the [preview](#built-in-boxes)'s rule), the setup does not start |
 | `--provider` | each provider Paseo can start (enabled and not `unavailable`, as the checklist counts them), so none runs in box mode without the wrap: it would see `PASEO_HOME` with every project's chats |
 
 For example, in the daemon's unit:

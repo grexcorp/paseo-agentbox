@@ -69,7 +69,8 @@ import { SCHEDULE_ID, scheduleCreateArgv, scheduleDeleteArgv, type CliFailure } 
 import type { PluginHost, PaseoCalls } from "../stop";
 import { scheduleName, type CliDeps } from "./agent-schedules";
 import { decideDone, type DoneDecision, type DoneDecisionDeps } from "./done-decision";
-import { THREAD_KEY, newMark, sealThread, type BadgeKey, type ThreadRecord } from "./keys";
+import { newMark, type BadgeKey } from "./keys";
+import type { MetadataWrite, ThreadRecord } from "./thread-state";
 import type { AgentNow, Reads } from "./reads";
 import {
   decideDelete,
@@ -476,26 +477,26 @@ async function archiveLate(
   }
 }
 
-/** Writes the thread record, sealed for the agent the message created, into its metadata. */
+/** Writes the thread record, sealed for the agent the message created, into its metadata (`ThreadState.start`). */
 export async function writeThreadRecord(ctx: RequestContext, to: unknown, made: MadeAgent): Promise<Refusal | null> {
   const decided = await decideMessage(ctx, to, { write: "write-record", made });
   if (!decided.ok) return decided;
-  const record = sealThread(ctx.secret, made.agentId, {
-    v: 1,
+  const thread = {
     fromAgent: ctx.sender.agentId,
     fromProject: ctx.sender.projectId,
     toProject: made.targetProject,
     created: decided.decisionTime.toISOString(),
-    replies: 0,
-  });
-  try {
-    await timedWrite(
+  };
+  const write: MetadataWrite = (patch) =>
+    timedWrite(
       ctx.time,
       ctx.deadline,
-      () => ctx.paseo.agents.ref(made.agentId).setMetadata({ [THREAD_KEY]: { ...record } }),
+      () => ctx.paseo.agents.ref(made.agentId).setMetadata(patch),
       ctx.limits.paseoCallMs,
       "counts-as-written",
     );
+  try {
+    await ctx.threads.start(made.agentId, thread, write);
     return null;
   } catch (error) {
     // Without its record the agent could never reply; it is not kept.
@@ -552,12 +553,14 @@ export async function discardMessageAgent(
   let removal: LogText | null = null;
   if (recorded) {
     try {
-      await timedWrite(
-        ctx.time,
-        undoing(ctx.time),
-        () => ctx.paseo.agents.ref(agentId).setMetadata({ [THREAD_KEY]: null }),
-        ctx.limits.paseoCallMs,
-        "takes-rights-away",
+      await ctx.threads.remove((patch) =>
+        timedWrite(
+          ctx.time,
+          undoing(ctx.time),
+          () => ctx.paseo.agents.ref(agentId).setMetadata(patch),
+          ctx.limits.paseoCallMs,
+          "takes-rights-away",
+        ),
       );
     } catch (error) {
       // The archive below still runs.
@@ -581,9 +584,10 @@ export async function discardMessageAgent(
 
 /**
  * Counts a reply before anything is sent: in the replying agent's thread record, sealed again for the same agent,
- * then in the part's own count (`ThreadState`). A failure after the count costs a reply but can never let a sixth one
- * through, and a record the agent puts back later counts for no more than the part's count. A reply that
- * says `done` marks the record done (Switchboard's GLOSSARY "Archive when done"); a record once done stays done.
+ * then in the part's own count, in one step (`ThreadState.countReply`). A failure after the count costs a reply but
+ * can never let a sixth one through, and a record the agent puts back later counts for no more than the part's count.
+ * A reply that says `done` marks the record done (Switchboard's GLOSSARY "Archive when done"); a record once done
+ * stays done.
  */
 export async function countReply(
   ctx: RequestContext,
@@ -592,26 +596,22 @@ export async function countReply(
   const decided = await decideReply(ctx, null);
   if (!decided.ok) return decided;
   const thread = ctx.sender.agentId;
-  const marked = done ? { done: true as const } : {};
-  const counted = sealThread(ctx.secret, thread, { ...decided.record, replies: decided.record.replies + 1, ...marked });
-  try {
-    await timedWrite(
+  const write: MetadataWrite = (patch) =>
+    timedWrite(
       ctx.time,
       ctx.deadline,
-      () => ctx.paseo.agents.ref(thread).setMetadata({ [THREAD_KEY]: { ...counted } }),
+      () => ctx.paseo.agents.ref(thread).setMetadata(patch),
       ctx.limits.paseoCallMs,
       "stays-counted",
     );
-  } catch (error) {
-    return { ...failed("record-failed", detailText.error(error)), thread };
-  }
+  const result = await ctx.threads.countReply(thread, decided.record, done, write, () => ctx.clock());
   // Counted in memory even when the file write fails: then the reply is not sent, as after a failed send.
-  try {
-    await ctx.threads.count(thread, counted, ctx.clock());
-  } catch (error) {
-    return { ...failed("thread-unrecorded", detailText.error(error)), thread };
-  }
-  return { ok: true, counted, origin: decided.origin, thread };
+  if (!result.ok)
+    return {
+      ...failed(result.step === "record" ? "record-failed" : "thread-unrecorded", detailText.error(result.error)),
+      thread,
+    };
+  return { ok: true, counted: result.counted, origin: decided.origin, thread };
 }
 
 /**

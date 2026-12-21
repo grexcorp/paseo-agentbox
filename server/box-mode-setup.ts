@@ -6,7 +6,7 @@ import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command"
 import { logLine, outside, type LogText } from "./log-text";
 import { OWN_FILES } from "./own-files";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { boxHomesFolder, DATA_ROOTS_VAR, PREVIEW_BASE_VAR, previewBaseIn } from "./podman-boxes";
+import { boxHomesFolder, DATA_ROOTS_VAR, mountable, PREVIEW_BASE_VAR, previewBaseIn } from "./podman-boxes";
 import { checkProgram } from "./program-check";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
 import {
@@ -91,14 +91,25 @@ function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
   return value && isAbsolute(value) ? value : null;
 }
 
+/** The setup's own-file arguments, each with the daemon variable that names its path. */
+const FILE_ARGS: readonly (readonly [variable: string, arg: string])[] = Object.freeze([
+  [OWN_FILES.containerfile.variable, "--box-containerfile"],
+  [OWN_FILES.claudeSettings.variable, "--box-claude-settings"],
+  [OWN_FILES.codexRequirements.variable, "--box-codex-requirements"],
+  // The admin's folder of rules per box (`server/project-rules.ts`), as the own files.
+  [PROJECT_RULES_VARIABLE, "--box-project-rules"],
+]);
+
 /**
  * `systemd-run`'s argv for `setup.sh on` on this host, or the first value that is missing. Pure. The data roots are
- * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the own files and the preview base are
- * passed on when the daemon names them, as box mode's starter takes them.
+ * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the own files, the rules per box and the
+ * preview base are passed on when the daemon names them, and one named with a value box mode does not take is missing.
  */
 export function setupPlan(
   facts: PlanFacts,
-): { ok: true; argv: string[]; unit: string } | { ok: false; missing: BoxModeMissing; provider?: string } {
+):
+  | { ok: true; argv: string[]; unit: string }
+  | { ok: false; missing: BoxModeMissing; provider?: string; variable?: string } {
   const env = facts.daemonEnv;
   if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
   if (facts.unit === null) return { ok: false, missing: "unit" };
@@ -115,25 +126,25 @@ export function setupPlan(
   const providers = [...new Set(facts.providers.filter((p) => p.enabled).map((p) => p.id))];
   const unknown = providers.find((id) => !SETUP_PROVIDER_ID.test(id));
   if (unknown !== undefined) return { ok: false, missing: "provider", provider: unknown };
+  // A value the daemon names but box mode does not take stops the setup instead of being left out: box mode would run
+  // without the admin's file or base, and nothing would say so any more.
+  const base = env[PREVIEW_BASE_VAR];
+  if (previewBaseIn(env).refused) return { ok: false, missing: "previewBase", variable: PREVIEW_BASE_VAR };
+  const files: string[] = [];
+  for (const [variable, arg] of FILE_ARGS) {
+    const path = env[variable];
+    if (!path) continue;
+    // The check the plugin makes of the same variable outside box mode (`server/own-files.ts`, `server/project-rules.ts`).
+    if (!mountable(path)) return { ok: false, missing: "ownFile", variable };
+    files.push(arg, path);
+  }
 
   const setup = ["on", "--home", paseoHomeOf(env)];
   for (const root of roots.includes(boxHomes) ? roots : [...roots, boxHomes]) setup.push("--root", root);
   setup.push("--box-homes", boxHomes, "--paseo", facts.paseo, "--old-unit", facts.unit);
-  // The base the daemon's boxes use now (`previewBaseIn`); one it refuses the daemon does not use either.
-  const base = env[PREVIEW_BASE_VAR];
-  if (base && !previewBaseIn(env).refused) setup.push("--preview-base", base);
-  const ownArgs = {
-    containerfile: "--box-containerfile",
-    claudeSettings: "--box-claude-settings",
-    codexRequirements: "--box-codex-requirements",
-  } as const;
-  for (const [file, arg] of Object.entries(ownArgs) as [keyof typeof ownArgs, string][]) {
-    const path = absolute(env, OWN_FILES[file].variable);
-    if (path !== null) setup.push(arg, path);
-  }
-  // The admin's folder of rules per box (`server/project-rules.ts`), as the own files.
-  const rules = absolute(env, PROJECT_RULES_VARIABLE);
-  if (rules !== null) setup.push("--box-project-rules", rules);
+  // The base the daemon's boxes use now (`previewBaseIn`).
+  if (base) setup.push("--preview-base", base);
+  setup.push(...files);
   for (const id of providers) setup.push("--provider", id);
   // No --collect: a failed setup's unit stays, so the line can say so until the next start resets it.
   const argv = ["--user", `--unit=${BOX_MODE_SETUP_UNIT}`, "--quiet"];
@@ -193,8 +204,9 @@ export class BoxModeSetup {
     ]);
     const missing = plan.ok ? null : plan.missing;
     const provider = plan.ok ? null : (plan.provider ?? null);
+    const variable = plan.ok ? null : (plan.variable ?? null);
     const daemonUnit = plan.ok ? plan.unit : null;
-    return { facts: { on: false, kernel, missing, provider, unit, daemonUnit }, plan };
+    return { facts: { on: false, kernel, missing, provider, variable, unit, daemonUnit }, plan };
   }
 
   /**

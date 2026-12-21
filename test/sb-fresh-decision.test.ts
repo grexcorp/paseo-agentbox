@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import { pairRule, settingsSchema } from "../shared/switchboard/settings";
-import { THREAD_KEY, newMark, sealThread } from "../server/switchboard/keys";
+import { newMark } from "../server/switchboard/keys";
 import * as requestDecision from "../server/switchboard/request-decision";
 import {
   decideDelete,
@@ -32,6 +32,7 @@ import {
 } from "./switchboard/runs";
 import { TOKEN, addAgent, badgeOf, duringCreate, send, start, startOnFreePort, waitFor } from "./switchboard/stage2";
 import { ALPHA, ALPHA_ON, VALID, alphaWith, identityRefusal, ready as readyStage3 } from "./switchboard/stage3";
+import { emptyThreadState, recordIn, sealedRecord, withRecord } from "./switchboard/thread-record";
 
 // ---- stage 1 ----
 
@@ -192,7 +193,7 @@ test("a replying agent archived while its reply waits in its project's queue: th
   await first;
   const answer = await second;
   assert.equal(answer?.status, 404);
-  const record = host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number };
+  const record = recordIn(host.agents.get(holder)!.metadata) as { replies: number };
   assert.equal(record.replies, 1, "the refused reply was counted");
 });
 
@@ -300,7 +301,7 @@ const OPEN_SETTINGS = settingsSchema.parse({
   agentSchedules: ALPHA_ON,
 });
 /** The thread record agent-1 in Alpha holds: a message from agent-0 in Beta, replied to once. */
-const HELD = sealThread(SECRET, "agent-1", {
+const HELD = sealedRecord(SECRET, "agent-1", {
   v: 1,
   fromAgent: "agent-0",
   fromProject: BETA.projectId,
@@ -319,7 +320,7 @@ async function tokenReplacedAt(t: TestContext, flipAt: number) {
   for (const project of [ALPHA, BETA]) host.projects.set(project.projectId, project);
   const toProject = (project: FakeProject) => ({ id: project.projectId, name: project.name });
   // Paseo keeps metadata as JSON.
-  addAgent(host, "agent-1", toProject(ALPHA), { metadata: { [THREAD_KEY]: JSON.parse(JSON.stringify(HELD)) } });
+  addAgent(host, "agent-1", toProject(ALPHA), { metadata: withRecord(JSON.parse(JSON.stringify(HELD))) });
   for (const id of ["agent-0", "agent-new"]) addAgent(host, id, toProject(BETA));
   cli.add({
     id: "a0000001",
@@ -341,7 +342,7 @@ async function tokenReplacedAt(t: TestContext, flipAt: number) {
     counted: { over: () => false },
     clock: () => new Date(NOW_TIME),
     secret: SECRET,
-    threads: { fresh: (_secret: Buffer, _holder: string, held: unknown) => held },
+    threads: await emptyThreadState(SECRET),
     limits: { cliMs: 1000 },
     unclear: { count: () => 0 },
   };

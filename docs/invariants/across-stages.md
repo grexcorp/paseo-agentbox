@@ -53,6 +53,8 @@ A thread takes at most 5 replies from the part (SN4), only from its holder, into
 **Test:**
 
 - the request model's I2
+- at the thread record's one owner (SN4): "a counted reply is written into the record and the count; an older record
+  put back is read only as fresh as the count" (`test/sb-thread-state.test.ts`)
 
 ### SX3
 

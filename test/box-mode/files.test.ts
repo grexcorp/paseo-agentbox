@@ -24,7 +24,6 @@ import {
 
 const ROOT = join(import.meta.dirname, "..", "..");
 const RACE_SAVES = 3000;
-/** The admin's starter a unit of paseo-infisical-agent-vault 1.5.0 may still name: the daemon never gets it. */
 /** The preview base the unit names (B91). */
 const PREVIEW_BASE = "https://box.example.com";
 /** The built-in box whose home the box mounts, for the history link. */

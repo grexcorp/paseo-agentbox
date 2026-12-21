@@ -1,12 +1,11 @@
 // Stage 2's decision for archive when done (GLOSSARY "Archive when done"), on the `agent.turn.after`
 // hook: the one decision of the archive of a message agent whose turn completed. The write calls it in
-// full, immediately before its Paseo call. It reads the agent again and the settings last, and verifies the
-// agent's record again with the secret held after that last read; the event's snapshot only keeps agents
+// full, immediately before its Paseo call. It reads the agent again and the settings last, and reads the
+// agent's record again through the count held after that last read; the event's snapshot only keeps agents
 // without a thread record from being read at all. While the part is inactive (the job is turned off),
 // it archives nothing.
 import { pairRule, type Settings } from "../../shared/switchboard/settings";
 import type { PaseoCalls } from "../stop";
-import { THREAD_KEY, verifyThread } from "./keys";
 import type { AgentNow, Reads } from "./reads";
 import type { ThreadState } from "./thread-state";
 import type { TurnAfter } from "./run-decision";
@@ -53,9 +52,7 @@ export type DoneDecision =
 export interface DoneDecisionDeps {
   /** Stage 2's reads with `paseo`, each under the time limit for one Paseo call. */
   reads(paseo: PaseoCalls): Reads;
-  /** The secret thread records are sealed with, as the keys hold it now; null without them. */
-  secret(): Buffer | null;
-  /** The part's count of thread replies; null without it. */
+  /** The part's thread records and its count of their replies; null without them (or without the keys). */
   threads(): ThreadState | null;
   /** Whether the plugin has begun to stop. */
   stopped(): boolean;
@@ -66,20 +63,18 @@ export interface DoneDecisionDeps {
 const keep = (reason: DoneReason): DoneDecision => ({ archive: false, reason, quiet: QUIET.has(reason) });
 
 /**
- * The thread record `now` holds for `agentId`, verified with the secret and taken as fresh as the count knows it,
- * done and placed in its target project; else why not. Null keys or count: `no-store`.
+ * The thread record `now` holds for `agentId`, verified and taken as fresh as the count knows it (`ThreadState.held`),
+ * done and placed in its target project; else why not. No records: `no-store`.
  */
 function doneRecord(
-  secret: Buffer | null,
   threads: ThreadState | null,
   agentId: string,
   now: Extract<AgentNow, { state: "open" }>,
 ): { fromProject: string; toProject: string } | DoneReason {
-  if (secret === null || threads === null) return "no-store";
-  const held = verifyThread(secret, agentId, now.metadata[THREAD_KEY]);
-  if (held === null) return "no-thread";
+  if (threads === null) return "no-store";
   // A record the agent put back without `done` is still done once the part counted a reply that said so.
-  const record = threads.fresh(secret, agentId, held);
+  const record = threads.held(agentId, now.metadata);
+  if (record === null) return "no-thread";
   if (record.done !== true) return "not-done";
   if (now.project?.id !== record.toProject) return "thread-elsewhere";
   return record;
@@ -87,7 +82,7 @@ function doneRecord(
 
 /**
  * Archive when done, decided now: the turn completed; the agent, read again, open, idle and holding a thread
- * record that verifies for it and, as fresh as the part knows it (`ThreadState.fresh`), is marked done by a reply, placed in the record's target project; then the
+ * record that verifies for it and, as fresh as the part knows it (`ThreadState.held`), is marked done by a reply, placed in the record's target project; then the
  * settings: valid, the part doing the job, stage 2 on, the record's pair allowed by its one rule, and that
  * rule's switch on. An agent whose snapshot in the event holds no verifying record (done or not) is left alone
  * without a read. Premise: a message agent's thread record is written before its message is sent, so before
@@ -98,11 +93,11 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   // Anything but `completed` counts, including outcome kinds a later Paseo adds.
   const kind: string = event.outcome.kind;
   if (kind !== "completed") return keep("outcome-not-completed");
-  // The keys before the reads only hold back: an agent whose snapshot holds no record they verify is not read.
-  const before = deps.secret();
-  if (before === null || deps.threads() === null) return keep("no-store");
+  // The records before the reads only hold back: an agent whose snapshot holds no record that verifies is not read.
+  const before = deps.threads();
+  if (before === null) return keep("no-store");
   const agentId = event.agent.id;
-  if (verifyThread(before, agentId, event.agent.metadata?.[THREAD_KEY]) === null) return keep("no-thread");
+  if (before.held(agentId, event.agent.metadata) === null) return keep("no-thread");
   if (deps.stopped()) return keep("plugin-stopped");
   const reads = deps.reads(paseo);
   const now = await reads.agent(agentId);
@@ -114,16 +109,15 @@ export async function decideDone(deps: DoneDecisionDeps, event: TurnAfter, paseo
   // next turn starts before the archive, one Paseo call later; accepted (GLOSSARY "Archive when done").
   if (now.agent.status !== "idle") return keep("busy");
   // Checked before the settings read, so an agent whose record says no costs no more read.
-  const read = doneRecord(deps.secret(), deps.threads(), agentId, now);
+  const read = doneRecord(deps.threads(), agentId, now);
   if (typeof read === "string") return keep(read);
   const settings = await reads.settings();
   if (deps.stopped()) return keep("plugin-stopped");
   if (settings.state === "unread")
     return { archive: false, reason: "settings-unreadable", quiet: false, error: settings.error };
   if (settings.state === "invalid") return keep("settings-unknown");
-  // What decides is the record verified with the keys held after the last read: keys changed while the reads ran
-  // count, as in every other decision.
-  const record = doneRecord(deps.secret(), deps.threads(), agentId, now);
+  // What decides is the record read through the records held after the last read, as in every other decision.
+  const record = doneRecord(deps.threads(), agentId, now);
   if (typeof record === "string") return keep(record);
   if (!deps.active(settings.values)) return keep("inactive");
   if (!settings.values.stage2Enabled) return keep("stage2-off");

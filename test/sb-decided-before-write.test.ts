@@ -19,6 +19,7 @@ import {
   waitFor,
 } from "./switchboard/stage2";
 import { ANY_BUT_LS, creates, ready as readyStage3, refusedWithoutCli } from "./switchboard/stage3";
+import { recordIn } from "./switchboard/thread-record";
 
 const ALPHA: FakeProject = { projectId: "prj_aaaaaaaaaaaaaaaa", name: "Alpha", rootPath: "/projects/alpha" };
 const BETA: FakeProject = { projectId: "prj_bbbbbbbbbbbbbbbb", name: "Beta", rootPath: "/projects/beta" };
@@ -279,7 +280,7 @@ test("a reply whose origin agent is archived while the reply is counted is disca
   assert.equal(answer?.status, 202);
   assert.equal(sentTexts(host).length, before, "no reply sent");
   assert.equal(
-    (host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies,
+    (recordIn(host.agents.get(holder)!.metadata) as { replies: number }).replies,
     1,
     "the reply stays counted",
   );
@@ -320,7 +321,7 @@ test("a message's agent no longer placed in the target project after its record 
       assert.equal(made, 1);
       const agent = [...host.agents.values()].find((a) => a.id !== "agent-1")!;
       assert.notEqual(agent.archivedAt, null, "the message's agent is archived");
-      assert.equal(agent.metadata["switchboard/thread"] ?? null, null, "its thread record is removed");
+      assert.equal(recordIn(agent.metadata) ?? null, null, "its thread record is removed");
       assert.ok(
         host.logs.some((line) => line.includes("(recipient-moved)")),
         "the log line names the reason",
@@ -344,7 +345,7 @@ test("a reply whose origin agent stops being placed in the sending project while
       assert.equal(answer?.body, await refusal());
       assert.equal(sentTexts(host).length, before, "no reply sent");
       assert.equal(
-        (host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies,
+        (recordIn(host.agents.get(holder)!.metadata) as { replies: number }).replies,
         1,
         "the reply stays counted",
       );
@@ -480,7 +481,7 @@ test("a replying agent archived while its reply is counted: the reply is not sen
   assert.equal(answer?.body, await refusal());
   assert.equal(sentTexts(host).length, before, "no reply sent");
   assert.equal(
-    (host.agents.get(holder)!.metadata["switchboard/thread"] as { replies: number }).replies,
+    (recordIn(host.agents.get(holder)!.metadata) as { replies: number }).replies,
     1,
     "the reply stays counted",
   );

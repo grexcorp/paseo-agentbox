@@ -53,7 +53,10 @@ The plugin assumes this of the gateway; nothing of it is configured in the plugi
   and sends that agent's Claude requests through the account's route. Without the variable it does what it did
   before.
 - **Account names** are lowercase letters and digits, at most 32 (`^[a-z0-9]{1,32}$`), as the gateway and the
-  launcher take them. The plugin only ever sets names of its list, and its list only takes names of that form.
+  launcher take them. The plugin only ever sets names of its list, and its list only takes names of that form. A
+  saved list with a name of another form (a hyphen, say) does not pass the settings check, and the plugin sets no
+  account until it is fixed: restoring the defaults on the tab empties the list and the gateway address, which are
+  then set again with the names the gateway knows.
 
 ## The check
 
@@ -186,27 +189,6 @@ plain JSON sent to every client.
   limit); a sudden burst shows only at the next check.
 - **Untrusted workspaces** get no account, like they get no session.
 - **The token date** is what you entered; the plugin cannot read the token.
-
-## Going back to an earlier version
-
-The accounts live in their own settings document and their own files, so a version before 1.2.0 neither reads
-nor rewrites them, and the Agent Vault settings are unchanged. After going back that far, agents get no
-`CLAUDE_GATEWAY_ACCOUNT` and use whatever your launcher does without it. Going back to 1.2.0 keeps the accounts
-and their checks; it does not read `claude-waiting.json`, so agents waiting then stay until someone writes to
-them. 1.2.0 leaves that file as it is: going up again later, the agents still in it go on once an account has
-room, also those written to or archived meanwhile (an archived one gets the notification that it could not go
-on). Delete the file before going up again if they should not.
-
-Going back from 1.3.1 to 1.3.0 keeps the accounts and their checks; 1.3.0 reads the 5-hour and weekly windows
-of them and leaves `claude-model-checks.json` unread, so it judges accounts by the general check alone again.
-
-Going back to a version from 1.3.0 to 1.5.0 while an agent waits with its model in `claude-waiting.json` drops
-every waiting agent: the file of those versions holds no model, and they set aside a file that holds anything
-else. Agents waiting then stay until someone writes to them.
-
-Since 1.3.0 account names hold no hyphen, as the gateway takes none. A list saved with such a name no longer
-passes the settings check, and the plugin sets no account until it is fixed: restoring the defaults on the tab
-empties the list and the gateway address, which are then set again with the names the gateway knows.
 
 ## Words
 

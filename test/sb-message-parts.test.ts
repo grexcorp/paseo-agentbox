@@ -5,20 +5,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import fc from "fast-check";
 import { BODY_CAP, TEXT_CAP, bodyFields, parseObject, readBody } from "../server/switchboard/body";
 import { decideDone, type DoneDecision, type DoneDecisionDeps } from "../server/switchboard/done-decision";
 import { instructionsFor, readInstructions } from "../server/switchboard/instructions";
-import { THREAD_KEY, sealThread, type ThreadFields } from "../server/switchboard/keys";
 import { RATE_WINDOW_MS, createRateWindow } from "../server/switchboard/rate";
 import type { PaseoProject } from "../server/switchboard/reads";
 import type { TurnAfter } from "../server/switchboard/run-decision";
-import { ThreadState } from "../server/switchboard/thread-state";
-import { DataFolder } from "../server/data-dir";
+import type { ThreadFields } from "../server/switchboard/thread-state";
 import { doneText } from "../server/switchboard/texts";
 import { RATE_LIMIT_MAX, settingsSchema, type Settings } from "../shared/switchboard/settings";
 import { until } from "./harness";
@@ -26,6 +22,7 @@ import type { Host } from "./fake-host";
 import { hostReads, type HostReads } from "./switchboard/host-reads";
 import { addAgent } from "./switchboard/stage2";
 import { propertyOptions } from "./property";
+import { emptyThreadState, sealedRecord, withRecord } from "./switchboard/thread-record";
 
 // ---------------------------------------------------------------------------------------------
 // Body: the 16 KB cap on the body, the 4096-byte cap on the text, and the `400` cases.
@@ -532,9 +529,9 @@ const fields = (done: boolean): ThreadFields => ({
 
 const RECORDS = {
   none: undefined,
-  "other-holder": sealThread(SECRET, "agent-other", fields(true)),
-  "not-done": sealThread(SECRET, AGENT, fields(false)),
-  done: sealThread(SECRET, AGENT, fields(true)),
+  "other-holder": sealedRecord(SECRET, "agent-other", fields(true)),
+  "not-done": sealedRecord(SECRET, AGENT, fields(false)),
+  done: sealedRecord(SECRET, AGENT, fields(true)),
 } as const;
 
 const OUTCOMES = ["completed", "failed", "canceled"] as const;
@@ -643,9 +640,7 @@ const QUIET = new Set([
 ]);
 
 /** The part's count of replies with nothing counted yet: every case's record counts as it stands. */
-const NO_COUNTS = ThreadState.open(
-  new DataFolder(join(mkdtempSync(join(tmpdir(), "av-sb-done-")), "data"), { land: (write) => write() }),
-);
+const NO_COUNTS = emptyThreadState(SECRET);
 
 /**
  * `decideDone` on case `c`, with Paseo as the fake host has it: the message agent in a workspace of the case's place,
@@ -665,7 +660,7 @@ async function runDone(
     const record = RECORDS[c.recordNow];
     addAgent(host, AGENT, c.place === "none" ? null : { id: c.place === "target" ? TO : FROM, name: "Web-shop" }, {
       // Paseo keeps metadata as JSON.
-      metadata: record === undefined ? {} : { [THREAD_KEY]: JSON.parse(JSON.stringify(record)) },
+      metadata: record === undefined ? {} : withRecord(JSON.parse(JSON.stringify(record))),
       archivedAt: c.agentRead === "archived" ? "2026-12-04T09:00:00.000Z" : null,
       running: c.status === "running",
     });
@@ -686,18 +681,18 @@ async function runDone(
   };
   const counts = await NO_COUNTS;
   const deps: DoneDecisionDeps = {
-    threads: () => counts,
+    // Without the keys the part has no records either.
+    threads: () => (c.secret === "present" ? counts : null),
     reads: (handed) => {
       assert.equal(handed, paseo, "the reads use the Paseo handle the hook gave");
       return module.on(handed);
     },
-    secret: () => (c.secret === "present" ? SECRET : null),
     stopped: () => stopped,
     active: (values) => values.activeIn === "agentbox",
   };
   const snapshot = c.snapshot === "none" ? undefined : RECORDS[c.snapshot];
   const event = {
-    agent: { id: AGENT, metadata: snapshot === undefined ? {} : { [THREAD_KEY]: snapshot } },
+    agent: { id: AGENT, metadata: snapshot === undefined ? {} : withRecord(snapshot) },
     turnId: "t1",
     outcome: { kind: c.outcome },
   } as unknown as TurnAfter;

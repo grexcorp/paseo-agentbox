@@ -3,10 +3,15 @@
 **How it is handled:**
 
 What decides a limit is also kept by the part itself: each thread's replies and done in `switchboard/threads.json`
-(`server/switchboard/thread-state.ts`), and a record counts for no more than that.
+(`server/switchboard/thread-state.ts`), and a record counts for no more than that. The structure holds it: the thread
+record has one owner, `ThreadState`, whose only read hands a record out verified and already as fresh as its count
+(`held`), and whose writes seal, write and count together; the record's key, seal and check are named nowhere else
+(`test/thread-record-owner.test.ts`, in CI).
 Open instance: stage 1's run record (`switchboard/handled`) sits in the run's metadata too; a run that removes it is
 handled again (its push is deduplicated by Paseo's key, an archive needs a silent first answer).
 
 **Covered by:**
 
 - SN4
+- "no file but the thread record's owner, its test and the tests' one helper names the record's key, seal or check"
+  (`test/thread-record-owner.test.ts`)
