@@ -170,12 +170,14 @@ The session file stands while the session runs and is gone after any end.
 
 A box that does not start (Podman's `start` fails, also for a missing image) starts nothing: one sentence, no exec.
 Arguments the starter does not take (a missing part, a relative path, a variable name that is no name, an unknown
-option, no command) start nothing (exit 2).
+option, no command) start nothing (exit 2). A first word of the command that names box mode's guard
+(`HOST_GUARD_FILE`, invariant BM12) is taken off: the box runs the rest, and the guard alone is no command.
 
 **Test:**
 
 - "OS3: a box that does not start (or whose image is missing) starts nothing: the one sentence", "OS3: arguments it
-  does not take start nothing" (`test/own-starter.test.ts`)
+  does not take start nothing", "OS3: a command that starts with box mode's guard runs in the box without it; the
+  guard alone starts nothing" (`test/own-starter.test.ts`)
 
 ### OS4
 

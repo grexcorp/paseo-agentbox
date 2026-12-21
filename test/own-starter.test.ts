@@ -22,6 +22,7 @@ import { holderOf, holds } from "../server/lock-reader.mjs";
 import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
 import {
   CREATE_WAIT_MS,
+  HOST_GUARD_FILE,
   OWN_STARTER_SENTENCES,
   OWN_STARTER_SOURCE,
   ownStarterWrap,
@@ -32,6 +33,8 @@ import { BADGE_VARIABLE } from "../server/switchboard/keys";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { nodeFolder } from "./box-fixtures";
 import { until } from "./harness";
+
+const ROOT = join(import.meta.dirname, "..");
 
 /*
  * Seam 2 of S5 10a: the own starter as a program, run with the daemon's Node against a stand-in for Podman
@@ -284,6 +287,21 @@ test("OS3: arguments it does not take start nothing", () => {
     assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.usage}\n`);
   }
   assert.deepEqual(b.runs(), []);
+});
+
+test("OS3: a command that starts with box mode's guard runs in the box without it; the guard alone starts nothing", () => {
+  const b = box();
+  const marker = join(b.dir, "ran");
+  const guard = join(ROOT, "box-mode", HOST_GUARD_FILE);
+  const out = run(b, argv(b, [guard, "sh", "-c", `echo "$0 $1" > ${marker}`, "a", "b"]));
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(readFileSync(marker, "utf8"), "a b\n");
+  assert.ok(!b.runs()[1]!.argv.includes(guard), "the guard never reaches the box");
+  const alone = box();
+  const refused = run(alone, argv(alone, [guard]));
+  assert.equal(refused.status, 2);
+  assert.equal(refused.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.usage}\n`);
+  assert.deepEqual(alone.runs(), []);
 });
 
 /** Whether the process `pid` still runs. */

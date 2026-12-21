@@ -2,21 +2,25 @@
 // by setup.sh, as the host user, while the daemon is stopped and PASEO_HOME is the host user's. Going back needs no
 // part of it: setup.sh's `off` puts back the whole PASEO_HOME it copied before `on` ran this.
 //
-//   check --home <PASEO_HOME>
-//   on    --home <PASEO_HOME> --state <file> --creds <folder> [--provider <id>]...
+//   check --home <PASEO_HOME> [--provider <id>]...
+//   on    --home <PASEO_HOME> --state <file> --creds <folder> --guard <file> [--provider <id>]...
 //
-// check: reads what `on` reads (config.json, the settings, each credential file) and changes nothing; setup.sh runs it
-// with its other checks, before it changes anything. Prints the folder Paseo makes worktrees in (`worktrees.root`,
-// resolved as Paseo does for the daemon in box mode), or nothing when the config sets none.
+// check: reads what `on` reads (config.json, the settings, each credential file, each provider's command) and changes
+// nothing; setup.sh runs it with its other checks, before it changes anything. Prints the folder Paseo makes worktrees
+// in (`worktrees.root`, resolved as Paseo does for the daemon in box mode), or nothing when the config sets none.
 //
-// on: each provider (claude and codex unless --provider names others) keeps its command, as the plugin's own starter
-// wraps every start itself, and loses Paseo's agent tools (`paseoTools.enabled` false in config.json: `list_agents`,
-// `send_agent_prompt` and the others reach every agent on the host; the starter refuses a provider behind the wrap
-// with them on, paseo-tools.mjs, and the plugin's setup checklist closes every start then) and, should they be turned
-// on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The credential files the
-// plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600), which lies in
-// PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host user's files. A
-// file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named twice counts once.
+// on: each provider (claude and codex unless --provider names others) gets the guard <file> (no-host-start, its copy in
+// LIB) before the command it runs: its own, else that of the configured provider it extends, else Paseo's default
+// (`DEFAULT_COMMANDS`; a provider without one is refused). Paseo runs that command without any plugin hook to list a
+// draft agent's slash commands or controls, and the guard then starts nothing on the host; behind the plugin's hook the
+// own starter takes the guard off and runs the rest in the project's box. A command that starts with the guard already
+// stays as it is. Each provider also loses Paseo's agent tools (`paseoTools.enabled` false in config.json:
+// `list_agents`, `send_agent_prompt` and the others reach every agent on the host; the starter refuses a provider
+// behind the wrap with them on, paseo-tools.mjs, and the plugin's setup checklist closes every start then) and, should
+// they be turned on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The
+// credential files the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600),
+// which lies in PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host
+// user's files. A file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named twice counts once.
 // The credential copies go into <state>, a file of the host user's outside PASEO_HOME. With <state> there already it
 // changes nothing.
 // Every refusal prints one sentence on stderr and exits 78, before anything changed.
@@ -24,6 +28,14 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, w
 import { basename, isAbsolute, join, resolve } from "node:path";
 
 const TOOLS = ["start_workspace_script", "create_workspace"];
+/**
+ * The command Paseo 0.21.6 runs for a built-in provider whose config names none (`defaultBinary` of its provider in
+ * `@getpaseo/server`); setup puts the guard before it. Another provider without a command is refused.
+ */
+const DEFAULT_COMMANDS = { claude: ["claude"], codex: ["codex"], opencode: ["opencode"] };
+const KNOWN = Object.keys(DEFAULT_COMMANDS);
+/** The ids `DEFAULT_COMMANDS` knows, for the sentence: "a, b and c". */
+const KNOWN_DEFAULTS = `${KNOWN.slice(0, -1).join(", ")} and ${KNOWN.at(-1)}`;
 const CREDENTIAL_KEYS = ["clientIdFile", "clientSecretFile", "caFile"];
 /** The plugin's settings document (Paseo's PluginSettingsStore: plugin-settings/<plugin id>/<settings id>.json). */
 const SETTINGS = join("plugin-settings", "agentbox", "vault.json");
@@ -41,10 +53,10 @@ function parse(argv) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (value === undefined) refuse(`${flag} needs a value`);
     if (flag === "--provider") given.providers.push(value);
-    else if (["--home", "--state", "--creds"].includes(flag)) given[flag.slice(2)] = value;
+    else if (["--home", "--state", "--creds", "--guard"].includes(flag)) given[flag.slice(2)] = value;
     else refuse(`setup-config.mjs does not know ${flag}`);
   }
-  const needs = { check: ["home"], on: ["home", "state", "creds"] }[how];
+  const needs = { check: ["home"], on: ["home", "state", "creds", "guard"] }[how];
   for (const needed of needs) {
     if (!given[needed]) refuse(`setup-config.mjs needs --${needed}`);
   }
@@ -75,11 +87,41 @@ function writeJson(path, value) {
   renameSync(next, path);
 }
 
-/** What `on` reads: the config, the settings and each credential file outside PASEO_HOME, refused before any change. */
+/**
+ * The command provider `id` runs as Paseo reads the config (`agents.providers`): its own (an argv array, or the old form
+ * `{ mode: "replace", argv }`), else that of the configured provider it extends (Paseo's `mergeRuntimeSettings`,
+ * `override?.command ?? base?.command`), else Paseo's default for the id the chain ends at. Undefined when none is
+ * known, also for a loop of `extends`.
+ */
+function commandOf(providers, id, seen = new Set()) {
+  if (seen.has(id)) return undefined;
+  seen.add(id);
+  const provider = isObject(providers[id]) ? providers[id] : undefined;
+  if (Array.isArray(provider?.command)) return provider.command;
+  if (isObject(provider?.command) && Array.isArray(provider.command.argv)) return provider.command.argv;
+  if (typeof provider?.extends === "string" && provider.extends !== "")
+    return commandOf(providers, provider.extends, seen);
+  return Object.hasOwn(DEFAULT_COMMANDS, id) ? DEFAULT_COMMANDS[id] : undefined;
+}
+
+/**
+ * What `on` reads: the config, the settings, each credential file outside PASEO_HOME and each provider's command,
+ * refused before any change.
+ */
 function read(given) {
   const configPath = join(given.home, "config.json");
   const settingsPath = join(given.home, SETTINGS);
   const config = readObject(configPath, {});
+  const providers = isObject(config.agents) && isObject(config.agents.providers) ? config.agents.providers : {};
+  const commands = {};
+  for (const id of given.providers) {
+    const command = commandOf(providers, id);
+    if (command === undefined || command.length === 0 || command.some((word) => typeof word !== "string"))
+      refuse(
+        `the provider ${id} names no command, and setup knows Paseo's default command only for ${KNOWN_DEFAULTS}; set agents.providers.${id}.command in Paseo's config or turn the provider off`,
+      );
+    commands[id] = command;
+  }
   const settings = readObject(settingsPath, undefined);
   const values = settings && isObject(settings.values) ? settings.values : undefined;
   const copies = [];
@@ -94,12 +136,12 @@ function read(given) {
     }
     copies.push({ key, old: path, name: `${key}-${basename(path)}`, text });
   }
-  return { configPath, settingsPath, config, settings, values, copies };
+  return { configPath, settingsPath, config, settings, values, copies, commands };
 }
 
 function on(given) {
   if (existsSync(given.state)) return;
-  const { configPath, settingsPath, config, settings, values, copies } = read(given);
+  const { configPath, settingsPath, config, settings, values, copies, commands } = read(given);
   for (const copy of copies) copy.copy = join(given.creds, copy.name);
 
   // What it copied: the mark that `on` ran.
@@ -112,7 +154,8 @@ function on(given) {
     const disabled = Array.isArray(tools.disabledTools) ? tools.disabledTools : [];
     tools.disabledTools = [...disabled, ...TOOLS.filter((tool) => !disabled.includes(tool))];
     tools.enabled = false;
-    config.agents.providers[id] = { ...provider, paseoTools: tools };
+    const command = commands[id][0] === given.guard ? commands[id] : [given.guard, ...commands[id]];
+    config.agents.providers[id] = { ...provider, command, paseoTools: tools };
   }
 
   if (copies.length > 0) {

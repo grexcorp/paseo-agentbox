@@ -1,6 +1,6 @@
 // box-mode/setup-config.mjs, the part of box mode's setup (box-mode/setup.sh) that changes Paseo's config and the
-// plugin's settings: the providers' command becomes the way into the box, agents lose two of Paseo's tools, and the
-// credential files the settings name are copied into PASEO_HOME. Going back is setup.sh's: it puts back the whole
+// plugin's settings: the guard goes before each provider's command (so a start without the plugin's hook runs nothing on
+// the host), agents lose two of Paseo's tools, and the credential files the settings name are copied into PASEO_HOME. Going back is setup.sh's: it puts back the whole
 // PASEO_HOME it copied (test/box-mode-setup.test.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,6 +11,8 @@ import { dirname, join } from "node:path";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "setup-config.mjs");
 const TOOLS = ["start_workspace_script", "create_workspace"];
+/** The guard's path as setup.sh names it (its copy in LIB); setup-config.mjs takes it as it is. */
+const GUARD = "/home/user/.local/lib/paseo-box/box-mode/no-host-start";
 
 interface Place {
   dir: string;
@@ -40,7 +42,7 @@ function place(config: unknown, values?: Record<string, unknown>): Place {
 }
 
 function run(p: Place, more: string[] = []) {
-  const args = ["on", "--home", p.home, "--state", p.state, "--creds", p.creds, ...more];
+  const args = ["on", "--home", p.home, "--state", p.state, "--creds", p.creds, "--guard", GUARD, ...more];
   return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 30_000 });
 }
 
@@ -61,7 +63,7 @@ test("setup config: on turns Paseo's agent tools off for each provider behind th
   assert.equal(providers.codex.paseoTools.enabled, false);
 });
 
-test("setup config: on leaves each provider's command as it is and turns off the tools", () => {
+test("setup config: on puts the guard before each provider's command, Paseo's default where it names none, and turns off the tools", () => {
   const p = place({
     version: 1,
     agents: {
@@ -71,8 +73,8 @@ test("setup config: on leaves each provider's command as it is and turns off the
   const r = run(p);
   assert.equal(r.status, 0, r.stderr);
   const providers = json(p.config).agents.providers;
-  assert.equal(providers.claude.command, undefined);
-  assert.deepEqual(providers.codex.command, ["/opt/codex"]);
+  assert.deepEqual(providers.claude.command, [GUARD, "claude"]);
+  assert.deepEqual(providers.codex.command, [GUARD, "/opt/codex"]);
   assert.deepEqual(providers.claude.paseoTools, { disabledTools: TOOLS, enabled: false });
   assert.deepEqual(providers.codex.paseoTools, { enabled: false, disabledTools: ["speak", ...TOOLS] });
 });
@@ -81,6 +83,67 @@ test("setup config: --provider names the providers instead of claude and codex",
   const p = place({ version: 1 });
   assert.equal(run(p, ["--provider", "opencode"]).status, 0);
   assert.deepEqual(Object.keys(json(p.config).agents.providers), ["opencode"]);
+  assert.deepEqual(json(p.config).agents.providers.opencode.command, [GUARD, "opencode"]);
+});
+
+test("setup config: a provider that extends another without a command of its own gets the guard before the command it would run", () => {
+  const p = place({
+    version: 1,
+    agents: {
+      providers: {
+        work: { extends: "claude" },
+        "work-2": { extends: "work" },
+        own: { extends: "codex" },
+        codex: { command: ["/opt/codex", "--x"] },
+      },
+    },
+  });
+  const r = run(p, ["--provider", "work-2", "--provider", "own", "--provider", "claude"]);
+  assert.equal(r.status, 0, r.stderr);
+  const providers = json(p.config).agents.providers;
+  assert.deepEqual(providers["work-2"].command, [GUARD, "claude"]);
+  assert.deepEqual(providers.own.command, [GUARD, "/opt/codex", "--x"]);
+  assert.deepEqual(providers.claude.command, [GUARD, "claude"]);
+  assert.equal(providers.work.command, undefined, "not named, not changed");
+});
+
+test("setup config: a command that starts with the guard already gets no second one", () => {
+  const p = place({ version: 1, agents: { providers: { claude: { command: [GUARD, "/opt/claude"] } } } });
+  assert.equal(run(p, ["--provider", "claude"]).status, 0);
+  assert.deepEqual(json(p.config).agents.providers.claude.command, [GUARD, "/opt/claude"]);
+});
+
+test("setup config: a provider without a command whose default setup does not know stops it with its sentence, in check too, before anything changes", () => {
+  for (const config of [
+    { version: 1 },
+    { version: 1, agents: { providers: { pi: { extends: "pi-base" }, "pi-base": { extends: "pi" } } } },
+  ]) {
+    const p = place(config);
+    const before = readFileSync(p.config, "utf8");
+    const r = run(p, ["--provider", "pi"]);
+    assert.equal(r.status, 78);
+    assert.match(
+      r.stderr,
+      /^Box mode setup: the provider pi names no command, and setup knows Paseo's default command only for claude, codex and opencode; set agents\.providers\.pi\.command in Paseo's config or turn the provider off; nothing was changed\.$/m,
+    );
+    assert.equal(readFileSync(p.config, "utf8"), before);
+    assert.equal(existsSync(p.state), false);
+    const c = spawnSync(process.execPath, [SCRIPT, "check", "--home", p.home, "--provider", "pi"], {
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.equal(c.status, 78, c.stderr);
+  }
+});
+
+test("setup config: on without --guard is refused, nothing changed", () => {
+  const p = place({ version: 1 });
+  const before = readFileSync(p.config, "utf8");
+  const args = ["on", "--home", p.home, "--state", p.state, "--creds", p.creds];
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(r.status, 78);
+  assert.match(r.stderr, /needs --guard/);
+  assert.equal(readFileSync(p.config, "utf8"), before);
 });
 
 test("setup config: on twice changes nothing more", () => {
@@ -156,7 +219,7 @@ test("setup config: a provider named twice counts once", () => {
   const p = place({ version: 1 });
   assert.equal(run(p, ["--provider", "claude", "--provider", "claude"]).status, 0);
   assert.deepEqual(json(p.config).agents.providers, {
-    claude: { paseoTools: { disabledTools: TOOLS, enabled: false } },
+    claude: { command: [GUARD, "claude"], paseoTools: { disabledTools: TOOLS, enabled: false } },
   });
 });
 

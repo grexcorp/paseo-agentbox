@@ -1,0 +1,15 @@
+#!/bin/sh
+# Box mode's guard before each provider's command (setup-config.mjs puts it there; docs/security.md, "Box mode: what a
+# project names"). Paseo runs a provider's command without any plugin hook to list a draft agent's slash commands or
+# controls, to read its models, to archive or import a Codex thread and to update the provider; Claude Code and Codex
+# would then read the project's settings, hooks, MCP servers, configuration and skills on the host, outside every box.
+# Behind the plugin's hook the own starter takes this file off the command (server/own-starter.ts), so the box runs the
+# provider itself.
+#
+# Usage: no-host-start <program> [args...]. Only `<program> --version`, Paseo's check of the installed version, runs
+# (on the host, as before box mode). Anything else prints one sentence on stderr, exits 78 and starts nothing.
+if [ "$#" -eq 2 ] && [ "$2" = --version ]; then
+  exec "$1" --version
+fi
+printf '%s\n' "Agentbox: in box mode a provider starts only in a project's box, behind the plugin's hook; nothing was started on the host." >&2
+exit 78

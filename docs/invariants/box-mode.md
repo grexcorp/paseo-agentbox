@@ -217,15 +217,22 @@ port script runs there and its port reaches the service; worktrees are made, arc
 
 ### BM12
 
-Where the provider's command is the way into the box (its test sets one; box mode's setup leaves the command as it
-is), listing a draft agent's slash commands or controls starts it for Claude Code and Codex: every start of it lands
-in the project's box, and no hook or MCP server of the project's `.claude/settings.json` or `.mcp.json` runs in the
-daemon.
+With Paseo's config as box mode's setup writes it (setup-config.mjs, no provider command of the test's own), listing a
+draft agent's slash commands or controls starts neither Claude Code nor Codex in the daemon, and no hook or MCP
+server of the project's `.claude/settings.json` or `.mcp.json` runs there: the guard before the provider's command
+(`box-mode/no-host-start`) starts nothing without the plugin's hook and runs only `<program> --version`. Behind the
+hook the own starter takes the guard off, so the provider runs in the box.
 
 **Test:**
 
-- "box mode project code: listing a draft's slash commands and controls enters the box, and no project hook or MCP
-  server runs in the daemon" in `test/box-mode/project-code.test.ts`
+- "box mode project code: with the config as setup writes it, listing a draft's slash commands and controls starts
+  neither Claude Code nor Codex in the daemon, and no project hook or MCP server runs there" in
+  `test/box-mode/project-code.test.ts`
+- "host guard: every start but the version check prints its sentence, exits 78 and starts nothing", "host guard:
+  `<program> --version` runs the program with that one argument and hands on its answer" in
+  `test/box-mode-host-guard.test.ts`
+- "OS3: a command that starts with box mode's guard runs in the box without it; the guard alone starts nothing" in
+  `test/own-starter.test.ts`
 
 ### BM13
 
@@ -452,8 +459,10 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
 
 ### BM22
 
-Box mode's setup leaves each provider's command as it is, as the plugin's own starter wraps every start (the plugin's
-setup checklist, not the starter, closes every start while a provider has Paseo's agent tools on), and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
+Box mode's setup puts its guard (`no-host-start` in LIB) before each provider's command: its own, else that of the
+provider it extends, else Paseo's default (claude, codex, opencode; another provider without a command stops the setup
+before anything changes, `check` too), never a second time (BM12). The plugin's own starter wraps every start (the
+plugin's setup checklist, not the starter, closes every start while a provider has Paseo's agent tools on). It turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
 `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`), so Paseo's MCP server lists none to an
 agent; it copies the credential files the
 plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts the whole
@@ -462,9 +471,13 @@ file it cannot read stops it before anything changes, and setup's checks read th
 
 **Test:**
 
-- "setup config: on turns Paseo's agent tools off for each provider behind the wrap", "setup config: on leaves each
-  provider's command as it is and turns off the tools", "setup config: --provider names the providers
-  instead of claude and codex", "setup config: on twice changes nothing more", "setup config: the credential files
+- "setup config: on turns Paseo's agent tools off for each provider behind the wrap", "setup config: on puts the guard
+  before each provider's command, Paseo's default where it names none, and turns off the tools", "setup config:
+  --provider names the providers instead of claude and codex", "setup config: a provider that extends another without
+  a command of its own gets the guard before the command it would run", "setup config: a command that starts with the
+  guard already gets no second one", "setup config: a provider without a command whose default setup does not know
+  stops it with its sentence, in check too, before anything changes", "setup config: on without --guard is refused,
+  nothing changed", "setup config: on twice changes nothing more", "setup config: the credential files
   the settings name are copied into PASEO_HOME, 0600, and named there", "setup config: without settings, or with empty paths, no credential file is copied", "setup config: a
   credential file it cannot read stops it with its sentence before anything changes", "setup config: a config.json
   that is no JSON object stops it with its sentence, nothing changed", "setup config: a provider named twice counts once", "setup config: a credential file in PASEO_HOME already is named as it is, not copied", "setup

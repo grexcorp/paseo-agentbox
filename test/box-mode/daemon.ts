@@ -39,7 +39,8 @@ const ROOT = join(import.meta.dirname, "..", "..");
 const moved = process.env.BOX_MODE_MOVED
   ? (JSON.parse(readFileSync(process.env.BOX_MODE_MOVED, "utf8")) as { lib: string; paseo: string; socket: string })
   : undefined;
-const BOX_MODE = moved?.lib ?? join(ROOT, "box-mode");
+/** box-mode/ of the checkout, or after CI's move its copy in LIB. */
+export const BOX_MODE = moved?.lib ?? join(ROOT, "box-mode");
 export const STARTER = join(BOX_MODE, "paseo-daemon.sh");
 /** The host user's `paseo` in a terminal in box mode (PN04). */
 export const CLI_WRAPPER = join(BOX_MODE, "paseo-cli.sh");

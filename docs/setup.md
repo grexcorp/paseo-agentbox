@@ -694,8 +694,8 @@ root and without other steps. It needs:
   change it or a folder above it, and the plugin installed;
 - the daemon run today by a systemd user unit of yours (`--old-unit`; Paseo ships none);
 - `podman` on the `PATH` the daemon gets in box mode: the plugin's own starter wraps every start into the
-  [built-in boxes](#box-mode-built-in-boxes), no provider's command is wrapped, only Paseo's agent tools are turned
-  off;
+  [built-in boxes](#box-mode-built-in-boxes), each provider's command gets box mode's guard before it and Paseo's
+  agent tools are turned off;
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`),
   already the boxes' user's;
 - `~/.local/bin` before Paseo's `paseo` on your `PATH`;
@@ -769,8 +769,14 @@ aside.
 5. stops the old unit, and disables it if it was enabled; this ends every process in it, Paseo's terminal worker
    too, so the terminals of the old daemon end with it (box mode's daemon starts no old terminal again);
 6. copies the whole `PASEO_HOME` as it is into `~/.local/lib/paseo-box/state/home`, for `off`;
-7. changes Paseo's `config.json`: for each provider (`claude` and `codex` unless `--provider` names others) its
-   command stays as it is (the plugin's own starter wraps every start),
+7. changes Paseo's `config.json`: for each provider (`claude` and `codex` unless `--provider` names others)
+   `agents.providers.<id>.command` gets box mode's guard `~/.local/lib/paseo-box/box-mode/no-host-start` before the
+   command the provider runs (its own, else that of the provider it extends, else Paseo's default `claude`, `codex`
+   or `opencode`; another provider without a command stops the setup before it changes anything). Paseo runs that
+   command without any plugin hook to list a draft agent's slash commands or controls, its models, a Codex thread
+   to archive or import, and the provider's update; the guard then starts nothing on the host and runs only `<program> --version`,
+   Paseo's check of the installed version. Behind the plugin's hook the own starter takes the guard off and runs the
+   provider in the project's box ([Security](security.md#box-mode-what-a-project-names)). Also
    `agents.providers.<id>.paseoTools.enabled` becomes `false`, so its agents get none of Paseo's agent tools
    (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others reach every agent on the host), and
    `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so
