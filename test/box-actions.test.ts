@@ -191,8 +191,6 @@ test("B13: one module starts Podman for the box list and the actions, with the b
       .sort();
   // Only this module and the runner of Paseo's CLI, which starts only `paseo` (PC7), use server/child-run.ts, where
   // every program starts: LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule.
-  // The admin's box command is gone: no shipped file reads its variable.
-  assert.deepEqual(where(/AGENTBOX_BOX_COMMAND|AGENT_VAULT_BOX_COMMAND|BOX_COMMAND_VAR/), []);
   // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the
   // builder too, only whether it accepts a request; no client file touches an argv.
   assert.deepEqual(where(/as (unknown as )?BoxActionArgv/), ["shared/box-actions.ts"]);

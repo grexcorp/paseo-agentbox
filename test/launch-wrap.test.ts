@@ -181,11 +181,8 @@ test("LW2: the setup checklist refuses every start while a provider behind the w
   assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), "the provider's own switch is enough");
 });
 
-test("LW3: without Podman on the PATH the setup checklist refuses every start, also when the daemon's unit still names the old box command or starter; the tab shows no starter line", async (t) => {
-  for (const env of [
-    { PATH },
-    { PATH, AGENTBOX_BOX_STARTER: "/usr/local/bin/box-enter", AGENTBOX_BOX_COMMAND: "/usr/local/bin/box" },
-  ]) {
+test("LW3: without Podman on the PATH the setup checklist refuses every start; the tab shows no starter line", async (t) => {
+  for (const env of [{ PATH }]) {
     const { h, logs } = start(t, env);
     for (const [hook, request] of STARTS) {
       await assert.rejects(

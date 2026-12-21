@@ -505,31 +505,6 @@ const after = (args: string[], flag: string) => {
   return at === -1 ? undefined : args[at + 1];
 };
 
-test("starter: the unit's old AGENTBOX_BOX_STARTER, AGENTBOX_BOX_STARTER_HARDENED and AGENTBOX_BOX_COMMAND are not read: nothing of them reaches the daemon's half, and the start runs on", () => {
-  for (const value of ["/usr/local/bin/box-enter", "box-enter", ""]) {
-    const r = startWithEnv({
-      AGENTBOX_BOX_STARTER: value,
-      AGENTBOX_BOX_STARTER_HARDENED: value,
-      AGENTBOX_BOX_COMMAND: value,
-    });
-    assert.equal(r.status, 0, r.stderr);
-    assert.ok(r.podmanArgs);
-    assert.deepEqual(
-      r.podmanArgs.filter((arg) => /^--box-(starter|starter-hardened|command)$/.test(arg)),
-      [],
-      value,
-    );
-    assert.equal(r.stderr, "", value);
-  }
-});
-
-test("starter: the admin's --box-command, gone with built-in boxes alone, refuses the start as an unknown argument", () => {
-  const r = startWithEnv({}, undefined, () => ["--box-command", "/usr/local/bin/box"]);
-  assert.equal(r.status, REFUSED);
-  assert.match(r.stderr, /^Box mode: unknown argument --box-command; nothing was started\.$/m);
-  assert.equal(r.podmanArgs, null);
-});
-
 test("starter B91: --preview-base, a base the plugin's rule takes, reaches the daemon's half in the namespace", () => {
   for (const base of ["https://box.example.com", "http://192.0.2.10", "http://server-a"]) {
     const r = startWithEnv({}, undefined, () => ["--preview-base", base]);

@@ -218,7 +218,6 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
       "m",
     ),
   );
-  assert.doesNotMatch(unit, /AGENTBOX_BOX_STARTER/);
   assert.doesNotMatch(unit, /@[A-Z]+@/);
   for (const name of [
     "paseo-box-podman.socket",

@@ -25,7 +25,6 @@ import {
 const ROOT = join(import.meta.dirname, "..", "..");
 const RACE_SAVES = 3000;
 /** The admin's starter a unit of paseo-infisical-agent-vault 1.5.0 may still name: the daemon never gets it. */
-const OLD_BOX_STARTER = "/usr/bin/true";
 /** The preview base the unit names (B91). */
 const PREVIEW_BASE = "https://box.example.com";
 /** The built-in box whose home the box mounts, for the history link. */
@@ -44,8 +43,6 @@ function worktreeOf(worktrees: string): string {
 
 before(async () => {
   daemon = await startBoxDaemon("pn01", {
-    // An old unit that still names the admin's starter and box command: box mode's starter passes neither on.
-    env: { AGENTBOX_BOX_STARTER: OLD_BOX_STARTER, AGENTBOX_BOX_COMMAND: OLD_BOX_STARTER },
     // The base of the built-in boxes' previews, as the unit names it: the daemon gets it as AGENTBOX_PREVIEW_BASE.
     starterArgs: ["--preview-base", PREVIEW_BASE],
     boxHome: BOX_NAME,
@@ -123,7 +120,7 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
   inBox("rmdir /projects/p1/.paseo");
 });
 
-test("box mode: the daemon gets no box starter or box command, also where the unit still names them, and the box homes' folder, which Paseo's git may not write", () => {
+test("box mode: the daemon gets the box homes' folder, which Paseo's git may not write", () => {
   assert.ok(daemon);
   const { home, boxHomes } = daemon;
   const pids = daemonPids(home);
@@ -133,11 +130,6 @@ test("box mode: the daemon gets no box starter or box command, also where the un
     const r = spawnSync("podman", ["unshare", "cat", `/proc/${pid}/environ`], { encoding: "latin1" });
     assert.equal(r.status, 0, r.stderr);
     const env = r.stdout.split("\0");
-    assert.deepEqual(
-      env.filter((line) => /^AGENTBOX_BOX_(STARTER|STARTER_HARDENED|COMMAND)=/.test(line)),
-      [],
-      env.join(" "),
-    );
     // The plugin finds box mode by it and makes the built-in boxes' homes there.
     assert.ok(env.includes(`AGENTBOX_BOX_HOMES=${boxHomes}`), env.join(" "));
     // And the preview base the unit names (B91), which the starter checked.

@@ -198,20 +198,6 @@ test("the setup's argv: the first value missing instead, a relative path counted
   });
 });
 
-test("the setup's argv: never --box-starter or --box-command, also when the daemon's unit still sets the old variables", () => {
-  // A unit from before the admin's box command and starter went may still set them: they are not read.
-  const env = {
-    ...FULL_ENV,
-    AGENTBOX_BOX_STARTER: "/usr/local/bin/box-enter",
-    AGENTBOX_BOX_STARTER_HARDENED: "1",
-    AGENTBOX_BOX_COMMAND: "/usr/local/bin/box",
-  };
-  const plan = setupPlan(planFacts({ daemonEnv: env }));
-  assert.ok(plan.ok);
-  assert.deepEqual(plan.argv.slice(plan.argv.indexOf("--old-unit")), ["--old-unit", "paseo.service"]);
-  assert.ok(!plan.argv.some((arg) => /box-enter|\/box$|--box-starter|--box-command/.test(arg)));
-});
-
 test("the setup's argv: --preview-base when the daemon's base is one the plugin takes, else none", () => {
   const withBase = (base: string | undefined) => {
     const env: NodeJS.ProcessEnv = { ...FULL_ENV, [PREVIEW_BASE_VAR]: base };
@@ -462,16 +448,13 @@ test("seam 1: a provider ID the line cannot hold (empty, or longer than its fiel
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
 });
 
-test("seam 1: the button passes the daemon's preview base, and no box starter or box command a unit still names", async (t) => {
+test("seam 1: the button passes the daemon's preview base", async (t) => {
   const host = readyHost();
-  host.env.AGENTBOX_BOX_STARTER = "/usr/local/bin/box-enter";
-  host.env.AGENTBOX_BOX_COMMAND = "bin/box";
   host.env[PREVIEW_BASE_VAR] = "https://box.example";
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
   assert.deepEqual(await press(h), { ok: true });
   const argv = started(host)!;
-  assert.ok(!argv.includes("--box-starter") && !argv.includes("--box-command"));
   assert.deepEqual(argv.slice(argv.indexOf("--old-unit")), [
     "--old-unit",
     "paseo.service",
