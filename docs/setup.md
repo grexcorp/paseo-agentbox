@@ -390,8 +390,7 @@ path or host name), for a bug report.
 ## Support
 
 The plugin is provided as is, without support. Issues are for bugs only: add the report that *Copy Report* in the
-checklist *Setup* (the *Boxes* tab) copies. It is tested on Linux with rootless Podman, and with Claude Code and Codex;
-other systems and other agents are untested.
+checklist *Setup* (the *Boxes* tab) copies. What is tested: [Built-in boxes](#built-in-boxes-no-box-command).
 
 ## Hardened starter (optional)
 

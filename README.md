@@ -11,21 +11,24 @@ use services without ever holding a token.
 
 ## The idea
 
-- **One box per project.** Each project runs in its own container, with its own file system and its own network. An
-  agent can install what it needs without changing the host or another project.
+- **One box per project.** Each project runs in its own container, with its own file system and its own network
+  namespace. An agent can install what it needs without changing the host or another project. Without such boxes,
+  agents of different projects can read each other, and the per-project assignment is no boundary
+  ([Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
 - **No real tokens in a box.** An egress proxy,
   [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview), adds them to
   requests on their way out. An agent only gets a short-lived session for the services its project may use, and the
   session can be revoked per project. This matters most for tokens that can write.
 - **Rootless Podman, not a microVM.** No KVM needed, a fast start, and nothing extra to maintain. The shared kernel is
-  a deliberate trade: since no token lies in a box, a box that breaks out finds little to take.
-- **No root, no command line.** Everything is set up by clicking through Paseo's settings, also for people without
-  infrastructure of their own.
+  accepted on purpose, because no token lies in a box.
+- **No root, few commands.** The plugin needs no root. Boxes, services, accounts and routes are set up by clicking
+  through Paseo's settings rather than on a command line, also by people without infrastructure of their own.
 - **Messages between agents are off by default.** They travel only along routes you allow, each message carries the
   sender's badge, arrives framed as data rather than as an instruction, and is rate limited. For a personal
   assistant, for example: one box reads mail and writes drafts, and only another box may send them, after you
   approve.
-- **Paseo's agent tools are off in boxes.** They use one token for all agents and know no project boundary.
+- **Paseo's agent tools off.** They use one token for all agents and know no project boundary. Box mode turns them
+  off; otherwise the setup checklist shows them red and refuses every box start while they are on.
 
 ```mermaid
 flowchart LR
@@ -35,15 +38,18 @@ flowchart LR
   end
   P["Agent Vault proxy<br/>holds the tokens"]
   S["Services<br/>(Git, APIs, ...)"]
+  L["Agentbox message listener"]
   A -- "session, no token" --> P
   B -- "session, no token" --> P
   P -- "request with token" --> S
-  A -. "message, only on an allowed route" .-> B
+  P -. "message from A" .-> L
+  L -. "only on an allowed route,<br/>starts an agent in B" .-> B
 ```
 
 ## Get started
 
-You need Paseo 0.21.0 or later with plugins switched on. Install *Agentbox* from the plugin store in Paseo, then
+You need Paseo 0.21.0 or later with plugins switched on, and an Infisical Agent Vault project with a running proxy.
+For boxes, rootless Podman on the host. Install *Agentbox* from the plugin store in Paseo, then
 follow [Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md).
 
 ## Documentation
