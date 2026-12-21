@@ -57,7 +57,7 @@ export function connectionTestRows(test: ReturnType<typeof useConnectionTest>, u
       key="test"
       label="Test the connection"
       hint={view.hint}
-      actionLabel={running ? "Testing..." : "Test"}
+      actionLabel={running ? "Testing…" : "Test"}
       disabled={running || unsaved}
       onPress={() => void run()}
     />,

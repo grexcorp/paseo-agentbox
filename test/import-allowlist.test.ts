@@ -747,7 +747,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "switchLine",
       "waitingLine",
     ],
-    "client/clock.ts": ["clock", "dayClock"],
+    "client/clock.ts": ["clock", "date", "dayClock", "deviceZone", "yearClock"],
     "client/collapsed.ts": ["collapsedIn", "setCollapsed"],
     "client/colors.ts": ["ButtonKind", "Tone", "accountLineColor", "mapLineColors", "quietTextColor", "routeLineColor"],
     "client/connection-state.ts": ["connectionState", "testPassed", "testView"],

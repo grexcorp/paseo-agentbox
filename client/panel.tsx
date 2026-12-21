@@ -13,6 +13,8 @@ import {
 import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import { UNTRUSTED_KEY, type Settings } from "../shared/settings";
+import { yearClock } from "./clock";
+import { count } from "./count";
 import { CATALOG_KEY, statusKey } from "./keys";
 import { ProjectServicesEditor } from "./project-services";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
@@ -22,12 +24,11 @@ import { messageOf } from "../shared/one-line";
 
 function formatTime(iso: string | null): string {
   if (!iso) return "no expiry";
-  const d = new Date(iso);
-  return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return yearClock(Date.parse(iso));
 }
 
 function sessionLine(status: ProjectStatus | undefined): string {
-  if (!status) return "Loading...";
+  if (!status) return "Loading…";
   if (status.assigned.length === 0) return "No services assigned, so launches get no session";
   if (status.session)
     return `Valid until ${formatTime(status.session.expiresAt)} for ${status.session.services.join(", ")}`;
@@ -100,7 +101,7 @@ export function VaultPanel({
     setBusy(true);
     try {
       const r = await revoke({ projectId });
-      toast.show(r.failed ? `Revoked ${r.revoked}, ${r.failed} failed` : `Revoked ${r.revoked} session(s)`, {
+      toast.show(r.failed ? `Revoked ${r.revoked}, ${r.failed} failed` : `Revoked ${count(r.revoked, "session")}`, {
         variant: r.failed ? "warning" : "success",
       });
     } catch (error) {
@@ -115,9 +116,14 @@ export function VaultPanel({
     setBusy(true);
     try {
       const r = await restart({ projectId });
-      toast.show(r.failed ? `Reopened ${r.reloaded} agent(s), ${r.failed} failed` : `Reopened ${r.reloaded} agent(s)`, {
-        variant: r.failed ? "warning" : "success",
-      });
+      toast.show(
+        r.failed
+          ? `Reopened ${count(r.reloaded, "agent")}, ${r.failed} failed`
+          : `Reopened ${count(r.reloaded, "agent")}`,
+        {
+          variant: r.failed ? "warning" : "success",
+        },
+      );
     } catch (error) {
       toast.error(messageOf(error));
     } finally {
@@ -166,7 +172,7 @@ export function VaultPanel({
           {s && s.liveSessions > 1 ? (
             <SettingsRow
               label="Older sessions"
-              hint={`${s.liveSessions - 1} older session(s) stay valid until they expire. Revoking ends all of them.`}
+              hint={`${count(s.liveSessions - 1, "older session")} ${s.liveSessions - 1 === 1 ? "stays" : "stay"} valid until they expire. Revoking ends all of them.`}
             />
           ) : null}
           {s?.lastError ? (
@@ -185,7 +191,7 @@ export function VaultPanel({
           <SettingsCard>
             <SettingsAction
               label="Restart needed"
-              hint={`Since ${s.restartNeeded.reason}, ${s.restartNeeded.agents} agent(s) of this project have no access. ${s.restartNeeded.terminals > 0 ? `${s.restartNeeded.terminals} terminal(s) were started with an ended session; reopen any that are still open. ` : ""}Reopening an agent interrupts a running step.`}
+              hint={`Since ${s.restartNeeded.reason}, ${count(s.restartNeeded.agents, "agent")} of this project ${s.restartNeeded.agents === 1 ? "has" : "have"} no access. ${s.restartNeeded.terminals > 0 ? `${count(s.restartNeeded.terminals, "terminal")} ${s.restartNeeded.terminals === 1 ? "was" : "were"} started with an ended session; reopen any that are still open. ` : ""}Reopening an agent interrupts a running step.`}
               actionLabel={s.restartNeeded.agents > 0 ? "Reopen Agents" : "Dismiss"}
               disabled={busy}
               onPress={doRestart}

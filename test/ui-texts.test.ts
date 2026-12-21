@@ -3,6 +3,7 @@
 // models and the texts modules, with the TypeScript checker.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { titleCase } from "../client/ui-texts";
@@ -557,4 +558,54 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     [...closed].filter((word) => !CLOSED_WORDS.has(word!)),
     [],
   );
+});
+
+/**
+ * Every text of `source` that reads as "..." or "(s)": its string literals, the text of its templates and its JSX text
+ * ("UI texts" in CONTRIBUTING.md: "…" and the plural written out). Code (a spread, a parameter `(s)`) is no text.
+ */
+function looseTexts(file: string, source: string): string[] {
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node) ||
+      ts.isJsxText(node)
+    ) {
+      if (/\.\.\.|\(s\)/.test(node.text)) {
+        const { line } = parsed.getLineAndCharacterOfPosition(node.getStart(parsed));
+        found.push(`${file}:${line + 1}: ${node.text.trim()}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return found;
+}
+
+test("F17: the text check finds three dots and a plural in brackets in a literal, a template and JSX text, never in code", () => {
+  const source = [
+    'const a = "Loading...";',
+    "const b = `${n} service(s)`;",
+    "const c = <Words>Wait...</Words>;",
+    "const d = [...list].map((s) => s);",
+    'const e = "Checking…";',
+  ].join("\n");
+  assert.deepEqual(looseTexts("screen.tsx", source), [
+    "screen.tsx:1: Loading...",
+    "screen.tsx:2: service(s)",
+    "screen.tsx:3: Wait...",
+  ]);
+});
+
+test('F17: no text of the client says "..." or "(s)": "…" and the plural written out', () => {
+  const found = readdirSync(CLIENT)
+    .filter((f) => /\.tsx?$/.test(f))
+    .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8")));
+  assert.deepEqual(found, []);
 });

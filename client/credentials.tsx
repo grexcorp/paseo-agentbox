@@ -8,11 +8,12 @@ import { credentialsUsedWith, type Settings } from "../shared/settings";
 import { StatusPill } from "./visuals";
 import { SETTINGS_TEXTS } from "./settings-update";
 import { messageOf } from "../shared/one-line";
+import { yearClock } from "./clock";
 
 const CREDENTIALS_KEY = ["agentbox", "credentials"];
 
 function when(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return yearClock(Date.parse(iso));
 }
 
 /** Whether the form stored credentials and the settings point at them; shared with Advanced. */
@@ -129,7 +130,7 @@ export function CredentialsCard({
   if (!s) {
     return (
       <SettingsCard>
-        <SettingsRow label="Client ID and secret" hint="Loading..." />
+        <SettingsRow label="Client ID and secret" hint="Loading…" />
       </SettingsCard>
     );
   }
@@ -220,7 +221,7 @@ export function CredentialsCard({
             ? "Replaces the stored ones and revokes this host's sessions, then tests the connection"
             : "Stores both values, then tests the connection"
         }
-        actionLabel={busy ? "Storing..." : "Store"}
+        actionLabel={busy ? "Storing…" : "Store"}
         disabled={busy}
         onPress={() => void store()}
       />

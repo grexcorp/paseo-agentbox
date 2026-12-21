@@ -1,5 +1,6 @@
 import { bundleGroups } from "../shared/assignment";
 import type { CatalogResult, ConnectionTestResult } from "../shared/rpc";
+import { clock } from "./clock";
 import { count } from "./count";
 import type { Tone } from "./colors";
 
@@ -17,8 +18,9 @@ export interface ConnectionState {
   pill: string;
 }
 
-function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { timeStyle: "short" });
+/** When `iso` was, as a clock time with its weekday when it was not today. */
+function clockOf(iso: string): string {
+  return clock(Date.parse(iso), Date.now());
 }
 
 /**
@@ -33,7 +35,7 @@ export function connectionState(
 ): ConnectionState {
   if (failed !== null) return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error" };
   if (!cat)
-    return { label: "Checking the connection", hint: "Reading the service list...", tone: "muted", pill: "Checking" };
+    return { label: "Checking the connection", hint: "Reading the service list…", tone: "muted", pill: "Checking" };
   if (cat.configProblems.length > 0) {
     return {
       label: "Not set up yet",
@@ -45,7 +47,7 @@ export function connectionState(
   if (test !== null && !test.ok) {
     const at = test.steps.find((step) => step.status === "failed");
     return {
-      label: `Test failed at ${clock(test.ranAt)}`,
+      label: `Test failed at ${clockOf(test.ranAt)}`,
       hint: at === undefined ? "The connection test failed." : `${at.label}: ${at.detail ?? "failed"}`,
       tone: "danger",
       pill: at === undefined ? "Test failed" : `${at.label} failed`,
@@ -63,7 +65,7 @@ export function connectionState(
   const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
   return {
     label: "Connected",
-    hint: `${count(cat.services.length, "service")} in ${count(bundles, "bundle")} granted to this host, read at ${clock(cat.fetchedAt)}`,
+    hint: `${count(cat.services.length, "service")} in ${count(bundles, "bundle")} granted to this host, read at ${clockOf(cat.fetchedAt)}`,
     tone: "success",
     pill: "Ready",
   };
@@ -90,9 +92,9 @@ export function testView(test: ConnectionTestResult | null, running: boolean, un
   const hint = unsaved
     ? "Save or discard your changes first; the test checks the saved settings"
     : running
-      ? "Checking the saved settings..."
+      ? "Checking the saved settings…"
       : test
-        ? `${test.ok ? "Passed" : "Failed"} at ${clock(test.ranAt)}. ${ABOUT}.`
+        ? `${test.ok ? "Passed" : "Failed"} at ${clockOf(test.ranAt)}. ${ABOUT}.`
         : ABOUT;
   const steps =
     test && !running

@@ -33,6 +33,7 @@ import {
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { CORNERS } from "./edges";
+import { deviceZone } from "./clock";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { grow, Words } from "./words";
 import {
@@ -66,7 +67,6 @@ export function SbRunsScreen(props: PluginSurfaceProps) {
 }
 
 /** The device's time zone: a schedule's times name their zone unless it is this one. */
-const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** What every row of the tab needs. */
 interface Shared {

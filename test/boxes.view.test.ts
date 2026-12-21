@@ -1,5 +1,6 @@
 // What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
 // B10, B17-B19, B24, B25, G5-G7 and examples.
+import { clock } from "../client/clock";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -128,7 +129,7 @@ const PROJECTS = [
   { id: "p-notes", rootPath: "/home/user/projects/research-notes", title: "Research notes" },
 ];
 
-const time = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const time = (at: number) => clock(at, at);
 const row = (view: BoxesView, title: string): BoxRow => {
   const found = [...view.projects, ...view.others].find((r) => r.title === title);
   assert.ok(found, `no row ${title}`);

@@ -276,7 +276,7 @@ function AccountCard({
         <SettingsAction
           label={`${view.behind === 1 ? "1 agent still uses" : `${view.behind} agents still use`} ${view.title}`}
           hint="Until it is opened again. Opening it again ends its current answer; the conversation stays."
-          actionLabel={reopening ? "Opening..." : "Reopen Now"}
+          actionLabel={reopening ? "Opening…" : "Reopen Now"}
           disabled={reopening}
           onPress={() => {
             setReopening(true);
@@ -301,7 +301,7 @@ function AccountCard({
       <SettingsAction
         label="Check now"
         hint={view.token.tone === "ok" ? undefined : view.line}
-        actionLabel={checking ? "Checking..." : "Check"}
+        actionLabel={checking ? "Checking…" : "Check"}
         disabled={checking || !values.gatewayUrl}
         onPress={() => void checkNow(view.name)}
       />
@@ -580,7 +580,7 @@ function Advanced({ values, save, checking, checkNow }: Shared) {
         />
         <SettingsAction
           label="Check every account now"
-          actionLabel={checking ? "Checking..." : "Check"}
+          actionLabel={checking ? "Checking…" : "Check"}
           disabled={checking || !values.gatewayUrl || values.accounts.length === 0}
           onPress={() => void checkNow()}
         />
