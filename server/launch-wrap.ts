@@ -16,7 +16,8 @@ import { RpcError } from "./stop";
  * plugin passes the starter no variable names and no project: it has its own list and takes the project from the
  * working folder. Built-in mode (no starter, no box command, `podman` on the daemon's PATH): every start runs behind
  * the plugin's own starter in the box of its project (`server/own-starter.ts`). Otherwise nothing is wrapped, as
- * before; a host without Podman on the PATH is such a host until the setup checklist closes it (S5 11).
+ * before; on a host without starter and box command whose Podman is not on the PATH, the setup checklist closes every
+ * start before the wrap is asked (`setupGate` in server/plugin.ts, S5 11).
  */
 
 /** The daemon variable naming the hardened starter; read from the daemon's environment only. */

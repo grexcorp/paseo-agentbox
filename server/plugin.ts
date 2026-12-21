@@ -9,6 +9,7 @@ import {
   boxActionRpc,
   boxesRpc,
   boxImageBuildRpc,
+  setupRpc,
   catalogRpc,
   credentialsRpc,
   deleteCredentialsRpc,
@@ -56,6 +57,9 @@ import { BoxImage } from "./box-image";
 import { OwnFiles } from "./own-files";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
+import { SETUP_NOT_COMPLETE, setupCloses } from "../shared/setup-checklist";
+import { setupLines, startLines, type SetupFacts } from "./setup-checklist";
+import { PROVIDERS_LOADING_MS, PROVIDERS_POLL_MS, SetupReader } from "./setup-facts";
 import { OwnStarter } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
@@ -82,6 +86,8 @@ const STOP_BUDGET_MS = 1_800;
  * reads within this share alone.
  */
 const STOP_READ_MS = 300;
+/** How long the setup checklist's read may take: below Paseo's 30 s for a plugin call, past the 10 s of `podman info`. */
+const SETUP_READ_MS = 20_000;
 /** How long a launch waits for a CA fetch that is under way. */
 const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
@@ -292,6 +298,35 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       log,
     }),
   });
+  // The setup checklist's facts; each start of the launch hooks asks the lines that close starts (`setupGate`).
+  const setup = new SetupReader({
+    daemonEnv,
+    command: boxCommand,
+    image: boxImage,
+    connection: () => setupConnection(connection),
+    now,
+  });
+  /** Infisical, the proxy and "block on failure" for the checklist, as `connection` and the proxy's CA have them. */
+  function setupConnection(current: Connection | null): Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure"> {
+    const s = current?.settings ?? null;
+    const snap = current?.vault?.catalog.snapshot();
+    const proxyUsable = !!s?.proxyUrl && !proxyUrlProblem(s.proxyUrl);
+    const ca = s && proxyUsable ? proxyCa.status(s.caFile, s.proxyUrl) : null;
+    const caReady = ca !== null && ca.mode !== "missing";
+    return {
+      infisical: {
+        // As the plugin builds its connection: every setting there and an Infisical URL it takes.
+        configured:
+          s !== null &&
+          missingConnectionSettings(s).every((m) => m === "proxy URL") &&
+          !infisicalUrlProblem(s.infisicalUrl),
+        failed: !!snap?.error,
+        answered: !!snap?.fetchedAt,
+      },
+      proxy: { configured: proxyUsable, failed: !caReady && !!ca?.error, caReady },
+      blockOnFailure: s?.onFailure === "block",
+    };
+  }
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(host, {
     lifetime: stop,
@@ -702,10 +737,69 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
 
   /**
+   * One start of a launch hook under its start budget (`hookBudget`, within the hook's `deadline`), taken before
+   * anything waits, so the setup check and the session both count toward it; released when the start ends.
+   */
+  function withStartLimit<T>(deadline: Deadline, start: (limit: Deadline) => Promise<T>): Promise<T> {
+    const limit = limitOf(hookBudget, "start", deadline);
+    return start(limit).finally(() => limit.release());
+  }
+
+  /**
    * While a starter is named or in built-in mode, a start that comes once the stop has begun is refused, so none runs
    * unwrapped.
    */
-  const closedWhenStopped = () => launchWrap.wraps();
+  const closedWhenStopped = () => launchWrap.wraps() || setup.mode === "builtIn";
+
+  /**
+   * The setup checklist's gate of one start of `hook` (S5, "Setup checklist"): while a line that closes starts is red
+   * (`startLines`), nothing starts and Paseo hears `SETUP_NOT_COMPLETE`; so too when the lines cannot be read within the
+   * hook's bound. Infisical and the proxy close through "block on failure" in `grant`, not here. While the only
+   * reason is a provider still loading in Paseo's snapshot (`agentToolsLoading`, as right after the daemon starts), it
+   * reads again every `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` of the hook's budget, then refuses.
+   */
+  async function setupGate(hook: string, deadline: Deadline, paseo: PaseoCalls): Promise<void> {
+    // The lines that close, each as its check and reason (fixed words), so the log says which; the check that failed.
+    let closing: string;
+    try {
+      const read = async () =>
+        startLines(
+          await stop.wait(setup.startFacts(paseo), deadline, {
+            reject: () => new VaultUnavailableError(logLine`the setup check did not end in time`),
+          }),
+        );
+      let lines = await read();
+      // Only while a provider still loading is all that closes: with another line closing, the refusal stands.
+      const loading = () => {
+        const closing = lines.filter((line) => line.closes);
+        return closing.length > 0 && closing.every((line) => line.reason === "agentToolsLoading");
+      };
+      if (loading()) {
+        const settle = stop.deadline(PROVIDERS_LOADING_MS, deadline.signal(Infinity));
+        try {
+          while (loading() && !settle.passed) {
+            const pause = stop.deadline(PROVIDERS_POLL_MS, settle.signal(Infinity));
+            await stop.wait(new Promise<never>(() => undefined), pause, { resolve: undefined });
+            pause.release();
+            if (settle.passed) break;
+            lines = await read();
+          }
+        } finally {
+          settle.release();
+        }
+      }
+      if (!setupCloses(lines)) return;
+      closing = lines
+        .filter((line) => line.closes)
+        .map((line) => `${line.check} (${line.reason})`)
+        .join(", ");
+    } catch (error) {
+      log(logLine`${outside(hook)}: the setup check failed: ${failure(error)}`);
+      closing = "the setup check";
+    }
+    log(logLine`${outside(hook)}: setup is not complete, nothing starts: ${outside(closing)}`);
+    throw new RpcError(outside(SETUP_NOT_COMPLETE));
+  }
 
   /** Paseo's projects with their folders, as a built-in box is made for one. */
   async function projectFolders(paseo: PaseoCalls): Promise<ProjectFolder[]> {
@@ -777,77 +871,83 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   host.addHook(
     "agent.open.before",
-    async ({ request }, { paseo, deadline }) => {
-      // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
-      const wraps = launchWrap.wraps();
-      const wrap = wraps ? await wrapOf("agent.open.before", deadline, paseo, request) : undefined;
-      // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
-      const wrapped = (env: Record<string, string>) => (wrap ? { wrap: wrap(env) } : {});
-      if (request.purpose === "history") return wrap ? { ...request, ...wrapped(request.env) } : undefined;
-      // The Claude account and the session are decided side by side; neither waits for the other.
-      const [account, granted] = await Promise.all([
-        claude.accountForOpen(paseo, request).catch((error: unknown) => {
-          log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
-          return null;
-        }),
-        grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox),
-      ]);
-      if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
-      else manager.untrackAgent(request.agentId);
-      // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts. The
-      // wrap today is the hardened starter's, whose host picks the preview port; Paseo before 0.21 sends no
-      // capabilities and has no wrap.
-      const instructions =
-        wrap && request.capabilities?.appendSystemPrompt === true
-          ? {
-              appendSystemPrompt: [
-                ...(request.appendSystemPrompt ?? []),
-                agentInstructions(
-                  instructionFacts(granted?.env ?? null, granted?.session.services ?? [], { port: null }),
-                ),
-              ],
-            }
-          : {};
-      if (!granted && !account) return wrap ? { ...request, ...wrapped(request.env), ...instructions } : undefined;
-      const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
-      try {
-        return { ...request, env, ...wrapped(env), ...instructions };
-      } catch (error) {
-        // Nothing opens: the agent holds no session.
-        manager.untrackAgent(request.agentId);
-        throw error;
-      }
-    },
+    async ({ request }, { paseo, deadline }) =>
+      withStartLimit(deadline, async (limit) => {
+        // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
+        await setupGate("agent.open.before", limit, paseo);
+        const wraps = launchWrap.wraps();
+        const wrap = wraps ? await wrapOf("agent.open.before", deadline, paseo, request) : undefined;
+        // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
+        const wrapped = (env: Record<string, string>) => (wrap ? { wrap: wrap(env) } : {});
+        if (request.purpose === "history") return wrap ? { ...request, ...wrapped(request.env) } : undefined;
+        // The Claude account and the session are decided side by side; neither waits for the other.
+        const [account, granted] = await Promise.all([
+          claude.accountForOpen(paseo, request).catch((error: unknown) => {
+            log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
+            return null;
+          }),
+          grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox),
+        ]);
+        if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
+        else manager.untrackAgent(request.agentId);
+        // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts. The
+        // wrap today is the hardened starter's, whose host picks the preview port; Paseo before 0.21 sends no
+        // capabilities and has no wrap.
+        const instructions =
+          wrap && request.capabilities?.appendSystemPrompt === true
+            ? {
+                appendSystemPrompt: [
+                  ...(request.appendSystemPrompt ?? []),
+                  agentInstructions(
+                    instructionFacts(granted?.env ?? null, granted?.session.services ?? [], { port: null }),
+                  ),
+                ],
+              }
+            : {};
+        if (!granted && !account) return wrap ? { ...request, ...wrapped(request.env), ...instructions } : undefined;
+        const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
+        try {
+          return { ...request, env, ...wrapped(env), ...instructions };
+        } catch (error) {
+          // Nothing opens: the agent holds no session.
+          manager.untrackAgent(request.agentId);
+          throw error;
+        }
+      }),
     { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS), closedWhenStopped },
   );
   // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
   // on before the next agent hook.
   host.addHook(
     "terminal.create.before",
-    async ({ request }, { paseo, deadline }) => {
-      claude.seen(paseo);
-      // A terminal without a command too: Paseo starts the daemon's shell behind the wrap.
-      const wraps = launchWrap.wraps();
-      const wrap = wraps ? await wrapOf("terminal.create.before", deadline, paseo, request) : undefined;
-      const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox);
-      if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
-      const wrapped = wrap ? { wrap: wrap(granted.env) } : {};
-      manager.trackTerminal(granted.projectId, granted.session.id);
-      return { ...request, env: granted.env, ...wrapped };
-    },
+    async ({ request }, { paseo, deadline }) =>
+      withStartLimit(deadline, async (limit) => {
+        claude.seen(paseo);
+        // A terminal without a command too: Paseo starts the daemon's shell behind the wrap.
+        await setupGate("terminal.create.before", limit, paseo);
+        const wraps = launchWrap.wraps();
+        const wrap = wraps ? await wrapOf("terminal.create.before", deadline, paseo, request) : undefined;
+        const granted = await grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox);
+        if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
+        const wrapped = wrap ? { wrap: wrap(granted.env) } : {};
+        manager.trackTerminal(granted.projectId, granted.session.id);
+        return { ...request, env: granted.env, ...wrapped };
+      }),
     { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget, closedWhenStopped },
   );
   host.addHook(
     "command.run.before",
-    async ({ request }, { paseo, deadline }) => {
-      claude.seen(paseo);
-      // A worktree's setup and teardown from `paseo.json`: Paseo starts the command's shell behind the wrap.
-      const wraps = launchWrap.wraps();
-      const wrap = wraps ? await wrapOf("command.run.before", deadline, paseo, request) : undefined;
-      const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox);
-      if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
-      return { ...request, env: granted.env, ...(wrap ? { wrap: wrap(granted.env) } : {}) };
-    },
+    async ({ request }, { paseo, deadline }) =>
+      withStartLimit(deadline, async (limit) => {
+        claude.seen(paseo);
+        // A worktree's setup and teardown from `paseo.json`: Paseo starts the command's shell behind the wrap.
+        await setupGate("command.run.before", limit, paseo);
+        const wraps = launchWrap.wraps();
+        const wrap = wraps ? await wrapOf("command.run.before", deadline, paseo, request) : undefined;
+        const granted = await grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox);
+        if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
+        return { ...request, env: granted.env, ...(wrap ? { wrap: wrap(granted.env) } : {}) };
+      }),
     { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget, closedWhenStopped },
   );
   host.addHook(
@@ -1027,6 +1127,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
   host.handle(boxImageBuildRpc, () => boxImage.build());
+
+  // The setup checklist: only reads, bounded below Paseo's 30 s for a plugin call (the Podman read alone may take 10 s).
+  // Infisical's line as the status tab has it: the catalog read as of the last minute, so a tab opened first is not
+  // left at "has not answered yet".
+  host.handle(setupRpc, async (_input, { paseo }) => {
+    const vault = connection?.vault;
+    if (vault) await stop.within(5_000, vault.catalog.get(60_000), timeout(logLine`timeout`)).catch(() => undefined);
+    const facts = await stop.within(
+      SETUP_READ_MS,
+      setup.facts(paseo),
+      timeout(logLine`the setup check did not end in time`),
+    );
+    return { lines: setupLines(facts) };
+  });
 
   host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, nth, openRequest, settle, boundChecked } from "./harness";
+import { createHarness, nth, openRequest, settle, boundChecked, noWrapEnv } from "./harness";
 import { workspace } from "./fake-host";
 
 /** The plugin's folder at `dir`, written to as while the plugin runs. */
@@ -52,7 +52,7 @@ function start(settings: Record<string, unknown> = {}, dataDir?: string) {
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: dir,

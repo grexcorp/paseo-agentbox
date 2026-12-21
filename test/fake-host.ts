@@ -309,6 +309,11 @@ export function createHost() {
   const projects = new Map<string, FakeProject>();
   const providers: FakeProvider[] = [];
   /**
+   * Paseo's daemon config as `config.get` answers it: only the parts a test sets (the agent tools' switches); Paseo
+   * fills the rest with its defaults, which the plugin does not read.
+   */
+  const daemonConfig: { value: Record<string, unknown> } = { value: {} };
+  /**
    * Where a created agent lands. By default as Paseo: a new workspace in the oldest listed project
    * whose root path is the `cwd`, else no project. A test can place it elsewhere.
    */
@@ -738,6 +743,12 @@ export function createHost() {
         };
       },
     },
+    config: {
+      async get() {
+        await take({ op: "config.get" });
+        return { requestId: "r", config: structuredClone(daemonConfig.value) as never };
+      },
+    },
   } satisfies FakeCalls;
 
   /** The project list: explicit projects, then those only known from a workspace. */
@@ -895,6 +906,7 @@ export function createHost() {
     failedOpens,
     projects,
     providers,
+    daemonConfig,
     placement: placement_,
     fail,
     hang,

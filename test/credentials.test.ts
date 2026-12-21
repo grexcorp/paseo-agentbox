@@ -11,7 +11,7 @@ import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, boundChecked, mockClient } from "./harness";
+import { createHarness, openRequest, settle, boundChecked, mockClient, noWrapEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { messageOf } from "../shared/one-line";
 
@@ -51,7 +51,7 @@ function start(settings: Record<string, unknown> = {}, deps: Parameters<typeof c
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,
@@ -273,7 +273,7 @@ test("a pair whose save was cut off between its two files is not used, and says 
     const logs: string[] = [];
     const again = createPlugin(h.server, {
       hostId: "testhost-1234",
-      daemonEnv: {},
+      daemonEnv: noWrapEnv(),
       log: boundChecked((m) => logs.push(m)),
       pruneIntervalMs: 60_000,
       dataDir,
@@ -319,7 +319,7 @@ test("a deletion cut off between the two files leaves nothing that logs in", asy
   mock.loginAttempts = 0;
   const again = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir,
@@ -341,7 +341,7 @@ test("a pair stored before there was a fingerprint is still used", async () => {
   rmSync(join(dataDir, "credentials", "fingerprint"));
   const again = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir,

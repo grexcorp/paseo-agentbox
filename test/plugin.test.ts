@@ -22,6 +22,7 @@ import {
   until,
   waitAsLongAgain,
   boundChecked,
+  noWrapEnv,
 } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -62,7 +63,7 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -584,6 +585,7 @@ const PROCESS_SILENT = new Set([
   "kill",
   "getuid",
   "getgid",
+  "getgroups",
   "pid",
   "platform",
   "arch",
@@ -1539,7 +1541,7 @@ test("hardening: an untrusted workspace stays blocked after a restart even when 
   // A new run with the same data folder and no metadata on the workspace.
   const again = createPlugin(first.h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir: join(first.h.dir, "data"),
@@ -1754,7 +1756,7 @@ test("review 2: an unreadable list of untrusted workspaces blocks sessions until
   writeFileSync(file, "{broken");
   const again = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -1782,7 +1784,7 @@ test("review 2: a change during the first settings read is not undone by that re
   });
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked(() => {}),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -1861,7 +1863,7 @@ test("review 3: waiting for the first settings load counts toward the start's ti
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),

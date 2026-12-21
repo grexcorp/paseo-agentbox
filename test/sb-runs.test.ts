@@ -8,7 +8,7 @@ import fc from "fast-check";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import type { CheckAnswer } from "../shared/claude-model";
-import { createHarness, openRequest, boundChecked } from "./harness";
+import { createHarness, openRequest, boundChecked, noWrapEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { answer, createHost, openPart, prompt, wallAt } from "./switchboard/harness";
@@ -198,7 +198,7 @@ function plugin(t: TestContext, probe: (url: string) => Promise<CheckAnswer>) {
   const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked((m) => logs.push(m)),
     dataDir: join(h.dir, "data"),
     time: clock,

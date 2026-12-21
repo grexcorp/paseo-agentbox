@@ -28,6 +28,12 @@
 - The fetched proxy CA is kept in one file. After the proxy URL changes, agents started before keep that path,
   which then holds the new proxy's CA; restart them. The connection test stores the CA it fetched from the
   saved proxy URL, also before the plugin has applied that URL.
+<a id="paseo-version-checked-on-install"></a>
+
+- Paseo checks the plugin's least Paseo version (`requirements.paseo` in `paseo-plugin.json`) only when the plugin is
+  installed or updated, not when it loads: after Paseo is downgraded the plugin still runs. The checklist *Setup*
+  therefore checks what the plugin needs, that every enabled provider applies the launch wrap, rather than a version
+  number ([Recommended hardening](hardening.md#standard-paseo-wrap)).
 - Claude accounts: a limit is seen only after an agent's turn has failed, subagents' limits are not seen on their
   own, the first answer after a move takes longer, and each check starts an idle account's 5-hour window. See
   [Claude accounts](claude-accounts.md#what-is-not-reliable).
@@ -102,9 +108,17 @@ the host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<
 whole daemon (`daemon.tools.enabled`), not per agent (upstream getpaseo/paseo#10925): box mode turns them off for each
 provider behind the wrap, so no agent of those providers has them, also one outside a box. The starter checks that
 only at each start: Paseo takes a provider's settings changed while it runs, so tools turned on again then reach the
-agents started after it until the next start refuses. In built-in mode without
-box mode the plugin turns nothing off: an agent in a built-in box has them unless you turn them off
-([Recommended hardening](hardening.md#simple-agent-tools-off)).
+agents started after it until the next start refuses. Outside box mode the plugin turns nothing off itself and
+writes nothing into Paseo's `config.json`: while a provider behind the wrap (with a starter or in built-in mode) has
+them on, the checklist *Setup* shows the line "Paseo's agent tools off" red and every start is refused
+([Recommended hardening](hardening.md#simple-agent-tools-off)). The global switch counts for every provider: in Paseo
+0.21.6 (`dist/server/server/` of `@getpaseo/server`) `bootstrap.js` sets `initialInject = mcpEnabled &&
+initialTools.enabled` and hands it to `agentManager.setPaseoToolsEnabled` and `setAgentProviderToolsEnabled` (the
+latter drops the tool catalog of plugin providers), and `syncAgentToolsState` does the same on a change at run time;
+`agent/agent-manager.js` then gives every session the policy `{ enabled: false }` in `prepareSessionConfig`, so
+`isGeneralPaseoToolsEnabled` is false and `resolveSessionToolSupport` delivers the tools neither natively nor over
+HTTP. One exception holds for either switch: a session with voice active gets the tools anyway
+(`generalEnabled || voiceActive` there).
 
 In box mode every built-in box mounts Paseo's two attachment folders, `uploads` and `paseo-attachments`, read-only
 with mode `0300`, as Paseo 0.21.6 keeps attachments only there and does not keep them apart by project

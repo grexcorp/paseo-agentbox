@@ -10,7 +10,6 @@
  *
  * The live test against a real Infisical: scripts/smoke-live.ts (`npm run smoke:live`).
  */
-import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -291,14 +290,12 @@ try {
   ];
   // The plugin's data folder and the daemon's environment it reads, kept away from this machine's Paseo.
   process.env.PASEO_HOME = join(folder, "paseo-home");
-  delete process.env.AGENT_VAULT_BOX_COMMAND;
-  // With Podman on the PATH (and no starter, no box command) the plugin starts every agent in a built-in box
-  // (server/launch-wrap.ts), which this test does not make: the daemon's PATH leaves out the folders holding `podman`,
-  // so the test runs the same on every machine.
-  process.env.PATH = (process.env.PATH ?? "")
-    .split(":")
-    .filter((dir) => !existsSync(join(dir || ".", "podman")))
-    .join(":");
+  // A box command and no starter: the mode "box command, no wrap", so nothing is wrapped and no box is made. Without
+  // starter and box command the plugin is in built-in mode, where the setup checklist closes every start on a machine
+  // without Podman (server/setup-checklist.ts) and starts each agent in a box on one with it. The command is never
+  // run: only the session opens here.
+  process.env.AGENT_VAULT_BOX_COMMAND = "/nonexistent/agent-vault-box-command";
+  delete process.env.AGENT_VAULT_BOX_STARTER;
   capture(process.stdout);
   capture(process.stderr);
 

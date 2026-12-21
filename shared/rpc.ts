@@ -6,6 +6,7 @@ import { boxProfileSchema, MAX_PROFILES } from "./box-profiles";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES } from "./boxes";
 import { cappedArray } from "./capped";
 import type { LogText } from "./log-text";
+import { SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
 
 /**
  * An error text in an answer: the daemon's handler must give a `LogText` (server/log-text.ts makes it, so no secret
@@ -242,3 +243,15 @@ export const boxImageBuildRpc = defineRpc({
   input: z.object({}).strict(),
   output: boxActionAnswerSchema,
 });
+
+/**
+ * The setup checklist (S5, "Setup checklist", `shared/setup-checklist.ts`): the host's lines as the daemon judges them
+ * now, in the tab's order. Only reads: it changes nothing on the host. An error when the facts could not be read in
+ * time.
+ */
+export const setupRpc = defineRpc({
+  name: "agent-vault.setup",
+  input: z.object({}).strict(),
+  output: z.object({ lines: cappedArray(setupLineSchema, SETUP_CHECKS.length) }),
+});
+export type SetupResult = z.output<typeof setupRpc.output>;

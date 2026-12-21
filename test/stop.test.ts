@@ -58,6 +58,7 @@ import {
   boundChecked,
   type PluginApi,
   type SettingsState,
+  noWrapEnv,
 } from "./harness";
 import { workspace, type PacedCall } from "./fake-host";
 import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
@@ -1204,6 +1205,7 @@ async function assertChangesRefuse({ h, host, paseo }: Awaited<ReturnType<typeof
     workspace: paseo.workspaces.ref("ws-a"),
     projects: paseo.projects,
     providers: paseo.providers,
+    config: paseo.config,
   };
   let walked = 0;
   for (const [group, handle] of Object.entries(handles)) {
@@ -1354,7 +1356,7 @@ for (const failure of ["fails", "says invalid", "throws at once"] as const) {
     });
     const stop = createPlugin(h.server, {
       hostId: "testhost-1234",
-      daemonEnv: {},
+      daemonEnv: noWrapEnv(),
       log: boundChecked(() => {}),
       pruneIntervalMs: 60_000,
       dataDir: join(h.dir, "data"),
@@ -1393,7 +1395,7 @@ function startP5(options: {
   if (options.read) replaceSettingsRead(h, options.read);
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked(options.log ?? (() => undefined)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),

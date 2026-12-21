@@ -124,8 +124,8 @@ type PaseoApi = PluginHookContext["paseo"];
 
 /**
  * The calls of Paseo's API the plugin makes, each named a read (changes nothing, never refused) or a
- * change (refused once the stop has begun), by the handle they are made on: `agents`, `projects`
- * and `providers` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
+ * change (refused once the stop has begun), by the handle they are made on: `agents`, `projects`,
+ * `providers` and `config` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
  * `timeline`. A call not listed here cannot be made from plugin code.
  */
 export const PASEO_CALLS = {
@@ -135,6 +135,7 @@ export const PASEO_CALLS = {
   workspace: { refresh: "read", setMetadata: "change", archive: "change" },
   projects: { list: "read" },
   providers: { snapshot: "read" },
+  config: { get: "read" },
 } as const;
 
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
@@ -155,6 +156,7 @@ export interface PaseoCalls {
   };
   projects: Pick<PaseoApi["projects"], keyof typeof PASEO_CALLS.projects>;
   providers: Pick<PaseoApi["providers"], keyof typeof PASEO_CALLS.providers>;
+  config: Pick<PaseoApi["config"], keyof typeof PASEO_CALLS.config>;
 }
 
 /** What an RPC handler gets beside its input. */
@@ -627,6 +629,7 @@ export class PluginStop implements Landing {
       },
       projects: wrap(api.projects, PASEO_CALLS.projects) as unknown as PaseoCalls["projects"],
       providers: wrap(api.providers, PASEO_CALLS.providers) as unknown as PaseoCalls["providers"],
+      config: wrap(api.config, PASEO_CALLS.config) as unknown as PaseoCalls["config"],
     };
   }
 }

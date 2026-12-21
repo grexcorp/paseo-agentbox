@@ -237,7 +237,8 @@ does, and waits for it (a few minutes); a terminal shows that the box is being c
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
 working folder is the box's home. A start from a folder outside the project's folder starts nothing and says why in
 one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
-Without Podman on the daemon's `PATH` nothing is wrapped (invariants LW3, OS1 to OS7, B33). With it, the *Boxes* tab
+Without Podman on the daemon's `PATH`, with a Podman that runs as root or one older than 4.2.0, the
+[setup checklist](#setup-checklist) closes every start (invariants LW2, LW3, OS1 to OS7, B33). With it, the *Boxes* tab
 shows the Stage 1 boundary along with the box list: the own starter, the plugin and Paseo belong to the same user
 (invariant LW4). Other plugins with a wrapper of their own: [below](#hardened-starter-optional).
 
@@ -345,6 +346,33 @@ version on; an older Podman refuses it and every build fails.
 
 Without `podman` on the `PATH` the tab says *No box overview on this host*, with no log line. With
 `AGENT_VAULT_BOX_COMMAND` set, Podman is never run this way and the box command answers as before.
+
+## Setup checklist
+
+The *Boxes* tab opens with the checklist *Setup*, under its summary line: one line per check, each with a light (green, yellow, red), one
+sentence and a link to its topic of [Recommended hardening](hardening.md#standard). It only reads; it never changes
+the host. The lines: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0
+or later), the box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off (with a
+starter or in built-in mode), the daemon user without admin group, and the Git identity. Podman, the image and the
+Git identity have a line in built-in mode only: with a starter or a box command the box is the host's. A provider counts in
+these lines while Paseo may start it: enabled and its program found (Paseo lists claude, codex, copilot, opencode and
+pi as enabled until told otherwise, installed or not; one it reports `unavailable` counts as off). Right after the
+daemon starts, Paseo still looks for its providers' programs: while a provider that would get the agent tools is still
+loading, a start waits up to 5 seconds for Paseo to find it, then is refused.
+
+A red line closes every start, so Paseo opens nothing and says "Agent Vault: setup is not complete. Open Setup to see
+what is missing.", for: Paseo can wrap starts, always; Podman and the image (missing and not buildable), in built-in
+mode; Paseo's agent tools, whenever a provider is behind a wrap. Each start reads these lines anew (Podman and the
+image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy
+close starts only with *Block on failure* on, through that setting as before, and their line says so only where it
+refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
+up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
+lets starts go on without a session or without the CA. The admin group and the Git identity are yellow at most and
+close nothing. On a host with a starter and a box command, Podman, the image and the Git identity have no line, so the
+checklist closes nothing there while Paseo can wrap and its agent tools are off.
+
+The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
+path or host name), for a bug report.
 
 ## Hardened starter (optional)
 

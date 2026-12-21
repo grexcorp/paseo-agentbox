@@ -72,6 +72,12 @@ Containerfile after asking
 also which agents are tested in it). Built-in boxes are tested on Linux with rootless Podman only; other systems are
 untested.
 
+The tab opens with the checklist *Setup*: one line per check (Paseo can wrap starts, Podman, the box image, Infisical,
+the proxy, Paseo's agent tools, the admin group, the Git identity), each with a light, one sentence and a link to its
+topic of [Recommended hardening](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/hardening.md). While a
+line that closes starts is red, no agent or terminal starts
+([Setup checklist](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#setup-checklist)).
+
 ## Box mode
 
 In box mode the Paseo daemon runs as the boxes' user, so it reads and saves a box's files (0600 ones too) and runs
@@ -124,6 +130,12 @@ each step and what agents can send; before you install, see its
 - [Limits](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md): what Infisical, Paseo and
   the host do not allow, and what the plugin cannot do
 - [CHANGELOG](CHANGELOG.md) and [CONTRIBUTING](CONTRIBUTING.md)
+
+## Support
+
+The plugin is provided as is, without support. Issues are for bugs only: add the report that *Copy Report* in the
+checklist *Setup* (the *Boxes* tab) copies; it holds no keys, paths or host names. It is tested on Linux with
+rootless Podman, and with Claude Code and Codex; other systems and other agents are untested.
 
 ## License
 
