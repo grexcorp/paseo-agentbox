@@ -85,6 +85,7 @@ printf 'systemctl %s\\n' "$*" >> '${log}'
 case "$2" in
   cat) [ "$3" = '${OLD_UNIT}' ] ;;
   is-enabled) [ ! -e '${join(dir, "old-not-enabled")}' ] ;;
+  show) [ "$3 $4" != '${OLD_UNIT} --property=ControlGroup' ] || [ ! -e '${join(dir, "old-cgroup")}' ] || cat '${join(dir, "old-cgroup")}' ;;
   is-active) [ ! -e '${join(dir, "daemon-fails")}' ] ;;
   enable) case "$*" in *'${OLD_UNIT}'*) [ ! -e '${join(dir, "old-fails")}' ] ;; esac ;;
   *) exit 0 ;;
@@ -637,6 +638,95 @@ refuses(
   /^Box mode setup: you cannot write the folder \S+ above PASEO_HOME, where off moves it aside; nothing was changed\.$/m,
   (m) => chmodSync(m.user, 0o555),
 );
+
+/** A process in the stand-in /proc: its parent, its name and its argv (`cmdline`). */
+interface StandInProcess {
+  pid: number;
+  ppid: number;
+  comm: string;
+  argv: string[];
+}
+
+/** The user manager every process of the old unit lies below, outside its cgroup. */
+const MANAGER: StandInProcess = { pid: 50, ppid: 1, comm: "systemd", argv: ["/usr/lib/systemd/systemd", "--user"] };
+
+/**
+ * The old unit as running: its cgroup (`systemctl show` and its `cgroup.procs`) holds the processes `inUnit`, each in
+ * the stand-in /proc with `MANAGER`; `listedGone` are in the cgroup's list but gone from /proc, as a process that ended
+ * during the read. `supervisor` is the PID PASEO_HOME/paseo.pid names, as Paseo's supervisor writes it.
+ */
+function oldUnitRuns(m: Machine, inUnit: StandInProcess[], listedGone: number[] = [], supervisor?: number): void {
+  const group = `/user.slice/user-1000.slice/user@1000.service/app.slice/${OLD_UNIT}`;
+  writeFileSync(join(m.dir, "old-cgroup"), `${group}\n`);
+  const sys = m.env.BOX_MODE_SYS_ROOT!;
+  mkdirSync(join(sys, "sys/fs/cgroup", group), { recursive: true });
+  writeFileSync(
+    join(sys, "sys/fs/cgroup", group, "cgroup.procs"),
+    [...inUnit.map((p) => p.pid), ...listedGone].map((pid) => `${pid}\n`).join(""),
+  );
+  for (const p of [MANAGER, ...inUnit]) {
+    mkdirSync(join(sys, "proc", String(p.pid)), { recursive: true });
+    writeFileSync(join(sys, "proc", String(p.pid), "stat"), `${p.pid} (${p.comm}) S ${p.ppid} ${p.pid} ${p.pid} 0 -1\n`);
+    writeFileSync(join(sys, "proc", String(p.pid), "cmdline"), p.argv.map((arg) => `${arg}\0`).join(""));
+  }
+  if (supervisor !== undefined) {
+    writeFileSync(join(m.paseoHome, "paseo.pid"), JSON.stringify({ pid: supervisor, startedAt: "2026-12-21" }));
+  }
+}
+
+/** Paseo's daemon as `paseo daemon run` starts it: the CLI, the supervisor and worker under their titles, an agent. */
+const daemonRun = (m: Machine): StandInProcess[] => [
+  { pid: 101, ppid: MANAGER.pid, comm: "node", argv: ["node", m.paseo, "daemon", "run"] },
+  { pid: 102, ppid: 101, comm: "Paseo Superviso", argv: ["Paseo Supervisor"] },
+  { pid: 103, ppid: 102, comm: "Paseo Daemon", argv: ["Paseo Daemon"] },
+  { pid: 104, ppid: 103, comm: "claude", argv: ["claude", "--print"] },
+];
+
+refuses(
+  "an old unit that runs more than the daemon (a process manager with apps of its own)",
+  /^Box mode setup: the user unit paseo-old\.service runs more than Paseo's daemon \(process 100, PM2 v5: God\): on would stop it with the daemon, and off would start it as the daemon; run Paseo's daemon in a user unit of its own; nothing was changed\.$/m,
+  (m) =>
+    oldUnitRuns(
+      m,
+      [
+        { pid: 100, ppid: MANAGER.pid, comm: "PM2 v5: God", argv: ["PM2 v5: God Daemon (/home/u/.pm2)"] },
+        ...daemonRun(m).map((p) => (p.pid === 101 ? { ...p, ppid: 100 } : p)),
+        { pid: 105, ppid: 100, comm: "node", argv: ["node", "/home/u/other-app/index.js"] },
+      ],
+      [],
+      102,
+    ),
+);
+
+test("setup: an old unit that runs only the daemon, its CLI, supervisor, worker and their processes is taken", () => {
+  const terminal = (m: Machine) => join(m.server, "dist", "server", "server", "terminal-worker.js");
+  const ways: Record<string, (m: Machine) => void> = {
+    // `paseo daemon run`, with a terminal worker left by an earlier worker, and a process that ended meanwhile.
+    "in the foreground": (m) =>
+      oldUnitRuns(
+        m,
+        [...daemonRun(m), { pid: 106, ppid: MANAGER.pid, comm: "node", argv: ["node", terminal(m), "--id", "7"] }],
+        [107],
+      ),
+    // `paseo daemon start`: the CLI has ended, the supervisor (named in paseo.pid) runs on below the user manager.
+    detached: (m) =>
+      oldUnitRuns(
+        m,
+        daemonRun(m)
+          .filter((p) => p.pid !== 101)
+          .map((p) => (p.pid === 102 ? { ...p, ppid: MANAGER.pid } : p)),
+        [],
+        102,
+      ),
+  };
+  for (const [way, runs] of Object.entries(ways)) {
+    const m = machine();
+    runs(m);
+    const r = setup(m, onArgs(m));
+    assert.equal(r.status, 0, `${way}: ${r.stderr}`);
+    assert.ok(m.calls().includes(`systemctl --user stop ${OLD_UNIT}`), way);
+  }
+});
 
 /** The plugin installed in `m`'s PASEO_HOME as Paseo places it: a folder of its own per install (`<uuid>`). */
 function pluginInHome(m: Machine, install: string): string {

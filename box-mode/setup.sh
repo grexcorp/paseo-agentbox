@@ -298,6 +298,74 @@ STAT
       path=$(dirname -- "$path")
     done
   done
+
+  # The old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
+  # runs other programs too (a process manager such as pm2 with apps of its own) is refused. A process in its cgroup
+  # counts as the daemon's when it, or a process above it, runs a file of Paseo's (its CLI, a terminal worker) or is the
+  # supervisor PASEO_HOME/paseo.pid names (Paseo's supervisor and worker run under titles of their own, without a
+  # path). BOX_MODE_SYS_ROOT (the tests') goes in front of /proc and /sys, as in checks.sh.
+  proc=${BOX_MODE_SYS_ROOT:-}/proc
+  group=$(systemctl --user show "$old_unit" --property=ControlGroup --value 2>/dev/null) || group=
+  if [ -n "$group" ]; then
+    supervisor=$("$node" -e 'const { pid } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      if (Number.isSafeInteger(pid) && pid > 1) process.stdout.write(String(pid));' "$home/paseo.pid" 2>/dev/null) ||
+      supervisor=
+    # cgroup v2, else the systemd hierarchy of v1.
+    cgroup=${BOX_MODE_SYS_ROOT:-}/sys/fs/cgroup$group
+    [ -d "$cgroup" ] || cgroup=${BOX_MODE_SYS_ROOT:-}/sys/fs/cgroup/systemd$group
+    [ -d "$cgroup" ] || no "cannot read which processes run in the user unit $old_unit ($group)"
+    procs=$(find "$cgroup" -name cgroup.procs -exec cat -- {} +) ||
+      no "cannot read which processes run in the user unit $old_unit ($group)"
+    # The parent of process $1 into `parent`, its name into `comm`, from /proc/<pid>/stat (the name may hold spaces and
+    # parentheses: the fields after it follow the last ") ").
+    parent_of() {
+      parent= comm=
+      [ -r "$proc/$1/stat" ] && IFS= read -r stat_line <"$proc/$1/stat" || return 1
+      comm=${stat_line#*(}
+      comm=${comm%)*}
+      parent=${stat_line##*) }
+      parent=${parent#* }
+      parent=${parent%% *}
+      case "$parent" in '' | *[!0-9]*) return 1 ;; esac
+    }
+    # Whether process $1 runs a file of Paseo's: an absolute argument that leads into Paseo's CLI or server.
+    paseo_file() {
+      [ -r "$proc/$1/cmdline" ] || return 1
+      tr '\0' '\n' <"$proc/$1/cmdline" | {
+        while IFS= read -r arg; do
+          case "$arg" in
+            /*) resolved=$(readlink -f -- "$arg") || continue ;;
+            *) continue ;;
+          esac
+          case "$resolved" in "$cli"/* | "$server"/*) exit 0 ;; esac
+        done
+        exit 1
+      }
+    }
+    # Whether process $1 is the daemon's: the supervisor or below it (first, by /proc/<pid>/stat alone), else running
+    # a file of Paseo's or below one. A process that ended during the read is not looked at.
+    daemons_own() {
+      [ -e "$proc/$1" ] || return 0
+      for way in supervisor file; do
+        own=$1 steps=0
+        while [ "$steps" -lt 64 ]; do
+          case "$way" in
+            supervisor) [ "$own" != "$supervisor" ] || return 0 ;;
+            file) ! paseo_file "$own" || return 0 ;;
+          esac
+          parent_of "$own" && [ "$parent" -gt 1 ] || break
+          own=$parent steps=$((steps + 1))
+        done
+      done
+      return 1
+    }
+    for pid in $procs; do
+      daemons_own "$pid" || {
+        parent_of "$pid" || comm=?
+        no "the user unit $old_unit runs more than Paseo's daemon (process $pid, $comm): on would stop it with the daemon, and off would start it as the daemon; run Paseo's daemon in a user unit of its own"
+      }
+    done
+  fi
   # The folders of node and paseo go on the daemon's PATH (paseo-daemon.sh), and the plugin's program check refuses every
   # start while a folder of that PATH, or one above it, is anyone's but root's or the host user's to write
   # (invariant B26).
