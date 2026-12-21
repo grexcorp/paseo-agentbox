@@ -23,9 +23,8 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { HOST_GUARD_FILE } from "../../server/own-starter";
 import { until } from "../harness";
-import { BOX_MODE, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
+import { setUpConfig, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
 
 const IDENTITY = ["-c", "user.name=Box", "-c", "user.email=box@example.com"];
 /** How long Paseo may take to ask the stand-in Claude Code for its version, its first check included. */
@@ -159,22 +158,6 @@ function makeProjects(l: Layout): void {
   commitAll(inc);
   symlinkSync(join(l.outside, "host-secret.txt"), join(inc, "secret-link"));
   symlinkSync(l.outside, join(inc, "linkdir"));
-}
-
-/** Paseo's config changed as `setup.sh on` changes it: setup-config.mjs from box mode's folder, with its guard. */
-function setUpConfig(l: Layout): void {
-  sh(process.execPath, [
-    join(BOX_MODE, "setup-config.mjs"),
-    "on",
-    "--home",
-    l.home,
-    "--state",
-    join(l.base, "setup-config-state.json"),
-    "--creds",
-    join(l.home, "box-mode-credentials"),
-    "--guard",
-    join(BOX_MODE, HOST_GUARD_FILE),
-  ]);
 }
 
 /** The marker files of the programs `names` under the projects, the worktrees and outside, as the box's uid sees them. */

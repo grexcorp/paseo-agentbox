@@ -26,6 +26,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
+import { HOST_GUARD_FILE } from "../../server/own-starter";
 import { BOX_HOME } from "../../server/podman-boxes";
 import { until } from "../harness";
 
@@ -140,6 +141,27 @@ export interface Layout {
   home: string;
   /** The Podman socket the starter is given: in `base`, or after CI's move the one of box mode's setup. */
   socket: string;
+}
+
+/**
+ * Paseo's config in `l.home` changed as `setup.sh on` changes it: setup-config.mjs from box mode's folder, with its
+ * guard (box-mode/no-host-start) before each provider's command; `providers` as setup.sh's `--provider`, claude and
+ * codex when none. For `Setup.files`, which runs once the config is written.
+ */
+export function setUpConfig(l: Layout, providers: readonly string[] = []): void {
+  sh(process.execPath, [
+    join(BOX_MODE, "setup-config.mjs"),
+    "on",
+    "--home",
+    l.home,
+    "--state",
+    join(l.base, "setup-config-state.json"),
+    "--creds",
+    join(l.home, "box-mode-credentials"),
+    "--guard",
+    join(BOX_MODE, HOST_GUARD_FILE),
+    ...providers.flatMap((id) => ["--provider", id]),
+  ]);
 }
 
 export interface Setup {

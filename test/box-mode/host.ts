@@ -54,14 +54,21 @@ export interface Host {
  * A test plugin in a folder of the host user's that stands in for the plugin's own starter at an agent's start: its
  * `agent.open.before` wraps the start in a program that takes box mode's guard (box-mode/no-host-start, which setup
  * puts before each provider's command) off the command and runs the rest, here on the host, as no box is set up.
- * Without the hook the guard would refuse the start (invariant BM12).
+ * Without the hook the guard would refuse the start (invariant BM12). For a failure's message (CI's job log cannot
+ * be read) the hook notes each call in `<results>/unguard-hook.log` and the program each start in
+ * `<results>/unguard-run.log`, where the boxes' user may write (`unguardLogs`).
  */
-function unguardPlugin(user: string): string {
+function unguardPlugin(user: string, results: string): string {
   const dir = join(user, "unguard-plugin");
   mkdirSync(dir, { mode: 0o755 });
   chmodSync(dir, 0o755);
   const run = join(dir, "unguard");
-  writeFileSync(run, '#!/bin/sh\ncase "$1" in */no-host-start) shift ;; esac\nexec "$@"\n', { mode: 0o755 });
+  const runLog = JSON.stringify(join(results, "unguard-run.log"));
+  writeFileSync(
+    run,
+    `#!/bin/sh\n{ echo "$(id -u) $*" >> ${runLog}; } 2>/dev/null\ncase "$1" in */no-host-start) shift ;; esac\nexec "$@"\n`,
+    { mode: 0o755 },
+  );
   chmodSync(run, 0o755);
   writeFileSync(
     join(dir, "paseo-plugin.json"),
@@ -70,14 +77,30 @@ function unguardPlugin(user: string): string {
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "unguard", version: "0.0.1", type: "module" }));
   writeFileSync(
     join(dir, "index.server.ts"),
-    `export default function contribute(server: any) {
-  server.addHook("agent.open.before", async ({ request }: any) => ({ ...request, wrap: [${JSON.stringify(run)}] }));
+    `import { appendFileSync } from "node:fs";
+
+export default function contribute(server: any) {
+  server.addHook("agent.open.before", async ({ request }: any) => {
+    try {
+      appendFileSync(${JSON.stringify(join(results, "unguard-hook.log"))}, JSON.stringify({ uid: process.getuid?.(), keys: Object.keys(request), wrap: request.wrap ?? null }) + "\\n");
+    } catch {
+      // The old daemon, as the host user, may not write the boxes' user's folder.
+    }
+    return { ...request, wrap: [${JSON.stringify(run)}] };
+  });
   return () => {};
 }
 `,
   );
   for (const file of ["paseo-plugin.json", "package.json", "index.server.ts"]) chmodSync(join(dir, file), 0o644);
   return dir;
+}
+
+/** What the test plugin of `unguardPlugin` noted so far, in one line, for a failure's message. */
+export function unguardLogs(host: Host): string {
+  const read = (name: string) =>
+    spawnSync("podman", ["unshare", "cat", join(host.results, name)], { encoding: "utf8" }).stdout.trim() || "none";
+  return `hook calls: ${read("unguard-hook.log")} || wrapped starts: ${read("unguard-run.log")}`.replace(/\n/g, " | ");
 }
 
 export const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });
@@ -210,7 +233,7 @@ export function prepareHost(name: string): Host {
   const results = join(base, "results");
   mkdirSync(results);
   sh("podman", ["unshare", "chown", BOX, results]);
-  const unguard = unguardPlugin(user);
+  const unguard = unguardPlugin(user, results);
 
   // PASEO_HOME of the old daemon, with the plugin's settings naming a credential file outside it.
   const port = 20_000 + Math.floor(Math.random() * 20_000);

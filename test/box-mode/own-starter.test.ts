@@ -3,7 +3,8 @@
 // plugin's own starter (server/own-starter.ts) in the project's built-in box, which the first start creates over the
 // Podman socket. The box image is a small one built from a node image under the plugin version's name (BOX_IMAGE), so
 // the plugin's own build (10 to 20 minutes) does not run, and the stand-in agent (fake-acp-agent.mjs) runs with the
-// box's node. The project folder is mounted on its own path, so the
+// box's node; the image also holds a pinned Codex (CODEX_VERSION), started in the box as setup's config names it. The
+// project folder is mounted on its own path, so the
 // agent's command and every folder are the same inside and outside. Not part of `npm test`: `npm run test:box-mode`,
 // and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
@@ -18,7 +19,19 @@ import { BOX_IMAGE } from "../../server/box-image";
 import { BOX_LABEL, BOX_USER, containerName } from "../../server/podman-boxes";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
-import { NODE_IMAGE, nodeFolder, removeNodeFolder, sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
+import {
+  NODE_IMAGE,
+  nodeFolder,
+  removeNodeFolder,
+  setUpConfig,
+  sh,
+  startBoxDaemon,
+  type BoxDaemon,
+  type Client,
+} from "./daemon";
+
+/** The Codex the box image holds (npm `@openai/codex`), pinned so a new release changes nothing here. */
+const CODEX_VERSION = "0.179.0";
 
 /** The project's folder name, so its built-in box's name: one of this run alone. */
 const NAME = `own-${process.pid}`;
@@ -95,7 +108,7 @@ before(async () => {
   const build = mkdtempSync(join(tmpdir(), "pnown-image-"));
   writeFileSync(
     join(build, "Containerfile"),
-    `FROM ${NODE_IMAGE}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`,
+    `FROM ${NODE_IMAGE}\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`,
   );
   sh("podman", ["build", "--quiet", "--pull=never", `--tag=${BOX_IMAGE}`, build]);
   sh("rm", ["-rf", build]);
@@ -123,6 +136,8 @@ before(async () => {
       project = join(layout.projects, NAME);
       mkdirSync(project);
       writeFileSync(join(project, "fake-acp-agent.mjs"), readFileSync(join(import.meta.dirname, "fake-acp-agent.mjs")));
+      // Codex as box mode's setup leaves it: the guard before its command, Paseo's agent tools off.
+      setUpConfig(layout, ["codex"]);
     },
     env: {
       // Built-in mode, with Podman on the daemon's PATH.
@@ -170,6 +185,55 @@ test("built-in mode in box mode: the first agent creates the project's box and r
   const ran = JSON.parse(readAsBox(out)) as { uid: number };
   // 1000 is the box's user inside the box; the daemon's processes see themselves as another uid.
   assert.equal(ran.uid, Number(BOX_USER.split(":")[0]), pluginLog());
+});
+
+interface ProviderEntry {
+  provider?: string;
+  status?: string;
+  models?: unknown[];
+  error?: string | null;
+}
+
+/** Codex's entry of Paseo's provider snapshot, once Paseo is done looking (no longer `loading`). */
+async function codexEntry(): Promise<ProviderEntry> {
+  let entry: ProviderEntry | undefined;
+  await until(
+    async () => {
+      const snapshot = (await c().getProvidersSnapshot({ cwd: project })) as { entries?: ProviderEntry[] };
+      entry = snapshot.entries?.find((e) => e.provider === "codex");
+      return entry !== undefined && entry.status !== "loading";
+    },
+    "Paseo's provider snapshot names Codex, done loading",
+    { timeoutMs: 60_000, everyMs: 500 },
+  );
+  return entry!;
+}
+
+test("built-in mode in box mode: with setup's guard before Codex's command, a Codex agent is created and starts in the project's box without a model list from the host", async () => {
+  // The host's model list needs `codex app-server` without a hook, which the guard refuses: Paseo has none.
+  const entry = await codexEntry();
+  assert.deepEqual(entry.models ?? [], [], `the host gave a model list: ${JSON.stringify(entry).slice(0, 600)}`);
+  const created = (await c()
+    .createAgent({ provider: "codex" as never, cwd: project, workspaceId: wsId })
+    .catch(async (error: unknown) => {
+      throw new Error(
+        `${String(error)} || codex entry: ${JSON.stringify(entry).slice(0, 600)} || ${await diagnosis()}`.replace(
+          /\n/g,
+          " | ",
+        ),
+      );
+    })) as { id?: string; agentId?: string };
+  const agentId = created.id ?? created.agentId;
+  assert.ok(agentId, JSON.stringify(created).slice(0, 300));
+  const fetched = (await c().fetchAgent(agentId)) as { agent?: { status?: string; lastError?: unknown } } | null;
+  assert.notEqual(fetched?.agent?.status, "error", JSON.stringify(fetched?.agent ?? null).slice(0, 1000));
+  // Codex's app-server runs in the project's box, behind the own starter, without the guard.
+  const processes = inBuiltInBox("ps -o args");
+  assert.match(processes, /codex app-server/, processes.replace(/\n/g, " | "));
+  assert.doesNotMatch(processes, /no-host-start/);
+  await c()
+    .archiveAgent(agentId)
+    .catch(() => {});
 });
 
 /** Paseo's own module that writes an image for Codex (`materializeProviderImage`), from the devDependency. */

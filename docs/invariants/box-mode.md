@@ -233,6 +233,8 @@ server of the project's `.claude/settings.json` or `.mcp.json` runs there. The g
   arguments before it" in `test/box-mode-host-guard.test.ts`
 - "OS3: a command that starts with box mode's guard runs in the box without it; the guard alone starts nothing" in
   `test/own-starter.test.ts`
+- "built-in mode in box mode: with setup's guard before Codex's command, a Codex agent is created and starts in the
+  project's box without a model list from the host" in `test/box-mode/own-starter.test.ts`
 
 ### BM13
 

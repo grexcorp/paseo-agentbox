@@ -5,6 +5,7 @@
 // `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_PROVIDER } from "./boxwrap";
@@ -21,6 +22,7 @@ import {
   removeHost,
   runSetup,
   systemctl,
+  unguardLogs,
 } from "./host";
 
 let host: Host;
@@ -31,6 +33,47 @@ let project = "";
 let credential = "";
 let results = "";
 let OLD_UNIT = "";
+
+/**
+ * Why an agent's start in box mode failed, in one line (the job's annotation of a failing test shows only its message's
+ * first line, and CI's job log cannot be read): the test plugin's notes of its hook and wrapped starts, Paseo's plugin
+ * list and the test plugin's log, the providers and plugins of Paseo's config as setup left it, and the box mode
+ * daemon's last journal lines.
+ */
+async function startDiagnosis(client: Awaited<ReturnType<typeof answering>>): Promise<string> {
+  const plugins = await client
+    .listPlugins()
+    .then((list) => JSON.stringify(list).slice(0, 1500))
+    .catch((error: unknown) => `no plugin list: ${String(error)}`);
+  const logs = await client
+    .getPluginLogs("unguard")
+    .then((entries) => JSON.stringify(entries.slice(-15)).slice(0, 2000))
+    .catch((error: unknown) => `no plugin log: ${String(error)}`);
+  const config = spawnSync("podman", ["unshare", "cat", join(paseoHome, "config.json")], { encoding: "utf8" }).stdout;
+  let configPart = config.slice(0, 1500);
+  try {
+    const parsed = JSON.parse(config) as Record<string, unknown>;
+    configPart = JSON.stringify({
+      pluginsEnabled: parsed.pluginsEnabled,
+      plugins: parsed.plugins,
+      agents: parsed.agents,
+    });
+  } catch {
+    // The text as it is.
+  }
+  const journal = spawnSync(
+    "journalctl",
+    ["--user", "--unit=paseo-box-daemon.service", "--no-pager", "--output=cat", "--lines=40"],
+    { encoding: "utf8" },
+  );
+  const lines = `${journal.stdout}${journal.stderr}`
+    .split("\n")
+    .filter((line) => /unguard|plugin|fakeacp|acp|error|warn|78/i.test(line))
+    .slice(-20)
+    .map((line) => line.slice(0, 400))
+    .join(" | ");
+  return `${unguardLogs(host)} || plugins: ${plugins} || unguard log: ${logs} || config: ${configPart} || journal: ${lines}`;
+}
 
 const setup = (args: string[]) => runSetup(host, args, args[0] === "off" ? libSetup(host) : undefined);
 const onArgs = (root?: string) => onArgsOf(host, root);
@@ -94,12 +137,16 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
     // (host.ts, `unguardPlugin`), and Paseo hands it none of its agent tools: setup turned them off for the provider
     // (`paseoTools.enabled` false), so the agent gets no MCP server of Paseo's at all.
     const out = join(results, "tools.json");
-    const agent = (await inBoxMode.createAgent({
-      provider: AGENT_PROVIDER as never,
-      cwd: project,
-      workspaceId: opened.workspace.id,
-      initialPrompt: JSON.stringify({ out, steps: [{ list: true }] }),
-    })) as { id?: string; agentId?: string };
+    const agent = (await inBoxMode
+      .createAgent({
+        provider: AGENT_PROVIDER as never,
+        cwd: project,
+        workspaceId: opened.workspace.id,
+        initialPrompt: JSON.stringify({ out, steps: [{ list: true }] }),
+      })
+      .catch(async (error: unknown) => {
+        throw new Error(`${String(error)} || ${await startDiagnosis(inBoxMode)}`.replace(/\n/g, " | "));
+      })) as { id?: string; agentId?: string };
     const agentId = agent.id ?? agent.agentId;
     assert.ok(agentId, JSON.stringify(agent).slice(0, 300));
     await inBoxMode.waitForFinish(agentId, 120_000);
