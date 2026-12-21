@@ -168,6 +168,18 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
       "const args = options.args ?? [];\n            await manager.createTerminal(options);",
     ],
     ["terminal/terminal-create-hook.js", `lifecycle.before("terminal.create.before"`, `lifecycle.before("other"`],
+    [
+      "terminal/terminal-create-hook.js",
+      "const args = options.args ?? [];",
+      "const start = manager.createTerminal.bind(manager);\n            if (options.trusted) return start(options);\n            const args = options.args ?? [];",
+    ],
+    // The start behind the wrap that drops the wrap, or lets the request's own program win over it.
+    ["terminal/terminal-create-hook.js", "env: request.env, ...launch }", "env: request.env }"],
+    [
+      "terminal/terminal-create-hook.js",
+      "{ ...options, env: request.env, ...launch }",
+      "{ ...launch, ...options, env: request.env }",
+    ],
     ["utils/worktree.js", "return { env: command.env };", "return { env: command.env, wrap: undefined };"],
   ] as const) {
     const other = server();

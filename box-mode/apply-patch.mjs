@@ -73,6 +73,19 @@ function codeFiles(dir) {
     .filter((file) => !relative(dist, file).startsWith("server/web-ui/"));
 }
 
+/** Paseo's terminal hook's `createTerminal` up to its hook's call, as 0.21.6 to 0.22.3 have it. */
+const TERMINAL_HEAD = `        async createTerminal({ origin, ...options }) {
+            const args = options.args ?? [];
+            const request = await lifecycle.before("terminal.create.before", {`;
+/** The same function from the hook's answer to its end, as 0.21.6 to 0.22.3 have it. */
+const TERMINAL_TAIL = `            if (!request.wrap)
+                return manager.createTerminal({ ...options, env: request.env });
+            const command = options.command ?? resolveDefaultTerminalShell({ env: options.baseEnv });
+            const launch = applyLaunchWrap({ command, args }, request.wrap);
+            return manager.createTerminal({ ...options, env: request.env, ...launch });
+        },
+    };
+}`;
 /** Paseo's one step before each `paseo.json` worktree command, whole, as 0.21.6 has it. */
 const LIFECYCLE = `async function prepareLifecycleCommand(options) {
     const { prepare, command, signal } = options;
@@ -193,18 +206,23 @@ export function createWorkspaceScriptsService(deps) {`,
             assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),`,
     ],
   ],
-  // The terminal hook by its parts, not whole: Paseo reshapes the hook call (0.22.3 hands it the caller). It starts
-  // through the manager only twice, the start without a wrap (refused here) and the one behind it, so a start before
-  // the hook is a misfit; and it asks the hook once.
+  // The terminal hook whole but for the hook's arguments, which Paseo reshapes (0.22.3 hands it the caller): its head
+  // up to the hook's call (nothing starts before it) and its tail from the start without a wrap (refused here) to the
+  // end (the start behind the wrap as it is). The manager is named only in those starts, the parameter and the
+  // spread: an alias of it, or another start, is a misfit.
   "terminal/terminal-create-hook.js": [
-    ["manager.createTerminal(", "manager.createTerminal(", 2],
-    [`lifecycle.before("terminal.create.before", {`, `lifecycle.before("terminal.create.before", {`],
+    ["manager", "manager", 4],
+    [TERMINAL_HEAD, TERMINAL_HEAD],
     [
-      `            if (!request.wrap)
+      TERMINAL_TAIL,
+      swap(
+        TERMINAL_TAIL,
+        `            if (!request.wrap)
                 return manager.createTerminal({ ...options, env: request.env });`,
-      `            // BOX-MODE PATCH: no terminal starts in the daemon; only behind a plugin's wrap.
+        `            // BOX-MODE PATCH: no terminal starts in the daemon; only behind a plugin's wrap.
             if (!request.wrap?.length)
                 throw new Error(${JSON.stringify(REFUSED("a terminal"))});`,
+      ),
     ],
   ],
   // Whole function: a change anywhere in it (an early run before the hook, say) is a misfit.
