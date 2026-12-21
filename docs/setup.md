@@ -754,15 +754,16 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--box-homes` | `AGENT_VAULT_BOX_MODE_BOX_HOMES` |
 | `--paseo` | `paseo` on the daemon's `PATH` |
 | `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup`, only when its main process is the daemon, or above it with only the daemon's own program (Node) between them: a daemon started from a shell inside another service (such as tmux) lies in that service's cgroup. A unit that runs more than the daemon (a Node process manager such as pm2 passes this check) is refused by `setup.sh` itself ([below](#box-mode-set-up-and-back)) |
-| `--box-starter` | `AGENT_VAULT_BOX_STARTER` |
+| `--box-starter` | `AGENT_VAULT_BOX_STARTER`, only when set: without it (the [built-in boxes](#box-mode-built-in-boxes)) the plugin's own starter wraps every start. With `AGENT_VAULT_BOX_COMMAND` it must be set, as nothing else wraps a box command's starts: the line stays yellow without a button and names it |
 | `--box-command`, `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements` | `AGENT_VAULT_BOX_COMMAND` and the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules), only when set |
+| `--preview-base` | `AGENT_VAULT_PREVIEW_BASE`, only when set to a base the plugin takes (the [preview](#built-in-boxes-no-box-command)'s rule), so box mode keeps the base the daemon has now |
 | `--provider` | each provider Paseo can start (enabled and not `unavailable`, as the checklist counts them), so none runs in box mode without the wrap: it would see `PASEO_HOME` with every project's chats |
 
-For example, in the daemon's unit:
+For example, in the daemon's unit (for built-in boxes; with a box starter add
+`Environment=AGENT_VAULT_BOX_STARTER=/usr/local/bin/box-enter`):
 
 ```ini
 [Service]
-Environment=AGENT_VAULT_BOX_STARTER=/usr/local/bin/box-enter
 Environment=AGENT_VAULT_BOX_MODE_ROOTS=/srv/projects:/srv/worktrees
 Environment=AGENT_VAULT_BOX_MODE_BOX_HOMES=/srv/box-homes
 ```
@@ -794,7 +795,7 @@ root and without other steps. It needs:
 ```bash
 <plugin>/box-mode/setup.sh on --home ~/.paseo --root ~/projects --root ~/box-homes --box-homes ~/box-homes \
   --paseo "$(command -v paseo)" --old-unit paseo.service [--box-starter /usr/local/bin/box-enter] \
-  [--box-command /usr/local/bin/box] [--provider claude --provider codex]
+  [--box-command /usr/local/bin/box] [--preview-base https://host.example] [--provider claude --provider codex]
 ~/.local/lib/paseo-box/box-mode/setup.sh off
 ```
 
@@ -828,7 +829,8 @@ system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME`; when 
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
 which others may write); when the boxes' user cannot read `paseo`,
 `node`, Paseo's server, the box starter or the box command, or pass a folder on the way (in CI a home folder of mode
-750 needed `chmod o+x`); when `--box-command` is given without `--box-starter` (nothing would wrap its starts); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
+750 needed `chmod o+x`); when `--box-command` is given without `--box-starter` (nothing would wrap its starts); when `--preview-base` is a base
+the plugin does not take (the starter's own check, run beforehand; `on` writes it into the starter's arguments); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your
 `PATH`; when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
 sets no `worktrees.root`, or that folder lies in `PASEO_HOME`, also through a link on the way or a second path such

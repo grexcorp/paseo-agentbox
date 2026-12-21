@@ -77,3 +77,21 @@ kernel_ready() {
     refuse "Box mode needs user namespaces (user.max_user_namespaces is 0); $1."
   fi
 }
+
+# Prints `taken` when the plugin's own rule (shared/preview-base.ts) takes $3 as the base of the built-in boxes' preview
+# addresses, `refused` when not, nothing when the check could not run. $1 is a box-mode/ folder with the plugin's
+# shared/ beside it (the plugin's or LIB's copy), $2 the node to run. The check runs from a copy laid out as in the
+# plugin, as node strips no types below a node_modules folder.
+preview_base_answer() {
+  pb_answer=
+  pb_copy=$(mktemp -d) || pb_copy=
+  if [ -n "$pb_copy" ] && mkdir -- "$pb_copy/box-mode" "$pb_copy/shared" &&
+    cp -- "$1/check-preview-base.mjs" "$pb_copy/box-mode/" && cp -- "$1/../shared/preview-base.ts" "$pb_copy/shared/"; then
+    pb_answer=$("$2" --experimental-strip-types --disable-warning=ExperimentalWarning \
+      "$pb_copy/box-mode/check-preview-base.mjs" "$3" 2>/dev/null) || pb_answer=
+  fi
+  [ -z "$pb_copy" ] || rm -rf -- "$pb_copy"
+  case "$pb_answer" in
+    taken | refused) printf '%s\n' "$pb_answer" ;;
+  esac
+}

@@ -5,7 +5,8 @@ import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command"
 import { logLine, outside, type LogText } from "./log-text";
 import { OWN_FILES } from "./own-files";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { boxHomesFolder, DATA_ROOTS_VAR } from "./podman-boxes";
+import { boxHomesFolder, DATA_ROOTS_VAR, PREVIEW_BASE_VAR } from "./podman-boxes";
+import { previewBase } from "../shared/preview-base";
 import { checkProgram } from "./program-check";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
 import {
@@ -95,8 +96,8 @@ function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
 
 /**
  * `systemd-run`'s argv for `setup.sh on` on this host, or the first value that is missing. Pure. The data roots are
- * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the box command and the own files
- * are passed on when the daemon names them, as box mode's starter takes them.
+ * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the box starter, the box command, the
+ * own files and the preview base are passed on when the daemon names them, as box mode's starter takes them.
  */
 export function setupPlan(
   facts: PlanFacts,
@@ -107,8 +108,11 @@ export function setupPlan(
   if (!absolute(env, "XDG_RUNTIME_DIR")) return { ok: false, missing: "runtimeDir" };
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
+  // Without a box starter the plugin's own starter wraps the starts of built-in boxes (setup.sh on without
+  // --box-starter); a box command needs one, as nothing else wraps its starts, and a starter named must be absolute.
+  const starterSet = (env[BOX_MODE_STARTER_VAR] ?? "") !== "";
   const starter = absolute(env, BOX_MODE_STARTER_VAR);
-  if (starter === null) return { ok: false, missing: "starter" };
+  if (starter === null && (starterSet || facts.boxCommand !== null)) return { ok: false, missing: "starter" };
   const roots = (env[BOX_MODE_ROOTS_VAR] ?? "").split(":").filter((root) => root !== "");
   if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
   const boxHomes = absolute(env, BOX_MODE_BOX_HOMES_VAR);
@@ -122,8 +126,12 @@ export function setupPlan(
 
   const setup = ["on", "--home", paseoHomeOf(env)];
   for (const root of roots.includes(boxHomes) ? roots : [...roots, boxHomes]) setup.push("--root", root);
-  setup.push("--box-homes", boxHomes, "--paseo", facts.paseo, "--old-unit", facts.unit, "--box-starter", starter);
+  setup.push("--box-homes", boxHomes, "--paseo", facts.paseo, "--old-unit", facts.unit);
+  if (starter !== null) setup.push("--box-starter", starter);
   if (facts.boxCommand !== null) setup.push("--box-command", facts.boxCommand);
+  // The base the daemon's boxes use now (`previewBaseIn`); one it refuses the daemon does not use either.
+  const base = env[PREVIEW_BASE_VAR];
+  if (base !== undefined && previewBase(base) !== null) setup.push("--preview-base", base);
   const ownArgs = {
     containerfile: "--box-containerfile",
     claudeSettings: "--box-claude-settings",

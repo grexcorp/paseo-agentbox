@@ -5,7 +5,7 @@
 #   setup.sh on --home <PASEO_HOME> --root <data root> [--root ...] --box-homes <data root> --paseo <paseo>
 #     --old-unit <the user unit that runs the daemon now> [--box-starter <the way into the box>]
 #     [--box-command <program>] [--box-containerfile <file>] [--box-claude-settings <file>]
-#     [--box-codex-requirements <file>] [--provider <id>]...
+#     [--box-codex-requirements <file>] [--preview-base <base>] [--provider <id>]...
 #   setup.sh off
 #
 # on checks everything first and changes nothing when a check fails. Then it copies box-mode/ and the program check
@@ -195,6 +195,7 @@ STAT
   old_unit=
   box_starter=
   box_command=
+  preview_base=
   own_args=
   own_paths=
   providers=
@@ -208,6 +209,7 @@ STAT
       --old-unit) old_unit=$2 ;;
       --box-starter) box_starter=$2 ;;
       --box-command) box_command=$2 ;;
+      --preview-base) preview_base=$2 ;;
       --box-containerfile | --box-claude-settings | --box-codex-requirements)
         own_args="$own_args $1 $2"
         own_paths="$own_paths $2"
@@ -392,6 +394,15 @@ STAT
   for path in "$here" "$plugin/server/program-check.ts" "$plugin/shared/preview-base.ts"; do
     [ -e "$path" ] || no "$path of the plugin is missing"
   done
+  # The base of the built-in boxes' preview addresses goes into the unit's ExecStart as it is: only one the plugin's own
+  # rule takes, which the starter checks again at each start. The sentence leaves the value out: it may hold a line break.
+  if [ -n "$preview_base" ]; then
+    case "$(preview_base_answer "$here" "$node" "$preview_base")" in
+      taken) ;;
+      refused) no "--preview-base is no http or https address of a host alone (no port, path, user or upper case)" ;;
+      *) no "could not check --preview-base" ;;
+    esac
+  fi
 
   # The data roots: folders reached without links, all of the boxes' user (as the namespace shows it).
   box_owner=
@@ -590,6 +601,7 @@ STAT
   for root in $roots; do args="$args --root $root"; done
   args="$args --box-homes $box_homes --paseo $paseo --podman-socket $sockets/podman.sock --update-socket $sockets/update.sock"
   [ -z "$box_command" ] || args="$args --box-command $box_command"
+  [ -z "$preview_base" ] || args="$args --preview-base $preview_base"
   # The starter checks the own Containerfile and agent rules at each start (paseo-daemon.sh).
   args="$args$own_args"
   # Without a box starter its line goes whole: the variable is not set at all, not set empty.

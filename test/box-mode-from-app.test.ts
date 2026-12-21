@@ -24,7 +24,7 @@ import {
   type PlanFacts,
 } from "../server/box-mode-setup";
 import type { KernelFacts } from "../server/setup-checklist";
-import { DATA_ROOTS_VAR } from "../server/podman-boxes";
+import { DATA_ROOTS_VAR, PREVIEW_BASE_VAR } from "../server/podman-boxes";
 import { boundChecked, createHarness } from "./harness";
 import { nodeFolder } from "./box-fixtures";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -188,10 +188,10 @@ test("the setup's argv: the first value missing instead, a relative path counted
   });
   assert.deepEqual(setupPlan(planFacts({ systemdRun: false })), { ok: false, missing: "systemdRun" });
   assert.deepEqual(setupPlan(planFacts({ paseo: null })), { ok: false, missing: "paseo" });
-  assert.deepEqual(setupPlan(planFacts({ daemonEnv: without(BOX_MODE_STARTER_VAR) })), {
-    ok: false,
-    missing: "starter",
-  });
+  assert.deepEqual(
+    setupPlan(planFacts({ daemonEnv: without(BOX_MODE_STARTER_VAR), boxCommand: "/usr/local/bin/box" })),
+    { ok: false, missing: "starter" },
+  );
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: without(BOX_MODE_ROOTS_VAR) })), { ok: false, missing: "roots" });
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_ROOTS_VAR]: "/srv/a:srv/b" } })), {
     ok: false,
@@ -205,6 +205,36 @@ test("the setup's argv: the first value missing instead, a relative path counted
     ok: false,
     missing: "starter",
   });
+});
+
+test("the setup's argv: without a box starter and a box command (built-in boxes) no --box-starter, as setup.sh on takes it", () => {
+  const env = { ...FULL_ENV };
+  delete env[BOX_MODE_STARTER_VAR];
+  const plan = setupPlan(planFacts({ daemonEnv: env }));
+  assert.ok(plan.ok);
+  assert.deepEqual(plan.argv.slice(plan.argv.indexOf("--old-unit")), ["--old-unit", "paseo.service"]);
+  // Set empty, as a unit's `Environment=AGENT_VAULT_BOX_STARTER=` sets it: no starter either.
+  const empty = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_STARTER_VAR]: "" } }));
+  assert.ok(empty.ok);
+  assert.ok(!empty.argv.includes("--box-starter"));
+});
+
+test("the setup's argv: --preview-base when the daemon's base is one the plugin takes, else none", () => {
+  const withBase = (base: string | undefined) => {
+    const env: NodeJS.ProcessEnv = { ...FULL_ENV, [PREVIEW_BASE_VAR]: base };
+    if (base === undefined) delete env[PREVIEW_BASE_VAR];
+    const plan = setupPlan(planFacts({ daemonEnv: env }));
+    assert.ok(plan.ok);
+    return plan.argv.slice(plan.argv.indexOf("on"));
+  };
+  const set = withBase("https://box.example");
+  assert.deepEqual(set.slice(set.indexOf("--preview-base"), set.indexOf("--preview-base") + 2), [
+    "--preview-base",
+    "https://box.example",
+  ]);
+  for (const base of [undefined, "", "https://box.example:8080", "http://Box.example"]) {
+    assert.ok(!withBase(base).includes("--preview-base"), String(base));
+  }
 });
 
 const provider = (id: string, enabled = true) => ({ id, enabled, launchWrap: true, loading: false });
@@ -440,6 +470,23 @@ test("seam 1: a provider ID the line cannot hold (empty, or longer than its fiel
   h.providers.splice(0, 1, { provider: `${"x".repeat(250)} y`, launchWrap: true });
   assert.equal((await boxModeLine(h))?.provider, "x".repeat(200));
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+});
+
+test("seam 1: a host with built-in boxes (no box starter) gets the button, which passes no --box-starter and the daemon's preview base", async (t) => {
+  const host = readyHost();
+  delete host.env[BOX_MODE_STARTER_VAR];
+  host.env[PREVIEW_BASE_VAR] = "https://box.example";
+  const { h } = start(t, host);
+  assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
+  assert.deepEqual(await press(h), { ok: true });
+  const argv = started(host)!;
+  assert.ok(!argv.includes("--box-starter"));
+  assert.deepEqual(argv.slice(argv.indexOf("--old-unit")), [
+    "--old-unit",
+    "paseo.service",
+    "--preview-base",
+    "https://box.example",
+  ]);
 });
 
 test("seam 1: a variable the setup needs is missing: the line names it, and the button starts nothing", async (t) => {
