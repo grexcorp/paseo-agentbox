@@ -29,6 +29,8 @@ export interface ProviderFact {
   id: string;
   enabled: boolean;
   launchWrap: boolean;
+  /** Paseo has not yet looked for its program (status `loading`): it may still turn out not to be there. */
+  loading: boolean;
 }
 
 /** `podman info --format json` as far as the checklist reads it: null when Podman gave no such answer. */
@@ -128,7 +130,10 @@ export function judgeAgentTools(config: AgentToolsConfig | null, providers: read
   if (config === null || providers === null) return red("agentToolsUnknown");
   if (config.globalOff) return green("agentToolsOff");
   const off = new Set(config.providersOff);
-  return providers.every((p) => !p.enabled || off.has(p.id)) ? green("agentToolsOff") : red("agentToolsOn");
+  const on = providers.filter((p) => p.enabled && !off.has(p.id));
+  if (on.length === 0) return green("agentToolsOff");
+  // Only providers still loading: Paseo may yet find them not installed, so the start waits for it (`setupGate`).
+  return on.every((p) => p.loading) ? red("agentToolsLoading") : red("agentToolsOn");
 }
 
 /** The daemon user's groups: yellow at most. */

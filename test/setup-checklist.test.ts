@@ -40,8 +40,8 @@ function readyHost(mode: HostMode): SetupFacts {
   return {
     mode,
     providers: [
-      { id: "claude", enabled: true, launchWrap: true },
-      { id: "codex", enabled: true, launchWrap: true },
+      { id: "claude", enabled: true, launchWrap: true, loading: false },
+      { id: "codex", enabled: true, launchWrap: true, loading: false },
     ],
     podman: { onPath: true, info: { rootless: true, version: "4.9.3" } },
     image: { present: true, building: false, buildable: true },
@@ -64,9 +64,12 @@ test("every check names an anchor that the page Recommended hardening has, each 
 });
 
 test("Paseo can wrap when every enabled provider applies a launch wrap; one that is off is not asked", () => {
-  assert.equal(judgeWrap([{ id: "a", enabled: true, launchWrap: true }]).light, "green");
-  assert.equal(judgeWrap([{ id: "a", enabled: false, launchWrap: false }]).light, "green");
-  assert.deepEqual(judgeWrap([{ id: "a", enabled: true, launchWrap: false }]), { light: "red", reason: "wrapMissing" });
+  assert.equal(judgeWrap([{ id: "a", enabled: true, launchWrap: true, loading: false }]).light, "green");
+  assert.equal(judgeWrap([{ id: "a", enabled: false, launchWrap: false, loading: false }]).light, "green");
+  assert.deepEqual(judgeWrap([{ id: "a", enabled: true, launchWrap: false, loading: false }]), {
+    light: "red",
+    reason: "wrapMissing",
+  });
   assert.deepEqual(judgeWrap(null), { light: "red", reason: "wrapUnknown" });
 });
 
@@ -102,8 +105,8 @@ test("Infisical and the proxy: not set up or failed red, not yet answered yellow
 
 test("Paseo's agent tools: off globally or for each enabled provider is green; one left on or unread is red", () => {
   const providers = [
-    { id: "claude", enabled: true, launchWrap: true },
-    { id: "pi", enabled: false, launchWrap: true },
+    { id: "claude", enabled: true, launchWrap: true, loading: false },
+    { id: "pi", enabled: false, launchWrap: true, loading: false },
   ];
   assert.equal(judgeAgentTools({ globalOff: true, providersOff: [] }, providers).light, "green");
   assert.equal(judgeAgentTools({ globalOff: false, providersOff: ["claude"] }, providers).light, "green");
@@ -167,7 +170,12 @@ const factsArb = fc.record<SetupFacts>({
   mode: fc.constantFrom<HostMode>("builtIn", "starter", "boxCommand"),
   providers: fc.option(
     fc.array(
-      fc.record({ id: fc.constantFrom("claude", "codex", "pi"), enabled: fc.boolean(), launchWrap: fc.boolean() }),
+      fc.record({
+        id: fc.constantFrom("claude", "codex", "pi"),
+        enabled: fc.boolean(),
+        launchWrap: fc.boolean(),
+        loading: fc.boolean(),
+      }),
     ),
     { nil: null },
   ),
@@ -248,11 +256,11 @@ test("the host mode: a starter named first, then a box command, else built-in", 
 
 test("Paseo's provider snapshot: off only when it says so, a wrap only when it says so", () => {
   assert.deepEqual(providerFacts([{ provider: "claude", enabled: true, launchWrap: true }, { provider: "pi" }]), [
-    { id: "claude", enabled: true, launchWrap: true },
-    { id: "pi", enabled: true, launchWrap: false },
+    { id: "claude", enabled: true, launchWrap: true, loading: false },
+    { id: "pi", enabled: true, launchWrap: false, loading: false },
   ]);
   assert.deepEqual(providerFacts([{ provider: "codex", enabled: false }]), [
-    { id: "codex", enabled: false, launchWrap: false },
+    { id: "codex", enabled: false, launchWrap: false, loading: false },
   ]);
 });
 
@@ -321,4 +329,22 @@ test("the daemon user's group names from /etc/group, a group the file does not n
 test("the Podman and admin group sentences name the least Podman and the admin groups as their constants have them", () => {
   assert.ok(SETUP_SENTENCES.podmanOld.includes(` ${LEAST_PODMAN.join(".")},`), SETUP_SENTENCES.podmanOld);
   for (const group of ADMIN_GROUPS) assert.match(SETUP_SENTENCES.adminGroupMember, new RegExp(`\\b${group}\\b`));
+});
+
+test("Paseo's agent tools: a provider still loading that would have them on is red for loading, unless one ready has them on", () => {
+  const tools = { globalOff: false, providersOff: ["claude"] };
+  const claude = { id: "claude", enabled: true, launchWrap: true, loading: false };
+  const copilot = { id: "copilot", enabled: true, launchWrap: true, loading: true };
+  assert.deepEqual(judgeAgentTools(tools, [claude, copilot]), { light: "red", reason: "agentToolsLoading" });
+  assert.deepEqual(
+    judgeAgentTools({ ...tools, providersOff: ["claude", "copilot"] }, [claude, copilot]).light,
+    "green",
+  );
+  assert.deepEqual(judgeAgentTools({ globalOff: true, providersOff: [] }, [claude, copilot]).light, "green");
+  const pi = { id: "pi", enabled: true, launchWrap: true, loading: false };
+  assert.deepEqual(judgeAgentTools(tools, [claude, copilot, pi]).reason, "agentToolsOn");
+  assert.deepEqual(
+    providerFacts([{ provider: "copilot", status: "loading" }]).map((p) => p.loading),
+    [true],
+  );
 });

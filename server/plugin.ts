@@ -59,7 +59,7 @@ import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
 import { SETUP_NOT_COMPLETE, setupCloses } from "../shared/setup-checklist";
 import { setupLines, startLines, type SetupFacts } from "./setup-checklist";
-import { SetupReader } from "./setup-facts";
+import { PROVIDERS_LOADING_MS, PROVIDERS_POLL_MS, SetupReader } from "./setup-facts";
 import { OwnStarter } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
@@ -315,7 +315,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const caReady = ca !== null && ca.mode !== "missing";
     return {
       infisical: {
-        configured: s !== null && missingConnectionSettings(s).every((m) => m === "proxy URL"),
+        // As the plugin builds its connection: every setting there and an Infisical URL it takes.
+        configured:
+          s !== null &&
+          missingConnectionSettings(s).every((m) => m === "proxy URL") &&
+          !infisicalUrlProblem(s.infisicalUrl),
         failed: !!snap?.error,
         answered: !!snap?.fetchedAt,
       },
@@ -750,16 +754,36 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /**
    * The setup checklist's gate of one start of `hook` (S5, "Setup checklist"): while a line that closes starts is red
    * (`startLines`), nothing starts and Paseo hears `SETUP_NOT_COMPLETE`; so too when the lines cannot be read within the
-   * hook's bound. Infisical and the proxy close through "block on failure" in `grant`, not here.
+   * hook's bound. Infisical and the proxy close through "block on failure" in `grant`, not here. While the only
+   * reason is a provider still loading in Paseo's snapshot (`agentToolsLoading`, as right after the daemon starts), it
+   * reads again every `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` of the hook's budget, then refuses.
    */
   async function setupGate(hook: string, deadline: Deadline, paseo: PaseoCalls): Promise<void> {
     // The lines that close, each as its check and reason (fixed words), so the log says which; the check that failed.
     let closing: string;
     try {
-      const facts = await stop.wait(setup.startFacts(paseo), deadline, {
-        reject: () => new VaultUnavailableError(logLine`the setup check did not end in time`),
-      });
-      const lines = startLines(facts);
+      const read = async () =>
+        startLines(
+          await stop.wait(setup.startFacts(paseo), deadline, {
+            reject: () => new VaultUnavailableError(logLine`the setup check did not end in time`),
+          }),
+        );
+      let lines = await read();
+      const loading = () => lines.some((line) => line.closes && line.reason === "agentToolsLoading");
+      if (loading()) {
+        const settle = stop.deadline(PROVIDERS_LOADING_MS, deadline.signal(Infinity));
+        try {
+          while (loading() && !settle.passed) {
+            const pause = stop.deadline(PROVIDERS_POLL_MS, settle.signal(Infinity));
+            await stop.wait(new Promise<never>(() => undefined), pause, { resolve: undefined });
+            pause.release();
+            if (settle.passed) break;
+            lines = await read();
+          }
+        } finally {
+          settle.release();
+        }
+      }
       if (!setupCloses(lines)) return;
       closing = lines
         .filter((line) => line.closes)

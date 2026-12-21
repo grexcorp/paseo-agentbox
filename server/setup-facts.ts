@@ -28,6 +28,14 @@ import type { PaseoCalls } from "./stop";
  */
 export const HOST_FACTS_MS = 30_000;
 
+/**
+ * How long a start waits, within its hook's budget, while a provider that would close it is still loading in Paseo's
+ * snapshot (Paseo has not looked for its program yet, as right after the daemon starts); how often it reads again
+ * meanwhile. Still loading after that, the start is refused.
+ */
+export const PROVIDERS_LOADING_MS = 5_000;
+export const PROVIDERS_POLL_MS = 250;
+
 const PODMAN_INFO_LIMITS: RunLimits = Object.freeze({
   timeoutMs: 10_000,
   maxBytes: 256 * 1024,
@@ -59,6 +67,7 @@ export function providerFacts(
     id: e.provider,
     enabled: e.enabled !== false && e.status !== "unavailable",
     launchWrap: e.launchWrap === true,
+    loading: e.status === "loading",
   }));
 }
 

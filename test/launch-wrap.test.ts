@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { createPlugin } from "../server/plugin";
+import { PROVIDERS_LOADING_MS, PROVIDERS_POLL_MS } from "../server/setup-facts";
 import { forgetRefusedLogins } from "../server/infisical";
 import {
   BOX_STARTER_HARDENED_VAR,
@@ -108,7 +109,7 @@ function start(
   });
   t.after(() => stopOnManualClock(stop, advance));
   if (other?.order === "last") otherPlugin(h, other.wrap);
-  return { h, logs };
+  return { h, logs, advance };
 }
 
 /** Another plugin's wrap, an absolute path as Paseo wants. */
@@ -1136,4 +1137,87 @@ test("LW3: in built-in mode the setup tab reads Podman and the image anew at eac
   assert.equal(await image(), "imageMissing");
   writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);
   assert.equal(await image(), "imageReady");
+});
+
+/**
+ * Lets `work` run on the manual clock: turns the event loop, then moves the clock by `stepMs`, until `work` settles or
+ * `totalMs` has passed; its outcome.
+ */
+async function onClock<T>(
+  work: Promise<T>,
+  advance: (ms: number) => void,
+  stepMs: number,
+  totalMs: number,
+  between: (at: number) => void = () => undefined,
+): Promise<{ ok: true; value: T } | { ok: false; error: unknown }> {
+  let outcome: { ok: true; value: T } | { ok: false; error: unknown } | null = null;
+  void work.then(
+    (value) => (outcome = { ok: true, value }),
+    (error: unknown) => (outcome = { ok: false, error }),
+  );
+  for (let at = 0; outcome === null && at <= totalMs; at += stepMs) {
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    if (outcome !== null) break;
+    between(at);
+    advance(stepMs);
+  }
+  for (let i = 0; i < 20 && outcome === null; i++) await new Promise((r) => setImmediate(r));
+  assert.ok(outcome !== null, "the start did not settle");
+  return outcome;
+}
+
+test("LW2: while a provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot start no longer counts", async (t) => {
+  const starter = starterFixture();
+  const { h, advance } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  h.providers.push(
+    { provider: "claude", launchWrap: true, status: "ready" },
+    { provider: "copilot", launchWrap: true, status: "loading" },
+  );
+  h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: false } } } };
+  const out = await onClock(
+    h.runHook("terminal.create.before", { request: terminal() }),
+    advance,
+    PROVIDERS_POLL_MS,
+    PROVIDERS_LOADING_MS,
+    (at) => {
+      if (at >= PROVIDERS_POLL_MS) h.providers[1]!.status = "unavailable";
+    },
+  );
+  assert.ok(out.ok, String(!out.ok && out.error));
+  assert.deepEqual((out.value as { wrap?: string[] }).wrap, [starter.real, "--wrap", "--"]);
+});
+
+test("LW2: a provider with Paseo's agent tools on that is still loading after the wait closes the start, and the log names loading", async (t) => {
+  const starter = starterFixture();
+  const { h, logs, advance } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  h.providers.push({ provider: "copilot", launchWrap: true, status: "loading" });
+  h.daemonConfig.value = { tools: { enabled: true } };
+  const out = await onClock(
+    h.runHook("terminal.create.before", { request: terminal() }),
+    advance,
+    PROVIDERS_POLL_MS,
+    PROVIDERS_LOADING_MS * 2,
+  );
+  assert.ok(!out.ok && (out.error as Error).message === SETUP_NOT_COMPLETE, String(!out.ok && out.error));
+  assert.ok(
+    logs.includes("terminal.create.before: setup is not complete, nothing starts: agentTools (agentToolsLoading)"),
+    logs.join(" | "),
+  );
+});
+
+test("LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for it", async (t) => {
+  const { h } = start(
+    t,
+    { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
+    {
+      infisicalUrl: "http://infisical.example.com",
+      proxyUrl: "",
+      onFailure: "block",
+    },
+  );
+  const lines = await setupAnswer(h);
+  const of = (check: string) => lines.find((l) => l.check === check);
+  assert.deepEqual([of("infisical")?.reason, of("infisical")?.closes], ["infisicalNotSetUp", false]);
+  assert.deepEqual([of("proxy")?.reason, of("proxy")?.closes], ["proxyNotSetUp", false]);
+  assert.equal(await h.runHook("agent.open.before", { request: openRequest() }), undefined, "the start goes on");
 });

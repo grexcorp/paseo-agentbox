@@ -41,7 +41,10 @@ tools (with a starter or in built-in mode), and in built-in mode while Podman is
 4.2.0, or the image is missing and cannot be built. On a host with a starter and a box command it closes nothing.
 The tab's Infisical line says it closes starts only where *Block on failure* then refuses one (a failed read of
 Infisical), never for a connection that is not set up. Every hook's session is held to the hook's own bound, after the
-setup check too.
+setup check too. While the only line that closes is a provider still loading in Paseo's snapshot with the agent tools
+on (`agentToolsLoading`), the start reads again every `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` and goes on
+once Paseo finds it not installed; still loading then, it is refused and the log names `agentTools
+(agentToolsLoading)`. An Infisical URL the plugin refuses counts as not set up in the tab.
 
 **Test:**
 
@@ -51,7 +54,11 @@ setup check too.
   begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
   setup checklist refuses every start, with a box command too", "LW2: with a starter, the setup checklist refuses
   every start while a provider behind the wrap gets Paseo's agent tools", "LW2: with block on failure the setup tab
-  says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses"
+  says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses",
+  "LW2: while a provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo
+  then cannot start no longer counts", "LW2: a provider with Paseo's agent tools on that is still loading after the
+  wait closes the start, and the log names loading", "LW2: an Infisical URL the plugin refuses counts as not set up in
+  the setup tab, so no line is green or closes for it"
   (`test/launch-wrap.test.ts`)
 - "the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy"
   (`test/setup-checklist.test.ts`)

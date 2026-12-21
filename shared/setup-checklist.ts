@@ -93,6 +93,8 @@ export const SETUP_SENTENCES = Object.freeze({
   agentToolsOff: "No provider behind the wrap gets Paseo's agent tools.",
   agentToolsOn: "A provider behind the wrap gets Paseo's agent tools: turn them off in Paseo's config.json.",
   agentToolsUnknown: "Paseo's settings could not be read.",
+  agentToolsLoading:
+    "Paseo is still looking for a provider that would get its agent tools: turn them off in Paseo's config.json, or wait.",
   adminGroupNone: "The daemon user is in no admin group.",
   adminGroupMember: `The daemon user is in an admin group (${orList(ADMIN_GROUPS)}).`,
   adminGroupUnknown: "The daemon user's groups could not be read.",
