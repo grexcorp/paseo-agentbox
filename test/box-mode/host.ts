@@ -225,7 +225,8 @@ export function prepareHost(name: string): Host {
       // Outside PASEO_HOME, in a data root, as setup requires.
       worktrees: { root: join(projects, "worktrees") },
       pluginsEnabled: true,
-      plugins: { unguard: { source: "directory", path: unguard } },
+      // Required, so an agent's start waits for it after the daemon's start rather than skip it.
+      plugins: { unguard: { source: "directory", path: unguard, required: true } },
       // The stand-in agent (fake-acp-agent.mjs), a provider setup changes like any other.
       agents: {
         providers: {
