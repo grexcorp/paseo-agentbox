@@ -68,7 +68,6 @@ export function setupView(answer: Known<SetupResult>, building: boolean, setting
     title: SETUP_TITLES[line.check],
     sentence: [
       SETUP_SENTENCES[line.reason],
-      ...(line.provider === undefined ? [] : [words.provider(line.provider)]),
       ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
     ].join(" "),
     pill: { tone: TONES[line.light], label: line.closes ? words.closes : SETUP_LIGHT_WORDS[line.light] },
@@ -119,7 +118,7 @@ export function boxModeDialog(unit: string | null): BoxModeDialog {
   const words = BOX_TEXTS.setup.boxMode;
   return {
     title: words.title,
-    paragraphs: [words.what, words.restart, ...(unit === null ? [] : [words.stops(unit)]), words.back],
+    paragraphs: [words.what, words.providers, words.restart, ...(unit === null ? [] : [words.stops(unit)]), words.back],
     back: { label: words.backLink, href: BOX_MODE_BACK_URL },
     confirm: words.confirm,
   };

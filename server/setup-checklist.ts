@@ -4,7 +4,6 @@ import {
   LEAST_NOSYMFOLLOW,
   LEAST_PODMAN,
   LEAST_SETPRIV,
-  SETUP_PROVIDER_MAX,
   SETUP_VARIABLE,
   SETUP_CHECKS,
   type SetupLight,
@@ -64,17 +63,7 @@ export interface KernelFacts {
 
 /** The first value box mode's setup lacks on this host (`server/box-mode-setup.ts`, `setupPlan`). */
 export type BoxModeMissing =
-  | "plugin"
-  | "unit"
-  | "runtimeDir"
-  | "systemdRun"
-  | "paseo"
-  | "roots"
-  | "boxHomes"
-  | "providers"
-  | "provider"
-  | "ownFile"
-  | "previewBase";
+  "plugin" | "unit" | "runtimeDir" | "systemdRun" | "paseo" | "roots" | "boxHomes" | "ownFile" | "previewBase";
 
 /** The setup's own unit: running, failed (and not yet reset), or neither. */
 export type SetupUnitState = "running" | "failed" | null;
@@ -86,8 +75,6 @@ export type BoxModeFacts =
       on: false;
       kernel: KernelFacts;
       missing: BoxModeMissing | null;
-      /** With `missing` "provider": the ID of the provider the setup does not take. */
-      provider: string | null;
       /** With `missing` "ownFile" or "previewBase": the daemon variable whose value box mode does not take. */
       variable: string | null;
       unit: SetupUnitState;
@@ -207,8 +194,6 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
   paseo: "boxModeNoPaseo",
   roots: "boxModeNoRoots",
   boxHomes: "boxModeNoBoxHomes",
-  providers: "boxModeNoProviders",
-  provider: "boxModeUnknownProvider",
   ownFile: "boxModeOwnFileRefused",
   previewBase: "boxModePreviewBaseRefused",
 });
@@ -283,9 +268,6 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
   );
   lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
   const boxMode = setupLine("boxMode", judgeBoxMode(facts.boxMode), false);
-  const unknown = !facts.boxMode.on && boxMode.reason === "boxModeUnknownProvider" ? facts.boxMode.provider : null;
-  // Named as far as the line's field holds it; an empty ID is not named.
-  const named = unknown?.slice(0, SETUP_PROVIDER_MAX) ?? "";
   // The variable is named only on its own reason, and only when its name fits the line's field.
   const variable = !facts.boxMode.on && VARIABLE_REASONS.includes(boxMode.reason) ? facts.boxMode.variable : null;
   const nameable = variable !== null && SETUP_VARIABLE.test(variable);
@@ -293,7 +275,6 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
   const stops = !facts.boxMode.on && BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
   lines.push({
     ...boxMode,
-    ...(named === "" ? {} : { provider: named }),
     ...(nameable ? { variable } : {}),
     ...(stops === null ? {} : { daemonUnit: stops }),
   });

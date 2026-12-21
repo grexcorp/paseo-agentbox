@@ -212,12 +212,9 @@ const factsArb = fc.record<SetupFacts>({
         "paseo",
         "roots",
         "boxHomes",
-        "providers",
-        "provider",
         "ownFile",
         "previewBase",
       ),
-      provider: fc.option(fc.constantFrom("opencode", "acp:my agent"), { nil: null }),
       variable: fc.option(fc.constantFrom("AGENTBOX_BOX_CONTAINERFILE", "AGENTBOX_PREVIEW_BASE"), { nil: null }),
       unit: fc.constantFrom<SetupUnitState>(null, "running", "failed"),
       daemonUnit: fc.option(fc.constantFrom("paseo.service", "pm2-u.service"), { nil: null }),
@@ -379,7 +376,6 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   on: false,
   kernel: KERNEL_READY,
   missing: null,
-  provider: null,
   variable: null,
   unit: null,
   daemonUnit: "paseo.service",
@@ -426,8 +422,6 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     paseo: /paseo is not on the daemon's PATH/,
     roots: new RegExp(BOX_MODE_ROOTS_VAR),
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
-    providers: /provider list/,
-    provider: /provider Paseo can start/,
     ownFile: /own file or a rules folder .* not an absolute path a box can mount/,
     previewBase: /preview base box mode does not take/,
   };
@@ -439,19 +433,8 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
   }
   assert.equal(
     new Set(Object.keys(vars).map((m) => judgeBoxMode(off({ missing: m as BoxModeMissing })).reason)).size,
-    11,
+    9,
   );
-});
-
-test("box mode: a provider whose ID the setup does not take is yellow, names it on the line only, and offers no button", () => {
-  const facts = off({ missing: "provider", provider: "acp:my agent" });
-  assert.deepEqual(judgeBoxMode(facts), { light: "yellow", reason: "boxModeUnknownProvider" });
-  assert.ok(!boxModeOffered(facts));
-  const line = setupLines({ ...readyHost(), boxMode: facts }).find((l) => l.check === "boxMode");
-  assert.equal(line?.provider, "acp:my agent");
-  // The report keeps to the fixed words: the provider's ID is not in it.
-  assert.doesNotMatch(setupReport(setupLines({ ...readyHost(), boxMode: facts }), "2.0.0"), /acp:my agent/);
-  assert.equal(judgeBoxMode(off({ missing: "providers" })).reason, "boxModeNoProviders");
 });
 
 test("B106: a variable whose value box mode does not take is yellow, names the variable on the line only, and offers no button", () => {

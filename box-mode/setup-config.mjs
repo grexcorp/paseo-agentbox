@@ -59,8 +59,7 @@ function parse(argv) {
       if (!BOX_MODE_PROVIDERS.includes(value))
         refuse(`box mode runs only the providers ${BOX_MODE_PROVIDERS.join(" and ")}, not ${value}`);
       given.providers.push(value);
-    }
-    else if (["--home", "--state", "--creds", "--guard"].includes(flag)) given[flag.slice(2)] = value;
+    } else if (["--home", "--state", "--creds", "--guard"].includes(flag)) given[flag.slice(2)] = value;
     else refuse(`setup-config.mjs does not know ${flag}`);
   }
   const needs = { check: ["home"], on: ["home", "state", "creds", "guard"] }[how];
@@ -126,7 +125,9 @@ function read(given) {
       );
     // The entry as `on` writes it must be of the form Paseo takes, else Paseo drops it and runs its default command.
     if (!fitsOverride({ ...(isObject(providers[id]) ? providers[id] : {}), command }))
-      refuse(`the entry of the provider ${id} in Paseo's config is not of the form Paseo reads; fix agents.providers.${id}`);
+      refuse(
+        `the entry of the provider ${id} in Paseo's config is not of the form Paseo reads; fix agents.providers.${id}`,
+      );
     commands[id] = command;
   }
   const settings = readObject(settingsPath, undefined);

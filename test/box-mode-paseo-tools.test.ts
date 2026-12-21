@@ -11,11 +11,7 @@ import { PASEO_PROVIDERS } from "../box-mode/providers.mjs";
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "paseo-tools.mjs");
 const WRAP = ["/usr/local/bin/box-enter", "--wrap", "--", "claude"];
 
-function check(
-  config: string | null,
-  at: (dir: string) => string = (dir) => join(dir, "config.json"),
-  guard?: string,
-) {
+function check(config: string | null, at: (dir: string) => string = (dir) => join(dir, "config.json"), guard?: string) {
   const dir = mkdtempSync(join(tmpdir(), "b80-paseo-tools-"));
   const path = at(dir);
   if (config !== null) writeFileSync(path, config);

@@ -76,7 +76,10 @@ test("BM33: any other provider in config.json that is on is refused, its guard o
     null,
   ])
     assert.equal(unguardedProvider({ ...off, mine: entry }, GUARD), "mine", JSON.stringify(entry));
-  assert.equal(unguardedProvider({ ...off, mine: { extends: "acp", command: ["x"], enabled: false } }, GUARD), undefined);
+  assert.equal(
+    unguardedProvider({ ...off, mine: { extends: "acp", command: ["x"], enabled: false } }, GUARD),
+    undefined,
+  );
 });
 
 test("BM33: an entry turned off counts only when Paseo takes it as it stands, so keeps its enabled: never looser than Paseo's schema", async () => {
