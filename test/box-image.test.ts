@@ -13,7 +13,7 @@ import { createPlugin } from "../server/plugin";
 import { IMAGE_JOB_FAILURES } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { boxesRpc } from "../shared/rpc";
-import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
+import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
@@ -177,17 +177,6 @@ test("B28: a second build while one runs is busy; without Podman the image line 
   assert.deepEqual(absent.logs, ["box image: build: failed (podman is not on the PATH)"]);
 });
 
-test("B28: with a box command set, the image comes from the host: no image line, no build, Podman never runs", async () => {
-  const dir = runDir();
-  const { image, logs } = parts({ ...env(dir), AGENTBOX_BOX_COMMAND: boxFixture("box-act.mjs") });
-  assert.equal(await image.read(), null);
-  assert.deepEqual(image.build(), { ok: false, reason: "unavailable" });
-  await image.settled();
-  assert.equal(image.job(), null);
-  assert.deepEqual(runs(dir), []);
-  assert.deepEqual(logs, []);
-});
-
 test("B28: through the plugin, the boxes answer carries the image line and the build call starts the job", async () => {
   const dir = runDir();
   const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
@@ -205,17 +194,4 @@ test("B28: through the plugin, the boxes answer carries the image line and the b
   assert.equal((await read()).image?.present, true);
   assert.equal(readFileSync(join(h.dir, "data", "box-image", "Containerfile"), "utf8"), CONTAINERFILE);
   await stop();
-
-  // With a box command, the answer has no image line.
-  const h2 = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
-  const stop2 = createPlugin(h2.server, {
-    hostId: "testhost-1234",
-    daemonEnv: { ...env(dir), AGENTBOX_BOX_COMMAND: boxFixture("box-act.mjs") },
-    log: boundChecked(() => undefined),
-    dataDir: join(h2.dir, "data"),
-    time: manualClock().clock,
-  });
-  assert.equal(boxesRpc.output.parse(await h2.rpc("agentbox.boxes", {})).image, null);
-  assert.deepEqual(await h2.rpc("agentbox.boxes.image.build", {}), { ok: false, reason: "unavailable" });
-  await stop2();
 });

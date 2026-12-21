@@ -27,7 +27,7 @@ check found, without a shell, with only the box command's variables and the name
 
 **Covered by:**
 
-- "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: the box command", "a child
+- "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Podman", "a child
   gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Paseo's CLI", "after a stop or the
   time limit the run's pipes are released, also when a setsid helper holds them", "server/child-run.ts hands out a
   run's result and a cancel, nothing that starts a process", "a child that runs past its deadline ends at it, not

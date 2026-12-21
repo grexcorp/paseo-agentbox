@@ -73,7 +73,7 @@ program's `NODE_OPTIONS`, whatever the plugin hands on, so that a Node program r
 **Test:**
 
 - "B4: the box command's environment holds only the allowed variables, and only those set"
-- "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: the box command"
+- "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Podman"
   (`test/child-run.test.ts`)
 - "B4: the box command gets exactly ls --json and profiles --json, no shell, the root folder and only the allowed
   variables"
@@ -489,11 +489,11 @@ that cannot be read or makes no sense refuses every program with the reason for 
   once; once repaired the next read lists" (`test/box-source.test.ts`)
 - "B26: an action of a box command whose file or folder is unsafe fails as could not start, starts nothing, and logs
   its path and why once; once repaired it runs" (`test/box-actions.test.ts`)
-- "B26: a stop that begins while the program check runs starts nothing: the box command", "B26: a stop that begins
+- "B26: a stop that begins while the program check runs starts nothing: Podman", "B26: a stop that begins
   while the program check runs starts nothing: Paseo's CLI", "B26: a cancel while the program check runs ends the run
   with nothing started" (`test/child-run.test.ts`)
 - "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
-  PATH, as its argv[0]: the box command's form and Paseo's CLI's" (`test/child-run.test.ts`)
+  PATH, as its argv[0]: an absolute path and a name on the PATH" (`test/child-run.test.ts`)
 
 The tests start the box fixtures and the stand-in for Paseo's CLI from copies in a fresh temp folder
 (`test/box-fixtures.ts`), since a checkout can lie in a folder group or others may write.
@@ -571,7 +571,6 @@ whether the own image exists, its hint adds that this computer's additions are i
   output"
 - "B28: a second build while one runs is busy; without Podman the image line is null and a build fails as could not
   start"
-- "B28: with a box command set, the image comes from the host: no image line, no build, Podman never runs"
 - "B28: through the plugin, the boxes answer carries the image line and the build call starts the job"
 - "B28: the image line shows only in built-in mode with a list, says whether this version's image is built, and offers
   the build" (`test/boxes.view.test.ts`)
