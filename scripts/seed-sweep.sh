@@ -4,6 +4,7 @@
 # failures new seeds find show in one run. Locally the full output goes to tmp/seed-sweep-<seed>.txt; in CI (CI set)
 # to the log, with a notice naming the seed, and the round goes to each failing test's annotation
 # (scripts/gh-annotations.mjs, through SEED_SWEEP_ROUND). Usage: scripts/seed-sweep.sh [rounds, default 3]
+# The default is for a local run; the stress job passes its own number (.github/workflows/ci.yml, job `stress`).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p tmp
