@@ -62,7 +62,7 @@ whole TypeScript program slows the work it times even in CPU time (shared cache 
 The Connections model, list and map stand in one (N1, N4, N10, N11); the model makes the accounts' cards once, not
 per project (`claudeProjectViews` in `client/boxes-view.ts`); the views that do not yet are open below.
 The Boxes tab finds a project's box, a row's group and a row's job through a map made once per view (`boxesForProjects`
-in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `jobsByName` in `client/boxes-view.ts`) and stands in one
+in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`) and stands in one
 too (B10).
 The catalog from Infisical holds at most `MAX_CATALOG` services (`shared/rpc.ts`): `listServices` fails a read past it
 before any work on its services, never cutting it (A10), and the conflict check of an assignment checks each service

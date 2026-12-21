@@ -135,8 +135,8 @@ Without a box overview (`available` false, or the call failed) the tab shows one
 with one, each project shows its box or why it has none, and every box no project maps to is listed apart.
 The view finds a project's box, a row's group and a row's job through a map made once per view, never by a walk over
 the boxes, the groups or the jobs per row, so its work is linear in the projects, which Paseo does not cap
-(`boxesForProjects` in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `jobsByName` and `sectionsOf` in
-`client/boxes-view.ts`).
+(`boxesForProjects` in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`,
+`sectionsOf` in `client/boxes-view.ts`).
 
 **Test:**
 

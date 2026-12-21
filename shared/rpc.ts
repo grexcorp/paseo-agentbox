@@ -158,7 +158,6 @@ export const credentialsStatusSchema = z.object({
   /** The settings name other files; the form then writes nothing. */
   setByHand: z.boolean(),
 });
-export type CredentialsStatus = z.output<typeof credentialsStatusSchema>;
 
 export const credentialsRpc = defineRpc({
   name: "agentbox.credentials",

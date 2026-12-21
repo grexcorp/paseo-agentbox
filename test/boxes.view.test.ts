@@ -1826,8 +1826,8 @@ test("without a box overview the groups button stays in the top line, as Move st
  * project, so half the projects find no box and the boxes past the projects are "Other boxes" rows no project maps to;
  * each job's name is a box's, the first of a name at the end of the list. Shared keys and duplicates: every tenth
  * project shares its folder with the one before (`folders`), every tenth box is listed twice (`namesTwice`, the rows
- * keyed by `boxRowKey`), and every job name comes twice (`jobsByName` keeps the first). Chains do not apply: no entry
- * refers to another.
+ * keyed by `boxRowKey`), and every job name comes twice (`boxStates` in `client/box-state.ts` keeps the first).
+ * Chains do not apply: no entry refers to another.
  *
  * B10 keeps a budget in milliseconds rather than a bound on growth (`linearOnLongList`): a row is several microseconds
  * of work, a walk per row over the boxes, the jobs or the projects a cheap comparison per entry, so from 1000 to 10000

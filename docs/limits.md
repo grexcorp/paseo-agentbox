@@ -107,6 +107,14 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   trusted worktree and follows a link at the source, so a link to a host file puts that file's content into the
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
   same way. In box mode no link on a data root is followed (`nosymfollow`), so nothing outside is copied.
+- Forge lookups. To find a project's forge, Paseo runs `ssh -G <host>` with the host taken from the project's remote
+  URL, and `gh` or `tea` in the project folder, all on the host as the daemon user and outside the git wrapper (only
+  the `git` that `gh` starts itself goes through it). `ssh -G` reads the daemon user's SSH configuration and prints
+  what it resolves for that host; it connects nowhere and runs no `ProxyCommand` or `LocalCommand`. A host that
+  starts with `-` is taken as an option and leaves no destination, so ssh stops with its usage text; `Include` and
+  `Match` are refused as `-o` options, and a host with shell characters is refused (checked with OpenSSH 10.0p2).
+  `gh` and `tea` read their own login from the daemon user's home and call the forge's API with it. This counts as a
+  limit, not a hole: an agent picks the host name these programs see, not what they run.
 
 Paseo's agent tools (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others) reach every agent on
 the host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<id>.paseoTools.enabled`) or for the
