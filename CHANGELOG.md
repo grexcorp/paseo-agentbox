@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Box mode from the app: the setup checklist has a line *Box mode*. It is green in box mode, red while the kernel
+  lacks a feature box mode needs (naming it), and otherwise offers *Set Up Box Mode…*, which asks first and then
+  starts `box-mode/setup.sh on` in a systemd user unit of its own. The setup's arguments come only from the daemon's
+  environment (`AGENT_VAULT_BOX_STARTER`, `AGENT_VAULT_BOX_MODE_ROOTS`, `AGENT_VAULT_BOX_MODE_BOX_HOMES`) and its own
+  process, never from settings; a missing one is named in the line (Setup, "Box mode: set up from the app").
 - Built-in boxes: the host's admin can add packages and the agents' rules to every built-in box, named only in the
   daemon's environment (in box mode as the starter's arguments): `AGENT_VAULT_BOX_CONTAINERFILE` builds a second
   image on the plugin's, `AGENT_VAULT_BOX_CLAUDE_SETTINGS` and `AGENT_VAULT_BOX_CODEX_REQUIREMENTS` are mounted

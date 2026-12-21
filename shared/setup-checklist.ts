@@ -19,6 +19,7 @@ export const SETUP_CHECKS = [
   "agentTools",
   "adminGroup",
   "gitIdentity",
+  "boxMode",
 ] as const;
 export type SetupCheck = (typeof SETUP_CHECKS)[number];
 
@@ -36,6 +37,7 @@ export const SETUP_TITLES: Readonly<Record<SetupCheck, string>> = Object.freeze(
   agentTools: "Paseo's agent tools off",
   adminGroup: "Daemon user without admin group",
   gitIdentity: "Git identity",
+  boxMode: "Box mode",
 });
 
 /** Each check's one topic of "Recommended hardening" (docs/hardening.md): the anchor, without `#`. */
@@ -48,6 +50,7 @@ export const SETUP_ANCHORS: Readonly<Record<SetupCheck, string>> = Object.freeze
   agentTools: "simple-agent-tools-off",
   adminGroup: "simple-own-user-or-vm",
   gitIdentity: "standard-git-identity",
+  boxMode: "simple-box-mode",
 });
 
 /** Where the page lies; the tab links each line to its anchor there. */
@@ -63,6 +66,25 @@ export const LEAST_PODMAN = Object.freeze([4, 2, 0] as const);
 
 /** The groups that give the daemon user root on most systems. */
 export const ADMIN_GROUPS = Object.freeze(["sudo", "wheel", "admin"] as const);
+
+/*
+ * Box mode (docs/setup.md, "Box mode: set up from the app"): the line's button starts `box-mode/setup.sh on` with
+ * arguments only from the daemon's environment, which the admin writes into the daemon's unit, and from facts of the
+ * daemon's own process (`server/box-mode-setup.ts`); never from settings.
+ */
+
+/** The daemon variable naming box mode's data roots for the setup, separated by `:`. */
+export const BOX_MODE_ROOTS_VAR = "AGENT_VAULT_BOX_MODE_ROOTS";
+/** The daemon variable naming the box homes' folder for the setup, one of the data roots or beside them. */
+export const BOX_MODE_BOX_HOMES_VAR = "AGENT_VAULT_BOX_MODE_BOX_HOMES";
+/** The daemon variable naming the way into the box (`server/launch-wrap.ts`, `BOX_STARTER_VAR`). */
+export const BOX_MODE_STARTER_VAR = "AGENT_VAULT_BOX_STARTER";
+/** The systemd user unit the setup runs in, apart from the daemon's own, so stopping the daemon does not end it. */
+export const BOX_MODE_SETUP_UNIT = "agent-vault-box-mode-setup.service";
+/** The least util-linux whose `setpriv` sets up Landlock (box-mode/checks.sh, `kernel_ready`). */
+export const LEAST_SETPRIV = Object.freeze([2, 40] as const);
+/** The least Linux with `nosymfollow` mounts. */
+export const LEAST_NOSYMFOLLOW = Object.freeze([5, 10] as const);
 
 /** "a, b or c". */
 const orList = (words: readonly string[]) =>
@@ -100,8 +122,31 @@ export const SETUP_SENTENCES = Object.freeze({
   adminGroupUnknown: "The daemon user's groups could not be read.",
   gitIdentityReady: "The daemon user has a Git name and e-mail for the boxes.",
   gitIdentityMissing: "The daemon user has no Git name or e-mail: commits in boxes carry none.",
+  boxModeOn: "Paseo runs in box mode. Learn More says how to go back.",
+  boxModeOff: "Paseo does not run in box mode. Set it up here: the daemon restarts once.",
+  boxModeSettingUp: "Box mode is being set up: the daemon restarts, then the app connects again.",
+  boxModeFailed: `The last box mode setup did not finish, and Paseo runs as before; journalctl --user -u ${BOX_MODE_SETUP_UNIT} says why.`,
+  boxModeSetpriv: `Box mode needs setpriv from util-linux ${LEAST_SETPRIV.join(".")} or later.`,
+  boxModeLandlock: "Box mode needs Landlock in the kernel.",
+  boxModeLandlockAbi: "Box mode needs Landlock ABI 2 or later (Linux 5.19).",
+  boxModeUserNamespaces: "Box mode needs user namespaces (user.max_user_namespaces is 0).",
+  boxModeNosymfollow: `Box mode needs nosymfollow mounts (Linux ${LEAST_NOSYMFOLLOW.join(".")} or later).`,
+  boxModeNoPlugin: "Paseo's config names no folder of this plugin with its box mode setup, so it can't start here.",
+  boxModeNoUnit: "The daemon does not run as a systemd user service, so box mode setup can't start here.",
+  boxModeNoRuntimeDir: "XDG_RUNTIME_DIR is not set for the daemon, so box mode setup can't start here.",
+  boxModeNoSystemdRun: "systemd-run is not on the daemon's PATH, so box mode setup can't start here.",
+  boxModeNoPaseo: "paseo is not on the daemon's PATH, so box mode setup can't start here.",
+  boxModeNoStarter: `Set ${BOX_MODE_STARTER_VAR} (the way into the box) in the daemon's unit to set up box mode here.`,
+  boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
+  boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
 });
 export type SetupReason = keyof typeof SETUP_SENTENCES;
+
+/**
+ * The reasons of the box mode line that come with its button *Set Up Box Mode…*: off with everything there, or the
+ * last setup failed. The tab shows the button by them, and the daemon starts the setup only on them.
+ */
+export const BOX_MODE_OFFERED: readonly SetupReason[] = Object.freeze(["boxModeOff", "boxModeFailed"]);
 const SETUP_REASONS = Object.keys(SETUP_SENTENCES) as [SetupReason, ...SetupReason[]];
 
 /** One line as the daemon answers it: `closes` when its red closes every start. */

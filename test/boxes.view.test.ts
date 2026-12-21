@@ -75,8 +75,9 @@ import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { sourcesIn } from "./sources";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
-import { setupView } from "../client/setup-view";
+import { BOX_MODE_BACK_URL, boxModeDialog, setupView } from "../client/setup-view";
 import {
+  BOX_MODE_OFFERED,
   HARDENING_PAGE_URL,
   SETUP_ANCHORS,
   SETUP_SENTENCES,
@@ -86,7 +87,7 @@ import {
   type SetupLine,
   type SetupReason,
 } from "../shared/setup-checklist";
-import { PLUGIN_VERSION } from "../shared/plugin-version";
+import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
 const CHECKED = NOW - 60_000;
@@ -2470,6 +2471,7 @@ const setupLine = (check: SetupCheck, light: SetupLine["light"], reason: SetupRe
   closes,
 });
 const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", value: { lines } });
+const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
 test("the setup checklist: still read or not readable says so with no lines and no report", () => {
   const T = BOX_TEXTS.setup;
@@ -2498,6 +2500,7 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
     pill: { tone: "success", label: "OK" },
     link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.wrap}`,
     build: null,
+    setUpBoxMode: null,
   });
   assert.equal(view.report, setupReport(green, PLUGIN_VERSION));
 
@@ -2525,4 +2528,42 @@ test("the setup checklist: the image line has the build button while the image i
   assert.equal(imageRow("imageNotBuildable", "red"), null);
   const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), true);
   assert.equal(others.rows[0]?.build, null, "a build under way gives no other line a button");
+});
+
+test("the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no other line has it", () => {
+  const B = BOX_TEXTS.setup.boxMode;
+  const row = (reason: SetupReason, light: SetupLine["light"], settingUp = false) =>
+    setupView(setupRead([setupLine("boxMode", light, reason)]), false, settingUp).rows[0];
+  assert.deepEqual(row("boxModeOff", "yellow")?.setUpBoxMode, { label: B.button, disabled: false });
+  assert.deepEqual(row("boxModeFailed", "yellow")?.setUpBoxMode, { label: B.button, disabled: false });
+  assert.deepEqual(row("boxModeOff", "yellow", true)?.setUpBoxMode, { label: B.busyButton, disabled: true });
+  for (const reason of SETUP_REASONS_BOX_MODE.filter((r) => !BOX_MODE_OFFERED.includes(r)))
+    assert.equal(row(reason, "yellow")?.setUpBoxMode, null, reason);
+  // A kernel feature missing: red, the sentence says which, no button.
+  const red = row("boxModeLandlock", "red");
+  assert.deepEqual(
+    [red?.pill, red?.sentence, red?.setUpBoxMode],
+    [{ tone: "danger", label: "Not ready" }, SETUP_SENTENCES.boxModeLandlock, null],
+  );
+  // In box mode: green, no button, the way back only as the line's link to the docs.
+  const on = row("boxModeOn", "green");
+  assert.deepEqual(
+    [on?.pill, on?.setUpBoxMode, on?.link],
+    [{ tone: "success", label: "OK" }, null, `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}`],
+  );
+  const others = setupView(setupRead([setupLine("image", "yellow", "imageMissing")]), false, true);
+  assert.equal(others.rows[0]?.setUpBoxMode, null, "a setup under way gives no other line its button");
+});
+
+test("the box mode dialog says what box mode is, that Paseo restarts, and links how to go back", () => {
+  const B = BOX_TEXTS.setup.boxMode;
+  const dialog = boxModeDialog();
+  assert.equal(dialog.title, B.title);
+  assert.deepEqual(dialog.paragraphs, [B.what, B.restart, B.back]);
+  assert.match(B.restart, /stops Paseo/);
+  assert.match(B.restart, /starts Paseo again/);
+  assert.match(B.restart, /puts everything back/);
+  assert.deepEqual(dialog.back, { label: B.backLink, href: BOX_MODE_BACK_URL });
+  assert.equal(BOX_MODE_BACK_URL, `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`);
+  assert.equal(dialog.confirm, B.confirm);
 });

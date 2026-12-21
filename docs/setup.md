@@ -353,7 +353,8 @@ The *Boxes* tab opens with the checklist *Setup*, under its summary line: one li
 sentence and a link to its topic of [Recommended hardening](hardening.md#standard). It only reads; it never changes
 the host. The lines: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0
 or later), the box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off (with a
-starter or in built-in mode), the daemon user without admin group, and the Git identity. Podman, the image and the
+starter or in built-in mode), the daemon user without admin group, the Git identity, and box mode (with the button
+*Set Up Box Mode…*, [Box mode: set up from the app](#box-mode-set-up-from-the-app)). Podman, the image and the
 Git identity have a line in built-in mode only: with a starter or a box command the box is the host's. A provider counts in
 these lines while Paseo may start it: enabled and its program found (Paseo lists claude, codex, copilot, opencode and
 pi as enabled until told otherwise, installed or not; one it reports `unavailable` counts as off). Right after the
@@ -368,7 +369,7 @@ close starts only with *Block on failure* on, through that setting as before, an
 refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
 up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
 lets starts go on without a session or without the CA. The admin group and the Git identity are yellow at most and
-close nothing. On a host with a starter and a box command, Podman, the image and the Git identity have no line, so the
+close nothing; box mode closes nothing either. On a host with a starter and a box command, Podman, the image and the Git identity have no line, so the
 checklist closes nothing there while Paseo can wrap and its agent tools are off.
 
 The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
@@ -710,6 +711,50 @@ as the boxes' user and drives every box, so the starter checks it before the dae
 reached without links, root's or yours, closed to group and others, and every folder above it too, and the boxes' user
 must be able to run it. Otherwise it prints one sentence, exits 78 and starts nothing (invariant BM20). The plugin
 checks it again before each call, as outside box mode.
+
+## Box mode: set up from the app
+
+The checklist's line *Box mode* shows whether the daemon runs in box mode and, while it does not, whether this host can
+take it, without a step on the command line:
+
+- **Green** in box mode. The way back is `off` ([below](#box-mode-set-up-and-back)); the line links to it through
+  [Recommended hardening](hardening.md#simple-box-mode).
+- **Red** while the kernel lacks a feature box mode needs: `setpriv` from util-linux 2.40 or later, Landlock, Landlock
+  ABI 2, user namespaces or `nosymfollow` (Linux 5.10). The sentence names the first one missing; there is no button
+  ([Limits](limits.md#box-mode-what-the-kernel-must-offer)).
+- **Yellow with *Set Up Box Mode…*** while everything the setup needs is there. The button asks first (what box mode
+  is, that Paseo restarts, how to go back), then starts `box-mode/setup.sh on`. While it runs the line says so; when
+  it failed, the line says so and offers the button again.
+- **Yellow without a button** while a value the setup needs is missing; the sentence names it.
+
+The button's request carries nothing. Every argument comes from the daemon's environment, which you write into the
+daemon's unit, and from the daemon's own process, never from the plugin's settings:
+
+| `setup.sh on` gets | From |
+| --- | --- |
+| `setup.sh` itself | the plugin's folder as Paseo's `config.json` names it (`plugins.agent-vault.path`), the folder Paseo loaded the plugin from |
+| `--home` | the daemon's `PASEO_HOME`, else Paseo's default `~/.paseo` |
+| `--root` | `AGENT_VAULT_BOX_MODE_ROOTS`, absolute paths separated by `:`; the box homes' folder is added when it is not among them |
+| `--box-homes` | `AGENT_VAULT_BOX_MODE_BOX_HOMES` |
+| `--paseo` | `paseo` on the daemon's `PATH` |
+| `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup` |
+| `--box-starter` | `AGENT_VAULT_BOX_STARTER` |
+| `--box-command`, `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements` | `AGENT_VAULT_BOX_COMMAND` and the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules), only when set |
+
+For example, in the daemon's unit:
+
+```ini
+[Service]
+Environment=AGENT_VAULT_BOX_STARTER=/usr/local/bin/box-enter
+Environment=AGENT_VAULT_BOX_MODE_ROOTS=/srv/projects:/srv/worktrees
+Environment=AGENT_VAULT_BOX_MODE_BOX_HOMES=/srv/box-homes
+```
+
+The setup runs in a systemd user unit of its own, `agent-vault-box-mode-setup.service`
+(`systemd-run --user`, with the daemon's `PATH`), so stopping the daemon's unit does not end it; `systemd-run` must be
+on the daemon's `PATH` and `XDG_RUNTIME_DIR` set. The unit's fixed name keeps a second setup from starting beside the
+first. Its output goes to your user journal: `journalctl --user -u agent-vault-box-mode-setup` says why a setup
+failed. The setup's own checks and refusals stay as below; the checklist shows only what it can know beforehand.
 
 ## Box mode: set up and back
 

@@ -255,3 +255,20 @@ export const setupRpc = defineRpc({
   output: z.object({ lines: cappedArray(setupLineSchema, SETUP_CHECKS.length) }),
 });
 export type SetupResult = z.output<typeof setupRpc.output>;
+
+/** Why *Set Up Box Mode…* did not start the setup: the line does not offer it now, or `systemd-run` failed. */
+export const BOX_MODE_SETUP_REFUSALS = ["notOffered", "failed"] as const;
+
+/**
+ * Starts box mode's setup (`server/box-mode-setup.ts`), sent only from the confirm of the box mode line's dialog, and
+ * answers once the setup's own unit runs; the daemon restarts in it. Takes nothing: every argument of the setup comes
+ * from the daemon's environment and its own process, never from a request or the settings.
+ */
+export const boxModeSetupRpc = defineRpc({
+  name: "agent-vault.setup.box-mode",
+  input: z.object({}).strict(),
+  output: z.discriminatedUnion("ok", [
+    z.object({ ok: z.literal(true) }),
+    z.object({ ok: z.literal(false), reason: z.enum(BOX_MODE_SETUP_REFUSALS) }),
+  ]),
+});

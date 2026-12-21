@@ -17,11 +17,20 @@ import {
   setupLines,
   startLines,
   versionAtLeast,
+  judgeBoxMode,
+  boxModeOffered,
+  type BoxModeFacts,
+  type BoxModeMissing,
   type HostMode,
+  type KernelFacts,
   type SetupFacts,
+  type SetupUnitState,
 } from "../server/setup-checklist";
 import {
   ADMIN_GROUPS,
+  BOX_MODE_BOX_HOMES_VAR,
+  BOX_MODE_ROOTS_VAR,
+  BOX_MODE_STARTER_VAR,
   LEAST_PODMAN,
   SETUP_ANCHORS,
   SETUP_CHECKS,
@@ -32,6 +41,7 @@ import {
 } from "../shared/setup-checklist";
 import { agentToolsConfig, groupNames, hostMode, providerFacts } from "../server/setup-facts";
 import { podmanInfo } from "../server/podman-boxes";
+import { BOX_STARTER_VAR } from "../server/launch-wrap";
 import { propertyOptions } from "./property";
 import { ROOT } from "./sources";
 
@@ -51,6 +61,7 @@ function readyHost(mode: HostMode): SetupFacts {
     groups: ["agent"],
     git: { name: true, email: true },
     blockOnFailure: false,
+    boxMode: { on: true },
   };
 }
 
@@ -126,8 +137,8 @@ test("admin group and Git identity are yellow at most", () => {
 test("the lines per mode: Podman, image and Git identity only built-in, agent tools only behind a wrap", () => {
   const checks = (mode: HostMode) => setupLines(readyHost(mode)).map((l) => l.check);
   assert.deepEqual(checks("builtIn"), [...SETUP_CHECKS]);
-  assert.deepEqual(checks("starter"), ["wrap", "infisical", "proxy", "agentTools", "adminGroup"]);
-  assert.deepEqual(checks("boxCommand"), ["wrap", "infisical", "proxy", "adminGroup"]);
+  assert.deepEqual(checks("starter"), ["wrap", "infisical", "proxy", "agentTools", "adminGroup", "boxMode"]);
+  assert.deepEqual(checks("boxCommand"), ["wrap", "infisical", "proxy", "adminGroup", "boxMode"]);
   for (const mode of ["builtIn", "starter", "boxCommand"] as const)
     assert.ok(
       setupLines(readyHost(mode)).every((l) => l.light === "green" && !l.closes),
@@ -198,6 +209,31 @@ const factsArb = fc.record<SetupFacts>({
   groups: fc.option(fc.subarray(["users", "sudo", "wheel", "admin", "docker"]), { nil: null }),
   git: fc.record({ name: fc.option(fc.boolean(), { nil: null }), email: fc.option(fc.boolean(), { nil: null }) }),
   blockOnFailure: fc.boolean(),
+  boxMode: fc.oneof(
+    fc.constant({ on: true as const }),
+    fc.record({
+      on: fc.constant(false as const),
+      kernel: fc.record({
+        setpriv: fc.option(fc.constantFrom("2.39.3", "2.40", "2.41.1"), { nil: null }),
+        landlock: fc.boolean(),
+        landlockRefer: fc.boolean(),
+        userNamespaces: fc.boolean(),
+        release: fc.constantFrom("5.4.0", "5.10.0", "6.12.22-amd64", ""),
+      }),
+      missing: fc.constantFrom<BoxModeMissing | null>(
+        null,
+        "plugin",
+        "unit",
+        "runtimeDir",
+        "systemdRun",
+        "paseo",
+        "starter",
+        "roots",
+        "boxHomes",
+      ),
+      unit: fc.constantFrom<SetupUnitState>(null, "running", "failed"),
+    }),
+  ),
 });
 
 test("only a red line closes; admin group and Git identity never; Podman and image only built-in; Infisical and proxy only with block on failure, where it refuses a start", () => {
@@ -206,6 +242,7 @@ test("only a red line closes; admin group and Git identity never; Podman and ima
       for (const l of setupLines(facts)) {
         if (l.closes) assert.equal(l.light, "red");
         if (l.check === "adminGroup" || l.check === "gitIdentity") assert.ok(l.light !== "red" && !l.closes);
+        if (l.check === "boxMode") assert.ok(!l.closes);
         if (l.check === "podman" || l.check === "image") assert.ok(!l.closes || facts.mode === "builtIn");
         if (l.check === "infisical")
           assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && facts.infisical.failed);
@@ -347,4 +384,78 @@ test("Paseo's agent tools: a provider still loading that would have them on is r
     providerFacts([{ provider: "copilot", status: "loading" }]).map((p) => p.loading),
     [true],
   );
+});
+
+/** A kernel with everything box mode needs. */
+const KERNEL_READY: KernelFacts = {
+  setpriv: "2.40.2",
+  landlock: true,
+  landlockRefer: true,
+  userNamespaces: true,
+  release: "6.12.22-amd64",
+};
+const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeFacts => ({
+  on: false,
+  kernel: KERNEL_READY,
+  missing: null,
+  unit: null,
+  ...over,
+});
+
+test("box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again", () => {
+  assert.deepEqual(judgeBoxMode({ on: true }), { light: "green", reason: "boxModeOn" });
+  assert.deepEqual(judgeBoxMode(off()), { light: "yellow", reason: "boxModeOff" });
+  assert.deepEqual(judgeBoxMode(off({ unit: "failed" })), { light: "yellow", reason: "boxModeFailed" });
+  assert.deepEqual(judgeBoxMode(off({ unit: "running" })), { light: "yellow", reason: "boxModeSettingUp" });
+  assert.ok(boxModeOffered(off()));
+  assert.ok(boxModeOffered(off({ unit: "failed" })));
+  assert.ok(!boxModeOffered({ on: true }));
+  assert.ok(!boxModeOffered(off({ unit: "running" })));
+});
+
+test("box mode: a kernel feature missing is red, names it, and offers no button", () => {
+  const cases: [Partial<KernelFacts>, string][] = [
+    [{ setpriv: null }, "boxModeSetpriv"],
+    [{ setpriv: "2.39.3" }, "boxModeSetpriv"],
+    [{ landlock: false }, "boxModeLandlock"],
+    [{ landlockRefer: false }, "boxModeLandlockAbi"],
+    [{ userNamespaces: false }, "boxModeUserNamespaces"],
+    [{ release: "5.4.0-150-generic" }, "boxModeNosymfollow"],
+    [{ release: "" }, "boxModeNosymfollow"],
+  ];
+  for (const [kernel, reason] of cases) {
+    const facts = off({ kernel: { ...KERNEL_READY, ...kernel } });
+    assert.deepEqual(judgeBoxMode(facts), { light: "red", reason }, JSON.stringify(kernel));
+    assert.ok(!boxModeOffered(facts));
+    assert.ok(!boxModeOffered(off({ kernel: { ...KERNEL_READY, ...kernel }, unit: "failed" })));
+  }
+  assert.equal(judgeBoxMode(off({ kernel: { ...KERNEL_READY, setpriv: "2.40" } })).light, "yellow");
+  assert.equal(judgeBoxMode(off({ kernel: { ...KERNEL_READY, release: "5.10.0" } })).light, "yellow");
+});
+
+test("box mode: a value the setup lacks is yellow, names its variable, and offers no button", () => {
+  const vars: Record<BoxModeMissing, RegExp | null> = {
+    plugin: null,
+    unit: null,
+    runtimeDir: /XDG_RUNTIME_DIR/,
+    systemdRun: /systemd-run/,
+    paseo: /paseo is not on the daemon's PATH/,
+    starter: new RegExp(BOX_STARTER_VAR),
+    roots: new RegExp(BOX_MODE_ROOTS_VAR),
+    boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
+  };
+  for (const [missing, names] of Object.entries(vars) as [BoxModeMissing, RegExp | null][]) {
+    const judged = judgeBoxMode(off({ missing }));
+    assert.equal(judged.light, "yellow", missing);
+    if (names !== null) assert.match(SETUP_SENTENCES[judged.reason], names, missing);
+    assert.ok(!boxModeOffered(off({ missing })), missing);
+  }
+  assert.equal(
+    new Set(Object.keys(vars).map((m) => judgeBoxMode(off({ missing: m as BoxModeMissing })).reason)).size,
+    8,
+  );
+});
+
+test("box mode: the shared starter variable is the launch wrap's", () => {
+  assert.equal(BOX_MODE_STARTER_VAR, BOX_STARTER_VAR);
 });

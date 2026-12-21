@@ -1,0 +1,247 @@
+import { readFile, stat } from "node:fs/promises";
+import { release } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
+import { logLine, outside, type LogText } from "./log-text";
+import { OWN_FILES } from "./own-files";
+import { paseoHomeOf } from "./paseo-worktrees";
+import { dataRoots } from "./podman-boxes";
+import { checkProgram } from "./program-check";
+import {
+  BOX_MODE_BOX_HOMES_VAR,
+  BOX_MODE_ROOTS_VAR,
+  BOX_MODE_SETUP_UNIT,
+  BOX_MODE_STARTER_VAR,
+} from "../shared/setup-checklist";
+import type { BoxModeFacts, BoxModeMissing, KernelFacts, SetupUnitState } from "./setup-checklist";
+import type { PaseoCalls } from "./stop";
+
+/*
+ * Box mode set up from the app (docs/setup.md, "Box mode: set up from the app"): the setup checklist's line *Box mode*
+ * reads its facts here, and its button starts `box-mode/setup.sh on` here. The arguments come only from the daemon's
+ * environment, which the admin writes into the daemon's unit, and from facts of the daemon's own process: the plugin's
+ * folder as Paseo loaded it, `PASEO_HOME`, `paseo` on the PATH and the daemon's unit from its cgroup. Never from the
+ * plugin's settings or a request: the button's request carries nothing. The setup runs in a systemd user unit of its
+ * own (`BOX_MODE_SETUP_UNIT`, through `systemd-run --user`), apart from the daemon's, so stopping the daemon's unit
+ * does not end it; the fixed unit name is also the lock against a second setup and the state the line shows.
+ */
+
+/** The plugin's ID in Paseo's config (`paseo-plugin.json`). */
+export const PLUGIN_ID = "agent-vault";
+
+/** The program the setup is: `box-mode/setup.sh` in the plugin's folder, run by `/bin/sh`. */
+export const SETUP_SHELL = "/bin/sh";
+const SETUP_SCRIPT = join("box-mode", "setup.sh");
+
+/** What `systemd-run` and `systemctl` get of the daemon's environment: the box command's list (PATH and the user bus). */
+const SYSTEMD_ENV = BOX_COMMAND_ENV;
+
+const SHORT_RUN: RunLimits = Object.freeze({ timeoutMs: 10_000, maxBytes: 16 * 1024, whenOver: "fail", stderr: false });
+
+/** The systemd user unit the daemon runs in, from `/proc/self/cgroup`'s text; null outside one. Pure. */
+export function daemonUnit(cgroup: string): string | null {
+  for (const line of cgroup.split("\n")) {
+    // cgroup v2 (`0::<path>`), or the systemd hierarchy of v1.
+    const match = /^(?:0::|\d+:name=systemd:)(\/.*)$/.exec(line.trim());
+    if (!match?.[1]) continue;
+    const parts = match[1].split("/");
+    const manager = parts.findIndex((part) => /^user@\d+\.service$/.test(part));
+    const unit = parts.at(-1) ?? "";
+    // The unit's name goes into setup.sh's state file: its characters only (setup.sh, `--old-unit`).
+    if (manager >= 0 && manager < parts.length - 1 && /^[A-Za-z0-9@._:-]+\.service$/.test(unit)) return unit;
+  }
+  return null;
+}
+
+/** What the setup's argv is made of, besides the daemon's environment. */
+export interface PlanFacts {
+  daemonEnv: NodeJS.ProcessEnv;
+  /** The plugin's folder as Paseo loaded it, with `box-mode/setup.sh` in it; null when not. */
+  pluginFolder: string | null;
+  /** `paseo` as found on the daemon's PATH; null when not. */
+  paseo: string | null;
+  /** The daemon's systemd user unit; null outside one. */
+  unit: string | null;
+  /** Whether `systemd-run` is on the daemon's PATH. */
+  systemdRun: boolean;
+  /** The box command the daemon names (`BoxCommand.program`), or null. */
+  boxCommand: string | null;
+}
+
+/** An absolute path from the daemon's variable `name`, or null when it is not set or not absolute. */
+function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
+  const value = daemonEnv[name];
+  return value && isAbsolute(value) ? value : null;
+}
+
+/**
+ * `systemd-run`'s argv for `setup.sh on` on this host, or the first value that is missing. Pure. The data roots are
+ * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the box command and the own files
+ * are passed on when the daemon names them, as box mode's starter takes them.
+ */
+export function setupPlan(facts: PlanFacts): { ok: true; argv: string[] } | { ok: false; missing: BoxModeMissing } {
+  const env = facts.daemonEnv;
+  if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
+  if (facts.unit === null) return { ok: false, missing: "unit" };
+  if (!absolute(env, "XDG_RUNTIME_DIR")) return { ok: false, missing: "runtimeDir" };
+  if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
+  if (facts.paseo === null) return { ok: false, missing: "paseo" };
+  const starter = absolute(env, BOX_MODE_STARTER_VAR);
+  if (starter === null) return { ok: false, missing: "starter" };
+  const roots = (env[BOX_MODE_ROOTS_VAR] ?? "").split(":").filter((root) => root !== "");
+  if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
+  const boxHomes = absolute(env, BOX_MODE_BOX_HOMES_VAR);
+  if (boxHomes === null) return { ok: false, missing: "boxHomes" };
+
+  const setup = ["on", "--home", paseoHomeOf(env)];
+  for (const root of roots.includes(boxHomes) ? roots : [...roots, boxHomes]) setup.push("--root", root);
+  setup.push("--box-homes", boxHomes, "--paseo", facts.paseo, "--old-unit", facts.unit, "--box-starter", starter);
+  if (facts.boxCommand !== null) setup.push("--box-command", facts.boxCommand);
+  const ownArgs = {
+    containerfile: "--box-containerfile",
+    claudeSettings: "--box-claude-settings",
+    codexRequirements: "--box-codex-requirements",
+  } as const;
+  for (const [file, arg] of Object.entries(ownArgs) as [keyof typeof ownArgs, string][]) {
+    const path = absolute(env, OWN_FILES[file].variable);
+    if (path !== null) setup.push(arg, path);
+  }
+  // No --collect: a failed setup's unit stays, so the line can say so until the next start resets it.
+  const argv = ["--user", `--unit=${BOX_MODE_SETUP_UNIT}`, "--quiet"];
+  // setup.sh looks for podman, node, systemctl and paseo on its PATH: the daemon's, not the user manager's.
+  if (env.PATH) argv.push(`--setenv=PATH=${env.PATH}`);
+  argv.push("--", SETUP_SHELL, join(facts.pluginFolder, SETUP_SCRIPT), ...setup);
+  return { ok: true, argv };
+}
+
+/** The setup unit's state from `systemctl show --property=ActiveState --value`'s output. Pure. */
+export function setupUnitState(activeState: string): SetupUnitState {
+  const state = activeState.trim();
+  if (state === "failed") return "failed";
+  return ["active", "activating", "deactivating", "reloading", "refreshing"].includes(state) ? "running" : null;
+}
+
+/** `setpriv --version`'s version number, or null. Pure. */
+export function setprivVersion(output: string): string | null {
+  return /^setpriv from util-linux (\d+\.\d+(?:\.\d+)?)/m.exec(output)?.[1] ?? null;
+}
+
+export interface BoxModeSetupOptions {
+  daemonEnv: NodeJS.ProcessEnv;
+  command: Pick<BoxCommand, "runHost" | "program">;
+  log: (line: LogText) => void;
+  /** The kernel's facts; read from the host by default. */
+  kernel?: () => Promise<KernelFacts>;
+  /** `/proc/self/cgroup`'s text; read by default. */
+  cgroup?: () => Promise<string>;
+}
+
+/** Why the button's request did not start the setup. */
+export type BoxModeStartRefusal = "notOffered" | "failed";
+
+/** The line's facts and the button's one action; never throws. */
+export class BoxModeSetup {
+  constructor(private readonly options: BoxModeSetupOptions) {}
+
+  /** In box mode: box mode's starter names its data roots to the daemon. */
+  get on(): boolean {
+    return dataRoots(this.options.daemonEnv).length > 0;
+  }
+
+  /** The line's facts: in box mode nothing more; else the kernel, what the setup would miss, and its unit's state. */
+  async facts(paseo: PaseoCalls): Promise<BoxModeFacts> {
+    if (this.on) return { on: true };
+    const [kernel, plan, unit] = await Promise.all([
+      (this.options.kernel ?? (() => this.kernel()))().catch(() => NO_KERNEL),
+      this.plan(paseo),
+      this.unitState(),
+    ]);
+    return { on: false, kernel, missing: plan.ok ? null : plan.missing, unit };
+  }
+
+  /**
+   * The button: starts the setup when the line offers it (`offered`, the line's own rule on facts read now), else
+   * refuses. A failed setup's unit is reset first, so its name is free again.
+   */
+  async start(paseo: PaseoCalls, offered: (facts: BoxModeFacts) => boolean): Promise<BoxModeStartRefusal | null> {
+    const facts = await this.facts(paseo);
+    if (!offered(facts)) return "notOffered";
+    const plan = await this.plan(paseo);
+    if (!plan.ok) return "notOffered";
+    const { command, log } = this.options;
+    if (!facts.on && facts.unit === "failed") {
+      await command.runHost("systemctl", ["--user", "reset-failed", BOX_MODE_SETUP_UNIT], SYSTEMD_ENV, SHORT_RUN);
+    }
+    const run = await command.runHost("systemd-run", plan.argv, SYSTEMD_ENV, SHORT_RUN);
+    if (!run.ok || run.code !== 0) {
+      log(logLine`box mode setup: could not start (${run.ok ? logLine`exit ${outside(run.code)}` : run.reason})`);
+      return "failed";
+    }
+    log(logLine`box mode setup: started in ${outside(BOX_MODE_SETUP_UNIT)}`);
+    return null;
+  }
+
+  private async plan(paseo: PaseoCalls) {
+    const { daemonEnv } = this.options;
+    const [pluginFolder, paseoPath, unit, systemdRun] = await Promise.all([
+      this.pluginFolder(paseo),
+      onPath("paseo", daemonEnv),
+      (this.options.cgroup ?? (() => readFile("/proc/self/cgroup", "utf8")))().then(daemonUnit, () => null),
+      onPath("systemd-run", daemonEnv).then((found) => found !== null),
+    ]);
+    const program = this.options.command.program();
+    const boxCommand = program.ok && program.way === "command" ? program.path : null;
+    return setupPlan({ daemonEnv, pluginFolder, paseo: paseoPath, unit, systemdRun, boxCommand });
+  }
+
+  /** The folder Paseo loaded this plugin from (its config's `plugins`), when it holds the setup; else null. */
+  private async pluginFolder(paseo: PaseoCalls): Promise<string | null> {
+    try {
+      const config = (await paseo.config.get()).config as { plugins?: Record<string, { path?: unknown } | null> };
+      const folder = config.plugins?.[PLUGIN_ID]?.path;
+      if (typeof folder !== "string" || !isAbsolute(folder)) return null;
+      return (await stat(join(folder, SETUP_SCRIPT))).isFile() ? folder : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async unitState(): Promise<SetupUnitState> {
+    const argv = ["--user", "show", BOX_MODE_SETUP_UNIT, "--property=ActiveState", "--value"];
+    const run = await this.options.command.runHost("systemctl", argv, SYSTEMD_ENV, SHORT_RUN);
+    return run.ok && run.code === 0 ? setupUnitState(run.stdout) : null;
+  }
+
+  /** The kernel's facts as box-mode/checks.sh's `kernel_ready` reads them. */
+  private async kernel(): Promise<KernelFacts> {
+    const { command } = this.options;
+    const env = ["PATH"] as const;
+    const [version, refer, lsm, userns] = await Promise.all([
+      command.runHost("setpriv", ["--version"], env, SHORT_RUN),
+      command.runHost("setpriv", ["--landlock-access", "fs:refer", "true"], env, SHORT_RUN),
+      readFile("/sys/kernel/security/lsm", "utf8").catch(() => ""),
+      readFile("/proc/sys/user/max_user_namespaces", "utf8").catch(() => "0"),
+    ]);
+    return {
+      setpriv: version.ok && version.code === 0 ? setprivVersion(version.stdout) : null,
+      landlock: lsm.trim().split(",").includes("landlock"),
+      landlockRefer: refer.ok && refer.code === 0,
+      userNamespaces: /^\d+$/.test(userns.trim()) && Number(userns.trim()) > 0,
+      release: release(),
+    };
+  }
+}
+
+const NO_KERNEL: KernelFacts = Object.freeze({
+  setpriv: null,
+  landlock: false,
+  landlockRefer: false,
+  userNamespaces: false,
+  release: "",
+});
+
+/** `name` as found on the daemon's PATH through the program check, the path as found; null when not or refused. */
+async function onPath(name: string, daemonEnv: NodeJS.ProcessEnv): Promise<string | null> {
+  const check = await checkProgram({ program: name, pathValue: daemonEnv.PATH, uid: process.getuid?.() });
+  return check.ok ? check.found : null;
+}

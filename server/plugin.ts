@@ -9,6 +9,7 @@ import {
   boxActionRpc,
   boxesRpc,
   boxImageBuildRpc,
+  boxModeSetupRpc,
   setupRpc,
   catalogRpc,
   credentialsRpc,
@@ -58,7 +59,8 @@ import { OwnFiles } from "./own-files";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
 import { SETUP_NOT_COMPLETE, setupCloses } from "../shared/setup-checklist";
-import { setupLines, startLines, type SetupFacts } from "./setup-checklist";
+import { boxModeOffered, setupLines, startLines, type KernelFacts, type SetupFacts } from "./setup-checklist";
+import { BoxModeSetup } from "./box-mode-setup";
 import { PROVIDERS_LOADING_MS, PROVIDERS_POLL_MS, SetupReader } from "./setup-facts";
 import { OwnStarter } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
@@ -130,6 +132,10 @@ export interface PluginDeps {
    * `time` events); the registration's own `every` by default.
    */
   upkeep?: (registration: Registration) => Pick<Registration, "every">;
+  /** Replaces the box mode line's read of the kernel, for tests. */
+  boxModeKernel?: () => Promise<KernelFacts>;
+  /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
+  daemonCgroup?: () => Promise<string>;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -298,6 +304,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       log,
     }),
   });
+  // The box mode line of the setup checklist and its one action, the setup (docs/setup.md, "Box mode: set up from the
+  // app"): arguments from the daemon's environment and its own process only.
+  const boxMode = new BoxModeSetup({
+    daemonEnv,
+    command: boxCommand,
+    log,
+    ...(deps.boxModeKernel ? { kernel: deps.boxModeKernel } : {}),
+    ...(deps.daemonCgroup ? { cgroup: deps.daemonCgroup } : {}),
+  });
   // The setup checklist's facts; each start of the launch hooks asks the lines that close starts (`setupGate`).
   const setup = new SetupReader({
     daemonEnv,
@@ -305,6 +320,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     image: boxImage,
     connection: () => setupConnection(connection),
     now,
+    boxMode: (paseo) => boxMode.facts(paseo),
   });
   /** Infisical, the proxy and "block on failure" for the checklist, as `connection` and the proxy's CA have them. */
   function setupConnection(current: Connection | null): Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure"> {
@@ -1140,6 +1156,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       timeout(logLine`the setup check did not end in time`),
     );
     return { lines: setupLines(facts) };
+  });
+
+  // *Set Up Box Mode…*: only while the box mode line offers it, by the same rule read anew; the request carries nothing.
+  host.handle(boxModeSetupRpc, async (_input, { paseo }) => {
+    const refusal = await stop.within(
+      SETUP_READ_MS,
+      boxMode.start(paseo, boxModeOffered),
+      timeout(logLine`the box mode setup did not start in time`),
+    );
+    return refusal === null ? { ok: true as const } : { ok: false as const, reason: refusal };
   });
 
   host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {

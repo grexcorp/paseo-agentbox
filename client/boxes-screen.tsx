@@ -4,6 +4,7 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
+  ExternalLink,
   Modal,
   SettingsCard,
   SettingsRow,
@@ -23,7 +24,7 @@ import {
 } from "../shared/box-groups";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
-import { boxActionRpc, boxImageBuildRpc, statusRpc, type BoxesResult } from "../shared/rpc";
+import { boxActionRpc, boxImageBuildRpc, boxModeSetupRpc, statusRpc, type BoxesResult } from "../shared/rpc";
 import { boxSent, useBoxList } from "./box-list";
 import {
   addCheck,
@@ -70,6 +71,7 @@ import {
 import { useClaudeStatus } from "./claude-screen";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
 import { SetupSection } from "./setup-section";
+import { boxModeDialog } from "./setup-view";
 import { useSetup } from "./setup-read";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { useDialogWrite } from "./dialog-write";
@@ -120,6 +122,8 @@ type Dialog =
   | { kind: "clearGroups" }
   /** The box image's build, asked before it starts. */
   | { kind: "image" }
+  /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
+  | { kind: "boxMode" }
   | null;
 
 const NOTICE_LABELS = { details: BOX_TEXTS.details, hide: BOX_TEXTS.less, dismiss: BOX_TEXTS.dismiss } as const;
@@ -135,6 +139,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const queryClient = useQueryClient();
   const act = useRpc(boxActionRpc);
   const buildImage = useRpc(boxImageBuildRpc);
+  const setUpBoxMode = useRpc(boxModeSetupRpc);
+  /** Whether box mode's setup call is under way, so its button says so until the answer comes. */
+  const [boxModeSent, setBoxModeSent] = useState(false);
   /** Whether the build call is under way, so the image line says so until the answer shows the build. */
   const [imageSent, setImageSent] = useState(false);
   // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike.
@@ -209,6 +216,21 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     setImageSent(false);
     if (refusal !== null) toast.error(BOX_TEXTS.image.refusals[refusal.reason]);
   }
+  /** The one place box mode's setup is sent: only from the box mode dialog's confirm. A refusal shows as a toast. */
+  async function sendBoxMode() {
+    const refusals = BOX_TEXTS.setup.boxMode.refusals;
+    setBoxModeSent(true);
+    let refusal: string | null;
+    try {
+      const result = await setUpBoxMode({});
+      refusal = result.ok ? null : refusals[result.reason];
+    } catch {
+      refusal = refusals.error;
+    }
+    if (refusal === null) await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
+    setBoxModeSent(false);
+    if (refusal !== null) toast.error(refusal);
+  }
   const image = imageLine(answer, imageSent);
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
@@ -260,8 +282,10 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       <SetupSection
         answer={setup.answer}
         building={imageSent}
+        settingUp={boxModeSent}
         theme={theme}
         onBuild={() => setDialog({ kind: "image" })}
+        onSetUpBoxMode={() => setDialog({ kind: "boxMode" })}
       />
       {image !== null ? <ImageLine line={image} theme={theme} onBuild={() => setDialog({ kind: "image" })} /> : null}
       {view.groupsNotice !== null ? (
@@ -332,6 +356,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
           close={() => setDialog(null)}
           build={() => void sendBuild()}
         />
+      ) : null}
+      {dialog?.kind === "boxMode" ? (
+        <BoxModeModal theme={theme} close={() => setDialog(null)} setUp={() => void sendBoxMode()} />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (
         <GroupsModal saved={saved} theme={theme} close={() => setDialog(null)} apply={changeGroups} />
@@ -833,6 +860,33 @@ function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boo
             onPress={() => {
               close();
               build();
+            }}
+            theme={theme}
+          />
+        </Actions>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+/** Box mode's setup, asked first: what box mode is, that Paseo restarts, and how to go back (a link to the docs). */
+function BoxModeModal({ theme, close, setUp }: { theme: PluginTheme; close(): void; setUp(): void }) {
+  const dialog = boxModeDialog();
+  return (
+    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
+      <Modal.Content>
+        {dialog.paragraphs.map((text) => (
+          <Body key={text} text={text} theme={theme} />
+        ))}
+        <ExternalLink href={dialog.back.href}>{dialog.back.label}</ExternalLink>
+        <Actions>
+          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+          <Button
+            kind="primary"
+            label={dialog.confirm}
+            onPress={() => {
+              close();
+              setUp();
             }}
             theme={theme}
           />

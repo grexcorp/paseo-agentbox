@@ -4,7 +4,8 @@ Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/g
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/check-starter.mjs`, `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`,
-`box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`
+`box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
+`server/box-mode-setup.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -621,3 +622,25 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
 - "built-in mode in box mode: a box reads an attachment by its path, but lists, changes, links and watches neither
   attachment folder; the daemon writes a Codex image into its folder of mode 0300" in
   `test/box-mode/own-starter.test.ts`
+
+### BM29
+
+The setup checklist's line *Box mode* offers *Set Up Box Mode…* only outside box mode, with every kernel feature box
+mode needs and every value its setup needs there, and the daemon starts the setup only while the line offers it, by the
+same rule read anew. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
+`systemd-run --user` in the fixed unit `agent-vault-box-mode-setup.service`; every argument comes from the daemon's
+environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup), never from the
+plugin's settings or the request. The line itself only reads; a missing kernel feature makes it red, a missing value
+yellow, each naming it, and neither closes a start.
+
+**Test:**
+
+- "seam 1: the button starts setup.sh in its own unit with fixed arguments from the daemon's environment and process,
+  nothing from the settings", "seam 1: a variable the setup needs is missing: the line names it, and the button starts
+  nothing", "seam 1: a kernel feature missing: the line is red and names it, and the button starts nothing", "seam 1:
+  in box mode the line is green, and the button starts nothing", "seam 1: while the setup runs the line says so and
+  offers nothing; after it failed the button resets the unit and starts again" in `test/box-mode-from-app.test.ts`
+- "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
+  yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
+- "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no
+  other line has it" in `test/boxes.view.test.ts`

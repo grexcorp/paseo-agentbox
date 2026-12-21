@@ -250,6 +250,21 @@ export class BoxCommand {
     return { value: result.code === 1 ? null : result.stdout.replace(/\r?\n$/, "") };
   }
 
+  /**
+   * Runs one of the host's own programs that is no box command (box mode's setup: `setpriv`, `systemctl`,
+   * `systemd-run`, `server/box-mode-setup.ts`), a bare name from the daemon's PATH through the program check, no shell,
+   * with only `allowedEnv`; never after the stop, never throws.
+   */
+  async runHost(
+    program: "setpriv" | "systemctl" | "systemd-run",
+    argv: readonly string[],
+    allowedEnv: readonly string[],
+    limits: RunLimits,
+  ): Promise<RunResult> {
+    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+    return runResult(await this.start(program, argv, allowedEnv, limits), limits);
+  }
+
   /** Starts `program` with `argv` under the run's deadline, kept among the runs a stop kills; its end. */
   private async start(
     program: string,
