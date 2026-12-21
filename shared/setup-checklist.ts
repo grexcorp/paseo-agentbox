@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { REPO_URL } from "./plugin-version";
 
 /*
  * The setup checklist (S5, "Setup checklist"): one line per check, each a light, one fixed sentence and one topic
@@ -50,7 +51,12 @@ export const SETUP_ANCHORS: Readonly<Record<SetupCheck, string>> = Object.freeze
 });
 
 /** Where the page lies; the tab links each line to its anchor there. */
-export const HARDENING_PAGE_URL = "https://github.com/grexcorp/paseo-agentbox/blob/main/docs/hardening.md";
+export const HARDENING_PAGE_URL = `${REPO_URL}/blob/main/docs/hardening.md`;
+
+/** The link of a check: the page "Recommended hardening" at its one anchor. */
+export function setupLink(check: SetupCheck): string {
+  return `${HARDENING_PAGE_URL}#${SETUP_ANCHORS[check]}`;
+}
 
 /** The one fixed sentence of each outcome of a check. */
 export const SETUP_SENTENCES = Object.freeze({
@@ -98,7 +104,8 @@ export type SetupLine = z.output<typeof setupLineSchema>;
 /** What a start hears while a line closes starts. */
 export const SETUP_NOT_COMPLETE = "Agent Vault: setup is not complete. Open Setup to see what is missing.";
 
-const LIGHT_WORDS: Readonly<Record<SetupLight, string>> = Object.freeze({
+/** Each light's word, in the tab's pill and the report. */
+export const SETUP_LIGHT_WORDS: Readonly<Record<SetupLight, string>> = Object.freeze({
   green: "OK",
   yellow: "Check",
   red: "Not ready",
@@ -115,7 +122,7 @@ export function setupReport(lines: readonly SetupLine[], pluginVersion: string):
     `Starts: ${closed ? "closed" : "open"}`,
     ...lines.map(
       (line) =>
-        `- ${SETUP_TITLES[line.check]}: ${LIGHT_WORDS[line.light]}${line.closes ? " (closes starts)" : ""}. ${SETUP_SENTENCES[line.reason]}`,
+        `- ${SETUP_TITLES[line.check]}: ${SETUP_LIGHT_WORDS[line.light]}${line.closes ? " (closes starts)" : ""}. ${SETUP_SENTENCES[line.reason]}`,
     ),
   ].join("\n");
 }

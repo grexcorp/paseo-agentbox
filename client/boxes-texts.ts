@@ -319,4 +319,18 @@ export const BOX_TEXTS = {
   } satisfies Record<GroupNameProblem, string>,
   groupsFull: `At most ${MAX_GROUPS} groups.`,
   membershipsFull: `At most ${MAX_MEMBERSHIPS} boxes can be in groups; take one out first.`,
+  /** The setup checklist (S5, "Setup checklist"); each line's title and sentence are shared/setup-checklist.ts's. */
+  setup: {
+    title: "Setup",
+    reading: "Checking the setup",
+    failed: "The setup couldn't be checked. Refresh to try again.",
+    ready: "Everything is set up.",
+    check: "Worth a look: the lines marked Check.",
+    closed: "Agents and terminals can't start until the lines marked Not ready are fixed.",
+    closes: "Closes starts",
+    learnMore: "Learn More",
+    copyReport: "Copy Report",
+    copied: "Report copied. It holds no keys, paths or host names.",
+    notCopied: "The report couldn't be copied.",
+  },
 } as const;

@@ -349,7 +349,7 @@ Without `podman` on the `PATH` the tab says *No box overview on this host*, with
 
 ## Setup checklist
 
-The *Boxes* tab opens with the checklist *Setup*: one line per check, each with a light (green, yellow, red), one
+The *Boxes* tab opens with the checklist *Setup*, under its summary line: one line per check, each with a light (green, yellow, red), one
 sentence and a link to its topic of [Recommended hardening](hardening.md#standard). It only reads; it never changes
 the host. The lines: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0
 or later), the box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off (with a
@@ -364,7 +364,8 @@ failure* on, through that setting as before: the start then fails with the reaso
 the Git identity are yellow at most and close nothing. On a host with a starter and a box command the checklist closes
 nothing.
 
-*Copy report* copies the lines as fixed words only (no token, path or host name), for a bug report.
+The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
+path or host name), for a bug report.
 
 ## Hardened starter (optional)
 

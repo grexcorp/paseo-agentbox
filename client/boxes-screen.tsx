@@ -68,7 +68,9 @@ import {
   type TabState,
 } from "./boxes-view";
 import { useClaudeStatus } from "./claude-screen";
-import { BOXES_KEY, CLAUDE_STATUS_KEY, STATUS_KEY, statusKey } from "./keys";
+import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
+import { SetupSection } from "./setup-section";
+import { useSetup } from "./setup-read";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { useDialogWrite } from "./dialog-write";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
@@ -148,6 +150,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const toast = useToast();
   const claudeStatus = useClaudeStatus();
   const { projects, refs } = useTabProjects(host.id);
+  const setup = useSetup();
 
   const now = Date.now();
   // A ready document without values holds no groups yet.
@@ -197,7 +200,12 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     } catch (error) {
       refusal = refusalOf(error instanceof Error ? error : new Error(String(error)), ++calls.current);
     }
-    if (refusal === null) await queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
+    if (refusal === null) {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: BOXES_KEY }),
+        queryClient.refetchQueries({ queryKey: SETUP_KEY }),
+      ]).catch(() => undefined);
+    }
     setImageSent(false);
     if (refusal !== null) toast.error(BOX_TEXTS.image.refusals[refusal.reason]);
   }
@@ -242,11 +250,18 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         refreshing={boxes.isFetching}
         onRefresh={() => {
           void boxes.refetch();
+          void setup.query.refetch();
           void queryClient.invalidateQueries({ queryKey: STATUS_KEY });
           void queryClient.invalidateQueries({ queryKey: CLAUDE_STATUS_KEY });
         }}
         onNew={() => setDialog({ kind: "new" })}
         onGroups={() => setDialog({ kind: "groups" })}
+      />
+      <SetupSection
+        answer={setup.answer}
+        building={imageSent}
+        theme={theme}
+        onBuild={() => setDialog({ kind: "image" })}
       />
       {image !== null ? <ImageLine line={image} theme={theme} onBuild={() => setDialog({ kind: "image" })} /> : null}
       {view.groupsNotice !== null ? (

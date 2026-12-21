@@ -9,6 +9,7 @@ import {
   boxActionRpc,
   boxesRpc,
   boxImageBuildRpc,
+  setupRpc,
   catalogRpc,
   credentialsRpc,
   deleteCredentialsRpc,
@@ -57,7 +58,7 @@ import { OwnFiles } from "./own-files";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
-import { setupCloses, startLines, type SetupFacts } from "./setup-checklist";
+import { setupCloses, setupLines, startLines, type SetupFacts } from "./setup-checklist";
 import { SetupReader } from "./setup-facts";
 import { OwnStarter } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
@@ -85,6 +86,8 @@ const STOP_BUDGET_MS = 1_800;
  * reads within this share alone.
  */
 const STOP_READ_MS = 300;
+/** How long the setup checklist's read may take: below Paseo's 30 s for a plugin call, past the 10 s of `podman info`. */
+const SETUP_READ_MS = 20_000;
 /** How long a launch waits for a CA fetch that is under way. */
 const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
@@ -1079,6 +1082,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
   host.handle(boxImageBuildRpc, () => boxImage.build());
+
+  // The setup checklist: only reads, bounded below Paseo's 30 s for a plugin call (the Podman read alone may take 10 s).
+  host.handle(setupRpc, async (_input, { paseo }) => ({
+    lines: setupLines(
+      await stop.within(SETUP_READ_MS, setup.facts(paseo), timeout(logLine`the setup check did not end in time`)),
+    ),
+  }));
 
   host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;

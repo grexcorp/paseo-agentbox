@@ -79,7 +79,9 @@ account name rule refuses, starts nothing: the hook throws one of the fixed sent
 session is made.
 With a box command nothing is wrapped. Without a starter and a box command, Podman missing from the PATH, not rootless
 or older than 4.2.0 closes every start through the setup checklist (LW2). With a starter and a box command the
-checklist closes nothing, without Podman too. The tab's starter line in built-in mode: invariant LW4.
+checklist closes nothing, without Podman too, and the tab's checklist (`agent-vault.setup`) has no Podman, image or Git
+line; in built-in mode it has them, and its read of Podman only asks (`info`, `image exists`). The tab's starter line in
+built-in mode: invariant LW4.
 
 **Test:**
 
@@ -99,7 +101,9 @@ checklist closes nothing, without Podman too. The tab's starter line in built-in
   into the box's home and opens that transcripts folder for reading", "LW3: with a box command built-in mode wraps nothing;
   without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses
   starts", "LW3: in built-in mode Git's entries are numbered from 0, as the box does not have
-  the daemon's own" (`test/launch-wrap.test.ts`)
+  the daemon's own", "LW3: on a host with a starter and a box command the setup tab closes nothing and shows no
+  Podman, image or Git line", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
+  Podman, and its report names no path or host" (`test/launch-wrap.test.ts`)
 
 ### LW4
 

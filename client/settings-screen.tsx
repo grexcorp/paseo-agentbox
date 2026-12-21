@@ -49,8 +49,9 @@ import { count } from "./count";
 import { AttentionCard, StatusPill, type Tone } from "./visuals";
 import { SoftPart } from "./soft";
 import { messageOf } from "../shared/one-line";
+import { REPO_URL } from "../shared/plugin-version";
 
-const GUIDE = "https://github.com/grexcorp/paseo-agentbox#set-up";
+const GUIDE = `${REPO_URL}#set-up`;
 
 const FIELD_LABELS: Record<Field, string> = {
   infisicalUrl: "Infisical URL",

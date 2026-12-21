@@ -71,10 +71,22 @@ import {
 } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import { MAX_PROFILES, type BoxProfile } from "../shared/box-profiles";
-import type { BoxesResult, ProjectStatus } from "../shared/rpc";
+import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { sourcesIn } from "./sources";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
+import { setupView } from "../client/setup-view";
+import {
+  HARDENING_PAGE_URL,
+  SETUP_ANCHORS,
+  SETUP_SENTENCES,
+  SETUP_TITLES,
+  setupReport,
+  type SetupCheck,
+  type SetupLine,
+  type SetupReason,
+} from "../shared/setup-checklist";
+import { PLUGIN_VERSION } from "../shared/plugin-version";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
 const CHECKED = NOW - 60_000;
@@ -2449,4 +2461,68 @@ test("B29: in built-in mode, Delete's option names the box's chats and settings 
   // Built-in mode is told by the image line, which only the built-in way's answer has.
   assert.equal(builtInBoxes(answer([box("web-shop")])), false);
   assert.equal(builtInBoxes(answer([box("web-shop")], { image: { present: true, own: false, job: null } })), true);
+});
+
+const setupLine = (check: SetupCheck, light: SetupLine["light"], reason: SetupReason, closes = false): SetupLine => ({
+  check,
+  light,
+  reason,
+  closes,
+});
+const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", value: { lines } });
+
+test("the setup checklist: still read or not readable says so with no lines and no report", () => {
+  const T = BOX_TEXTS.setup;
+  assert.deepEqual(setupView({ state: "reading" }, false), {
+    summary: T.reading,
+    tone: "neutral",
+    folded: false,
+    rows: [],
+    report: null,
+  });
+  assert.equal(setupView({ state: "failed" }, false).summary, T.failed);
+  assert.equal(setupView({ state: "failed" }, false).report, null);
+});
+
+test("the setup checklist: each line its title, sentence, light as a pill and one link to its anchor of the hardening page; folded while all is green", () => {
+  const T = BOX_TEXTS.setup;
+  const green = [setupLine("wrap", "green", "wrapReady"), setupLine("infisical", "green", "infisicalReady")];
+  const view = setupView(setupRead(green), false);
+  assert.equal(view.summary, T.ready);
+  assert.equal(view.tone, "neutral");
+  assert.equal(view.folded, true);
+  assert.deepEqual(view.rows[0], {
+    key: "wrap",
+    title: SETUP_TITLES.wrap,
+    sentence: SETUP_SENTENCES.wrapReady,
+    pill: { tone: "success", label: "OK" },
+    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.wrap}`,
+    build: null,
+  });
+  assert.equal(view.report, setupReport(green, PLUGIN_VERSION));
+
+  const yellow = setupView(setupRead([...green, setupLine("adminGroup", "yellow", "adminGroupMember")]), false);
+  assert.deepEqual([yellow.summary, yellow.tone, yellow.folded], [T.check, "warning", false]);
+  assert.deepEqual(yellow.rows[2]?.pill, { tone: "warning", label: "Check" });
+
+  const closed = setupView(
+    setupRead([setupLine("wrap", "red", "wrapMissing", true), setupLine("proxy", "red", "proxyFailed")]),
+    false,
+  );
+  assert.deepEqual([closed.summary, closed.tone, closed.folded], [T.closed, "danger", false]);
+  assert.deepEqual(closed.rows[0]?.pill, { tone: "danger", label: T.closes });
+  assert.deepEqual(closed.rows[1]?.pill, { tone: "danger", label: "Not ready" }, "red without block on failure");
+});
+
+test("the setup checklist: the image line has the build button while the image is missing, disabled while it is built; no other line has one", () => {
+  const I = BOX_TEXTS.image;
+  const imageRow = (reason: SetupReason, light: SetupLine["light"], building = false) =>
+    setupView(setupRead([setupLine("image", light, reason)]), building).rows[0]?.build;
+  assert.deepEqual(imageRow("imageMissing", "yellow"), { label: I.build, disabled: false });
+  assert.deepEqual(imageRow("imageMissing", "yellow", true), { label: I.buildingButton, disabled: true });
+  assert.deepEqual(imageRow("imageBuilding", "yellow"), { label: I.buildingButton, disabled: true });
+  assert.equal(imageRow("imageReady", "green"), null);
+  assert.equal(imageRow("imageNotBuildable", "red"), null);
+  const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), true);
+  assert.equal(others.rows[0]?.build, null, "a build under way gives no other line a button");
 });

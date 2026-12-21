@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -37,7 +38,7 @@ import {
   type PartFacts,
   type ProgramCheck,
 } from "../server/program-check";
-import { boxesRpc } from "../shared/rpc";
+import { boxesRpc, setupRpc } from "../shared/rpc";
 import { createHarness, openRequest, boundChecked, until } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
@@ -52,7 +53,8 @@ import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders"
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
-import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
+import { SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
+import { PLUGIN_VERSION } from "../shared/plugin-version";
 
 /*
  * Invariants LW1 to LW4: the launch wrap (server/launch-wrap.ts) through the plugin and the fake Paseo host, with a
@@ -1049,4 +1051,61 @@ test("LW5: in built-in mode a start that comes with another plugin's wrap starts
     );
   const status = await h.rpc("agent-vault.status", { projectId: "prj-a" });
   assert.equal(status.lastError?.message, WRAP_CONFLICT_REASON);
+});
+
+/** The setup checklist as the tab reads it (`agent-vault.setup`). */
+async function setupAnswer(h: ReturnType<typeof createHarness>) {
+  return setupRpc.output.parse(await h.rpc(setupRpc.name, {})).lines;
+}
+
+test("LW3: on a host with a starter and a box command the setup tab closes nothing and shows no Podman, image or Git line", async (t) => {
+  const starter = starterFixture();
+  const { h } = start(t, {
+    [BOX_STARTER_VAR]: starter.path,
+    AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"),
+    PATH,
+  });
+  h.providers.push({ provider: "claude", launchWrap: true });
+  const lines = await setupAnswer(h);
+  assert.deepEqual(
+    lines.map((l) => l.check),
+    ["wrap", "infisical", "proxy", "agentTools", "adminGroup"],
+  );
+  assert.deepEqual(
+    lines.filter((l) => l.closes),
+    [],
+  );
+});
+
+test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads Podman, and its report names no path or host", async (t) => {
+  const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
+  const { h } = builtIn(t, { env: { XDG_RUNTIME_DIR: run } });
+  const lines = await setupAnswer(h);
+  assert.deepEqual(
+    lines.map((l) => l.check),
+    ["wrap", "podman", "image", "infisical", "proxy", "agentTools", "adminGroup", "gitIdentity"],
+  );
+  assert.equal(lines.find((l) => l.check === "podman")?.light, "green");
+  const runs = existsSync(join(run, "podman-runs"))
+    ? readFileSync(join(run, "podman-runs"), "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => (JSON.parse(line) as { argv: string[] }).argv.slice(0, 2).join(" "))
+    : [];
+  assert.ok(runs.length > 0, "the image was read");
+  for (const argv of runs) assert.match(argv, /^image (exists|inspect)$/, "the checklist only reads Podman");
+
+  const { h: without } = builtIn(t, { env: { PATH } });
+  const refused = await setupAnswer(without);
+  assert.deepEqual(
+    refused.find((l) => l.check === "podman"),
+    {
+      check: "podman",
+      light: "red",
+      reason: "podmanMissing",
+      closes: true,
+    },
+  );
+  const report = setupReport(refused, PLUGIN_VERSION);
+  for (const secret of [tmpdir(), without.dir, "testhost", mock.url]) assert.ok(!report.includes(secret), secret);
 });
