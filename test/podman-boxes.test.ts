@@ -9,11 +9,18 @@ import { BoxSource } from "../server/box-source";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
 import { BOX_IMAGE } from "../server/box-image";
-import { BOX_LABEL, containerName, PODMAN_LIST_ARGV, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
+import {
+  BOX_LABEL,
+  containerName,
+  PODMAN_LIST_ARGV,
+  PREVIEW_BASE_VAR,
+  PREVIEW_PORT_LABEL,
+} from "../server/podman-boxes";
 import { boxesRpc } from "../shared/rpc";
 import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
+import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 
 /*
  * Invariant B27: the built-in Podman way (`server/podman-boxes.ts`) behind the box command's interface, at seam 1 with
@@ -143,7 +150,7 @@ test("B27: without Podman on the PATH there is no box list and no log line; a Po
   const none = await absent.boxes.read();
   assert.deepEqual(
     { ...none, checkedAt: "" },
-    { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "" },
+    { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
   );
   assert.deepEqual(absent.logs, []);
 
@@ -272,6 +279,42 @@ test("B27: with a box command set, Podman is never run", async () => {
   await actions.settled();
   assert.deepEqual(runs(dir), []);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "runs"), "utf8").split("\n")[0] ?? "").argv, ["stop", "web"]);
+});
+
+test("B91: through the plugin, the boxes answer names the preview base of the daemon's environment and lists each preview at it", async () => {
+  const dir = runDir();
+  const ported = { Labels: { [BOX_LABEL]: "web", [PREVIEW_PORT_LABEL]: "47100" } };
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web", ported)]));
+  const { h, stop, logs } = startPlugin({ ...env(dir), [PREVIEW_BASE_VAR]: "https://box.example.com" });
+  const answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  await stop();
+  assert.equal(answer.previewBase, "https://box.example.com");
+  assert.deepEqual(
+    answer.boxes.map((b) => [b.name, b.preview]),
+    [["web", "https://box.example.com:47100/"]],
+  );
+  assert.deepEqual(
+    logs.filter((line) => line.includes("preview base")),
+    [],
+  );
+});
+
+test("B91: a preview base the plugin does not take is logged once at the start, and the default stands", async () => {
+  const dir = runDir();
+  const ported = { Labels: { [BOX_LABEL]: "web", [PREVIEW_PORT_LABEL]: "47100" } };
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web", ported)]));
+  const { h, stop, logs } = startPlugin({ ...env(dir), [PREVIEW_BASE_VAR]: "http://user@box.example.com/path" });
+  const first = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  const again = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  await stop();
+  for (const answer of [first, again]) {
+    assert.equal(answer.previewBase, "http://127.0.0.1");
+    assert.equal(answer.boxes[0]?.preview, "http://127.0.0.1:47100/");
+  }
+  const lines = logs.filter((line) => line.includes("preview base"));
+  assert.equal(lines.length, 1, logs.join("\n"));
+  assert.match(lines[0]!, /AGENT_VAULT_PREVIEW_BASE .*previews use http:\/\/127\.0\.0\.1/);
+  assert.doesNotMatch(lines[0]!, /user@/);
 });
 
 test("B27: through the plugin, the boxes answer lists the built-in boxes and Stop runs as a job", async () => {

@@ -19,6 +19,7 @@ import { BOX_USER, containerName, podmanChownArgv, podmanRunArgv } from "../../s
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { until } from "../harness";
 import { NS_UID_OF_BOX_USER, sh } from "./daemon";
+import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 
 /**
  * The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest (node 22, bookworm-slim, its
@@ -112,6 +113,7 @@ async function makeBox(): Promise<string> {
     project,
     worktrees: null,
     home,
+    previewBase: DEFAULT_PREVIEW_BASE,
     readOnly: [],
     image: BOX_IMAGE,
     port: PREVIEW_PORTS.first + (process.pid % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),

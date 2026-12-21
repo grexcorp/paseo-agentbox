@@ -88,6 +88,7 @@ import {
   type SetupReason,
 } from "../shared/setup-checklist";
 import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
+import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
 const CHECKED = NOW - 60_000;
@@ -117,6 +118,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     starter: null,
     image: null,
     attachmentsOld: [],
+    previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },
 });
@@ -309,7 +311,13 @@ test("B10: boxes no project maps to are listed apart, in the list's order, each 
     [
       ["box:worker", "worker", "Not used by a project", "Stopped", null],
       ["box:none", "Shared box", "Used by projects that have no box of their own", "Running", null],
-      ["box:docs", "docs", "Not used by a project", "Running", "https://docs.example.com/"],
+      [
+        "box:docs",
+        "docs",
+        "Not used by a project",
+        "Running",
+        { address: "https://docs.example.com/", base: DEFAULT_PREVIEW_BASE },
+      ],
     ],
   );
   assert.deepEqual(row(view, "Web shop").hint, null);
@@ -336,14 +344,43 @@ test("B9: a preview shows only as an address safePreview keeps, also when the an
     );
   }
   const view = boxesView(PROJECTS, answer([box("web-shop", { preview: "HTTPS://Shop.Example.com/a" })]), NOW);
-  assert.equal(view.projects[0]!.preview, "https://shop.example.com/a");
+  assert.equal(view.projects[0]!.preview?.address, "https://shop.example.com/a");
   // A built-in box's preview: http on 127.0.0.1 at a preview port, shown and offered like any other.
   const local = boxesView(PROJECTS, answer([box("web-shop", { preview: "http://127.0.0.1:47100" })]), NOW);
-  assert.equal(local.projects[0]!.preview, "http://127.0.0.1:47100/");
+  assert.deepEqual(local.projects[0]!.preview, { address: "http://127.0.0.1:47100/", base: DEFAULT_PREVIEW_BASE });
   assert.deepEqual(
     local.projects[0]!.more.facts.filter((f) => f.label === "Preview address").map((f) => f.value),
     ["http://127.0.0.1:47100/"],
   );
+});
+
+test("B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base", () => {
+  const base = previewBase("http://server-a.example.com");
+  assert.ok(base);
+  const at = (preview: string) =>
+    boxesView(PROJECTS, answer([box("web-shop", { preview })], { previewBase: base }), NOW).projects[0]!;
+  const row = at("http://server-a.example.com:47100");
+  assert.deepEqual(row.preview, { address: "http://server-a.example.com:47100/", base });
+  assert.deepEqual(
+    row.more.facts.filter((f) => f.label === "Preview address").map((f) => f.value),
+    ["http://server-a.example.com:47100/"],
+  );
+  const opened: string[] = [];
+  assert.equal(
+    openPreview(row.preview, (url) => opened.push(url)),
+    1,
+  );
+  assert.deepEqual(opened, ["http://server-a.example.com:47100/"]);
+  // The loopback preview is no preview at another base, and another host none either.
+  for (const other of ["http://127.0.0.1:47100/", "http://server-b.example.com:47100/"]) {
+    assert.equal(at(other).preview, null, other);
+    assert.equal(
+      openPreview({ address: other, base }, (url) => opened.push(url)),
+      null,
+      other,
+    );
+  }
+  assert.equal(opened.length, 1);
 });
 
 test("Preview only while the box reads as running", () => {
@@ -1278,12 +1315,16 @@ test("B9: a preview opens only as the address safePreview gives, checked again r
     "",
     null,
   ]) {
-    assert.equal(openPreview(value, open), null, String(value));
+    assert.equal(
+      openPreview(value === null ? null : { address: value, base: DEFAULT_PREVIEW_BASE }, open),
+      null,
+      String(value),
+    );
   }
   assert.deepEqual(opened, []);
-  assert.equal(openPreview("HTTPS://Shop.Example.com/a", open), 1);
+  assert.equal(openPreview({ address: "HTTPS://Shop.Example.com/a", base: DEFAULT_PREVIEW_BASE }, open), 1);
   assert.deepEqual(opened, ["https://shop.example.com/a"]);
-  assert.equal(openPreview("http://127.0.0.1:47199", open), 2);
+  assert.equal(openPreview({ address: "http://127.0.0.1:47199", base: DEFAULT_PREVIEW_BASE }, open), 2);
   assert.deepEqual(opened, ["https://shop.example.com/a", "http://127.0.0.1:47199/"]);
 });
 

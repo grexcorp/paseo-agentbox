@@ -32,6 +32,7 @@ import {
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { until } from "../harness";
 import { sh } from "./daemon";
+import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 
 /** The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest as in seccomp.test.ts. */
 const BASE = "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
@@ -145,6 +146,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
       project: null,
       worktrees: null,
       home,
+      previewBase: DEFAULT_PREVIEW_BASE,
       readOnly: [
         {
           source: join(copies, RULES_COPY_FILES.claudeSettings),

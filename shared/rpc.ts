@@ -3,8 +3,9 @@ import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
 import { boxProfileSchema, MAX_PROFILES } from "./box-profiles";
-import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES } from "./boxes";
+import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
+import { type PreviewBase, previewBase } from "./preview-base";
 import type { LogText } from "./log-text";
 import { SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
 
@@ -192,6 +193,9 @@ export const deleteCredentialsRpc = defineRpc({
 export const STARTER_LINES = ["hardened", "boundary", "refused"] as const;
 export type StarterLine = (typeof STARTER_LINES)[number];
 
+/** A preview base as `previewBase` takes it (`shared/preview-base.ts`). */
+const previewBaseSchema = z.custom<PreviewBase>((value) => previewBase(value) !== null);
+
 /**
  * The boxes the box command lists, read anew for each call (calls at the same time share a read
  * that began after they asked). `available` is false when there is no list: no box command set, or
@@ -203,22 +207,27 @@ export type StarterLine = (typeof STARTER_LINES)[number];
  * without one. `image` is the box image's line (`shared/box-image.ts`), only in built-in mode with Podman there.
  * `attachmentsOld` names, in box mode in built-in mode, the listed boxes that mount other attachment folders of Paseo
  * than those there now (server/attachment-folders.ts): attachments from the app reach them once they are set up again.
+ * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
+ * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */
 export const boxesRpc = defineRpc({
   name: "agent-vault.boxes",
   input: z.object({}),
-  output: z.object({
-    available: z.boolean(),
-    boxes: z.array(boxSchema),
-    /** Entries of the list left out: invalid, a name given twice, or past the first 1000. */
-    skipped: z.number().int().nonnegative(),
-    profiles: cappedArray(boxProfileSchema, MAX_PROFILES).nullable(),
-    checkedAt: z.string(),
-    jobs: z.array(boxJobSchema),
-    starter: z.enum(STARTER_LINES).nullable(),
-    image: boxImageSchema.nullable(),
-    attachmentsOld: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
-  }),
+  output: z
+    .object({
+      available: z.boolean(),
+      boxes: z.array(boxSchema),
+      /** Entries of the list left out: invalid, a name given twice, or past the first 1000. */
+      skipped: z.number().int().nonnegative(),
+      profiles: cappedArray(boxProfileSchema, MAX_PROFILES).nullable(),
+      checkedAt: z.string(),
+      jobs: z.array(boxJobSchema),
+      starter: z.enum(STARTER_LINES).nullable(),
+      image: boxImageSchema.nullable(),
+      attachmentsOld: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
+      previewBase: previewBaseSchema,
+    })
+    .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),
 });
 export type BoxesResult = z.output<typeof boxesRpc.output>;
 

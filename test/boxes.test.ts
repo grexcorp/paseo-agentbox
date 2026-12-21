@@ -6,7 +6,7 @@ import {
   BOX_MEMORIES,
   boxesForProjects,
   boxNameOf,
-  boxSchema,
+  boxSchemaFor,
   MAX_BOXES,
   MEMORY_SIZES,
   parseBoxList,
@@ -17,6 +17,7 @@ import {
   STANDARD_MEMORY,
   type Box,
 } from "../shared/boxes";
+import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
 import { linearOnLongText } from "./linear-cost";
 import { propertyOptions } from "./property";
 
@@ -40,7 +41,7 @@ test("B2: only https previews without credentials and a built-in box's loopback 
     ["http://127.0.0.1:47199/", "http://127.0.0.1:47199/"],
     ["HTTP://127.0.0.1:47150", "http://127.0.0.1:47150/"],
   ];
-  for (const [input, expected] of kept) assert.equal(safePreview(input), expected, input);
+  for (const [input, expected] of kept) assert.equal(safePreview(input, DEFAULT_PREVIEW_BASE), expected, input);
 
   const refused: unknown[] = [
     "javascript:alert(1)",
@@ -86,7 +87,7 @@ test("B2: only https previews without credentials and a built-in box's loopback 
     "http://:p@127.0.0.1:47100/",
     "ws://127.0.0.1:47100/",
   ];
-  for (const input of refused) assert.equal(safePreview(input), null, JSON.stringify(input));
+  for (const input of refused) assert.equal(safePreview(input, DEFAULT_PREVIEW_BASE), null, JSON.stringify(input));
 });
 
 test("B2: an http preview survives only as 127.0.0.1 on a preview port at its root, whatever host, port, path or user it names", () => {
@@ -123,24 +124,29 @@ test("B2: an http preview survives only as 127.0.0.1 on a preview port at its ro
   const scheme = fc.constantFrom("http://", "HTTP://", "Http://");
   fc.assert(
     fc.property(scheme, user, host, port, tail, (s, u, h, p, t) => {
-      const out = safePreview(`${s}${u}${h}:${p}${t}`);
+      const out = safePreview(`${s}${u}${h}:${p}${t}`, DEFAULT_PREVIEW_BASE);
       if (out === null || out.startsWith("https:")) return;
       const url = new URL(out);
       assert.equal(url.hostname, "127.0.0.1", out);
       const kept = Number(url.port);
       assert.ok(kept >= PREVIEW_PORTS.first && kept <= PREVIEW_PORTS.last, out);
       assert.equal(out, `http://127.0.0.1:${kept}/`);
-      assert.equal(safePreview(out), out);
+      assert.equal(safePreview(out, DEFAULT_PREVIEW_BASE), out);
     }),
     params,
   );
   // Every preview port's address is kept as it is, and is the one previewAddress gives; no other port has one.
   for (let p = PREVIEW_PORTS.first - 1; p <= PREVIEW_PORTS.last + 1; p++) {
     const inRange = p >= PREVIEW_PORTS.first && p <= PREVIEW_PORTS.last;
-    assert.equal(safePreview(`http://127.0.0.1:${p}/`), inRange ? `http://127.0.0.1:${p}/` : null, String(p));
-    assert.equal(previewAddress(p), inRange ? `http://127.0.0.1:${p}/` : null, String(p));
+    assert.equal(
+      safePreview(`http://127.0.0.1:${p}/`, DEFAULT_PREVIEW_BASE),
+      inRange ? `http://127.0.0.1:${p}/` : null,
+      String(p),
+    );
+    assert.equal(previewAddress(DEFAULT_PREVIEW_BASE, p), inRange ? `http://127.0.0.1:${p}/` : null, String(p));
   }
-  for (const bad of [NaN, 47100.5, -47100, Infinity]) assert.equal(previewAddress(bad), null, String(bad));
+  for (const bad of [NaN, 47100.5, -47100, Infinity])
+    assert.equal(previewAddress(DEFAULT_PREVIEW_BASE, bad), null, String(bad));
   assert.deepEqual(PREVIEW_PORTS, { first: 47100, last: 47199 });
   assert.ok(Object.isFrozen(PREVIEW_PORTS));
 });
@@ -163,29 +169,141 @@ test("B2: a kept preview is an https address without credentials or a loopback p
   );
   fc.assert(
     fc.property(candidate, (input) => {
-      const out = safePreview(input);
+      const out = safePreview(input, DEFAULT_PREVIEW_BASE);
       if (out === null) return;
       const url = new URL(out);
       if (url.protocol === "http:") {
         assert.match(out, /^http:\/\/127\.0\.0\.1:471\d\d\/$/);
-        assert.equal(safePreview(out), out);
+        assert.equal(safePreview(out, DEFAULT_PREVIEW_BASE), out);
         return;
       }
       assert.equal(url.protocol, "https:");
       assert.equal(url.username, "");
       assert.equal(url.password, "");
       assert.ok(out.length <= 2048);
-      assert.equal(safePreview(out), out);
+      assert.equal(safePreview(out, DEFAULT_PREVIEW_BASE), out);
     }),
     params,
   );
   fc.assert(
     fc.property(fc.webUrl({ validSchemes: ["https"], withQueryParameters: true, withFragments: true }), (input) => {
       fc.pre(input.length <= 2048);
-      assert.notEqual(safePreview(input), null, input);
+      assert.notEqual(safePreview(input, DEFAULT_PREVIEW_BASE), null, input);
     }),
     params,
   );
+});
+
+test("B2 B91: a preview base is http or https and a host of letters, digits, dots and hyphens, nothing more", () => {
+  const kept = [
+    "http://127.0.0.1",
+    "http://192.0.2.10",
+    "https://box.example.com",
+    "http://server-a",
+    "https://preview.server-a.example.com",
+    "http://xn--bcher-kva.example",
+    `http://${"a".repeat(63)}`,
+  ];
+  for (const value of kept) assert.equal(previewBase(value), value, value);
+  const refused: unknown[] = [
+    undefined,
+    null,
+    47100,
+    "",
+    "127.0.0.1",
+    "box.example.com",
+    "ftp://box.example.com",
+    "HTTP://box.example.com",
+    "http://Box.example.com",
+    "http://box.example.com/",
+    "http://box.example.com/preview",
+    "http://box.example.com:8080",
+    "http://user@box.example.com",
+    "http://user:pw@box.example.com",
+    "http://box.example.com?x",
+    "http://box.example.com#x",
+    "http://box.example.com.",
+    "http://.example.com",
+    "http://-box.example.com",
+    "http://box-.example.com",
+    "http://box..example.com",
+    "http://box_a.example.com",
+    "http://[::1]",
+    "http://localhost ",
+    " http://localhost",
+    "http://localhost\n",
+    `http://${"a".repeat(64)}`,
+    `http://${Array.from({ length: 64 }, () => "abc").join(".")}`,
+    // URL parsing writes these as another address than they spell: refused, so the base is what is checked.
+    "http://0x7f.1",
+    "http://127.1",
+    "http://2130706433",
+    "http://127.0.0.010",
+    "http://256.0.0.1",
+  ];
+  for (const value of refused) assert.equal(previewBase(value), null, JSON.stringify(value));
+  fc.assert(
+    fc.property(
+      fc.oneof(
+        fc.string(),
+        fc.webUrl(),
+        fc.domain().map((d) => `http://${d}`),
+      ),
+      (value) => {
+        const base = previewBase(value);
+        if (base === null) return;
+        const url = new URL(`${base}:${PREVIEW_PORTS.first}/`);
+        assert.ok(url.protocol === "http:" || url.protocol === "https:", base);
+        assert.equal(`${url.protocol}//${url.hostname}`, base);
+        assert.equal(url.username + url.password + url.search + url.hash, "");
+      },
+    ),
+    params,
+  );
+});
+
+test("B2 B91: with a base set, an http preview survives only as exactly <base>:<port>/, and the loopback preview no more", () => {
+  const base = previewBase("http://server-a.example.com");
+  assert.ok(base);
+  for (let p = PREVIEW_PORTS.first - 1; p <= PREVIEW_PORTS.last + 1; p++) {
+    const inRange = p >= PREVIEW_PORTS.first && p <= PREVIEW_PORTS.last;
+    const address = `http://server-a.example.com:${p}/`;
+    assert.equal(previewAddress(base, p), inRange ? address : null, String(p));
+    assert.equal(safePreview(address, base), inRange ? address : null, String(p));
+    assert.equal(safePreview(`http://127.0.0.1:${p}/`, base), null, String(p));
+  }
+  for (const other of [
+    "http://SERVER-A.example.com:47100",
+    "http://server-a.example.com:47100/x",
+    "http://u@server-a.example.com:47100/",
+    "http://server-a.example.com.:47100/",
+    "http://server-b.example.com:47100/",
+    "http://a.server-a.example.com:47100/",
+  ]) {
+    const out = safePreview(other, base);
+    assert.ok(out === null || out === "http://server-a.example.com:47100/", other);
+  }
+  // An https base gives an https address, which every base keeps as an https preview.
+  const tls = previewBase("https://box.example.com");
+  assert.ok(tls);
+  assert.equal(previewAddress(tls, 47100), "https://box.example.com:47100/");
+  assert.equal(safePreview("https://box.example.com:47100/", tls), "https://box.example.com:47100/");
+  assert.equal(safePreview("http://box.example.com:47100/", tls), null);
+  assert.equal(safePreview("http://127.0.0.1:47100/", tls), null);
+});
+
+test("B1 B91: the box list keeps an http preview only at the base it is read with, and skips the entry otherwise", () => {
+  const base = previewBase("http://192.0.2.10");
+  assert.ok(base);
+  const entry = (preview: string) => ({ name: "web", state: "running", imageCurrent: true, preview, role: null });
+  const at = parseBoxList(JSON.stringify([entry("http://192.0.2.10:47100")]), base);
+  assert.ok(at.ok);
+  assert.equal(at.boxes[0]?.preview, "http://192.0.2.10:47100/");
+  assert.deepEqual(parseBoxList(JSON.stringify([entry("http://127.0.0.1:47100/")]), base), {
+    ok: true,
+    boxes: [],
+    skipped: 1,
+  });
 });
 
 // Entries labelled by construction: valid ones follow the contract, each invalid one breaks it in one
@@ -297,14 +415,14 @@ const KEYS = ["imageCurrent", "memory", "name", "preview", "profile", "role", "s
 function assertKeptAreBoxes(boxes: readonly Box[]) {
   for (const box of boxes) {
     assert.deepEqual(Object.keys(box).sort(), KEYS);
-    assert.deepEqual(boxSchema.parse(box), box);
+    assert.deepEqual(boxSchemaFor(DEFAULT_PREVIEW_BASE).parse(box), box);
   }
 }
 
 test("B1: parsing never throws, keeps exactly the valid entries and counts the rest as skipped", () => {
   fc.assert(
     fc.property(fc.array(labelledArb, { maxLength: 30 }), (entries) => {
-      const result = parseBoxList(JSON.stringify(entries.map((e) => e.value)));
+      const result = parseBoxList(JSON.stringify(entries.map((e) => e.value)), DEFAULT_PREVIEW_BASE);
       assert.ok(result.ok);
       const valid = entries.filter((e) => e.valid).map((e) => e.value as Box & Entry);
       // A name more than one valid entry claims is not guessed at: all of them are skipped.
@@ -353,7 +471,7 @@ test("B1: arbitrary output never throws; a list keeps only boxes and accounts fo
   );
   fc.assert(
     fc.property(output, (stdout) => {
-      const result = parseBoxList(stdout);
+      const result = parseBoxList(stdout, DEFAULT_PREVIEW_BASE);
       let parsed: unknown;
       try {
         parsed = JSON.parse(stdout);
@@ -385,7 +503,7 @@ test("B1: at most 1000 boxes are kept, the first ones; the rest count as skipped
     memory: null,
   });
   const list = [{ name: "BAD" }, ...Array.from({ length: MAX_BOXES + 5 }, (_, i) => entry(i)), "junk"];
-  const result = parseBoxList(JSON.stringify(list));
+  const result = parseBoxList(JSON.stringify(list), DEFAULT_PREVIEW_BASE);
   assert.ok(result.ok);
   assert.equal(MAX_BOXES, 1000);
   assert.equal(result.boxes.length, 1000);
@@ -406,13 +524,14 @@ test("B1: a name two entries claim is not guessed at; extra keys are dropped", (
   });
   const result = parseBoxList(
     JSON.stringify([box("a", "running"), { ...box("b", "exited"), extra: 1 }, box("a", "exited")]),
+    DEFAULT_PREVIEW_BASE,
   );
   assert.deepEqual(result, { ok: true, boxes: [box("b", "exited")], skipped: 2 });
 });
 
 test("B1: an empty role means no role; the entry is kept", () => {
   const entry = { name: "web", state: "running", imageCurrent: true, preview: null, role: "" };
-  assert.deepEqual(parseBoxList(JSON.stringify([entry])), {
+  assert.deepEqual(parseBoxList(JSON.stringify([entry]), DEFAULT_PREVIEW_BASE), {
     ok: true,
     boxes: [{ ...entry, role: null, profile: null, memory: null }],
     skipped: 0,
@@ -422,7 +541,7 @@ test("B1: an empty role means no role; the entry is kept", () => {
 test("B1: a missing, bad or unknown profile or memory reads as Standard (null) and never skips the entry", () => {
   const entry = { name: "web", state: "running", imageCurrent: true, preview: null, role: null };
   const read = (fields: object) => {
-    const result = parseBoxList(JSON.stringify([{ ...entry, ...fields }]));
+    const result = parseBoxList(JSON.stringify([{ ...entry, ...fields }]), DEFAULT_PREVIEW_BASE);
     assert.ok(result.ok && result.skipped === 0 && result.boxes.length === 1, JSON.stringify(fields));
     const [box] = result.boxes;
     return [box!.profile, box!.memory];

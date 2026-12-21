@@ -36,6 +36,8 @@ import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { paseoHomeOf } from "./paseo-worktrees";
+import { PREVIEW_BASE_VAR, previewBaseIn } from "./podman-boxes";
+import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
 import { runConnectionTest, type ConnectionTestDeps } from "./connection-test";
@@ -270,6 +272,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     currentImage: (): Promise<string | null> => boxImage.listImage(),
   });
   const boxes = new BoxSource({ command: boxCommand, log, now });
+  // The base of built-in boxes' previews: one the plugin does not take is named once, and the default stands.
+  if (previewBaseIn(daemonEnv).refused) {
+    log(
+      logLine`preview base: ${outside(PREVIEW_BASE_VAR)} is no http or https address of a host alone; previews use ${outside(DEFAULT_PREVIEW_BASE)}`,
+    );
+  }
   // The host's own Containerfile and agent rules, from the daemon's environment only (server/own-files.ts).
   const ownFiles = new OwnFiles({ command: boxCommand, daemonEnv, dataDir: data.dir, now });
   const boxImage: BoxImage = new BoxImage({ command: boxCommand, data, log, now, own: ownFiles });

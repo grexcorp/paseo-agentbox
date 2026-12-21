@@ -30,6 +30,7 @@ import { outside } from "../server/log-text";
 import { boxFixture, unsafeLayouts, nodeFolder } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
+import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 
 /*
  * Invariants B3, B4, B5, B7, B8, B22 and B23: how the daemon runs the box command. The programs in
@@ -193,7 +194,7 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
     // The profiles run fails alike; without a box list it is not looked at, and not logged.
     assert.deepEqual(
       { ...answer, checkedAt: "" },
-      { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "" },
+      { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
       command,
     );
     assert.deepEqual(logs, [line], command);
@@ -208,7 +209,7 @@ test("B26: a box command whose file or folder is unsafe gives no box list, start
     const answer = await boxes.read();
     assert.deepEqual(
       { ...answer, checkedAt: "" },
-      { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "" },
+      { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
       layout.what,
     );
     // One line for the read, though its list run and its profiles run were both refused.
@@ -434,6 +435,7 @@ test("boxes rpc: no box list without the variable and without Podman; with a box
       starter: null,
       image: null,
       attachmentsOld: [],
+      previewBase: DEFAULT_PREVIEW_BASE,
     },
   );
   assert.ok(!off.logs.some((m) => m.startsWith("box command")));

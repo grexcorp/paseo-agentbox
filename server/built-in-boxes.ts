@@ -11,6 +11,7 @@ import {
 } from "../shared/box-actions";
 import type { ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
+import type { PreviewBase } from "../shared/preview-base";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
 import {
   attachmentIds,
@@ -46,6 +47,7 @@ import {
   podmanRightsArgv,
   podmanRmArgv,
   podmanRunArgv,
+  previewBaseIn,
   type PodmanArgv,
   type ReadOnlyMount,
 } from "./podman-boxes";
@@ -210,6 +212,11 @@ export class BuiltInBoxes {
   private homePath(name: string): string {
     const homes = boxHomesFolder(this.options.daemonEnv);
     return homes === null ? join(boxStateFolder(this.options.data, name), "home") : join(homes, name);
+  }
+
+  /** The base of a new box's `PREVIEW_URL`, from the daemon's environment (`previewBaseIn`). */
+  private previewBase(): PreviewBase {
+    return previewBaseIn(this.options.daemonEnv).base;
   }
 
   /** Whether the daemon runs in box mode. */
@@ -508,7 +515,17 @@ export class BuiltInBoxes {
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
     const run = await this.step(
-      podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp, image }),
+      podmanRunArgv({
+        name,
+        project,
+        worktrees,
+        home,
+        readOnly,
+        port,
+        previewBase: this.previewBase(),
+        seccomp,
+        image,
+      }),
       left,
     );
     if (run !== null) return run;
@@ -629,7 +646,17 @@ export class BuiltInBoxes {
     const paseo = await this.paseoMounts();
     const readOnly = [...paseo.mounts, ...ca, ...rules];
     const run = await this.step(
-      podmanRunArgv({ name, project, worktrees, home, readOnly, port, seccomp, image }),
+      podmanRunArgv({
+        name,
+        project,
+        worktrees,
+        home,
+        readOnly,
+        port,
+        previewBase: this.previewBase(),
+        seccomp,
+        image,
+      }),
       left,
     );
     if (run !== null) return run;

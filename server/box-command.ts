@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
+import type { PreviewBase } from "../shared/preview-base";
 import type { IMAGE_EXISTS_ARGV, ImageBuildArgv } from "./box-image";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Deadline } from "./deadline";
@@ -7,6 +8,7 @@ import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import {
   boxListFromPodman,
+  previewBaseIn,
   PODMAN,
   podmanArgv,
   podmanOnPath,
@@ -158,6 +160,14 @@ export class BoxCommand {
   }
 
   /** A deadline `ms` from now on the plugin's clock, for a job of several runs (`server/built-in-boxes.ts`). */
+  /**
+   * The base of built-in boxes' previews from the daemon's environment (`previewBaseIn`): the list's previews are
+   * checked at it, of the built-in way and of a box command alike.
+   */
+  previewBase(): PreviewBase {
+    return previewBaseIn(this.options.daemonEnv).base;
+  }
+
   deadline(ms: number): Deadline {
     return this.lifetime.deadline(ms);
   }
@@ -197,7 +207,7 @@ export class BoxCommand {
     if (argv[0] === "ls") {
       if (result.code !== 0) return result;
       const image = this.options.currentImage === undefined ? undefined : await this.options.currentImage();
-      return { ...result, stdout: boxListFromPodman(result.stdout, image) };
+      return { ...result, stdout: boxListFromPodman(result.stdout, this.previewBase(), image) };
     }
     // The image check's own code tells yes (0), no (1) and a failure (any other) apart, and the build's names in the
     // log why it failed; nothing printed is kept.

@@ -1102,6 +1102,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/one-line.ts": ["messageOf"],
     "shared/outside-text.ts": ["withoutTrailing"],
     "shared/paseo-values.ts": ["modelRef", "paseoTime", "splitModelRef"],
+    "shared/preview-base.ts": ["PreviewBase"],
     "shared/rpc.ts": [
       "BoxesResult",
       "CatalogResult",
