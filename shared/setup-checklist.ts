@@ -141,7 +141,7 @@ export const SETUP_SENTENCES = Object.freeze({
     "A provider Paseo can start has an ID box mode's setup does not take, so it would run without the box: turn it off in Paseo to set up box mode here.",
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
   boxModeOwnFileRefused:
-    "A file the daemon's unit names for the boxes has a path a box can't mount (absolute and normalized, without : or ,): fix it or remove it there to set up box mode here.",
+    "The daemon's unit names an own file or a rules folder for the boxes that is not an absolute path a box can mount: fix it or remove it there to set up box mode here.",
   boxModePreviewBaseRefused:
     "The daemon's unit names a preview base box mode does not take: fix it or remove it there to set up box mode here.",
 });

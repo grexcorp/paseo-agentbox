@@ -655,9 +655,10 @@ take it, without a step on the command line:
 - **Yellow without a button** while a value the setup needs is missing; the sentence names it. So too while a
   provider Paseo can start has an ID the setup does not take (letters, digits and `. _ -` only); the line names that
   provider. Turn it off in Paseo, or the setup would leave it without the wrap. So too while one of the own files'
-  variables or `AGENTBOX_BOX_PROJECT_RULES` names a path a box can't mount (absolute and normalized, without `:` or
-  `,`), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take; the line names that variable. The setup never
-  leaves such a value out, or box mode would run without it and nothing would say so.
+  variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can mount (the check
+  the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take; the line
+  names that variable. The setup never leaves such a value out, or box mode would run without it and nothing would
+  say so.
 
 The button's request carries nothing. Every argument comes from the daemon's environment, which you write into the
 daemon's unit, and from the daemon's own process, never from the plugin's settings:

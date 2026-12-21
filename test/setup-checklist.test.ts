@@ -428,7 +428,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
     providers: /provider list/,
     provider: /provider Paseo can start/,
-    ownFile: /path a box can't mount/,
+    ownFile: /own file or a rules folder .* not an absolute path a box can mount/,
     previewBase: /preview base box mode does not take/,
   };
   for (const [missing, names] of Object.entries(vars) as [BoxModeMissing, RegExp | null][]) {
