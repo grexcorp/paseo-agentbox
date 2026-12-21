@@ -8,7 +8,7 @@ import { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError, forgetRefusedLogins } from "../server/infisical";
 import { fetchProxyCa } from "../server/proxy-ca";
 import { CLIENT_SECRET, MockInfisical } from "./mock-infisical";
-import { createHarness, nth, settle, boundChecked, noWrapEnv } from "./harness";
+import { createHarness, nth, settle, boundChecked, builtInEnv } from "./harness";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
 
@@ -41,7 +41,7 @@ function start(settings: Record<string, unknown> = {}, extra: Record<string, unk
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),

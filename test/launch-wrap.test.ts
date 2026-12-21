@@ -40,7 +40,7 @@ import {
   type ProgramCheck,
 } from "../server/program-check";
 import { boxesRpc, setupRpc } from "../shared/rpc";
-import { createHarness, openRequest, boundChecked, until } from "./harness";
+import { createHarness, openRequest as harnessOpenRequest, boundChecked, until } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
 import { boxFixture, nodeFolder, podmanFolder, starterFixture, unsafeLayouts } from "./box-fixtures";
@@ -78,6 +78,9 @@ beforeEach(() => {
   mock.sessions = [];
   mock.failAll = null;
 });
+
+/** An open request as the harness makes it, in the folder of ws-a here (`/projects/a`, the project of built-in mode). */
+const openRequest = (over: Record<string, unknown> = {}) => harnessOpenRequest({ cwd: "/projects/a", ...over });
 
 /** A safe PATH for the daemon: the check takes in every folder of it, as the starter gets the daemon's PATH. */
 const PATH = nodeFolder();

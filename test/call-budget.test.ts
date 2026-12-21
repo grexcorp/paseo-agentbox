@@ -26,8 +26,8 @@ import type { CheckAnswer } from "../shared/claude-model";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
-import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
-import { createHarness, openRequest, until, boundChecked, checkPastBound, noWrapEnv } from "./harness";
+import { paseoFixture } from "./box-fixtures";
+import { createHarness, openRequest, until, boundChecked, checkPastBound, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { nodesIn } from "./source-code";
@@ -189,6 +189,7 @@ function start(t: TestContext, options: Options = {}) {
   const paseoHome = join(bin, "home");
   mkdirSync(paseoHome);
   writeFileSync(join(paseoHome, "behavior"), "hang");
+  const builtIn = builtInEnv();
   const clock = manualClock({ wall: Date.now() });
   const probes: string[] = [];
   const logs: string[] = [];
@@ -202,12 +203,7 @@ function start(t: TestContext, options: Options = {}) {
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     time: clock.clock,
-    daemonEnv: {
-      AGENTBOX_BOX_COMMAND: boxFixture("box-hang.mjs"),
-      PATH: `${bin}:${nodeFolder()}:/usr/bin:/bin`,
-      PASEO_HOME: paseoHome,
-      XDG_RUNTIME_DIR: bin,
-    },
+    daemonEnv: { ...builtIn, PATH: `${bin}:${builtIn.PATH}`, PASEO_HOME: paseoHome },
     log: boundChecked((m) => logs.push(m)),
     switchboard: (host, deps) =>
       createSwitchboard(
@@ -711,7 +707,7 @@ function registrations(t: TestContext) {
   const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked(() => undefined),
     dataDir: join(h.dir, "data"),
     time: clock,

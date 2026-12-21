@@ -17,7 +17,7 @@ import {
   type BoxAction,
   type BoxJob,
 } from "../shared/box-actions";
-import { BOX_NAME_PATTERN, MEMORY_SIZES, PROFILE_NAME_PATTERN } from "../shared/boxes";
+import { BOX_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
 import { boxFixture, unsafeLayouts, nodeFolder } from "./box-fixtures";
@@ -43,58 +43,19 @@ const nameArb = fc.oneof(
 );
 const actionArb = fc.oneof(
   fc.constantFrom(...BOX_ACTIONS),
-  fc.constantFrom("ls", "profiles", "rm --data", "RM", "", "exec", "Profile"),
+  fc.constantFrom("ls", "profile", "memory", "rm --data", "RM", "", "exec"),
   fc.string(),
 );
 const dataArb = fc.oneof(fc.boolean(), fc.constant(undefined), fc.constantFrom("--data", 1, 0, null, "true"));
-const profileArb = fc.oneof(
-  fc.stringMatching(PROFILE_NAME_PATTERN),
-  fc.constant(null),
-  fc.constantFrom<unknown>(
-    "lean",
-    "-",
-    "--json",
-    "--data",
-    "none",
-    "../x",
-    "Lean",
-    "",
-    "a".repeat(33),
-    "lean --data",
-    "le\u200ban",
-    undefined,
-    5,
-    false,
-    ["lean"],
-  ),
-  fc.string(),
-);
-const memoryArb = fc.oneof(
-  fc.constantFrom(...MEMORY_SIZES),
-  fc.constant(null),
-  fc.constantFrom<unknown>("-", "6G", "12g", "4", "4gb", " 8g", "", "--data", undefined, 4, 8, true),
-  fc.string(),
-);
 const fieldsArb = fc.record(
   {
     action: actionArb,
     name: nameArb,
     data: dataArb,
-    profile: profileArb,
-    memory: memoryArb,
     extra: fc.oneof(fc.string(), fc.constant(["--data"])),
     program: fc.constantFrom("/bin/sh", "/usr/bin/env"),
   },
   { requiredKeys: ["action", "name"] },
-);
-/** Requests close to the profile and memory shapes, so the generator reaches them often. */
-const shapedArb = fc.oneof(
-  fc.record({ action: fc.constant("profile"), name: nameArb, profile: profileArb }),
-  fc.record({ action: fc.constant("memory"), name: nameArb, memory: memoryArb }),
-  fc.record(
-    { action: fc.constantFrom(...BOX_ACTIONS), name: nameArb, profile: profileArb, memory: memoryArb, data: dataArb },
-    { requiredKeys: ["action", "name"] },
-  ),
 );
 /** The same fields, some of them inherited from a prototype instead of the object's own. */
 const inheritedArb = fc
@@ -109,17 +70,7 @@ const inheritedArb = fc
     fc.record({ action: actionArb, name: nameArb, data: fc.oneof(fc.constant(true), dataArb) }, { requiredKeys: [] }),
   )
   .map(([own, inherited]) => Object.assign(Object.create(inherited), own) as object);
-const inputArb = fc.oneof(fieldsArb, shapedArb, inheritedArb, fc.anything());
-
-/** The actions that take a box name alone (`rm` also `data`). */
-const NAME_ONLY = ["new", "renew", "stop", "start", "rm"] as const;
-/** A request each action takes, for the box `name`. */
-const requestFor = (action: BoxAction, name: string): Record<string, unknown> =>
-  action === "profile"
-    ? { action, name, profile: "lean" }
-    : action === "memory"
-      ? { action, name, memory: "8g" }
-      : { action, name };
+const inputArb = fc.oneof(fieldsArb, inheritedArb, fc.anything());
 
 /** A property of `input` only when it is its own. */
 const own = (input: unknown, key: string): unknown =>
@@ -127,46 +78,22 @@ const own = (input: unknown, key: string): unknown =>
     ? (input as Record<string, unknown>)[key]
     : undefined;
 
-test("B11: the argv is exactly [action, name], [rm, name, --data], [profile, name, profile or -] or [memory, name, size or -], or the request is refused", () => {
+test("B11: the argv is exactly [action, name] or [rm, name, --data], or the request is refused", () => {
   fc.assert(
     fc.property(inputArb, (input) => {
       const out = boxActionArgv(input);
       if (!out.ok) return;
       // Read from the input's own properties: nothing inherited counts.
-      const [action, name, data, profile, memory] = ["action", "name", "data", "profile", "memory"].map((key) =>
-        own(input, key),
-      );
+      const [action, name, data] = ["action", "name", "data"].map((key) => own(input, key));
       assert.ok(typeof action === "string" && (BOX_ACTIONS as readonly string[]).includes(action));
       assert.ok(typeof name === "string");
       assert.match(name, BOX_NAME_PATTERN);
-      const keys = Object.keys(input as object)
-        .sort()
-        .join(",");
-      switch (action) {
-        case "profile":
-          // Never the shared box; the value from the request is a profile name, so never "-" or an option.
-          assert.notEqual(name, NO_BOX);
-          assert.equal(keys, "action,name,profile");
-          assert.ok(
-            profile === null || (typeof profile === "string" && PROFILE_NAME_PATTERN.test(profile)),
-            JSON.stringify(profile),
-          );
-          assert.deepEqual(out.argv, ["profile", name, profile ?? "-"]);
-          break;
-        case "memory":
-          assert.notEqual(name, NO_BOX);
-          assert.equal(keys, "action,memory,name");
-          assert.ok(memory === null || (MEMORY_SIZES as readonly unknown[]).includes(memory), JSON.stringify(memory));
-          assert.deepEqual(out.argv, ["memory", name, memory ?? "-"]);
-          break;
-        default:
-          assert.deepEqual(out.argv, data === true ? ["rm", name, "--data"] : [action, name]);
-          // Nothing beyond the fields the input allows.
-          assert.deepEqual(
-            Object.keys(input as object).filter((k) => !["action", "name", "data"].includes(k)),
-            [],
-          );
-      }
+      assert.deepEqual(out.argv, data === true ? ["rm", name, "--data"] : [action, name]);
+      // Nothing beyond the fields the input allows (`project` only with new, never in the argv).
+      assert.deepEqual(
+        Object.keys(input as object).filter((k) => !["action", "name", "data", "project"].includes(k)),
+        [],
+      );
       assert.deepEqual([out.action, out.name, out.data], [action, name, data === true]);
       assert.ok(Object.isFrozen(out.argv));
     }),
@@ -177,7 +104,7 @@ test("B11: the argv is exactly [action, name], [rm, name, --data], [profile, nam
 test("B11: rm of none is always refused, and data with any action but rm", () => {
   fc.assert(
     fc.property(
-      fc.constantFrom(...NAME_ONLY),
+      fc.constantFrom(...BOX_ACTIONS),
       fc.stringMatching(BOX_NAME_PATTERN),
       fc.option(fc.boolean(), { nil: undefined }),
       (action, name, data) => {
@@ -193,40 +120,6 @@ test("B11: rm of none is always refused, and data with any action but rm", () =>
     assert.equal(boxActionArgv({ action: "rm", name: NO_BOX, data }).ok, false);
 });
 
-test("B11: a profile or memory change needs its one value key, takes no other, and is never for none", () => {
-  const option = <T>(arb: fc.Arbitrary<T>) => fc.option(arb, { nil: undefined });
-  fc.assert(
-    fc.property(
-      fc.constantFrom(...BOX_ACTIONS),
-      fc.oneof(fc.stringMatching(BOX_NAME_PATTERN), fc.constant(NO_BOX)),
-      option(fc.boolean()),
-      option(fc.oneof(fc.constant(null), fc.stringMatching(PROFILE_NAME_PATTERN))),
-      option(fc.oneof(fc.constant(null), fc.constantFrom(...MEMORY_SIZES))),
-      (action, name, data, profile, memory) => {
-        const input = {
-          action,
-          name,
-          ...(data === undefined ? {} : { data }),
-          ...(profile === undefined ? {} : { profile }),
-          ...(memory === undefined ? {} : { memory }),
-        };
-        const accepted =
-          action === "profile"
-            ? profile !== undefined && memory === undefined && data === undefined && name !== NO_BOX
-            : action === "memory"
-              ? memory !== undefined && profile === undefined && data === undefined && name !== NO_BOX
-              : profile === undefined &&
-                memory === undefined &&
-                !(data === true && action !== "rm") &&
-                !(action === "rm" && name === NO_BOX);
-        // A well-formed request is refused for these rules only.
-        assert.equal(boxActionArgv(input).ok, accepted, JSON.stringify(input));
-      },
-    ),
-    params,
-  );
-});
-
 test("B11: examples", () => {
   const argv = (input: unknown) => {
     const out = boxActionArgv(input);
@@ -237,63 +130,6 @@ test("B11: examples", () => {
   assert.deepEqual(argv({ action: "rm", name: "web-shop" }), ["rm", "web-shop"]);
   assert.deepEqual(argv({ action: "rm", name: "web-shop", data: true }), ["rm", "web-shop", "--data"]);
   assert.deepEqual(argv({ action: "stop", name: NO_BOX }), ["stop", NO_BOX]);
-  assert.deepEqual(argv({ action: "profile", name: "web-shop", profile: "lean" }), ["profile", "web-shop", "lean"]);
-  assert.deepEqual(argv({ action: "profile", name: "web-shop", profile: "a".repeat(32) }), [
-    "profile",
-    "web-shop",
-    "a".repeat(32),
-  ]);
-  assert.deepEqual(argv({ action: "profile", name: "web-shop", profile: null }), ["profile", "web-shop", "-"]);
-  for (const memory of ["4g", "6g", "8g", "10g"])
-    assert.deepEqual(argv({ action: "memory", name: "web-shop", memory }), ["memory", "web-shop", memory]);
-  assert.deepEqual(argv({ action: "memory", name: "web-shop", memory: null }), ["memory", "web-shop", "-"]);
-  for (const refused of [
-    { action: "profile", name: NO_BOX, profile: "lean" },
-    { action: "profile", name: NO_BOX, profile: null },
-    { action: "memory", name: NO_BOX, memory: "8g" },
-    { action: "memory", name: NO_BOX, memory: null },
-    ...[
-      "-",
-      "--json",
-      "--data",
-      "-lean",
-      "Lean",
-      "LEAN",
-      "../x",
-      "a/b",
-      "",
-      "a".repeat(33),
-      "lean --data",
-      "lean\n",
-      "le\u200ban",
-      "\u202elean",
-      5,
-      false,
-      ["lean"],
-      { name: "lean" },
-    ].map((profile) => ({ action: "profile", name: "web-shop", profile })),
-    ...["-", "6G", "12g", "2g", "4", "4gb", " 8g", "8g ", "", "--data", 4, 8, true, ["8g"]].map((memory) => ({
-      action: "memory",
-      name: "web-shop",
-      memory,
-    })),
-    { action: "profile", name: "web-shop" },
-    { action: "profile", name: "web-shop", profile: undefined },
-    { action: "memory", name: "web-shop" },
-    { action: "profile", name: "web-shop", memory: "8g" },
-    { action: "memory", name: "web-shop", profile: "lean" },
-    { action: "profile", name: "web-shop", profile: "lean", memory: "8g" },
-    { action: "profile", name: "web-shop", profile: "lean", data: false },
-    { action: "memory", name: "web-shop", memory: "8g", data: true },
-    { action: "renew", name: "web-shop", profile: "lean" },
-    { action: "renew", name: "web-shop", profile: null },
-    { action: "rm", name: "web-shop", memory: null },
-    { action: "new", name: "web-shop", memory: "8g" },
-    { action: "profile", name: "Web-Shop", profile: "lean" },
-    { action: "profile", name: "web-shop lean", profile: "lean" },
-  ]) {
-    assert.equal(argv(refused), null, JSON.stringify(refused));
-  }
   for (const refused of [
     { action: "rm", name: "none" },
     { action: "rm", name: "none", data: true },
@@ -303,6 +139,10 @@ test("B11: examples", () => {
     { action: "rm", name: "web-shop --data" },
     { action: "ls", name: "web-shop" },
     { action: "rm", name: "web-shop", program: "/bin/sh" },
+    { action: "profile", name: "web-shop", profile: "lean" },
+    { action: "memory", name: "web-shop", memory: "8g" },
+    { action: "renew", name: "web-shop", profile: "lean" },
+    { action: "new", name: "web-shop", memory: "8g" },
     { action: "rm" },
     null,
     "rm web-shop",
@@ -322,24 +162,8 @@ test("B11: examples", () => {
   }
   // An own key named __proto__ is a key beyond the three, too.
   assert.equal(argv(JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}')), null);
-  // Nor is a profile or memory value read through the prototype, or from an own __proto__ key.
-  for (const input of [
-    inherited({ action: "profile", name: "web-shop" }, { profile: "lean" }),
-    inherited({ action: "profile", name: "web-shop", profile: null }, { profile: "lean" }),
-    inherited({ action: "memory", name: "web-shop" }, { memory: "8g" }),
-    inherited({ name: "web-shop", profile: "lean" }, { action: "profile" }),
-    JSON.parse('{"action":"profile","name":"web-shop","__proto__":{"profile":"lean"}}'),
-    JSON.parse('{"action":"profile","name":"web-shop","profile":null,"__proto__":{"profile":"lean"}}'),
-    JSON.parse('{"action":"memory","name":"web-shop","memory":"8g","__proto__":{"memory":"10g"}}'),
-  ]) {
-    assert.equal(argv(input), null, JSON.stringify(input));
-  }
   // A plain object without a prototype is taken like any plain object.
-  assert.deepEqual(argv(Object.assign(Object.create(null), { action: "profile", name: "web-shop", profile: "lean" })), [
-    "profile",
-    "web-shop",
-    "lean",
-  ]);
+  assert.deepEqual(argv(Object.assign(Object.create(null), { action: "stop", name: "web-shop" })), ["stop", "web-shop"]);
   // A proxy that throws wherever it is looked at is refused, not a throw: a revoked one, one whose
   // prototype cannot be read, one whose keys cannot be listed.
   const fail = () => {
@@ -524,6 +348,10 @@ test("B12: a request the builder refuses, or a box command that is no absolute p
     { action: "rm", name: NO_BOX, data: true },
     { action: "stop", name: "web-shop", data: true },
     { action: "rm", name: "web-shop", program: "/bin/sh" },
+    { action: "profile", name: "web-shop", profile: "lean" },
+    { action: "memory", name: "web-shop", memory: "8g" },
+    { action: "renew", name: "web-shop", profile: "lean" },
+    { action: "new", name: "web-shop", memory: "8g" },
     { action: "rm", name: "../web-shop" },
     { action: "exec", name: "web-shop" },
     { action: "profile", name: NO_BOX, profile: "lean" },

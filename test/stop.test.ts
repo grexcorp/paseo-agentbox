@@ -26,6 +26,7 @@ import {
   HOOK_LAUNCH_FAILED,
   PASEO_CALLS,
   PluginLateLaunchError,
+  PluginStoppingLaunchError,
   PluginStop,
   RPC_FAILED,
   RpcError,
@@ -58,10 +59,10 @@ import {
   boundChecked,
   type PluginApi,
   type SettingsState,
-  noWrapEnv,
+  builtInEnv,
 } from "./harness";
-import { workspace, type PacedCall } from "./fake-host";
-import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
+import { WRAP_HOOKS, workspace, type PacedCall } from "./fake-host";
+import { paseoFixture } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
 
@@ -80,8 +81,6 @@ const changes = (h: { calls: PacedCall[] }) =>
 const STOPPED = "The plugin stopped";
 
 const FIXTURES = join(import.meta.dirname, "fixtures");
-/** A safe folder with node (nodeFolder), so the box command's `#!/usr/bin/env node` finds it with the allowed PATH alone. */
-const PATH = `${nodeFolder()}:/usr/bin:/bin`;
 
 let mock: MockInfisical;
 
@@ -115,17 +114,18 @@ function files(dir: string): Record<string, string> {
   return out;
 }
 
-/** How many times the box command started: box-hang-noted.mjs notes each start in `dir`. */
+/** How many times Podman started: the stand-in (test/fixtures/podman.mjs) notes each start but `info` in `dir`. */
 function boxStarts(dir: string): number {
   try {
-    return readFileSync(join(dir, "runs"), "utf8").split("\n").filter(Boolean).length;
+    return readFileSync(join(dir, "podman-runs"), "utf8").split("\n").filter(Boolean).length;
   } catch {
     return 0;
   }
 }
 
 function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<ClaudeSettings> = {}) {
-  const boxDir = mkdtempSync(join(tmpdir(), "av-box-"));
+  const daemonEnv = builtInEnv();
+  const boxDir = daemonEnv.XDG_RUNTIME_DIR!;
   const h = createHarness(
     { infisicalUrl: mock.url, defaultServices: ["test-b"] },
     {
@@ -149,7 +149,7 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
   const clock = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: { AGENTBOX_BOX_COMMAND: boxFixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: boxDir },
+    daemonEnv,
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -188,6 +188,7 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
   await settle();
 
   const before = {
+    boxStarts: boxStarts(boxDir),
     infisical: mock.calls.length,
     files: files(h.dir),
     reloaded: [...h.reloaded],
@@ -236,7 +237,7 @@ test("P1: after a stop, every RPC answers that the plugin stopped and starts no 
     "no agent created, archived or given metadata, no workspace archived",
   );
   assert.equal(probes.length, before.probes, "no Claude account checked");
-  assert.equal(boxStarts(boxDir), 0, "no box command started");
+  assert.equal(boxStarts(boxDir), before.boxStarts, "no Podman started");
 });
 
 test("S6: an RPC whose handler throws an Infisical error carrying a secret answers its text without the secret", async () => {
@@ -623,6 +624,7 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
   await stop();
   await settle();
   const before = {
+    boxStarts: boxStarts(boxDir),
     infisical: mock.calls.length,
     files: files(h.dir),
     reloaded: [...h.reloaded],
@@ -633,7 +635,10 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
     probes: probes.length,
   };
   for (const [name, handler] of hooks) {
-    assert.equal(await handler(anyHook), undefined, `${name} leaves its request as it is`);
+    // A launch hook refuses its start instead: it would start outside the box (S5, "Launch wrap").
+    if ((WRAP_HOOKS as readonly string[]).includes(name))
+      await assert.rejects(handler(anyHook), PluginStoppingLaunchError, `${name} refuses its start`);
+    else assert.equal(await handler(anyHook), undefined, `${name} leaves its request as it is`);
   }
   await settle(300);
   assert.equal(mock.calls.length, before.infisical, "no request to Infisical");
@@ -648,7 +653,7 @@ test("P1: after a stop, every hook Paseo still calls does nothing", async () => 
   );
   assert.equal(h.notifications.length, before.notifications, "no notification sent");
   assert.equal(probes.length, before.probes, "no Claude account checked");
-  assert.equal(boxStarts(boxDir), 0, "no box command started");
+  assert.equal(boxStarts(boxDir), before.boxStarts, "no Podman started");
 });
 
 test("P2: a hook under way when the stop begins ends before the stop does", async () => {
@@ -1282,13 +1287,9 @@ test("P1: once the stop has begun, a schedule create or delete through Paseo's C
   const starts = () => readFileSync(join(dir, "runs"), "utf8").split("\n").length - 1;
   // The runner the plugin hands the Switchboard part, the only one that reaches Paseo's schedules.
   let cli: PaseoCli | null = null;
+  const builtIn = builtInEnv();
   const { h, stop, boxDir } = start({
-    daemonEnv: {
-      AGENTBOX_BOX_COMMAND: boxFixture("box-hang-noted.mjs"),
-      PATH: `${bin}:${PATH}`,
-      PASEO_HOME: dir,
-      XDG_RUNTIME_DIR: tmpdir(),
-    },
+    daemonEnv: { ...builtIn, PATH: `${bin}:${builtIn.PATH}`, PASEO_HOME: dir },
     switchboard: (host, deps) => {
       cli = deps.cli;
       return createSwitchboard(host, deps);
@@ -1351,7 +1352,7 @@ for (const failure of ["fails", "says invalid", "throws at once"] as const) {
     });
     const stop = createPlugin(h.server, {
       hostId: "testhost-1234",
-      daemonEnv: noWrapEnv(),
+      daemonEnv: builtInEnv(),
       log: boundChecked(() => {}),
       pruneIntervalMs: 60_000,
       dataDir: join(h.dir, "data"),
@@ -1390,7 +1391,7 @@ function startP5(options: {
   if (options.read) replaceSettingsRead(h, options.read);
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked(options.log ?? (() => undefined)),
     pruneIntervalMs: 60_000,
     dataDir: join(h.dir, "data"),
@@ -1432,7 +1433,7 @@ for (const reading of ["answers only after its share of the stop's time", "never
       }),
     });
     assert.equal(
-      await h.runHook("agent.open.before", { request: openRequest() }),
+      (await h.runHook("agent.open.before", { request: openRequest() })).env.AGENT_VAULT_PROXY,
       undefined,
       "the first request got no answer",
     );
@@ -1519,7 +1520,7 @@ test("P5: a stop that overtook a connection change says what the connection in u
     }),
   });
   assert.equal(
-    await h.runHook("agent.open.before", { request: openRequest() }),
+    (await h.runHook("agent.open.before", { request: openRequest() })).env.AGENT_VAULT_PROXY,
     undefined,
     "the first request got no answer",
   );
@@ -1577,7 +1578,7 @@ test("P5: the stop's time cuts off its read of the settings when the read's own 
     }),
   });
   assert.equal(
-    await h.runHook("agent.open.before", { request: openRequest() }),
+    (await h.runHook("agent.open.before", { request: openRequest() })).env.AGENT_VAULT_PROXY,
     undefined,
     "the first request got no answer",
   );
@@ -1739,7 +1740,7 @@ test("P5: a stop's turn whose read begins just before the stop's time is up has 
     }),
   });
   assert.equal(
-    await h.runHook("agent.open.before", { request: openRequest() }),
+    (await h.runHook("agent.open.before", { request: openRequest() })).env.AGENT_VAULT_PROXY,
     undefined,
     "the first request got no answer",
   );
@@ -1875,7 +1876,7 @@ test("P5: a stop a launch holds up past its time says what may stay active, nami
     }),
   });
   assert.equal(
-    await h.runHook("agent.open.before", { request: openRequest() }),
+    (await h.runHook("agent.open.before", { request: openRequest() })).env.AGENT_VAULT_PROXY,
     undefined,
     "the first request got no answer",
   );

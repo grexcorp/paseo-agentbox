@@ -4,13 +4,11 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { agentInstructions, instructionFacts, type InstructionFacts } from "../server/agent-instructions";
 import { buildEnv } from "../server/env";
-import { BOX_STARTER_VAR } from "../server/launch-wrap";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
-import { createHarness, openRequest, boundChecked, until, noWrapEnv } from "./harness";
+import { createHarness, openRequest as harnessOpenRequest, boundChecked, until, builtInEnv } from "./harness";
 import { CAPABILITIES, workspace } from "./fake-host";
-import { nodeFolder, starterFixture } from "./box-fixtures";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
@@ -173,14 +171,16 @@ beforeEach(() => {
   mock.failAll = null;
 });
 
-const PATH = nodeFolder();
 const ALPHA = "prj_aaaaaaaaaaaaaaaa";
 const BETA = "prj_bbbbbbbbbbbbbbbb";
+/** Alpha's folder, the one its starts run in: its last part names its box. */
+const ALPHA_FOLDER = "/projects/alpha";
+const openRequest = (over: Record<string, unknown> = {}) => harnessOpenRequest({ cwd: ALPHA_FOLDER, ...over });
 
 /** The plugin with a session for project Alpha (workspace ws-a) on `daemonEnv`; stopped after the test. */
 function start(t: TestContext, daemonEnv: NodeJS.ProcessEnv) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
-  h.workspaces.set("ws-a", workspace("ws-a", ALPHA, "Alpha"));
+  h.workspaces.set("ws-a", workspace("ws-a", ALPHA, "Alpha", { cwd: ALPHA_FOLDER }));
   const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
@@ -197,9 +197,9 @@ function start(t: TestContext, daemonEnv: NodeJS.ProcessEnv) {
 
 const MARK = /^# Agentbox: your box/;
 
-test("AI3: with a starter, an interactive open gets the instructions after the texts it came with, and the Switchboard part's after them", async (t) => {
-  const h = start(t, { [BOX_STARTER_VAR]: starterFixture().path, PATH });
-  h.projects.set(ALPHA, { projectId: ALPHA, name: "Alpha", rootPath: "/projects/alpha" });
+test("AI3: an interactive open gets the instructions after the texts it came with, and the Switchboard part's after them", async (t) => {
+  const h = start(t, builtInEnv());
+  h.projects.set(ALPHA, { projectId: ALPHA, name: "Alpha", rootPath: ALPHA_FOLDER });
   h.projects.set(BETA, { projectId: BETA, name: "Beta", rootPath: "/projects/beta" });
   h.setMessages({
     activeIn: "agentbox",
@@ -219,8 +219,8 @@ test("AI3: with a starter, an interactive open gets the instructions after the t
   assert.ok(out.appendSystemPrompt[2].includes("Projects: Beta."), "the Switchboard part's text");
 });
 
-test("AI3: with a starter, an open without a session or outside a workspace still gets the instructions, without the proxy", async (t) => {
-  const h = start(t, { [BOX_STARTER_VAR]: starterFixture().path, PATH });
+test("AI3: an open without a session or outside a workspace still gets the instructions, without the proxy", async (t) => {
+  const h = start(t, builtInEnv());
   for (const workspaceId of [null, "ws-unknown"]) {
     const out = await h.runHook("agent.open.before", { request: openRequest({ workspaceId }) });
     assert.equal(out.appendSystemPrompt.length, 1, String(workspaceId));
@@ -228,10 +228,8 @@ test("AI3: with a starter, an open without a session or outside a workspace stil
   }
 });
 
-test("AI3: no instructions without a starter, for a provider that does not apply appended texts, or to read the history", async (t) => {
-  const plain = start(t, { ...noWrapEnv(), PATH });
-  assert.equal((await plain.runHook("agent.open.before", { request: openRequest() })).appendSystemPrompt, undefined);
-  const h = start(t, { [BOX_STARTER_VAR]: starterFixture().path, PATH });
+test("AI3: no instructions for a provider that does not apply appended texts, or to read the history", async (t) => {
+  const h = start(t, builtInEnv());
   const refused = { ...CAPABILITIES, appendSystemPrompt: false };
   const without = await h.runHook("agent.open.before", { request: openRequest({ capabilities: refused }) });
   assert.equal(without.appendSystemPrompt, undefined);

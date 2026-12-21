@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
-import { createHarness, openRequest, until, boundChecked, noWrapEnv } from "./harness";
+import { createHarness, openRequest, until, boundChecked, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -49,7 +49,7 @@ const MESSAGES = {
 /** The vault with a session for every project, the part doing the job; stopped after the test. */
 function start(t: TestContext, settings: Record<string, unknown> = {}) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
-  h.workspaces.set("ws-a", workspace("ws-a", ALPHA, "Alpha"));
+  h.workspaces.set("ws-a", workspace("ws-a", ALPHA, "Alpha", { cwd: "/projects/alpha" }));
   // Paseo lists both projects.
   h.projects.set(ALPHA, { projectId: ALPHA, name: "Alpha", rootPath: "/projects/alpha" });
   h.projects.set(BETA, { projectId: BETA, name: "Beta", rootPath: "/projects/beta" });
@@ -60,7 +60,7 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
   const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: noWrapEnv(),
+    daemonEnv: builtInEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,
@@ -76,7 +76,7 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
   /** Opens agent-1 in Alpha's workspace through every `agent.open.before` handler; the request as they left it. */
   const open = () =>
     h.runHook("agent.open.before", {
-      request: openRequest({ agentId: "agent-1", workspaceId: "ws-a", env: { OTHER: "1" } }),
+      request: openRequest({ agentId: "agent-1", workspaceId: "ws-a", cwd: "/projects/alpha", env: { OTHER: "1" } }),
     });
   return { h, logs, open, badgeOf };
 }

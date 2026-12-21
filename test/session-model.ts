@@ -9,7 +9,7 @@ import { expandEntries } from "../shared/assignment";
 import { hostKeys } from "../shared/hosts";
 import { assignedServices, type Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "./mock-infisical";
-import { createHarness, must, nth, openRequest, replaceSettingsRead, boundChecked, noWrapEnv } from "./harness";
+import { createHarness, must, nth, openRequest, replaceSettingsRead, boundChecked, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { wallAt } from "./switchboard/harness";
 import { messageOf } from "../shared/one-line";
@@ -463,7 +463,7 @@ export class World {
     this.instance++;
     this.stopPlugin = createPlugin(this.h.server, {
       hostId: "testhost-1234",
-      daemonEnv: noWrapEnv(),
+      daemonEnv: builtInEnv(),
       log: boundChecked((m) => this.logs.push(m)),
       dataDir: this.dataDir,
       fetchCa: async () => {
