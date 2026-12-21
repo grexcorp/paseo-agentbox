@@ -1,5 +1,5 @@
 # The checks box mode's shell scripts share (paseo-daemon.sh, paseo-daemon-ns.sh, paseo-cli-ns.sh, setup.sh): read
-# with `.`, never run. It lies beside them, and whoever copies them copies it too. It defines functions only and runs nothing.
+# with `.`, never run. It lies beside them, and whoever copies them copies it too. It defines functions and one sentence only and runs nothing.
 
 # Prints the one sentence $1 on stderr and ends the script with 78 (EX_CONFIG): every refusal of box mode.
 refuse() {
