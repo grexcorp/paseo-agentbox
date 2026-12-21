@@ -686,6 +686,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "boxRuns",
       "boxStateFact",
       "boxStates",
+      "boxUpdate",
       "jobEnded",
       "underWayNames",
     ],
@@ -1774,6 +1775,13 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       fields: ["state"],
       homes: ["client/box-state.ts", "client/box-list.ts"],
     },
+    // Whether a box runs an older image: the row's Update pill and More's Version fact (B4).
+    {
+      file: "shared/boxes.ts",
+      holder: "boxSchema",
+      fields: ["imageCurrent"],
+      homes: ["client/box-state.ts"],
+    },
     {
       file: "shared/box-actions.ts",
       holder: "boxJobSchema",
@@ -1921,6 +1929,7 @@ test("L12: a client file that reads a route's, a Claude account's or a box's raw
       ["shared/rpc.ts:boxesRpc.available", "shared/rpc.ts:boxesRpc.jobs", "shared/rpc.ts:boxesRpc.checkedAt"],
     ],
     ['declare const b: Box;\nexport const t = b.state === "running";', ["shared/boxes.ts:boxSchema.state"]],
+    ["export const t = ({ imageCurrent }: Box) => !imageCurrent;", ["shared/boxes.ts:boxSchema.imageCurrent"]],
     [
       "export const t = ({ endedAt, state: s }: BoxJob) => [endedAt, s];",
       ["shared/box-actions.ts:boxJobSchema.endedAt", "shared/box-actions.ts:boxJobSchema.state"],

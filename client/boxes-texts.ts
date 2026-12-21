@@ -165,6 +165,8 @@ export const BOX_TEXTS = {
   },
   upToDate: "Up to date",
   updateAvailable: "Update available: set the box up again to get it",
+  /** The small pill in a box's row while it runs an older image; More says what to do. */
+  updatePill: "Update",
   setUp: "Set Up Again…",
   remove: "Delete Box…",
   sharedNoDelete: "The shared box can't be deleted: other projects need it.",

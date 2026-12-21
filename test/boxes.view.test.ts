@@ -842,6 +842,44 @@ const anyTab = fc.record({
 });
 const params = propertyOptions({ seed: 20261213, numRuns: 300 });
 
+test("B4: a box on an old image shows the Update pill in its row, not only under More, which offers Set Up Again; a box up to date shows none", () => {
+  const view = boxesView(
+    PROJECTS,
+    answer([box("web-shop"), box("research-notes", { state: "exited", imageCurrent: false })]),
+    NOW,
+  );
+  assert.equal(row(view, "Research notes").update, BOX_TEXTS.updatePill);
+  assert.equal(row(view, "Research notes").more.setUp?.label, BOX_TEXTS.setUp);
+  assert.equal(row(view, "Web shop").update, null);
+  const other = boxesView([], answer([box("spare", { imageCurrent: false })]), NOW).others[0]!;
+  assert.equal(other.update, BOX_TEXTS.updatePill);
+  for (const unread of [READING, FAILED])
+    assert.deepEqual(
+      boxesView(PROJECTS, unread, NOW).projects.map((r) => r.update),
+      [null, null],
+    );
+});
+
+test("B4: one image state per box: its row's Update pill and the Version fact under More say the same, for every box, job and action sent", () => {
+  fc.assert(
+    fc.property(
+      anyProjects,
+      fc.array(anyBox, { maxLength: 8 }),
+      fc.array(anyJob, { maxLength: 4 }),
+      anyTab,
+      (projects, boxes, jobs, state) => {
+        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[] }), NOW, state);
+        for (const r of [...view.projects, ...view.others]) {
+          const version = r.more.facts.find((f) => f.label === BOX_TEXTS.facts.version)?.value ?? null;
+          if (version === null) assert.equal(r.update, null, r.key);
+          else assert.equal(r.update !== null, version === BOX_TEXTS.updateAvailable, r.key);
+        }
+      },
+    ),
+    params,
+  );
+});
+
 test("B17: every request the tab can send is one the daemon runs: {action, name}, rm with data only from the delete option; never rm of none", () => {
   fc.assert(
     fc.property(

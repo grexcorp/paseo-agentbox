@@ -5,7 +5,7 @@ import { BOX_TEXTS } from "./boxes-texts";
 import type { Known, KnownState } from "./known";
 
 /*
- * A box's one state: its dot and its word, decided here from the box list (and the actions this tab sent) and nowhere
+ * A box's one state: its dot and its word, and whether its image is old (`boxUpdate`), decided here from the box list (and the actions this tab sent) and nowhere
  * else. The Boxes tab's rows (`boxesView`) and the Connections tab's projects (`connectionsModel`, its list and map)
  * take it from here, so a box shows the same dot and word on both tabs, also while the list loads (being read on
  * both) or can't be read (unreadable on both).
@@ -64,6 +64,14 @@ export function jobEnded(job: BoxJob): Exclude<BoxJob["state"], "running"> | nul
 /** Whether a box runs, by its own state (an action under way aside): what its main button starts or stops. */
 export function boxRuns(box: Box): boolean {
   return box.state === "running";
+}
+
+/**
+ * Whether a box runs an older image than this plugin version builds: its row's Update pill and the Version fact under
+ * More both say it from here, so neither reads the box list's field on its own.
+ */
+export function boxUpdate(box: Box): boolean {
+  return !box.imageCurrent;
 }
 
 /** A box's own state as Podman reports it, shown as a fact under More. */
