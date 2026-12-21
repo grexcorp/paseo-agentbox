@@ -256,6 +256,26 @@ test("Paseo's provider snapshot: off only when it says so, a wrap only when it s
   ]);
 });
 
+test("a provider Paseo cannot start (status unavailable: its program is not installed) counts as off, so its agent tools close nothing; one loading or in error counts", () => {
+  const facts = providerFacts([
+    { provider: "claude", enabled: true, launchWrap: true, status: "ready" },
+    { provider: "copilot", enabled: true, launchWrap: true, status: "unavailable" },
+    { provider: "pi", enabled: true, launchWrap: true, status: "loading" },
+    { provider: "opencode", enabled: true, launchWrap: true, status: "error" },
+  ]);
+  assert.deepEqual(
+    facts.map((p) => [p.id, p.enabled]),
+    [
+      ["claude", true],
+      ["copilot", false],
+      ["pi", true],
+      ["opencode", true],
+    ],
+  );
+  const config = { globalOff: false, providersOff: ["claude", "pi", "opencode"] };
+  assert.equal(judgeAgentTools(config, facts).light, "green");
+});
+
 test("Paseo's agent tools from its daemon config: the global switch, the older MCP switches without it, and each provider's", () => {
   assert.deepEqual(agentToolsConfig({ tools: { enabled: false } }), { globalOff: true, providersOff: [] });
   assert.deepEqual(agentToolsConfig({ tools: { enabled: true }, mcp: { injectIntoAgents: false } }), {

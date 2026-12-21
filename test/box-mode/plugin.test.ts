@@ -111,6 +111,8 @@ before(async () => {
             extends: "acp",
             label: "Fake ACP (test)",
             command: [process.execPath, join(layout.project, "fake-acp-agent.mjs")],
+            // As box mode's setup writes it for a provider behind the wrap: else the setup checklist closes starts.
+            paseoTools: { enabled: false },
           },
         },
       },
@@ -164,12 +166,17 @@ after(async () => {
 
 test("box mode with the plugin: an agent starts through the hardened starter and runs in the project's box", async () => {
   const out = `${IN_BOX}/agent-run.json`;
-  const agent = (await c().createAgent({
-    provider: AGENT_PROVIDER as never,
-    cwd: daemon!.project,
-    workspaceId: wsId,
-    initialPrompt: JSON.stringify({ out, steps: [] }),
-  })) as { id?: string; agentId?: string };
+  const agent = (await c()
+    .createAgent({
+      provider: AGENT_PROVIDER as never,
+      cwd: daemon!.project,
+      workspaceId: wsId,
+      initialPrompt: JSON.stringify({ out, steps: [] }),
+    })
+    .catch((error: unknown) => {
+      // One line: the job's annotation of a failing test shows only its message's first line.
+      throw new Error(`${String(error)} || the plugin logged: ${pluginLog().replace(/\n/g, " | ")}`);
+    })) as { id?: string; agentId?: string };
   const agentId = agent.id ?? agent.agentId;
   assert.ok(agentId, `${JSON.stringify(agent).slice(0, 300)}\n${pluginLog()}`);
   await c().waitForFinish(agentId, 120_000);

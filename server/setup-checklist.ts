@@ -21,7 +21,10 @@ import {
 /** How the host starts agents: the hardened starter, a box command without starter (no wrap), or built-in. */
 export type HostMode = "starter" | "boxCommand" | "builtIn";
 
-/** One provider of Paseo's snapshot: its ID, whether it is on, whether it applies a launch wrap. */
+/**
+ * One provider of Paseo's snapshot: its ID, whether it is on (enabled and its program there, so Paseo may start it),
+ * whether it applies a launch wrap.
+ */
 export interface ProviderFact {
   id: string;
   enabled: boolean;

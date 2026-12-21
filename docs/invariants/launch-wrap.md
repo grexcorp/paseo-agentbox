@@ -33,7 +33,8 @@ While a starter is named or in built-in mode (LW3, with Podman or without), a st
 has begun is refused too, never let through without its wrap.
 Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `startLines` in
 `server/setup-checklist.ts`): while one is red, the hook throws `SETUP_NOT_COMPLETE` ("Agent Vault: setup is not
-complete. Open Setup to see what is missing."), the log gets `<hook>: setup is not complete, nothing starts`, and no
+complete. Open Setup to see what is missing."), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
+closes, or `the setup check` when it failed), and no
 session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
 provider of Paseo cannot take a launch wrap (with a box command too), while a provider behind a wrap gets Paseo's agent
 tools (with a starter or in built-in mode), and in built-in mode while Podman is missing, not rootless or older than

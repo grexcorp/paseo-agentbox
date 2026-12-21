@@ -287,7 +287,8 @@ test("LW2: while a provider of Paseo cannot start behind a wrap, the setup check
         (error: Error) => error.message === SETUP_NOT_COMPLETE,
         `${JSON.stringify(env)}: ${label(hook, request)}`,
       );
-      assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts`), logs.join(" | "));
+      // The log names the line that closes, so a failure says which without the tab.
+      assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts: wrap (wrapMissing)`), logs.join(" | "));
     }
   }
   assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
@@ -330,7 +331,10 @@ test("LW3: without a starter and a box command, and without Podman on the PATH, 
         (error: Error) => error.message === SETUP_NOT_COMPLETE,
         `${JSON.stringify(env)}: ${label(hook, request)}`,
       );
-      assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts`), logs.join(" | "));
+      assert.ok(
+        logs.some((line) => line.startsWith(`${hook}: setup is not complete, nothing starts: `)),
+        logs.join(" | "),
+      );
     }
     assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
     assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, null);

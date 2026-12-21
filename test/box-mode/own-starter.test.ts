@@ -51,9 +51,13 @@ async function diagnosis(): Promise<string> {
     .invokePluginRpc("agent-vault", "agent-vault.boxes", {})
     .then((answer) => JSON.stringify(answer).slice(0, 2000))
     .catch((error: unknown) => `no boxes answer: ${String(error)}`);
+  const setup = await c()
+    .invokePluginRpc("agent-vault", "agent-vault.setup", {})
+    .then((answer) => JSON.stringify(answer).slice(0, 2000))
+    .catch((error: unknown) => `no setup answer: ${String(error)}`);
   const containers = spawnSync("podman", ["ps", "--all", "--format", "{{.Names}} {{.Status}}"], { encoding: "utf8" });
   // One line: the job's annotation of a failing test shows only its message's first line.
-  return `the plugin logged: ${pluginLog()} || the boxes tab: ${boxes} || podman ps: ${containers.stdout}${containers.stderr}`.replace(
+  return `the plugin logged: ${pluginLog()} || the setup tab: ${setup} || the boxes tab: ${boxes} || podman ps: ${containers.stdout}${containers.stderr}`.replace(
     /\n/g,
     " | ",
   );
@@ -64,9 +68,16 @@ function c(): Client {
   return daemon.client;
 }
 
-/** Runs `script` with sh in the project's built-in box, as the box's user. */
+/** Runs `script` with sh in the project's built-in box, as the box's user; a failure says what the plugin logged. */
 function inBuiltInBox(script: string): string {
-  return sh("podman", ["exec", `--user=${BOX_USER}`, CONTAINER, "sh", "-c", script]);
+  try {
+    return sh("podman", ["exec", `--user=${BOX_USER}`, CONTAINER, "sh", "-c", script]);
+  } catch (error) {
+    // One line: the job's annotation of a failing test shows only its message's first line.
+    throw new Error(
+      `${String(error).replace(/\n/g, " | ")} || the plugin logged: ${pluginLog().replace(/\n/g, " | ")}`,
+    );
+  }
 }
 
 /** A file the box's user wrote, as the host user reads it (through the namespace: the box's uid owns it). */
@@ -102,6 +113,8 @@ before(async () => {
             extends: "acp",
             label: "Fake ACP (test)",
             command: ["node", join(layout.projects, NAME, "fake-acp-agent.mjs")],
+            // As a host behind the wrap must have it: else the setup checklist closes every start.
+            paseoTools: { enabled: false },
           },
         },
       },

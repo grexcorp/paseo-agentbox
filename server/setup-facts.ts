@@ -42,11 +42,24 @@ export function hostMode(daemonEnv: NodeJS.ProcessEnv): HostMode {
   return boxCommandNamed(daemonEnv) ? "boxCommand" : "builtIn";
 }
 
-/** The providers of Paseo's snapshot entries, as the checklist reads them. Pure. */
+/**
+ * The providers of Paseo's snapshot entries, as the checklist reads them. Pure. A provider counts as on while Paseo
+ * may start it: enabled, and not `unavailable` (Paseo found no program of it; it lists claude, codex, copilot, opencode
+ * and pi as enabled until told otherwise, installed or not). One still loading or in error counts as on.
+ */
 export function providerFacts(
-  entries: readonly { provider: string; enabled?: boolean | undefined; launchWrap?: boolean | undefined }[],
+  entries: readonly {
+    provider: string;
+    enabled?: boolean | undefined;
+    launchWrap?: boolean | undefined;
+    status?: string | undefined;
+  }[],
 ): ProviderFact[] {
-  return entries.map((e) => ({ id: e.provider, enabled: e.enabled !== false, launchWrap: e.launchWrap === true }));
+  return entries.map((e) => ({
+    id: e.provider,
+    enabled: e.enabled !== false && e.status !== "unavailable",
+    launchWrap: e.launchWrap === true,
+  }));
 }
 
 interface ToolsSwitches {

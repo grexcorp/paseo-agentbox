@@ -354,7 +354,9 @@ sentence and a link to its topic of [Recommended hardening](hardening.md#standar
 the host. The lines: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0
 or later), the box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off (with a
 starter or in built-in mode), the daemon user without admin group, and the Git identity. Podman, the image and the
-Git identity have a line in built-in mode only: with a starter or a box command the box is the host's.
+Git identity have a line in built-in mode only: with a starter or a box command the box is the host's. A provider counts in
+these lines while Paseo may start it: enabled and its program found (Paseo lists claude, codex, copilot, opencode and
+pi as enabled until told otherwise, installed or not; one it reports `unavailable` counts as off).
 
 A red line closes every start, so Paseo opens nothing and says "Agent Vault: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts, always; Podman and the image (missing and not buildable), in built-in
