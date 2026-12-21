@@ -174,7 +174,7 @@ jobs:
   # names the version and the cause in an annotation; what to do then: .claude/skills/upstream-watch/SKILL.md, "Keeping
   # it current".
   paseo-upstream:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     strategy:
