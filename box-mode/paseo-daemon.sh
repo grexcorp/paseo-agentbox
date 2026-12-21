@@ -253,6 +253,8 @@ fi
 patched=$("$node" "$here/apply-patch.mjs" --files) ||
   refuse "Box mode could not list the files of its patch; nothing was started."
 while IFS= read -r path; do
+  # The patch names its files below dist/server; the CLI's program comes as it is.
+  case $path in /*) ;; *) path=$server/dist/server/$path ;; esac
   while :; do
     alone_to_change "$path" ||
       refuse "Box mode: $path of the Paseo at $paseo is not root's or the host user's alone to change; nothing was started."
@@ -261,7 +263,7 @@ while IFS= read -r path; do
   done
 done <<EOF
 $entry
-$(printf '%s\n' "$patched" | sed "s|^|$server/dist/server/|")
+$patched
 EOF
 # paseo's folder goes on the daemon's PATH: no one but root or the host user may add a program there (no sticky bit
 # helps), nor change a folder above it.

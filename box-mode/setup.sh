@@ -289,6 +289,8 @@ STAT
   # The CLI's program and every file the patch changes, as the starter checks them.
   patched=$("$node" "$here/apply-patch.mjs" --files) || no "the files of box mode's patch could not be listed"
   while IFS= read -r path; do
+    # The patch names its files below dist/server; the CLI's program comes as it is.
+    case $path in /*) ;; *) path=$server/dist/server/$path ;; esac
     while :; do
       alone_to_change "$path" || no "$path of Paseo is not root's or yours alone to change"
       [ "$path" != / ] || break
@@ -296,7 +298,7 @@ STAT
     done
   done <<EOF
 $entry
-$(printf '%s\n' "$patched" | sed "s|^|$server/dist/server/|")
+$patched
 EOF
 
   # The old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
