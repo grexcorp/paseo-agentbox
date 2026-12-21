@@ -767,7 +767,10 @@ root and without other steps. It needs:
 - Paseo installed as you with `npm install -g` (`<prefix>/lib/node_modules/@getpaseo/cli`), only you or root able to
   change it or a folder above it, and the plugin installed;
 - the daemon run today by a systemd user unit of yours (`--old-unit`; Paseo ships none);
-- the way into the box (`--box-starter`, the [hardened starter](#hardened-starter-optional), such as `box-enter`);
+- with a box starter, the way into the box (`--box-starter`, the [hardened starter](#hardened-starter-optional), such
+  as `box-enter`); without it (the [built-in boxes](#box-mode-built-in-boxes)) the plugin's own starter wraps every
+  start, the daemon's unit names no box starter (`AGENT_VAULT_BOX_STARTER` is not set at all) and no provider's command
+  is wrapped, only Paseo's agent tools are turned off;
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`),
   already the boxes' user's;
 - `~/.local/bin` before Paseo's `paseo` on your `PATH`;
@@ -776,7 +779,7 @@ root and without other steps. It needs:
 
 ```bash
 <plugin>/box-mode/setup.sh on --home ~/.paseo --root ~/projects --root ~/box-homes --box-homes ~/box-homes \
-  --paseo "$(command -v paseo)" --old-unit paseo.service --box-starter /usr/local/bin/box-enter \
+  --paseo "$(command -v paseo)" --old-unit paseo.service [--box-starter /usr/local/bin/box-enter] \
   [--box-command /usr/local/bin/box] [--provider claude --provider codex]
 ~/.local/lib/paseo-box/box-mode/setup.sh off
 ```
@@ -807,7 +810,7 @@ system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME`; when 
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
 which others may write); when the boxes' user cannot read `paseo`,
 `node`, Paseo's server, the box starter or the box command, or pass a folder on the way (in CI a home folder of mode
-750 needed `chmod o+x`); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
+750 needed `chmod o+x`); when `--box-command` is given without `--box-starter` (nothing would wrap its starts); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your
 `PATH`; when it cannot read Paseo's config or a credential file the plugin's settings name; and when Paseo's config
 sets no `worktrees.root`, or that folder lies in `PASEO_HOME`, also through a link on the way or a second path such
@@ -823,13 +826,14 @@ aside.
 3. [patches Paseo](#box-mode-a-paseo-patched-for-it), keeping the five files as they were, unless it is patched
    already;
 4. writes the user units into `~/.config/systemd/user`: `paseo-box-daemon.service` (the starter, with the daemon's
-   arguments and `AGENT_VAULT_BOX_STARTER`), `paseo-box-podman.socket` and `.service` (your Podman service on
+   arguments and, with `--box-starter`, `AGENT_VAULT_BOX_STARTER`), `paseo-box-podman.socket` and `.service` (your Podman service on
    `~/.local/share/paseo-box/podman.sock`) and `paseo-box-updater.socket` and `.service`
    ([update button](#box-mode-paseos-update-button), on `update.sock` there);
 5. stops the old unit, and disables it if it was enabled;
 6. copies the whole `PASEO_HOME` as it is into `~/.local/lib/paseo-box/state/home`, for `off`;
 7. changes Paseo's `config.json`: each provider's command (`agents.providers.<id>.command`; `claude` and `codex`
-   unless `--provider` names others) becomes `<box starter> --wrap -- <the command before, or the provider's id>`,
+   unless `--provider` names others) becomes `<box starter> --wrap -- <the command before, or the provider's id>`
+   (without `--box-starter` it stays as it is: the plugin's own starter wraps every start),
    `agents.providers.<id>.paseoTools.enabled` becomes `false`, so its agents get none of Paseo's agent tools
    (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others reach every agent on the host), and
    `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so

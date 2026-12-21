@@ -77,6 +77,23 @@ test("setup config: on turns Paseo's agent tools off for each provider behind th
   assert.equal(providers.codex.paseoTools.enabled, false);
 });
 
+test("setup config: on without --box-entry leaves each provider's command as it is and turns off the tools", () => {
+  const p = place({
+    version: 1,
+    agents: {
+      providers: { codex: { command: ["/opt/codex"], paseoTools: { enabled: true, disabledTools: ["speak"] } } },
+    },
+  });
+  const args = ["on", "--home", p.home, "--state", p.state, "--creds", p.creds];
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const providers = json(p.config).agents.providers;
+  assert.equal(providers.claude.command, undefined);
+  assert.deepEqual(providers.codex.command, ["/opt/codex"]);
+  assert.deepEqual(providers.claude.paseoTools, { disabledTools: TOOLS, enabled: false });
+  assert.deepEqual(providers.codex.paseoTools, { enabled: false, disabledTools: ["speak", ...TOOLS] });
+});
+
 test("setup config: --provider names the providers instead of claude and codex", () => {
   const p = place({ version: 1 });
   assert.equal(run(p, ["--provider", "opencode"]).status, 0);

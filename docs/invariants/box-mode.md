@@ -414,7 +414,10 @@ run again, it changes nothing. A step that fails, or a signal, puts back everyth
 again; when that fails too, it says so and keeps what `off` needs. `off` puts back what `on` did (`PASEO_HOME` the
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
 the CLI link and the copies
-gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. It runs only from a folder
+gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. Without `--box-starter`
+(built-in boxes) the daemon's unit sets no `AGENT_VAULT_BOX_STARTER` and no provider's command is wrapped, the agent
+tools are off all the same, and `off` puts back the same; it then refuses a `--box-command` (nothing would wrap its
+starts). It runs only from a folder
 no one but root and the host user can change, and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
@@ -433,7 +436,9 @@ as the host user with its data.
 **Test:**
 
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box
-  mode, in that order", "setup: on twice changes nothing the second time; off puts everything back, and off twice
+  mode, in that order", "setup: on without --box-starter writes no box starter into the unit and wraps no
+  provider's command; off puts everything back", "setup: a --box-command without --box-starter refuses with its
+  sentence, nothing changed", "setup: on twice changes nothing the second time; off puts everything back, and off twice
   changes nothing", "setup: a daemon that does not stay up puts everything back and starts the old unit again", "setup: when putting back fails too, it says so and keeps what off needs",
   "setup: a kernel without Landlock refuses with its sentence, nothing changed", "setup: an old unit that is not there
   refuses with its sentence, nothing changed", "setup: a path with a space refuses with its sentence, nothing
@@ -480,8 +485,9 @@ as the host user with its data.
 
 ### BM22
 
-Box mode's setup makes each provider's command the way into the box (`<box starter> --wrap -- <the command before>`)
-and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
+Box mode's setup makes each provider's command the way into the box (`<box starter> --wrap -- <the command before>`;
+without a box starter it leaves the command as it is, as the plugin's own starter wraps every start; there the plugin's
+setup checklist, not the starter, closes every start while a provider has Paseo's agent tools on) and turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
 `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`), so Paseo's MCP server lists none to an
 agent; it copies the credential files the
 plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts the whole
@@ -491,7 +497,8 @@ file it cannot read stops it before anything changes, and setup's checks read th
 **Test:**
 
 - "setup config: on makes each provider's command the way into the box and turns off the two tools", "setup config:
-  on turns Paseo's agent tools off for each provider behind the wrap", "setup config: --provider names the providers
+  on turns Paseo's agent tools off for each provider behind the wrap", "setup config: on without --box-entry leaves
+  each provider's command as it is and turns off the tools", "setup config: --provider names the providers
   instead of claude and codex", "setup config: on twice changes nothing more", "setup config: the credential files
   the settings name are copied into PASEO_HOME, 0600, and named there", "setup config: without settings, or with empty paths, no credential file is copied", "setup config: a
   credential file it cannot read stops it with its sentence before anything changes", "setup config: a config.json
