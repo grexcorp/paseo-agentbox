@@ -2611,13 +2611,24 @@ test("the setup checklist: the box mode line names the provider whose ID the set
 
 test("the box mode dialog says what box mode is, that Paseo restarts, and links how to go back", () => {
   const B = BOX_TEXTS.setup.boxMode;
-  const dialog = boxModeDialog();
+  const dialog = boxModeDialog("paseo.service");
   assert.equal(dialog.title, B.title);
-  assert.deepEqual(dialog.paragraphs, [B.what, B.restart, B.back]);
+  assert.deepEqual(dialog.paragraphs, [B.what, B.restart, B.stops("paseo.service"), B.back]);
   assert.match(B.restart, /stops Paseo/);
   assert.match(B.restart, /starts Paseo again/);
   assert.match(B.restart, /puts everything back/);
   assert.deepEqual(dialog.back, { label: B.backLink, href: BOX_MODE_BACK_URL });
   assert.equal(BOX_MODE_BACK_URL, `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`);
   assert.equal(dialog.confirm, B.confirm);
+});
+
+test("the box mode dialog names the systemd user service the setup stops and turns off, as the line names it", () => {
+  const dialog = boxModeDialog("pm2-u.service");
+  assert.ok(
+    dialog.paragraphs.some((text) => /stops and turns off/.test(text) && text.includes("pm2-u.service")),
+    dialog.paragraphs.join("\n"),
+  );
+  // Without a name on the line, no paragraph names a unit.
+  const B = BOX_TEXTS.setup.boxMode;
+  assert.deepEqual(boxModeDialog(null).paragraphs, [B.what, B.restart, B.back]);
 });

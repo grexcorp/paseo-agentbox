@@ -145,6 +145,8 @@ test("the setup's argv: systemd-run in its own unit, setup.sh from the plugin's 
       "--box-starter",
       "/usr/local/bin/box-enter",
     ],
+    // The unit `--old-unit` names, for the line and its dialog.
+    unit: "paseo.service",
   });
 });
 
@@ -356,7 +358,14 @@ const started = (host: Host) =>
 test("seam 1: the button starts setup.sh in its own unit with fixed arguments from the daemon's environment and process, nothing from the settings", async (t) => {
   const host = readyHost();
   const { h } = start(t, host);
-  assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "yellow", reason: "boxModeOff", closes: false });
+  // The line names the unit the setup stops, for the dialog.
+  assert.deepEqual(await boxModeLine(h), {
+    check: "boxMode",
+    light: "yellow",
+    reason: "boxModeOff",
+    closes: false,
+    daemonUnit: "paseo.service",
+  });
 
   // Settings that name other paths, and a request that names some: neither reaches the setup.
   h.setSettings({ clientIdFile: "/elsewhere/id", clientSecretFile: "/elsewhere/secret", caFile: "/elsewhere/ca.pem" });

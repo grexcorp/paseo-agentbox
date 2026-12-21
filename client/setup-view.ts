@@ -103,19 +103,19 @@ export const BOX_MODE_BACK_URL = `${REPO_URL}/blob/main/docs/setup.md#box-mode-s
 
 export interface BoxModeDialog {
   title: string;
-  /** What box mode is, that the daemon restarts, and how to come back, each a paragraph. */
+  /** What box mode is, that the daemon restarts, the service it stops, and how to come back, each a paragraph. */
   paragraphs: string[];
   /** The docs on the way back. */
   back: { label: string; href: string };
   confirm: string;
 }
 
-/** The dialog *Set Up Box Mode…* opens before the setup starts. */
-export function boxModeDialog(): BoxModeDialog {
+/** The dialog *Set Up Box Mode…* opens before the setup starts, naming the service it stops (the line's `daemonUnit`). */
+export function boxModeDialog(unit: string | null): BoxModeDialog {
   const words = BOX_TEXTS.setup.boxMode;
   return {
     title: words.title,
-    paragraphs: [words.what, words.restart, words.back],
+    paragraphs: [words.what, words.restart, ...(unit === null ? [] : [words.stops(unit)]), words.back],
     back: { label: words.backLink, href: BOX_MODE_BACK_URL },
     confirm: words.confirm,
   };
