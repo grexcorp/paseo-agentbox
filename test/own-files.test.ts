@@ -64,14 +64,14 @@ function world(own: { containerfile?: string; claude?: string; codex?: string; r
     files[variable] = join(etc, name);
     writeFileSync(files[variable], text, { mode: 0o644 });
   };
-  put("Containerfile", own.containerfile, "AGENT_VAULT_BOX_CONTAINERFILE");
-  put("managed-settings.json", own.claude, "AGENT_VAULT_BOX_CLAUDE_SETTINGS");
-  put("requirements.toml", own.codex, "AGENT_VAULT_BOX_CODEX_REQUIREMENTS");
+  put("Containerfile", own.containerfile, "AGENTBOX_BOX_CONTAINERFILE");
+  put("managed-settings.json", own.claude, "AGENTBOX_BOX_CLAUDE_SETTINGS");
+  put("requirements.toml", own.codex, "AGENTBOX_BOX_CODEX_REQUIREMENTS");
   // The admin's folder of rules per box (B95), closed to group and others like `etc`.
   const rules = join(etc, "rules");
   if (own.rules) {
     mkdirSync(rules, { mode: 0o755 });
-    files.AGENT_VAULT_BOX_PROJECT_RULES = rules;
+    files.AGENTBOX_BOX_PROJECT_RULES = rules;
   }
   const daemonEnv: NodeJS.ProcessEnv = {
     PATH,
@@ -82,7 +82,7 @@ function world(own: { containerfile?: string; claude?: string; codex?: string; r
     ...files,
     ...(boxMode
       ? {
-          AGENT_VAULT_BOX_HOMES: boxHomes,
+          AGENTBOX_BOX_HOMES: boxHomes,
           BOX_MODE_GIT_ROOTS: `${join(root, "code")}\n`,
           CONTAINER_HOST: `unix://${join(root, "sock", "podman.sock")}`,
         }
@@ -165,7 +165,7 @@ test("B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_
   assert.equal(jsonObject("{}"), true);
   for (const text of ["[]", "null", "1", '"x"', "{", ""]) assert.equal(jsonObject(text), false, text);
   // The name carries the plugin's tag and the text's hash: another text is another image.
-  assert.match(ownImageName(OWN), /^localhost\/paseo-agent-vault-box-own:[A-Za-z0-9_.-]+-[0-9a-f]{12}$/);
+  assert.match(ownImageName(OWN), /^localhost\/paseo-agentbox-box-own:[A-Za-z0-9_.-]+-[0-9a-f]{12}$/);
   assert.notEqual(ownImageName(OWN), ownImageName(`${OWN}RUN true\n`));
 });
 
@@ -216,7 +216,7 @@ test("B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds n
   );
   assert.equal(existsSync(join(w.dataDir, "box-image", "own")), false);
   assert.equal(w.logs.length, 1);
-  assert.ok(w.logs[0]!.includes(w.files.AGENT_VAULT_BOX_CONTAINERFILE!), w.logs[0]);
+  assert.ok(w.logs[0]!.includes(w.files.AGENTBOX_BOX_CONTAINERFILE!), w.logs[0]);
   assert.ok(w.logs[0]!.includes("does not begin with ARG BOX_IMAGE"), w.logs[0]);
   assert.ok(!w.logs[0]!.includes("debian"), "nothing of the file's text is logged");
 });
@@ -273,7 +273,7 @@ test("B29 B76: Create Box and Set Up Again start from the own image; a changed o
   assert.equal(await current(), false);
   ps(ownImageName(OWN));
   const changed = `${OWN}RUN apt-get install -y ripgrep\n`;
-  writeFileSync(w.files.AGENT_VAULT_BOX_CONTAINERFILE!, changed);
+  writeFileSync(w.files.AGENTBOX_BOX_CONTAINERFILE!, changed);
   assert.equal(await current(), false);
 
   // Set Up Again builds both anew and runs the box from the own image of the new text.
@@ -296,8 +296,8 @@ test("B29 B76: Create Box mounts the agent rules read-only where Claude Code and
   w.podmanRuns();
   const made = await w.act({ action: "new", name: "web", project: "prj_web" });
   assert.deepEqual([made.state, made.reason], ["done", null]);
-  const claude = w.files.AGENT_VAULT_BOX_CLAUDE_SETTINGS!;
-  const codex = w.files.AGENT_VAULT_BOX_CODEX_REQUIREMENTS!;
+  const claude = w.files.AGENTBOX_BOX_CLAUDE_SETTINGS!;
+  const codex = w.files.AGENTBOX_BOX_CODEX_REQUIREMENTS!;
   const run = boxRuns(w.podmanRuns())[0]!;
   assert.deepEqual(volumes(run).slice(-2), [
     `--volume=${claude}:/etc/claude-code/managed-settings.json:ro`,
@@ -339,7 +339,7 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
       what: "a link",
       make: (w) => {
         const link = join(w.etc, "link.json");
-        symlinkSync(w.files.AGENT_VAULT_BOX_CLAUDE_SETTINGS!, link);
+        symlinkSync(w.files.AGENTBOX_BOX_CLAUDE_SETTINGS!, link);
         return link;
       },
       why: "is not reached without links",
@@ -400,15 +400,15 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
   for (const { what, make, why, rules } of cases) {
     const base = world({ claude: CLAUDE });
     const path = make(base);
-    for (const variable of ["AGENT_VAULT_BOX_CLAUDE_SETTINGS", "AGENT_VAULT_BOX_CONTAINERFILE"] as const) {
-      if (rules && variable === "AGENT_VAULT_BOX_CONTAINERFILE") continue;
+    for (const variable of ["AGENTBOX_BOX_CLAUDE_SETTINGS", "AGENTBOX_BOX_CONTAINERFILE"] as const) {
+      if (rules && variable === "AGENTBOX_BOX_CONTAINERFILE") continue;
       const w = world();
       const own = new OwnFiles({
         command: w.command,
         daemonEnv: { PASEO_HOME: base.paseoHome, [variable]: path },
         dataDir: base.dataDir,
       });
-      const file = variable === "AGENT_VAULT_BOX_CLAUDE_SETTINGS" ? "claudeSettings" : "containerfile";
+      const file = variable === "AGENTBOX_BOX_CLAUDE_SETTINGS" ? "claudeSettings" : "containerfile";
       const read = await own.read(file);
       assert.ok(read !== null && !read.ok, `${what}: ${variable}`);
       assert.ok(String(read.detail).includes(why), `${what}: ${String(read.detail)}`);
@@ -422,7 +422,7 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
       XDG_RUNTIME_DIR: w.run,
       LANG: "C.UTF-8",
       PASEO_HOME: base.paseoHome,
-      AGENT_VAULT_BOX_CLAUDE_SETTINGS: path,
+      AGENTBOX_BOX_CLAUDE_SETTINGS: path,
     };
     const logs: string[] = [];
     const data = new DataFolder(base.dataDir, { land: (write) => write() });
@@ -459,8 +459,8 @@ test("B29 B76 box mode: a helper container reads each rules file as the host use
   w.podmanRuns();
   const made = await w.act({ action: "new", name: "web", project: "prj_web" });
   assert.deepEqual([made.state, made.reason], ["done", null], w.logs.join("\n"));
-  const claude = w.files.AGENT_VAULT_BOX_CLAUDE_SETTINGS!;
-  const codex = w.files.AGENT_VAULT_BOX_CODEX_REQUIREMENTS!;
+  const claude = w.files.AGENTBOX_BOX_CLAUDE_SETTINGS!;
+  const codex = w.files.AGENTBOX_BOX_CODEX_REQUIREMENTS!;
   const sock = join(w.root, "sock");
   const folder = join(sock, "proxy-ca");
   const read = (file: string) => [
@@ -538,7 +538,7 @@ test("B28 B76 box mode: the own Containerfile is read through the helper contain
 
 /*
  * B95: the admin's rules per box (`server/project-rules.ts`, invariant B35): a folder the daemon's environment names
- * (`AGENT_VAULT_BOX_PROJECT_RULES`), a subfolder per box named as the box.
+ * (`AGENTBOX_BOX_PROJECT_RULES`), a subfolder per box named as the box.
  */
 
 const SETTINGS = '{"enabledPlugins":{"tools@market":false}}\n';
@@ -572,8 +572,8 @@ test("B95 B35: box a with a subfolder gets its parts read-only after the rules f
   w.project("b");
   w.podmanRuns();
   const global = [
-    `--volume=${w.files.AGENT_VAULT_BOX_CLAUDE_SETTINGS!}:/etc/claude-code/managed-settings.json:ro`,
-    `--volume=${w.files.AGENT_VAULT_BOX_CODEX_REQUIREMENTS!}:/etc/codex/requirements.toml:ro`,
+    `--volume=${w.files.AGENTBOX_BOX_CLAUDE_SETTINGS!}:/etc/claude-code/managed-settings.json:ro`,
+    `--volume=${w.files.AGENTBOX_BOX_CODEX_REQUIREMENTS!}:/etc/codex/requirements.toml:ro`,
   ];
   const own = [
     `--volume=${join(a, ".claude")}:/etc/claude-code/.claude:ro`,
@@ -637,7 +637,7 @@ test("B95 B35: a rules folder or subfolder that breaks a rule starts nothing; th
       make: (w) => {
         const link = join(w.etc, "rules-link");
         symlinkSync(w.rules, link);
-        return { AGENT_VAULT_BOX_PROJECT_RULES: link };
+        return { AGENTBOX_BOX_PROJECT_RULES: link };
       },
       why: "is not a folder reached without links",
     },
@@ -652,7 +652,7 @@ test("B95 B35: a rules folder or subfolder that breaks a rule starts nothing; th
         const open = join(w.etc, "open");
         mkdirSync(join(open, "rules"), { recursive: true });
         chmodSync(open, 0o777);
-        return { AGENT_VAULT_BOX_PROJECT_RULES: join(open, "rules") };
+        return { AGENTBOX_BOX_PROJECT_RULES: join(open, "rules") };
       },
       why: "is writable by group or others",
     },
@@ -660,7 +660,7 @@ test("B95 B35: a rules folder or subfolder that breaks a rule starts nothing; th
       what: "in PASEO_HOME",
       make: (w) => {
         mkdirSync(join(w.paseoHome, "rules"));
-        return { AGENT_VAULT_BOX_PROJECT_RULES: join(w.paseoHome, "rules") };
+        return { AGENTBOX_BOX_PROJECT_RULES: join(w.paseoHome, "rules") };
       },
       why: "lies in Paseo's home or the plugin's data folder",
     },
@@ -669,7 +669,7 @@ test("B95 B35: a rules folder or subfolder that breaks a rule starts nothing; th
       make: (w) => {
         mkdirSync(join(w.root, "code", "rules"));
         return {
-          AGENT_VAULT_BOX_PROJECT_RULES: join(w.root, "code", "rules"),
+          AGENTBOX_BOX_PROJECT_RULES: join(w.root, "code", "rules"),
           BOX_MODE_GIT_ROOTS: join(w.root, "code"),
         };
       },
@@ -733,7 +733,7 @@ test("B95 B35: a rules folder or subfolder that breaks a rule starts nothing; th
   assert.deepEqual([refused.state, refused.reason], ["failed", OWN_RULES_INVALID]);
   assert.deepEqual(boxRuns(w.podmanRuns()), []);
   assert.ok(
-    w.logs.some((l) => l.includes("AGENT_VAULT_BOX_PROJECT_RULES") && l.includes(join(w.rules, "web"))),
+    w.logs.some((l) => l.includes("AGENTBOX_BOX_PROJECT_RULES") && l.includes(join(w.rules, "web"))),
     w.logs.join("\n"),
   );
   // A box without a subfolder is made as before.

@@ -71,19 +71,19 @@ export const MESSAGES_TEXTS = {
     reading: PHASE_TEXTS.reading,
     unread: PHASE_TEXTS.unread,
     fresh: {
-      title: "Agent Vault can do this job",
+      title: "Agentbox can do this job",
       hint: "Turn it on to receive messages and schedules set by agents here.",
     },
     starting: {
-      title: "Agent Vault is starting this job",
+      title: "Agentbox is starting this job",
       hint: `It starts once the listen port is free, ${WITHIN_RETRY}. If this stays, another program uses the port: choose another under Advanced.`,
     },
     keysRefused: {
-      title: "Agent Vault can't use its keys",
+      title: "Agentbox can't use its keys",
       hint: "So it does none of this job, also after a restart, until its keys are made anew. The plugin log says why.",
     },
     done: {
-      title: "Agent Vault does this job",
+      title: "Agentbox does this job",
       hint: "Turned on on this host.",
     },
     actions: {
@@ -92,7 +92,7 @@ export const MESSAGES_TEXTS = {
     },
     more: {
       turnOff: "Turn off",
-      turnOffText: "Agent Vault stops this job; your settings stay.",
+      turnOffText: "Agentbox stops this job; your settings stay.",
     },
     switchedToast: "Switched",
   },
@@ -108,7 +108,7 @@ export const MESSAGES_TEXTS = {
       label: "Receives messages",
       fresh: "Starts once this job is turned on above.",
       starting: "Starts once the listen port is free; see Advanced.",
-      keysRefused: "Agent Vault can't use its keys; see above.",
+      keysRefused: "Agentbox can't use its keys; see above.",
       unread: "Whether messages are received can't be read right now.",
       missing: "Set the listen address and port under Advanced.",
       refused: "The listen address or port isn't accepted; see Advanced.",
@@ -127,7 +127,7 @@ export const MESSAGES_TEXTS = {
     },
     routes: {
       label: "Every route works",
-      notSwitched: "Checked once Agent Vault does this job.",
+      notSwitched: "Checked once Agentbox does this job.",
       none: "Allow one project to message another in Connections.",
       /** Why the routes can't be checked, by the read that keeps them from it (`uncheckedBy`). */
       unread: {

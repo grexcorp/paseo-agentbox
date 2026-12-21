@@ -306,8 +306,8 @@ export const rpcError = {
   tokenNotStored: screen(logLine`The service token could not be stored; see the plugin log`),
   // The part refuses while it does not do the job, whatever the cause (turned off, the port is not free yet, or the
   // keys are refused): these say no cause and the app shows its phase (MT1).
-  tokenWithoutJob: screen(logLine`Agent Vault doesn't do this job now, so the service token can't be stored`),
-  deleteWithoutJob: screen(logLine`Agent Vault doesn't do this job now, so agent schedules can't be deleted here`),
+  tokenWithoutJob: screen(logLine`Agentbox doesn't do this job now, so the service token can't be stored`),
+  deleteWithoutJob: screen(logLine`Agentbox doesn't do this job now, so agent schedules can't be deleted here`),
   // A schedule gone, completed or without a mark that verifies: one answer for all (L4).
   notAnAgentSchedule: screen(logLine`This is not an agent schedule that Paseo lists now`),
   scheduleNotDeleted: screen(logLine`The schedule could not be deleted; see the plugin log`),
@@ -459,7 +459,7 @@ export function listenerStatusText(status: ListenerStatus): string {
     case "pending":
       return "Not known yet: the settings are still being applied";
     case "not-here":
-      return "Not listening: Agent Vault doesn't do this job on this host";
+      return "Not listening: Agentbox doesn't do this job on this host";
     case "off":
       return "Off: messages between projects are off";
     case "listening":

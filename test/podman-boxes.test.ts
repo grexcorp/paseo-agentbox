@@ -81,7 +81,7 @@ test("B27: without a box command, the list is Podman's boxes in the box command'
     join(dir, "podman-ps.json"),
     JSON.stringify([
       container("web", port("web", "47100")),
-      container("db", { State: "exited", Image: "localhost/paseo-agent-vault-box:old", ...port("db", "47199") }),
+      container("db", { State: "exited", Image: "localhost/paseo-agentbox-box:old", ...port("db", "47199") }),
       // A preview port label outside PREVIEW_PORTS, or not written as the plugin writes one, gives no preview.
       container("low", port("low", "47099")),
       container("high", port("high", "47200")),
@@ -273,7 +273,7 @@ test("B27: what the built-in way does not offer yet fails as could not start and
 
 test("B27: with a box command set, Podman is never run", async () => {
   const dir = runDir();
-  const { boxes, actions } = parts({ ...env(dir), AGENT_VAULT_BOX_COMMAND: boxFixture("box-act.mjs") });
+  const { boxes, actions } = parts({ ...env(dir), AGENTBOX_BOX_COMMAND: boxFixture("box-act.mjs") });
   assert.equal((await boxes.read()).available, true);
   assert.deepEqual(actions.start({ action: "stop", name: "web" }), { ok: true });
   await actions.settled();
@@ -286,7 +286,7 @@ test("B91: through the plugin, the boxes answer names the preview base of the da
   const ported = { Labels: { [BOX_LABEL]: "web", [PREVIEW_PORT_LABEL]: "47100" } };
   writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web", ported)]));
   const { h, stop, logs } = startPlugin({ ...env(dir), [PREVIEW_BASE_VAR]: "https://box.example.com" });
-  const answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  const answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   await stop();
   assert.equal(answer.previewBase, "https://box.example.com");
   assert.deepEqual(
@@ -304,8 +304,8 @@ test("B91: a preview base the plugin does not take is logged once at the start, 
   const ported = { Labels: { [BOX_LABEL]: "web", [PREVIEW_PORT_LABEL]: "47100" } };
   writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web", ported)]));
   const { h, stop, logs } = startPlugin({ ...env(dir), [PREVIEW_BASE_VAR]: "http://user@box.example.com/path" });
-  const first = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
-  const again = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  const first = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  const again = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   await stop();
   for (const answer of [first, again]) {
     assert.equal(answer.previewBase, "http://127.0.0.1");
@@ -313,7 +313,7 @@ test("B91: a preview base the plugin does not take is logged once at the start, 
   }
   const lines = logs.filter((line) => line.includes("preview base"));
   assert.equal(lines.length, 1, logs.join("\n"));
-  assert.match(lines[0]!, /AGENT_VAULT_PREVIEW_BASE .*previews use http:\/\/127\.0\.0\.1/);
+  assert.match(lines[0]!, /AGENTBOX_PREVIEW_BASE .*previews use http:\/\/127\.0\.0\.1/);
   assert.doesNotMatch(lines[0]!, /user@/);
 });
 
@@ -321,16 +321,16 @@ test("B27: through the plugin, the boxes answer lists the built-in boxes and Sto
   const dir = runDir();
   writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web")]));
   const { h, stop } = startPlugin(env(dir));
-  const answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  const answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   assert.equal(answer.available, true);
   assert.deepEqual(
     answer.boxes.map((b) => [b.name, b.state]),
     [["web", "running"]],
   );
   assert.equal(answer.profiles, null);
-  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "stop", name: "web" }), { ok: true });
+  assert.deepEqual(await h.rpc("agentbox.boxes.action", { action: "stop", name: "web" }), { ok: true });
   await until(async () => {
-    const jobs = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).jobs;
+    const jobs = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).jobs;
     return jobs.some((j) => j.state === "done");
   }, "the stop job is done");
   await stop();

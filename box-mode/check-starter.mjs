@@ -1,4 +1,4 @@
-// Checks the hardened starter (AGENT_VAULT_BOX_STARTER) as the host user, outside the user namespace, before the
+// Checks the hardened starter (AGENTBOX_BOX_STARTER) as the host user, outside the user namespace, before the
 // daemon enters it (PN07): inside, root of the host looks like any other user of it, so only this check can call the
 // starter hardened. Called only by paseo-daemon.sh, once at the start. It runs the plugin's own rule
 // (server/program-check.ts, `checkStarter` and `hardenedHere`: invariants B26 and LW4) with the PATH the daemon gets,

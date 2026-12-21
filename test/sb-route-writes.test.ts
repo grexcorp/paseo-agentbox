@@ -93,7 +93,7 @@ const rulesArb = fc.record({
 
 /** Messages documents as written, some at their caps, some turned off, some not setting where the job is (MT6). */
 const rawDocArb = fc.record({
-  activeIn: fc.constantFrom("not-here", "agent-vault", "agent-vault", null),
+  activeIn: fc.constantFrom("not-here", "agentbox", "agentbox", null),
   pairs: fc.oneof(
     fc.array(ruleArb, { maxLength: 6 }),
     fc.array(ruleArb, { maxLength: 2 }).map((rules) => [...rules, ...fullPairs(MAX_LIST - rules.length)]),
@@ -254,7 +254,7 @@ test("RW1: from every document the schema takes, approvals given twice or with w
   let doubled = 0;
   fc.assert(
     fc.property(rawDocArb, (raw) => {
-      const written = { ...raw, activeIn: "agent-vault" as const };
+      const written = { ...raw, activeIn: "agentbox" as const };
       const doc = settingsSchema.parse(written);
       const writtenRules = written.agentSchedules as Record<
         string,
@@ -314,7 +314,7 @@ test("RW2: each write does what it says on a document it can change", () => {
   );
 });
 
-const ON = settingsSchema.parse({ activeIn: "agent-vault", stage2Enabled: true });
+const ON = settingsSchema.parse({ activeIn: "agentbox", stage2Enabled: true });
 const rule = (fromProject: string, toProject: string, over: Partial<PairRule> = {}): PairRule => ({
   fromProject,
   toProject,

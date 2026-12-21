@@ -6,7 +6,7 @@
 # holds it, says so once and waits. Usage: scripts/locked.sh <command> [args...]
 set -euo pipefail
 [ "$#" -gt 0 ] || { echo "usage: scripts/locked.sh <command> [args...]" >&2; exit 2; }
-[ -n "${AGENT_VAULT_LOCK_HELD:-}" ] && exec "$@"
+[ -n "${AGENTBOX_LOCK_HELD:-}" ] && exec "$@"
 script_dir=$(dirname "$(readlink -f "$0")")
 git_dir=$(git -C "$script_dir" rev-parse --path-format=absolute --git-common-dir)
 lock_dir="$(dirname "$git_dir")/tmp"
@@ -21,4 +21,4 @@ while :; do
   echo "locked.sh: only ${avail} MB available, waiting 60 s" >&2
   sleep 60 9>&-
 done
-AGENT_VAULT_LOCK_HELD=1 "$@" 9>&-
+AGENTBOX_LOCK_HELD=1 "$@" 9>&-

@@ -232,11 +232,11 @@ test("the schedule list with an agent list that never settles answers within the
   const host = await startLimited(t);
   addRun(host, { scheduleId: "sched-9" });
   host.hang["agents.list"] = true;
-  const result = await settles(host.rpc("agent-vault.sb.schedules", {}), "the schedules RPC");
+  const result = await settles(host.rpc("agentbox.sb.schedules", {}), "the schedules RPC");
   assert.ok("value" in result);
   assert.equal((result.value as { runsRead: boolean }).runsRead, false);
   host.hang["agents.list"] = false;
-  assert.equal(((await host.rpc("agent-vault.sb.schedules", {})) as { runsRead: boolean }).runsRead, true);
+  assert.equal(((await host.rpc("agentbox.sb.schedules", {})) as { runsRead: boolean }).runsRead, true);
 });
 
 test("the schedule list over many pages, each just inside the limit for one call, answers within the RPC's one limit", async (t) => {
@@ -246,7 +246,7 @@ test("the schedule list over many pages, each just inside the limit for one call
   for (let i = 0; i < 10; i++) addRun(host, { id: `run-${i}`, scheduleId: `sched-${i}` });
   host.slowMs["agents.list"] = 120;
   const started = Date.now();
-  const answer = (await host.rpc("agent-vault.sb.schedules", {})) as { runsRead: boolean };
+  const answer = (await host.rpc("agentbox.sb.schedules", {})) as { runsRead: boolean };
   const took = Date.now() - started;
   assert.equal(answer.runsRead, false);
   assert.ok(took < RPC_MS + 150, `answered after ${took} ms`);

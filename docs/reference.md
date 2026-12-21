@@ -44,7 +44,7 @@ time* while the work goes on, and each of its handlers of an event has a share o
 keep Paseo from calling the next (the scheduled runs' handler of a turn ending has 20 seconds). A start of an agent,
 a terminal or a setup command that the plugin cannot decide within its 15 seconds (for an agent, 4 more for the
 Switchboard part, which waits at most 2 of them for the agent instructions) fails, whatever *When no session can be
-fetched* says: it never starts without the services it should get. Paseo then shows *Plugin agent-vault <hook>
+fetched* says: it never starts without the services it should get. Paseo then shows *Plugin agentbox <hook>
 failed:* and the plugin's sentence that it took too long to get the start ready and held it back, to start it
 again (`PluginLateLaunchError` in `server/stop.ts`). A start the plugin fails to get ready for another reason that
 has no sentence of its own shows that it could not get the start ready and held it back, to start it again and to
@@ -126,8 +126,8 @@ No session is added to:
 
 ## Files the plugin keeps
 
-Paseo has no data folder for plugins, so the plugin uses `$PASEO_HOME/plugin-data/agent-vault`
-(`~/.paseo/plugin-data/agent-vault` by default). The folder is readable only by the daemon user (mode 700).
+Paseo has no data folder for plugins, so the plugin uses `$PASEO_HOME/plugin-data/agentbox`
+(`~/.paseo/plugin-data/agentbox` by default). The folder is readable only by the daemon user (mode 700).
 Paseo does not remove it when you uninstall the plugin.
 
 - `credentials/client-id` and `credentials/client-secret` (mode 600): written when you store the credentials
@@ -138,7 +138,7 @@ Paseo does not remove it when you uninstall the plugin.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
   ([Setup](setup.md#built-in-boxes-no-box-command)).
-- `box-image/own/Containerfile`: a copy of the own Containerfile (`AGENT_VAULT_BOX_CONTAINERFILE`), written by a build
+- `box-image/own/Containerfile`: a copy of the own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`), written by a build
   that builds it ([Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
 - `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port and its
   project folder, none for the shared box `none`) and its home, which belongs to the box's user (invariant B29). In box mode the home lies in the
@@ -182,11 +182,11 @@ credentials outside the daemon user's reach, such as with systemd `LoadCredentia
 
 ```ini
 [Service]
-LoadCredential=agent-vault-client-id:/etc/paseo/agent-vault-client-id
-LoadCredential=agent-vault-client-secret:/etc/paseo/agent-vault-client-secret
+LoadCredential=agentbox-client-id:/etc/paseo/agentbox-client-id
+LoadCredential=agentbox-client-secret:/etc/paseo/agentbox-client-secret
 ```
 
-Then name `$CREDENTIALS_DIRECTORY/agent-vault-client-id` and `$CREDENTIALS_DIRECTORY/agent-vault-client-secret`
+Then name `$CREDENTIALS_DIRECTORY/agentbox-client-id` and `$CREDENTIALS_DIRECTORY/agentbox-client-secret`
 under *Advanced* in the plugin's settings. While these paths are set, the *Machine identity* form stores nothing.
 
 If the daemon later runs as another user, it cannot read the old files, and the plugin refuses a folder that
@@ -329,7 +329,7 @@ never a clear.
 
 ## Calls of the Boxes tab
 
-- `agent-vault.boxes`, no input: the box list (`available`, `boxes`, `skipped`, `checkedAt`), read anew for each
+- `agentbox.boxes`, no input: the box list (`available`, `boxes`, `skipped`, `checkedAt`), read anew for each
   call; a box has `name`, `state`, `imageCurrent`, `preview`, `role`, `profile` (a profile name, or null for
   Standard) and `memory` (`4g`, `8g`, `10g`, or null for Standard); `profiles`: the profiles a box can be given
   besides Standard, read with the list, each `{ name, title, about }`, at most 50, or null when there is no list or
@@ -337,7 +337,7 @@ never a clear.
   latest), at most 50 finished ones (the oldest are dropped first). A job has `action`, `name`, `data`, `state`
   (`running`, `done`, `inUse`, `refused` or `failed`), `reason` (for `failed` only: `bad arguments`, `unexpected exit code`, `timed out`, `ended by a signal`,
   `could not start`, `too much output` or `stopped with the plugin`), `startedAt` and `endedAt`.
-- `agent-vault.boxes.action`, input `{ action, name, data? }`, `{ action: "profile", name, profile }` or
+- `agentbox.boxes.action`, input `{ action, name, data? }`, `{ action: "profile", name, profile }` or
   `{ action: "memory", name, memory }`, and no other key: `action` is `new`, `renew`, `stop`, `start`, `rm`,
   `profile` or `memory`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
   files and chats; `profile` (required with `profile`, refused with any other action) is a profile name or null for
@@ -354,9 +354,9 @@ What the box command is called with, and what its exit codes mean, is in [Setup]
 
 The tab reads Paseo's project list (each project's icon is drawn by Paseo's `ProjectIcon`, which loads it
 through Paseo's own cache as for its sidebar: Paseo's read, not a call of the plugin), the box list through the Boxes
-tab's call (`agent-vault.boxes`, read as often as the Boxes tab reads it, and shared with it), the plugin's
-settings documents `agent-vault`, `claude-accounts` and `messages`, and, for the state of the routes, the notes on the
-pair rules (`agent-vault.sb.pair-notes`) and the listener's state (`agent-vault.sb.listener.status`), the Messages
+tab's call (`agentbox.boxes`, read as often as the Boxes tab reads it, and shared with it), the plugin's
+settings documents `vault`, `claude-accounts` and `messages`, and, for the state of the routes, the notes on the
+pair rules (`agentbox.sb.pair-notes`) and the listener's state (`agentbox.sb.listener.status`), the Messages
 tab's two reads, shared with it and read as often as the box list. It changes a project's routes in its sheet
 [*Change…*](#changing-a-projects-routes) while the job of messages is here; everything else is changed in the other
 tabs. It keeps whether this device shows the list or the map, in the plugin's device settings (`device`), never on

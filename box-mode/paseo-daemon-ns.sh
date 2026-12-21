@@ -93,13 +93,13 @@ while [ $# -gt 0 ]; do
 '*) refuse "Box mode: $1 has a line break in its path; nothing was started." ;;
       esac
       case "$1" in
-        --box-containerfile) own_vars="${own_vars}AGENT_VAULT_BOX_CONTAINERFILE=$2
+        --box-containerfile) own_vars="${own_vars}AGENTBOX_BOX_CONTAINERFILE=$2
 " ;;
-        --box-claude-settings) own_vars="${own_vars}AGENT_VAULT_BOX_CLAUDE_SETTINGS=$2
+        --box-claude-settings) own_vars="${own_vars}AGENTBOX_BOX_CLAUDE_SETTINGS=$2
 " ;;
-        --box-project-rules) own_vars="${own_vars}AGENT_VAULT_BOX_PROJECT_RULES=$2
+        --box-project-rules) own_vars="${own_vars}AGENTBOX_BOX_PROJECT_RULES=$2
 " ;;
-        *) own_vars="${own_vars}AGENT_VAULT_BOX_CODEX_REQUIREMENTS=$2
+        *) own_vars="${own_vars}AGENTBOX_BOX_CODEX_REQUIREMENTS=$2
 " ;;
       esac
       ;;
@@ -280,7 +280,7 @@ set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/
 if [ -n "$box_homes" ]; then
   printf '%s' "$roots" | grep -Fxq -- "$box_homes" ||
     refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
-  set -- "$@" AGENT_VAULT_BOX_HOMES="$box_homes"
+  set -- "$@" AGENTBOX_BOX_HOMES="$box_homes"
 fi
 # The box command paseo-daemon.sh checked, as the plugin reads it (server/box-command.ts): a box command the boxes'
 # user cannot run would fail at every call, so it is refused now.
@@ -291,11 +291,11 @@ if [ -n "$box_command" ]; then
   esac
   setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$box_command" ||
     refuse "Box mode: the box's user cannot run the box command $box_command; nothing was started."
-  set -- "$@" AGENT_VAULT_BOX_COMMAND="$box_command"
+  set -- "$@" AGENTBOX_BOX_COMMAND="$box_command"
 fi
 # The base of the built-in boxes' preview addresses paseo-daemon.sh checked, as the plugin reads it
 # (server/podman-boxes.ts, `PREVIEW_BASE_VAR`).
-[ -z "$preview_base" ] || set -- "$@" AGENT_VAULT_PREVIEW_BASE="$preview_base"
+[ -z "$preview_base" ] || set -- "$@" AGENTBOX_PREVIEW_BASE="$preview_base"
 # The host's own Containerfile and agent rules paseo-daemon.sh checked, as the plugin reads them (server/own-files.ts).
 while IFS= read -r own_var; do
   [ -z "$own_var" ] || set -- "$@" "$own_var"
@@ -304,11 +304,11 @@ $own_vars
 OWN
 if [ -n "$starter" ]; then
   case "$starter" in
-    /*) set -- "$@" AGENT_VAULT_BOX_STARTER="$starter" ;;
+    /*) set -- "$@" AGENTBOX_BOX_STARTER="$starter" ;;
     *) refuse "Box mode: the box starter $starter is not an absolute path; nothing was started." ;;
   esac
   case "$starter_hardened" in
-    /*) set -- "$@" AGENT_VAULT_BOX_STARTER_HARDENED="$starter_hardened" ;;
+    /*) set -- "$@" AGENTBOX_BOX_STARTER_HARDENED="$starter_hardened" ;;
   esac
 fi
 exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs /usr/bin/env -i "$@" \

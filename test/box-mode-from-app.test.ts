@@ -109,7 +109,7 @@ const FULL_ENV: NodeJS.ProcessEnv = {
 };
 const planFacts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   daemonEnv: FULL_ENV,
-  pluginFolder: "/home/u/.paseo/plugins/agent-vault/v/node_modules/paseo-agent-vault",
+  pluginFolder: "/home/u/.paseo/plugins/agentbox/v/node_modules/paseo-agentbox",
   paseo: "/home/u/.local/lib/node_modules/.bin/paseo",
   unit: "paseo.service",
   systemdRun: true,
@@ -129,7 +129,7 @@ test("the setup's argv: systemd-run in its own unit, setup.sh from the plugin's 
       "--setenv=PATH=/usr/bin:/bin",
       "--",
       "/bin/sh",
-      "/home/u/.paseo/plugins/agent-vault/v/node_modules/paseo-agent-vault/box-mode/setup.sh",
+      "/home/u/.paseo/plugins/agentbox/v/node_modules/paseo-agentbox/box-mode/setup.sh",
       "on",
       "--home",
       "/home/u/.paseo",
@@ -155,8 +155,8 @@ test("the setup's argv: the box homes once among the roots, the box command and 
   const env = {
     ...FULL_ENV,
     [BOX_MODE_ROOTS_VAR]: "/srv/projects:/srv/box-homes:/srv/worktrees",
-    AGENT_VAULT_BOX_CONTAINERFILE: "/etc/agentbox/Containerfile",
-    AGENT_VAULT_BOX_CODEX_REQUIREMENTS: "/etc/agentbox/requirements.toml",
+    AGENTBOX_BOX_CONTAINERFILE: "/etc/agentbox/Containerfile",
+    AGENTBOX_BOX_CODEX_REQUIREMENTS: "/etc/agentbox/requirements.toml",
   };
   const plan = setupPlan(planFacts({ daemonEnv: env, boxCommand: "/usr/local/bin/box" }));
   assert.ok(plan.ok);
@@ -176,11 +176,11 @@ test("the setup's argv: the box homes once among the roots, the box command and 
 });
 
 test("B95: the setup's argv passes the rules per box folder on as --box-project-rules when the daemon names one", () => {
-  const env = { ...FULL_ENV, AGENT_VAULT_BOX_PROJECT_RULES: "/etc/agentbox/roles" };
+  const env = { ...FULL_ENV, AGENTBOX_BOX_PROJECT_RULES: "/etc/agentbox/roles" };
   const plan = setupPlan(planFacts({ daemonEnv: env }));
   assert.ok(plan.ok);
   assert.deepEqual(plan.argv.slice(-2), ["--box-project-rules", "/etc/agentbox/roles"]);
-  const none = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, AGENT_VAULT_BOX_PROJECT_RULES: "roles" } }));
+  const none = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, AGENTBOX_BOX_PROJECT_RULES: "roles" } }));
   assert.ok(none.ok);
   assert.ok(!none.argv.includes("--box-project-rules"), "a relative path counts as none");
 });
@@ -239,7 +239,7 @@ test("the setup's argv: without a box starter and a box command (built-in boxes)
   const plan = setupPlan(planFacts({ daemonEnv: env }));
   assert.ok(plan.ok);
   assert.deepEqual(plan.argv.slice(plan.argv.indexOf("--old-unit")), ["--old-unit", "paseo.service"]);
-  // Set empty, as a unit's `Environment=AGENT_VAULT_BOX_STARTER=` sets it: no starter either.
+  // Set empty, as a unit's `Environment=AGENTBOX_BOX_STARTER=` sets it: no starter either.
   const empty = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_STARTER_VAR]: "" } }));
   assert.ok(empty.ok);
   assert.ok(!empty.argv.includes("--box-starter"));
@@ -500,7 +500,7 @@ test("seam 1: a provider ID the line cannot hold (empty, or longer than its fiel
 
 test("seam 1: a box command the program check refuses, with a box starter: no button, and the line names it", async (t) => {
   const host = readyHost();
-  host.env.AGENT_VAULT_BOX_COMMAND = "bin/box";
+  host.env.AGENTBOX_BOX_COMMAND = "bin/box";
   const { h } = start(t, host);
   assert.deepEqual(await boxModeLine(h), {
     check: "boxMode",
@@ -564,7 +564,7 @@ test("seam 1: in box mode the line is green, and the button starts nothing", asy
 test("seam 1: in box mode with the box homes as the only data root (no git roots) the line is green", async (t) => {
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "";
-  host.env.AGENT_VAULT_BOX_HOMES = "/srv/box-homes";
+  host.env.AGENTBOX_BOX_HOMES = "/srv/box-homes";
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOn");
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });

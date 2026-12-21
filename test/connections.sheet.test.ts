@@ -512,7 +512,7 @@ test("an agent schedule's end shows in the reader's zone, like its next run besi
 
 test("removed projects (Switchboard's projects test): an ID with settings left that Paseo's project list, read, does not hold; none while that list is not read; Remove waits while the project has agent schedules or they are not read", () => {
   const doc = messagesSchema.parse({
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     pairs: [pair("p-shop", "gone-a"), pair("gone-b", "p-shop")],
     allowSameProject: { "gone-c": false },
     agentSchedules: { "gone-d": AGENT_SCHEDULE_DEFAULTS },
@@ -523,7 +523,7 @@ test("removed projects (Switchboard's projects test): an ID with settings left t
   // A project made since the list was read is listed by the tab's projects: never removed, and its sheet stays the editor.
   const made = [{ id: "gone-a", title: "new", rootPath: "/srv/new" }];
   assert.deepEqual(removedProjects(doc, read(LISTS), made), ["gone-b", "gone-c", "gone-d"]);
-  const fresh = messagesSchema.parse({ activeIn: "agent-vault", pairs: [pair("p-new", "p-shop")] });
+  const fresh = messagesSchema.parse({ activeIn: "agentbox", pairs: [pair("p-new", "p-shop")] });
   const newer = sheet("p-new", {
     messages: read(fresh),
     projects: [...given().projects, { id: "p-new", title: "new", rootPath: "/srv/new" }],
@@ -579,7 +579,7 @@ test("removed projects (Switchboard's projects test): an ID with settings left t
   // A project Paseo's list, as read, still holds is no removed project, also while the tab's projects lack it.
   assert.equal(sheet("p-shop", { projects: [] }).removed, null);
   // The empty ID a document may hold is a removed project too, named in words.
-  const empty = messagesSchema.parse({ activeIn: "agent-vault", pairs: [pair("", "p-shop")] });
+  const empty = messagesSchema.parse({ activeIn: "agentbox", pairs: [pair("", "p-shop")] });
   assert.deepEqual(removedProjects(empty, read(LISTS), []), [""]);
   assert.equal(sheet("", { messages: read(empty) }).title, T.emptyId);
 });
@@ -592,7 +592,7 @@ test("what is left of a removed project, as Switchboard's summary said it (its p
   ];
   const rules = { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed: [{ provider: "claude/opus", mode: "plan" }] };
   const doc = messagesSchema.parse({
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     pairs: [pair("a", "c"), pair("a", "b"), pair("b", "a"), pair("a", "a")],
     allowSameProject: { a: true },
     agentSchedules: { a: rules },
@@ -602,7 +602,7 @@ test("what is left of a removed project, as Switchboard's summary said it (its p
     "May message Beta, Gamma · receives from Beta · within the project on · schedules set by agents on, 1 of at most 3",
   );
   assert.equal(
-    leftOf(messagesSchema.parse({ activeIn: "agent-vault" }), "c", names, 0),
+    leftOf(messagesSchema.parse({ activeIn: "agentbox" }), "c", names, 0),
     "May message no project · receives from no project · within the project off · schedules set by agents off, 0 of at most 3",
   );
   assert.equal(leftOf(doc, "a", names, null).endsWith("schedules set by agents on, at most 3"), true);
@@ -1264,7 +1264,7 @@ function manySheet(shape: SheetShape): SheetInputs[] {
     [id]: { ...AGENT_SCHEDULE_DEFAULTS, enabled: true, allowed },
   };
   const parsed = messagesSchema.parse({
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     stage2Enabled: true,
     messagesService: `svc-${pad(catalogCount - 1)}`,
     pairs: pairs.slice(0, MAX_LIST),
@@ -1442,7 +1442,7 @@ const removedInputs = ({ projects: n, rules, records }: { projects: number; rule
   const allowSameProject = Object.fromEntries(gone.map((id) => [id, true]));
   const agentSchedules = Object.fromEntries(gone.map((id) => [id, { ...AGENT_SCHEDULE_DEFAULTS, enabled: true }]));
   const parsed = messagesSchema.parse({
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     stage2Enabled: true,
     pairs: pairs.slice(0, MAX_LIST),
     allowSameProject: Object.fromEntries(Object.entries(allowSameProject).slice(0, MAX_PROJECTS)),

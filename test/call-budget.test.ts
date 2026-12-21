@@ -47,7 +47,7 @@ const PASEO_REQUEST_TIMEOUT_MS = 30_000;
 /** What an RPC or a usage read answers once its budget has run out. */
 const LATE = "The plugin did not answer in time";
 /** The plugin's ID, which Paseo names in a hook's error. */
-const PLUGIN_ID = "agent-vault";
+const PLUGIN_ID = "agentbox";
 /** The vault's own time for a launch in these tests (`PluginDeps.hookBudgetMs`). */
 const HOOK_BUDGET_MS = 100;
 
@@ -62,7 +62,7 @@ function assertLaunchRefusal(name: string, error: Error | undefined) {
   const sentence = error.message;
   const shown = `Plugin ${PLUGIN_ID} ${name} failed: ${sentence}`;
   assert.notEqual(sentence, LATE, `${shown}: more than that the plugin did not answer`);
-  assert.match(sentence, /^Agent Vault [^.!?]+\.$/, `${shown}: one sentence, naming the plugin`);
+  assert.match(sentence, /^Agentbox [^.!?]+\.$/, `${shown}: one sentence, naming the plugin`);
   assert.match(sentence, /took too long/, `${shown}: says what happened`);
   assert.match(sentence, /start it again/, `${shown}: says what to do`);
 }
@@ -203,7 +203,7 @@ function start(t: TestContext, options: Options = {}) {
     hostId: "testhost-1234",
     time: clock.clock,
     daemonEnv: {
-      AGENT_VAULT_BOX_COMMAND: boxFixture("box-hang.mjs"),
+      AGENTBOX_BOX_COMMAND: boxFixture("box-hang.mjs"),
       PATH: `${bin}:${nodeFolder()}:/usr/bin:/bin`,
       PASEO_HOME: paseoHome,
       XDG_RUNTIME_DIR: bin,
@@ -509,7 +509,7 @@ test("RB2: an agent's open decides its Claude account within a bound below the o
 test("RB2: after the Claude accounts' handler of agent.turn.after hangs on a failed turn, Paseo still calls the Switchboard part's", async (t) => {
   const run = start(t, { vault: false });
   const { h, state } = run;
-  h.setMessages({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
+  h.setMessages({ activeIn: "agentbox", schedules: [{ scheduleId: "sched-1", push: true }] });
   await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
   // The failed turn's checks and Paseo's description of the agent never answer.
   state.hang = true;
@@ -952,13 +952,13 @@ test("RB3: a check of one Claude account answers within the request budget while
     h.agent(id).model = MODEL;
   });
   // Every account full: the four agents wait, each on its own account.
-  await h.rpc("agent-vault.claude.check", {});
+  await h.rpc("agentbox.claude.check", {});
   for (const [i, id] of agents.entries()) {
     const workspaceId = `ws${i + 1}`;
     await h.runHook("agent.open.before", { request: openRequest({ agentId: id, workspaceId, provider: "claude" }) });
     await h.runHook("agent.turn.after", { ...ANY_HOOK, agent: { ...ANY_HOOK.agent, id, workspaceId } });
   }
-  const waiting = (await h.rpc("agent-vault.claude.status", {})).waiting.map((w: { agentId: string }) => w.agentId);
+  const waiting = (await h.rpc("agentbox.claude.status", {})).waiting.map((w: { agentId: string }) => w.agentId);
   assert.deepEqual(waiting.sort(), agents);
   // Later, a to d have room again by their general checks; the checks with the agents' model hang.
   clock.advance(15 * 60_000);
@@ -971,7 +971,7 @@ test("RB3: a check of one Claude account answers within the request budget while
     "the resume of the first waiting agent checks a with its model",
   );
   // Someone checks account e on the page. The test never lets the request budget run out here.
-  const answer = watched(h.rpc("agent-vault.claude.check", { account: "e" }));
+  const answer = watched(h.rpc("agentbox.claude.check", { account: "e" }));
   const resumeWait = () => clock.dueIn().includes(CHECK_WAITS_FOR_RESUMES_MS);
   await until(() => answer.done || resumeWait(), "the check answers, or waits for the resumes no longer than a bound");
   if (resumeWait()) clock.advance(CHECK_WAITS_FOR_RESUMES_MS);
@@ -1018,15 +1018,15 @@ test("RB3: a waiting agent whose opening again never answers gives up after its 
   const run = start(t, { vault: false, answer: (account) => general[account] });
   const { h, clock, logs } = run;
   // Both agents on a; every account full at their failed turns, so both wait.
-  await h.rpc("agent-vault.claude.check", {});
+  await h.rpc("agentbox.claude.check", {});
   for (const id of ["ag1", "ag2"])
     await h.runHook("agent.open.before", { request: openRequest({ agentId: id, provider: "claude" }) });
   general.a = FULL();
   general.b = FULL();
-  await h.rpc("agent-vault.claude.check", { account: "b" });
+  await h.rpc("agentbox.claude.check", { account: "b" });
   for (const id of ["ag1", "ag2"])
     await h.runHook("agent.turn.after", { ...ANY_HOOK, agent: { ...ANY_HOOK.agent, id } });
-  const status = await h.rpc("agent-vault.claude.status", {});
+  const status = await h.rpc("agentbox.claude.status", {});
   assert.deepEqual(
     status.waiting.map((w: { agentId: string }) => w.agentId),
     ["ag1", "ag2"],
@@ -1036,7 +1036,7 @@ test("RB3: a waiting agent whose opening again never answers gives up after its 
   const ref = agentsApi.ref.bind(agentsApi);
   agentsApi.ref = (id: string) => (id === "ag1" ? { ...ref(id), reload: () => never() } : ref(id));
   general.b = ROOM();
-  void h.rpc("agent-vault.claude.check", { account: "b" });
+  void h.rpc("agentbox.claude.check", { account: "b" });
   await until(() => clock.dueIn().includes(GO_ON_CALL_MS), "opening ag1 again has a bound");
   clock.advance(GO_ON_CALL_MS);
   await until(() => h.reloaded.includes("ag2"), "the next waiting agent goes on");

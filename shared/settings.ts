@@ -51,7 +51,7 @@ export interface Changed<Values, Problem = string> {
 const trimmed = z.string().trim();
 
 /** Workspace metadata key marking a workspace Paseo reported as untrusted. */
-export const UNTRUSTED_KEY = "agent-vault.untrusted";
+export const UNTRUSTED_KEY = "agentbox.untrusted";
 
 /**
  * The host settings document. It is plain JSON on the daemon and is sent to every connected
@@ -79,7 +79,7 @@ export const settingsSchema = z.object({
 export type Settings = z.output<typeof settingsSchema>;
 
 export const settingsDefinition = defineSettings({
-  id: "agent-vault",
+  id: "vault",
   scope: "host",
   version: 1,
   schema: settingsSchema,

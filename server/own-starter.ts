@@ -166,7 +166,7 @@ export const CREATE_WAIT_MS = BOX_ACTION_TIMEOUT_MS.new + 60_000;
 /** Where the shell in the box notes its pid, before the session id. */
 export const SESSION_PID_PREFIX = "/tmp/agent-vault-session-";
 
-/** The starter's sentences, each after "Agent Vault: ". */
+/** The starter's sentences, each after "Agentbox: ". */
 export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
   busy: "the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.",
@@ -179,7 +179,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
 });
 
 /** The starter's program text, as written to `OWN_STARTER_FILE`. */
-export const OWN_STARTER_SOURCE = `// The own starter of the Paseo plugin "Agent Vault for Infisical", written by the plugin (server/own-starter.ts).
+export const OWN_STARTER_SOURCE = `// The own starter of the Paseo plugin "Agentbox", written by the plugin (server/own-starter.ts).
 // Changes here are lost: the plugin writes this file anew before each start.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -209,7 +209,7 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 let leave = () => {};
 function fail(key, code = 1) {
   leave();
-  process.stderr.write("Agent Vault: " + SAY[key] + "\\n");
+  process.stderr.write("Agentbox: " + SAY[key] + "\\n");
   process.exit(code);
 }
 
@@ -329,7 +329,7 @@ const parentGone = () => {
     if (content === CREATE_MISSING || !holds(content)) fail("created");
     if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
     if (!told) {
-      process.stderr.write("Agent Vault: " + SAY.creating + "\\n");
+      process.stderr.write("Agentbox: " + SAY.creating + "\\n");
       told = true;
     }
     if (parentGone()) quit();
@@ -441,16 +441,16 @@ child.on("exit", (code, signal) => {
 });
 `;
 
-/** What Paseo hears when a start in built-in mode is refused, each after "Agent Vault: "; the log says more. */
+/** What Paseo hears when a start in built-in mode is refused, each after "Agentbox: "; the log says more. */
 export const BUILT_IN_REFUSED = Object.freeze({
-  noName: logLine`Agent Vault: this project's folder name can't be a box name, so nothing starts.`,
-  otherBox: logLine`Agent Vault: the box of this name was made for another project folder, so nothing starts.`,
-  busy: logLine`Agent Vault: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
-  notCreated: logLine`Agent Vault: the box could not be created, so nothing starts. The daemon log says why.`,
-  outside: logLine`Agent Vault: this start's folder lies outside its project and its worktrees, so it can't run in the project's box.`,
-  podman: logLine`Agent Vault: Podman did not pass the check, so nothing starts. The daemon log says why.`,
-  account: logLine`Agent Vault: the Claude account name is not one the plugin takes, so nothing starts.`,
-  failed: logLine`Agent Vault: the box start could not be prepared, so nothing starts. The daemon log says why.`,
+  noName: logLine`Agentbox: this project's folder name can't be a box name, so nothing starts.`,
+  otherBox: logLine`Agentbox: the box of this name was made for another project folder, so nothing starts.`,
+  busy: logLine`Agentbox: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
+  notCreated: logLine`Agentbox: the box could not be created, so nothing starts. The daemon log says why.`,
+  outside: logLine`Agentbox: this start's folder lies outside its project and its worktrees, so it can't run in the project's box.`,
+  podman: logLine`Agentbox: Podman did not pass the check, so nothing starts. The daemon log says why.`,
+  account: logLine`Agentbox: the Claude account name is not one the plugin takes, so nothing starts.`,
+  failed: logLine`Agentbox: the box start could not be prepared, so nothing starts. The daemon log says why.`,
 });
 
 /** One start the own starter is prepared for: its working folder and how to find its project. */

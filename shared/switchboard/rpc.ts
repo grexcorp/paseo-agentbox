@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /** Whether a service token is set, and whether the private folder can hold one. Never the token. */
 export const tokenStatusRpc = defineRpc({
-  name: "agent-vault.sb.token.status",
+  name: "agentbox.sb.token.status",
   input: z.object({}),
   output: z.object({ set: z.boolean(), usable: z.boolean() }),
 });
@@ -13,7 +13,7 @@ export const tokenStatusRpc = defineRpc({
  * SHA-256 hash in the private folder and never sends it back or logs it.
  */
 export const setTokenRpc = defineRpc({
-  name: "agent-vault.sb.token.set",
+  name: "agentbox.sb.token.set",
   input: z.object({ token: z.string().trim().min(1).max(4096) }),
   output: z.object({ set: z.literal(true) }),
 });
@@ -50,7 +50,7 @@ export const bindRetried = (code: string | null): boolean => code === null || co
  * once the applies under way have ended; `text` is the fixed line the settings screen shows.
  */
 export const listenerStatusRpc = defineRpc({
-  name: "agent-vault.sb.listener.status",
+  name: "agentbox.sb.listener.status",
   input: z.object({}),
   output: z.discriminatedUnion("state", [
     z.object({ state: z.literal("pending"), text: z.string() }),
@@ -71,7 +71,7 @@ export const listenerStatusRpc = defineRpc({
  * name, and the enabled providers with their models and modes, read through the host's Paseo API.
  */
 export const listsRpc = defineRpc({
-  name: "agent-vault.sb.lists",
+  name: "agentbox.sb.lists",
   input: z.object({}),
   output: z.object({
     projects: z.array(z.object({ projectId: z.string(), name: z.string(), rootPath: z.string() })),
@@ -105,7 +105,7 @@ export type PairNoteKind = (typeof PAIR_NOTE_KINDS)[number];
  * settings or Paseo's lists cannot be read, and then no rule has a note.
  */
 export const pairNotesRpc = defineRpc({
-  name: "agent-vault.sb.pair-notes",
+  name: "agentbox.sb.pair-notes",
   input: z.object({}),
   output: z.object({
     rules: z.array(
@@ -141,7 +141,7 @@ export const ORIGIN_STATES = ["open", "archived", "gone", "unknown"] as const;
  * text. Fails when Paseo's agent list cannot be read completely or the private folder cannot be used.
  */
 export const threadsRpc = defineRpc({
-  name: "agent-vault.sb.threads",
+  name: "agentbox.sb.threads",
   input: z.object({}),
   output: z.object({
     threads: z.array(
@@ -173,7 +173,7 @@ export type ThreadRow = z.output<typeof threadsRpc.output>["threads"][number];
  * none.
  */
 export const agentSchedulesRpc = defineRpc({
-  name: "agent-vault.sb.agent-schedules",
+  name: "agentbox.sb.agent-schedules",
   input: z.object({}),
   output: z.object({
     schedules: z.array(
@@ -203,7 +203,7 @@ export const SCHEDULE_PUSH_KIND = "agent-schedule";
 
 /** Deletes one agent schedule, as Paseo's list shows it now with a valid mark, through Paseo's CLI. Any other ID is refused. */
 export const deleteAgentScheduleRpc = defineRpc({
-  name: "agent-vault.sb.agent-schedules.delete",
+  name: "agentbox.sb.agent-schedules.delete",
   input: z.object({ id: z.string().min(1).max(200) }),
   output: z.object({ deleted: z.literal(true) }),
 });
@@ -241,7 +241,7 @@ export type ScheduleAgent = (typeof SCHEDULE_AGENT)[number];
  * results when not). Never a prompt or a run's answer.
  */
 export const schedulesRpc = defineRpc({
-  name: "agent-vault.sb.schedules",
+  name: "agentbox.sb.schedules",
   input: z.object({}),
   output: z.object({
     listed: z.boolean(),
@@ -280,7 +280,7 @@ export type InstructionsNone = (typeof INSTRUCTIONS_NONE)[number];
  * names the variables that hold the badge and the proxy, never their values.
  */
 export const instructionsRpc = defineRpc({
-  name: "agent-vault.sb.instructions",
+  name: "agentbox.sb.instructions",
   input: z.object({ projectId: z.string().max(200) }),
   output: z.discriminatedUnion("told", [
     z.object({ told: z.literal("text"), text: z.string() }),
@@ -307,7 +307,7 @@ export const PORT_RETRY_MS = 2_000;
 
 /** Where the job is. What the part could not read has its own value (`unread`), never one of a read. */
 export const jobStatusRpc = defineRpc({
-  name: "agent-vault.sb.job.status",
+  name: "agentbox.sb.job.status",
   input: z.object({}),
   output: z.object({
     state: z.enum(JOB_STATES),

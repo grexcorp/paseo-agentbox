@@ -347,7 +347,7 @@ async function inactiveStart(
     assert.ok(name in RPC_INPUTS, `an input for ${name}: every RPC the part registers is called here`);
     const called = host.rpc(name, RPC_INPUTS[name]);
     if (CHANGING_RPCS.has(name))
-      await assert.rejects(called, /^Error: Agent Vault doesn't do this job now/, `${name} refuses`);
+      await assert.rejects(called, /^Error: Agentbox doesn't do this job now/, `${name} refuses`);
     else await called;
   }
   const hooks = host.hookNames();
@@ -449,14 +449,14 @@ test("SC2: while the job is turned off, a first start in a data folder others ca
 
 test("the part answers no takeover.import RPC", async (t: TestContext) => {
   const { host } = await startPart(t);
-  const name = "agent-vault.sb.takeover.import";
+  const name = "agentbox.sb.takeover.import";
   assert.ok(!host.rpcNames().includes(name), "no RPC of that name is registered");
   await assert.rejects(host.rpc(name, {}), { message: `no rpc ${name}` }, "calling it fails as an unknown RPC");
 });
 
 test("a key folder the part cannot use is logged once, without a path, and changes nothing there; stage 1 runs on without it", async (t: TestContext) => {
   const host = createHost();
-  await host.setSettings({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: false }] });
+  await host.setSettings({ activeIn: "agentbox", schedules: [{ scheduleId: "sched-1", push: false }] });
   const dir = join(host.dir, "data");
   mkdirSync(dir, { recursive: true });
   // A file where the part's folder belongs.

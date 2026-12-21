@@ -11,7 +11,7 @@ import { RpcError } from "./stop";
 
 /*
  * The launch wrap (S5, "Launch wrap"): the one module that decides what Paseo starts the agents, terminals and commands
- * of the three launch hooks behind. With `AGENT_VAULT_BOX_STARTER` set in the daemon's environment (never in a
+ * of the three launch hooks behind. With `AGENTBOX_BOX_STARTER` set in the daemon's environment (never in a
  * setting), every start runs as `[starter, "--wrap", "--", command, …args]`, whatever the box command; the starter
  * goes through the program check first, at each start, and a starter the check refuses starts nothing (closed). The
  * plugin passes the starter no variable names and no project: it has its own list and takes the project from the
@@ -29,13 +29,13 @@ export const BOX_STARTER_VAR = BOX_MODE_STARTER_VAR;
  * as host user, before the daemon entered it (`box-mode/paseo-daemon.sh`, PN07): the resolved path, set only then.
  * Inside the namespace root of the host and its other users look alike, so only that check can say "hardened".
  */
-export const BOX_STARTER_HARDENED_VAR = "AGENT_VAULT_BOX_STARTER_HARDENED";
+export const BOX_STARTER_HARDENED_VAR = "AGENTBOX_BOX_STARTER_HARDENED";
 
 /** The arguments between the starter and the command, always these (the contract in docs/setup.md). */
 export const STARTER_ARGS = Object.freeze(["--wrap", "--"] as const);
 
 /** What Paseo hears when a start is refused: the one sentence, whatever the reason; the log says which. */
-export const STARTER_REFUSED: LogText = logLine`Agent Vault: the box starter set up on this computer did not pass the check, so nothing starts. The daemon log says why.`;
+export const STARTER_REFUSED: LogText = logLine`Agentbox: the box starter set up on this computer did not pass the check, so nothing starts. The daemon log says why.`;
 
 /**
  * Why a start that came with another plugin's wrap starts nothing (S5, "Wrap conflict"): shown under the project's row
@@ -44,7 +44,7 @@ export const STARTER_REFUSED: LogText = logLine`Agent Vault: the box starter set
 export const WRAP_CONFLICT_REASON: LogText = logLine`another plugin starts agents in its own wrapper, so the box can't be used. Turn that plugin off or ask whoever set up this computer.`;
 
 /** What Paseo hears for such a start. */
-export const WRAP_CONFLICT: LogText = logLine`Agent Vault: ${WRAP_CONFLICT_REASON}`;
+export const WRAP_CONFLICT: LogText = logLine`Agentbox: ${WRAP_CONFLICT_REASON}`;
 
 const BUILT_IN_FAILED = BUILT_IN_REFUSED.failed;
 

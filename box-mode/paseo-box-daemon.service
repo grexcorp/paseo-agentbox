@@ -1,6 +1,6 @@
 # Box mode's daemon (docs/setup.md, "Box mode: set up and back"): its starter, paseo-daemon.sh, as a user unit of the
 # host user. setup.sh writes it with @LIB@ (the host user's copy of box-mode/), @ARGS@ (the starter's arguments),
-# @STARTER@ (the way into the box, AGENT_VAULT_BOX_STARTER; without one, for built-in boxes, its line goes) and @PATH@
+# @STARTER@ (the way into the box, AGENTBOX_BOX_STARTER; without one, for built-in boxes, its line goes) and @PATH@
 # (node's and podman's folders) filled in. The starter gives the daemon an environment of its own: a variable set here
 # reaches only the starter.
 [Unit]
@@ -12,7 +12,7 @@ Wants=paseo-box-updater.socket
 [Service]
 Type=simple
 Environment=PATH=@PATH@
-Environment=AGENT_VAULT_BOX_STARTER=@STARTER@
+Environment=AGENTBOX_BOX_STARTER=@STARTER@
 ExecStart=@LIB@/paseo-daemon.sh @ARGS@
 Restart=on-failure
 RestartSec=5

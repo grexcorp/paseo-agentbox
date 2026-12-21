@@ -90,7 +90,7 @@ test("a run moves to this plugin's stage 1 once the document turns the job on, a
   const first = addRun(host, { id: "run-1" });
   await host.fire("agent.turn.after", turnAfter(first));
   assert.deepEqual(archivedAgents(host), [], "the job is turned off");
-  await host.setSettings({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
+  await host.setSettings({ activeIn: "agentbox", schedules: [{ scheduleId: "sched-1", push: true }] });
   await host.fire("agent.turn.after", turnAfter(first));
   assert.deepEqual(archivedAgents(host), ["run-1"], "this plugin does the job");
   await host.setSettings({ activeIn: "not-here", schedules: [{ scheduleId: "sched-1", push: true }] });
@@ -192,7 +192,7 @@ function plugin(t: TestContext, probe: (url: string) => Promise<CheckAnswer>) {
     },
   );
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
-  h.setMessages({ activeIn: "agent-vault", schedules: [{ scheduleId: "sched-1", push: true }] });
+  h.setMessages({ activeIn: "agentbox", schedules: [{ scheduleId: "sched-1", push: true }] });
   const logs: string[] = [];
   // On a clock that moves only at the stop: the upkeep and every later task never run.
   const { clock, advance } = manualClock();

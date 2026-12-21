@@ -45,8 +45,8 @@ function worktreeOf(worktrees: string): string {
 before(async () => {
   daemon = await startBoxDaemon("pn01", {
     // A hardened starter named in the unit: only the daemon gets it, Paseo itself does nothing with it.
-    env: { AGENT_VAULT_BOX_STARTER: BOX_STARTER },
-    // The base of the built-in boxes' previews, as the unit names it: the daemon gets it as AGENT_VAULT_PREVIEW_BASE.
+    env: { AGENTBOX_BOX_STARTER: BOX_STARTER },
+    // The base of the built-in boxes' previews, as the unit names it: the daemon gets it as AGENTBOX_PREVIEW_BASE.
     starterArgs: ["--preview-base", PREVIEW_BASE],
     boxHome: BOX_NAME,
     // The history links as *Create Box* and a start in a worktree make them in box mode (`historyLink` in
@@ -133,12 +133,12 @@ test("box mode: the daemon gets the box starter the unit names, no hardened path
     const r = spawnSync("podman", ["unshare", "cat", `/proc/${pid}/environ`], { encoding: "latin1" });
     assert.equal(r.status, 0, r.stderr);
     const env = r.stdout.split("\0");
-    assert.ok(env.includes(`AGENT_VAULT_BOX_STARTER=${BOX_STARTER}`), env.join(" "));
-    assert.equal(env.filter((line) => line.startsWith("AGENT_VAULT_BOX_STARTER_HARDENED=")).length, 0);
+    assert.ok(env.includes(`AGENTBOX_BOX_STARTER=${BOX_STARTER}`), env.join(" "));
+    assert.equal(env.filter((line) => line.startsWith("AGENTBOX_BOX_STARTER_HARDENED=")).length, 0);
     // The plugin finds box mode by it and makes the built-in boxes' homes there.
-    assert.ok(env.includes(`AGENT_VAULT_BOX_HOMES=${boxHomes}`), env.join(" "));
+    assert.ok(env.includes(`AGENTBOX_BOX_HOMES=${boxHomes}`), env.join(" "));
     // And the preview base the unit names (B91), which the starter checked.
-    assert.ok(env.includes(`AGENT_VAULT_PREVIEW_BASE=${PREVIEW_BASE}`), env.join(" "));
+    assert.ok(env.includes(`AGENTBOX_PREVIEW_BASE=${PREVIEW_BASE}`), env.join(" "));
     // Paseo's git may not write there: a repository one box set up must not lead it into another box's home.
     const gitRoots = env.find((line) => line.startsWith("BOX_MODE_GIT_ROOTS="))?.slice("BOX_MODE_GIT_ROOTS=".length);
     assert.equal(gitRoots, `${daemon.projects}\n${daemon.worktrees}\n`);

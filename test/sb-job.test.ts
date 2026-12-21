@@ -146,7 +146,7 @@ test("TK4: while another server holds the port, nothing of the part acts, whatev
       const timer = retryClock();
       const fake = inProcessPaseo({ now: () => NOW, begin: async () => undefined });
       const settings = {
-        activeIn: "agent-vault",
+        activeIn: "agentbox",
         stage2Enabled: true,
         listenAddress: "127.0.0.1",
         listenPort: other.port,
@@ -236,7 +236,7 @@ test("TK4: the part sets its retries of a taken port under the registration `por
   const part = await started(
     t,
     host,
-    { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port },
+    { activeIn: "agentbox", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port },
     timer.deps,
     { time: timer.clock },
   );
@@ -256,7 +256,7 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
   await started(
     t,
     host,
-    { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port },
+    { activeIn: "agentbox", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: other.port },
     timer.deps,
     { time: timer.clock },
   );
@@ -279,7 +279,7 @@ for (const held of [true, false]) {
     const timer = retryClock();
     const host = createHost();
     const settings = {
-      activeIn: "agent-vault",
+      activeIn: "agentbox",
       stage2Enabled: true,
       listenAddress: "127.0.0.1",
       listenPort: port,
@@ -337,7 +337,7 @@ test("MT1, A-N4: with keys this start refused, neither the listener's line nor t
   await started(
     t,
     host,
-    { activeIn: "agent-vault", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port },
+    { activeIn: "agentbox", stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port },
     {},
     {
       seed: (data) => {
@@ -367,7 +367,7 @@ test("TK4: with the count of thread replies refused and a listen target set, the
   const timer = retryClock();
   const host = createHost();
   const settings = {
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
     listenPort: port,
@@ -465,7 +465,7 @@ test("TK5, C-4: a document the part cannot read is answered unread, not inactive
 test("TK5: turning off closes the listener and frees the port; the part does nothing then", async (t) => {
   const host = createHost();
   const on = await startedOnFreePort(t, host, {
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     stage2Enabled: true,
     listenAddress: "127.0.0.1",
   });
@@ -522,7 +522,7 @@ const isTokenWrite = (names: string[]) => names.includes("token-sha256") && !nam
 // comes, right before its files (SL5). It needs a change already in the queue to wait behind.
 test("SL5: a Turn Off saved while token.set waits in the keys' queue behind another token write refuses the token, and it stores nothing", async (t) => {
   const host = createHost();
-  let doc: Settings = savedDocument(host, { activeIn: "agent-vault" });
+  let doc: Settings = savedDocument(host, { activeIn: "agentbox" });
   const part = await started(t, host, doc);
   await until(async () => (await status(host)).state === "active", "the part does the job");
   const keys = keyWrites(t, part, () => doc.activeIn);
@@ -592,7 +592,7 @@ const rawDocument = fc.record(
       fc.oneof(fc.record({ enabled: fc.boolean(), cap: fc.integer({ min: 0, max: 30 }) }, { requiredKeys: [] }), text),
     ),
     silentConfirmed: fc.dictionary(text, text, { maxKeys: 3 }),
-    activeIn: fc.constantFrom("not-here", "agent-vault", null),
+    activeIn: fc.constantFrom("not-here", "agentbox", null),
     messagesService: fc.option(fc.constantFrom("web-shop", "research-notes")),
   },
   { requiredKeys: [] },
@@ -604,7 +604,7 @@ test("TK7: switchTo and turnOff are safe on any document: valid, idempotent, and
     fc.property(anyDocument, (doc) => {
       const to = switchTo(doc);
       assert.equal(settingsSchema.safeParse(to).success, true);
-      assert.equal(to.activeIn, "agent-vault");
+      assert.equal(to.activeIn, "agentbox");
       assert.deepEqual({ ...to, activeIn: doc.activeIn }, doc, "switchTo changes only activeIn");
       assert.equal(switchTo(to), to, "switching to again writes nothing");
 

@@ -270,21 +270,21 @@ only file of the package's code (`dist`, without types and the app's web bundle)
 
 ### BM15
 
-The hardened starter reaches the daemon in box mode only as `AGENT_VAULT_BOX_STARTER` of the unit's environment, and
+The hardened starter reaches the daemon in box mode only as `AGENTBOX_BOX_STARTER` of the unit's environment, and
 only as an absolute path: one that is not refuses the start with one sentence, exit 78, podman not called; unset or
 empty, the daemon gets no starter. Before the daemon enters the namespace, the starter checks it as the host user with
 the plugin's own rule (`box-mode/check-starter.mjs` runs `checkStarter` and `hardenedHere` of
 `server/program-check.ts`, B26 and LW4) and the `PATH` the daemon gets, and hands the daemon the resolved path as
-`AGENT_VAULT_BOX_STARTER_HARDENED` only when that check finds it hardened. Node strips no types below a
+`AGENTBOX_BOX_STARTER_HARDENED` only when that check finds it hardened. Node strips no types below a
 `node_modules` folder, where Paseo installs the plugin, so the check runs from a copy of the two files in a fresh
 folder of the host user's, removed afterwards. A check that cannot run prints one line (none of its own output),
 names nothing hardened, and the daemon starts.
 
 **Test:**
 
-- "starter: AGENT_VAULT_BOX_STARTER, set to an absolute path, reaches the daemon's half in the namespace, and no path
-  the check outside did not find hardened", "starter: without AGENT_VAULT_BOX_STARTER, or with it empty, no box
-  starter reaches the daemon", "starter: AGENT_VAULT_BOX_STARTER that is no absolute path refuses the start with its
+- "starter: AGENTBOX_BOX_STARTER, set to an absolute path, reaches the daemon's half in the namespace, and no path
+  the check outside did not find hardened", "starter: without AGENTBOX_BOX_STARTER, or with it empty, no box
+  starter reaches the daemon", "starter: AGENTBOX_BOX_STARTER that is no absolute path refuses the start with its
   sentence, nothing started", "starter: the path the check outside finds hardened reaches the daemon's half with the
   starter, and a check that cannot run calls nothing hardened", "starter: the check outside runs also where the plugin
   lies in a node_modules folder, as Paseo installs it", "starter: a check outside that fails prints its one line and
@@ -347,7 +347,7 @@ user's unit with memory and task limits.
 ### BM18
 
 The box homes' folder (`--box-homes`, docs/setup.md, "Box mode: built-in boxes") reaches the daemon as
-`AGENT_VAULT_BOX_HOMES` only when it is one of the data roots (`--root`), so it is mounted with `nosymfollow` and
+`AGENTBOX_BOX_HOMES` only when it is one of the data roots (`--root`), so it is mounted with `nosymfollow` and
 `noexec` for the daemon, given once, neither `PASEO_HOME` nor in or above it, and neither in nor above another data
 root; else the starter prints one sentence, exits 78 and starts nothing. The git wrapper's roots
 (`BOX_MODE_GIT_ROOTS`) leave it out, so Paseo's git writes in no box's home. Without `--box-homes` the daemon gets
@@ -389,14 +389,14 @@ beside the transcript, there.
 ### BM20
 
 In box mode the box command reaches the daemon only from the starter's argument `--box-command`, as
-`AGENT_VAULT_BOX_COMMAND`, never from the unit's environment, and only an absolute path to a file reached without links
+`AGENTBOX_BOX_COMMAND`, never from the unit's environment, and only an absolute path to a file reached without links
 that no one but root and the host user can change, nor any folder above it, and that the boxes' user can run;
 otherwise the starter prints one sentence, exits 78 and starts nothing.
 
 **Test:**
 
 - "starter: --box-command, an absolute path no one but the host user can change, reaches the daemon's half",
-  "starter: without --box-command no box command reaches the daemon's half, and the unit's AGENT_VAULT_BOX_COMMAND
+  "starter: without --box-command no box command reaches the daemon's half, and the unit's AGENTBOX_BOX_COMMAND
   neither", "starter: a --box-command that is no absolute path refuses the start with its sentence, nothing started",
   "starter: a --box-command that is a link refuses the start with its sentence, nothing started", "starter: a
   --box-command that is missing refuses the start with its sentence, nothing started", "starter: a --box-command that
@@ -415,7 +415,7 @@ again; when that fails too, it says so and keeps what `off` needs. `off` puts ba
 host user's again, config and settings, Paseo's patched files while all five are as it patched them (else, after an update, it refuses and changes nothing),
 the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. Without `--box-starter`
-(built-in boxes) the daemon's unit sets no `AGENT_VAULT_BOX_STARTER` and no provider's command is wrapped, the agent
+(built-in boxes) the daemon's unit sets no `AGENTBOX_BOX_STARTER` and no provider's command is wrapped, the agent
 tools are off all the same, and `off` puts back the same; it then refuses a `--box-command` (nothing would wrap its
 starts) and a daemon `PATH` without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user
 must read the `podman` the daemon finds there. It runs only from a folder
@@ -527,7 +527,7 @@ file it cannot read stops it before anything changes, and setup's checks read th
 ### BM23
 
 In box mode, with the plugin itself as the daemon's plugin and a hardened starter named to the starter
-(`AGENT_VAULT_BOX_STARTER`), an agent, a terminal and a legitimate `portScript` run in the project's box behind the
+(`AGENTBOX_BOX_STARTER`), an agent, a terminal and a legitimate `portScript` run in the project's box behind the
 plugin's wrap, and a `portScript` of an interpreter with a project file named like the service does not run in the
 daemon. The plugin's Infisical connection logs in with credential files in `PASEO_HOME`, and its Switchboard part
 reads Paseo's schedules through the `paseo` the daemon's `PATH` names.
@@ -651,7 +651,7 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
 The setup checklist's line *Box mode* offers *Set Up Box Mode…* only outside box mode, with every kernel feature box
 mode needs and every value its setup needs there, and the daemon starts the setup only while the line offers it, by the
 same rule read anew. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
-`systemd-run --user` in the fixed unit `agent-vault-box-mode-setup.service`; every argument comes from the daemon's
+`systemd-run --user` in the fixed unit `agentbox-box-mode-setup.service`; every argument comes from the daemon's
 environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
 unit's main process is the daemon, or above it with only the daemon's own program between them), never from the
 plugin's settings or the request. It passes `--provider` for every provider Paseo can start (enabled and not
@@ -683,7 +683,7 @@ yellow, each naming it, and neither closes a start.
 ### BM30
 
 The base of the built-in boxes' previews (`--preview-base`, docs/setup.md, "Box mode: built-in boxes") reaches the
-daemon as `AGENT_VAULT_PREVIEW_BASE` only when the plugin's own rule takes it (invariant B34), checked as the host user
+daemon as `AGENTBOX_PREVIEW_BASE` only when the plugin's own rule takes it (invariant B34), checked as the host user
 before the daemon starts by `box-mode/check-preview-base.mjs` from a copy laid out as in the plugin, so it runs also
 below a `node_modules` folder; `setup.sh on` copies the rule (`shared/preview-base.ts`) beside its copy of
 `box-mode/`. A base the rule does not take, one given twice, or a check that cannot run: the starter

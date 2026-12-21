@@ -64,7 +64,7 @@ const NOW = new Date("2026-12-05T13:00:00.000Z");
 const VALUES: Settings = {
   ...settingsSchema.parse({}),
   schedules: [{ scheduleId: ROW.id, push: true }],
-  activeIn: "agent-vault",
+  activeIn: "agentbox",
 };
 const OFF: Settings = { ...VALUES, schedules: [] };
 /** The job's status with the job here, Switchboard found and copied from. */
@@ -648,7 +648,7 @@ test("RT2: the tab's one sentence is the phase's, as in every tab: off where it 
   const starting = runsView(input({ status: { state: "read", value: { ...ACTIVE, state: "starting" } } }));
   assert.deepEqual(
     [starting.active, starting.phase],
-    [true, "Agent Vault is starting this job. The Messages tab says what it waits for."],
+    [true, "Agentbox is starting this job. The Messages tab says what it waits for."],
   );
 });
 
@@ -811,7 +811,7 @@ const atArb = fc.constantFrom("2026-12-04T08:00:00.000Z", "2026-12-05T08:00:00.0
 /** Messages documents as Paseo hands them over: parsed, some at their caps, some with Switchboard doing the job. */
 const docArb: fc.Arbitrary<Settings> = fc
   .record({
-    activeIn: fc.constantFrom("not-here", "agent-vault", "agent-vault"),
+    activeIn: fc.constantFrom("not-here", "agentbox", "agentbox"),
     schedules: fc.oneof(
       fc.array(
         fc.record({
@@ -862,7 +862,7 @@ test("RT1: every write is safe on any document: refused, it gives the same docum
         assert.equal(changed.values, doc, write.name);
         return;
       }
-      assert.equal(doc.activeIn, "agent-vault", write.name);
+      assert.equal(doc.activeIn, "agentbox", write.name);
       const out = changed.values;
       // It reads back as written: within every cap, every ID and time as the document keeps it.
       assert.deepEqual(json(settingsSchema.parse(json(out))), json(out), write.name);

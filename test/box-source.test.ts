@@ -83,7 +83,7 @@ test("B4: the box command's environment holds only the allowed variables, and on
 
 test("B3: without the variable and without Podman on the PATH there is no box list, and nothing is run", async () => {
   for (const value of [undefined, ""]) {
-    const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: value });
+    const { boxes, logs } = source({ AGENTBOX_BOX_COMMAND: value });
     const answer = await boxes.read();
     assert.equal(answer.available, false);
     assert.deepEqual(answer.boxes, []);
@@ -97,8 +97,8 @@ test("B3: without the variable and without Podman on the PATH there is no box li
 
 test("B91: a preview base applies to built-in boxes alone: a box command's loopback preview stays, at the default base", async () => {
   const { boxes } = source({
-    AGENT_VAULT_BOX_COMMAND: fixture("box-loopback.mjs"),
-    AGENT_VAULT_PREVIEW_BASE: "https://box.example.com",
+    AGENTBOX_BOX_COMMAND: fixture("box-loopback.mjs"),
+    AGENTBOX_PREVIEW_BASE: "https://box.example.com",
     PATH,
   });
   const answer = await boxes.read();
@@ -111,7 +111,7 @@ test("B91: a preview base applies to built-in boxes alone: a box command's loopb
 });
 
 test("B4: a box command's list comes back checked: valid boxes kept, the rest counted", async () => {
-  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-list.mjs"), PATH });
+  const { boxes, logs } = source({ AGENTBOX_BOX_COMMAND: fixture("box-list.mjs"), PATH });
   const answer = await boxes.read();
   assert.deepEqual(answer.boxes, [
     {
@@ -142,7 +142,7 @@ test("B4: the box command gets exactly ls --json and profiles --json, no shell, 
   const command = join(odd, "box command*");
   copyFileSync(fixture("box-echo.mjs"), command);
   const { boxes, logs } = source({
-    AGENT_VAULT_BOX_COMMAND: command,
+    AGENTBOX_BOX_COMMAND: command,
     PATH,
     LANG: "C.UTF-8",
     XDG_RUNTIME_DIR: dir,
@@ -189,8 +189,8 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
   copyFileSync(fixture("box-list.mjs"), notExecutable);
   chmodSync(notExecutable, 0o644);
   const cases: Array<[string, string]> = [
-    ["test/fixtures/box-list.mjs", "box command: AGENT_VAULT_BOX_COMMAND is not an absolute path"],
-    ["box-list.mjs", "box command: AGENT_VAULT_BOX_COMMAND is not an absolute path"],
+    ["test/fixtures/box-list.mjs", "box command: AGENTBOX_BOX_COMMAND is not an absolute path"],
+    ["box-list.mjs", "box command: AGENTBOX_BOX_COMMAND is not an absolute path"],
     [join(dir, "missing"), "box command: cannot start (ENOENT)"],
     [notExecutable, "box command: cannot start (EACCES)"],
     [dir, `box command: ${dir} is not a regular file`],
@@ -204,7 +204,7 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
   for (const [command, line] of cases) {
     // A short deadline only for the program that never ends; the others keep the read's own.
     const timeoutMs = command === fixture("box-hang.mjs") ? HANG_MS : undefined;
-    const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: command, PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
+    const { boxes, logs } = source({ AGENTBOX_BOX_COMMAND: command, PATH, XDG_RUNTIME_DIR: dir }, timeoutMs);
     const answer = await boxes.read();
     // The profiles run fails alike; without a box list it is not looked at, and not logged.
     assert.deepEqual(
@@ -220,7 +220,7 @@ test("B3: a box command that fails gives no box list, no error, and a log line w
 test("B26: a box command whose file or folder is unsafe gives no box list, starts nothing, and logs its path and why once; once repaired the next read lists", async () => {
   for (const layout of unsafeLayouts("box-echo.mjs")) {
     const dir = runDir();
-    const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: layout.program, PATH, XDG_RUNTIME_DIR: dir });
+    const { boxes, logs } = source({ AGENTBOX_BOX_COMMAND: layout.program, PATH, XDG_RUNTIME_DIR: dir });
     const answer = await boxes.read();
     assert.deepEqual(
       { ...answer, checkedAt: "" },
@@ -247,7 +247,7 @@ test("B5: a program left holding the output open cannot hold up the answer, and 
   // The program is to start its own before the deadline: a deadline its start does not reach.
   const timeoutMs = PROCESS_START_MS;
   const { boxes, logs } = source(
-    { AGENT_VAULT_BOX_COMMAND: fixture("box-grandchild.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    { AGENTBOX_BOX_COMMAND: fixture("box-grandchild.mjs"), PATH, XDG_RUNTIME_DIR: dir },
     timeoutMs,
   );
   const started = Date.now();
@@ -265,7 +265,7 @@ test("B5: a program left holding the output open cannot hold up the answer, and 
 });
 
 test("B5: a program that never ends is killed at the deadline", async () => {
-  const { boxes } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, 500);
+  const { boxes } = source({ AGENTBOX_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, 500);
   const started = Date.now();
   const answer = await boxes.read();
   assert.equal(answer.available, false);
@@ -277,7 +277,7 @@ test("B23: after a normal end the program's process group is not killed; what it
   // The read's own deadline: the runs are to end normally, however long their start takes on a loaded machine.
   const timeoutMs = BOX_TIMEOUT_MS;
   const { boxes, logs } = source(
-    { AGENT_VAULT_BOX_COMMAND: fixture("box-background.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    { AGENTBOX_BOX_COMMAND: fixture("box-background.mjs"), PATH, XDG_RUNTIME_DIR: dir },
     timeoutMs,
   );
   const answer = await boxes.read();
@@ -293,7 +293,7 @@ test("B23: after a normal end the program's process group is not killed; what it
     assert.deepEqual([answer.available, answer.boxes, answer.profiles, logs], [true, [], [], []]);
     // Past the deadline too, so no timer of the runs kills the group later: a run with the same deadline,
     // begun after both ended, must have been killed at its deadline first, and so after theirs.
-    const later = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, timeoutMs);
+    const later = source({ AGENTBOX_BOX_COMMAND: fixture("box-hang.mjs"), PATH }, timeoutMs);
     assert.equal((await later.boxes.read()).available, false);
     assert.deepEqual(later.logs, [`box command: timeout after ${timeoutMs} ms`]);
     for (const { pid, program } of started) {
@@ -320,7 +320,7 @@ test("B7: box reads asked during a run share the next run, never one that began 
   const logs: string[] = [];
   const boxes = new BoxSource({
     command: new BoxCommand({
-      daemonEnv: { AGENT_VAULT_BOX_COMMAND: fixture("box-slow.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+      daemonEnv: { AGENTBOX_BOX_COMMAND: fixture("box-slow.mjs"), PATH, XDG_RUNTIME_DIR: dir },
       lifetime: new Lifetime(),
     }),
     log: (m) => logs.push(m),
@@ -347,7 +347,7 @@ test("B8: a stop ends a box command under way at once", async () => {
   const dir = runDir();
   // The programs are stopped, not meant to meet a limit: one their start does not reach.
   const { boxes, command, logs } = source(
-    { AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    { AGENTBOX_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
     60_000,
   );
   const reading = boxes.read();
@@ -376,7 +376,7 @@ function starts(dir: string): number {
  * start no program.
  */
 async function oneReadMs(): Promise<number> {
-  const { boxes, logs } = source({ AGENT_VAULT_BOX_COMMAND: fixture("box-list.mjs"), PATH });
+  const { boxes, logs } = source({ AGENTBOX_BOX_COMMAND: fixture("box-list.mjs"), PATH });
   const started = Date.now();
   assert.equal((await boxes.read()).available, true, logs.join(" | "));
   return Date.now() - started;
@@ -386,7 +386,7 @@ test("B8: after a stop, a read queued behind the run under way starts no program
   const dir = runDir();
   // The programs are stopped, not meant to meet a limit: one their start does not reach.
   const { boxes, command, logs } = source(
-    { AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    { AGENTBOX_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
     60_000,
   );
   const first = boxes.read();
@@ -407,7 +407,7 @@ test("B8: after a stop, a read queued behind the run under way starts no program
 test("B8: a read after a stop starts no program", async () => {
   const dir = runDir();
   const { boxes, command, logs } = source(
-    { AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
+    { AGENTBOX_BOX_COMMAND: fixture("box-hang-noted.mjs"), PATH, XDG_RUNTIME_DIR: dir },
     60_000,
   );
   command.stop();
@@ -437,7 +437,7 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
 
 test("boxes rpc: no box list without the variable and without Podman; with a box command, its checked list", async () => {
   const off = startPlugin({});
-  const none = await off.h.rpc("agent-vault.boxes", {});
+  const none = await off.h.rpc("agentbox.boxes", {});
   assert.deepEqual(
     { ...boxesRpc.output.parse(none), checkedAt: "" },
     {
@@ -456,8 +456,8 @@ test("boxes rpc: no box list without the variable and without Podman; with a box
   assert.ok(!off.logs.some((m) => m.startsWith("box command")));
   await off.stop();
 
-  const on = startPlugin({ AGENT_VAULT_BOX_COMMAND: fixture("box-list.mjs"), PATH });
-  const answer = boxesRpc.output.parse(await on.h.rpc("agent-vault.boxes", {}));
+  const on = startPlugin({ AGENTBOX_BOX_COMMAND: fixture("box-list.mjs"), PATH });
+  const answer = boxesRpc.output.parse(await on.h.rpc("agentbox.boxes", {}));
   assert.equal(answer.available, true);
   assert.deepEqual(
     answer.boxes.map((b) => b.name),
@@ -475,11 +475,11 @@ test("boxes rpc: no box list without the variable and without Podman; with a box
 test("B8: a stop of the plugin ends a box command under way", async () => {
   const dir = runDir();
   const { h, stop, logs } = startPlugin({
-    AGENT_VAULT_BOX_COMMAND: fixture("box-hang-noted.mjs"),
+    AGENTBOX_BOX_COMMAND: fixture("box-hang-noted.mjs"),
     PATH,
     XDG_RUNTIME_DIR: dir,
   });
-  const reading = h.rpc("agent-vault.boxes", {});
+  const reading = h.rpc("agentbox.boxes", {});
   await until(() => starts(dir) === 2, "both runs of the read noted their start");
   const stopped = Date.now();
   await stop();
@@ -500,7 +500,7 @@ const ONE_BOX = [
 function withProfiles(mode: string | null, timeoutMs?: number) {
   const dir = runDir();
   if (mode !== null) writeFileSync(join(dir, "profiles-mode"), mode);
-  return { dir, ...source({ AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir }, timeoutMs) };
+  return { dir, ...source({ AGENTBOX_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir }, timeoutMs) };
 }
 
 test("B22: each read runs ls --json and profiles --json at the same time; the profiles come back checked", async () => {
@@ -561,7 +561,7 @@ test("B22: a profiles run that cannot start gives no profiles and one log line; 
   const dir = runDir();
   const boxes = new BoxSource({
     command: new NoProfiles({
-      daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir },
+      daemonEnv: { AGENTBOX_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir },
       lifetime: new Lifetime(),
     }),
     log: (m) => logs.push(m),
@@ -608,7 +608,7 @@ test("B8: a stop ends a profiles run under way at once, with what it started", a
   const logs: string[] = [];
   // The profiles run is stopped, not meant to meet a limit: one its start does not reach.
   const command = new Noting({
-    daemonEnv: { AGENT_VAULT_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir },
+    daemonEnv: { AGENTBOX_BOX_COMMAND: PROFILES, PATH, XDG_RUNTIME_DIR: dir },
     lifetime: new Lifetime(),
   });
   const boxes = new BoxSource({ command, log: (m) => logs.push(m), timeoutMs: 60_000 });

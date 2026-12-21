@@ -294,8 +294,8 @@ try {
   // starter and box command the plugin is in built-in mode, where the setup checklist closes every start on a machine
   // without Podman (server/setup-checklist.ts) and starts each agent in a box on one with it. The command is never
   // run: only the session opens here.
-  process.env.AGENT_VAULT_BOX_COMMAND = "/nonexistent/agent-vault-box-command";
-  delete process.env.AGENT_VAULT_BOX_STARTER;
+  process.env.AGENTBOX_BOX_COMMAND = "/nonexistent/agentbox-box-command";
+  delete process.env.AGENTBOX_BOX_STARTER;
   capture(process.stdout);
   capture(process.stderr);
 
@@ -303,7 +303,7 @@ try {
     const setup = evaluateBundle(compiled.serverBundle);
     check(typeof setup === "function", "the bundle's default export is not a function");
     host = createHost({
-      "agent-vault": {
+      vault: {
         infisicalUrl: mock.url,
         projectId: PROJECT_ID,
         clientIdFile: join(folder, "client-id"),
@@ -321,10 +321,10 @@ try {
   await run("read: log in and list the services", async () => {
     check(host !== null, "the plugin did not start");
     await until(
-      async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).services.length > 0,
+      async () => (await host!.rpc("agentbox.catalog", { refresh: true })).services.length > 0,
       "the catalog lists services",
     );
-    const answer = await host!.rpc("agent-vault.catalog", { refresh: false });
+    const answer = await host!.rpc("agentbox.catalog", { refresh: false });
     const names = answer.services
       .map((s: { name: string }) => s.name)
       .sort()
@@ -360,7 +360,7 @@ try {
       "the agent's AGENT_VAULT_PROXY does not carry the session",
     );
     check([...active[0]!.services].sort().join(",") === "smoke-a,smoke-b", "the session does not hold both services");
-    const status = await host!.rpc("agent-vault.status", { projectId: "prj-a" });
+    const status = await host!.rpc("agentbox.status", { projectId: "prj-a" });
     check(status !== null && typeof status === "object", "the status RPC gave no answer");
   });
 
@@ -368,7 +368,7 @@ try {
     check(host !== null, "the plugin did not start");
     mock.failAll = 500;
     try {
-      const answer = await host!.rpc("agent-vault.catalog", { refresh: true });
+      const answer = await host!.rpc("agentbox.catalog", { refresh: true });
       check(typeof answer.error === "string" && answer.error.length > 0, "the catalog answer carries no error");
     } finally {
       mock.failAll = null;
@@ -377,18 +377,18 @@ try {
 
   await run("expected failure: a wrong client secret", async () => {
     check(host !== null, "the plugin did not start");
-    host!.save("agent-vault", { clientSecretFile: join(folder, "wrong-secret") });
+    host!.save("vault", { clientSecretFile: join(folder, "wrong-secret") });
     await until(async () => mock.activeSessions().length === 0, "the plugin revoked the session of the old secret");
-    const answer = await host!.rpc("agent-vault.catalog", { refresh: true });
+    const answer = await host!.rpc("agentbox.catalog", { refresh: true });
     check(typeof answer.error === "string" && answer.error.length > 0, "the catalog answer carries no error");
     check(mock.loginAttempts > mock.loginCount, "Infisical never saw the wrong secret");
   });
 
   await run("clean stop", async () => {
     check(cleanup !== null && host !== null, "the plugin did not start");
-    host!.save("agent-vault", { clientSecretFile: join(folder, "client-secret") });
+    host!.save("vault", { clientSecretFile: join(folder, "client-secret") });
     await until(
-      async () => (await host!.rpc("agent-vault.catalog", { refresh: true })).error === null,
+      async () => (await host!.rpc("agentbox.catalog", { refresh: true })).error === null,
       "the catalog reads again with the right secret",
     );
     const request = {

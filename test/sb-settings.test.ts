@@ -98,8 +98,8 @@ test("a document with every setting parses unchanged, with where the job is not 
   assert.deepEqual(settingsSchema.parse(JSON.parse(JSON.stringify(parsed))), parsed);
 });
 
-test("activeIn takes only not-here, agent-vault or null (not set); messagesService a service name or null", () => {
-  assert.equal(settingsSchema.parse({ activeIn: "agent-vault" }).activeIn, "agent-vault");
+test("activeIn takes only not-here, agentbox or null (not set); messagesService a service name or null", () => {
+  assert.equal(settingsSchema.parse({ activeIn: "agentbox" }).activeIn, "agentbox");
   assert.equal(settingsSchema.parse({ activeIn: "not-here" }).activeIn, "not-here");
   assert.equal(settingsSchema.parse({ activeIn: null }).activeIn, null);
   assert.equal(settingsSchema.parse({ messagesService: "web-shop" }).messagesService, "web-shop");

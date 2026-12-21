@@ -44,7 +44,7 @@ test("B29: the plugin's data folder and host id lie in Paseo's home as Paseo res
   for (const value of [undefined, "", "~", "~/.paseo-dev", "/srv/paseo", "rel/paseo"]) {
     const env: NodeJS.ProcessEnv = { HOME, ...(value === undefined ? {} : { PASEO_HOME: value }) };
     const home = resolvePaseoHome(env);
-    assert.equal(defaultDataDir(env), join(home, "plugin-data", "agent-vault"), String(value));
+    assert.equal(defaultDataDir(env), join(home, "plugin-data", "agentbox"), String(value));
     assert.equal(computeHostId(env), computeHostId({ HOME, PASEO_HOME: home }), String(value));
   }
 });

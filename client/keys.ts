@@ -1,25 +1,25 @@
 /** React Query keys shared by the plugin's screens. */
-export const CATALOG_KEY = ["agent-vault", "catalog"];
+export const CATALOG_KEY = ["agentbox", "catalog"];
 /** Every project's status; `statusKey` is one project's. */
-export const STATUS_KEY = ["agent-vault", "status"];
+export const STATUS_KEY = ["agentbox", "status"];
 export const statusKey = (projectId: string) => [...STATUS_KEY, projectId];
-export const CLAUDE_STATUS_KEY = ["agent-vault", "claude-status"];
-export const BOXES_KEY = ["agent-vault", "boxes"];
+export const CLAUDE_STATUS_KEY = ["agentbox", "claude-status"];
+export const BOXES_KEY = ["agentbox", "boxes"];
 /** The setup checklist of the Boxes tab. */
-export const SETUP_KEY = ["agent-vault", "setup"];
+export const SETUP_KEY = ["agentbox", "setup"];
 /** Paseo's schedule list as the Switchboard part reads it, for the Scheduled runs tab. */
-export const SB_SCHEDULES_KEY = ["agent-vault", "sb", "schedules"];
+export const SB_SCHEDULES_KEY = ["agentbox", "sb", "schedules"];
 /** The Switchboard part's reads for the Messages tab and the Overview (the threads also for the threads screen): where the job is, the listener, the token, the routes' notes, the threads. */
-export const SB_JOB_KEY = ["agent-vault", "sb", "job"];
-export const SB_LISTENER_KEY = ["agent-vault", "sb", "listener"];
-export const SB_TOKEN_KEY = ["agent-vault", "sb", "token"];
-export const SB_PAIR_NOTES_KEY = ["agent-vault", "sb", "pair-notes"];
-export const SB_THREADS_KEY = ["agent-vault", "sb", "threads"];
+export const SB_JOB_KEY = ["agentbox", "sb", "job"];
+export const SB_LISTENER_KEY = ["agentbox", "sb", "listener"];
+export const SB_TOKEN_KEY = ["agentbox", "sb", "token"];
+export const SB_PAIR_NOTES_KEY = ["agentbox", "sb", "pair-notes"];
+export const SB_THREADS_KEY = ["agentbox", "sb", "threads"];
 /** The Switchboard part's reads for the Connections tab's sheet: Paseo's lists (projects with root paths, providers), the agent schedules, a project's instructions. */
-export const SB_LISTS_KEY = ["agent-vault", "sb", "lists"];
-export const SB_AGENT_SCHEDULES_KEY = ["agent-vault", "sb", "agent-schedules"];
+export const SB_LISTS_KEY = ["agentbox", "sb", "lists"];
+export const SB_AGENT_SCHEDULES_KEY = ["agentbox", "sb", "agent-schedules"];
 export const sbInstructionsKey = (projectId: string, revision: string | null) => [
-  "agent-vault",
+  "agentbox",
   "sb",
   "instructions",
   projectId,

@@ -284,7 +284,7 @@ test("badges and tokens of any length compare in constant time, without an excep
 /** A data folder in a fresh temporary directory, with writes landing through `landing`. */
 function folder(landing: { land<T>(write: () => Promise<T>): Promise<T> } = { land: (write) => write() }) {
   const root = mkdtempSync(join(tmpdir(), "sb-keys-"));
-  const dir = join(root, "agent-vault");
+  const dir = join(root, "agentbox");
   const data = new DataFolder(dir, landing);
   const sb = join(dir, "switchboard");
   return {

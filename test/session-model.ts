@@ -759,7 +759,7 @@ export class World {
         const op = this.op(tag, "revoke", (x) => x.project === e.project && x.asked < op.start);
         this.track(
           this.h
-            .rpc("agent-vault.revoke", { projectId: e.project })
+            .rpc("agentbox.revoke", { projectId: e.project })
             .then((r) => this.recordText(tag, r))
             .catch((err: unknown) => {
               op.counts = false;
@@ -805,8 +805,8 @@ export class World {
         const save = e.t === "credSave";
         const op = this.op(tag, "credentials", (x) => x.asked < (op.end ?? Infinity));
         const call = save
-          ? this.h.rpc("agent-vault.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET })
-          : this.h.rpc("agent-vault.credentials.delete", {});
+          ? this.h.rpc("agentbox.credentials.save", { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET })
+          : this.h.rpc("agentbox.credentials.delete", {});
         this.track(
           call
             .then((r: { removed?: boolean }) => {
@@ -831,7 +831,7 @@ export class World {
         this.refreshes.push(rec);
         this.track(
           this.h
-            .rpc("agent-vault.catalog", { refresh: true })
+            .rpc("agentbox.catalog", { refresh: true })
             .then((r: { error: string | null; fetchedAt: string | null; services: CatalogEntry[] }) => {
               rec.ok = r.error === null && r.fetchedAt !== null;
               rec.returned = r.services.map((x) => ({ name: x.name, hostPattern: x.hostPattern, bundles: x.bundles }));
@@ -862,7 +862,7 @@ export class World {
         for (const s of this.untrustedSpans.get(e.ws) ?? []) if (s.to === null) s.to = at;
         this.track(
           this.h
-            .rpc("agent-vault.trust", { workspaceId: e.ws })
+            .rpc("agentbox.trust", { workspaceId: e.ws })
             .then((r) => this.recordText(tag, r))
             .catch((err: unknown) => this.recordText(tag, messageOf(err))),
         );
@@ -878,7 +878,7 @@ export class World {
       case "status":
         this.track(
           this.h
-            .rpc("agent-vault.status", { projectId: e.project, workspaceId: "wsU1" })
+            .rpc("agentbox.status", { projectId: e.project, workspaceId: "wsU1" })
             .then((r) => this.recordText(tag, r))
             .catch((err: unknown) => this.recordText(tag, messageOf(err))),
         );
@@ -1208,7 +1208,7 @@ export class World {
       const next = after.env ? this.sessionByToken(this.tokenOf(after.env) ?? "") : undefined;
       if (next && next.asked > jump) continue;
       const project = before.project;
-      const status = (await this.h.rpc("agent-vault.status", { projectId: project })) as {
+      const status = (await this.h.rpc("agentbox.status", { projectId: project })) as {
         lastError: { at: string } | null;
       };
       this.recordText(`status of ${project} after the renewal`, status);

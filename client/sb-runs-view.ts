@@ -25,7 +25,7 @@ import { SUMMARY_TEXTS } from "./ui-texts";
  * run's answer: the list carries none.
  */
 
-/** Paseo's schedule list as the part reads it (`agent-vault.sb.schedules`). */
+/** Paseo's schedule list as the part reads it (`agentbox.sb.schedules`). */
 export type ScheduleList = z.output<typeof schedulesRpc.output>;
 
 /** The sentence a schedule's prompt needs, so a run with nothing new answers silent and is archived. */

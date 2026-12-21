@@ -301,7 +301,7 @@ test("PC2: the CLI's environment holds only the allowed variables, and only thos
       PASEO_WORKSPACE_ID: "ws-1",
       AV_TOKEN: "t",
       AGENT_VAULT_PROXY: "https://proxy.example.com:17324",
-      AGENT_VAULT_BOX_COMMAND: "/usr/local/bin/box",
+      AGENTBOX_BOX_COMMAND: "/usr/local/bin/box",
       HTTPS_PROXY: "http://proxy.example.com:3128",
       SWITCHBOARD_BADGE: "b",
       LANG: "C.UTF-8",

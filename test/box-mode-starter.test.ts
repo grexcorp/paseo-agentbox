@@ -514,13 +514,13 @@ function boxModeCopy(check: string): string {
   return join(dir, "box-mode");
 }
 
-test("starter: AGENT_VAULT_BOX_STARTER, set to an absolute path, reaches the daemon's half in the namespace, and no path the check outside did not find hardened", () => {
+test("starter: AGENTBOX_BOX_STARTER, set to an absolute path, reaches the daemon's half in the namespace, and no path the check outside did not find hardened", () => {
   // The test user's own file, in the test user's folders: the check passes it, but it is not all root's.
   const dir = mkdtempSync(join(tmpdir(), "pn07-box-enter-"));
   const starter = join(dir, "box-enter");
   writeFileSync(starter, "#!/bin/sh\nexit 0\n");
   chmodSync(starter, 0o755);
-  const r = startWithEnv({ AGENT_VAULT_BOX_STARTER: starter });
+  const r = startWithEnv({ AGENTBOX_BOX_STARTER: starter });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(r.podmanArgs);
   assert.equal(after(r.podmanArgs, "--box-starter"), starter);
@@ -530,8 +530,8 @@ test("starter: AGENT_VAULT_BOX_STARTER, set to an absolute path, reaches the dae
   assert.equal(r.stderr, "");
 });
 
-test("starter: without AGENT_VAULT_BOX_STARTER, or with it empty, no box starter reaches the daemon", () => {
-  for (const env of [{}, { AGENT_VAULT_BOX_STARTER: "" }]) {
+test("starter: without AGENTBOX_BOX_STARTER, or with it empty, no box starter reaches the daemon", () => {
+  for (const env of [{}, { AGENTBOX_BOX_STARTER: "" }]) {
     const r = startWithEnv(env);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(r.podmanArgs);
@@ -540,30 +540,24 @@ test("starter: without AGENT_VAULT_BOX_STARTER, or with it empty, no box starter
   }
 });
 
-test("starter: AGENT_VAULT_BOX_STARTER that is no absolute path refuses the start with its sentence, nothing started", () => {
-  const r = startWithEnv({ AGENT_VAULT_BOX_STARTER: "box-enter" });
+test("starter: AGENTBOX_BOX_STARTER that is no absolute path refuses the start with its sentence, nothing started", () => {
+  const r = startWithEnv({ AGENTBOX_BOX_STARTER: "box-enter" });
   assert.equal(r.status, REFUSED);
-  assert.match(
-    r.stderr,
-    /^Box mode: AGENT_VAULT_BOX_STARTER box-enter is not an absolute path; nothing was started\.$/m,
-  );
+  assert.match(r.stderr, /^Box mode: AGENTBOX_BOX_STARTER box-enter is not an absolute path; nothing was started\.$/m);
   assert.equal(r.podmanArgs, null);
 });
 
 test("starter: the path the check outside finds hardened reaches the daemon's half with the starter, and a check that cannot run calls nothing hardened", () => {
   // A stand-in for the check: it answers the path it was given, as a starter all root's would be answered.
   const found = startWithEnv(
-    { AGENT_VAULT_BOX_STARTER: "/usr/local/bin/box-enter" },
+    { AGENTBOX_BOX_STARTER: "/usr/local/bin/box-enter" },
     boxModeCopy("process.stdout.write('/opt/box-enter-real');\n"),
   );
   assert.equal(found.status, 0, found.stderr);
   assert.ok(found.podmanArgs);
   assert.equal(after(found.podmanArgs, "--box-starter"), "/usr/local/bin/box-enter");
   assert.equal(after(found.podmanArgs, "--box-starter-hardened"), "/opt/box-enter-real");
-  const failing = startWithEnv(
-    { AGENT_VAULT_BOX_STARTER: "/usr/local/bin/box-enter" },
-    boxModeCopy("process.exit(1);\n"),
-  );
+  const failing = startWithEnv({ AGENTBOX_BOX_STARTER: "/usr/local/bin/box-enter" }, boxModeCopy("process.exit(1);\n"));
   assert.equal(failing.status, 0, failing.stderr);
   assert.ok(failing.podmanArgs);
   assert.equal(after(failing.podmanArgs, "--box-starter"), "/usr/local/bin/box-enter");
@@ -577,13 +571,13 @@ test("starter: the path the check outside finds hardened reaches the daemon's ha
 test("starter: the check outside runs also where the plugin lies in a node_modules folder, as Paseo installs it", () => {
   // The plugin's box-mode/ and server/ under node_modules, where node strips no types from a .ts file.
   const dir = mkdtempSync(join(tmpdir(), "pn07-installed-"));
-  const pkg = join(dir, "node_modules", "paseo-infisical-agent-vault");
+  const pkg = join(dir, "node_modules", "paseo-agentbox");
   cpSync(join(ROOT, "box-mode"), join(pkg, "box-mode"), { recursive: true });
   cpSync(join(ROOT, "server"), join(pkg, "server"), { recursive: true });
   const starter = join(dir, "box-enter");
   writeFileSync(starter, "#!/bin/sh\nexit 0\n");
   chmodSync(starter, 0o755);
-  const r = startWithEnv({ AGENT_VAULT_BOX_STARTER: starter }, join(pkg, "box-mode"));
+  const r = startWithEnv({ AGENTBOX_BOX_STARTER: starter }, join(pkg, "box-mode"));
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stderr, "");
   assert.ok(r.podmanArgs);
@@ -592,7 +586,7 @@ test("starter: the check outside runs also where the plugin lies in a node_modul
 
 test("starter: a check outside that fails prints its one line and nothing more", () => {
   const r = startWithEnv(
-    { AGENT_VAULT_BOX_STARTER: "/usr/local/bin/box-enter" },
+    { AGENTBOX_BOX_STARTER: "/usr/local/bin/box-enter" },
     boxModeCopy("throw new Error('a stack trace\\nover lines');\n"),
   );
   assert.equal(r.status, 0, r.stderr);
@@ -653,7 +647,7 @@ test("starter B91: a --preview-base the plugin's rule does not take refuses the 
 
 test("starter B91: the base is checked also where the plugin lies in a node_modules folder, and a check that cannot run refuses", () => {
   const dir = mkdtempSync(join(tmpdir(), "b91-installed-"));
-  const pkg = join(dir, "node_modules", "paseo-infisical-agent-vault");
+  const pkg = join(dir, "node_modules", "paseo-agentbox");
   cpSync(join(ROOT, "box-mode"), join(pkg, "box-mode"), { recursive: true });
   cpSync(join(ROOT, "shared"), join(pkg, "shared"), { recursive: true });
   const ok = startWithEnv({}, join(pkg, "box-mode"), () => ["--preview-base", "https://box.example.com"]);
@@ -964,8 +958,8 @@ test("starter: --box-command, an absolute path no one but the host user can chan
   assert.equal(r.stderr, "");
 });
 
-test("starter: without --box-command no box command reaches the daemon's half, and the unit's AGENT_VAULT_BOX_COMMAND neither", () => {
-  const r = startWithEnv({ AGENT_VAULT_BOX_COMMAND: boxCommand() });
+test("starter: without --box-command no box command reaches the daemon's half, and the unit's AGENTBOX_BOX_COMMAND neither", () => {
+  const r = startWithEnv({ AGENTBOX_BOX_COMMAND: boxCommand() });
   assert.equal(r.status, 0, r.stderr);
   assert.ok(r.podmanArgs);
   assert.equal(r.podmanArgs.includes("--box-command"), false);

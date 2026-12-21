@@ -65,7 +65,7 @@ export interface StartOptions {
 
 /**
  * Starts the part, stopped after the test. Every settings document the test stores, at the start and later through
- * `host.setSettings`, is the part's while it does the job: `activeIn: "agent-vault"` unless it names `activeIn`
+ * `host.setSettings`, is the part's while it does the job: `activeIn: "agentbox"` unless it names `activeIn`
  * itself (`active` in `runs.ts`).
  */
 export async function start(

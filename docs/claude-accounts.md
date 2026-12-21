@@ -40,11 +40,11 @@ The plugin assumes this of the gateway; nothing of it is configured in the plugi
   appends `/v1/messages` and sends its checks only there. It does not follow redirects.
 - **Anthropic's API behind it:** a request to that address reaches Anthropic's Messages API with the account's
   token. The plugin sends `Authorization: Bearer placeholder`; the gateway replaces it.
-- **An unknown account:** status 404 without any `anthropic-*`, `request-id` or `x-agent-vault-*` header.
+- **An unknown account:** status 404 without any `anthropic-*`, `request-id` or `x-agentbox-*` header.
 - **A broken way behind the gateway** (the account's Agent Vault session is no longer valid, or the Agent Vault
   proxy is off): status 502 without those headers.
 - **Answers pass through unchanged**, from Anthropic and from the Agent Vault proxy, including the proxy's
-  `x-agent-vault-error` header.
+  `x-agentbox-error` header.
 - **A launcher** that reads `CLAUDE_GATEWAY_ACCOUNT` at every agent start, also when Paseo opens an agent again,
   and sends that agent's Claude requests through the account's route. Without the variable it does what it did
   before.
@@ -58,8 +58,8 @@ Claude Code sends and the question `hi`, and the headers `anthropic-version: 202
 `anthropic-beta: oauth-2025-04-20`. It gives up after 10 seconds. The plugin reads the status and the values of
 these headers only: `anthropic-ratelimit-unified-<window>-utilization`, `-reset` and `-status` for each window
 the answer names (`5h`, `7d`, and further ones such as `7d_oi`, a model's own weekly window),
-`anthropic-ratelimit-unified-status`, `retry-after` and `x-agent-vault-error`. Whether any `request-id`,
-`anthropic-*` or `x-agent-vault-*` header is there tells who answered: Claude, the proxy or the gateway itself.
+`anthropic-ratelimit-unified-status`, `retry-after` and `x-agentbox-error`. Whether any `request-id`,
+`anthropic-*` or `x-agentbox-*` header is there tells who answered: Claude, the proxy or the gateway itself.
 The answer's text is never read; the plugin drops it unread.
 
 **Checks with an agent's model.** Some models have a limit of their own: an account can refuse one model while
@@ -97,11 +97,11 @@ older than 10 minutes, so opening the list now and then adds no checks while the
 | No connection, or no answer in 10 seconds | Can't reach the Claude gateway: check the address and whether the gateway runs |
 | 404 without Anthropic's headers | The gateway doesn't know this account: the name has to match the gateway's list |
 | 502 without Anthropic's headers | The way to this account is interrupted: its Agent Vault session is no longer valid, or the Agent Vault proxy behind the gateway is off |
-| `x-agent-vault-error: session_invalid` | This account's Agent Vault session is no longer valid |
-| `x-agent-vault-error: host_not_allowed` | The Claude service is missing from this account's access bundle |
+| `x-agentbox-error: session_invalid` | This account's Agent Vault session is no longer valid |
+| `x-agentbox-error: host_not_allowed` | The Claude service is missing from this account's access bundle |
 | 401 from Anthropic | Claude no longer accepts this account's token: run `claude setup-token` |
 | 429, or `status: rejected` | At its limit until the reset that was ahead at the check (or until `retry-after`) |
-| Any other status, also a 404 or 502 with a header of the proxy (`x-agent-vault-*`) | Claude or the gateway answered with an error, with the status; the plugin does not guess further |
+| Any other status, also a 404 or 502 with a header of the proxy (`x-agentbox-*`) | Claude or the gateway answered with an error, with the status; the plugin does not guess further |
 
 ## Automatic switching
 

@@ -22,7 +22,7 @@ The host holds the same on the other two ways to Paseo: what a hook handler (`Pl
 `RpcError`, among them `PluginLateLaunchError`, an error of Infisical, a `DeadlineError`); anything else becomes a
 fixed text (`HOOK_LAUNCH_FAILED` for a launch hook, `RPC_FAILED` otherwise) and a log line of the hook's or the
 read's name and the error's code or class name (`rpcFailedText`). `shownText` is the one place that decides it for
-all three ways. A launch hook in block mode refuses the start on purpose with an `RpcError` of `Agent Vault: ` and
+all three ways. A launch hook in block mode refuses the start on purpose with an `RpcError` of `Agentbox: ` and
 `errorText` of what failed, and a usage read of an account no longer listed names it through `outside`.
 The Switchboard part describes an error in a log line only through `failureOf` in `server/switchboard/texts.ts` (that `failure`): its
 code or class name, never its message, and it never throws, so a log line built in a catch handler cannot raise a new

@@ -112,7 +112,7 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
     await inBoxMode.close();
   }
   // The credential file is a copy in PASEO_HOME the boxes' user reads; the settings name it.
-  const settings = join(paseoHome, "plugin-settings", "agent-vault", "agent-vault.json");
+  const settings = join(paseoHome, "plugin-settings", "agentbox", "vault.json");
   const copy = (JSON.parse(sh("podman", ["unshare", "cat", settings])) as { values: { clientIdFile: string } }).values
     .clientIdFile;
   assert.ok(copy.startsWith(`${paseoHome}/`), copy);

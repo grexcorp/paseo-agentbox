@@ -112,7 +112,7 @@ exit 0
   mkdirSync(join(prefix, "bin"));
   symlinkSync(paseo, join(prefix, "bin", "paseo"));
   const paseoHome = join(user, ".paseo");
-  mkdirSync(join(paseoHome, "plugin-settings", "agent-vault"), { recursive: true });
+  mkdirSync(join(paseoHome, "plugin-settings", "agentbox"), { recursive: true });
   const data = join(dir, "data");
   writeFileSync(
     join(paseoHome, "config.json"),
@@ -220,7 +220,7 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
       "m",
     ),
   );
-  assert.match(unit, new RegExp(`^Environment=AGENT_VAULT_BOX_STARTER=${m.starter}$`, "m"));
+  assert.match(unit, new RegExp(`^Environment=AGENTBOX_BOX_STARTER=${m.starter}$`, "m"));
   for (const name of [
     "paseo-box-podman.socket",
     "paseo-box-podman.service",
@@ -287,7 +287,7 @@ test("setup: on without --box-starter writes no box starter into the unit and wr
     .split("\n")
     .filter((line) => !line.startsWith("#"))
     .join("\n");
-  assert.doesNotMatch(unit, /AGENT_VAULT_BOX_STARTER/);
+  assert.doesNotMatch(unit, /AGENTBOX_BOX_STARTER/);
   assert.doesNotMatch(unit, /@[A-Z]+@/);
   assert.match(unit, /^ExecStart=\S+\/paseo-daemon\.sh --home /m);
   const providers = JSON.parse(config(m)).agents.providers;
@@ -707,7 +707,7 @@ refuses(
   /^Box mode setup: cannot read the credential file \/nonexistent\/id; nothing was changed\.$/m,
   (m) =>
     writeFileSync(
-      join(m.paseoHome, "plugin-settings", "agent-vault", "agent-vault.json"),
+      join(m.paseoHome, "plugin-settings", "agentbox", "vault.json"),
       JSON.stringify({ version: 1, values: { clientIdFile: "/nonexistent/id" } }),
     ),
 );
@@ -897,7 +897,7 @@ refuses("a terminal worker's record, but a command line that runs a file outside
 
 /** The plugin installed in `m`'s PASEO_HOME as Paseo places it: a folder of its own per install (`<uuid>`). */
 function pluginInHome(m: Machine, install: string): string {
-  const plugin = join(m.paseoHome, "plugins", "agent-vault", install, "node_modules", "paseo-infisical-agent-vault");
+  const plugin = join(m.paseoHome, "plugins", "agentbox", install, "node_modules", "paseo-agentbox");
   mkdirSync(join(plugin, "server"), { recursive: true });
   cpSync(join(ROOT, "box-mode"), join(plugin, "box-mode"), { recursive: true });
   cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
@@ -1006,7 +1006,7 @@ test("setup: off puts back a folder on the way to the plugin the boxes' user ope
   const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
   assert.equal(runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m)).status, 0);
   // Opened by the boxes' user: chown gives the folder back and keeps its mode.
-  const open = join(m.paseoHome, "plugins", "agent-vault");
+  const open = join(m.paseoHome, "plugins", "agentbox");
   chmodSync(open, 0o777);
   assert.equal(runSetup(m, libSetup(m), ["off"]).status, 0);
   assert.equal(lstatSync(open).mode & 0o022, 0);
@@ -1025,7 +1025,7 @@ test("setup: the PASEO_HOME off moved aside is closed to everyone but you, and o
   const aside = asideOf(m, off);
   assert.equal(lstatSync(aside).mode & 0o777, 0o700);
   // Installed there by hand, as one could copy a plugin back.
-  const plugin = join(aside, "plugins", "x", "paseo-infisical-agent-vault");
+  const plugin = join(aside, "plugins", "x", "paseo-agentbox");
   mkdirSync(join(plugin, "server"), { recursive: true });
   cpSync(join(ROOT, "box-mode"), join(plugin, "box-mode"), { recursive: true });
   cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
@@ -1049,7 +1049,7 @@ test("setup: off notes a folder in PASEO_HOME the boxes' user closed, and what l
   const updated = pluginInHome(m, "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d");
   const marker = join(m.dir, "ran-as-host");
   tamper(updated, marker);
-  const closed = join(m.paseoHome, "plugins", "agent-vault", "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d");
+  const closed = join(m.paseoHome, "plugins", "agentbox", "0a9b8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d");
   chmodSync(closed, 0o000);
   const off = runSetup(m, libSetup(m), ["off"]);
   assert.equal(off.status, 0, off.stderr);
@@ -1143,7 +1143,7 @@ test("setup: off puts Paseo's config back whole, also a provider's command chang
 test("setup: off moves PASEO_HOME as box mode left it aside whole and puts back the copy on made, so the old daemon runs nothing the boxes' user wrote", () => {
   const m = machine();
   const plugin = pluginInHome(m, "6f1c2a4e-1b2c-4d3e-8f90-a1b2c3d4e5f6");
-  const settings = join(m.paseoHome, "plugin-settings", "agent-vault", "agent-vault.json");
+  const settings = join(m.paseoHome, "plugin-settings", "agentbox", "vault.json");
   const schedule = join(m.paseoHome, "schedules", "s1.json");
   mkdirSync(dirname(schedule));
   writeFileSync(settings, JSON.stringify({ version: 1, values: { projectId: "p1" } }));
@@ -1184,7 +1184,7 @@ test("setup: off says the folder aside holds clear-text copies of the credential
   const credential = join(m.user, "client-id");
   writeFileSync(credential, "the client id\n", { mode: 0o600 });
   writeFileSync(
-    join(m.paseoHome, "plugin-settings", "agent-vault", "agent-vault.json"),
+    join(m.paseoHome, "plugin-settings", "agentbox", "vault.json"),
     JSON.stringify({ version: 1, values: { clientIdFile: credential } }),
   );
   assert.equal(setup(m, onArgs(m)).status, 0);

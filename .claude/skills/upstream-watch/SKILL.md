@@ -98,7 +98,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   commands is a finding.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`
-  (`AGENT_VAULT_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
+  (`AGENTBOX_BOX_COMMAND` is read there only, in `server/box-command.ts`); the time Paseo gives a plugin
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
   as of 0.21.6): the action RPC answers at once and runs the box command as a job, since `new`, `renew` and
   the profile and memory changes take minutes; a limit below about 5 s would cut off the boxes list (its runs,

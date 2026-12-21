@@ -42,7 +42,7 @@ const LISTENING: ListenerStatus = {
 /** The messages document with the job here, messages on, the listener set, one route and a messages service. */
 const ON: Settings = {
   ...settingsSchema.parse({}),
-  activeIn: "agent-vault",
+  activeIn: "agentbox",
   stage2Enabled: true,
   listenAddress: LISTENING.address,
   listenPort: LISTENING.port,
@@ -210,7 +210,7 @@ const anyRule = fc.record({
 });
 const anyDocument = fc
   .record({
-    activeIn: fc.constantFrom("agent-vault", "not-here", null),
+    activeIn: fc.constantFrom("agentbox", "not-here", null),
     stage2Enabled: fc.boolean(),
     messagesService: fc.constantFrom(null, "messages"),
     within: fc.subarray(["prj_web", "prj_docs"]),

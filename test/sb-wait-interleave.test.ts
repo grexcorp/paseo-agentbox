@@ -396,7 +396,7 @@ for (const flow of Object.values(ROUTES)) {
 
 // ---- The keys' queue: token.set ----
 
-const stateOf = (doc: Settings) => (doc.activeIn === "agent-vault" ? "active" : "inactive");
+const stateOf = (doc: Settings) => (doc.activeIn === "agentbox" ? "active" : "inactive");
 
 interface KeyFlow {
   what: string;
@@ -412,7 +412,7 @@ interface KeyFlow {
 const KEY_FLOWS: KeyFlow[] = [
   {
     what: "token.set",
-    doc: { activeIn: "agent-vault" },
+    doc: { activeIn: "agentbox" },
     ahead: { run: (host) => host.rpc(setTokenRpc.name, { token: "the-owner-token" }), then: (doc) => doc },
     run: (host) => host.rpc(setTokenRpc.name, { token: "the-next-token" }),
     change: {

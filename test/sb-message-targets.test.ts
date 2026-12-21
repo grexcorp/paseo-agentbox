@@ -44,7 +44,7 @@ const PROVIDERS: Lists["providers"] = [
 /** The one rule from `from` to `to`, messages on, the job here, an address for agents, a messages service chosen. */
 const settingsFor = (from: string, to: string): Settings =>
   settingsSchema.parse({
-    activeIn: "agent-vault",
+    activeIn: "agentbox",
     stage2Enabled: true,
     // Where LISTENING listens.
     listenAddress: "192.0.2.10",

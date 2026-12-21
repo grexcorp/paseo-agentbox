@@ -48,7 +48,7 @@ const NOW = new Date("2026-12-05T13:30:00.000Z");
 
 const read = <T>(value: T): Known<T> => ({ state: "read", value });
 /** The messages document with the job here and messages on. */
-const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agent-vault", stage2Enabled: true };
+const ON: Settings = { ...settingsSchema.parse({}), activeIn: "agentbox", stage2Enabled: true };
 const DONE: JobRead = { state: "active" };
 const READ_AT = Date.parse("2026-12-05T13:17:00.000Z");
 const listed = (rows: readonly ThreadRow[]): Known<readonly ThreadRow[]> => read(rows);

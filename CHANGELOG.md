@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Renamed
+
+`paseo-agentbox` is a new package and starts again at 1.0.0: it follows `paseo-infisical-agent-vault`, whose last
+version is 1.5.0, and the sections 1.0.0 to 1.5.0 further down belong to that old package. The plugin is now called
+*Agentbox* with the plugin ID `agentbox`, and its data folder is `$PASEO_HOME/plugin-data/agentbox`. No update leads
+from the old package to the new one, and the new plugin reads none of the old settings. To move from
+`paseo-infisical-agent-vault` 1.5.0:
+
+1. Remove the old plugin *Agent Vault for Infisical* first (`paseo plugin remove agent-vault`, or in Paseo's plugin
+   settings). Both installed at once would both run, each with its own sessions. Removing it deletes its settings,
+   not its data folder `$PASEO_HOME/plugin-data/agent-vault` (`~/.paseo` unless `PASEO_HOME` says otherwise).
+2. Move that folder, so the stored client ID and secret, the Claude account checks and the keys of the messages
+   stay: `mv ~/.paseo/plugin-data/agent-vault ~/.paseo/plugin-data/agentbox`. In box mode the folder belongs to the
+   boxes' user: stop the daemon and run `podman unshare mv <home>/plugin-data/agent-vault
+   <home>/plugin-data/agentbox` as the host user, with `<home>` the folder of the unit's `--home`. Otherwise delete
+   the folder: it holds credentials.
+3. Install `paseo-agentbox` (`paseo plugin install npm:paseo-agentbox`, or *Agentbox* from the plugin store).
+4. Enter the settings again: Infisical, the projects' services, the Claude accounts and the messages. Credentials
+   moved in step 2 show as stored; *Use the Stored Credentials* points the settings at them.
+5. `AGENT_VAULT_BOX_COMMAND` is now `AGENTBOX_BOX_COMMAND` in the daemon's environment. In box mode the daemon gets
+   no `Environment=` of the unit: name the box command as the starter's `--box-command` instead (Setup, "Box mode:
+   set up and back").
+
+### Changed
+
 - Box mode: the daemon gets a temporary folder of its own (`TMPDIR=/tmp/pb-<host uid>-<boxes' uid>`). Before, with a
   `PASEO_HOME` too long for the terminal worker's socket, every terminal and port script failed when the host user
   had the uid the daemon has in the namespace and a Paseo of the host user had made `/tmp/paseo-<uid>` first
@@ -13,8 +38,8 @@
 - Box mode from the app: the setup checklist has a line *Box mode*. It is green in box mode, red while the kernel
   lacks a feature box mode needs (naming it), and otherwise offers *Set Up Box Mode…*, which asks first and then
   starts `box-mode/setup.sh on` in a systemd user unit of its own. The setup's arguments come only from the daemon's
-  environment (`AGENT_VAULT_BOX_MODE_ROOTS`, `AGENT_VAULT_BOX_MODE_BOX_HOMES`, and when set `AGENT_VAULT_BOX_STARTER`
-  and `AGENT_VAULT_PREVIEW_BASE`) and its own process, never from settings; a missing one is named in the line. With
+  environment (`AGENTBOX_BOX_MODE_ROOTS`, `AGENTBOX_BOX_MODE_BOX_HOMES`, and when set `AGENTBOX_BOX_STARTER`
+  and `AGENTBOX_PREVIEW_BASE`) and its own process, never from settings; a missing one is named in the line. With
   built-in boxes no box starter is needed; a box command needs one, and one the program check refuses is named in the
   line instead of being left out. Every provider Paseo can start is passed as
   `--provider`, so none runs in box mode without the wrap (Setup, "Box mode: set up from the app").
@@ -23,12 +48,12 @@
   naming that `PATH` and where `podman` lies; before, it turned box mode on and the setup checklist refused every start.
   The boxes' user must also read the `podman` the daemon finds (Setup, "Box mode: set up and back"; invariant BM21).
 - Built-in boxes: the host's admin can add packages and the agents' rules to every built-in box, named only in the
-  daemon's environment (in box mode as the starter's arguments): `AGENT_VAULT_BOX_CONTAINERFILE` builds a second
-  image on the plugin's, `AGENT_VAULT_BOX_CLAUDE_SETTINGS` and `AGENT_VAULT_BOX_CODEX_REQUIREMENTS` are mounted
+  daemon's environment (in box mode as the starter's arguments): `AGENTBOX_BOX_CONTAINERFILE` builds a second
+  image on the plugin's, `AGENTBOX_BOX_CLAUDE_SETTINGS` and `AGENTBOX_BOX_CODEX_REQUIREMENTS` are mounted
   read-only at `/etc/claude-code/managed-settings.json` and `/etc/codex/requirements.toml`. A file a box could change,
   or a Claude file that is no JSON object, starts no box (Setup, "Built-in boxes: own Containerfile and agent rules";
   invariants B28 and B29).
-- Built-in boxes: rules per box. `AGENT_VAULT_BOX_PROJECT_RULES` (in box mode `--box-project-rules`) names a folder
+- Built-in boxes: rules per box. `AGENTBOX_BOX_PROJECT_RULES` (in box mode `--box-project-rules`) names a folder
   with a subfolder per box; that box alone gets its Claude Code settings as a drop-in beside the rules for every box,
   its `CLAUDE.md`, skills, hooks and programs, Codex's skills, and can be made without preview (Setup, "Built-in
   boxes: rules per box"; invariant B35).
@@ -106,25 +131,25 @@
   against the allowlist and swaps it in with one rename; anything else changes nothing and the app shows why in one
   sentence. One request at a time, with a deadline and a rate limit (invariants BM16 and BM17; Setup, "Box mode:
   Paseo's update button"; Security, "Box mode: Paseo's update button").
-- Boxes: without `AGENT_VAULT_BOX_COMMAND`, *Create Box* makes a project's box with Podman and *Delete Box* removes
+- Boxes: without `AGENTBOX_BOX_COMMAND`, *Create Box* makes a project's box with Podman and *Delete Box* removes
   it. The box gets the project's folder, its own home in the plugin's data folder, Paseo's uploads and the proxy's CA
   read-only, a preview port from 47100 to 47199 on `127.0.0.1`, your Git name and email and a link for the chat
   history; the fixed options as on agentbox. *New Box…* with a name of your own is refused there, and deleting with
   the chats never deletes the project folder. Rewind works in such a box only in box mode (Setup, "Built-in boxes"
   and "Box mode: built-in boxes"; Security, "Box overview and actions"; invariants B29 and BM19).
-- Box mode: `AGENT_VAULT_BOX_STARTER` set in the unit of box mode's starter reaches the daemon (an absolute path only),
+- Box mode: `AGENTBOX_BOX_STARTER` set in the unit of box mode's starter reaches the daemon (an absolute path only),
   so agents, terminals and port scripts start behind it there too. The program check judges owners as the host sees
   them inside the daemon's user namespace, so Paseo, `podman` and a starter in `/usr` pass it there; the Boxes tab
   says *Hardened* in box mode only when the starter checked the box starter before the daemon entered the namespace
   (Security, "Hardened starter"; invariants B26, LW4 and BM15).
-- Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab shows whether the box image of this plugin version is built
+- Boxes: without `AGENTBOX_BOX_COMMAND` the Boxes tab shows whether the box image of this plugin version is built
   and builds it from the plugin's own Containerfile (Claude Code and Codex) after asking, as a job of at most 30
   minutes with a fixed reason when it fails. *Up to date* compares a box's image with this version's. No registry;
   with a box command the image stays the host's (Setup, "Built-in boxes"; invariant B28).
-- Boxes: without `AGENT_VAULT_BOX_COMMAND` the Boxes tab lists the plugin's own Podman boxes and can stop and start
+- Boxes: without `AGENTBOX_BOX_COMMAND` the Boxes tab lists the plugin's own Podman boxes and can stop and start
   them. `podman` comes from the daemon's `PATH`, through the same rights check as a box command, without a shell;
   there is no profile and memory block. With a box command nothing changes (Setup, "Built-in boxes"; invariant B27).
-- Boxes: with `AGENT_VAULT_BOX_STARTER` set in the daemon's environment, every agent, terminal and worktree command
+- Boxes: with `AGENTBOX_BOX_STARTER` set in the daemon's environment, every agent, terminal and worktree command
   starts behind that starter as `<starter> --wrap -- <command>`, checked before each start; a starter that fails the
   check starts nothing. The Boxes tab says *Hardened* only when the starter and everything on its way belong to root,
   else it shows the Stage 1 boundary (Setup, "Hardened starter"; invariants LW1 to LW4).
@@ -390,9 +415,11 @@
   after a failed turn is opened again and told to go on after Paseo has its answer. Opening an agent again, and
   telling it to go on, each give up after 10 seconds, so the agents waiting after it still go on. Starting an agent,
   a terminal or a setup command that the plugin cannot decide within 15 seconds (for an agent, 4 more for the
-  Switchboard part) fails and says in plain words that Agent Vault took too long to get it ready, held it back
+  Switchboard part) fails and says in plain words that Agentbox took too long to get it ready, held it back
   and that it can be started again, whatever *When no session can be fetched* says, as it failed before once Paseo
   gave up after 30 seconds: it never starts without its services.
+
+# paseo-infisical-agent-vault (the old package, 1.0.0 to 1.5.0)
 
 ## 1.5.0
 

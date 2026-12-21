@@ -40,7 +40,7 @@ const BETA = "prj_bbbbbbbbbbbbbbbb";
  * address, so no port is bound; agents are told the address for agents.
  */
 const MESSAGES = {
-  activeIn: "agent-vault",
+  activeIn: "agentbox",
   stage2Enabled: true,
   agentAddress: "http://192.0.2.10:8787",
   pairs: [{ fromProject: ALPHA, toProject: BETA, provider: "claude", model: "opus", mode: "plan" }],
@@ -113,7 +113,7 @@ test("with onFailure block, an Infisical failure refuses the start as before, wh
   const { h, open } = start(t, { onFailure: "block" });
   mock.failAll = 503;
   await applied(h);
-  await assert.rejects(open(), /^Error: Agent Vault: /);
+  await assert.rejects(open(), /^Error: Agentbox: /);
 });
 
 test("a failed read of the agent instructions keeps the session and the badge, without a text", async (t) => {

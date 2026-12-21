@@ -366,7 +366,7 @@ test("B13: one module starts the box command, with the program from the daemon's
   // Only this module and the runner of Paseo's CLI, which starts only `paseo` (PC7), use server/child-run.ts, where
   // every program starts: LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule.
   // The program is named only by the variable, read there from the daemon's environment.
-  assert.deepEqual(where(/AGENT_VAULT_BOX_COMMAND|BOX_COMMAND_VAR/), ["server/box-command.ts"]);
+  assert.deepEqual(where(/AGENTBOX_BOX_COMMAND|BOX_COMMAND_VAR/), ["server/box-command.ts"]);
   // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the
   // builder too, only whether it accepts a request; no client file touches an argv.
   assert.deepEqual(where(/as (unknown as )?BoxActionArgv/), ["shared/box-actions.ts"]);
@@ -410,7 +410,7 @@ const PATH = `${nodeFolder()}:/usr/bin:/bin`;
 const MARKER = "BOX-OUTPUT-MARKER-5c1e";
 const runDir = () => mkdtempSync(join(tmpdir(), "av-box-act-"));
 const env = (dir: string, program = FIXTURE): NodeJS.ProcessEnv => ({
-  AGENT_VAULT_BOX_COMMAND: program,
+  AGENTBOX_BOX_COMMAND: program,
   PATH,
   XDG_RUNTIME_DIR: dir,
 });
@@ -745,7 +745,7 @@ class HeldCommand extends BoxCommand {
   readonly held: Array<(result: RunResult) => void> = [];
 
   constructor() {
-    super({ daemonEnv: { AGENT_VAULT_BOX_COMMAND: "/bin/false" }, lifetime: new Lifetime() });
+    super({ daemonEnv: { AGENTBOX_BOX_COMMAND: "/bin/false" }, lifetime: new Lifetime() });
   }
 
   override run(): Promise<RunResult> {
@@ -870,9 +870,9 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
 
 /** The boxes answer once no job runs. */
 async function untilIdle(h: ReturnType<typeof createHarness>) {
-  let answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  let answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   await until(async () => {
-    answer = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+    answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
     return !answer.jobs.some((j) => j.state === "running");
   }, "no job runs");
   return answer;
@@ -883,11 +883,11 @@ test("B15: the action call answers before a slow program ends; the boxes answer 
   const { h, stop, logs } = startPlugin(env(dir));
   const started = Date.now();
   const answer = boxActionRpc.output.parse(
-    await h.rpc("agent-vault.boxes.action", { action: "renew", name: "slow-web-shop" }),
+    await h.rpc("agentbox.boxes.action", { action: "renew", name: "slow-web-shop" }),
   );
   assert.deepEqual(answer, { ok: true });
   assert.ok(Date.now() - started < 300, `answered after ${Date.now() - started} ms`);
-  const during = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {}));
+  const during = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
   assert.deepEqual(
     during.jobs.map((j) => [j.action, j.name, j.state]),
     [["renew", "slow-web-shop", "running"]],
@@ -897,7 +897,7 @@ test("B15: the action call answers before a slow program ends; the boxes answer 
     after.jobs.map((j) => [j.action, j.name, j.data, j.state, j.reason]),
     [["renew", "slow-web-shop", false, "done", null]],
   );
-  assert.deepEqual(boxActionRpc.output.parse(await h.rpc("agent-vault.boxes.action", { action: "rm", name: NO_BOX })), {
+  assert.deepEqual(boxActionRpc.output.parse(await h.rpc("agentbox.boxes.action", { action: "rm", name: NO_BOX })), {
     ok: false,
     reason: "invalid",
   });
@@ -933,7 +933,7 @@ test("B16: while the plugin's stop runs, the action call is rejected before it r
   const dir = runDir();
   const { h, stop } = startPlugin(env(dir));
   const stopping = stop();
-  const error = await h.rpc("agent-vault.boxes.action", { action: "start", name: "web-shop" }).then(
+  const error = await h.rpc("agentbox.boxes.action", { action: "start", name: "web-shop" }).then(
     () => assert.fail("the call was answered"),
     (e: unknown) => e,
   );
@@ -949,13 +949,13 @@ test("B16: while the plugin's stop runs, the action call is rejected before it r
 test("B16: a stop of the plugin kills a job under way, and the action call starts nothing after it", async () => {
   const dir = runDir();
   const { h, stop, logs } = startPlugin(env(dir));
-  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "hang-web-shop" }), { ok: true });
+  assert.deepEqual(await h.rpc("agentbox.boxes.action", { action: "new", name: "hang-web-shop" }), { ok: true });
   await until(() => runs(dir).length === 1, "the job's program noted its start");
   const started = Date.now();
   await stop();
   assert.ok(Date.now() - started < 2000);
   await assert.rejects(
-    Promise.resolve().then(() => h.rpc("agent-vault.boxes.action", { action: "start", name: "web-shop" })),
+    Promise.resolve().then(() => h.rpc("agentbox.boxes.action", { action: "start", name: "web-shop" })),
     /The plugin stopped/,
   );
   // Long enough for a program started by the rejected call to note its start: twice a whole action, measured now.

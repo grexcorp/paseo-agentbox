@@ -17,7 +17,7 @@ import {
 } from "./podman-boxes";
 
 /** The daemon variable naming the box command; read from the daemon's environment only. */
-export const BOX_COMMAND_VAR = "AGENT_VAULT_BOX_COMMAND";
+export const BOX_COMMAND_VAR = "AGENTBOX_BOX_COMMAND";
 
 /** The arguments of the box list, always these. */
 export const BOX_LIST_ARGV = Object.freeze(["ls", "--json"] as const);
@@ -131,7 +131,7 @@ export interface BoxCommandOptions {
 
 /**
  * The one place that starts the box command, for the list and the actions alike. The program is
- * named by `AGENT_VAULT_BOX_COMMAND` in the daemon's environment, never by a setting, and has to be
+ * named by `AGENTBOX_BOX_COMMAND` in the daemon's environment, never by a setting, and has to be
  * an absolute path. It runs without a shell, with an argv only the two lists or the action builder
  * make, in `/`, with only the allowed variables, in a process group of its own. A run ends by its
  * deadline whatever the program does: then the group is killed (SIGKILL), also what the program started

@@ -33,7 +33,7 @@ the job is in `client/sb-phase.ts` (and `jobKnown` in `client/sb-job-reads.ts`, 
 box list's jobs and a box's state in `client/box-state.ts` and `client/box-list.ts`, an account's checks in
 `client/claude-account.ts`. The import allowlist (L12, `RAW_FIELDS`) fails on a read of such a field anywhere else,
 however it is written.
-The document itself names no plugin for a job that is not here: `activeIn` is `agent-vault`, `not-here` or not set
+The document itself names no plugin for a job that is not here: `activeIn` is `agentbox`, `not-here` or not set
 (SB1).
 What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
 `messageTargets` in `server/switchboard/targets.ts` (the name Paseo lists for that project alone, and a root path),

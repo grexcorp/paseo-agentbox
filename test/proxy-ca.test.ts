@@ -58,7 +58,7 @@ function start(settings: Record<string, unknown> = {}, dataDir?: string) {
     dataDir: dir,
   });
   const open = async () => (await h.runHook("agent.open.before", { request: openRequest() })).env;
-  const ca = (input: Record<string, unknown> = {}) => h.rpc("agent-vault.proxy-ca", input);
+  const ca = (input: Record<string, unknown> = {}) => h.rpc("agentbox.proxy-ca", input);
   return { h, stop, logs, dir, open, ca };
 }
 
@@ -147,7 +147,7 @@ test("the connection test keeps the CA it fetched", async () => {
   const { stop, dir, ca, h } = start();
   await settle();
   mock.caPem = CA_A;
-  const result = await h.rpc("agent-vault.test-connection", {});
+  const result = await h.rpc("agentbox.test-connection", {});
   assert.equal(result.ok, true);
   assert.equal((await ca()).mode, "fetched");
   assert.equal(readFileSync(join(dir, "proxy-ca.pem"), "utf8").trim(), CA_A.trim());

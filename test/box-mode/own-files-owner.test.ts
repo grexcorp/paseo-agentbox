@@ -109,11 +109,11 @@ test("B95 box mode: a --box-project-rules folder holding a file the boxes' uid o
   );
 });
 
-test("B95: outside box mode the plugin refuses AGENT_VAULT_BOX_PROJECT_RULES when the boxes' uid owns a file in a box's subfolder", async () => {
+test("B95: outside box mode the plugin refuses AGENTBOX_BOX_PROJECT_RULES when the boxes' uid owns a file in a box's subfolder", async () => {
   const rules = boxOwnedRules();
   const projectRules = new ProjectRules({
     command: { podman: () => Promise.reject(new Error("no Podman call outside box mode")) },
-    daemonEnv: { PASEO_HOME: join(tmpdir(), "b95-no-paseo-home"), AGENT_VAULT_BOX_PROJECT_RULES: rules },
+    daemonEnv: { PASEO_HOME: join(tmpdir(), "b95-no-paseo-home"), AGENTBOX_BOX_PROJECT_RULES: rules },
     dataDir: join(tmpdir(), "b95-no-data"),
   });
   const read = await projectRules.read("web", Deadline.start(30_000), null);

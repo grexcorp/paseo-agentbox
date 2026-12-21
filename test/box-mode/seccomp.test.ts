@@ -26,7 +26,7 @@ import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
  * multi-platform index), with Python for the thread check; a tag of its own, never the plugin's `BOX_IMAGE`.
  */
 const BASE = "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
-const IMAGE = `localhost/paseo-agent-vault-seccomp-test:${process.pid}`;
+const IMAGE = `localhost/paseo-agentbox-seccomp-test:${process.pid}`;
 const NAME = `b54-${process.pid}`;
 const PLAIN = `b54-plain-${process.pid}`;
 

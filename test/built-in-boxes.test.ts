@@ -93,7 +93,7 @@ function world(
     PASEO_HOME: paseoHome,
     ...(boxMode
       ? {
-          AGENT_VAULT_BOX_HOMES: boxHomes,
+          AGENTBOX_BOX_HOMES: boxHomes,
           // The data roots box mode's starter names: without the box homes' folder, which Paseo's git may not write.
           BOX_MODE_GIT_ROOTS: `${join(root, "code")}\n`,
           CONTAINER_HOST: `unix://${join(root, "podman.sock")}`,
@@ -193,8 +193,8 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "run",
       "--detach",
       `--name=${containerName("web")}`,
-      "--label=paseo-agent-vault.box=web",
-      "--label=paseo-agent-vault.preview-port=47100",
+      "--label=paseo-agentbox.box=web",
+      "--label=paseo-agentbox.preview-port=47100",
       "--init",
       "--pull=never",
       "--http-proxy=false",
@@ -703,7 +703,7 @@ test("B29: a Podman step that fails ends the job refused, never with Podman's ou
   );
 
   const commandRun = mkdtempSync(join(tmpdir(), "av-built-in-cmd-"));
-  const daemonEnv = { ...w.daemonEnv, XDG_RUNTIME_DIR: commandRun, AGENT_VAULT_BOX_COMMAND: boxFixture("box-act.mjs") };
+  const daemonEnv = { ...w.daemonEnv, XDG_RUNTIME_DIR: commandRun, AGENTBOX_BOX_COMMAND: boxFixture("box-act.mjs") };
   const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
   const data = new DataFolder(join(w.root, "data2"), { land: (write) => write() });
   const image = new BoxImage({ command, data, log: () => undefined });
@@ -737,19 +737,19 @@ test("B29: through the plugin, Create Box makes the box for the project Paseo li
     dataDir: join(w.root, "plugin-data"),
     time: manualClock().clock,
   });
-  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "web", project: "prj_web" }), {
+  assert.deepEqual(await h.rpc("agentbox.boxes.action", { action: "new", name: "web", project: "prj_web" }), {
     ok: true,
   });
   await until(async () => {
-    const jobs = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).jobs;
+    const jobs = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).jobs;
     return jobs.some((j) => j.name === "web" && j.state !== "running");
   }, "the new job ended");
-  const jobs = boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).jobs;
+  const jobs = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).jobs;
   assert.deepEqual(
     jobs.map((j) => [j.action, j.name, j.state]),
     [["new", "web", "done"]],
   );
-  assert.deepEqual(await h.rpc("agent-vault.boxes.action", { action: "new", name: "web" }), {
+  assert.deepEqual(await h.rpc("agentbox.boxes.action", { action: "new", name: "web" }), {
     ok: false,
     reason: "noProject",
   });
@@ -918,7 +918,7 @@ for (const [what, value, url] of [
   test(`B91: with ${what}, Create Box gives the box PREVIEW_URL ${url} and publishes the port on 127.0.0.1 alone`, async () => {
     const w = world();
     w.project("web");
-    if (value !== undefined) w.daemonEnv.AGENT_VAULT_PREVIEW_BASE = value;
+    if (value !== undefined) w.daemonEnv.AGENTBOX_PREVIEW_BASE = value;
     const job = await w.act({ action: "new", name: "web", project: "prj_web" });
     assert.deepEqual([job.state, job.reason], ["done", null]);
     const run = w.podmanRuns().find((argv) => argv[0] === "run");
@@ -1018,7 +1018,7 @@ test("B29 box mode: of PASEO_HOME a box mounts only Paseo's two attachment folde
   const w = world(undefined, undefined, true);
   const web = w.project("web");
   // The CA the plugin fetched from the proxy lies in its data folder, inside Paseo's home.
-  const fetched = join(w.paseoHome, "plugin-data", "agent-vault", "proxy-ca.pem");
+  const fetched = join(w.paseoHome, "plugin-data", "agentbox", "proxy-ca.pem");
   mkdirSync(join(fetched, ".."), { recursive: true });
   writeFileSync(fetched, CA_PEM);
   const data = new DataFolder(w.dataDir, { land: (write) => write() });
@@ -1349,7 +1349,7 @@ test("B29 box mode: a box homes' folder that is no absolute folder reached witho
       mkdirSync(join(w.boxHomes, "more"));
       w.daemonEnv.BOX_MODE_GIT_ROOTS = `${join(w.root, "code")}\n${join(w.boxHomes, "more")}\n`;
     }
-    w.daemonEnv.AGENT_VAULT_BOX_HOMES = value;
+    w.daemonEnv.AGENTBOX_BOX_HOMES = value;
     const job = await w.act({ action: "new", name: "web", project: "prj_web" });
     assert.deepEqual([job.state, job.reason], ["failed", "could not start"], which);
     assert.deepEqual(w.podmanRuns(), [], which);
@@ -1399,7 +1399,7 @@ test("B29 box mode: Delete Box with data under a box homes' folder that is not o
   await w.act({ action: "new", name: "web", project: "prj_web" });
   w.podmanRuns();
   // The variable now names the projects' data root: the "home" of web would be the project folder.
-  w.daemonEnv.AGENT_VAULT_BOX_HOMES = join(w.root, "code");
+  w.daemonEnv.AGENTBOX_BOX_HOMES = join(w.root, "code");
   const job = await w.act({ action: "rm", name: "web", data: true });
   assert.deepEqual([job.state, job.reason], ["failed", "could not start"]);
   assert.deepEqual(w.podmanRuns(), []);
@@ -1641,7 +1641,7 @@ test("B29 box mode: Set Up Again under a box homes' folder that names the projec
   await w.act({ action: "new", name: "web", project: "prj_web" });
   w.podmanRuns();
   // The variable now names the projects' data root: the "home" of web would be the project folder.
-  w.daemonEnv.AGENT_VAULT_BOX_HOMES = join(w.root, "code");
+  w.daemonEnv.AGENTBOX_BOX_HOMES = join(w.root, "code");
   const job = await w.act({ action: "renew", name: "web" });
   // The project folder now lies in the box homes' folder, which no project may.
   assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
@@ -1725,7 +1725,7 @@ test("B33: while another job runs on the box, a start's creation is refused as b
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
   const command = new BoxCommand({
-    daemonEnv: { ...w.daemonEnv, AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs") },
+    daemonEnv: { ...w.daemonEnv, AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs") },
     lifetime: new Lifetime(),
   });
   const other = new BoxActions({ command, log: () => undefined });

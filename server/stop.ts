@@ -68,9 +68,9 @@ export const RPC_FAILED = logLine`The plugin could not answer; see the plugin lo
 
 /**
  * What a launch hook (`LaunchHook`) refuses the start with when its handler throws an error `shownText` gives no text
- * of: Paseo shows the user "Plugin agent-vault <hook> failed: " and this text, so it is one plain sentence on the start.
+ * of: Paseo shows the user "Plugin agentbox <hook> failed: " and this text, so it is one plain sentence on the start.
  */
-export const HOOK_LAUNCH_FAILED = logLine`Agent Vault could not get this start ready and held it back; start it again, and if this happens again, see the plugin log.`;
+export const HOOK_LAUNCH_FAILED = logLine`Agentbox could not get this start ready and held it back; start it again, and if this happens again, see the plugin log.`;
 
 /**
  * The line logged when the handler of an RPC, a hook or a usage read throws an error `shownText` gives no text of: its
@@ -101,20 +101,20 @@ export class PluginLateError extends RpcError {
 /** What a launch hook answers once the stop has begun, when its share says such a start is refused. */
 export class PluginStoppingLaunchError extends RpcError {
   constructor() {
-    super(logLine`Agent Vault: the plugin is stopping, so this start is held back; start it again.`);
+    super(logLine`Agentbox: the plugin is stopping, so this start is held back; start it again.`);
     this.name = "PluginStoppingLaunchError";
   }
 }
 
 /**
  * What a launch hook (`LaunchHook`) throws once its share has run out: Paseo then fails the launch and shows
- * the user "Plugin agent-vault <hook> failed: " and this message, so it says in one plain sentence what
+ * the user "Plugin agentbox <hook> failed: " and this message, so it says in one plain sentence what
  * happened and what to do. Its one home.
  */
 export class PluginLateLaunchError extends RpcError {
   constructor() {
     super(
-      logLine`Agent Vault took too long to get this start ready and held it back so it never runs without its secrets; start it again, and if this happens again, check Status in the Agent Vault settings.`,
+      logLine`Agentbox took too long to get this start ready and held it back so it never runs without its secrets; start it again, and if this happens again, check Status in the Agent Vault settings.`,
     );
     this.name = "PluginLateLaunchError";
   }

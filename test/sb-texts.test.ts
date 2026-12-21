@@ -21,10 +21,7 @@ for (const [what, code, logged] of [
   ["no code", undefined, "error (Error)"],
 ] as const) {
   test(`an RPC that fails with ${what}: the log line ends in "${logged}"`, () => {
-    assert.equal(
-      rpcText.failed("agent-vault.sb.lists", marked(code)),
-      `switchboard: agent-vault.sb.lists failed: ${logged}`,
-    );
+    assert.equal(rpcText.failed("agentbox.sb.lists", marked(code)), `switchboard: agentbox.sb.lists failed: ${logged}`);
   });
 }
 
@@ -33,13 +30,13 @@ test("no log line carries anything of an error's message, whatever it throws", (
     fc.property(fc.anything(), fc.string(), (code, message) => {
       const error = Object.assign(new Error(`${CANARY} ${message}`), { code });
       for (const line of [
-        rpcText.failed("agent-vault.sb.lists", error),
-        rpcText.runsUnread("agent-vault.sb.schedules", error),
+        rpcText.failed("agentbox.sb.lists", error),
+        rpcText.runsUnread("agentbox.sb.schedules", error),
       ]) {
         assert.doesNotMatch(line, new RegExp(CANARY));
         assert.match(
           line,
-          /^switchboard: agent-vault\.sb\.[a-z.-]+(?: failed|: the runs could not be read): error(?: \([A-Za-z0-9_-]+\))?$/,
+          /^switchboard: agentbox\.sb\.[a-z.-]+(?: failed|: the runs could not be read): error(?: \([A-Za-z0-9_-]+\))?$/,
         );
       }
     }),
@@ -61,10 +58,10 @@ test("a log line is built even for an error whose code or name cannot be read, a
     [nameNotText, "error"],
     [trapsThrow, "error"],
   ] as const) {
-    assert.equal(rpcText.failed("agent-vault.sb.lists", error), `switchboard: agent-vault.sb.lists failed: ${logged}`);
+    assert.equal(rpcText.failed("agentbox.sb.lists", error), `switchboard: agentbox.sb.lists failed: ${logged}`);
     assert.equal(
-      rpcText.runsUnread("agent-vault.sb.schedules", error),
-      `switchboard: agent-vault.sb.schedules: the runs could not be read: ${logged}`,
+      rpcText.runsUnread("agentbox.sb.schedules", error),
+      `switchboard: agentbox.sb.schedules: the runs could not be read: ${logged}`,
     );
     assert.equal(errorCode(error), null);
   }

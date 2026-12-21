@@ -74,13 +74,13 @@ export const ADMIN_GROUPS = Object.freeze(["sudo", "wheel", "admin"] as const);
  */
 
 /** The daemon variable naming box mode's data roots for the setup, separated by `:`. */
-export const BOX_MODE_ROOTS_VAR = "AGENT_VAULT_BOX_MODE_ROOTS";
+export const BOX_MODE_ROOTS_VAR = "AGENTBOX_BOX_MODE_ROOTS";
 /** The daemon variable naming the box homes' folder for the setup, one of the data roots or beside them. */
-export const BOX_MODE_BOX_HOMES_VAR = "AGENT_VAULT_BOX_MODE_BOX_HOMES";
+export const BOX_MODE_BOX_HOMES_VAR = "AGENTBOX_BOX_MODE_BOX_HOMES";
 /** The daemon variable naming the way into the box, the hardened starter; its one home (`server/launch-wrap.ts` takes it). */
-export const BOX_MODE_STARTER_VAR = "AGENT_VAULT_BOX_STARTER";
+export const BOX_MODE_STARTER_VAR = "AGENTBOX_BOX_STARTER";
 /** The systemd user unit the setup runs in, apart from the daemon's own, so stopping the daemon does not end it. */
-export const BOX_MODE_SETUP_UNIT = "agent-vault-box-mode-setup.service";
+export const BOX_MODE_SETUP_UNIT = "agentbox-box-mode-setup.service";
 /** The least util-linux whose `setpriv` sets up Landlock (box-mode/checks.sh, `kernel_ready`). */
 export const LEAST_SETPRIV = Object.freeze([2, 40] as const);
 /** The least Linux with `nosymfollow` mounts. */
@@ -194,7 +194,7 @@ export function setupCloses(lines: readonly SetupLine[]): boolean {
 }
 
 /** What a start hears while a line closes starts. */
-export const SETUP_NOT_COMPLETE = "Agent Vault: setup is not complete. Open Setup to see what is missing.";
+export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup to see what is missing.";
 
 /** Each light's word, in the tab's pill and the report. */
 export const SETUP_LIGHT_WORDS: Readonly<Record<SetupLight, string>> = Object.freeze({
@@ -210,7 +210,7 @@ export const SETUP_LIGHT_WORDS: Readonly<Record<SetupLight, string>> = Object.fr
 export function setupReport(lines: readonly SetupLine[], pluginVersion: string): string {
   const closed = setupCloses(lines);
   return [
-    `Agent Vault setup report (plugin ${pluginVersion})`,
+    `Agentbox setup report (plugin ${pluginVersion})`,
     `Starts: ${closed ? "closed" : "open"}`,
     ...lines.map(
       (line) =>

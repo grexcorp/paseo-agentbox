@@ -174,7 +174,7 @@ function notHerePart(preview: boolean): string {
 /** The instructions for one open behind the wrap: the parts that apply to its facts, nothing else. */
 export function agentInstructions(facts: InstructionFacts): string {
   const parts = [
-    "# Agent Vault: your box\n\nYou run inside the box of this project, started there by the Agent Vault plugin. " +
+    "# Agentbox: your box\n\nYou run inside the box of this project, started there by the Agentbox plugin. " +
       "These notes describe this start.",
   ];
   if (facts.session === null) parts.push(NO_SESSION_PART);

@@ -76,8 +76,8 @@ const LOG_SAYS_WHY = "plugin log says why";
 /** The sentences of the table, the same in every tab and tile. */
 export const PHASE_TEXTS = {
   fresh: `${JOB_OFF} ${TURN_ON}`,
-  starting: "Agent Vault is starting this job. The Messages tab says what it waits for.",
-  keysRefused: "Agent Vault can't use its keys. Turn it off in the Messages tab.",
+  starting: "Agentbox is starting this job. The Messages tab says what it waits for.",
+  keysRefused: "Agentbox can't use its keys. Turn it off in the Messages tab.",
   /** While the job's status is read, or can't be read: no more than that. */
   reading: "Reading where this job is…",
   unread: `${UNREAD}; the ${LOG_SAYS_WHY}.`,
@@ -86,7 +86,7 @@ export const PHASE_TEXTS = {
   /** The Messages tile where the job was never turned on: an optional part. */
   optional: "Optional: lets projects that run apart message each other.",
   /** Said once above the document's controls while the job is turned off, or while where the job is can't be told. */
-  lockedOff: "Agent Vault doesn't do this job yet, so this can't be changed here.",
+  lockedOff: "Agentbox doesn't do this job yet, so this can't be changed here.",
   /** Connections' one sentence above its list and map while the job is not here, and its way on. */
   jobOff: JOB_OFF,
   turnOn: TURN_ON,
@@ -94,8 +94,8 @@ export const PHASE_TEXTS = {
   unreadShort: `${UNREAD}.`,
   logSaysWhy: `The ${LOG_SAYS_WHY}.`,
   /** The token form's, where the document's controls can be used but the part does not take a token yet. */
-  tokenLater: "The service token can be stored once Agent Vault does this job.",
-  tokenUnread: "Whether Agent Vault does this job isn't known yet, so the service token can't be stored now.",
+  tokenLater: "The service token can be stored once Agentbox does this job.",
+  tokenUnread: "Whether Agentbox does this job isn't known yet, so the service token can't be stored now.",
 } as const;
 
 /** A tile's pill and line while this plugin does not do the job. */

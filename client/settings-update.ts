@@ -137,6 +137,6 @@ export async function resetAndSay(offer: ResetOffer, toast: { error(text: string
  */
 export function logFailure(what: "write" | "reset", error: unknown): void {
   console.error(
-    `Agent Vault: a settings ${what} failed: ${error instanceof Error ? error.message : "something that is no Error was thrown"}`,
+    `Agentbox: a settings ${what} failed: ${error instanceof Error ? error.message : "something that is no Error was thrown"}`,
   );
 }

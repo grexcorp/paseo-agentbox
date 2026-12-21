@@ -1,6 +1,6 @@
 // Box mode with the real plugin (a copy of its package files, as npm publishes them) as the daemon's plugin, instead
 // of the stand-in wrap of test/box-mode/boxwrap.ts: the hardened starter named in the starter's environment
-// (AGENT_VAULT_BOX_STARTER) wraps an agent, a terminal and a port script into the project's box through the plugin's
+// (AGENTBOX_BOX_STARTER) wraps an agent, a terminal and a port script into the project's box through the plugin's
 // launch hooks; the Infisical connection works against the fake Infisical (test/mock-infisical.ts) with credential
 // files in PASEO_HOME, and the Switchboard part reads Paseo's schedules through Paseo's CLI. The box runs a node image,
 // so the stand-in agent (fake-acp-agent.mjs) runs in it. Not part of `npm test`: `npm run test:box-mode`, and CI's job
@@ -39,7 +39,7 @@ function pluginLog(): string {
   return daemon!
     .output()
     .split("\n")
-    .filter((line) => line.includes("agent-vault") && !/Client connected|Loading plugin|Plugin ready/.test(line))
+    .filter((line) => line.includes("agentbox") && !/Client connected|Loading plugin|Plugin ready/.test(line))
     .slice(-25)
     .map((line) => line.slice(0, 700))
     .join("\n");
@@ -104,7 +104,7 @@ before(async () => {
     image: NODE_IMAGE,
     config: (layout) => ({
       pluginsEnabled: true,
-      plugins: { "agent-vault": { source: "directory", path: plugin } },
+      plugins: { agentbox: { source: "directory", path: plugin } },
       agents: {
         providers: {
           [AGENT_PROVIDER]: {
@@ -128,9 +128,9 @@ before(async () => {
       mkdirSync(creds);
       writeFileSync(join(creds, "client-id"), `${CLIENT_ID}\n`, { mode: 0o600 });
       writeFileSync(join(creds, "client-secret"), `${CLIENT_SECRET}\n`, { mode: 0o600 });
-      mkdirSync(join(layout.home, "plugin-settings", "agent-vault"), { recursive: true });
+      mkdirSync(join(layout.home, "plugin-settings", "agentbox"), { recursive: true });
       writeFileSync(
-        join(layout.home, "plugin-settings", "agent-vault", "agent-vault.json"),
+        join(layout.home, "plugin-settings", "agentbox", "vault.json"),
         JSON.stringify({
           version: 1,
           values: {
@@ -144,7 +144,7 @@ before(async () => {
       );
     },
     env: {
-      get AGENT_VAULT_BOX_STARTER() {
+      get AGENTBOX_BOX_STARTER() {
         return starter;
       },
       // node from a copy outside /opt: the plugin's program check refuses every start with a folder of the daemon's
@@ -240,7 +240,7 @@ test("box mode with the plugin: a portScript of an interpreter with a project fi
 });
 
 test("box mode with the plugin: the Infisical connection test logs in with the credential files in PASEO_HOME", async () => {
-  const result = (await c().invokePluginRpc("agent-vault", "agent-vault.test-connection", {})) as {
+  const result = (await c().invokePluginRpc("agentbox", "agentbox.test-connection", {})) as {
     steps: { id: string; status: string; detail: unknown }[];
   };
   for (const id of ["credentials", "login", "catalog"]) {
@@ -250,7 +250,7 @@ test("box mode with the plugin: the Infisical connection test logs in with the c
 });
 
 test("box mode with the plugin: the Switchboard part reads Paseo's schedules through Paseo's CLI", async () => {
-  const result = (await c().invokePluginRpc("agent-vault", "agent-vault.sb.agent-schedules", {})) as {
+  const result = (await c().invokePluginRpc("agentbox", "agentbox.sb.agent-schedules", {})) as {
     listed: boolean;
   };
   assert.equal(result.listed, true, `${JSON.stringify(result)}\n${pluginLog()}`);

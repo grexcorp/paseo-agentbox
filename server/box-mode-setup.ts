@@ -31,7 +31,7 @@ import type { PaseoCalls } from "./stop";
  */
 
 /** The plugin's ID in Paseo's config (`paseo-plugin.json`). */
-export const PLUGIN_ID = "agent-vault";
+export const PLUGIN_ID = "agentbox";
 
 /** The program the setup is: `box-mode/setup.sh` in the plugin's folder, run by `/bin/sh`. */
 export const SETUP_SHELL = "/bin/sh";

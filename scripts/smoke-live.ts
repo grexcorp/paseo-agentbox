@@ -10,7 +10,7 @@
  *
  * Settings, all optional except the proxy URL:
  *   SMOKE_INFISICAL_URL      default https://app.infisical.com
- *   SMOKE_CREDENTIALS_DIR    default ~/.config/paseo-agent-vault, holds client-id, client-secret
+ *   SMOKE_CREDENTIALS_DIR    default ~/.config/paseo-agentbox, holds client-id, client-secret
  *                            and project-id (one value per file)
  *   SMOKE_CLIENT_ID_FILE, SMOKE_CLIENT_SECRET_FILE, SMOKE_PROJECT_ID   override single values
  *   SMOKE_CA_FILE            the proxy's CA; fetched from the proxy when not set
@@ -43,7 +43,7 @@ import { messageOf } from "../shared/one-line";
 import { withoutTrailing } from "../shared/outside-text";
 
 const env = process.env;
-const dir = env.SMOKE_CREDENTIALS_DIR || "~/.config/paseo-agent-vault";
+const dir = env.SMOKE_CREDENTIALS_DIR || "~/.config/paseo-agentbox";
 const infisicalUrl = env.SMOKE_INFISICAL_URL || "https://app.infisical.com";
 const proxyUrl = env.SMOKE_PROXY_URL || "";
 const deniedUrl = env.SMOKE_DENIED_URL || "https://example.com/";
@@ -193,8 +193,8 @@ function throughProxy(url: string, token: string, caFile: string): Promise<Proxy
         };
         resolve({
           status: statuses.pop() ?? null,
-          decision: header("x-agent-vault-decision"),
-          error: header("x-agent-vault-error"),
+          decision: header("x-agentbox-decision"),
+          error: header("x-agentbox-error"),
           curlError: error ? stderr.trim().split("\n").pop() || error.message : null,
         });
       },
