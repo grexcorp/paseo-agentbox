@@ -126,7 +126,7 @@ STAT
     # patched, and off changes nothing.
     restore=1
     if [ -d "$state/patch-backup" ] && [ -f "$patched_sums" ] &&
-      ! (cd "$server/dist/server/server" && sha256sum --quiet --status -c "$patched_sums"); then
+      ! (cd "$server/dist/server" && sha256sum --quiet --status -c "$patched_sums"); then
       sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
       if [ ! -f "$lib/box-mode/allocator-sha256.txt" ] || grep -qx -- "$sum" "$lib/box-mode/allocator-sha256.txt"; then
         no "Paseo was updated since box mode patched it, and its files from before the patch do not fit it; install Paseo anew (npm install -g @getpaseo/cli), then run off again"
@@ -155,7 +155,7 @@ STAT
       mv -T -- "$state/home" "$home"
     fi
     if [ -d "$state/patch-backup" ]; then
-      [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/server/"
+      [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/"
       rm -rf -- "$state/patch-backup" "$patched_sums"
     fi
     if [ -L "$bin/paseo" ] && [ "$(readlink -- "$bin/paseo")" = "$lib/box-mode/paseo-cli.sh" ]; then
@@ -614,9 +614,9 @@ STAT
   sum=$(sha256sum <"$server/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
   if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
     "$node" "$here/apply-patch.mjs" --backup "$state/patch-backup" "$server" >/dev/null
-    # The five files as patched, for `off` to tell an update apart. A patch that stopped halfway leaves no sums, and
-    # going back puts all five back.
-    (cd "$state/patch-backup" && find . -type f) | (cd "$server/dist/server/server" && xargs sha256sum --) >"$state/patched.sha256.new"
+    # The files as patched, for `off` to tell an update apart. A patch that stopped halfway leaves no sums, and going
+    # back puts them all back.
+    (cd "$state/patch-backup" && find . -type f) | (cd "$server/dist/server" && xargs sha256sum --) >"$state/patched.sha256.new"
     mv -- "$state/patched.sha256.new" "$patched_sums"
   fi
 

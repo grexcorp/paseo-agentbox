@@ -417,6 +417,8 @@ test("starter: a Paseo whose server has no port allocator refuses the start with
 for (const [what, at] of [
   ["the port allocator", "dist/server/server/workspace-service-port-allocator.js"],
   ["its folder", "dist/server/server"],
+  ["the patched terminal hook", "dist/server/terminal/terminal-create-hook.js"],
+  ["the patched worktree commands' folder", "dist/server/utils"],
   ["the folder of the package", "."],
   ["the folder the packages lie in", ".."],
   ["the CLI's program", "../cli/bin/paseo"],

@@ -1,32 +1,48 @@
 // box-mode/apply-patch.mjs, the patch of @getpaseo/server box mode runs: it fits the devDependency's Paseo and gives
-// the allocator a sha256 the starter allows, and it writes nothing when an anchor does not fit or a second file of the
-// server's code names `portScript`. Runs on a copy of the five files it changes; the patched daemon itself:
-// test/box-mode/portscript*.test.ts.
-import { test } from "node:test";
+// the allocator a sha256 the starter allows, and it writes nothing when an anchor does not fit or a name it guards
+// (`portScript`, the worker terminal manager, the lifecycle commands) stands where it may not. Runs on a copy of the
+// files it changes and reads. Patched, Paseo's own terminal hook and its worktree setup and teardown start nothing
+// without a plugin's wrap: run here on a patched copy of the whole package. The patched daemon itself:
+// test/box-mode/portscript*.test.ts and test/box-mode/project-code.test.ts.
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { PATCHED_FILES, READ_FILES } from "./box-mode-install";
 
 const ROOT = join(import.meta.dirname, "..");
 const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
-const FILES = [
-  "workspace-service-port-allocator.js",
-  "worktree-bootstrap.js",
-  "session/workspace-scripts/workspace-scripts-service.js",
-  "session.js",
-  "bootstrap.js",
-];
+const DEV_SERVER = join(ROOT, "node_modules", "@getpaseo", "server");
+/** What the patched Paseo answers to a start no plugin gave a wrap for. */
+const WRAP_REFUSED = /runs only behind a plugin's launch wrap, and no plugin gave one/;
 
-/** A copy of the five files under a fresh @getpaseo/server folder; `extra` adds files below dist. */
+const dirs: string[] = [];
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A copy of the files the patch changes and reads under a fresh @getpaseo/server folder; `extra` adds files below dist. */
 function server(extra: Record<string, string> = {}): string {
   const dir = mkdtempSync(join(tmpdir(), "apply-patch-"));
-  for (const file of FILES) {
-    const to = join(dir, "dist", "server", "server", file);
+  dirs.push(dir);
+  for (const file of [...PATCHED_FILES, ...READ_FILES]) {
+    const to = join(dir, "dist", "server", file);
     mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(join(ROOT, "node_modules", "@getpaseo", "server", "dist", "server", "server", file), to);
+    copyFileSync(join(DEV_SERVER, "dist", "server", file), to);
   }
   for (const [file, text] of Object.entries(extra)) {
     const to = join(dir, "dist", file);
@@ -41,13 +57,13 @@ function patch(dir: string): { status: number | null; out: string } {
   return { status: r.status, out: r.stdout + r.stderr };
 }
 
-/** Each of the five files' text, to see that a refused patch wrote nothing. */
+/** Each patched file's text, to see that a refused patch wrote nothing. */
 function texts(dir: string): string[] {
-  return FILES.map((file) => readFileSync(join(dir, "dist", "server", "server", file), "utf8"));
+  return PATCHED_FILES.map((file) => readFileSync(join(dir, "dist", "server", file), "utf8"));
 }
 
 function allocatorSum(dir: string): string {
-  const allocator = join(dir, "dist", "server", "server", "workspace-service-port-allocator.js");
+  const allocator = join(dir, "dist", "server", PATCHED_FILES[0]!);
   return createHash("sha256").update(readFileSync(allocator)).digest("hex");
 }
 
@@ -74,9 +90,48 @@ test("apply-patch: a second file of the server's code that names portScript refu
     const before = texts(dir);
     const r = patch(dir);
     assert.equal(r.status, 1, r.out);
-    assert.match(r.out, /MISFIT portScript: only workspace-service-port-allocator\.js may name it/);
+    assert.match(r.out, /MISFIT portScript: only server\/workspace-service-port-allocator\.js may name it/);
     assert.deepEqual(texts(dir), before, `${file}: the patch wrote although it was refused`);
   }
+});
+
+test("apply-patch: a second worker terminal manager or another run of a lifecycle command refuses the patch, nothing written", () => {
+  const cases: [string, Record<string, string>, RegExp][] = [
+    [
+      "a second worker terminal manager",
+      { "server/server/agent/terminals.js": "const m = await startWorkerTerminalManager({});\n" },
+      /MISFIT startWorkerTerminalManager\(: .*found server\/agent\/terminals\.js 1x/,
+    ],
+    [
+      "a lifecycle command run in another file",
+      { "server/utils/worktree-extra.js": "await execLifecycleCommand({ command });\n" },
+      /MISFIT execLifecycleCommand\(: .*found utils\/worktree-extra\.js 1x/,
+    ],
+  ];
+  for (const [what, extra, misfit] of cases) {
+    const dir = server(extra);
+    const before = texts(dir);
+    const r = patch(dir);
+    assert.equal(r.status, 1, `${what}: ${r.out}`);
+    assert.match(r.out, misfit, what);
+    assert.deepEqual(texts(dir), before, `${what}: the patch wrote although it was refused`);
+  }
+  // A third run in worktree.js itself, one that asks no hook, is refused too.
+  const dir = server();
+  const worktree = join(dir, "dist", "server", "utils", "worktree.js");
+  writeFileSync(worktree, `${readFileSync(worktree, "utf8")}\nawait execLifecycleCommand({ command: "x" });\n`);
+  const r = patch(dir);
+  assert.equal(r.status, 1, r.out);
+  assert.match(
+    r.out,
+    /MISFIT execLifecycleCommand\(: only utils\/worktree\.js 3x may name it, found utils\/worktree\.js 4x/,
+  );
+  // The worker terminal manager's file gone (moved in a new Paseo) is a misfit, not a pass.
+  const moved = server();
+  rmSync(join(moved, "dist", "server", READ_FILES[0]!));
+  const gone = patch(moved);
+  assert.equal(gone.status, 1, gone.out);
+  assert.match(gone.out, /MISFIT startWorkerTerminalManager\(: .*found terminal\/worker-terminal-manager\.js 0x/);
 });
 
 test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written", () => {
@@ -88,25 +143,123 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
   assert.match(again.out, /already patched/);
   assert.deepEqual(texts(dir), patched);
 
-  const other = server();
-  const session = join(other, "dist", "server", "server", "session.js");
-  writeFileSync(session, readFileSync(session, "utf8").replace("spawnWorkspaceScript,", "spawnScript,"));
-  const before = texts(other);
-  const r = patch(other);
-  assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /MISFIT session\.js/);
-  assert.deepEqual(texts(other), before);
+  for (const [file, from, to] of [
+    ["server/session.js", "spawnWorkspaceScript,", "spawnScript,"],
+    ["terminal/terminal-create-hook.js", "if (!request.wrap)", "if (request.wrap === undefined)"],
+    ["utils/worktree.js", "return { env: command.env };", "return { env: command.env, wrap: undefined };"],
+  ] as const) {
+    const other = server();
+    const path = join(other, "dist", "server", file);
+    writeFileSync(path, readFileSync(path, "utf8").replace(from, to));
+    const before = texts(other);
+    const r = patch(other);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, new RegExp(`MISFIT ${file.replace(/[./]/g, "\\$&")}`));
+    assert.deepEqual(texts(other), before);
+  }
 });
 
 test("apply-patch: --backup keeps each file as it was, so copying them back undoes the patch", () => {
   const dir = server();
   const before = texts(dir);
   const backup = join(mkdtempSync(join(tmpdir(), "apply-patch-backup-")), "files");
+  dirs.push(dirname(backup));
   const r = spawnSync(process.execPath, [APPLY_PATCH, "--backup", backup, dir], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.notDeepEqual(texts(dir), before);
+  // The backup holds exactly the files of the tests' list: the list is the patch's.
   assert.deepEqual(
-    FILES.map((file) => readFileSync(join(backup, file), "utf8")),
+    readdirSync(backup, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name).slice(backup.length + 1))
+      .sort(),
+    [...PATCHED_FILES].sort(),
+  );
+  assert.deepEqual(
+    PATCHED_FILES.map((file) => readFileSync(join(backup, file), "utf8")),
     before,
   );
+});
+
+/**
+ * A patched copy of the whole devDependency's @getpaseo/server, below node_modules so its own imports resolve; its
+ * modules are imported from there.
+ */
+let patchedPackage: string | undefined;
+function patchedServer(): string {
+  if (patchedPackage !== undefined) return patchedPackage;
+  const holder = mkdtempSync(join(ROOT, "node_modules", ".apply-patch-test-"));
+  dirs.push(holder);
+  const dir = join(holder, "server");
+  cpSync(DEV_SERVER, dir, { recursive: true, verbatimSymlinks: true });
+  const r = patch(dir);
+  assert.equal(r.status, 0, r.out);
+  patchedPackage = dir;
+  return dir;
+}
+
+async function patchedModule(file: string): Promise<any> {
+  return import(pathToFileURL(join(patchedServer(), "dist", "server", file)).href);
+}
+
+/** Paseo's plugin hooks as a stand-in: each request comes back as it went, with `wrap` when given. */
+function hooks(wrap?: string[]) {
+  return { before: async (_hook: string, request: object) => (wrap ? { ...request, wrap } : request) };
+}
+
+test("apply-patch: patched, a terminal no plugin gave a wrap for is refused, and one with a wrap starts behind it", async () => {
+  const { withTerminalCreateHook } = await patchedModule("terminal/terminal-create-hook.js");
+  const started: { command?: string; args?: string[] }[] = [];
+  const manager = {
+    createTerminal: async (options: { command?: string; args?: string[] }) => {
+      started.push(options);
+      return { id: "t1" };
+    },
+  };
+  const request = { cwd: "/", command: "sh", args: ["-c", "true"], env: {} };
+  await assert.rejects(withTerminalCreateHook(manager, hooks()).createTerminal(request), WRAP_REFUSED);
+  await assert.rejects(withTerminalCreateHook(manager, hooks([])).createTerminal(request), WRAP_REFUSED);
+  assert.equal(started.length, 0, "a terminal started without a wrap");
+  await withTerminalCreateHook(manager, hooks(["/usr/bin/env"])).createTerminal(request);
+  assert.equal(started.length, 1);
+  const [wrapped] = started;
+  assert.equal(wrapped?.command, "/usr/bin/env");
+  assert.deepEqual(wrapped?.args, ["sh", "-c", "true"]);
+});
+
+test("apply-patch: patched, worktree setup and teardown run no paseo.json command without a plugin's wrap, with one they do", async () => {
+  const { runWorktreeSetupCommands, runWorktreeTeardownCommands } = await patchedModule("utils/worktree.js");
+  const wt = mkdtempSync(join(tmpdir(), "apply-patch-worktree-"));
+  dirs.push(wt);
+  // Paseo reads the worktree's metadata from its git folder.
+  assert.equal(spawnSync("git", ["init", "-q", wt]).status, 0);
+  writeFileSync(
+    join(wt, "paseo.json"),
+    JSON.stringify({ worktree: { setup: ["touch ran-setup"], teardown: ["touch ran-teardown"] } }),
+  );
+  const prepare = (wrap?: string[]) => async (command: { env: Record<string, string> }) => ({
+    env: command.env,
+    ...(wrap ? { wrap } : {}),
+  });
+  const setup = (prepareCommand?: ReturnType<typeof prepare>) =>
+    runWorktreeSetupCommands({ worktreePath: wt, runtimeEnv: {}, prepareCommand });
+  const teardown = (prepareCommand?: ReturnType<typeof prepare>) =>
+    runWorktreeTeardownCommands({
+      worktreePath: wt,
+      teardownCwd: wt,
+      repoRootPath: wt,
+      branchName: "b",
+      prepareCommand,
+    });
+  // No hook asked (as `prepareAndTryPluginWorktreeRemove` runs a teardown), a hook without a wrap, an empty wrap.
+  for (const prepareCommand of [undefined, prepare(), prepare([])]) {
+    await assert.rejects(setup(prepareCommand), WRAP_REFUSED);
+    await assert.rejects(teardown(prepareCommand), WRAP_REFUSED);
+  }
+  assert.equal(existsSync(join(wt, "ran-setup")), false, "a setup command ran without a wrap");
+  assert.equal(existsSync(join(wt, "ran-teardown")), false, "a teardown command ran without a wrap");
+  await setup(prepare(["/usr/bin/env"]));
+  await teardown(prepare(["/usr/bin/env"]));
+  assert.equal(existsSync(join(wt, "ran-setup")), true);
+  assert.equal(existsSync(join(wt, "ran-teardown")), true);
 });

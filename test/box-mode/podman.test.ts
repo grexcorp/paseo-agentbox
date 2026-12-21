@@ -1,12 +1,15 @@
 // Box mode (box-mode/paseo-daemon.sh): Podman over the host user's API socket. The starter hands the socket to the
 // box's uid alone and names it in CONTAINER_HOST for the daemon and its children, so a terminal of the app enters the
 // project's box: the real daemon, Paseo's own client and a real rootless Podman box (setup in test/box-mode/daemon.ts).
+// The patched Paseo starts a terminal only behind a plugin's wrap; a test plugin's wrap starts it as it is, in the
+// daemon, as the terminal's `podman` must run there.
 // Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { until } from "../harness";
+import { makePluginDir, PASS_THROUGH, pluginConfig } from "./boxwrap";
 import {
   BOX_USER,
   NS_UID_OF_BOX_USER,
@@ -23,9 +26,11 @@ const TERMINAL_MS = 60_000;
 
 let daemon: BoxDaemon | undefined;
 let workspaceId = "";
+let pluginDir = "";
 
 before(async () => {
-  daemon = await startBoxDaemon("pn03");
+  pluginDir = makePluginDir(PASS_THROUGH);
+  daemon = await startBoxDaemon("pn03", { config: pluginConfig(pluginDir) });
   const opened = await c().openProject(daemon.project);
   assert.ok(opened.workspace, JSON.stringify(opened));
   workspaceId = opened.workspace.id;
@@ -33,6 +38,7 @@ before(async () => {
 
 after(async () => {
   await daemon?.stop();
+  spawnSync("rm", ["-rf", pluginDir]);
 });
 
 function c(): Client {

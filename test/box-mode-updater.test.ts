@@ -21,18 +21,11 @@ import { connect, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUpdater, FLOOR, LIMITS, type UpdaterOptions } from "../box-mode/paseo-updater.mjs";
+import { PATCHED_FILES, READ_FILES } from "./box-mode-install";
 import { until } from "./harness";
 
 const ROOT = join(import.meta.dirname, "..");
 const DEV_SERVER = join(ROOT, "node_modules", "@getpaseo", "server");
-/** The files of @getpaseo/server the box-mode patch changes, below dist/server/server. */
-const PATCHED_FILES = [
-  "workspace-service-port-allocator.js",
-  "worktree-bootstrap.js",
-  "session/workspace-scripts/workspace-scripts-service.js",
-  "session.js",
-  "bootstrap.js",
-];
 const INSTALLED = "0.21.6";
 /** The stand-in registry: what `npm view @getpaseo/cli@<spec> version --json` prints; a missing spec is E404. */
 const REGISTRY: Record<string, unknown> = {
@@ -106,10 +99,10 @@ if (args[0] === "install") {
   const finish = () => {
     const cli = path.join(prefix, "lib", "node_modules", "@getpaseo", "cli");
     const server = path.join(cli, "node_modules", "@getpaseo", "server");
-    for (const file of ${JSON.stringify(PATCHED_FILES)}) {
-      const to = path.join(server, "dist", "server", "server", file);
+    for (const file of ${JSON.stringify([...PATCHED_FILES, ...READ_FILES])}) {
+      const to = path.join(server, "dist", "server", file);
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      let text = fs.readFileSync(path.join(${JSON.stringify(DEV_SERVER)}, "dist", "server", "server", file), "utf8");
+      let text = fs.readFileSync(path.join(${JSON.stringify(DEV_SERVER)}, "dist", "server", file), "utf8");
       if (${String(fake.misfit === true)} && file === ${JSON.stringify(PATCHED_FILES[0])}) text = text.replace("execCommand(", "execCommand (");
       fs.writeFileSync(to, text);
     }
@@ -179,7 +172,7 @@ const calls = (m: Machine): string[][] =>
     : [];
 const installs = (m: Machine) => calls(m).filter((args) => args[0] === "install");
 const allocatorOf = (m: Machine) =>
-  join(m.cli, "node_modules", "@getpaseo", "server", "dist", "server", "server", PATCHED_FILES[0] ?? "");
+  join(m.cli, "node_modules", "@getpaseo", "server", "dist", "server", PATCHED_FILES[0] ?? "");
 /** Whether a process `pid` still runs (a zombie left to its parent counts as gone). */
 function alive(pid: number): boolean {
   try {

@@ -1,12 +1,15 @@
 // Box mode (box-mode/paseo-daemon-ns.sh): the terminal worker's socket with a PASEO_HOME too long for it. Paseo then
 // takes `$TMPDIR/paseo-<uid>`, else `/tmp/paseo-<uid>` with the uid the daemon sees in its namespace. A Paseo of the
 // host user (whose uid can be that uid) may have made `/tmp/paseo-<uid>` first; in the namespace it belongs to uid 0,
-// and every terminal of the daemon failed. The starter gives the daemon a TMPDIR of its own.
+// and every terminal of the daemon failed. The starter gives the daemon a TMPDIR of its own. The patched Paseo starts a
+// terminal only behind a plugin's wrap; a test plugin's wrap starts it as it is, in the daemon.
 // Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, rmdirSync } from "node:fs";
 import { until } from "../harness";
+import { makePluginDir, PASS_THROUGH, pluginConfig } from "./boxwrap";
 import { NS_UID_OF_BOX_USER, startBoxDaemon, type BoxDaemon } from "./daemon";
 
 /** The folder Paseo falls back to last, as a Paseo of the host user with the daemon's uid makes it. */
@@ -14,6 +17,7 @@ const SHARED = `/tmp/paseo-${NS_UID_OF_BOX_USER}`;
 
 let daemon: BoxDaemon | undefined;
 let madeShared = false;
+let pluginDir = "";
 
 before(async () => {
   try {
@@ -28,11 +32,13 @@ before(async () => {
     `${SHARED} (uid ${shared.uid}, mode ${(shared.mode & 0o777).toString(8)}) must be the host user's folder, as a ` +
       "Paseo of the host user leaves it; remove it and run again",
   );
-  daemon = await startBoxDaemon("b99", { longHome: true });
+  pluginDir = makePluginDir(PASS_THROUGH);
+  daemon = await startBoxDaemon("b99", { longHome: true, config: pluginConfig(pluginDir) });
 });
 
 after(async () => {
   await daemon?.stop();
+  spawnSync("rm", ["-rf", pluginDir]);
   if (madeShared) rmdirSync(SHARED);
 });
 

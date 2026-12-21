@@ -1,11 +1,16 @@
-// Box-mode patch for @getpaseo/server: the port script of `worktree.servicePorts` never runs as a
-// bare program in the daemon. Paseo asks the plugins' `command.run.before` for a wrap and runs the script behind it;
-// without a wrap it refuses. Only the allocator decides safety (no wrap, no run); the four other edits hand it the
-// hook, so without them the port script is refused, not run.
+// Box-mode patch for @getpaseo/server: nothing a project names starts as a bare program in the daemon. Paseo asks the
+// plugins' hooks for a wrap and starts behind it; without a wrap it refuses, at the one place of each kind of start:
+// - the port script of `worktree.servicePorts` (the allocator, through `command.run.before`; four more edits hand it
+//   the hook, so without them the port script is refused, not run);
+// - every terminal (`withTerminalCreateHook`, `terminal.create.before`): the app's, a script's, `worktree.terminals`;
+// - every `worktree.setup` and `worktree.teardown` command (`prepareLifecycleCommand`, `command.run.before`), a
+//   teardown that no hook was asked for included.
+// So a start without the plugin (turned off, reloading, crashed, or no wrap while Podman is missing) fails with a
+// message instead of running in the daemon.
 // Usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server>
-// Writes nothing unless every anchor of every file fits exactly and the allocator is the only file of the daemon's
-// code that names `portScript`; --check only reports. --backup copies each file as it was into <folder> (its path
-// below dist/server/server kept) before it writes any: box mode's setup (setup.sh) puts them back on the way back.
+// Writes nothing unless every anchor of every file fits exactly and each name below (ONLY) stands only where it may;
+// --check only reports. --backup copies each file as it was into <folder> (its path below dist/server kept) before it
+// writes any: box mode's setup (setup.sh) puts them back on the way back.
 // Exit 1 on any misfit.
 import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -23,9 +28,27 @@ if (args.length !== 1 || backup === "") {
   process.exit(2);
 }
 const dist = join(args[0], "dist");
-const root = join(dist, "server", "server");
+const root = join(dist, "server");
 const MARKER = "BOX-MODE PATCH";
-const ALLOCATOR = "workspace-service-port-allocator.js";
+/**
+ * The starter and the updater check only the patched allocator's sha256 (allocator-sha256.txt), so it stands for the
+ * whole patch: every change to any edit raises VERSION, which the allocator's text carries, and a Paseo patched by an
+ * older patch is not taken for one patched by this one.
+ */
+const VERSION = 2;
+const ALLOCATOR = "server/workspace-service-port-allocator.js";
+const REFUSED = (what) => `box mode: ${what} runs only behind a plugin's launch wrap, and no plugin gave one`;
+/**
+ * Each name, with how often each file of the daemon's code names it (true: at least once); every other file must not.
+ * A new place that runs a port script, starts a terminal manager or a lifecycle command would slip past the patch's
+ * refusals.
+ */
+const ONLY = {
+  portScript: { [ALLOCATOR]: true },
+  "startWorkerTerminalManager(": { "server/bootstrap.js": 1, "terminal/worker-terminal-manager.js": 1 },
+  "prepareLifecycleCommand(": { "utils/worktree.js": 3 },
+  "execLifecycleCommand(": { "utils/worktree.js": 3 },
+};
 
 /** Every file of the package's code below `dir` (dist: server, scripts, src): scripts and TypeScript, not types, maps
  * or the app's web bundle (server/web-ui), which runs in the browser. */
@@ -37,7 +60,7 @@ function codeFiles(dir) {
 }
 
 const edits = {
-  "workspace-service-port-allocator.js": [
+  [ALLOCATOR]: [
     [
       `        result = await execCommand(options.command, [options.scriptName, options.workspaceId, options.branchName ?? "", options.cwd], {
             cwd: options.cwd,
@@ -47,7 +70,7 @@ const edits = {
                 PASEO_BRANCH_NAME: options.branchName ?? "",
                 PASEO_WORKTREE_PATH: options.cwd,
             },`,
-      `        // BOX-MODE PATCH: never run the port script in the daemon; only behind a plugin's wrap.
+      `        // BOX-MODE PATCH ${VERSION}: never run the port script in the daemon; only behind a plugin's wrap.
         const scriptEnv = {
             PASEO_SCRIPTNAME: options.scriptName,
             PASEO_WORKSPACE_ID: options.workspaceId,
@@ -58,7 +81,7 @@ const edits = {
             ? await options.prepareCommand({ command: options.command, env: scriptEnv })
             : undefined;
         if (!prepared?.wrap?.length) {
-            throw new Error("box mode: a port script runs only behind a plugin's launch wrap, and no plugin gave one");
+            throw new Error(${JSON.stringify(REFUSED("a port script"))});
         }
         const [wrapExecutable, ...wrapArgs] = prepared.wrap;
         result = await execCommand(wrapExecutable, [...wrapArgs, options.command, options.scriptName, options.workspaceId, options.branchName ?? "", options.cwd], {
@@ -77,7 +100,7 @@ const edits = {
     if (options.allocation?.range) {`,
     ],
   ],
-  "worktree-bootstrap.js": [
+  "server/worktree-bootstrap.js": [
     // setupServiceScript: both allocateWorkspaceServicePort calls
     [
       `allocation: servicePortAllocation,`,
@@ -90,7 +113,7 @@ const edits = {
       `servicePortAllocation: configResult.config?.worktree?.servicePorts ?? globalServicePorts, prepareCommand: options.prepareCommand,`,
     ],
   ],
-  "session/workspace-scripts/workspace-scripts-service.js": [
+  "server/session/workspace-scripts/workspace-scripts-service.js": [
     [
       `export function createWorkspaceScriptsService(deps) {`,
       `import { commandRunHook } from "../../command-run-hook.js";
@@ -107,7 +130,7 @@ export function createWorkspaceScriptsService(deps) {`,
             onLifecycleChanged: () => {`,
     ],
   ],
-  "session.js": [
+  "server/session.js": [
     [
       `            spawnWorkspaceScript,
             assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(this.workspaceRegistry, workspaceId),`,
@@ -116,13 +139,48 @@ export function createWorkspaceScriptsService(deps) {`,
             assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(this.workspaceRegistry, workspaceId),`,
     ],
   ],
-  "bootstrap.js": [
+  "server/bootstrap.js": [
+    // Every terminal of the daemon goes through the hooked manager (ONLY: no other worker manager).
+    [
+      `const terminalManager = withTerminalCreateHook(await startWorkerTerminalManager(`,
+      `const terminalManager = withTerminalCreateHook(await startWorkerTerminalManager(`,
+    ],
     [
       `            spawnWorkspaceScript,
             assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),`,
       `            spawnWorkspaceScript,
             lifecycle: pluginRuntime,
             assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),`,
+    ],
+  ],
+  "terminal/terminal-create-hook.js": [
+    [
+      `            if (!request.wrap)
+                return manager.createTerminal({ ...options, env: request.env });`,
+      `            // BOX-MODE PATCH: no terminal starts in the daemon; only behind a plugin's wrap.
+            if (!request.wrap?.length)
+                throw new Error(${JSON.stringify(REFUSED("a terminal"))});`,
+    ],
+  ],
+  "utils/worktree.js": [
+    // Setup and teardown, a teardown without a hook (no prepare) included.
+    [
+      `    if (!prepare)
+        return { env: command.env };`,
+      `    // BOX-MODE PATCH: no paseo.json command runs in the daemon; only behind a plugin's wrap.
+    if (!prepare)
+        throw options.fail(${JSON.stringify(REFUSED("a paseo.json command"))});`,
+    ],
+    [
+      `    try {
+        return await Promise.race([prepared, aborted]);
+    }`,
+      `    try {
+        const result = await Promise.race([prepared, aborted]);
+        if (result && !result.wrap?.length)
+            throw options.fail(${JSON.stringify(REFUSED("a paseo.json command"))});
+        return result;
+    }`,
     ],
   ],
 };
@@ -142,15 +200,22 @@ for (const [file, list] of Object.entries(edits)) {
   console.log(`${bad.length ? "MISFIT" : "fits  "} ${file}${bad.length ? ": " + bad.join("; ") : ""}`);
   out.set(file, text);
 }
-// The patch closes the one place that runs a port script. A version that runs it from a second place too would slip
-// past it, so only the allocator may name it.
-const naming = codeFiles(dist).filter((file) => readFileSync(file, "utf8").includes("portScript"));
-const others = naming.filter((file) => file !== join(root, ALLOCATOR));
-if (others.length || naming.length !== 1) {
-  misfit = true;
-  console.log(
-    `MISFIT portScript: only ${ALLOCATOR} may name it, named in: ${naming.map((file) => relative(dist, file)).join(", ") || "none"}`,
-  );
+const code = codeFiles(dist).map((file) => ({ name: relative(root, file), text: readFileSync(file, "utf8") }));
+for (const [name, allowed] of Object.entries(ONLY)) {
+  const wrong = code
+    .map((file) => ({ file: file.name, hits: file.text.split(name).length - 1 }))
+    .filter(({ file, hits }) => (allowed[file] === true ? hits === 0 : hits !== (allowed[file] ?? 0)));
+  for (const file of Object.keys(allowed))
+    if (!code.some((other) => other.name === file)) wrong.push({ file, hits: 0 });
+  if (wrong.length) {
+    misfit = true;
+    const may = Object.entries(allowed)
+      .map(([file, hits]) => (hits === true ? file : `${file} ${hits}x`))
+      .join(", ");
+    console.log(
+      `MISFIT ${name}: only ${may} may name it, found ${wrong.map(({ file, hits }) => `${file} ${hits}x`).join(", ")}`,
+    );
+  }
 }
 if (misfit) {
   console.error("box-mode patch does not fit this @getpaseo/server; nothing was written.");
