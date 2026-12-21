@@ -3,18 +3,16 @@
 // part of it: setup.sh's `off` puts back the whole PASEO_HOME it copied before `on` ran this.
 //
 //   check --home <PASEO_HOME>
-//   on    --home <PASEO_HOME> --state <file> [--box-entry <program>] --creds <folder> [--provider <id>]...
+//   on    --home <PASEO_HOME> --state <file> --creds <folder> [--provider <id>]...
 //
 // check: reads what `on` reads (config.json, the settings, each credential file) and changes nothing; setup.sh runs it
 // with its other checks, before it changes anything. Prints the folder Paseo makes worktrees in (`worktrees.root`,
 // resolved as Paseo does for the daemon in box mode), or nothing when the config sets none.
 //
-// on: with --box-entry each provider's command (`agents.providers.<id>.command` in config.json; claude and codex unless
-// --provider names others) becomes the way into the box, `<box entry> --wrap -- <the command before, or the id>`;
-// without it (built-in boxes, behind the plugin's own starter, which wraps every start itself) the command stays as it
-// is. Either way its agents lose Paseo's agent tools (`paseoTools.enabled` false: `list_agents`, `send_agent_prompt`
-// and the others reach every agent on the host; the starter refuses a provider behind the wrap with them on,
-// paseo-tools.mjs, and without a wrap the plugin's setup checklist closes every start then) and, should they be turned
+// on: each provider (claude and codex unless --provider names others) keeps its command, as the plugin's own starter
+// wraps every start itself, and loses Paseo's agent tools (`paseoTools.enabled` false in config.json: `list_agents`,
+// `send_agent_prompt` and the others reach every agent on the host; the starter refuses a provider behind the wrap
+// with them on, paseo-tools.mjs, and the plugin's setup checklist closes every start then) and, should they be turned
 // on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The credential files the
 // plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600), which lies in
 // PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host user's files. A
@@ -43,7 +41,7 @@ function parse(argv) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (value === undefined) refuse(`${flag} needs a value`);
     if (flag === "--provider") given.providers.push(value);
-    else if (["--home", "--state", "--box-entry", "--creds"].includes(flag)) given[flag.slice(2)] = value;
+    else if (["--home", "--state", "--creds"].includes(flag)) given[flag.slice(2)] = value;
     else refuse(`setup-config.mjs does not know ${flag}`);
   }
   const needs = { check: ["home"], on: ["home", "state", "creds"] }[how];
@@ -115,11 +113,6 @@ function on(given) {
     tools.disabledTools = [...disabled, ...TOOLS.filter((tool) => !disabled.includes(tool))];
     tools.enabled = false;
     config.agents.providers[id] = { ...provider, paseoTools: tools };
-    const entry = given["box-entry"];
-    if (entry !== undefined) {
-      const before = Array.isArray(provider.command) && provider.command.length > 0 ? provider.command : [id];
-      config.agents.providers[id].command = before[0] === entry ? before : [entry, "--wrap", "--", ...before];
-    }
   }
 
   if (copies.length > 0) {

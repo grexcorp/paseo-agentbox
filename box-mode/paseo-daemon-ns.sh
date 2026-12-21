@@ -5,13 +5,11 @@
 # the box wrote runs in the daemon's view, derives the box's uid from the owner of the data roots on disk (as
 # `podman unshare` maps it, never written down), hands the host user's Podman socket to that uid alone, fixes what the
 # git wrapper (bin/git) may run, and starts the daemon as that uid with no new privileges, a clean environment, the
-# wrapper first in its PATH and `CONTAINER_HOST` naming the socket. Of the hardened starter it hands on only what
-# paseo-daemon.sh found out outside the namespace: the starter, and the path it found hardened there.
+# wrapper first in its PATH and `CONTAINER_HOST` naming the socket.
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
-#          [--box-starter <starter> [--box-starter-hardened <path>]] [--box-homes <data root>]
-#          [--box-command <box command>] [--box-containerfile <file>] [--box-claude-settings <file>]
+#          [--box-homes <data root>] [--box-containerfile <file>] [--box-claude-settings <file>]
 #          [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
@@ -60,10 +58,7 @@ socket=
 update_socket=
 node=
 daemon_path=
-starter=
-starter_hardened=
 box_homes=
-box_command=
 preview_base=
 own_vars=
 owner=
@@ -78,10 +73,7 @@ while [ $# -gt 0 ]; do
     --podman-socket) socket=$2 ;;
     --update-socket) update_socket=$2 ;;
     --path) daemon_path=$2 ;;
-    --box-starter) starter=$2 ;;
-    --box-starter-hardened) starter_hardened=$2 ;;
     --box-homes) box_homes=$2 ;;
-    --box-command) box_command=$2 ;;
     --preview-base) preview_base=$2 ;;
     --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
       case "$2" in
@@ -270,7 +262,6 @@ fi
 # socket (podman runs remote when it is set). HOME is PASEO_HOME, the box's uid's own, which no box mounts (box mode's
 # setup copies the credential files the plugin's settings name there).
 # BOX_MODE_UPDATE_SOCKET names the updater's socket to the npm shim (bin/npm), empty without --update-socket.
-# The hardened starter reaches it only as an absolute path, and the path paseo-daemon.sh found hardened only with it.
 set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
   BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
@@ -282,17 +273,6 @@ if [ -n "$box_homes" ]; then
     refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
   set -- "$@" AGENTBOX_BOX_HOMES="$box_homes"
 fi
-# The box command paseo-daemon.sh checked, as the plugin reads it (server/box-command.ts): a box command the boxes'
-# user cannot run would fail at every call, so it is refused now.
-if [ -n "$box_command" ]; then
-  case "$box_command" in
-    /*) ;;
-    *) refuse "Box mode: the box command $box_command is not an absolute path; nothing was started." ;;
-  esac
-  setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$box_command" ||
-    refuse "Box mode: the box's user cannot run the box command $box_command; nothing was started."
-  set -- "$@" AGENTBOX_BOX_COMMAND="$box_command"
-fi
 # The base of the built-in boxes' preview addresses paseo-daemon.sh checked, as the plugin reads it
 # (server/podman-boxes.ts, `PREVIEW_BASE_VAR`).
 [ -z "$preview_base" ] || set -- "$@" AGENTBOX_PREVIEW_BASE="$preview_base"
@@ -302,14 +282,5 @@ while IFS= read -r own_var; do
 done <<OWN
 $own_vars
 OWN
-if [ -n "$starter" ]; then
-  case "$starter" in
-    /*) set -- "$@" AGENTBOX_BOX_STARTER="$starter" ;;
-    *) refuse "Box mode: the box starter $starter is not an absolute path; nothing was started." ;;
-  esac
-  case "$starter_hardened" in
-    /*) set -- "$@" AGENTBOX_BOX_STARTER_HARDENED="$starter_hardened" ;;
-  esac
-fi
 exec setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs /usr/bin/env -i "$@" \
   "$paseo" daemon run --home "$home"
