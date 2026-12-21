@@ -100,3 +100,11 @@ preview_base_answer() {
     taken | refused) printf '%s\n' "$pb_answer" ;;
   esac
 }
+
+# The PATH the daemon and everything it starts get in box mode (paseo-daemon.sh), printed: box mode's bin/ in the box
+# mode folder $1 first (the git wrapper, paseo-daemon-ns.sh), the folder of node $2 for paseo's `#!`, the folder of
+# paseo $3, where the plugin's calls of Paseo's CLI look for it (a global npm install puts it beside node only when
+# npm's prefix is node's), then the system's fixed folders. setup.sh looks for podman on it (built-in boxes).
+box_daemon_path() {
+  printf '%s\n' "$1/bin:$(dirname -- "$2"):$(dirname -- "$3"):/usr/bin:/bin"
+}

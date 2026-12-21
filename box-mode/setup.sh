@@ -262,6 +262,8 @@ STAT
   done
   node=$(readlink -f -- "$(command -v node)")
   podman=$(readlink -f -- "$(command -v podman)")
+  # The PATH of the daemon's unit, where paseo-daemon.sh looks up the node whose folder goes on the daemon's PATH.
+  unit_path=$(dirname "$node"):$(dirname "$podman"):/usr/local/bin:/usr/bin:/bin
   # The paths found here go into the units and the state file as well: the same plain characters.
   for path in "$node" "$podman"; do
     case "$path" in
@@ -390,6 +392,23 @@ STAT
       path=$(dirname -- "$path")
     done
   done
+  # Without a box starter the plugin wraps the starts in built-in boxes only when the daemon's PATH holds podman
+  # (server/podman-boxes.ts), else the setup checklist refuses every start until `off`: refused here, as every other
+  # check that would leave box mode starting nothing. The podman found is the one the boxes' user must read below.
+  daemon_podman=
+  if [ -z "$box_starter" ]; then
+    daemon_path=$(box_daemon_path "$lib/box-mode" "$(PATH=$unit_path command -v node)" "$paseo")
+    set -f
+    old_ifs=$IFS
+    IFS=:
+    for dir in $daemon_path; do
+      if [ -z "$daemon_podman" ] && [ -f "$dir/podman" ] && [ -x "$dir/podman" ]; then daemon_podman=$dir/podman; fi
+    done
+    IFS=$old_ifs
+    set +f
+    [ -n "$daemon_podman" ] ||
+      no "podman is not on the PATH the daemon gets in box mode ($daemon_path), only at $podman, and without --box-starter the plugin would wrap no start while the setup checklist refuses every start; put podman into one of those folders or pass --box-starter"
+  fi
   # The plugin's box-mode/, its program check and the preview base's rule, which the copies in LIB are made from.
   for path in "$here" "$plugin/server/program-check.ts" "$plugin/shared/preview-base.ts"; do
     [ -e "$path" ] || no "$path of the plugin is missing"
@@ -472,9 +491,11 @@ STAT
       path=$(dirname -- "$path")
     done
   done
-  # What the daemon runs and reads as the boxes' user: paseo, node and Paseo's server, and every folder on the way.
+  # What the daemon runs and reads as the boxes' user: paseo, node and Paseo's server, the box starter and command or,
+  # without them, the podman the daemon finds, and every folder on the way.
   failed=$(as_box 'for p; do if ! [ -r "$p" ]; then echo "$p"; exit 1; fi; d=$p; while [ "$d" != / ]; do d=$(dirname "$d"); if ! [ -x "$d" ]; then echo "$d"; exit 1; fi; done; done' \
-    "$entry" "$node" "$server/dist/server/server/exports.js" ${box_starter:+"$box_starter"} ${box_command:+"$box_command"}) ||
+    "$entry" "$node" "$server/dist/server/server/exports.js" ${box_starter:+"$box_starter"} ${box_command:+"$box_command"} \
+    ${daemon_podman:+"$daemon_podman"}) ||
     no "the boxes' user cannot read $failed or pass a folder on the way (chmod o+rx on that file, o+x on the folders)"
   # The sockets' folder and LIB: yours, closed to others, and the boxes' user passes every folder above them (the
   # starter checks the sockets at each start, and the daemon runs the git wrapper in LIB). They are made below, so the
@@ -611,7 +632,7 @@ STAT
     starter_line="/^Environment=AGENT_VAULT_BOX_STARTER=/d"
   fi
   sed -e "s|@ARGS@|$args|g" -e "s|@LIB@|$lib/box-mode|g" -e "$starter_line" \
-    -e "s|@PATH@|$(dirname "$node"):$(dirname "$podman"):/usr/local/bin:/usr/bin:/bin|g" \
+    -e "s|@PATH@|$unit_path|g" \
     "$here/paseo-box-daemon.service" >"$units/$DAEMON_UNIT"
   systemctl --user daemon-reload
 

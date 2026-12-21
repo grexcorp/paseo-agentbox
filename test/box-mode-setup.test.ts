@@ -321,6 +321,78 @@ test("setup: on with --preview-base writes it into the starter's arguments in th
   assert.match(unit, /^ExecStart=\S+\/paseo-daemon\.sh --home .* --preview-base https:\/\/box\.example( |$)/m);
 });
 
+/**
+ * A plugin copy whose daemon PATH (checks.sh, `box_daemon_path`) ends in the folder `system` of `m` in place of the
+ * host's fixed folders, so the test holds whatever the runner keeps in /usr/bin; podman moved out of the folder of
+ * node into one on the host user's PATH only. `withPodman` puts a podman into `system`.
+ */
+function podmanOffDaemonPath(m: Machine, withPodman: boolean): { setup: string; hostPodman: string; system: string } {
+  const plugin = pluginCopy(m);
+  const checks = join(plugin, "box-mode", "checks.sh");
+  const system = join(m.dir, "system");
+  mkdirSync(system);
+  const text = readFileSync(checks, "utf8");
+  const fixed = text.replace(':/usr/bin:/bin"', `:${system}"`);
+  assert.notEqual(fixed, text, "checks.sh names the daemon's fixed folders as :/usr/bin:/bin");
+  writeFileSync(checks, fixed);
+  const standIns = join(m.dir, "stand-ins");
+  const elsewhere = join(m.dir, "elsewhere");
+  mkdirSync(elsewhere);
+  const hostPodman = join(elsewhere, "podman");
+  cpSync(join(standIns, "podman"), hostPodman);
+  if (withPodman) cpSync(join(standIns, "podman"), join(system, "podman"));
+  rmSync(join(standIns, "podman"));
+  m.env.PATH = `${elsewhere}:${m.env.PATH}`;
+  return { setup: join(plugin, "box-mode", "setup.sh"), hostPodman, system };
+}
+
+test("setup B94: on without --box-starter refuses with its sentence, nothing changed, when the daemon's PATH holds no podman", () => {
+  const m = machine();
+  const { setup: script, hostPodman, system } = podmanOffDaemonPath(m, false);
+  const before = { config: config(m), allocator: allocator(m) };
+  const r = spawnSync(script, onArgsBuiltIn(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, REFUSED, r.stdout + r.stderr);
+  const daemonPath = `${join(m.user, ".local", "lib", "paseo-box", "box-mode", "bin")}:${join(m.dir, "stand-ins")}:${dirname(m.paseo)}:${system}`;
+  assert.ok(
+    r.stderr.includes(
+      `Box mode setup: podman is not on the PATH the daemon gets in box mode (${daemonPath}), only at ${hostPodman}, and without --box-starter the plugin would wrap no start while the setup checklist refuses every start; put podman into one of those folders or pass --box-starter; nothing was changed.\n`,
+    ),
+    r.stderr,
+  );
+  assert.equal(config(m), before.config);
+  assert.equal(allocator(m), before.allocator);
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
+
+  // With a box starter the starter wraps the starts: podman off the daemon's PATH is no matter.
+  const starter = spawnSync(script, onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(starter.status, 0, starter.stderr);
+});
+
+test("setup B94: on without --box-starter looks for podman on the PATH of the node the daemon finds, also when node is a link to a file of another name", () => {
+  const m = machine();
+  const { setup: script, hostPodman } = podmanOffDaemonPath(m, false);
+  // node a link to node-22: the unit's PATH starts with node-22's folder, which holds no `node`, so the daemon finds
+  // the link beside podman, and that folder goes on the daemon's PATH.
+  const optNode = join(m.dir, "opt-node");
+  mkdirSync(optNode);
+  cpSync(join(m.dir, "stand-ins", "node"), join(optNode, "node-22"));
+  rmSync(join(m.dir, "stand-ins", "node"));
+  symlinkSync(join(optNode, "node-22"), join(dirname(hostPodman), "node"));
+  const r = spawnSync(script, onArgsBuiltIn(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("setup B94: on without --box-starter checks as the boxes' user the podman the daemon finds, not the host user's", () => {
+  const m = machine();
+  const { setup: script, hostPodman, system } = podmanOffDaemonPath(m, true);
+  const r = spawnSync(script, onArgsBuiltIn(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, 0, r.stderr);
+  const readCheck = m.calls().find((call) => call.startsWith("podman unshare setpriv") && call.includes("exports.js"));
+  assert.ok(readCheck, m.calls().join("\n"));
+  assert.ok(readCheck.endsWith(` ${join(system, "podman")}`), readCheck);
+  assert.ok(!readCheck.includes(hostPodman), readCheck);
+});
+
 test("setup: a daemon that does not stay up puts everything back and starts the old unit again", () => {
   const m = machine();
   const before = { config: config(m), patched: patchedTexts(m) };
