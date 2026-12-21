@@ -39,8 +39,6 @@ export interface Host {
   boxHomes: string;
   /** `<prefix>/bin/paseo` of the npm -g install. */
   paseo: string;
-  /** The way into the box, a stand-in for a hardened starter: it runs what follows `--wrap --`. */
-  starter: string;
   /** The credential file the plugin's settings name, outside PASEO_HOME. */
   credential: string;
   /** A folder the boxes' user may write, for what a stand-in agent records. */
@@ -91,8 +89,6 @@ export function onArgs(host: Host, root = host.projects): string[] {
     host.paseo,
     "--old-unit",
     host.oldUnit,
-    "--box-starter",
-    host.starter,
     "--provider",
     AGENT_PROVIDER,
   ];
@@ -213,10 +209,6 @@ export function prepareHost(name: string): Host {
     join(paseoHome, "plugin-settings", "agentbox", "vault.json"),
     JSON.stringify({ version: 1, values: { clientIdFile: credential } }),
   );
-  const starter = join(user, "box-enter");
-  writeFileSync(starter, '#!/bin/sh\n[ "$1" = --wrap ] && [ "$2" = -- ] || exit 64\nshift 2\nexec "$@"\n', {
-    mode: 0o755,
-  });
 
   // The old unit: the daemon as the host user. Paseo starts its terminal worker with the daemon, as on a real host:
   // PASEO_HOME here is too long for the worker's socket, so the worker makes its folder in TMPDIR, a fresh folder short
@@ -252,7 +244,6 @@ export function prepareHost(name: string): Host {
     project,
     boxHomes,
     paseo,
-    starter,
     credential,
     results,
     port,
