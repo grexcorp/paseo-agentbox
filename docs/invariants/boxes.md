@@ -505,7 +505,7 @@ interface (`server/box-command.ts`): the list and the actions do not see which w
 B14's outcomes and B16's stop hold alike. The program is `podman`, a bare name looked up on the `PATH` of B4's
 variables and checked by B26 before each start, never named by a setting; no shell, in `/`, with B4's variables. The
 list runs exactly `ps --all --filter label=paseo-agentbox.box --format json`; a container is a box when it carries
-that label and its one name is `agentbox-<label value>`, and becomes an entry of B1's form with that name, Podman's
+that label and its one name is `paseo-agentbox-<label value>`, and becomes an entry of B1's form with that name, Podman's
 state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as preview `<base>:<port>/` (B34) from the
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept), no role, no profile and no memory;
@@ -610,7 +610,7 @@ outside the range counts as none), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
 escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
-user's (so a creation that failed before is made up for), then exactly `run --detach --name=agentbox-<name> --label=paseo-agentbox.box=<name>
+user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.preview-port=<port>`,
 the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the launches' CA file read-only on their own paths when they are there,
@@ -618,7 +618,7 @@ the project folder as working folder and the plugin's image; then one `exec` as 
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
 daemon user's history link, which is made only where nothing else is. Delete runs exactly
-`rm --force --ignore agentbox-<name>`; with data also `unshare rm -rf -- <home>` and removes every link in the
+`rm --force --ignore paseo-agentbox-<name>`; with data also `unshare rm -rf -- <home>` and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
 that ends otherwise ends the job `refused` and runs no later step; the job's limit holds for all its steps together,
@@ -663,7 +663,7 @@ nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=n
 runs before the box's `run` (at *Set Up Again* before its `rm`), writes the text as `proxy-ca.pem` there (0644, the
 folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
 line. So no other mount lies in or above Paseo's home. Delete with data
-runs only `rm --force --ignore agentbox-<name>` and removes the home itself, following no link, read-only folders
+runs only `rm --force --ignore paseo-agentbox-<name>` and removes the home itself, following no link, read-only folders
 in it too, within the job's limit.
 
 The host's own files (`server/own-files.ts`) come only from the daemon's environment, never from a setting:
@@ -800,7 +800,7 @@ built anew as the image line's job (B28's exact `build`; a build under way is jo
 beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
 and leaves the box as it was (with an own Containerfile both of B28's builds); in box mode B29's copy of the CA,
 which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
-mode copied anew, which leave the box as it was when they cannot be used; exactly `rm --force --ignore agentbox-<name>`; then the same `run` as B29's, with the
+mode copied anew, which leave the box as it was when they cannot be used; exactly `rm --force --ignore paseo-agentbox-<name>`; then the same `run` as B29's, with the
 port and project folder of the record and the same home; then one `exec` as the box user that sets the daemon
 user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit

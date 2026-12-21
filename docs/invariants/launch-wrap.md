@@ -68,7 +68,7 @@ once Paseo finds it not installed; still loading then, it is refused and the log
 
 Without a starter (the variable unset or empty) and without a box command, with `podman` on the daemon's PATH
 (built-in mode), every start of the three hooks runs behind the own starter:
-`[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container agentbox-<box>,
+`[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container paseo-agentbox-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
 (outside box mode), --container-host (in box mode), --]`.
 The box is the one of the project's folder (its last segment); the names are those of the

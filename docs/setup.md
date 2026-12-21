@@ -254,7 +254,7 @@ It needs Podman 4.2.0 or later: the image build passes `--pull=newer`, which `po
 version on; an older Podman refuses it and every build fails.
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
-  `agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
+  `paseo-agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
   container is left alone and counted as skipped. The exact Podman calls: invariant B27.
 - **The box image.** The plugin brings its own Containerfile: a Node base system (`node:22-bookworm-slim` from Docker
   Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. A line *Box image* above the list says

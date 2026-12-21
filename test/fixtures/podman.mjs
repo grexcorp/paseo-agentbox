@@ -9,10 +9,10 @@
 // build with a `--build-arg=` (the own image's), `hang` never ends, `gate`
 // waits for the file $XDG_RUNTIME_DIR/podman-build-go and then builds, else it copies the Containerfile its `--file=` names
 // to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. Any other start prints the marker on both
-// outputs and behaves by how its container (the argument that begins `agentbox-`, the `--name=` of `run`, else the
+// outputs and behaves by how its container (the argument that begins `paseo-agentbox-`, the `--name=` of `run`, else the
 // last argument) begins:
-//   agentbox-refuse   exit 125, as Podman for a container it does not know
-//   agentbox-hang     never ends
+//   paseo-agentbox-refuse   exit 125, as Podman for a container it does not know
+//   paseo-agentbox-hang     never ends
 //   anything else        exit 0
 // except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
@@ -69,9 +69,9 @@ if (args[0] === "ps") {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);
   // The container: the argument naming one (`exec`, `rm`, `stop`, `start`), the name `run` gives it, else the last.
-  const container = args.find((a) => a.startsWith("agentbox-")) ?? option("name") ?? args.at(-1) ?? "";
+  const container = args.find((a) => a.startsWith("paseo-agentbox-")) ?? option("name") ?? args.at(-1) ?? "";
   if ((read("podman-fail") ?? "").split("\n").includes(args[0])) process.exitCode = 125;
   else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
-  else if (container.startsWith("agentbox-refuse")) process.exitCode = 125;
-  else if (container.startsWith("agentbox-hang")) setInterval(() => undefined, 60_000);
+  else if (container.startsWith("paseo-agentbox-refuse")) process.exitCode = 125;
+  else if (container.startsWith("paseo-agentbox-hang")) setInterval(() => undefined, 60_000);
 }

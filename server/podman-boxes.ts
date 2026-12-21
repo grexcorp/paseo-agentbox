@@ -21,7 +21,7 @@ export const BOX_LABEL = "paseo-agentbox.box";
 export const PREVIEW_PORT_LABEL = "paseo-agentbox.preview-port";
 
 /** The prefix of a built-in box's container name, so a box never acts on a container of the user's own name. */
-const CONTAINER_PREFIX = "agentbox-";
+const CONTAINER_PREFIX = "paseo-agentbox-";
 
 /** The program the built-in way runs: a bare name, looked up on the daemon's PATH and checked before each start. */
 export const PODMAN = "podman";

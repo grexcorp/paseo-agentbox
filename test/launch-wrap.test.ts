@@ -707,7 +707,7 @@ test("LW3: in built-in mode every start with a project runs behind the own start
         "--podman",
         realpathSync(join(podmanFolder(), "podman")),
         "--container",
-        "agentbox-a",
+        "paseo-agentbox-a",
         "--state",
         join(data, "boxes", "a"),
         "--workdir",
@@ -768,7 +768,7 @@ test("LW3: in built-in mode a start without a project goes into the neutral box,
         "--podman",
         realpathSync(join(podmanFolder(), "podman")),
         "--container",
-        "agentbox-none",
+        "paseo-agentbox-none",
         "--state",
         join(data, "boxes", "none"),
         "--workdir",
@@ -806,7 +806,7 @@ test("LW3: in built-in mode the first starts of a project without its box start 
     ["terminal.create.before", terminal()],
   ] as const) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
-    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "agentbox-a", hook);
+    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "paseo-agentbox-a", hook);
     assert.equal(readFileSync(mark, "utf8"), holderOf(process.pid), `the starter finds the job's mark: ${hook}`);
   }
   const { jobs } = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
@@ -880,7 +880,7 @@ test("LW3: in built-in mode a start in a worktree runs in the box only in the wo
   ] as const) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     assert.equal(out.wrap[out.wrap.indexOf("--workdir") + 1], request.cwd, hook);
-    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "agentbox-a", hook);
+    assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "paseo-agentbox-a", hook);
   }
   for (const cwd of ["/paseo/worktrees", "/paseo/worktrees/abcd12345", "/paseo/worktrees/other/x", `${worktrees}/../x`])
     await assert.rejects(
