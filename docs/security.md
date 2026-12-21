@@ -168,7 +168,6 @@ The profile is part of the server bundle and written into the plugin's data fold
 from the data folder alone, which the daemon's own environment places (`PASEO_HOME`) as it places every file of the
 plugin, never from a setting, a name or a request. When the file cannot be written, no box is made or replaced
 (invariant B31). Every `podman exec` into the box (the git wrapper, a terminal, an agent) runs under the same filter.
-A box made by an earlier version of the plugin keeps Podman's default profile until it is set up again.
 
 The `clone` rule reads the flags in argument 0, where x86_64 and arm64 pass them; on s390x, where they come second,
 the profile does not hold. It stays as measured; CI checks it on x86_64.

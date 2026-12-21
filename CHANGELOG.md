@@ -4,23 +4,8 @@
 
 ### Renamed
 
-`paseo-agentbox` is a new package and starts again at 1.0.0: it follows `paseo-infisical-agent-vault`, whose last
-version is 1.5.0, and the sections 1.0.0 to 1.5.0 further down belong to that old package. The plugin is now called
-*Agentbox* with the plugin ID `agentbox`, and its data folder is `$PASEO_HOME/plugin-data/agentbox`. No update leads
-from the old package to the new one, and the new plugin reads none of the old settings. To move from
-`paseo-infisical-agent-vault` 1.5.0:
-
-1. Remove the old plugin *Agent Vault for Infisical* first (`paseo plugin remove agent-vault`, or in Paseo's plugin
-   settings). Both installed at once would both run, each with its own sessions. Removing it deletes its settings,
-   not its data folder `$PASEO_HOME/plugin-data/agent-vault` (`~/.paseo` unless `PASEO_HOME` says otherwise).
-2. Move that folder, so the stored client ID and secret, the Claude account checks and the keys of the messages
-   stay: `mv ~/.paseo/plugin-data/agent-vault ~/.paseo/plugin-data/agentbox`. In box mode the folder belongs to the
-   boxes' user: stop the daemon and run `podman unshare mv <home>/plugin-data/agent-vault
-   <home>/plugin-data/agentbox` as the host user, with `<home>` the folder of the unit's `--home`. Otherwise delete
-   the folder: it holds credentials.
-3. Install `paseo-agentbox` (`paseo plugin install npm:paseo-agentbox`, or *Agentbox* from the plugin store).
-4. Enter the settings again: Infisical, the projects' services, the Claude accounts and the messages. Credentials
-   moved in step 2 show as stored; *Use the Stored Credentials* points the settings at them.
+`paseo-agentbox` is a new package and starts at 1.0.0: the plugin *Agentbox* with the plugin ID `agentbox`, its data
+folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
@@ -372,7 +357,6 @@ from the old package to the new one, and the new plugin reads none of the old se
   room. Before a move, the accounts the agent may get are checked with its model. At both the 5-hour (or weekly)
   limit and the model's own, the later reset counts, so such a move no longer ends at the 5-hour reset; the card's
   line for the model says other models have room only while the general check finds room.
-  Going back to a version from 1.3.0 to 1.5.0 while such an agent waits drops the waiting agents.
 - Each log line stays one line: a workspace ID, a name or an error's message with a line break or another control
   character in it no longer starts a line of its own in the daemon log. A long value is cut with `...`.
 - A 5-hour or weekly limit holds until its reset also when later checks of the account fail (no answer, an error),
@@ -401,141 +385,3 @@ from the old package to the new one, and the new plugin reads none of the old se
   Switchboard part) fails and says in plain words that Agentbox took too long to get it ready, held it back
   and that it can be started again, whatever *When no session can be fetched* says, as it failed before once Paseo
   gave up after 30 seconds: it never starts without its services.
-
-# paseo-infisical-agent-vault (the old package, 1.0.0 to 1.5.0)
-
-## 1.5.0
-
-- The daemon runs box actions for the Boxes tab: create, set up again, stop, start and delete a box (optionally
-  with its files and chats), through the box command's `new`, `renew`, `stop`, `start` and `rm` subcommands
-  (see the setup guide). Each action runs as a job and shows its outcome in the box list, such as *in use* when
-  a chat or terminal runs in the box. The arguments are only the action, the checked box name and `--data`;
-  `rm none` is never run, and the command's output is never logged or shown
-- The Boxes tab has buttons: each row has one for the next step (*Start*, *Stop*, or *Create Box* for a project
-  whose box is missing), *More* shows the details and *Set Up Again* and *Delete Box*, each behind a dialog, and
-  *New Box* makes a box by name. A row follows its job and says in one sentence how it went, such as that a
-  chat or terminal is still open in the box. The shared box `none` cannot be deleted from the tab
-
-## 1.4.1
-
-- Once the plugin's stop has begun, no call, hook or background work starts anything new, and once it is over
-  nothing lands: no file in the data folder is written and no agent is reloaded, messaged or changed, also when
-  the stop ran out of time
-- A credential pair whose save was cut off (the client ID of one pair next to the secret of another) is refused
-  before any login, with a message to store the credentials again; a login reads both values in one go, so a save
-  under way can no longer mix them
-
-## 1.4.0
-
-- A Boxes tab shows each project's box (its state, whether its image is current, its preview link and role) next
-  to the project's services and Claude account, read from a program the daemon's environment names in
-  `AGENT_VAULT_BOX_COMMAND` (see the setup guide); without one, the tab says there is no box overview on this host
-
-## 1.3.1
-
-- A model with a limit of its own (such as a weekly window for one model) is seen: every window of a check's
-  answer is read and shown, accounts are checked also with the models agents use now, and an agent opens on,
-  moves to and waits for an account with room for its model
-- A move to another account ends once the account left has room again by a check, so an account reset early is
-  taken back within one round instead of at the reset its limit named
-
-## 1.3.0
-
-- An agent left waiting because every Claude account was at its limit goes on by itself once an account has
-  room, also after a restart, while automatic switching is on; writing to it or archiving it ends the wait, and
-  a notification tells when it could not be opened again. The tab lists waiting agents
-- A full account is checked again 30 seconds after its reset, and an account whose limit ended since its last
-  check is checked before an agent opens on it, so a start right after a reset gets it
-- A refusal ends with the reset that was ahead when it was found, no longer with a later one
-- Notifications and Paseo's usage cards say how long until an account is free, never a clock time in the
-  daemon's time zone
-- Account names are lowercase letters and digits only, as the gateway takes them
-
-## 1.2.0
-
-- Claude accounts: choose the Claude account each agent uses (active account, or one per project) through
-  `CLAUDE_GATEWAY_ACCOUNT`, for agents that reach Claude through a gateway holding several accounts
-- Each account's 5-hour and weekly limits, checked every 10 minutes, on the new *Claude accounts* tab and in
-  Paseo's usage list, with the pace, the token's end and a clear next step when a check fails
-- A recommendation of the account that lasts longest, and optional automatic switching of agents that stopped
-  at their account's limit, with a notification and a log of every switch
-- The settings open on an *Overview* tab; the Agent Vault settings moved to their own tab
-- Status pills carry an icon as well as a colour
-
-## 1.1.1
-
-- A fetched proxy CA is handed to launches only once its record is written, and a stop waits for writes under
-  way, so a restart right after the first fetch still finds the CA
-- Releases from GitHub Actions are staged on npm and go live once a maintainer approves them
-
-## 1.1.0
-
-- A service a bundle leaves out because it shares a host with another one gets a *Use … instead* action
-- The project list shows how many services are left out
-- README: how to harden the host identity (trusted IPs, small bundles, secret rotation) and when per-project
-  separation is a security boundary
-- `npm run smoke` checks the plugin's assumptions against a real Infisical and proxy
-- Typecheck and tests run on every pull request
-- Releases are published to npm from GitHub Actions, with provenance
-- Untrusted workspaces stay blocked after a restart even when their metadata could not be written
-- A session token only goes to the proxy of the connection that issued it, also when settings change during a start
-- Sessions fetched while a project was revoked or the plugin stopped are revoked instead of kept
-- A session that holds a service no longer assigned is revoked instead of reused
-- Sessions left over from an earlier run are looked for again after an outage at start
-- Replacing or deleting credentials reports sessions that could not be revoked
-- The Infisical URL takes plain http only for localhost; error messages never repeat secrets
-- Switching off one service of a bundle no longer turns a left-out service into a clashing one
-- Switching off one service of a bundle takes in the members that were left out only because of it
-- Settings fields are locked while a save runs
-- *Restart needed* names why the agents' own sessions ended, not why an earlier one did
-- A service list refresh that ends after a newer one no longer replaces its result
-- No session is fetched with the old Infisical connection while its sessions are revoked, and the old client no
-  longer logs in again, so it cannot send newly stored credentials to the previous Infisical
-- A service taken out of a bundle is revoked from older sessions too, and from a session fetched meanwhile
-- A start uses one set of settings for its session, proxy URL, CA and Git entries; a start under way when the
-  proxy changes finishes with the settings it began with, the next start gets the new ones
-- Stop and changes of the connection or credentials wait for starts under way, so sessions those starts fetch
-  are revoked too, and run one after another; starts wait for them within their 10 s
-- *Revoke* waits for the project's own session requests under way, so sessions they fetch are revoked too, and
-  no longer holds up starts in other projects
-- A credential change connects with the settings as saved, also during a connection change
-- Settings saved while a change or the revocation after an assignment change runs reach the next start at once
-- Starts that wait while the plugin stops get no session
-- A catalog or CA refresh from the panel reads anew instead of joining a read that began before
-- A session that holds a service taken out of a bundle is revoked once the service list is read, not only at
-  the project's next start
-- An unreadable `untrusted.json` blocks sessions until it can be read again; the panel shows workspaces blocked
-  only through this file
-- A newer settings change made during the start is no longer replaced by the first read
-- A session request without an answer is followed by a check for the session a few minutes later, also when a
-  check for leftovers is running or the connection changes meanwhile (then the previous connection looks with its
-  access token, and the log says when it cannot); the check for leftovers repeats when Infisical lists more than
-  5,000
-- A stop that runs out of time before every session is revoked says so in the log
-- Secrets are removed from error messages before they are shortened
-- `npm run smoke` refuses a plain-http Infisical URL other than localhost, like the plugin
-- Credential saves and deletes run one at a time
-- `docs/invariants.md` lists the invariants the tests check; the typecheck catches unchecked array and record
-  access
-- The machine identity form shows which Infisical URL stored credentials are used with; the setup guide says to
-  save the URL first
-- A credential save the plugin refuses (such as a secret with a space in it) changes nothing and revokes no
-  session
-- At stop the plugin looks for sessions a request without an answer may have left, and the log says when it
-  could not and the next start has to
-- Switching on a service that shares a host with one assigned meanwhile in another window leaves the assignment
-  as it is and says why
-- README: limits for machines with the same name and Paseo home, untrusted workspaces right at creation, and
-  the single proxy CA file
-
-## 1.0.1
-
-- Unsaved changes are outlined in red, at the top of the page and under each edited section
-- Unsaved changes are kept when you leave the settings page and come back, while Paseo stays open
-- Git addresses are separated by commas, matching the one-line field
-
-## 1.0.0
-
-- First release: per-project Infisical Agent Vault sessions for agents, terminals and setup commands, with
-  access bundles or single services, a connection test, the proxy CA fetched from the proxy and credentials
-  stored by the plugin

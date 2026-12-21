@@ -305,8 +305,8 @@ name no other project has, or a box no project uses, the shared box too), so a b
 its group, and a project and its box are one row; `project:ID` for a project without one, or whose box is ambiguous. A group name is 1 to
 40 characters of [plain text](#plain-text), trimmed, and unique ignoring case.
 
-The groups are a host settings document of their own, `box-groups`, which older plugin versions neither read
-nor rewrite: `{ "groups": [{ "id", "name" }], "memberOf": { "<key>": "<group id>" } }`, at most 50 groups and
+The groups are a host settings document of their own, `box-groups`:
+`{ "groups": [{ "id", "name" }], "memberOf": { "<key>": "<group id>" } }`, at most 50 groups and
 1000 memberships. A membership whose row is gone is kept, since the box may come back, and counts against the
 limit; one to a group that is gone is ignored. Like every settings document it is sent to every connected app;
 it holds names only. A document that does not match (for example one a newer plugin version wrote) shows as no

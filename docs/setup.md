@@ -12,10 +12,6 @@ paseo plugin install npm:paseo-agentbox
 
 Or install *Agentbox* from the plugin store in Paseo.
 
-Coming from `paseo-infisical-agent-vault` (*Agent Vault for Infisical*, up to 1.5.0): Agentbox is a new plugin, so
-remove the old one first, move or delete its data folder `plugin-data/agent-vault`, then install Agentbox and enter
-the settings again. The [changelog](../CHANGELOG.md#renamed) has the steps and commands, box mode included.
-
 Do not mark the plugin `required` in Paseo; it is not required. Since Paseo 0.21, a required plugin that stops
 unexpectedly stops the whole daemon, and with it every agent on the host.
 
