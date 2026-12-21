@@ -80,8 +80,8 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
 - Draft agents. While the app lists the slash commands of an agent not yet started, Paseo starts Claude Code
   unwrapped in the project folder, and Claude Code reads the project's settings there. For Codex, listing the slash
   commands or the controls starts `codex app-server` unwrapped and has it read the project folder's configuration and
-  skills. In box mode the provider's command is the way into the box, so both run there (docs/security.md, "Box mode:
-  what a project names").
+  skills. In box mode they run in the box only where the provider's command is the way into the box; setting up
+  box mode leaves it as it is (docs/security.md, "Box mode: what a project names").
 - Paseo's own Git. Paseo runs `git` in every project and worktree folder: at start, every 5 minutes, on file changes,
   a `fetch` every 3 minutes, and for commit, merge, pull, push, checkout, stash and worktree actions, which an agent
   can start too through Paseo's tools `create_workspace` and `archive_workspace`. Git reads the repository's own
@@ -207,8 +207,7 @@ cannot write unless sticky (as `/tmp`), which the boxes' user can reach; otherwi
 Box mode's setup (`box-mode/setup.sh`) checks the same kernel features before it changes anything, with the same
 sentences ending in "nothing was changed." It moves only a Paseo installed with `npm install -g` as the host user, and
 only a daemon run by a systemd user unit (Paseo ships none, so the unit is named with `--old-unit`); box mode refuses
-every `portScript` without a wrap, which is the way into the box (`--box-starter`) or, without one, the plugin's own
-starter of the built-in boxes. A daemon started another way
+every `portScript` without a wrap, which is the plugin's own starter of the built-in boxes. A daemon started another way
 (by hand, or by the app) is not stopped by it; stop that first. After an update of the plugin its copies in
 `~/.local/lib/paseo-box` stay as they were until `setup.sh off` and `on` (docs/setup.md, "Box mode: set up and
 back").

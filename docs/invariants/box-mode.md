@@ -217,9 +217,10 @@ port script runs there and its port reaches the service; worktrees are made, arc
 
 ### BM12
 
-Listing a draft agent's slash commands or controls starts the provider's command, the way into the box, for Claude
-Code and Codex: every start of it lands in the project's box, and no hook or MCP server of the project's
-`.claude/settings.json` or `.mcp.json` runs in the daemon.
+Where the provider's command is the way into the box (its test sets one; box mode's setup leaves the command as it
+is), listing a draft agent's slash commands or controls starts it for Claude Code and Codex: every start of it lands
+in the project's box, and no hook or MCP server of the project's `.claude/settings.json` or `.mcp.json` runs in the
+daemon.
 
 **Test:**
 

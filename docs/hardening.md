@@ -16,7 +16,7 @@ Nothing to set up. Each item links to the paragraph of [Security](security.md) t
 ### Every program checked before it starts
 
 Before each run the plugin checks who can change the program it starts: the box command
-([Security](security.md#box-command-check)) and `paseo`, which it looks up on the daemon's `PATH` itself
+([Security](security.md#box-check)) and `paseo`, which it looks up on the daemon's `PATH` itself
 ([Security](security.md#paseo-cli-check)), and every folder of the `PATH` each of them gets, where `paseo` finds
 its `node` and the box command finds `podman`. A program another user could swap is not started.
 
@@ -25,7 +25,7 @@ its `node` and the box command finds `podman`. A program another user could swap
 ### No program named by a setting
 
 The box command comes only from the daemon's environment, `paseo` only from the daemon's `PATH`; no setting a
-connected app can change names a program ([box command](security.md#box-command-start),
+connected app can change names a program ([box command](security.md#box-start),
 [Paseo CLI](security.md#paseo-cli-start)).
 
 <a id="standard-environment-allowlist"></a>
@@ -33,20 +33,20 @@ connected app can change names a program ([box command](security.md#box-command-
 ### Only the variables a program needs
 
 The box command and `paseo` get a short list of the daemon's variables, never a token, credential path or proxy
-variable of this plugin ([box command](security.md#box-command-start), [Paseo CLI](security.md#paseo-cli-start)).
+variable of this plugin ([box command](security.md#box-start), [Paseo CLI](security.md#paseo-cli-start)).
 
 <a id="standard-no-shell"></a>
 
 ### No shell
 
 Every program runs without a shell, in the folder `/`, with arguments only from the plugin's own builders
-([box command](security.md#box-command-arguments), [Paseo CLI](security.md#paseo-cli-arguments)).
+([box command](security.md#box-arguments), [Paseo CLI](security.md#paseo-cli-arguments)).
 
 <a id="standard-output-kept-out"></a>
 
 ### A program's output stays out of logs and answers
 
-([box command](security.md#box-command-output), [Paseo CLI](security.md#paseo-cli-arguments))
+([box command](security.md#box-output), [Paseo CLI](security.md#paseo-cli-arguments))
 
 <a id="standard-one-log-line-per-value"></a>
 
