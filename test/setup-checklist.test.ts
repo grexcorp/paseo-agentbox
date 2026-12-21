@@ -230,7 +230,10 @@ const factsArb = fc.record<SetupFacts>({
         "starter",
         "roots",
         "boxHomes",
+        "providers",
+        "provider",
       ),
+      provider: fc.option(fc.constantFrom("opencode", "acp:my agent"), { nil: null }),
       unit: fc.constantFrom<SetupUnitState>(null, "running", "failed"),
     }),
   ),
@@ -398,6 +401,7 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   on: false,
   kernel: KERNEL_READY,
   missing: null,
+  provider: null,
   unit: null,
   ...over,
 });
@@ -443,6 +447,8 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     starter: new RegExp(BOX_STARTER_VAR),
     roots: new RegExp(BOX_MODE_ROOTS_VAR),
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
+    providers: /provider list/,
+    provider: /provider Paseo can start/,
   };
   for (const [missing, names] of Object.entries(vars) as [BoxModeMissing, RegExp | null][]) {
     const judged = judgeBoxMode(off({ missing }));
@@ -452,8 +458,19 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
   }
   assert.equal(
     new Set(Object.keys(vars).map((m) => judgeBoxMode(off({ missing: m as BoxModeMissing })).reason)).size,
-    8,
+    10,
   );
+});
+
+test("box mode: a provider whose ID the setup does not take is yellow, names it on the line only, and offers no button", () => {
+  const facts = off({ missing: "provider", provider: "acp:my agent" });
+  assert.deepEqual(judgeBoxMode(facts), { light: "yellow", reason: "boxModeUnknownProvider" });
+  assert.ok(!boxModeOffered(facts));
+  const line = setupLines({ ...readyHost("starter"), boxMode: facts }).find((l) => l.check === "boxMode");
+  assert.equal(line?.provider, "acp:my agent");
+  // The report keeps to the fixed words: the provider's ID is not in it.
+  assert.doesNotMatch(setupReport(setupLines({ ...readyHost("starter"), boxMode: facts }), "2.0.0"), /acp:my agent/);
+  assert.equal(judgeBoxMode(off({ missing: "providers" })).reason, "boxModeNoProviders");
 });
 
 test("box mode: the shared starter variable is the launch wrap's", () => {

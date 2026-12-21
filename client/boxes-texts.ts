@@ -332,6 +332,8 @@ export const BOX_TEXTS = {
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",
+    /** After the box mode line's sentence: the provider whose ID box mode's setup does not take. */
+    provider: (id: string) => `Provider: ${quoted(id)}.`,
     /** The box mode line's button and the dialog it opens before the setup starts. */
     boxMode: {
       button: "Set Up Box Mode…",

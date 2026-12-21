@@ -114,6 +114,7 @@ const planFacts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   unit: "paseo.service",
   systemdRun: true,
   boxCommand: null,
+  providers: [],
   ...over,
 });
 
@@ -202,6 +203,40 @@ test("the setup's argv: the first value missing instead, a relative path counted
     ok: false,
     missing: "starter",
   });
+});
+
+const provider = (id: string, enabled = true) => ({ id, enabled, launchWrap: true, loading: false });
+
+test("the setup's argv: --provider for each provider Paseo can start, in its order, each once, none that is off", () => {
+  const plan = setupPlan(
+    planFacts({
+      providers: [
+        provider("claude"),
+        provider("opencode"),
+        provider("pi", false),
+        provider("codex"),
+        provider("claude"),
+      ],
+    }),
+  );
+  assert.ok(plan.ok);
+  const setup = plan.argv.slice(plan.argv.indexOf("on"));
+  assert.deepEqual(
+    setup.filter((_, i) => setup[i - 1] === "--provider"),
+    ["claude", "opencode", "codex"],
+  );
+  assert.deepEqual(setup.slice(-6), ["--provider", "claude", "--provider", "opencode", "--provider", "codex"]);
+});
+
+test("the setup's argv: a provider Paseo can start whose ID setup.sh does not take, or no provider list, is missing instead", () => {
+  assert.deepEqual(setupPlan(planFacts({ providers: [provider("claude"), provider("acp:my agent")] })), {
+    ok: false,
+    missing: "provider",
+    provider: "acp:my agent",
+  });
+  // One that is off is not passed, so its ID does not matter.
+  assert.ok(setupPlan(planFacts({ providers: [provider("claude"), provider("acp:my agent", false)] })).ok);
+  assert.deepEqual(setupPlan(planFacts({ providers: null })), { ok: false, missing: "providers" });
 });
 
 // ------------------------------------------------------------------------------------------------- seam 1 ---
@@ -351,6 +386,36 @@ test("seam 1: the button starts setup.sh in its own unit with fixed arguments fr
     "/usr/local/bin/box-enter",
   ]);
   assert.doesNotMatch(started(host)!.join("\n"), /elsewhere/);
+});
+
+test("seam 1: the button passes --provider for every provider Paseo can start, none it reports unavailable or off", async (t) => {
+  const host = readyHost();
+  const { h } = start(t, host);
+  h.providers.push(
+    { provider: "claude", launchWrap: true },
+    { provider: "opencode", launchWrap: true },
+    { provider: "pi", launchWrap: true, status: "unavailable" },
+    { provider: "copilot", launchWrap: true, enabled: false },
+  );
+  assert.deepEqual(await press(h), { ok: true });
+  const argv = started(host)!;
+  assert.deepEqual(argv.slice(-4), ["--provider", "claude", "--provider", "opencode"]);
+  assert.ok(!argv.includes("pi") && !argv.includes("copilot"));
+});
+
+test("seam 1: a provider Paseo can start whose ID setup.sh does not take: no button, and the line names it", async (t) => {
+  const host = readyHost();
+  const { h } = start(t, host);
+  h.providers.push({ provider: "claude", launchWrap: true }, { provider: "acp:my agent", launchWrap: true });
+  assert.deepEqual(await boxModeLine(h), {
+    check: "boxMode",
+    light: "yellow",
+    reason: "boxModeUnknownProvider",
+    closes: false,
+    provider: "acp:my agent",
+  });
+  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.equal(started(host), null);
 });
 
 test("seam 1: a variable the setup needs is missing: the line names it, and the button starts nothing", async (t) => {

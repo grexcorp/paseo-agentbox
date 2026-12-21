@@ -132,12 +132,16 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeUserNamespaces: "Box mode needs user namespaces (user.max_user_namespaces is 0).",
   boxModeNosymfollow: `Box mode needs nosymfollow mounts (Linux ${LEAST_NOSYMFOLLOW.join(".")} or later).`,
   boxModeNoPlugin: "Paseo's config names no folder of this plugin with its box mode setup, so it can't start here.",
-  boxModeNoUnit: "The daemon does not run as a systemd user service, so box mode setup can't start here.",
+  boxModeNoUnit:
+    "The plugin can't tell which systemd user service runs the daemon, so box mode setup can't start here.",
   boxModeNoRuntimeDir: "XDG_RUNTIME_DIR is not set for the daemon, so box mode setup can't start here.",
   boxModeNoSystemdRun: "systemd-run is not on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoPaseo: "paseo is not on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoStarter: `Set ${BOX_MODE_STARTER_VAR} (the way into the box) in the daemon's unit to set up box mode here.`,
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
+  boxModeNoProviders: "Paseo's provider list could not be read, so box mode setup can't start here.",
+  boxModeUnknownProvider:
+    "A provider Paseo can start has an ID box mode's setup does not take, so it would run without the box: turn it off in Paseo to set up box mode here.",
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
 });
 export type SetupReason = keyof typeof SETUP_SENTENCES;
@@ -155,6 +159,11 @@ export const setupLineSchema = z.object({
   light: z.enum(SETUP_LIGHTS),
   reason: z.enum(SETUP_REASONS),
   closes: z.boolean(),
+  /**
+   * The box mode line only: the provider whose ID the setup does not take (`boxModeUnknownProvider`). Shown in the tab
+   * after the sentence, never in the report, which keeps to the fixed words.
+   */
+  provider: z.string().min(1).max(200).optional(),
 });
 export type SetupLine = z.output<typeof setupLineSchema>;
 

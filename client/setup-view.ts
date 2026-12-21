@@ -66,7 +66,10 @@ export function setupView(answer: Known<SetupResult>, building: boolean, setting
   const rows = lines.map((line): SetupRowView => ({
     key: line.check,
     title: SETUP_TITLES[line.check],
-    sentence: SETUP_SENTENCES[line.reason],
+    sentence:
+      line.provider === undefined
+        ? SETUP_SENTENCES[line.reason]
+        : `${SETUP_SENTENCES[line.reason]} ${BOX_TEXTS.setup.provider(line.provider)}`,
     pill: { tone: TONES[line.light], label: line.closes ? words.closes : SETUP_LIGHT_WORDS[line.light] },
     link: setupLink(line.check),
     build: line.check === "image" ? imageBuild(line.reason, building) : null,

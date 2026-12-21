@@ -14,7 +14,8 @@ import {
   BOX_MODE_SETUP_UNIT,
   BOX_MODE_STARTER_VAR,
 } from "../shared/setup-checklist";
-import type { BoxModeFacts, BoxModeMissing, KernelFacts, SetupUnitState } from "./setup-checklist";
+import type { BoxModeFacts, BoxModeMissing, KernelFacts, ProviderFact, SetupUnitState } from "./setup-checklist";
+import { providerFacts } from "./setup-facts";
 import type { PaseoCalls } from "./stop";
 
 /*
@@ -78,7 +79,12 @@ export interface PlanFacts {
   systemdRun: boolean;
   /** The box command the daemon names (`BoxCommand.program`), or null. */
   boxCommand: string | null;
+  /** Paseo's providers as the setup checklist reads them (`providerFacts`), or null when unread. */
+  providers: readonly ProviderFact[] | null;
 }
+
+/** A provider ID `setup.sh` takes for `--provider` (its own check of the ID's characters). */
+const SETUP_PROVIDER_ID = /^[A-Za-z0-9._-]+$/;
 
 /** An absolute path from the daemon's variable `name`, or null when it is not set or not absolute. */
 function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
@@ -91,7 +97,9 @@ function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
  * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the box command and the own files
  * are passed on when the daemon names them, as box mode's starter takes them.
  */
-export function setupPlan(facts: PlanFacts): { ok: true; argv: string[] } | { ok: false; missing: BoxModeMissing } {
+export function setupPlan(
+  facts: PlanFacts,
+): { ok: true; argv: string[] } | { ok: false; missing: BoxModeMissing; provider?: string } {
   const env = facts.daemonEnv;
   if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
   if (facts.unit === null) return { ok: false, missing: "unit" };
@@ -104,6 +112,12 @@ export function setupPlan(facts: PlanFacts): { ok: true; argv: string[] } | { ok
   if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
   const boxHomes = absolute(env, BOX_MODE_BOX_HOMES_VAR);
   if (boxHomes === null) return { ok: false, missing: "boxHomes" };
+  // Every provider Paseo can start goes behind the wrap: one without it would run as the boxes' user in the daemon's
+  // view, PASEO_HOME with every project's chats included.
+  if (facts.providers === null) return { ok: false, missing: "providers" };
+  const providers = [...new Set(facts.providers.filter((p) => p.enabled).map((p) => p.id))];
+  const unknown = providers.find((id) => !SETUP_PROVIDER_ID.test(id));
+  if (unknown !== undefined) return { ok: false, missing: "provider", provider: unknown };
 
   const setup = ["on", "--home", paseoHomeOf(env)];
   for (const root of roots.includes(boxHomes) ? roots : [...roots, boxHomes]) setup.push("--root", root);
@@ -118,6 +132,7 @@ export function setupPlan(facts: PlanFacts): { ok: true; argv: string[] } | { ok
     const path = absolute(env, OWN_FILES[file].variable);
     if (path !== null) setup.push(arg, path);
   }
+  for (const id of providers) setup.push("--provider", id);
   // No --collect: a failed setup's unit stays, so the line can say so until the next start resets it.
   const argv = ["--user", `--unit=${BOX_MODE_SETUP_UNIT}`, "--quiet"];
   // setup.sh looks for podman, node, systemctl and paseo on its PATH: the daemon's, not the user manager's.
@@ -174,7 +189,9 @@ export class BoxModeSetup {
       this.plan(paseo),
       this.unitState(),
     ]);
-    return { facts: { on: false, kernel, missing: plan.ok ? null : plan.missing, unit }, plan };
+    const missing = plan.ok ? null : plan.missing;
+    const provider = plan.ok ? null : (plan.provider ?? null);
+    return { facts: { on: false, kernel, missing, provider, unit }, plan };
   }
 
   /**
@@ -199,15 +216,19 @@ export class BoxModeSetup {
 
   private async plan(paseo: PaseoCalls) {
     const { daemonEnv } = this.options;
-    const [pluginFolder, paseoPath, unit, systemdRun] = await Promise.all([
+    const [pluginFolder, paseoPath, unit, systemdRun, providers] = await Promise.all([
       this.pluginFolder(paseo),
       onPath("paseo", daemonEnv),
       this.ownUnit(),
       onPath("systemd-run", daemonEnv).then((found) => found !== null),
+      paseo.providers.snapshot().then(
+        (snapshot) => providerFacts(snapshot.entries),
+        () => null,
+      ),
     ]);
     const program = this.options.command.program();
     const boxCommand = program.ok && program.way === "command" ? program.path : null;
-    return setupPlan({ daemonEnv, pluginFolder, paseo: paseoPath, unit, systemdRun, boxCommand });
+    return setupPlan({ daemonEnv, pluginFolder, paseo: paseoPath, unit, systemdRun, boxCommand, providers });
   }
 
   /** The folder Paseo loaded this plugin from (its config's `plugins`), when it holds the setup; else null. */

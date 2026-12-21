@@ -725,7 +725,9 @@ take it, without a step on the command line:
 - **Yellow with *Set Up Box Mode…*** while everything the setup needs is there. The button asks first (what box mode
   is, that Paseo restarts, how to go back), then starts `box-mode/setup.sh on`. While it runs the line says so; when
   it failed, the line says so and offers the button again.
-- **Yellow without a button** while a value the setup needs is missing; the sentence names it.
+- **Yellow without a button** while a value the setup needs is missing; the sentence names it. So too while a
+  provider Paseo can start has an ID the setup does not take (letters, digits and `. _ -` only); the line names that
+  provider. Turn it off in Paseo, or the setup would leave it without the wrap.
 
 The button's request carries nothing. Every argument comes from the daemon's environment, which you write into the
 daemon's unit, and from the daemon's own process, never from the plugin's settings:
@@ -740,6 +742,7 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup`, only when its main process is the daemon, or above it with only the daemon's own program (Node) between them: a daemon started from a shell inside another service (such as tmux) lies in that service's cgroup |
 | `--box-starter` | `AGENT_VAULT_BOX_STARTER` |
 | `--box-command`, `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements` | `AGENT_VAULT_BOX_COMMAND` and the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules), only when set |
+| `--provider` | each provider Paseo can start (enabled and not `unavailable`, as the checklist counts them), so none runs in box mode without the wrap: it would see `PASEO_HOME` with every project's chats |
 
 For example, in the daemon's unit:
 

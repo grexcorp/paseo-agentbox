@@ -2560,6 +2560,14 @@ test("the setup checklist: the box mode line has Set Up Box Mode while the daemo
   );
 });
 
+test("the setup checklist: the box mode line names the provider whose ID the setup does not take, after its sentence", () => {
+  const line: SetupLine = { ...setupLine("boxMode", "yellow", "boxModeUnknownProvider"), provider: "acp:my agent" };
+  const row = setupView(setupRead([line]), false).rows[0];
+  assert.equal(row?.sentence, `${SETUP_SENTENCES.boxModeUnknownProvider} ${BOX_TEXTS.setup.provider("acp:my agent")}`);
+  assert.match(row?.sentence ?? "", /acp:my agent/);
+  assert.equal(row?.setUpBoxMode, null);
+});
+
 test("the box mode dialog says what box mode is, that Paseo restarts, and links how to go back", () => {
   const B = BOX_TEXTS.setup.boxMode;
   const dialog = boxModeDialog();

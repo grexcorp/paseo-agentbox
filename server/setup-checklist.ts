@@ -65,14 +65,31 @@ export interface KernelFacts {
 
 /** The first value box mode's setup lacks on this host (`server/box-mode-setup.ts`, `setupPlan`). */
 export type BoxModeMissing =
-  "plugin" | "unit" | "runtimeDir" | "systemdRun" | "paseo" | "starter" | "roots" | "boxHomes";
+  | "plugin"
+  | "unit"
+  | "runtimeDir"
+  | "systemdRun"
+  | "paseo"
+  | "starter"
+  | "roots"
+  | "boxHomes"
+  | "providers"
+  | "provider";
 
 /** The setup's own unit: running, failed (and not yet reset), or neither. */
 export type SetupUnitState = "running" | "failed" | null;
 
 /** Box mode: on, or off with the kernel, what the setup lacks, and the state of its unit. */
 export type BoxModeFacts =
-  { on: true } | { on: false; kernel: KernelFacts; missing: BoxModeMissing | null; unit: SetupUnitState };
+  | { on: true }
+  | {
+      on: false;
+      kernel: KernelFacts;
+      missing: BoxModeMissing | null;
+      /** With `missing` "provider": the ID of the provider the setup does not take. */
+      provider: string | null;
+      unit: SetupUnitState;
+    };
 
 export interface SetupFacts {
   mode: HostMode;
@@ -188,6 +205,8 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
   starter: "boxModeNoStarter",
   roots: "boxModeNoRoots",
   boxHomes: "boxModeNoBoxHomes",
+  providers: "boxModeNoProviders",
+  provider: "boxModeUnknownProvider",
 });
 
 /**
@@ -259,6 +278,8 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
     setupLine("adminGroup", judgeAdminGroup(facts.groups), false),
   );
   if (builtIn) lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
-  lines.push(setupLine("boxMode", judgeBoxMode(facts.boxMode), false));
+  const boxMode = setupLine("boxMode", judgeBoxMode(facts.boxMode), false);
+  const unknown = !facts.boxMode.on && boxMode.reason === "boxModeUnknownProvider" ? facts.boxMode.provider : null;
+  lines.push(unknown === null ? boxMode : { ...boxMode, provider: unknown });
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
 }

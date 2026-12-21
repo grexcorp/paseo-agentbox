@@ -631,7 +631,9 @@ same rule read anew. The setup is `box-mode/setup.sh on` from the folder Paseo l
 `systemd-run --user` in the fixed unit `agent-vault-box-mode-setup.service`; every argument comes from the daemon's
 environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
 unit's main process is the daemon, or above it with only the daemon's own program between them), never from the
-plugin's settings or the request. The line itself only reads; a missing kernel feature makes it red, a missing value
+plugin's settings or the request. It passes `--provider` for every provider Paseo can start (enabled and not
+`unavailable`), and offers no button while one of them has an ID the setup does not take, naming it on the line. The
+line itself only reads; a missing kernel feature makes it red, a missing value
 yellow, each naming it, and neither closes a start.
 
 **Test:**
@@ -642,7 +644,9 @@ yellow, each naming it, and neither closes a start.
   in box mode the line is green, and the button starts nothing", "seam 1: while the setup runs the line says so and
   offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
   cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", "the daemon's unit
-  runs it only when its main process is the daemon or above it through the daemon's own program alone" in
+  runs it only when its main process is the daemon or above it through the daemon's own program alone", "seam 1: the
+  button passes --provider for every provider Paseo can start, none it reports unavailable or off", "seam 1: a
+  provider Paseo can start whose ID setup.sh does not take: no button, and the line names it" in
   `test/box-mode-from-app.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
   yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
