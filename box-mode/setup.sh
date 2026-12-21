@@ -305,9 +305,10 @@ STAT
 
   # The old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
   # runs other programs too (a process manager such as pm2 with apps of its own) is refused. A process in its cgroup
-  # counts as the daemon's when it, or a process above it in the cgroup, runs a file of Paseo's (its CLI, a terminal
-  # worker) or is the supervisor PASEO_HOME/paseo.pid names, while that one lies in the cgroup too (Paseo's supervisor
-  # and worker run under titles of their own, without a path; a paseo.pid of an earlier run may name anything).
+  # counts as the daemon's when it, or a process above it in the cgroup, runs a file of Paseo's CLI or server, is a
+  # terminal worker its record in PASEO_HOME names (terminal_worker below), or is the supervisor PASEO_HOME/paseo.pid
+  # names, while that one lies in the cgroup too (Paseo's supervisor and daemon worker run under titles of their own,
+  # without a path; a paseo.pid of an earlier run may name anything).
   # A process that left the daemon (a tmux server started in a terminal) is refused too: on would stop it.
   # BOX_MODE_SYS_ROOT (the tests') goes in front of /proc and /sys, as in checks.sh.
   proc=${BOX_MODE_SYS_ROOT:-}/proc
