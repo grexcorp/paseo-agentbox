@@ -305,21 +305,59 @@ test("block mode refuses the launch with an error's code or class, never its mes
   await stop();
 });
 
+/**
+ * A client whose session requests wait until the test lets them through (`release`), so a test holds Infisical's
+ * answer without a real delay: what it checks then depends on no machine's speed.
+ */
+function heldSessions() {
+  const gates: Array<() => void> = [];
+  let asked = 0;
+  class Held extends InfisicalClient {
+    override async createSession(input: Parameters<InfisicalClient["createSession"]>[0], signal?: AbortSignal) {
+      asked++;
+      await new Promise<void>((resolve) => gates.push(resolve));
+      return super.createSession(input, signal);
+    }
+  }
+  return {
+    createApi: (s: any) =>
+      new Held({
+        baseUrl: s.infisicalUrl,
+        projectId: s.projectId,
+        readCredentials: async () => ({ id: CLIENT_ID, secret: CLIENT_SECRET }),
+      }),
+    asked: () => asked,
+    /** Lets every session request held so far go on to Infisical. */
+    release: () => gates.splice(0).forEach((go) => go()),
+  };
+}
+
 test("slow Infisical: hook gives up after its budget, later starts reuse the late session", async () => {
-  const { h, stop } = start({ defaultServices: ["test-b"] }, { hookBudgetMs: 300 });
+  // The limit runs on the manual clock and Infisical's answer is held: the hook answers once the clock has passed its
+  // budget, while the session request still waits.
+  const { clock, advance } = manualClock();
+  const held = heldSessions();
+  const { h, stop } = start(
+    { defaultServices: ["test-b"] },
+    { hookBudgetMs: 300, time: clock, createApi: held.createApi },
+  );
+  let answered = false;
+  const opening = h.runHook("agent.open.before", { request: openIn() }).finally(() => (answered = true));
+  await until(() => held.asked() === 1, "the start asks for its session");
+  advance(299);
   await settle();
-  mock.delays = { "/api/v1/agent-vault/sessions": 600 };
-  const t0 = Date.now();
-  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
-  assert.ok(Date.now() - t0 < 550);
+  assert.equal(answered, false, "the start still runs within its budget");
+  advance(1);
+  await until(() => answered, "the start answers once its budget has passed");
+  assert.equal(sessionOf(await opening), undefined);
   const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.match(status.lastError.message, /did not answer/);
-  await settle(500);
-  mock.delays = {};
+  held.release();
+  await until(() => mock.sessions.length === 1, "the late session is made");
   const out = await h.runHook("agent.open.before", { request: openIn() });
-  assert.ok(out);
+  assert.ok(sessionOf(out));
   assert.equal(mock.sessions.length, 1, "the late session was kept and reused");
-  await stop();
+  await stopOnManualClock(stop, advance);
 });
 
 test("concurrent starts in one project share one fetch", async () => {
@@ -1385,22 +1423,30 @@ test("review: a session fetched while leftovers are listed is not revoked", asyn
 });
 
 test("review: renewal does not hold up a launch while the current session is valid", async () => {
+  // The wall clock moves by hand and the renewal's request is held: the launch must answer while it still waits.
   let now = Date.now();
   mock.now = () => now;
-  const { h, stop } = start({ defaultServices: ["test-b"] }, { time: wallAt(() => new Date(now)), hookBudgetMs: 300 });
-  await settle();
-  const first = await h.runHook("agent.open.before", { request: openIn() });
+  const manual = manualClock();
+  const time = { ...manual.clock, wall: () => new Date(now) };
+  const held = heldSessions();
+  const { h, stop } = start({ defaultServices: ["test-b"] }, { time, hookBudgetMs: 300, createApi: held.createApi });
+  const firstOpen = h.runHook("agent.open.before", { request: openIn() });
+  await until(() => held.asked() === 1, "the first start asks for its session");
+  held.release();
+  const first = await firstOpen;
   now += 13 * 3_600_000;
-  mock.delays = { "/api/v1/agent-vault/sessions": 1000 };
-  const t0 = Date.now();
-  const second = await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
-  assert.ok(Date.now() - t0 < 250, "returned without waiting for the renewal");
-  assert.deepEqual(second.env, first.env);
-  await settle(1200);
-  mock.delays = {};
+  let answered = false;
+  const secondOpen = h
+    .runHook("agent.open.before", { request: openIn({ agentId: "a2" }) })
+    .finally(() => (answered = true));
+  await until(() => held.asked() === 2, "the renewal asks for its session");
+  await until(() => answered, "the launch answers while the renewal waits");
+  assert.deepEqual((await secondOpen).env, first.env, "with the current session");
+  held.release();
+  await until(() => mock.sessions.length === 2, "the renewed session is made");
   const third = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
   assert.notEqual(third.env.AGENT_VAULT_PROXY, first.env.AGENT_VAULT_PROXY, "the renewed session is used next");
-  await stop();
+  await stopOnManualClock(stop, manual.advance);
 });
 
 test("review: a missing proxy URL does not block projects without services", async () => {

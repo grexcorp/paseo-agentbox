@@ -511,10 +511,8 @@ test("example: a panel revoke does not hold up launches in other projects", asyn
     w.run({ t: "revoke", project: "prj-c" }, 3);
     w.run({ t: "launch", kind: "agent", ws: "wsB1" }, 4);
     const launch = w.launches.at(-1)!;
-    await w.quiet();
-    await new Promise((r) => setTimeout(r, 100));
-    await w.quiet();
-    assert.notEqual(launch.end, null, "the launch in prj-b waited for prj-a");
+    // Waits for the launch itself, not for a fixed time: on a busy machine it may take longer than any such time.
+    await waitUntil(w, () => launch.end !== null).catch(() => assert.fail("the launch in prj-b waited for prj-a"));
     assert.ok(launch.env?.AGENT_VAULT_PROXY, "and got its session");
     pacer.release(CREATE_ANSWER);
     await settleManual(w);
