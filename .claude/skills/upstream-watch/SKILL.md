@@ -135,9 +135,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   mode: what a project names") relies on three facts of these files: every start of Claude Code and Codex, the
   draft listings, model lists and updates included, runs the `command` array as it stands with Paseo's arguments
   after it; a plugin's wrap goes before that array (`applyLaunchWrap`, `spawnProcess`), so the own starter finds the
-  guard as the command's first word; and Paseo's version check runs `<command> --version` alone. A start that
-  takes the provider's program from elsewhere, or a version check with more arguments, is a finding.
-  `command.run.before` reaches only worktree setup and teardown; the first `agent.open.before` wrap by plugin id stays, and a failed open
+  guard as the command's first word; and Paseo's version check is the command with `--version` as its last word,
+  which no other start without a hook ends with. Setup's own reading of the config (`commandOf` and
+  `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs`) relies on `defaultBinary` of each built-in provider, the
+  `{ mode: "replace", argv }` form and `mergeRuntimeSettings` (`override?.command ?? base?.command`). A start that
+  takes the provider's program from elsewhere, a start without a hook that ends with `--version`, or a change to
+  those three is a finding. `command.run.before`
+  reaches only worktree setup and teardown; the first `agent.open.before` wrap by plugin id stays, and a failed open
   tells no plugin. A new hook or setting that reaches one of them, or a new thing run on the host without a hook, is a
   finding. Box mode's git wrapper (`box-mode/bin/git`, docs/security.md "Box mode: Paseo's own Git") relies on two
   facts of the same files: Paseo starts `git` by name through the daemon's `PATH` (`spawnProcess("git", …)` in

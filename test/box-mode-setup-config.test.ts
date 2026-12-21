@@ -1,7 +1,7 @@
 // box-mode/setup-config.mjs, the part of box mode's setup (box-mode/setup.sh) that changes Paseo's config and the
-// plugin's settings: the guard goes before each provider's command (so a start without the plugin's hook runs nothing on
-// the host), agents lose two of Paseo's tools, and the credential files the settings name are copied into PASEO_HOME. Going back is setup.sh's: it puts back the whole
-// PASEO_HOME it copied (test/box-mode-setup.test.ts).
+// plugin's settings: the guard goes before each provider's command (so a start without the plugin's hook runs nothing
+// on the host), agents lose two of Paseo's tools, and the credential files the settings name are copied into
+// PASEO_HOME. Going back is setup.sh's: it puts back the whole PASEO_HOME it copied (test/box-mode-setup.test.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "setup-config.mjs");
 const TOOLS = ["start_workspace_script", "create_workspace"];
 /** The guard's path as setup.sh names it (its copy in LIB); setup-config.mjs takes it as it is. */
-const GUARD = "/home/user/.local/lib/paseo-box/box-mode/no-host-start";
+const GUARD = "/home/<user>/.local/lib/paseo-box/box-mode/no-host-start";
 
 interface Place {
   dir: string;

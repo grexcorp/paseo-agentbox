@@ -11,8 +11,8 @@
 //
 // The repositories are made by the host's git before they are handed to the box's uid, which stands for "the box
 // wrote them". Every program a project names writes a marker file `marker-<name>` into its project when it runs, and
-// one into `outside`; no marker means it never ran. Stand-ins for Claude Code and Codex lie on the daemon's PATH, as the
-// host's own installs would: started for anything but `--version` they write `marker-host-<name>` into `outside`.
+// one into `outside`; no marker means it never ran. Stand-ins for Claude Code and Codex lie on the daemon's PATH, as
+// the host's own installs would: started for anything but `--version` they write `marker-host-<name>` into `outside`.
 //   projects/svc     paseo.json: a service whose portScript is the project's own executable ./port.sh
 //   projects/interp  paseo.json: a service whose portScript is the shell, and a file named like the service
 //   projects/hooked  .claude/settings.json with hooks and an MCP server that would write markers

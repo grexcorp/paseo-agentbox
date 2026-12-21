@@ -20,7 +20,8 @@
 // they be turned on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The
 // credential files the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600),
 // which lies in PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host
-// user's files. A file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named twice counts once.
+// user's files. A file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named
+// twice counts once.
 // The credential copies go into <state>, a file of the host user's outside PASEO_HOME. With <state> there already it
 // changes nothing.
 // Every refusal prints one sentence on stderr and exits 78, before anything changed.
@@ -88,8 +89,8 @@ function writeJson(path, value) {
 }
 
 /**
- * The command provider `id` runs as Paseo reads the config (`agents.providers`): its own (an argv array, or the old form
- * `{ mode: "replace", argv }`), else that of the configured provider it extends (Paseo's `mergeRuntimeSettings`,
+ * The command provider `id` runs as Paseo reads the config (`agents.providers`): its own (an argv array, or the old
+ * form `{ mode: "replace", argv }`), else that of the configured provider it extends (Paseo's `mergeRuntimeSettings`,
  * `override?.command ?? base?.command`), else Paseo's default for the id the chain ends at. Undefined when none is
  * known, also for a loop of `extends`.
  */

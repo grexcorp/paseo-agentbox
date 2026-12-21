@@ -434,9 +434,9 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   provider's command with no hook ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)); unwrapped, Claude Code
   would read the project's `.claude/settings.json`, its hooks and MCP servers, Codex its configuration and skills,
   outside the box. Box mode's setup puts its guard `box-mode/no-host-start` before each provider's command
-  ([Setup](setup.md#box-mode-set-up-and-back), step 7): without the hook the guard starts nothing and runs only
-  `<program> --version`; behind the hook the own starter takes it off and the provider runs in the project's box
-  (invariants BM12 and BM22). So in box mode a draft shows no slash commands or controls from the provider, Claude
+  ([Setup](setup.md#box-mode-set-up-and-back), step 7): without the hook it starts nothing but Paseo's version
+  check, behind the hook the own starter takes it off and the provider runs in the project's box (invariants BM12
+  and BM22). So in box mode a draft shows no slash commands or controls from the provider, Claude
   Code's model list is Paseo's built-in one, and the Codex model list, the archive and import of Codex threads and
   the app's update of a provider (`claude update`, `codex update`) fail on the host: none of them reaches a box,
   and the boxes run the provider of their own image.

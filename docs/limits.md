@@ -80,8 +80,9 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
 - Draft agents. While the app lists the slash commands of an agent not yet started, Paseo starts Claude Code
   unwrapped in the project folder, and Claude Code reads the project's settings there. For Codex, listing the slash
   commands or the controls starts `codex app-server` unwrapped and has it read the project folder's configuration and
-  skills. In box mode box mode's guard before each provider's command starts none of them, and none of the
-  provider checks of the item before but `--version` (docs/security.md, "Box mode: what a project names").
+  skills. In box mode the guard box mode's setup puts before each provider's command starts none of them, and of the
+  provider checks of the item before only the version check (invariant BM12; docs/security.md, "Box mode: what a
+  project names").
 - Paseo's own Git. Paseo runs `git` in every project and worktree folder: at start, every 5 minutes, on file changes,
   a `fetch` every 3 minutes, and for commit, merge, pull, push, checkout, stash and worktree actions, which an agent
   can start too through Paseo's tools `create_workspace` and `archive_workspace`. Git reads the repository's own

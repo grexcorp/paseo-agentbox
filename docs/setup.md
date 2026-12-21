@@ -771,12 +771,12 @@ aside.
 6. copies the whole `PASEO_HOME` as it is into `~/.local/lib/paseo-box/state/home`, for `off`;
 7. changes Paseo's `config.json`: for each provider (`claude` and `codex` unless `--provider` names others)
    `agents.providers.<id>.command` gets box mode's guard `~/.local/lib/paseo-box/box-mode/no-host-start` before the
-   command the provider runs (its own, else that of the provider it extends, else Paseo's default `claude`, `codex`
-   or `opencode`; another provider without a command stops the setup before it changes anything). Paseo runs that
-   command without any plugin hook to list a draft agent's slash commands or controls, its models, a Codex thread
-   to archive or import, and the provider's update; the guard then starts nothing on the host and runs only `<program> --version`,
-   Paseo's check of the installed version. Behind the plugin's hook the own starter takes the guard off and runs the
-   provider in the project's box ([Security](security.md#box-mode-what-a-project-names)). Also
+   command the provider runs (its own, else that of the provider it extends, else Paseo's default as
+   `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs` names it; another provider without a command stops the setup
+   before it changes anything). Paseo runs that command without any plugin hook to list a draft agent's slash
+   commands or controls, its models, a Codex thread to archive or import, and the provider's update; the guard then
+   starts nothing on the host but Paseo's version check, and behind the plugin's hook the own starter takes it off
+   (invariant BM12, [Security](security.md#box-mode-what-a-project-names)). Also
    `agents.providers.<id>.paseoTools.enabled` becomes `false`, so its agents get none of Paseo's agent tools
    (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others reach every agent on the host), and
    `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so
