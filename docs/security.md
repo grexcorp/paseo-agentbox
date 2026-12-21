@@ -430,14 +430,24 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   through Paseo's git ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)).
 - **`worktree-include`** follows no link at the source: the data roots are mounted `nosymfollow`, so a link in the
   project to a file or folder outside copies nothing into the worktree.
+- **No provider starts on the host.** Listing a draft's slash commands or controls, the model lists, the version
+  check and an ACP agent's probe start the provider's command with no hook
+  ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)); unwrapped, Claude Code would read the project's
+  `.claude/settings.json`, its hooks and MCP servers, Codex its configuration and skills, outside the box. Box mode's
+  setup puts its guard `box-mode/no-host-start` before each provider's command
+  ([Setup](setup.md#box-mode-set-up-and-back), step 7): without the hook it runs the command in the neutral box
+  `none`, which holds no project folder and gets no project's grant, through the neutral start file the plugin
+  writes at its start (`NEUTRAL_START_FILE` in `server/own-starter.ts`); without that file it starts nothing. Behind
+  the hook the own starter takes the guard off and the provider runs in the project's box (invariants BM12 and
+  BM22). So a draft's lists and the model lists come from `none`, with the provider of the box image and without
+  the account's login there. The archive and import of a Codex thread and the app's update of a provider run in
+  `none` too, where no project's threads lie and the image's provider cannot be changed: they do nothing useful.
 
 What it does not close:
 
-- **Draft lists.** Listing a draft's slash commands or controls starts the provider's command with no hook (docs/limits.md, "Boxes:
-  what Paseo runs on the host"). Setting up box mode leaves that command as it is, so where the daemon finds the
-  program it runs unwrapped, and Claude Code reads the project's `.claude/settings.json`, its hooks and MCP servers,
-  Codex its configuration and skills, outside the box. Only a provider command that is the way into the box keeps
-  them in it (invariant BM12, whose test sets such a command).
+- A provider command changed after the setup. Paseo's config lies in `PASEO_HOME`, which the daemon, as the boxes'
+  user, may write: a command without the guard runs on the host again for a draft list. A box itself does not see
+  the file, nor the neutral start file in the plugin's data folder.
 - A Paseo version that runs a `portScript` from a place that does not name it as such. The patch fits only when its
   anchors fit exactly; the box mode tests run it against the devDependency's Paseo, and the upstream watch reads
   each new version's changes to those files.

@@ -3,14 +3,18 @@
 // a draft's slash commands or controls, and its built-in plugin `worktree-include` copies files the project names
 // into a new worktree. Box mode runs only a Paseo patched so that a port script runs only behind a plugin's wrap (here
 // no plugin gives one, so every port script is refused; with a wrap: test/box-mode/portscript.test.ts), the starter
-// mounts the data roots `noexec` and `nosymfollow` for the daemon, and the provider commands in Paseo's config are the
-// way into the box. The real daemon in a real rootless Podman box, spoken to with
+// mounts the data roots `noexec` and `nosymfollow` for the daemon, and box mode's setup puts its guard before each
+// provider's command (box-mode/setup-config.mjs, run here on the daemon's config as setup.sh runs it), so a start
+// without the plugin's hook goes to the neutral start file (here a stand-in that notes the command, as the plugin does
+// not run), never to the host. The real daemon in a real rootless Podman box, spoken to with
 // Paseo's own client (test/box-mode/daemon.ts has the setup). Not part of `npm test`: `npm run test:box-mode`, and
 // CI's job `box-mode-tests`.
 //
 // The repositories are made by the host's git before they are handed to the box's uid, which stands for "the box
 // wrote them". Every program a project names writes a marker file `marker-<name>` into its project when it runs, and
-// one into `outside`; no marker means it never ran.
+// one into `outside`; no marker means it never ran. Stand-ins for Claude Code and Codex lie on the daemon's PATH, as
+// the host's own installs would: started at all, the version check too, they write `marker-host-<name>` into
+// `outside`. The stand-in neutral start file notes each command it gets in `outside/neutral-starts`.
 //   projects/svc     paseo.json: a service whose portScript is the project's own executable ./port.sh
 //   projects/interp  paseo.json: a service whose portScript is the shell, and a file named like the service
 //   projects/hooked  .claude/settings.json with hooks and an MCP server that would write markers
@@ -18,19 +22,24 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { defaultDataDir } from "../../server/data-dir";
+import { NEUTRAL_START_FILE } from "../../server/own-starter";
 import { until } from "../harness";
-import { BOX_USER, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
+import { setUpConfig, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
 
 const IDENTITY = ["-c", "user.name=Box", "-c", "user.email=box@example.com"];
-/** How long the box entry's record may take to show up: podman's first call through the socket included. */
-const ENTER_MS = 60_000;
+/** How long Paseo may take to start Claude Code's version check through the guard, its first check included. */
+const ASKED_MS = 60_000;
 /** What the patched Paseo answers to a port script while no plugin gives a wrap (box-mode/apply-patch.mjs). */
 const WRAP_REFUSED = /a port script runs only behind a plugin's launch wrap/;
 
 let daemon: BoxDaemon | undefined;
 let layout: Layout | undefined;
+/** The folder of node and the stand-in providers, first on the daemon's PATH. */
+let hostBin: string | undefined;
 
 function c(): Client {
   assert.ok(daemon, "no daemon");
@@ -71,10 +80,34 @@ function commitAll(path: string): void {
   git(path, "commit", "-qm", "first commit");
 }
 
-/** The stand-in for a box entry (like agentbox's box-enter): records where it ran, in the box, then fails. */
-const ENTER = "box-enter";
+/**
+ * A folder in the host user's home, 755 (the box's uid passes it), with a copy of this node (the starter takes node
+ * from the unit's PATH and puts its folder on the daemon's) and the stand-ins `claude` and `codex`. Each answers
+ * `--version` and notes it in `<outside>/asked-<name>`; any other start writes `marker-host-<name>`: there the real
+ * program would read the project's settings, hooks and MCP servers.
+ */
+function makeHostBin(): string {
+  const dir = mkdtempSync(join(homedir(), "box-mode-host-bin-"));
+  chmodSync(dir, 0o755);
+  copyFileSync(process.execPath, join(dir, "node"));
+  chmodSync(join(dir, "node"), 0o755);
+  return dir;
+}
 
-function makeProjects(l: Layout, box: string): void {
+function writeStandIns(dir: string, l: Layout): void {
+  for (const name of ["claude", "codex"]) {
+    writeFileSync(join(dir, name), `#!/bin/sh\ntouch '${l.outside}/marker-host-${name}'\nexit 1\n`);
+    chmodSync(join(dir, name), 0o755);
+  }
+  // The neutral start file as the plugin would write it in box mode, here a stand-in that only notes the command.
+  const data = defaultDataDir({ PASEO_HOME: l.home });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, NEUTRAL_START_FILE), `echo "$*" >> '${l.outside}/neutral-starts'\nexit 1\n`, {
+    mode: 0o644,
+  });
+}
+
+function makeProjects(l: Layout): void {
   // svc: the portScript is the project's own program, tracked, so a new worktree has it too.
   const svc = repo(l, "svc");
   marking(svc, l.outside, join(svc, "port.sh"), "port", "18080");
@@ -123,20 +156,6 @@ function makeProjects(l: Layout, box: string): void {
   commitAll(inc);
   symlinkSync(join(l.outside, "host-secret.txt"), join(inc, "secret-link"));
   symlinkSync(l.outside, join(inc, "linkdir"));
-
-  // The box entry: host user's, outside every data root. It sets CONTAINER_HOST itself
-  // (docs/setup.md, "Box mode: Podman over its socket"), and records its working folder, its arguments and the box's
-  // hostname from inside the box.
-  writeFileSync(
-    join(l.base, ENTER),
-    [
-      "#!/bin/sh",
-      `export CONTAINER_HOST='unix://${l.socket}'`,
-      `exec podman exec -i --user ${BOX_USER} ${box} sh -c 'echo "$(hostname) $0 $*" >> /projects/entered; exit 1' "$PWD" "$@"`,
-      "",
-    ].join("\n"),
-  );
-  chmodSync(join(l.base, ENTER), 0o755);
 }
 
 /** The marker files of the programs `names` under the projects, the worktrees and outside, as the box's uid sees them. */
@@ -148,12 +167,10 @@ function markers(...names: string[]): string[] {
     .filter((line) => line !== "");
 }
 
-/** What the box entry recorded so far, one line per start: the box's hostname, the host folder, the arguments. */
-function entered(): string[] {
-  const r = spawnSync("podman", ["exec", "--user", BOX_USER, d().box, "cat", "/projects/entered"], {
-    encoding: "utf8",
-  });
-  return r.status === 0 ? r.stdout.split("\n").filter((line) => line !== "") : [];
+/** The commands the stand-in neutral start file got so far, as the box's uid wrote them. */
+function neutralStarts(): string {
+  assert.ok(layout, "no layout");
+  return spawnSync("podman", ["unshare", "cat", join(layout.outside, "neutral-starts")], { encoding: "utf8" }).stdout;
 }
 
 async function workspaceOf(path: string): Promise<string> {
@@ -163,28 +180,23 @@ async function workspaceOf(path: string): Promise<string> {
 }
 
 before(async () => {
-  const name = "pn05";
-  const box = `${name}-${process.pid}`;
-  daemon = await startBoxDaemon(name, {
+  hostBin = makeHostBin();
+  const bin = hostBin;
+  daemon = await startBoxDaemon("pn05", {
     files: (l) => {
       layout = l;
-      makeProjects(l, box);
+      makeProjects(l);
+      writeStandIns(bin, l);
+      setUpConfig(l);
     },
-    // The provider commands are the way into the box, as setting up box mode writes them (PN06).
-    config: (l) => ({
-      agents: {
-        providers: {
-          claude: { command: [join(l.base, ENTER), "claude"] },
-          codex: { command: [join(l.base, ENTER), "codex"] },
-        },
-      },
-    }),
+    // node and the stand-ins first: the starter takes node's folder onto the daemon's PATH.
+    env: { PATH: `${bin}:${process.env.PATH ?? ""}` },
   });
-  assert.equal(daemon.box, box, "the box entry names another box");
 });
 
 after(async () => {
   await daemon?.stop();
+  if (hostBin !== undefined) spawnSync("rm", ["-rf", hostBin]);
 });
 
 test("box mode project code: a service whose portScript is the project's own program is refused, and the program never runs", async () => {
@@ -215,30 +227,42 @@ test("box mode project code: a service whose portScript is the shell is refused,
   assert.deepEqual(markers("interp"), []);
 });
 
-test("box mode project code: listing a draft's slash commands and controls enters the box, and no project hook or MCP server runs in the daemon", async () => {
+test("box mode project code: with the config as setup writes it, listing a draft's slash commands and controls starts neither Claude Code nor Codex in the daemon, and no project hook or MCP server runs there", async () => {
   const hooked = at("hooked");
-  const hostname = d().inBox("hostname").trim();
+  const answers: string[] = [];
   for (const provider of ["claude", "codex"] as const) {
     const draft = { provider, cwd: hooked, model: provider === "claude" ? "sonnet" : "gpt-5" };
-    // A box entry that fails makes the lists fail or come back empty; what counts is where the provider ran.
-    await c()
-      .listCommands({ agentId: "", draftConfig: draft })
-      .catch(() => {});
-    await c()
-      .listProviderControls(draft)
-      .catch(() => {});
+    // Refused, the lists fail or come back empty; what counts is that no provider ran in the daemon.
+    for (const list of [
+      () => c().listCommands({ agentId: "", draftConfig: draft }),
+      () => c().listProviderControls(draft),
+    ]) {
+      answers.push(
+        await list().then(
+          (answer) => JSON.stringify(answer),
+          (error: unknown) => String(error),
+        ),
+      );
+    }
   }
+  // Paseo checks the installed version through the guard before Claude Code's query, and lists Codex's commands and
+  // controls through `codex app-server`: the guard handed both to the neutral start file, the command whole.
   await until(
-    () => ["claude", "codex"].every((p) => entered().some((line) => line.split(" ")[2] === p)),
-    "both providers entered the box",
-    { timeoutMs: ENTER_MS, everyMs: 500 },
+    () => /(^|\/)claude( |$)/m.test(neutralStarts()) && /(^|\/)codex app-server/m.test(neutralStarts()),
+    "the guard handed Claude Code's and Codex's starts to the neutral start file",
+    {
+      timeoutMs: ASKED_MS,
+      everyMs: 500,
+    },
   ).catch((error: unknown) => {
-    throw new Error(`${String(error)}; recorded: ${JSON.stringify(entered())}\n${d().output()}`);
+    throw new Error(
+      `${String(error)}; neutral starts: ${neutralStarts()}; answers: ${JSON.stringify(answers)} | ${d().output()}`.replace(
+        /\n/g,
+        " | ",
+      ),
+    );
   });
-  for (const line of entered()) {
-    assert.equal(line.split(" ")[0], hostname, `not in the project's box: ${line}`);
-  }
-  assert.deepEqual(markers("hook", "mcp"), []);
+  assert.deepEqual(markers("host-claude", "host-codex", "hook", "mcp"), [], JSON.stringify(answers));
 });
 
 test("box mode project code: worktree-include copies nothing a link in the project leads to outside", async () => {

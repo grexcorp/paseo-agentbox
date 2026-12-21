@@ -1,0 +1,17 @@
+#!/bin/sh
+# Box mode's guard before each provider's command (setup-config.mjs puts it there; docs/security.md, "Box mode: what a
+# project names"). Paseo runs a provider's command without any plugin hook to list a draft agent's slash commands or
+# controls, to read its models, to check its version, to probe an ACP agent, to archive or import a Codex thread and to
+# update the provider; Claude Code and Codex would then read the project's settings, hooks, MCP servers, configuration
+# and skills on the host, outside every box. The guard starts each such command in the neutral box `none` instead,
+# which holds no project folder: through the plugin's neutral start file in its data folder (NEUTRAL_START_FILE in
+# server/own-starter.ts, which the plugin writes in box mode), which runs the plugin's own starter with its arguments
+# for `none`. Behind the plugin's hook the own starter takes this file off the command (server/own-starter.ts), so the
+# project's box runs the provider itself.
+#
+# Usage: no-host-start <program> [args...]. Without PASEO_HOME, without a command or without the neutral start file it
+# prints one sentence on stderr, exits 78 and starts nothing.
+start="${PASEO_HOME:+$PASEO_HOME/plugin-data/agentbox/neutral-start.sh}"
+if [ -n "$start" ] && [ "$#" -ge 1 ] && [ -f "$start" ]; then exec /bin/sh "$start" "$@"; fi
+printf '%s\n' "Agentbox: in box mode a provider starts without the plugin's hook only in the neutral box, and the plugin has not set that up yet; nothing was started." >&2
+exit 78

@@ -40,11 +40,11 @@ import { BADGE_VARIABLE } from "./switchboard/keys";
  *    mark's. A creation that failed, or whose job is gone, or a wait past the limit starts nothing.
  * 2. `podman start` of the box (nothing when it runs); a box that does not start, or whose image is missing, starts
  *    nothing.
- * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command in the box as its user, in the
- *    request's working folder, with only the named variables its environment holds (a named `TZ` it lacks: the
- *    host's zone), each taken by Podman from the starter's environment (the value never stands in an argument). `-t`
- *    only when its own input is a terminal. The shell in the box notes its pid in `/tmp/agentbox-session-<id>` and
- *    then becomes the command.
+ * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
+ *    before it, `HOST_GUARD_FILE`) in the box as its user, in the request's working folder, with only the named
+ *    variables its environment holds (a named `TZ` it lacks: the host's zone), each taken by Podman from the
+ *    starter's environment (the value never stands in an argument). `-t` only when its own input is a terminal. The
+ *    shell in the box notes its pid in `/tmp/agentbox-session-<id>` and then becomes the command.
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
  *    (TERM to its process group, KILL after a grace) and exits with the session's code. Its session file goes on
  *    every exit. A watcher of its own (a shell in a session of its own, reading a pipe only the starter holds) ends the
@@ -56,6 +56,27 @@ import { BADGE_VARIABLE } from "./switchboard/keys";
 
 /** The starter's file in the plugin's data folder. */
 export const OWN_STARTER_FILE = "own-starter.mjs";
+
+/**
+ * Box mode's guard in `box-mode/`, which its setup puts before each provider's command so a start without the hook
+ * runs nothing on the host. The starter takes a first word that names a file of this name off the command.
+ */
+export const HOST_GUARD_FILE = "no-host-start";
+
+/**
+ * The neutral start file in the plugin's data folder, written in box mode (`OwnStarter.writeNeutralStart`): a shell
+ * script that runs the own starter with its arguments for the neutral box (`NO_BOX`), then the command it is given.
+ * Box mode's guard runs it for every start Paseo makes without the hook (box-mode/no-host-start, which names the file
+ * below `$PASEO_HOME/plugin-data/agentbox`, the plugin's data folder in box mode), so such a start runs in `none`,
+ * which holds no project folder, never on the host.
+ */
+export const NEUTRAL_START_FILE = "neutral-start.sh";
+
+/** The neutral start file's text for `wrap` (`ownStarterWrap`): each word single-quoted, then the given command. Pure. */
+export function neutralStartScript(wrap: PluginLaunchWrap): string {
+  const quoted = wrap.map((word) => `'${word.replaceAll("'", `'\\''`)}'`);
+  return `# Written by the Agentbox plugin (NEUTRAL_START_FILE in server/own-starter.ts); run by box mode's guard.\nexec ${quoted.join(" ")} "$@"\n`;
+}
 
 /**
  * The variables a start in a built-in box gets by name, when the request's environment has them: what `grant` sets
@@ -205,6 +226,7 @@ const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const HOST_GUARD = ${JSON.stringify(`/${HOST_GUARD_FILE}`)};
 
 let leave = () => {};
 function fail(key, code = 1) {
@@ -234,6 +256,9 @@ function parse(argv) {
     else return null;
   }
   options.command = argv.slice(i + 1);
+  // Box mode's guard before the provider's command (box-mode/no-host-start) is for starts without the hook; here the
+  // box runs the provider itself.
+  if (options.command.length > 0 && options.command[0].endsWith(HOST_GUARD)) options.command.shift();
   const { podman, container, state, workdir, transcripts, command } = options;
   if (i >= argv.length || command.length === 0) return null;
   if (!podman || !state || !workdir || !container || !CONTAINER.test(container))
@@ -487,6 +512,48 @@ export interface OwnStarterOptions {
 /** Prepares the own starter's wrap of a start in built-in mode (`LaunchWrap`, server/launch-wrap.ts). */
 export class OwnStarter {
   constructor(private readonly options: OwnStarterOptions) {}
+
+  /** The `keepNeutral` under way, joined by the next call. */
+  private neutral: Promise<void> | null = null;
+  /** Whether the last `writeNeutralStart` ended written. */
+  private neutralWritten = false;
+
+  /**
+   * In box mode, at the plugin's start and at each upkeep tick: `writeNeutralStart` again when the last one did not
+   * end written, or the neutral box is missing now (no record, or its creation marked missing: deleted in the Boxes
+   * tab, or a creation that failed), so the starts without a hook find it again; otherwise nothing. One at a time: a
+   * call while one runs joins it. Throws as `writeNeutralStart` does.
+   */
+  keepNeutral(): Promise<void> {
+    this.neutral ??= (async () => {
+      if (this.neutralWritten) {
+        const record = await this.options.boxes.recordOf(NO_BOX);
+        if (record !== null && (await creationMark(boxStateFolder(this.options.data, NO_BOX))) !== "missing") return;
+      }
+      this.neutralWritten = false;
+      await this.writeNeutralStart();
+      this.neutralWritten = true;
+    })().finally(() => {
+      this.neutral = null;
+    });
+    return this.neutral;
+  }
+
+  /**
+   * In box mode, at the plugin's start: prepares a start without a project (into the neutral box `NO_BOX`, in its home,
+   * which starts its creation when it is missing, `prepare`) and writes its wrap, with the variables a start without
+   * the hook may name (`wrapEnvNames` of none), as the neutral start file (`NEUTRAL_START_FILE`). Box mode's guard runs
+   * that file for every start Paseo makes without the hook. Throws as `prepare` does; the file stays as it was then.
+   */
+  async writeNeutralStart(): Promise<void> {
+    const finish = await this.prepare("neutral start", {
+      cwd: BOX_HOME,
+      project: () => Promise.resolve(null),
+      projects: () => Promise.resolve([]),
+    });
+    const { data } = this.options;
+    await data.write(join(data.dir, NEUTRAL_START_FILE), neutralStartScript(finish({})), 0o600);
+  }
 
   /**
    * Everything of the wrap but the variables, checked now: the start's project and its box, its working folder inside

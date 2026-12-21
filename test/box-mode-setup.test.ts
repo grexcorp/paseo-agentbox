@@ -19,6 +19,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -194,9 +195,11 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
     "paseo-cli.sh",
     "paseo-cli-ns.sh",
     "bin/git",
+    "no-host-start",
   ]) {
     assert.ok(existsSync(join(lib, "box-mode", file)), file);
   }
+  assert.equal(statSync(join(lib, "box-mode", "no-host-start")).mode & 0o777, 0o755, "the guard runs for the daemon");
   assert.ok(existsSync(join(lib, "server", "program-check.ts")));
   // The rule the starter checks --preview-base with (B91), laid out as in the plugin beside box-mode/.
   assert.equal(
@@ -229,7 +232,8 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
   }
   const providers = JSON.parse(config(m)).agents.providers;
   for (const id of ["claude", "codex"]) {
-    assert.equal(providers[id].command, undefined, id);
+    // The guard from the copy in LIB before Paseo's default command: a start without the plugin's hook runs nothing.
+    assert.deepEqual(providers[id].command, [join(lib, "box-mode", "no-host-start"), id], id);
     assert.equal(providers[id].paseoTools.enabled, false, id);
   }
   // The order of what changes the running host.

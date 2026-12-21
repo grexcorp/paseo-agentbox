@@ -36,7 +36,7 @@ import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { PREVIEW_BASE_VAR, previewBaseIn } from "./podman-boxes";
+import { boxHomesFolder, PREVIEW_BASE_VAR, previewBaseIn } from "./podman-boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
@@ -301,17 +301,32 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
   // The own starter of the built-in boxes, while Podman is on the daemon's PATH; decides the wrap of every start of the
   // launch hooks.
-  const launchWrap = new LaunchWrap({
+  const ownStarter = new OwnStarter({
+    data,
     daemonEnv,
+    boxes: builtInBoxes,
+    create: (name, projectId, projects) => boxActions.ensure(name, projectId, projects),
     log,
-    ownStarter: new OwnStarter({
-      data,
-      daemonEnv,
-      boxes: builtInBoxes,
-      create: (name, projectId, projects) => boxActions.ensure(name, projectId, projects),
-      log,
-    }),
   });
+  const launchWrap = new LaunchWrap({ daemonEnv, log, ownStarter });
+  // In box mode, Paseo's starts without a hook go through box mode's guard into the neutral box (box-mode/no-host-start):
+  // its start file and the box itself come now, as early as the plugin can, and again at each upkeep tick while they are
+  // not there. A start without a hook that comes before them (Paseo's model lists at the daemon's start may) is refused
+  // by the guard, and Paseo's provider entry shows an error until its next refresh. A write that throws logs one line per
+  // failing spell; a creation of `none` that fails in its job logs as every box action does, at each tick it is tried.
+  const inBoxMode = boxHomesFolder(daemonEnv) !== null;
+  let neutralFailed = false;
+  const keepNeutral = () =>
+    void ownStarter.keepNeutral().then(
+      () => {
+        neutralFailed = false;
+      },
+      (error: unknown) => {
+        if (!neutralFailed) log(logLine`the neutral start file was not written: ${failure(error)}`);
+        neutralFailed = true;
+      },
+    );
+  if (inBoxMode) keepNeutral();
   // The box mode line of the setup checklist and its one action, the setup (docs/setup.md, "Box mode: set up from the
   // app"): arguments from the daemon's environment and its own process only.
   const boxMode = new BoxModeSetup({
@@ -1287,6 +1302,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     refreshCaIfDue(connection?.settings ?? null);
     void manager.flushRevokeQueue().catch(() => undefined);
     leftovers.tick();
+    if (inBoxMode) keepNeutral();
   });
 
   /**

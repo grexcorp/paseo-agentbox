@@ -24,6 +24,13 @@ from the old package to the new one, and the new plugin reads none of the old se
 
 ### Changed
 
+- Box mode: Claude Code and Codex no longer run on the host while the app lists a draft agent's slash commands or
+  controls, its models or the provider's version. There they read the project's settings, hooks and MCP servers, or
+  its configuration and skills, outside every box. Box mode's setup now puts a guard before each provider's command
+  (`box-mode/no-host-start`): a start without the plugin's hook runs in the neutral box `none`, which holds no
+  project folder and which the plugin creates at its start, and the own starter takes the guard off in the project's
+  box. The draft lists and model lists come from `none`, without the account's login. A host set up before: run
+  `setup.sh off`, then `on` again (invariants BM12 and BM22).
 - Box mode: the daemon gets a temporary folder of its own (`TMPDIR=/tmp/pb-<host uid>-<boxes' uid>`). Before, with a
   `PASEO_HOME` too long for the terminal worker's socket, every terminal and port script failed when the host user
   had the uid the daemon has in the namespace and a Paseo of the host user had made `/tmp/paseo-<uid>` first

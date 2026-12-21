@@ -12,8 +12,9 @@
 # ~/.local/bin), patches Paseo (apply-patch.mjs, keeping the files as they were), writes the user units (the daemon's
 # starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
 # unit, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
-# starts box mode. The plugin's own starter wraps every start in its project's built-in box, so no provider's command
-# is wrapped. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
+# starts box mode. The plugin's own starter wraps every start in its project's built-in box; each provider's command
+# gets box mode's guard before it (no-host-start in LIB), so a start Paseo makes without the plugin's hook runs in the
+# neutral box, never on the host. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
 # off undoes every step `on` took, as far as it got: the new units go, PASEO_HOME is the host user's again, config and
 # settings are put back, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
 # starts. Run again, it says so and changes nothing.
@@ -519,7 +520,9 @@ STAT
     done
   done
   # Paseo's config and the plugin's settings as `on` will read them, and the folder Paseo makes worktrees in.
-  worktrees=$("$node" "$here/setup-config.mjs" check --home "$home")
+  # shellcheck disable=SC2086
+  worktrees=$("$node" "$here/setup-config.mjs" check --home "$home" \
+    $(for id in $providers; do printf ' --provider %s' "$id"; done))
   # Without worktrees.root Paseo makes worktrees in PASEO_HOME, which `off` moves aside: the worktrees, also those made
   # in box mode, must lie outside it, also not through a second path: the path with every link resolved (a link on the
   # way may lead into a folder in PASEO_HOME), then device and inode (a bind mount) from the folder, or the first one
@@ -650,7 +653,7 @@ STAT
   step="change Paseo's config and the plugin's settings"
   # shellcheck disable=SC2086
   "$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" \
-    --creds "$home/box-mode-credentials" \
+    --creds "$home/box-mode-credentials" --guard "$lib/box-mode/no-host-start" \
     $(for id in $providers; do printf ' --provider %s' "$id"; done)
 
   step="hand PASEO_HOME to the boxes' user"

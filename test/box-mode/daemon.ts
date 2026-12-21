@@ -26,6 +26,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
+import { HOST_GUARD_FILE } from "../../server/own-starter";
 import { BOX_HOME } from "../../server/podman-boxes";
 import { until } from "../harness";
 
@@ -39,7 +40,8 @@ const ROOT = join(import.meta.dirname, "..", "..");
 const moved = process.env.BOX_MODE_MOVED
   ? (JSON.parse(readFileSync(process.env.BOX_MODE_MOVED, "utf8")) as { lib: string; paseo: string; socket: string })
   : undefined;
-const BOX_MODE = moved?.lib ?? join(ROOT, "box-mode");
+/** box-mode/ of the checkout, or after CI's move its copy in LIB. */
+export const BOX_MODE = moved?.lib ?? join(ROOT, "box-mode");
 export const STARTER = join(BOX_MODE, "paseo-daemon.sh");
 /** The host user's `paseo` in a terminal in box mode (PN04). */
 export const CLI_WRAPPER = join(BOX_MODE, "paseo-cli.sh");
@@ -139,6 +141,27 @@ export interface Layout {
   home: string;
   /** The Podman socket the starter is given: in `base`, or after CI's move the one of box mode's setup. */
   socket: string;
+}
+
+/**
+ * Paseo's config in `l.home` changed as `setup.sh on` changes it: setup-config.mjs from box mode's folder, with its
+ * guard (box-mode/no-host-start) before each provider's command; `providers` as setup.sh's `--provider`, claude and
+ * codex when none. For `Setup.files`, which runs once the config is written.
+ */
+export function setUpConfig(l: Layout, providers: readonly string[] = []): void {
+  sh(process.execPath, [
+    join(BOX_MODE, "setup-config.mjs"),
+    "on",
+    "--home",
+    l.home,
+    "--state",
+    join(l.base, "setup-config-state.json"),
+    "--creds",
+    join(l.home, "box-mode-credentials"),
+    "--guard",
+    join(BOX_MODE, HOST_GUARD_FILE),
+    ...providers.flatMap((id) => ["--provider", id]),
+  ]);
 }
 
 export interface Setup {
