@@ -244,7 +244,7 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
       port: PREVIEW_PORTS.first + ((process.pid + 1) % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),
       preview: false,
       seccomp,
-      image: IMAGE,
+      image: BOX_IMAGE,
     }),
     LIMITS,
   );
