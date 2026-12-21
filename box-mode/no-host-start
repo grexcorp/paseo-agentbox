@@ -6,10 +6,12 @@
 # Behind the plugin's hook the own starter takes this file off the command (server/own-starter.ts), so the box runs the
 # provider itself.
 #
-# Usage: no-host-start <program> [args...]. Only `<program> --version`, Paseo's check of the installed version, runs
-# (on the host, as before box mode). Anything else prints one sentence on stderr, exits 78 and starts nothing.
-if [ "$#" -eq 2 ] && [ "$2" = --version ]; then
-  exec "$1" --version
+# Usage: no-host-start <program> [args...]. Only Paseo's check of the installed version runs (on the host, as before
+# box mode): the command with `--version` as its last word, after the command's own arguments from Paseo's config.
+# A project adds no word to the command. Anything else prints one sentence on stderr, exits 78 and starts nothing.
+if [ "$#" -ge 2 ]; then
+  for last; do :; done
+  if [ "$last" = --version ]; then exec "$@"; fi
 fi
 printf '%s\n' "Agentbox: in box mode a provider starts only in a project's box, behind the plugin's hook; nothing was started on the host." >&2
 exit 78

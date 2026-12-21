@@ -28,6 +28,7 @@ test("host guard: every start but the version check prints its sentence, exits 7
     [program],
     [program, "--output-format", "stream-json"],
     [program, "--version", "--settings", "x"],
+    ["--version"],
     [program, "app-server"],
     [],
   ]) {
@@ -42,10 +43,15 @@ test("host guard: every start but the version check prints its sentence, exits 7
   assert.equal(existsSync(ran), false, "the provider never ran");
 });
 
-test("host guard: `<program> --version` runs the program with that one argument and hands on its answer", () => {
+test("host guard: a command with `--version` as its last word runs as it is and hands on its answer, also with the command's own arguments before it", () => {
   const { program, ran } = provider();
-  const r = spawnSync(GUARD, [program, "--version"], { encoding: "utf8", timeout: 10_000 });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, "2.1.0 (Claude Code)\n");
-  assert.equal(readFileSync(ran, "utf8"), "--version\n");
+  for (const args of [
+    [program, "--version"],
+    [program, "--profile", "work", "--version"],
+  ]) {
+    const r = spawnSync(GUARD, args, { encoding: "utf8", timeout: 10_000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, "2.1.0 (Claude Code)\n");
+  }
+  assert.equal(readFileSync(ran, "utf8"), "--version\n--profile work --version\n");
 });

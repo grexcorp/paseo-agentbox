@@ -219,18 +219,18 @@ port script runs there and its port reaches the service; worktrees are made, arc
 
 With Paseo's config as box mode's setup writes it (setup-config.mjs, no provider command of the test's own), listing a
 draft agent's slash commands or controls starts neither Claude Code nor Codex in the daemon, and no hook or MCP
-server of the project's `.claude/settings.json` or `.mcp.json` runs there: the guard before the provider's command
-(`box-mode/no-host-start`) starts nothing without the plugin's hook and runs only `<program> --version`. Behind the
-hook the own starter takes the guard off, so the provider runs in the box.
+server of the project's `.claude/settings.json` or `.mcp.json` runs there. The guard before the provider's command
+(`box-mode/no-host-start`) starts nothing without the plugin's hook; only Paseo's version check runs (the command with
+`--version` as its last word). Behind the hook the own starter takes the guard off, so the provider runs in the box.
 
 **Test:**
 
 - "box mode project code: with the config as setup writes it, listing a draft's slash commands and controls starts
   neither Claude Code nor Codex in the daemon, and no project hook or MCP server runs there" in
   `test/box-mode/project-code.test.ts`
-- "host guard: every start but the version check prints its sentence, exits 78 and starts nothing", "host guard:
-  `<program> --version` runs the program with that one argument and hands on its answer" in
-  `test/box-mode-host-guard.test.ts`
+- "host guard: every start but the version check prints its sentence, exits 78 and starts nothing", "host guard: a
+  command with `--version` as its last word runs as it is and hands on its answer, also with the command's own
+  arguments before it" in `test/box-mode-host-guard.test.ts`
 - "OS3: a command that starts with box mode's guard runs in the box without it; the guard alone starts nothing" in
   `test/own-starter.test.ts`
 
@@ -459,10 +459,11 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
 
 ### BM22
 
-Box mode's setup puts its guard (`no-host-start` in LIB) before each provider's command: its own, else that of the
-provider it extends, else Paseo's default (claude, codex, opencode; another provider without a command stops the setup
-before anything changes, `check` too), never a second time (BM12). The plugin's own starter wraps every start (the
-plugin's setup checklist, not the starter, closes every start while a provider has Paseo's agent tools on). It turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
+Box mode's setup puts its guard (`no-host-start` in LIB, BM12) before each provider's command: its own, else that of
+the provider it extends, else Paseo's default as `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs` names it (another
+provider without a command stops the setup before anything changes, `check` too), never a second time. The plugin's
+own starter wraps every start (the plugin's setup checklist, not the starter, closes every start while a provider has
+Paseo's agent tools on). It turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
 `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`), so Paseo's MCP server lists none to an
 agent; it copies the credential files the
 plugin's settings name into `PASEO_HOME` (0600) and names the copies, except a file in `PASEO_HOME` already. Going back puts the whole
