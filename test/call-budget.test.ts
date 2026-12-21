@@ -137,6 +137,17 @@ interface Options {
  * `options.answer` says. The plugin's clock (`clock`), on which every time of the plugin runs (the request budget, the
  * hook bounds, the Claude accounts' waits), moves only when the test advances it.
  */
+/**
+ * One start that reads Podman and the image for the setup checklist (`HOST_FACTS_MS` keeps that read), so a start the
+ * test measures after it waits on no Podman run: the stand-in runs in real time, and moving the plugin's clock past the
+ * start's budget while it runs would refuse the start.
+ */
+async function podmanRead(run: ReturnType<typeof start>): Promise<void> {
+  await run.h.runHook("command.run.before", {
+    request: { workspaceId: "ws-a", cwd: "/projects/prj-a", purpose: "setup", command: "true", env: {} },
+  });
+}
+
 function start(t: TestContext, options: Options = {}) {
   const h = createHarness(
     options.vault === false
@@ -481,12 +492,19 @@ test("RB2: an agent's open decides its Claude account within a bound below the o
   // The Claude accounts' settings are never read; no vault is set up, so only the account is decided.
   const run = start(t, { vault: false, claudeReadHangs: true });
   const { h, clock } = run;
+  // The setup check reads Paseo's providers first (S5 11); the account decision, which reads its settings, after it.
+  // The read may begin at the start before (a store's read hangs once for all who wait on it).
+  const reads = run.claudeReads();
+  await podmanRead(run);
   const mark = clock.mark();
+  // The open's own bound and its hook's time are as long as the decision's bound (`boundMs` is the larger of the two),
+  // so the decision's bound is the third of that length. It comes only after the setup check and the wrap, which wait
+  // on the plugin's clock too: the clock moves only once they have passed.
+  const bounds = () => clock.dueIn().filter((ms) => ms === OPEN_ACCOUNT_MS).length;
+  const before = bounds();
+  const bound = () => bounds() >= before + 3;
   const opened = watched(h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }));
   const share = shareSince(run, mark);
-  const bound = () => clock.dueIn().includes(OPEN_ACCOUNT_MS);
-  // The setup check reads Paseo's providers first (S5 11); the account decision, which reads its settings, after it.
-  const reads = run.claudeReads();
   await until(
     () => opened.done || (run.claudeReads() > reads && bound()),
     "the open answers, or its account decision has a bound",
@@ -951,7 +969,9 @@ test("RB3: a check of one Claude account answers within the request budget while
   await h.rpc("agentbox.claude.check", {});
   for (const [i, id] of agents.entries()) {
     const workspaceId = `ws${i + 1}`;
-    await h.runHook("agent.open.before", { request: openRequest({ agentId: id, workspaceId, provider: "claude" }) });
+    await h.runHook("agent.open.before", {
+      request: openRequest({ agentId: id, workspaceId, provider: "claude", cwd: `/projects/p${i + 1}` }),
+    });
     await h.runHook("agent.turn.after", { ...ANY_HOOK, agent: { ...ANY_HOOK.agent, id, workspaceId } });
   }
   const waiting = (await h.rpc("agentbox.claude.status", {})).waiting.map((w: { agentId: string }) => w.agentId);
