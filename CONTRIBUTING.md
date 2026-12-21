@@ -244,7 +244,7 @@ one class meet in a line only when they change the same sentence.
   in `client/clock.ts`, `inTime` in `shared/claude-texts.ts`, and C9's test of `server/` and `shared/`.
 - [unbounded-client-keys](docs/classes/unbounded-client-keys.md): bookkeeping keyed by client input without a bound;
   enforced by the caps where an entry is added (`trim` in `server/box-actions.ts`, `canAddGroup` in
-  `shared/box-groups.ts`); B20, B21, G1 to G4.
+  `shared/box-groups.ts`); B20, G1 to G4.
 - [more-than-linear-work](docs/classes/more-than-linear-work.md): more than linear work on text or lists from outside;
   enforced by `shared/outside-text.ts`, `firstBy` in `shared/first-by.ts`, the regex check `test/regex-source.test.ts`
   and the cost tests through `test/linear-cost.ts`.

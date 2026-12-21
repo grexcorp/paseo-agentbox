@@ -10,7 +10,7 @@ a process group of its own, its `env` made by `childEnv` (only the allowed varia
 `NODE_OPTIONS`, B4's narrowing), its `stdio` ignore or pipe.
 `runInGroup` takes its limit as a deadline of the plugin's lifetime (`Lifetime.deadline`), keeps the output up to its
 cap and ends a run in one `finish`, which stops waiting on the deadline, kills the group by
-the caller's rule (the CLI at every end, PC3; the box command only at one that is not the program's own exit, B23) and
+the caller's rule (the CLI at every end, PC3; the box runner only at one that is not the program's own exit, B23) and
 releases the pipes on every path.
 It hands its callers a run's result and a cancel, never the process.
 `BoxCommand` and `PaseoCli` are thin wrappers around it and its only users, which call `runInGroup` directly and hand
@@ -23,7 +23,7 @@ succeeded: `readListed` in `server/switchboard/reads.ts` for the list, `createSc
 `server/switchboard/index.ts`, which hands it on (SC5).
 One exception runs outside the daemon: the own starter of built-in boxes (`server/own-starter.ts`) is a program of
 its own that Paseo starts, so it cannot use `runInGroup`; it starts only Podman, by the path the plugin's program
-check found, without a shell, with only the box command's variables and the named ones (invariants OS1 to OS6).
+check found, without a shell, with only the box runner's variables and the named ones (invariants OS1 to OS6).
 
 **Covered by:**
 

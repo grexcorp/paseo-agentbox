@@ -11,7 +11,7 @@ where it is created (`Lifetime.own`) with a phase of the stop and its step, and 
 (`begin`, then `STOP_PHASES`: the read the stop decides with, the revocations, the writes handed in and the parts that
 close, the report), waiting for each phase only through the stop's deadline, so no step can hold the stop past it.
 The owners the plugin builds (the proxy CA store, the untrusted store, the Claude accounts, the Switchboard part, the
-box command and the Paseo CLI runner) take `Registrar`, which offers nothing but `own`, so each reaches the clock and
+box runner and the Paseo CLI runner) take `Registrar`, which offers nothing but `own`, so each reaches the clock and
 the stop's state only by registering. The type holds it: work past a call (`background`, `answerWithin`, `later`,
 `every`, `signal`) starts only from the `Registration` that `own` answers, never from `Lifetime`, so a part handed the
 whole `Lifetime` cannot start it without registering. The calls under way and the work they handed on are waited for

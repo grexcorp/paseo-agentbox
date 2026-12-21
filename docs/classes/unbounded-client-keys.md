@@ -25,8 +25,7 @@ one pass with a set.
 The settings documents cap their lists and records only this way, and the lint rule `invariant/sb2-r1-caps`
 ([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)) reports a list, record or cap written there by hand
 in the usual forms (`z.array`, `.array()`, `z.record`, `z.custom`, `z.map`, `z.set`, `z.tuple`,
-`z.preprocess`, `.check`, a refinement that counts); the box command's profile list (`parseProfiles` in
-`shared/box-profiles.ts`) is refused past `MAX_PROFILES` the same way, before any entry is checked.
+`z.preprocess`, `.check`, a refinement that counts).
 The bound before the work also holds for text and lists from Paseo and Infisical, which no schema caps: text through
 one module (`shared/outside-text.ts`), checked by a source check of every regex (`test/regex-source.test.ts`), and
 lists looked up through a map made once; [more-than-linear-work.md](more-than-linear-work.md) says how, and what is still open.
@@ -34,7 +33,6 @@ lists looked up through a map made once; [more-than-linear-work.md](more-than-li
 **Covered by:**
 
 - B20 (`test/box-actions.test.ts`)
-- B21 (`test/boxes.test.ts`)
 - G1-G4 (`test/box-groups.test.ts`)
 - R1, R2 and "a huge groups document is refused at the cost of listing its keys: 20k groups, 100k memberships, 200k
   collapsed sections" in `test/caps.test.ts`
