@@ -767,7 +767,10 @@ root and without other steps. It needs:
 - Paseo installed as you with `npm install -g` (`<prefix>/lib/node_modules/@getpaseo/cli`), only you or root able to
   change it or a folder above it, and the plugin installed;
 - the daemon run today by a systemd user unit of yours (`--old-unit`; Paseo ships none);
-- the way into the box (`--box-starter`, the [hardened starter](#hardened-starter-optional), such as `box-enter`);
+- with a box starter, the way into the box (`--box-starter`, the [hardened starter](#hardened-starter-optional), such
+  as `box-enter`); without it (the [built-in boxes](#box-mode-built-in-boxes)) the plugin's own starter wraps every
+  start, the daemon's unit names no box starter (`AGENT_VAULT_BOX_STARTER` is not set at all) and no provider's command
+  is wrapped, only Paseo's agent tools are turned off;
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`),
   already the boxes' user's;
 - `~/.local/bin` before Paseo's `paseo` on your `PATH`;
@@ -776,7 +779,7 @@ root and without other steps. It needs:
 
 ```bash
 <plugin>/box-mode/setup.sh on --home ~/.paseo --root ~/projects --root ~/box-homes --box-homes ~/box-homes \
-  --paseo "$(command -v paseo)" --old-unit paseo.service --box-starter /usr/local/bin/box-enter \
+  --paseo "$(command -v paseo)" --old-unit paseo.service [--box-starter /usr/local/bin/box-enter] \
   [--box-command /usr/local/bin/box] [--provider claude --provider codex]
 ~/.local/lib/paseo-box/box-mode/setup.sh off
 ```
@@ -829,7 +832,8 @@ aside.
 5. stops the old unit, and disables it if it was enabled;
 6. copies the whole `PASEO_HOME` as it is into `~/.local/lib/paseo-box/state/home`, for `off`;
 7. changes Paseo's `config.json`: each provider's command (`agents.providers.<id>.command`; `claude` and `codex`
-   unless `--provider` names others) becomes `<box starter> --wrap -- <the command before, or the provider's id>`,
+   unless `--provider` names others) becomes `<box starter> --wrap -- <the command before, or the provider's id>`
+   (without `--box-starter` it stays as it is: the plugin's own starter wraps every start),
    `agents.providers.<id>.paseoTools.enabled` becomes `false`, so its agents get none of Paseo's agent tools
    (`list_agents`, `get_agent_activity`, `send_agent_prompt` and the others reach every agent on the host), and
    `agents.providers.<id>.paseoTools.disabledTools` gets `start_workspace_script` and `create_workspace`, so
