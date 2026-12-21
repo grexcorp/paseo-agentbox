@@ -422,6 +422,38 @@ test("request model: a 429 rests on the count when the request read it, not when
   assert.deepEqual(world.violations, []);
 });
 
+// Seed -340426024 (ticket B118): Beta's schedule create (request #8) ran over its CLI time limit while eight days
+// passed, so its failure reached the plugin only then, and the plugin counts it toward the cap for two time limits
+// from that moment. Paseo may still carry it out within one time limit after the kill, so the next schedule
+// (request #10) right after is refused at the cap of 1. I4 counts an unclear create from when the plugin can have
+// begun to count it (its request settled), not from when it began.
+test("request model: an unclear create counts toward the cap from when its failure reached the plugin", async () => {
+  const events: ModelEvent[] = [
+    { t: "settings", change: { k: "pair", from: "alpha", to: "alpha" } },
+    { t: "settings", change: { k: "stage3", project: "gamma" } },
+    { t: "schedule", from: 0, providerMode: "other", cron: "daily", expiry: "7d", body: "ok" },
+    { t: "reply", from: 0, body: "ok" },
+    { t: "schedule", from: 0, providerMode: "approved", cron: "daily", expiry: "7d", body: "ok" },
+    { t: "reply", from: -1, body: "ok" },
+    { t: "schedule", from: 0, providerMode: "approved", cron: "tight", expiry: "60d", body: "ok" },
+    { t: "schedule", from: 2, providerMode: "approved", cron: "daily", expiry: "7d", body: "ok" },
+    { t: "message", from: 0, to: "Beta", body: "ok" },
+    { t: "time", ms: 691_200_000 },
+    { t: "schedule", from: 2, providerMode: "approved", cron: "daily", expiry: "7d", body: "ok" },
+    { t: "reply", from: 0, body: "ok" },
+  ];
+  const order = [
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 19, 18, 20, 21, 24, 16, 25, 23, 22, 27, 29, 26, 31, 30],
+    ...[35, 32, 34, 37, 28, 38, 36, 40, 41, 33, 39, 42, 45, 47, 48, 44, 43, 49, 51, 52, 53, 46, 50, 56, 57, 58, 59, 54],
+    ...[55, 62, 61, 60, 64, 65],
+  ];
+  const world = await runModel(replay(order), events, { paseo: [], cli: ["paseo", "paseo", "paseo", "exit"] });
+  const story = world.story.join("\n");
+  assert.ok(story.includes("cli create for request #8: answers after the CLI gave up"), story);
+  assert.ok(story.includes('answer #10: 429 {"error":"too many requests"}'), story);
+  assert.deepEqual(world.violations, []);
+});
+
 // Seeds -849049631 and -1949723660: a message's agent create ran over its time limit, the request was answered 404,
 // the plugin's stop began, and only then did the create complete. The late clean-up then leaves the agent open, as the
 // stop has begun, and logs so; I7 excuses that agent only by that line, for that agent, written after the stop began.

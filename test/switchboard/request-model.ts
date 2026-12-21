@@ -481,6 +481,8 @@ export class World {
   private faultAt = { paseo: 0, cli: 0 };
   private readonly pending = new Set<Promise<unknown>>();
   private readonly killedCreates: Array<{ call: InProcessCall; at: number }> = [];
+  /** The request each answered CLI call was made for (unclear creates count from when that request settled). */
+  private readonly cliAnsweredFor = new Map<InProcessCall, number | undefined>();
   private seen = { logs: 0, violations: 0 };
   private notFoundBody: string | null = null;
   /** The listen ports `keepPort` found another process holding and left. */
@@ -1172,6 +1174,7 @@ export class World {
     return Promise.race([this.s.schedule(Promise.resolve(), label), this.drained]).then(() => {
       rec.answered = true;
       rec.answeredAt = this.story.length;
+      this.cliAnsweredFor.set(call, who?.req);
       this.note(`${label}: answers${call.killed ? " after the CLI gave up" : ""}`);
       // A schedule request's own list, as Paseo answers it right after this: what its cap decision rests on.
       const ex =
@@ -1519,7 +1522,11 @@ export class World {
   /**
    * The project's creates with an unclear outcome (GLOSSARY "Cap": counted for two CLI time limits after they
    * failed) that a decision after `from` can count. Counted generously: every create of the project so far that
-   * did not plainly succeed, for three time limits after it began, against the clock at `from`.
+   * did not plainly succeed, for three time limits from when it can have begun to count, against the clock at
+   * `from`. The plugin starts its window when the failure reaches it, before its request answers: so from the
+   * create's start while it has not answered, without end while it has but its request has not settled, and from
+   * the request's settling after that. Time can pass while the call is under way, so the window can start long
+   * after the create began (seed -340426024).
    */
   private unclearCreates(projectId: string, from: number): number {
     const root = PROJECTS[projectById(projectId)!].root;
@@ -1528,8 +1535,15 @@ export class World {
         c.argv[1] === "create" &&
         c.argv[c.argv.indexOf("--cwd") + 1] === root &&
         (c.answer !== "paseo" || c.killed || !c.done) &&
-        Date.parse(c.startedAt) + 3 * c.timeoutMs > from,
+        this.unclearSince(c) + 3 * c.timeoutMs > from,
     ).length;
+  }
+
+  /** The latest clock at which the plugin can have begun to count the create `c` as unclear (see `unclearCreates`). */
+  private unclearSince(c: InProcessCall): number {
+    if (!this.cliAnsweredFor.has(c)) return Date.parse(c.startedAt);
+    const req = this.cliAnsweredFor.get(c);
+    return this.exchanges.find((e) => e.n === req)?.settledAt ?? Infinity;
   }
 
   /**
