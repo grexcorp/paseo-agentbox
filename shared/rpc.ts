@@ -258,6 +258,7 @@ export type SetupResult = z.output<typeof setupRpc.output>;
 
 /** Why *Set Up Box Mode…* did not start the setup: the line does not offer it now, or `systemd-run` failed. */
 export const BOX_MODE_SETUP_REFUSALS = ["notOffered", "failed"] as const;
+export type BoxModeSetupRefusal = (typeof BOX_MODE_SETUP_REFUSALS)[number];
 
 /**
  * Starts box mode's setup (`server/box-mode-setup.ts`), sent only from the confirm of the box mode line's dialog, and

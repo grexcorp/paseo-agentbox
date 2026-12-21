@@ -191,8 +191,8 @@ const KERNEL_READY: KernelFacts = {
 /**
  * A folder (0700) with stand-ins for `systemd-run`, `systemctl` and `paseo`: `systemd-run` notes its arguments, one
  * per line, in $XDG_RUNTIME_DIR/systemd-run (and ends by $XDG_RUNTIME_DIR/systemd-run-exit, else 0); `systemctl` notes
- * each start's arguments as a line in $XDG_RUNTIME_DIR/systemctl and answers `show` with
- * $XDG_RUNTIME_DIR/unit-state (else `inactive`).
+ * each start's arguments as a line in $XDG_RUNTIME_DIR/systemctl and answers `show` of `MainPID` with
+ * $XDG_RUNTIME_DIR/main-pid (else 0), any other `show` with $XDG_RUNTIME_DIR/unit-state (else `inactive`).
  */
 function hostPrograms(): string {
   const bin = mkdtempSync(join(tmpdir(), "av-bm-bin-"));
@@ -206,7 +206,12 @@ function hostPrograms(): string {
   );
   script(
     "systemctl",
-    'echo "$*" >> "$XDG_RUNTIME_DIR/systemctl"\nif [ "$2" = show ]; then cat "$XDG_RUNTIME_DIR/unit-state" 2>/dev/null || echo inactive; fi',
+    [
+      'echo "$*" >> "$XDG_RUNTIME_DIR/systemctl"',
+      '[ "$2" = show ] || exit 0',
+      'if [ "$4" = --property=MainPID ]; then cat "$XDG_RUNTIME_DIR/main-pid" 2>/dev/null || echo 0; exit 0; fi',
+      'cat "$XDG_RUNTIME_DIR/unit-state" 2>/dev/null || echo inactive',
+    ].join("\n"),
   );
   script("paseo", "exit 0");
   return bin;
@@ -227,6 +232,8 @@ function readyHost(): Host {
   mkdirSync(run);
   mkdirSync(join(plugin, "box-mode"), { recursive: true });
   writeFileSync(join(plugin, "box-mode", "setup.sh"), "exit 0\n");
+  // The daemon's unit runs this process (the test's, which the plugin runs in).
+  writeFileSync(join(run, "main-pid"), `${process.pid}\n`);
   const bin = hostPrograms();
   return {
     run,
@@ -339,6 +346,25 @@ test("seam 1: in box mode the line is green, and the button starts nothing", asy
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n/srv/box-homes";
   const { h } = start(t, host);
   assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "green", reason: "boxModeOn", closes: false });
+  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.equal(started(host), null);
+});
+
+test("seam 1: in box mode with the box homes as the only data root (no git roots) the line is green", async (t) => {
+  const host = readyHost();
+  host.env[DATA_ROOTS_VAR] = "";
+  host.env.AGENT_VAULT_BOX_HOMES = "/srv/box-homes";
+  const { h } = start(t, host);
+  assert.equal((await boxModeLine(h))?.reason, "boxModeOn");
+  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+});
+
+test("seam 1: a unit in the daemon's cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", async (t) => {
+  const host = readyHost();
+  // As a daemon started from a shell inside another user service: that service's main process is someone else.
+  writeFileSync(join(host.run, "main-pid"), "999999999\n");
+  const { h } = start(t, host);
+  assert.equal((await boxModeLine(h))?.reason, "boxModeNoUnit");
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
   assert.equal(started(host), null);
 });

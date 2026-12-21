@@ -5,8 +5,9 @@ import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command"
 import { logLine, outside, type LogText } from "./log-text";
 import { OWN_FILES } from "./own-files";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { dataRoots } from "./podman-boxes";
+import { boxHomesFolder, DATA_ROOTS_VAR } from "./podman-boxes";
 import { checkProgram } from "./program-check";
+import type { BoxModeSetupRefusal } from "../shared/rpc";
 import {
   BOX_MODE_BOX_HOMES_VAR,
   BOX_MODE_ROOTS_VAR,
@@ -36,7 +37,18 @@ const SETUP_SCRIPT = join("box-mode", "setup.sh");
 /** What `systemd-run` and `systemctl` get of the daemon's environment: the box command's list (PATH and the user bus). */
 const SYSTEMD_ENV = BOX_COMMAND_ENV;
 
-const SHORT_RUN: RunLimits = Object.freeze({ timeoutMs: 10_000, maxBytes: 16 * 1024, whenOver: "fail", stderr: false });
+/**
+ * Each run's limit. The button's request runs at most three in a row (the reads, `reset-failed`, `systemd-run`), which
+ * stays below its bound in `server/plugin.ts` (`SETUP_READ_MS`), so the setup never starts after the app was told it
+ * did not.
+ */
+export const BOX_MODE_RUN_MS = 5_000;
+const SHORT_RUN: RunLimits = Object.freeze({
+  timeoutMs: BOX_MODE_RUN_MS,
+  maxBytes: 16 * 1024,
+  whenOver: "fail",
+  stderr: false,
+});
 
 /** The systemd user unit the daemon runs in, from `/proc/self/cgroup`'s text; null outside one. Pure. */
 export function daemonUnit(cgroup: string): string | null {
@@ -136,38 +148,42 @@ export interface BoxModeSetupOptions {
   cgroup?: () => Promise<string>;
 }
 
-/** Why the button's request did not start the setup. */
-export type BoxModeStartRefusal = "notOffered" | "failed";
-
 /** The line's facts and the button's one action; never throws. */
 export class BoxModeSetup {
   constructor(private readonly options: BoxModeSetupOptions) {}
 
-  /** In box mode: box mode's starter names its data roots to the daemon. */
+  /**
+   * In box mode: box mode's starter always sets the git wrapper's roots (empty when the box homes' folder is the only
+   * data root) and names the box homes' folder when it has one (`box-mode/paseo-daemon-ns.sh`).
+   */
   get on(): boolean {
-    return dataRoots(this.options.daemonEnv).length > 0;
+    const env = this.options.daemonEnv;
+    return env[DATA_ROOTS_VAR] !== undefined || boxHomesFolder(env) !== null;
   }
 
   /** The line's facts: in box mode nothing more; else the kernel, what the setup would miss, and its unit's state. */
   async facts(paseo: PaseoCalls): Promise<BoxModeFacts> {
-    if (this.on) return { on: true };
+    return (await this.read(paseo)).facts;
+  }
+
+  /** The line's facts with the setup's plan, both from one read. */
+  private async read(paseo: PaseoCalls): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
+    if (this.on) return { facts: { on: true }, plan: null };
     const [kernel, plan, unit] = await Promise.all([
       (this.options.kernel ?? (() => this.kernel()))().catch(() => NO_KERNEL),
       this.plan(paseo),
       this.unitState(),
     ]);
-    return { on: false, kernel, missing: plan.ok ? null : plan.missing, unit };
+    return { facts: { on: false, kernel, missing: plan.ok ? null : plan.missing, unit }, plan };
   }
 
   /**
    * The button: starts the setup when the line offers it (`offered`, the line's own rule on facts read now), else
    * refuses. A failed setup's unit is reset first, so its name is free again.
    */
-  async start(paseo: PaseoCalls, offered: (facts: BoxModeFacts) => boolean): Promise<BoxModeStartRefusal | null> {
-    const facts = await this.facts(paseo);
-    if (!offered(facts)) return "notOffered";
-    const plan = await this.plan(paseo);
-    if (!plan.ok) return "notOffered";
+  async start(paseo: PaseoCalls, offered: (facts: BoxModeFacts) => boolean): Promise<BoxModeSetupRefusal | null> {
+    const { facts, plan } = await this.read(paseo);
+    if (!offered(facts) || plan === null || !plan.ok) return "notOffered";
     const { command, log } = this.options;
     if (!facts.on && facts.unit === "failed") {
       await command.runHost("systemctl", ["--user", "reset-failed", BOX_MODE_SETUP_UNIT], SYSTEMD_ENV, SHORT_RUN);
@@ -186,7 +202,7 @@ export class BoxModeSetup {
     const [pluginFolder, paseoPath, unit, systemdRun] = await Promise.all([
       this.pluginFolder(paseo),
       onPath("paseo", daemonEnv),
-      (this.options.cgroup ?? (() => readFile("/proc/self/cgroup", "utf8")))().then(daemonUnit, () => null),
+      this.ownUnit(),
       onPath("systemd-run", daemonEnv).then((found) => found !== null),
     ]);
     const program = this.options.command.program();
@@ -204,6 +220,24 @@ export class BoxModeSetup {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The daemon's unit from its cgroup, only when that unit's main process is the daemon or one above it: the daemon
+   * started from a shell in another service (a terminal multiplexer's) lies in that service's cgroup, and the setup
+   * would stop that service as the daemon's.
+   */
+  private async ownUnit(): Promise<string | null> {
+    const cgroup = await (this.options.cgroup ?? (() => readFile("/proc/self/cgroup", "utf8")))().catch(() => "");
+    const unit = daemonUnit(cgroup);
+    if (unit === null) return null;
+    const argv = ["--user", "show", unit, "--property=MainPID", "--value"];
+    const [run, ancestors] = await Promise.all([
+      this.options.command.runHost("systemctl", argv, SYSTEMD_ENV, SHORT_RUN),
+      ownAncestors(),
+    ]);
+    const main = run.ok && run.code === 0 ? Number(run.stdout.trim()) : 0;
+    return main > 0 && ancestors.includes(main) ? unit : null;
   }
 
   private async unitState(): Promise<SetupUnitState> {
@@ -239,6 +273,20 @@ const NO_KERNEL: KernelFacts = Object.freeze({
   userNamespaces: false,
   release: "",
 });
+
+/** The daemon's process and every process above it, by `/proc/<pid>/stat`; as far as they can be read. */
+async function ownAncestors(): Promise<number[]> {
+  const pids = [process.pid];
+  for (let pid = process.pid; pid > 1 && pids.length < 64;) {
+    const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => null);
+    // The parent is the second field after the command, whose name may hold spaces and parentheses.
+    const parent = stat === null ? NaN : Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    if (!Number.isSafeInteger(parent) || parent <= 0) break;
+    pids.push(parent);
+    pid = parent;
+  }
+  return pids;
+}
 
 /** `name` as found on the daemon's PATH through the program check, the path as found; null when not or refused. */
 async function onPath(name: string, daemonEnv: NodeJS.ProcessEnv): Promise<string | null> {

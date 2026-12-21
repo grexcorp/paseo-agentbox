@@ -77,7 +77,7 @@ export const ADMIN_GROUPS = Object.freeze(["sudo", "wheel", "admin"] as const);
 export const BOX_MODE_ROOTS_VAR = "AGENT_VAULT_BOX_MODE_ROOTS";
 /** The daemon variable naming the box homes' folder for the setup, one of the data roots or beside them. */
 export const BOX_MODE_BOX_HOMES_VAR = "AGENT_VAULT_BOX_MODE_BOX_HOMES";
-/** The daemon variable naming the way into the box (`server/launch-wrap.ts`, `BOX_STARTER_VAR`). */
+/** The daemon variable naming the way into the box, the hardened starter; its one home (`server/launch-wrap.ts` takes it). */
 export const BOX_MODE_STARTER_VAR = "AGENT_VAULT_BOX_STARTER";
 /** The systemd user unit the setup runs in, apart from the daemon's own, so stopping the daemon does not end it. */
 export const BOX_MODE_SETUP_UNIT = "agent-vault-box-mode-setup.service";

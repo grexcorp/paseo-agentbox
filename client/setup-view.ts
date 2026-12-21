@@ -88,11 +88,11 @@ function imageBuild(reason: SetupReason, building: boolean): SetupRowView["build
   return reason === "imageMissing" ? { label: image.build, disabled: false } : null;
 }
 
-/** The box mode line's button: while the line offers the setup, disabled while its call is under way. */
+/** The box mode line's button: only while the line offers the setup, disabled while its call is under way. */
 function boxModeButton(reason: SetupReason, settingUp: boolean): SetupRowView["setUpBoxMode"] {
   const words = BOX_TEXTS.setup.boxMode;
-  if (settingUp) return { label: words.busyButton, disabled: true };
-  return BOX_MODE_OFFERED.includes(reason) ? { label: words.button, disabled: false } : null;
+  if (!BOX_MODE_OFFERED.includes(reason)) return null;
+  return settingUp ? { label: words.busyButton, disabled: true } : { label: words.button, disabled: false };
 }
 
 /** Where the docs say how to leave box mode again (docs/setup.md, "Box mode: set up and back"). */

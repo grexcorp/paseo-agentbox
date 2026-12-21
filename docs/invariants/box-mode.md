@@ -629,7 +629,8 @@ The setup checklist's line *Box mode* offers *Set Up Box Mode…* only outside b
 mode needs and every value its setup needs there, and the daemon starts the setup only while the line offers it, by the
 same rule read anew. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
 `systemd-run --user` in the fixed unit `agent-vault-box-mode-setup.service`; every argument comes from the daemon's
-environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup), never from the
+environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
+unit's main process is the daemon or one above it), never from the
 plugin's settings or the request. The line itself only reads; a missing kernel feature makes it red, a missing value
 yellow, each naming it, and neither closes a start.
 
@@ -639,7 +640,9 @@ yellow, each naming it, and neither closes a start.
   nothing from the settings", "seam 1: a variable the setup needs is missing: the line names it, and the button starts
   nothing", "seam 1: a kernel feature missing: the line is red and names it, and the button starts nothing", "seam 1:
   in box mode the line is green, and the button starts nothing", "seam 1: while the setup runs the line says so and
-  offers nothing; after it failed the button resets the unit and starts again" in `test/box-mode-from-app.test.ts`
+  offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
+  cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts" in
+  `test/box-mode-from-app.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
   yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
 - "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no

@@ -2553,6 +2553,11 @@ test("the setup checklist: the box mode line has Set Up Box Mode while the daemo
   );
   const others = setupView(setupRead([setupLine("image", "yellow", "imageMissing")]), false, true);
   assert.equal(others.rows[0]?.setUpBoxMode, null, "a setup under way gives no other line its button");
+  assert.equal(
+    row("boxModeOn", "green", true)?.setUpBoxMode,
+    null,
+    "a setup under way adds no button to a line without one",
+  );
 });
 
 test("the box mode dialog says what box mode is, that Paseo restarts, and links how to go back", () => {

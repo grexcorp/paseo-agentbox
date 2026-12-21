@@ -737,7 +737,7 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--root` | `AGENT_VAULT_BOX_MODE_ROOTS`, absolute paths separated by `:`; the box homes' folder is added when it is not among them |
 | `--box-homes` | `AGENT_VAULT_BOX_MODE_BOX_HOMES` |
 | `--paseo` | `paseo` on the daemon's `PATH` |
-| `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup` |
+| `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup`, only when its main process is the daemon or one above it (a daemon started from a shell inside another service lies in that service's cgroup) |
 | `--box-starter` | `AGENT_VAULT_BOX_STARTER` |
 | `--box-command`, `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements` | `AGENT_VAULT_BOX_COMMAND` and the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules), only when set |
 

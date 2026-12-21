@@ -227,7 +227,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     } catch {
       refusal = refusals.error;
     }
-    if (refusal === null) await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
+    // Also after a refusal or an error: the setup may have started all the same, and the line then says so.
+    await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
     setBoxModeSent(false);
     if (refusal !== null) toast.error(refusal);
   }
