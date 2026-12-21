@@ -27,7 +27,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { HOST_GUARD_FILE } from "../../server/own-starter";
-import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
+import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { BOX_HOME } from "../../server/podman-boxes";
 import { until } from "../harness";
 
@@ -172,7 +172,8 @@ export interface Setup {
   box?: (inBox: (script: string) => string, layout: Layout) => void;
   /**
    * More keys of the daemon's config.json, also as a function of the layout. Its `agents.providers` go over the
-   * default, in which every provider Paseo brings is off: box mode's starter refuses one on without the guard (BM33).
+   * default, as box mode's setup leaves them: claude and codex with the guard before their command and Paseo's agent
+   * tools off, every other provider Paseo brings off (box mode's starter refuses one on without the guard, BM33).
    */
   config?: Record<string, unknown> | ((layout: Layout) => Record<string, unknown>);
   /** Another Paseo program than the patched copy of the devDependency's (a global npm install, for the update test). */
@@ -260,7 +261,14 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
       agents: {
         ...agents,
         providers: {
-          ...Object.fromEntries(PASEO_PROVIDERS.map((id) => [id, { enabled: false }])),
+          ...Object.fromEntries(
+            PASEO_PROVIDERS.map((id) => [
+              id,
+              BOX_MODE_PROVIDERS.includes(id)
+                ? { command: [join(BOX_MODE, HOST_GUARD_FILE), id], paseoTools: { enabled: false } }
+                : { enabled: false },
+            ]),
+          ),
           ...agents.providers,
         },
       },
