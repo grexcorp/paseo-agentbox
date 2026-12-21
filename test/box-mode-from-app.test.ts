@@ -15,6 +15,7 @@ import {
 } from "../shared/setup-checklist";
 import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
+  unitRunsDaemon,
   daemonUnit,
   PLUGIN_ID,
   setupPlan,
@@ -44,6 +45,39 @@ test("the daemon's unit from its cgroup: a service below the user manager, else 
   assert.equal(daemonUnit("0::/system.slice/paseo.service\n"), null);
   assert.equal(daemonUnit("0::/user.slice/user-1000.slice/user@1000.service/app.slice/pa$eo.service\n"), null);
   assert.equal(daemonUnit(""), null);
+});
+
+test("the daemon's unit runs it only when its main process is the daemon or above it through the daemon's own program alone", () => {
+  const node = "/usr/bin/node";
+  // The unit runs Paseo's CLI, which runs the supervisor, which forks the daemon: all Node.
+  const viaSupervisor = [
+    { pid: 30, exe: node },
+    { pid: 20, exe: node },
+    { pid: 10, exe: node },
+    { pid: 2, exe: "/usr/lib/systemd/systemd" },
+  ];
+  assert.ok(unitRunsDaemon(30, viaSupervisor));
+  assert.ok(unitRunsDaemon(10, viaSupervisor));
+  // Started from a shell in tmux.service: the tmux server above is that unit's main process, a shell between.
+  const fromTmux = [
+    { pid: 30, exe: node },
+    { pid: 20, exe: "/usr/bin/bash" },
+    { pid: 10, exe: "/usr/bin/tmux" },
+    { pid: 2, exe: "/usr/lib/systemd/systemd" },
+  ];
+  assert.ok(!unitRunsDaemon(10, fromTmux));
+  assert.ok(!unitRunsDaemon(20, fromTmux));
+  // Started from a shell in a Node service (code-server): Node above, a shell between.
+  assert.ok(
+    !unitRunsDaemon(10, [
+      { pid: 30, exe: node },
+      { pid: 20, exe: "/usr/bin/bash" },
+      { pid: 10, exe: node },
+    ]),
+  );
+  // A main process that is not above the daemon, or no readable program.
+  assert.ok(!unitRunsDaemon(99, viaSupervisor));
+  assert.ok(!unitRunsDaemon(30, [{ pid: 30, exe: null }]));
 });
 
 test("the setup unit's state: running while active or on its way, failed until reset, else none", () => {

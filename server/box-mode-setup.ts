@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
@@ -223,9 +223,9 @@ export class BoxModeSetup {
   }
 
   /**
-   * The daemon's unit from its cgroup, only when that unit's main process is the daemon or one above it: the daemon
-   * started from a shell in another service (a terminal multiplexer's) lies in that service's cgroup, and the setup
-   * would stop that service as the daemon's.
+   * The daemon's unit from its cgroup, only when that unit runs the daemon (`unitRunsDaemon`): the daemon started from
+   * a shell in another service (a terminal multiplexer's) lies in that service's cgroup, and the setup would stop that
+   * service as the daemon's.
    */
   private async ownUnit(): Promise<string | null> {
     const cgroup = await (this.options.cgroup ?? (() => readFile("/proc/self/cgroup", "utf8")))().catch(() => "");
@@ -237,7 +237,7 @@ export class BoxModeSetup {
       ownAncestors(),
     ]);
     const main = run.ok && run.code === 0 ? Number(run.stdout.trim()) : 0;
-    return main > 0 && ancestors.includes(main) ? unit : null;
+    return main > 0 && unitRunsDaemon(main, ancestors) ? unit : null;
   }
 
   private async unitState(): Promise<SetupUnitState> {
@@ -274,18 +274,44 @@ const NO_KERNEL: KernelFacts = Object.freeze({
   release: "",
 });
 
-/** The daemon's process and every process above it, by `/proc/<pid>/stat`; as far as they can be read. */
-async function ownAncestors(): Promise<number[]> {
-  const pids = [process.pid];
-  for (let pid = process.pid; pid > 1 && pids.length < 64;) {
-    const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => null);
+/** A process: its ID and the program it runs (`/proc/<pid>/exe`), null when that cannot be read. */
+export interface ProcessFact {
+  pid: number;
+  exe: string | null;
+}
+
+/**
+ * Whether the unit whose main process is `main` runs the daemon. Pure. `chain` is the daemon's process first, then
+ * each one above it. The unit's main process must be the daemon or above it with every process from it down to the
+ * daemon running the daemon's own program (Paseo's CLI and supervisor are Node as the daemon is): a shell, a terminal
+ * multiplexer or another service between them means the daemon was started from inside that service, whose unit is
+ * not the daemon's.
+ */
+export function unitRunsDaemon(main: number, chain: readonly ProcessFact[]): boolean {
+  const own = chain[0]?.exe ?? null;
+  if (own === null) return false;
+  for (const process of chain) {
+    if (process.exe !== own) return false;
+    if (process.pid === main) return true;
+  }
+  return false;
+}
+
+/** The daemon's process and every process above it, by `/proc/<pid>/stat` and `/proc/<pid>/exe`, as far as readable. */
+async function ownAncestors(): Promise<ProcessFact[]> {
+  const chain: ProcessFact[] = [];
+  for (let pid = process.pid; pid > 0 && chain.length < 64;) {
+    const [stat, exe] = await Promise.all([
+      readFile(`/proc/${pid}/stat`, "utf8").catch(() => null),
+      readlink(`/proc/${pid}/exe`).catch(() => null),
+    ]);
+    chain.push({ pid, exe });
     // The parent is the second field after the command, whose name may hold spaces and parentheses.
     const parent = stat === null ? NaN : Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
     if (!Number.isSafeInteger(parent) || parent <= 0) break;
-    pids.push(parent);
     pid = parent;
   }
-  return pids;
+  return chain;
 }
 
 /** `name` as found on the daemon's PATH through the program check, the path as found; null when not or refused. */
