@@ -2400,7 +2400,7 @@ test("B106: the setup checklist: the box mode line names the variable whose valu
     ...setupLine("boxMode", "yellow", "boxModeOwnFileRefused"),
     variable: "AGENTBOX_BOX_CLAUDE_SETTINGS",
   };
-  const row = setupView(setupRead([line]), false).rows[0];
+  const row = setupView(setupRead([line]), LISTED, false).rows[0];
   assert.equal(
     row?.sentence,
     `${SETUP_SENTENCES.boxModeOwnFileRefused} ${BOX_TEXTS.setup.variable("AGENTBOX_BOX_CLAUDE_SETTINGS")}`,
