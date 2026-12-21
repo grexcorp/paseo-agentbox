@@ -305,7 +305,7 @@ from the old package to the new one, and the new plugin reads none of the old se
   line's text, at the left (pills inside Paseo's settings rows are left to Paseo, which lays them out). A project's name
   is 14 px semibold on the map's nodes too, and the map's card counts its projects in the same small pill as a group's
   count. Buttons are in Title Case (*Check Again*, *Got It*, *Show All*), every toggle says *Less* while open (Boxes'
-  *More* and *Advanced*, a notice's *Details* too) and *More* while closed where it names nothing else (*Connection
+  *More*, a notice's *Details* too) and *More* while closed where it names nothing else (*Connection
   settings*, which said *Show*), Boxes' *Refresh* is a quiet button, and every other jump in Connections names its tab
   (*Open in Claude Accounts* instead of *Change*).
 - A new *Connections* tab, second after *Overview*, shows what each project uses: its box, its Claude account and
