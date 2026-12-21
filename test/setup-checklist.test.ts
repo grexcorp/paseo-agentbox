@@ -14,15 +14,22 @@ import {
   judgePodman,
   judgeProxy,
   judgeWrap,
-  setupCloses,
   setupLines,
   startLines,
   versionAtLeast,
-  LEAST_PODMAN,
   type HostMode,
   type SetupFacts,
 } from "../server/setup-checklist";
-import { SETUP_ANCHORS, SETUP_CHECKS, SETUP_SENTENCES, setupReport, type SetupLine } from "../shared/setup-checklist";
+import {
+  ADMIN_GROUPS,
+  LEAST_PODMAN,
+  SETUP_ANCHORS,
+  SETUP_CHECKS,
+  SETUP_SENTENCES,
+  setupCloses,
+  setupReport,
+  type SetupLine,
+} from "../shared/setup-checklist";
 import { agentToolsConfig, groupNames, hostMode, providerFacts } from "../server/setup-facts";
 import { podmanInfo } from "../server/podman-boxes";
 import { propertyOptions } from "./property";
@@ -185,15 +192,17 @@ const factsArb = fc.record<SetupFacts>({
   blockOnFailure: fc.boolean(),
 });
 
-test("only a red line closes; admin group and Git identity never; Podman and image only built-in; Infisical and proxy only with block on failure", () => {
+test("only a red line closes; admin group and Git identity never; Podman and image only built-in; Infisical and proxy only with block on failure, where it refuses a start", () => {
   fc.assert(
     fc.property(factsArb, (facts) => {
       for (const l of setupLines(facts)) {
         if (l.closes) assert.equal(l.light, "red");
         if (l.check === "adminGroup" || l.check === "gitIdentity") assert.ok(l.light !== "red" && !l.closes);
         if (l.check === "podman" || l.check === "image") assert.ok(!l.closes || facts.mode === "builtIn");
-        if (l.check === "infisical" || l.check === "proxy")
-          assert.equal(l.closes, l.light === "red" && facts.blockOnFailure);
+        if (l.check === "infisical")
+          assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && facts.infisical.failed);
+        if (l.check === "proxy")
+          assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && !facts.proxy.configured);
         if (l.check === "wrap" || l.check === "agentTools") assert.equal(l.closes, l.light === "red");
       }
     }),
@@ -287,4 +296,9 @@ test("the daemon user's group names from /etc/group, a group the file does not n
   const etc = "root:x:0:\nsudo:x:27:agent\nusers:x:100:\n# comment\nbroken\nagent:x:1000:\n";
   assert.deepEqual(groupNames(etc, [1000, 27, 4242]), ["sudo", "agent"]);
   assert.deepEqual(groupNames(etc, []), []);
+});
+
+test("the Podman and admin group sentences name the least Podman and the admin groups as their constants have them", () => {
+  assert.ok(SETUP_SENTENCES.podmanOld.includes(` ${LEAST_PODMAN.join(".")},`), SETUP_SENTENCES.podmanOld);
+  for (const group of ADMIN_GROUPS) assert.match(SETUP_SENTENCES.adminGroupMember, new RegExp(`\\b${group}\\b`));
 });

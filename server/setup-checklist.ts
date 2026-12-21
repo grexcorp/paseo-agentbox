@@ -1,4 +1,11 @@
-import { SETUP_CHECKS, type SetupLight, type SetupLine, type SetupReason } from "../shared/setup-checklist";
+import {
+  ADMIN_GROUPS,
+  LEAST_PODMAN,
+  SETUP_CHECKS,
+  type SetupLight,
+  type SetupLine,
+  type SetupReason,
+} from "../shared/setup-checklist";
 
 /*
  * The setup checklist's judge (S5, "Setup checklist"): each check a small pure function from facts read on the host to
@@ -6,7 +13,8 @@ import { SETUP_CHECKS, type SetupLight, type SetupLine, type SetupReason } from 
  * start. Reading the facts is not done here: these functions only judge, so a test gives them any facts.
  *
  * Which red closes: "Paseo can wrap" always; Podman and the image only in built-in mode; Infisical and the proxy only
- * with "block on failure" (the existing setting, no second rule); Paseo's agent tools whenever a provider is behind a
+ * with "block on failure" (the existing setting, no second rule), and only where it refuses a start (a failed read of
+ * Infisical; a proxy URL missing while Infisical is set up); Paseo's agent tools whenever a provider is behind a
  * wrap. Admin group and Git identity are yellow at most and never close.
  */
 
@@ -58,9 +66,6 @@ interface Judged {
 const green = (reason: SetupReason): Judged => ({ light: "green", reason });
 const yellow = (reason: SetupReason): Judged => ({ light: "yellow", reason });
 const red = (reason: SetupReason): Judged => ({ light: "red", reason });
-
-/** The least Podman the image build takes: `--pull=newer` came with `podman build` 4.2.0. */
-export const LEAST_PODMAN = [4, 2, 0] as const;
 
 /** Whether a version text such as `4.9.3` or `5.0.0-dev` is at least `least`; false for a text without numbers. */
 export function versionAtLeast(version: string, least: readonly number[]): boolean {
@@ -123,9 +128,6 @@ export function judgeAgentTools(config: AgentToolsConfig | null, providers: read
   return providers.every((p) => !p.enabled || off.has(p.id)) ? green("agentToolsOff") : red("agentToolsOn");
 }
 
-/** The groups that give the daemon user root on most systems. */
-export const ADMIN_GROUPS = Object.freeze(["sudo", "wheel", "admin"] as const);
-
 /** The daemon user's groups: yellow at most. */
 export function judgeAdminGroup(groups: readonly string[] | null): Judged {
   if (groups === null) return yellow("adminGroupUnknown");
@@ -171,21 +173,20 @@ export function startLines(facts: StartFacts): SetupLine[] {
  * The checklist for the host's facts, in the tab's order: `startLines`, and the lines that never close a start by
  * themselves. Podman, the image and Git identity lines only in built-in mode (with a starter or a box command the box
  * is the host's), Paseo's agent tools only where a provider is behind a wrap. Infisical and the proxy say "closes
- * starts" with "block on failure", as the start then is refused for them.
+ * starts" with "block on failure" only where `grant` then refuses a start that needs a session: Infisical's read
+ * failed, or the proxy URL is missing while Infisical is set up. Not set up at all, or a CA not fetched, starts go on
+ * without a session or without the CA.
  */
 export function setupLines(facts: SetupFacts): SetupLine[] {
   const builtIn = facts.mode === "builtIn";
   const lines = startLines(facts);
+  const infisical = judgeInfisical(facts.infisical);
+  const proxy = judgeProxy(facts.proxy);
   lines.push(
-    setupLine("infisical", judgeInfisical(facts.infisical), facts.blockOnFailure),
-    setupLine("proxy", judgeProxy(facts.proxy), facts.blockOnFailure),
+    setupLine("infisical", infisical, facts.blockOnFailure && infisical.reason === "infisicalFailed"),
+    setupLine("proxy", proxy, facts.blockOnFailure && facts.infisical.configured && proxy.reason === "proxyNotSetUp"),
     setupLine("adminGroup", judgeAdminGroup(facts.groups), false),
   );
   if (builtIn) lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
-}
-
-/** Whether any line closes every start. */
-export function setupCloses(lines: readonly SetupLine[]): boolean {
-  return lines.some((line) => line.closes);
 }

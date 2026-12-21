@@ -58,6 +58,16 @@ export function setupLink(check: SetupCheck): string {
   return `${HARDENING_PAGE_URL}#${SETUP_ANCHORS[check]}`;
 }
 
+/** The least Podman the image build takes: `--pull=newer` came with `podman build` 4.2.0. */
+export const LEAST_PODMAN = Object.freeze([4, 2, 0] as const);
+
+/** The groups that give the daemon user root on most systems. */
+export const ADMIN_GROUPS = Object.freeze(["sudo", "wheel", "admin"] as const);
+
+/** "a, b or c". */
+const orList = (words: readonly string[]) =>
+  words.length > 1 ? `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}` : words.join("");
+
 /** The one fixed sentence of each outcome of a check. */
 export const SETUP_SENTENCES = Object.freeze({
   wrapReady: "Every enabled provider of Paseo applies the plugin's wrap.",
@@ -67,7 +77,7 @@ export const SETUP_SENTENCES = Object.freeze({
   podmanMissing: "Podman is not on the daemon's PATH.",
   podmanUnreadable: "Podman did not say how it runs (podman info).",
   podmanNotRootless: "Podman runs as root: boxes need rootless Podman.",
-  podmanOld: "Podman is older than 4.2.0, which the image build needs.",
+  podmanOld: `Podman is older than ${LEAST_PODMAN.join(".")}, which the image build needs.`,
   imageReady: "The box image of this plugin version is there.",
   imageBuilding: "The box image is being built.",
   imageMissing: "The box image is not built yet: build it here, or the first box builds it.",
@@ -84,7 +94,7 @@ export const SETUP_SENTENCES = Object.freeze({
   agentToolsOn: "A provider behind the wrap gets Paseo's agent tools: turn them off in Paseo's config.json.",
   agentToolsUnknown: "Paseo's settings could not be read.",
   adminGroupNone: "The daemon user is in no admin group.",
-  adminGroupMember: "The daemon user is in an admin group (sudo, wheel or admin).",
+  adminGroupMember: `The daemon user is in an admin group (${orList(ADMIN_GROUPS)}).`,
   adminGroupUnknown: "The daemon user's groups could not be read.",
   gitIdentityReady: "The daemon user has a Git name and e-mail for the boxes.",
   gitIdentityMissing: "The daemon user has no Git name or e-mail: commits in boxes carry none.",
@@ -101,6 +111,11 @@ export const setupLineSchema = z.object({
 });
 export type SetupLine = z.output<typeof setupLineSchema>;
 
+/** Whether any line closes every start: the gate's, the tab's and the report's one rule. */
+export function setupCloses(lines: readonly SetupLine[]): boolean {
+  return lines.some((line) => line.closes);
+}
+
 /** What a start hears while a line closes starts. */
 export const SETUP_NOT_COMPLETE = "Agent Vault: setup is not complete. Open Setup to see what is missing.";
 
@@ -116,7 +131,7 @@ export const SETUP_LIGHT_WORDS: Readonly<Record<SetupLight, string>> = Object.fr
  * closed and the plugin version. Made only of the fixed words above, so it holds no token, path or host name.
  */
 export function setupReport(lines: readonly SetupLine[], pluginVersion: string): string {
-  const closed = lines.some((line) => line.closes);
+  const closed = setupCloses(lines);
   return [
     `Agent Vault setup report (plugin ${pluginVersion})`,
     `Starts: ${closed ? "closed" : "open"}`,

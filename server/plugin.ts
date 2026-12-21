@@ -57,8 +57,8 @@ import { BoxImage } from "./box-image";
 import { OwnFiles } from "./own-files";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
-import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
-import { setupCloses, setupLines, startLines, type SetupFacts } from "./setup-checklist";
+import { SETUP_NOT_COMPLETE, setupCloses } from "../shared/setup-checklist";
+import { setupLines, startLines, type SetupFacts } from "./setup-checklist";
 import { SetupReader } from "./setup-facts";
 import { OwnStarter } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
@@ -843,7 +843,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
           log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
           return null;
         }),
-        grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox),
+        grant(paseo, request.workspaceId, request.env, deadline, wrap?.inBox),
       ]);
       if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
       else manager.untrackAgent(request.agentId);
@@ -883,7 +883,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       await setupGate("terminal.create.before", deadline, paseo);
       const wraps = launchWrap.wraps();
       const wrap = wraps ? await wrapOf("terminal.create.before", deadline, paseo, request) : undefined;
-      const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox);
+      const granted = await grant(paseo, request.workspaceId, request.env, deadline, wrap?.inBox);
       if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
       const wrapped = wrap ? { wrap: wrap(granted.env) } : {};
       manager.trackTerminal(granted.projectId, granted.session.id);
@@ -899,7 +899,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       await setupGate("command.run.before", deadline, paseo);
       const wraps = launchWrap.wraps();
       const wrap = wraps ? await wrapOf("command.run.before", deadline, paseo, request) : undefined;
-      const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox);
+      const granted = await grant(paseo, request.workspaceId, request.env, deadline, wrap?.inBox);
       if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
       return { ...request, env: granted.env, ...(wrap ? { wrap: wrap(granted.env) } : {}) };
     },
@@ -1084,11 +1084,18 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.handle(boxImageBuildRpc, () => boxImage.build());
 
   // The setup checklist: only reads, bounded below Paseo's 30 s for a plugin call (the Podman read alone may take 10 s).
-  host.handle(setupRpc, async (_input, { paseo }) => ({
-    lines: setupLines(
-      await stop.within(SETUP_READ_MS, setup.facts(paseo), timeout(logLine`the setup check did not end in time`)),
-    ),
-  }));
+  // Infisical's line as the status tab has it: the catalog read as of the last minute, so a tab opened first is not
+  // left at "has not answered yet".
+  host.handle(setupRpc, async (_input, { paseo }) => {
+    const vault = connection?.vault;
+    if (vault) await stop.within(5_000, vault.catalog.get(60_000), timeout(logLine`timeout`)).catch(() => undefined);
+    const facts = await stop.within(
+      SETUP_READ_MS,
+      setup.facts(paseo),
+      timeout(logLine`the setup check did not end in time`),
+    );
+    return { lines: setupLines(facts) };
+  });
 
   host.handle(proxyCaRpc, async ({ refresh, dismissChange }) => {
     const asked = connection?.settings;

@@ -2,10 +2,12 @@ import {
   SETUP_LIGHT_WORDS,
   SETUP_SENTENCES,
   SETUP_TITLES,
+  setupCloses,
   setupLink,
   setupReport,
   type SetupCheck,
   type SetupLight,
+  type SetupReason,
 } from "../shared/setup-checklist";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import type { SetupResult } from "../shared/rpc";
@@ -55,7 +57,7 @@ export function setupView(answer: Known<SetupResult>, building: boolean): SetupV
     return { summary, tone: "neutral", folded: false, rows: [], report: null };
   }
   const { lines } = answer.value;
-  const closed = lines.some((line) => line.closes);
+  const closed = setupCloses(lines);
   const look = lines.some((line) => line.light !== "green");
   const rows = lines.map((line): SetupRowView => ({
     key: line.check,
@@ -75,7 +77,7 @@ export function setupView(answer: Known<SetupResult>, building: boolean): SetupV
 }
 
 /** The build button of the image line: while the image is missing and can be built, or being built (disabled). */
-function imageBuild(reason: SetupResult["lines"][number]["reason"], building: boolean): SetupRowView["build"] {
+function imageBuild(reason: SetupReason, building: boolean): SetupRowView["build"] {
   const image = BOX_TEXTS.image;
   if (building || reason === "imageBuilding") return { label: image.buildingButton, disabled: true };
   return reason === "imageMissing" ? { label: image.build, disabled: false } : null;

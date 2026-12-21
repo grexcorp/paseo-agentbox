@@ -117,8 +117,8 @@ Built-in boxes start from the image of the plugin's Containerfile, built on the 
 ### The connection to Infisical
 
 The plugin reads its services from Infisical with the host's machine identity ([Setup](setup.md#in-infisical-and-paseo)).
-With *Block on failure* on, a connection that is not set up or failed closes every start, as each launch would fail
-anyway.
+With *Block on failure* on, a failed read of the services closes every start that needs a session, as each such
+launch would fail anyway. A connection that is not set up lets starts go on without a session.
 
 <a id="standard-token-proxy"></a>
 
@@ -126,7 +126,7 @@ anyway.
 
 Agents get a session token for the Agent Vault proxy, never a service's own credentials
 ([Security](security.md#separation)). The proxy's address and its CA must be known; with *Block on failure* on, a
-proxy that is not set up or whose CA cannot be fetched closes every start.
+missing proxy URL closes every start that needs a session. A CA that cannot be fetched lets starts go on without it.
 
 <a id="standard-git-identity"></a>
 

@@ -38,6 +38,9 @@ session is made; so too when the lines cannot be read within the hook's bound. S
 provider of Paseo cannot take a launch wrap (with a box command too), while a provider behind a wrap gets Paseo's agent
 tools (with a starter or in built-in mode), and in built-in mode while Podman is missing, not rootless or older than
 4.2.0, or the image is missing and cannot be built. On a host with a starter and a box command it closes nothing.
+The tab's Infisical line says it closes starts only where *Block on failure* then refuses one (a failed read of
+Infisical), never for a connection that is not set up. Every hook's session is held to the hook's own bound, after the
+setup check too.
 
 **Test:**
 
@@ -46,7 +49,9 @@ tools (with a starter or in built-in mode), and in built-in mode while Podman is
   "LW2: with a starter or in built-in mode (with Podman or without), a start that comes once the plugin's stop has
   begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
   setup checklist refuses every start, with a box command too", "LW2: with a starter, the setup checklist refuses
-  every start while a provider behind the wrap gets Paseo's agent tools" (`test/launch-wrap.test.ts`)
+  every start while a provider behind the wrap gets Paseo's agent tools", "LW2: with block on failure the setup tab
+  says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses"
+  (`test/launch-wrap.test.ts`)
 - "the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy"
   (`test/setup-checklist.test.ts`)
 
@@ -103,7 +108,8 @@ built-in mode: invariant LW4.
   starts", "LW3: in built-in mode Git's entries are numbered from 0, as the box does not have
   the daemon's own", "LW3: on a host with a starter and a box command the setup tab closes nothing and shows no
   Podman, image or Git line", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
-  Podman, and its report names no path or host" (`test/launch-wrap.test.ts`)
+  Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
+  at each read, so a build that ended shows at once" (`test/launch-wrap.test.ts`)
 
 ### LW4
 

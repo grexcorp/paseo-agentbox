@@ -1150,6 +1150,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SETUP_TITLES",
       "SetupCheck",
       "SetupLight",
+      "SetupReason",
+      "setupCloses",
       "setupLink",
       "setupReport",
     ],

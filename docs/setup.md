@@ -359,10 +359,13 @@ Git identity have a line in built-in mode only: with a starter or a box command 
 A red line closes every start, so Paseo opens nothing and says "Agent Vault: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts, always; Podman and the image (missing and not buildable), in built-in
 mode; Paseo's agent tools, whenever a provider is behind a wrap. Each start reads these lines anew (Podman and the
-image at most every 30 seconds while they close nothing). Infisical and the proxy close starts only with *Block on
-failure* on, through that setting as before: the start then fails with the reason Infisical gave. The admin group and
-the Git identity are yellow at most and close nothing. On a host with a starter and a box command the checklist closes
-nothing.
+image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy
+close starts only with *Block on failure* on, through that setting as before, and their line says so only where it
+refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
+up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
+lets starts go on without a session or without the CA. The admin group and the Git identity are yellow at most and
+close nothing. On a host with a starter and a box command, Podman, the image and the Git identity have no line, so the
+checklist closes nothing there while Paseo can wrap and its agent tools are off.
 
 The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
 path or host name), for a bug report.

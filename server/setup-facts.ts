@@ -3,9 +3,9 @@ import { boxCommandEnv, boxCommandNamed, type BoxCommand, type RunLimits } from 
 import type { BoxImage } from "./box-image";
 import { BOX_STARTER_VAR } from "./launch-wrap";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
+import { setupCloses } from "../shared/setup-checklist";
 import {
   hostLines,
-  setupCloses,
   type AgentToolsConfig,
   type HostMode,
   type ProviderFact,
@@ -122,13 +122,16 @@ export class SetupReader {
     return hostMode(this.options.daemonEnv);
   }
 
-  /** The facts of the lines that may close every start (`startLines`). */
-  async startFacts(paseo: PaseoCalls): Promise<StartFacts> {
+  /**
+   * The facts of the lines that may close every start (`startLines`); Podman and the image as last read while that
+   * read closes nothing and is fresh, or read anew with `fresh` (the tab, so a build shows at once).
+   */
+  async startFacts(paseo: PaseoCalls, fresh = false): Promise<StartFacts> {
     const mode = this.mode;
     const [providers, agentTools, host] = await Promise.all([
       readProviders(paseo),
       mode === "boxCommand" ? Promise.resolve(null) : readAgentTools(paseo),
-      mode === "builtIn" ? this.hostFacts() : Promise.resolve(NO_HOST_FACTS),
+      mode === "builtIn" ? this.hostFacts(fresh) : Promise.resolve(NO_HOST_FACTS),
     ]);
     return { mode, providers, agentTools, ...host };
   }
@@ -137,18 +140,19 @@ export class SetupReader {
   async facts(paseo: PaseoCalls): Promise<SetupFacts> {
     const builtIn = this.mode === "builtIn";
     const [start, groups, git] = await Promise.all([
-      this.startFacts(paseo),
+      this.startFacts(paseo, true),
       (this.options.groups ?? daemonGroups)().catch(() => null),
       builtIn ? this.git() : Promise.resolve({ name: null, email: null }),
     ]);
     return { ...start, ...this.options.connection(), groups, git };
   }
 
-  /** Podman and the image: the last read that closes nothing while it is fresh, else a read (shared meanwhile). */
-  private async hostFacts(): Promise<HostFacts> {
+  /** Podman and the image: the last read that closes nothing while it is fresh, else a read (shared meanwhile); with
+   * `fresh` always a read that begins now. */
+  private async hostFacts(fresh: boolean): Promise<HostFacts> {
     const open = this.open;
-    if (open !== null && this.options.now() - open.at < HOST_FACTS_MS) return open.facts;
-    return this.hostRead.any();
+    if (!fresh && open !== null && this.options.now() - open.at < HOST_FACTS_MS) return open.facts;
+    return fresh ? this.hostRead.latest() : this.hostRead.any();
   }
 
   private async readHost(): Promise<HostFacts> {
@@ -157,7 +161,8 @@ export class SetupReader {
     const [info, line, target] = await Promise.all([
       onPath ? this.podmanInfo() : Promise.resolve(null),
       this.options.image.read().catch(() => null),
-      this.options.image.target().catch(() => ({ ok: false as const })),
+      // The list's read of an own Containerfile (cached), never the full read a build makes.
+      this.options.image.target(true).catch(() => ({ ok: false as const })),
     ]);
     const facts: HostFacts = {
       podman: { onPath, info },

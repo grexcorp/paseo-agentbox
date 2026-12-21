@@ -1109,3 +1109,27 @@ test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines,
   const report = setupReport(refused, PLUGIN_VERSION);
   for (const secret of [tmpdir(), without.dir, "testhost", mock.url]) assert.ok(!report.includes(secret), secret);
 });
+
+test("LW2: with block on failure the setup tab says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses", async (t) => {
+  const env = { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH };
+  const { h: unset } = start(t, env, { infisicalUrl: "", onFailure: "block" });
+  const infisical = (await setupAnswer(unset)).find((l) => l.check === "infisical");
+  assert.deepEqual([infisical?.reason, infisical?.closes], ["infisicalNotSetUp", false]);
+  assert.equal(await unset.runHook("agent.open.before", { request: openRequest() }), undefined);
+
+  const { h: failing } = start(t, env, { onFailure: "block" });
+  mock.failAll = 503;
+  await assert.rejects(failing.runHook("agent.open.before", { request: openRequest() }), /service catalog/);
+  const failed = (await setupAnswer(failing)).find((l) => l.check === "infisical");
+  mock.failAll = null;
+  assert.deepEqual([failed?.reason, failed?.closes], ["infisicalFailed", true]);
+});
+
+test("LW3: in built-in mode the setup tab reads Podman and the image anew at each read, so a build that ended shows at once", async (t) => {
+  const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
+  const { h } = builtIn(t, { env: { XDG_RUNTIME_DIR: run } });
+  const image = async () => (await setupAnswer(h)).find((l) => l.check === "image")?.reason;
+  assert.equal(await image(), "imageMissing");
+  writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);
+  assert.equal(await image(), "imageReady");
+});
