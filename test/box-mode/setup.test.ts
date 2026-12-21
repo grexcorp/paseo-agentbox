@@ -242,7 +242,7 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
       // opencode by name, whatever the provider's switch, only to read its version and its login; never as a provider.
       const opencode = resultLog(host, "opencode-ran.log");
       for (const line of opencode === "none" ? [] : opencode.split("\n"))
-        assert.match(line, /^(--version|auth export)$/, opencode);
+        assert.match(line, /^(--version|auth export --standalone)$/, opencode);
       // Which holds while no folder of the daemon's PATH is one a box could put a program into.
       const daemonPid = daemonPids(paseoHome)[0]!;
       const { path, writable } = boxWritablePath(daemonPid);

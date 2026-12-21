@@ -7,8 +7,9 @@ can wrap it into a box.)
 
 Each way Paseo starts a program without a hook is closed where Paseo takes the program from, never by the program.
 Provider commands (draft lists, model lists, the version check, ACP probes, archive, import, update): box mode's setup
-puts its guard before each provider's command, which runs the start in the neutral box `none` and nothing on the host
-(BM12, BM22).
+puts its guard before the command of claude and codex, which runs the start in the neutral box `none` and nothing on
+the host (BM12, BM22); box mode runs no other provider: setup turns each off and the starter refuses while one is on
+(BM33).
 A port script, every terminal (the app's, a script's, `worktree.terminals`) and every `worktree.setup` and
 `worktree.teardown` command run only behind a plugin's wrap (box mode's patch of Paseo), so a start without the plugin
 (turned off, reloading, crashed, Podman missing) is refused, not run on the host (BM32); Paseo's own Git goes through box mode's
@@ -21,5 +22,7 @@ starts programs without a hook, and is listed in docs/limits.md, "Boxes: what Pa
 - BM12 (`test/box-mode/project-code.test.ts`, `test/box-mode-host-guard.test.ts`, `test/own-starter.test.ts`,
   `test/launch-wrap.test.ts`, `test/box-mode/own-starter.test.ts`)
 - BM22 (`test/box-mode-setup-config.test.ts`)
+- BM33 (`test/box-mode-providers.test.ts`, `test/box-mode-setup-config.test.ts`, `test/box-mode-paseo-tools.test.ts`,
+  `test/box-mode/paseo-tools.test.ts`, `test/setup-checklist.test.ts`, `test/box-mode/setup.test.ts`)
 - BM13 and the port script tests of `test/box-mode/project-code.test.ts`
 - BM32 (`test/box-mode/project-code.test.ts`, `test/box-mode-apply-patch.test.ts`)

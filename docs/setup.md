@@ -273,7 +273,8 @@ daemon user without admin group, the Git identity, and box mode (with the button
 these lines while Paseo may start it: enabled and its program found (Paseo lists claude, codex, copilot, opencode and
 pi as enabled until told otherwise, installed or not; one it reports `unavailable` counts as off). Right after the
 daemon starts, Paseo still looks for its providers' programs: while a provider that would get the agent tools is still
-loading, a start waits up to 5 seconds for Paseo to find it, then is refused.
+loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode Paseo can wrap starts is
+red too while a provider other than Claude and Codex counts as on ([Box mode: set up and back](#box-mode-set-up-and-back)).
 
 A red line closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts; Podman and the image (missing and not buildable); Paseo's agent tools,
@@ -653,13 +654,12 @@ take it, without a step on the command line:
 - **Red** while the kernel lacks a feature box mode needs: `setpriv` from util-linux 2.40 or later, Landlock, Landlock
   ABI 2, user namespaces or `nosymfollow` (Linux 5.10). The sentence names the first one missing; there is no button
   ([Limits](limits.md#box-mode-what-the-kernel-must-offer)).
-- **Yellow with *Set Up Box Mode…*** while everything the setup needs is there. The button asks first (what box mode
-  is, that Paseo restarts, the systemd user service the setup stops and turns off, the one it passes as `--old-unit`,
+- **Yellow with *Set Up Box Mode…*** while everything the setup needs is there. Its sentence says that box mode runs
+  only Claude and Codex and that the setup turns every other provider off in Paseo's config. The button asks first
+  (what box mode is, that it runs only Claude and Codex, that Paseo restarts, the systemd user service the setup stops and turns off, the one it passes as `--old-unit`,
   how to go back), then starts `box-mode/setup.sh on`. While it runs the line says so; when
   it failed, the line says so and offers the button again.
-- **Yellow without a button** while a value the setup needs is missing; the sentence names it. So too while a
-  provider Paseo can start has an ID the setup does not take (letters, digits and `. _ -` only); the line names that
-  provider. Turn it off in Paseo, or the setup would leave it without the wrap. So too while one of the own files'
+- **Yellow without a button** while a value the setup needs is missing; the sentence names it. So too while one of the own files'
   variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can mount (the check
   the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take; the line
   names that variable. The setup never leaves such a value out, or box mode would run without it and nothing would
@@ -678,7 +678,7 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--old-unit` | the daemon's systemd user unit, read from `/proc/self/cgroup`, only when its main process is the daemon, or above it with only the daemon's own program (Node) between them: a daemon started from a shell inside another service (such as tmux) lies in that service's cgroup. A unit that runs more than the daemon (a Node process manager such as pm2 passes this check) is refused by `setup.sh` itself ([below](#box-mode-set-up-and-back)) |
 | `--box-containerfile`, `--box-claude-settings`, `--box-codex-requirements`, `--box-project-rules` | the [own files' variables](#built-in-boxes-own-containerfile-and-agent-rules) and `AGENTBOX_BOX_PROJECT_RULES` ([rules per box](#built-in-boxes-rules-per-box)): not set, the argument is left out; set to a path a box can't mount, the setup does not start |
 | `--preview-base` | `AGENTBOX_PREVIEW_BASE`, so box mode keeps the base the daemon has now: not set, the argument is left out; set to a base the plugin does not take (the [preview](#built-in-boxes)'s rule), the setup does not start |
-| `--provider` | each provider Paseo can start (enabled and not `unavailable`, as the checklist counts them), so none runs in box mode without the wrap: it would see `PASEO_HOME` with every project's chats |
+| `--provider` | `claude` and `codex`, the providers box mode runs; the setup turns every other provider off |
 
 For example, in the daemon's unit:
 
@@ -703,8 +703,8 @@ root and without other steps. It needs:
   change it or a folder above it, and the plugin installed;
 - the daemon run today by a systemd user unit of yours (`--old-unit`; Paseo ships none);
 - `podman` on the `PATH` the daemon gets in box mode: the plugin's own starter wraps every start into the
-  [built-in boxes](#box-mode-built-in-boxes), each provider's command gets box mode's guard before it and Paseo's
-  agent tools are turned off;
+  [built-in boxes](#box-mode-built-in-boxes), the command of Claude and Codex gets box mode's guard before it, every
+  other provider is turned off, and Paseo's agent tools are turned off;
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`),
   already the boxes' user's;
 - `~/.local/bin` before Paseo's `paseo` on your `PATH`;
@@ -778,11 +778,14 @@ aside.
 5. stops the old unit, and disables it if it was enabled; this ends every process in it, Paseo's terminal worker
    too, so the terminals of the old daemon end with it (box mode's daemon starts no old terminal again);
 6. copies the whole `PASEO_HOME` as it is into `~/.local/lib/paseo-box/state/home`, for `off`;
-7. changes Paseo's `config.json`: for each provider (`claude` and `codex` unless `--provider` names others)
-   `agents.providers.<id>.command` gets box mode's guard `~/.local/lib/paseo-box/box-mode/no-host-start` before the
-   command the provider runs (its own, else that of the provider it extends, else Paseo's default as
-   `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs` names it; another provider without a command stops the setup
-   before it changes anything). Paseo runs that command without any plugin hook to list a draft agent's slash
+7. changes Paseo's `config.json`. Box mode runs only Claude and Codex (invariant BM33): every other provider gets
+   `agents.providers.<id>.enabled` `false` (each Paseo brings itself: copilot, opencode, pi, omp and those of its
+   built-in plugins; each the config names, its own ones too; and `claude` or `codex` when `--provider` names only the
+   other), so Paseo never asks it; a `--provider` other than `claude` and `codex` stops the setup before it changes
+   anything. For `claude` and `codex` (both unless `--provider` names one) `agents.providers.<id>.command` gets box
+   mode's guard `~/.local/lib/paseo-box/box-mode/no-host-start` (links resolved) before the command the provider runs
+   (its own, else Paseo's default as `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs` names it; one that is no list of
+   words stops the setup before it changes anything). Paseo runs that command without any plugin hook to list a draft agent's slash
    commands or controls, its models and version, a Codex thread to archive or import, and the provider's update; the
    guard then runs it in the neutral box `none` (which the plugin creates at its start in box mode) and nothing on
    the host, and behind the plugin's hook the own starter takes it off (invariant BM12,
@@ -801,8 +804,12 @@ aside.
 At each start the starter refuses, with one sentence, while a provider behind the wrap has Paseo's agent tools on: one
 whose command is `<program> --wrap ...`, or that extends such a provider without a command of its own, and whose
 `paseoTools.enabled` is not `false`, and one in Paseo's old command form (`{ "mode": "replace", "argv": [...] }`),
-whose `paseoTools` Paseo drops (invariant BM26). A host set up before setup turned the tools off refuses too: run
-`off`, install the plugin anew and run `on` from that install.
+whose `paseoTools` Paseo drops (invariant BM26). It refuses too while a provider other than `claude` and `codex` is on
+(named in `config.json`, or on by Paseo's default without an entry) or `claude` or `codex` is on without the guard as
+its command's first word; the sentence names the provider and how to turn it off (invariant BM33). A host set up
+before setup turned the tools or the other providers off refuses too: run `off`, install the plugin anew and run `on`
+from that install. Paseo's usage of OpenCode Go and omp still calls `opencode` and `omp` on the daemon's `PATH`
+([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 
 What it keeps for `off` lies in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
 mode is set up already and changes nothing; after an update of the plugin, run `off`, install the plugin anew and run
