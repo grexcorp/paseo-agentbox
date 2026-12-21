@@ -8,7 +8,8 @@ The own starter is program text the plugin writes into its data folder (`OWN_STA
 `server/own-starter.ts`), so a function of the plugin cannot simply be called there.
 Logic both need stands once, as a plain JavaScript module in `server/`: the plugin imports it, and the starter text
 holds that file's text as it is.
-Today that is how a lock file is read: `server/lock-reader.mjs` (`startTimeIn`, `holderOf`, `holds`).
+Today that is how a lock file is read: `server/lock-reader.mjs` (`HOLDER`, `START_TIME_FIELD`, `startTimeIn`,
+`holderOf`, `holds`).
 The text reaches the starter through `LOCK_READER_SOURCE` in `server/lock-reader-source.ts`, made by
 `node scripts/lock-reader-source.mjs` and checked in, so a user runs no build step.
 `fn.toString()` of a bundle function is no way: Paseo compiles the server bundle with esbuild, whose target, minifying
