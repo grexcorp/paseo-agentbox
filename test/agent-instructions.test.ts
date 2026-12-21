@@ -8,7 +8,7 @@ import { BOX_STARTER_VAR } from "../server/launch-wrap";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
-import { createHarness, openRequest, boundChecked, until } from "./harness";
+import { createHarness, openRequest, boundChecked, until, noWrapEnv } from "./harness";
 import { CAPABILITIES, workspace } from "./fake-host";
 import { nodeFolder, starterFixture } from "./box-fixtures";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -229,7 +229,7 @@ test("AI3: with a starter, an open without a session or outside a workspace stil
 });
 
 test("AI3: no instructions without a starter, for a provider that does not apply appended texts, or to read the history", async (t) => {
-  const plain = start(t, { PATH });
+  const plain = start(t, { ...noWrapEnv(), PATH });
   assert.equal((await plain.runHook("agent.open.before", { request: openRequest() })).appendSystemPrompt, undefined);
   const h = start(t, { [BOX_STARTER_VAR]: starterFixture().path, PATH });
   const refused = { ...CAPABILITIES, appendSystemPrompt: false };

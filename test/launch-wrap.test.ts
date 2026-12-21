@@ -52,6 +52,7 @@ import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders"
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
+import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
 
 /*
  * Invariants LW1 to LW4: the launch wrap (server/launch-wrap.ts) through the plugin and the fake Paseo host, with a
@@ -168,7 +169,7 @@ const label = (hook: string, request: Record<string, unknown>) =>
 
 test("LW1: with a starter, every start of the three launch hooks runs as [starter, --wrap, --], and nothing else of the request changes", async (t) => {
   const starter = starterFixture();
-  const plain = start(t, { PATH });
+  const plain = start(t, { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH });
   const wrapped = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
   for (const [hook, request] of STARTS) {
     const without = await plain.h.runHook(hook, { request: structuredClone(request) });
@@ -270,26 +271,74 @@ test("LW2: an error while the wrap is built refuses the start too", async () => 
   assert.deepEqual(logs, ["agent.open.before: box starter refused, nothing starts: the check could not run"]);
 });
 
-test("LW2: a provider that cannot start behind a wrap fails the open in Paseo", async (t) => {
+test("LW2: while a provider of Paseo cannot start behind a wrap, the setup checklist refuses every start, with a box command too", async (t) => {
   const starter = starterFixture();
-  const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
-  h.providers.push({ provider: "codex", launchWrap: false });
-  await assert.rejects(h.runHook("agent.open.before", { request: openRequest() }), /LaunchWrapUnsupportedError/);
+  for (const env of [
+    { [BOX_STARTER_VAR]: starter.path, PATH },
+    { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
+  ]) {
+    const { h, logs } = start(t, env);
+    h.providers.push({ provider: "codex", launchWrap: false });
+    for (const [hook, request] of STARTS) {
+      await assert.rejects(
+        h.runHook(hook, { request: structuredClone(request) }),
+        (error: Error) => error.message === SETUP_NOT_COMPLETE,
+        `${JSON.stringify(env)}: ${label(hook, request)}`,
+      );
+      assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts`), logs.join(" | "));
+    }
+  }
+  assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
 });
 
-test("LW3: without a starter and without Podman on the PATH nothing is wrapped, with or without a box command, and the tab shows no starter line", async (t) => {
-  for (const env of [
-    { PATH },
-    { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
-    { [BOX_STARTER_VAR]: "", PATH },
-  ]) {
-    const { h } = start(t, env);
+test("LW2: with a starter, the setup checklist refuses every start while a provider behind the wrap gets Paseo's agent tools", async (t) => {
+  const starter = starterFixture();
+  const { h } = start(t, { [BOX_STARTER_VAR]: starter.path, PATH });
+  h.providers.push({ provider: "claude", launchWrap: true });
+  h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: true } } } };
+  await assert.rejects(
+    h.runHook("terminal.create.before", { request: terminal() }),
+    (error: Error) => error.message === SETUP_NOT_COMPLETE,
+  );
+  h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: false } } } };
+  const out = await h.runHook("terminal.create.before", { request: terminal() });
+  assert.deepEqual(out?.wrap, [starter.real, "--wrap", "--"], "the provider's own switch is enough");
+});
+
+test("LW3: on a host with a starter and a box command the setup checklist closes nothing, without Podman too", async (t) => {
+  const starter = starterFixture();
+  const { h } = start(t, {
+    [BOX_STARTER_VAR]: starter.path,
+    AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"),
+    PATH,
+  });
+  h.providers.push({ provider: "claude", launchWrap: true }, { provider: "codex", launchWrap: true });
+  for (const [hook, request] of STARTS) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    assert.deepEqual(out?.wrap, [starter.real, "--wrap", "--"], label(hook, request));
+  }
+});
+
+test("LW3: without a starter and a box command, and without Podman on the PATH, the setup checklist refuses every start; with a box command nothing is wrapped; the tab shows no starter line", async (t) => {
+  for (const env of [{ PATH }, { [BOX_STARTER_VAR]: "", PATH }]) {
+    const { h, logs } = start(t, env);
     for (const [hook, request] of STARTS) {
-      const out = await h.runHook(hook, { request: structuredClone(request) });
-      assert.equal(out?.wrap, undefined, `${JSON.stringify(env)}: ${label(hook, request)}`);
+      await assert.rejects(
+        h.runHook(hook, { request: structuredClone(request) }),
+        (error: Error) => error.message === SETUP_NOT_COMPLETE,
+        `${JSON.stringify(env)}: ${label(hook, request)}`,
+      );
+      assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts`), logs.join(" | "));
     }
+    assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
     assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, null);
   }
+  const { h } = start(t, { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH });
+  for (const [hook, request] of STARTS) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    assert.equal(out?.wrap, undefined, `box command: ${label(hook, request)}`);
+  }
+  assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, null);
 });
 
 test("LW4: a starter that passed the check with a part of the daemon's user shows the Stage 1 boundary, not hardened", async (t) => {
@@ -498,12 +547,13 @@ test("LW2: a check that does not end within the hook's bound refuses the start",
   assert.deepEqual(logs, ["terminal.create.before: box starter refused, nothing starts: the check could not run"]);
 });
 
-test("LW2: with a starter or in built-in mode, a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {
+test("LW2: with a starter or in built-in mode (with Podman or without), a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {
   const starter = starterFixture();
   for (const [env, closed] of [
     [{ [BOX_STARTER_VAR]: starter.path, PATH }, true],
     [BUILT_IN_ENV, true],
-    [{ PATH }, false],
+    [{ PATH }, true],
+    [{ AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH }, false],
   ] as const) {
     const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"] });
     h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
@@ -581,8 +631,13 @@ test("LW5: another plugin that sets no wrap changes nothing, before or after the
   }
 });
 
-test("LW5: without a starter and outside built-in mode the vault sets no wrap, so another plugin's wrap goes through as it is", async (t) => {
-  const { h } = start(t, { PATH }, {}, { order: "first", wrap: OTHER_WRAP });
+test("LW5: with a box command and no starter the vault sets no wrap, so another plugin's wrap goes through as it is", async (t) => {
+  const { h } = start(
+    t,
+    { AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs"), PATH },
+    {},
+    { order: "first", wrap: OTHER_WRAP },
+  );
   for (const [hook, request] of STARTS) {
     const out = await h.runHook(hook, { request: structuredClone(request) });
     assert.deepEqual(out?.wrap, [...OTHER_WRAP], label(hook, request));
@@ -932,7 +987,7 @@ test("LW4: in built-in mode the tab shows the Stage 1 boundary", async (t) => {
   assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, "boundary");
 });
 
-test("LW4: in built-in mode with a Podman the check refuses, the tab shows no starter line, as starts are refused", async (t) => {
+test("LW4: in built-in mode with a Podman the check refuses, the tab shows no starter line, as the setup checklist refuses starts", async (t) => {
   // Podman in a folder others may write: the check refuses it, so the box list is not there and nothing starts.
   const open = mkdtempSync(join(tmpdir(), "av-lw-open-"));
   chmodSync(open, 0o777);
@@ -941,7 +996,7 @@ test("LW4: in built-in mode with a Podman the check refuses, the tab shows no st
   const { h } = builtIn(t, { env: { PATH: `${open}:${nodeFolder()}` } });
   await assert.rejects(
     h.runHook("terminal.create.before", { request: terminal() }),
-    (error: Error) => error.message === BUILT_IN_REFUSED.podman,
+    (error: Error) => error.message === SETUP_NOT_COMPLETE,
   );
   assert.equal(boxesRpc.output.parse(await h.rpc("agent-vault.boxes", {})).starter, null);
 });
@@ -955,16 +1010,32 @@ test("LW3: in built-in mode Git's entries are numbered from 0, as the box does n
     assert.ok(out.wrap.includes(name), name);
 });
 
-test("LW3: with a box command, or without Podman on the PATH, built-in mode wraps nothing", async (t) => {
-  for (const env of [
-    { ...BUILT_IN_ENV, AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs") },
-    { ...BUILT_IN_ENV, PATH },
-  ]) {
-    const { h } = start(t, env);
-    for (const [hook, request] of STARTS) {
-      const out = await h.runHook(hook, { request: structuredClone(request) });
-      assert.equal(out?.wrap, undefined, `${JSON.stringify(env)}: ${label(hook, request)}`);
-    }
+test("LW3: with a box command built-in mode wraps nothing; without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts", async (t) => {
+  const { h } = start(t, { ...BUILT_IN_ENV, AGENT_VAULT_BOX_COMMAND: boxFixture("box-list.mjs") });
+  for (const [hook, request] of STARTS) {
+    const out = await h.runHook(hook, { request: structuredClone(request) });
+    assert.equal(out?.wrap, undefined, `box command: ${label(hook, request)}`);
+  }
+  const info = (rootless: boolean, version: string) => {
+    const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
+    writeFileSync(
+      join(run, "podman-info.json"),
+      JSON.stringify({ host: { security: { rootless } }, version: { Version: version } }),
+    );
+    return { XDG_RUNTIME_DIR: run };
+  };
+  for (const [what, env] of [
+    ["no Podman", { ...BUILT_IN_ENV, PATH }],
+    ["Podman as root", { ...BUILT_IN_ENV, ...info(false, "5.4.2") }],
+    ["Podman 4.1.1", { ...BUILT_IN_ENV, ...info(true, "4.1.1") }],
+  ] as const) {
+    const { h: refused } = start(t, env);
+    for (const [hook, request] of STARTS)
+      await assert.rejects(
+        refused.runHook(hook, { request: structuredClone(request) }),
+        (error: Error) => error.message === SETUP_NOT_COMPLETE,
+        `${what}: ${label(hook, request)}`,
+      );
   }
 });
 

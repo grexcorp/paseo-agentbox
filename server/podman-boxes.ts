@@ -430,6 +430,26 @@ export function podmanImageExistsArgv(image: string = BOX_IMAGE): PodmanArgv {
   return podman(["image", "exists", image]);
 }
 
+/** Podman's own account of how it runs (the setup checklist's Podman line): rootless or not, and its version. */
+export const PODMAN_INFO_ARGV: PodmanArgv = podman(["info", "--format", "json"]);
+
+/**
+ * `host.security.rootless` and `version.Version` of `podman info --format json`'s output; null when the output is not
+ * such JSON. Pure.
+ */
+export function podmanInfo(stdout: string): { rootless: boolean; version: string } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const info = parsed as { host?: { security?: { rootless?: unknown } }; version?: { Version?: unknown } } | null;
+  const rootless = info?.host?.security?.rootless;
+  const version = info?.version?.Version;
+  return typeof rootless === "boolean" && typeof version === "string" ? { rootless, version } : null;
+}
+
 /** Removes the box's container, also a running one. Pure. */
 export function podmanRmArgv(name: string): PodmanArgv {
   return podman(["rm", "--force", "--ignore", containerName(name)]);

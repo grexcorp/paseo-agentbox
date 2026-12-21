@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // A stand-in for Podman, started as `podman` from the PATH (test/box-fixtures.ts, `podmanFolder`). Every start is noted
-// as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment). `ps` prints the file
+// as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment), except `info`, which only says how
+// it runs: it prints $XDG_RUNTIME_DIR/podman-info.json, else a rootless Podman 5.4.2, as `info --format json` does.
+// `ps` prints the file
 // $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it). `image exists TAG` ends 0 when TAG is a line of
 // $XDG_RUNTIME_DIR/podman-images, else 1. `build` prints a marker on both outputs and behaves by the file
 // $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `fail-own` so only for a
@@ -25,6 +27,13 @@ const dir = process.env.XDG_RUNTIME_DIR;
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
 const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+if (args[0] === "info") {
+  process.stdout.write(
+    read("podman-info.json") ??
+      JSON.stringify({ host: { security: { rootless: true } }, version: { Version: "5.4.2" } }),
+  );
+  process.exit(0);
+}
 appendFileSync(join(dir, "podman-runs"), JSON.stringify({ argv: args, cwd: process.cwd(), env: process.env }) + "\n");
 if (args[0] === "ps") {
   process.stdout.write(read("podman-ps.json") ?? "[]");

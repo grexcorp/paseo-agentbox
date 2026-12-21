@@ -27,7 +27,7 @@ import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-
 import type { Settings } from "../shared/settings";
 import { programOf } from "./client-program";
 import { boxFixture, paseoFixture, nodeFolder } from "./box-fixtures";
-import { createHarness, openRequest, until, boundChecked, checkPastBound } from "./harness";
+import { createHarness, openRequest, until, boundChecked, checkPastBound, noWrapEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { nodesIn } from "./source-code";
@@ -170,12 +170,14 @@ function start(t: TestContext, options: Options = {}) {
   server.notifications.send = (input: unknown) => (state.hang ? never() : send(input));
   const register = server.registerSettings.bind(server);
   let messagesReads = 0;
+  let claudeReads = 0;
   server.registerSettings = (definition: { id: string }) => {
     const handle = register(definition);
     return {
       ...handle,
       read: () => {
         if (definition.id === messagesDefinition.id) messagesReads++;
+        if (definition.id === claudeSettingsDefinition.id) claudeReads++;
         const hangs = state.hang || (options.claudeReadHangs === true && definition.id === claudeSettingsDefinition.id);
         return hangs ? never() : handle.read();
       },
@@ -240,7 +242,16 @@ function start(t: TestContext, options: Options = {}) {
     },
   });
   t.after(() => stopOnManualClock(stop, clock.advance));
-  return { h, state, clock, probes, logs, partHooks, messagesReads: () => messagesReads };
+  return {
+    h,
+    state,
+    clock,
+    probes,
+    logs,
+    partHooks,
+    messagesReads: () => messagesReads,
+    claudeReads: () => claudeReads,
+  };
 }
 
 /**
@@ -478,7 +489,12 @@ test("RB2: an agent's open decides its Claude account within a bound below the o
   const opened = watched(h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) }));
   const share = shareSince(run, mark);
   const bound = () => clock.dueIn().includes(OPEN_ACCOUNT_MS);
-  await until(() => opened.done || bound(), "the open answers, or its account decision has a bound");
+  // The setup check reads Paseo's providers first (S5 11); the account decision, which reads its settings, after it.
+  const reads = run.claudeReads();
+  await until(
+    () => opened.done || (run.claudeReads() > reads && bound()),
+    "the open answers, or its account decision has a bound",
+  );
   assert.ok(share !== undefined && share > OPEN_ACCOUNT_MS, "the open hook's share, beyond the decision's bound");
   clock.advance(OPEN_ACCOUNT_MS);
   await until(() => opened.done, "the open answers once its account decision's bound has passed");
@@ -695,7 +711,7 @@ function registrations(t: TestContext) {
   const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked(() => undefined),
     dataDir: join(h.dir, "data"),
     time: clock,

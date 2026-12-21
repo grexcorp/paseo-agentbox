@@ -11,6 +11,15 @@ import { BOUND_PASSED } from "../server/stop";
 import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 
+/**
+ * A daemon environment with a box command and no starter: the mode "box command, no wrap", where the setup checklist
+ * closes no start while Paseo's providers can take a wrap (S5 11). Without it a test with no Podman on the PATH would
+ * be a built-in host without Podman, whose starts the checklist closes. The tests never run the command.
+ */
+export function noWrapEnv(): NodeJS.ProcessEnv {
+  return { AGENT_VAULT_BOX_COMMAND: "/nonexistent/agent-vault-box-command" };
+}
+
 /** The lines a plugin's stop logged in this test that say a hook handler ran past its own bound (`boundChecked`). */
 const pastBound: string[] = [];
 
@@ -94,6 +103,8 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     vault,
   );
   void host.setSettings(claudeSettingsSchema.parse(claudeInitial), claude);
+  // Paseo's agent tools off, as the hardening page has them, so a start behind a wrap passes the setup checklist.
+  host.daemonConfig.value = { tools: { enabled: false } };
 
   return {
     ...host,

@@ -1,4 +1,4 @@
-import type { SetupLight, SetupLine, SetupReason } from "../shared/setup-checklist";
+import { SETUP_CHECKS, type SetupLight, type SetupLine, type SetupReason } from "../shared/setup-checklist";
 
 /*
  * The setup checklist's judge (S5, "Setup checklist"): each check a small pure function from facts read on the host to
@@ -81,12 +81,12 @@ export function judgeWrap(providers: readonly ProviderFact[] | null): Judged {
   return providers.every((p) => !p.enabled || p.launchWrap) ? green("wrapReady") : red("wrapMissing");
 }
 
-/** Podman on the daemon's PATH, rootless, and in built-in mode at least 4.2.0. */
-export function judgePodman(podman: SetupFacts["podman"], builtIn: boolean): Judged {
+/** Podman on the daemon's PATH, rootless, and at least 4.2.0. */
+export function judgePodman(podman: SetupFacts["podman"]): Judged {
   if (!podman.onPath) return red("podmanMissing");
   if (podman.info === null) return red("podmanUnreadable");
   if (!podman.info.rootless) return red("podmanNotRootless");
-  if (builtIn && !versionAtLeast(podman.info.version, LEAST_PODMAN)) return red("podmanOld");
+  if (!versionAtLeast(podman.info.version, LEAST_PODMAN)) return red("podmanOld");
   return green("podmanReady");
 }
 
@@ -139,37 +139,50 @@ export function judgeGitIdentity(git: SetupFacts["git"]): Judged {
   return git.name === true && git.email === true ? green("gitIdentityReady") : yellow("gitIdentityMissing");
 }
 
+/** The facts of the lines that may close every start: read at each start, so the rest is not read then. */
+export type StartFacts = Pick<SetupFacts, "mode" | "providers" | "podman" | "image" | "agentTools">;
+
+function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean): SetupLine {
+  return { check, light: judged.light, reason: judged.reason, closes: mayClose && judged.light === "red" };
+}
+
+/** A built-in host's Podman and image lines; the image counts as buildable only while Podman is green. */
+export function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
+  const podman = judgePodman(facts.podman);
+  const image = judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
+  return [setupLine("podman", podman, true), setupLine("image", image, true)];
+}
+
 /**
- * The checklist for the host's facts, in the tab's order: the image and Git identity lines only in built-in mode,
- * Paseo's agent tools only where a provider is behind a wrap. Outside built-in mode Podman's line is yellow at most,
- * since it closes nothing there.
+ * The lines a start is refused by while one closes (`setupCloses`), in the tab's order: Paseo can wrap; in built-in
+ * mode Podman and the image; Paseo's agent tools where a provider is behind a wrap. Infisical and the proxy are not
+ * among them: they close starts through the existing "block on failure" at each start, no second rule.
+ */
+export function startLines(facts: StartFacts): SetupLine[] {
+  const builtIn = facts.mode === "builtIn";
+  const lines: SetupLine[] = [setupLine("wrap", judgeWrap(facts.providers), true)];
+  if (builtIn) lines.push(...hostLines(facts));
+  if (facts.mode !== "boxCommand")
+    lines.push(setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true));
+  return lines;
+}
+
+/**
+ * The checklist for the host's facts, in the tab's order: `startLines`, and the lines that never close a start by
+ * themselves. Podman, the image and Git identity lines only in built-in mode (with a starter or a box command the box
+ * is the host's), Paseo's agent tools only where a provider is behind a wrap. Infisical and the proxy say "closes
+ * starts" with "block on failure", as the start then is refused for them.
  */
 export function setupLines(facts: SetupFacts): SetupLine[] {
   const builtIn = facts.mode === "builtIn";
-  const wrapped = facts.mode !== "boxCommand";
-  const line = (check: SetupLine["check"], judged: Judged, mayClose: boolean): SetupLine => ({
-    check,
-    light: judged.light,
-    reason: judged.reason,
-    closes: mayClose && judged.light === "red",
-  });
-  const podman = judgePodman(facts.podman, builtIn);
-  const lines: SetupLine[] = [
-    line("wrap", judgeWrap(facts.providers), true),
-    line("podman", builtIn || podman.light !== "red" ? podman : { ...podman, light: "yellow" }, builtIn),
-  ];
-  if (builtIn) {
-    const image = judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
-    lines.push(line("image", image, true));
-  }
+  const lines = startLines(facts);
   lines.push(
-    line("infisical", judgeInfisical(facts.infisical), facts.blockOnFailure),
-    line("proxy", judgeProxy(facts.proxy), facts.blockOnFailure),
+    setupLine("infisical", judgeInfisical(facts.infisical), facts.blockOnFailure),
+    setupLine("proxy", judgeProxy(facts.proxy), facts.blockOnFailure),
+    setupLine("adminGroup", judgeAdminGroup(facts.groups), false),
   );
-  if (wrapped) lines.push(line("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true));
-  lines.push(line("adminGroup", judgeAdminGroup(facts.groups), false));
-  if (builtIn) lines.push(line("gitIdentity", judgeGitIdentity(facts.git), false));
-  return lines;
+  if (builtIn) lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
+  return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
 }
 
 /** Whether any line closes every start. */

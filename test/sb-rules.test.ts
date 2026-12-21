@@ -2,8 +2,9 @@
 // check over `server/switchboard/`), read as the compiler parses the code (`test/source-code.ts`):
 // - Paseo changes only in `writes.ts`: the calls `PASEO_CALLS` marks `"change"`, a notification (`notify`) and the
 //   CLI's create and delete (their argv builders).
-// - Paseo reads only in `reads.ts`, which gives each its time limit: the calls `PASEO_CALLS` marks `"read"`, an
-//   agent's `timeline`, a settings `read` and the CLI's schedule list (its argv builder).
+// - Paseo reads only in `reads.ts`, which gives each its time limit: the calls `PASEO_CALLS` marks `"read"` (the
+//   `config` handle by its name, as its `get` is any map's), an agent's `timeline`, a settings `read` and the CLI's
+//   schedule list (its argv builder).
 // Both rules find a method by its name, called or not: `.archive`, `["archive"]`, `const { archive } = …` and
 // `({ archive: a }) => …`; and an argv builder used under any name an import or export gives it, or as a property or
 // destructured key (`writesIn` in `test/source-code.ts`). They do not see a method reached by a computed key
@@ -60,10 +61,14 @@ const ANSWER_VALUES: Record<string, "decision" | "write"> = {
 };
 /** The answers that give out Paseo's data. */
 const DATA_ANSWERS = Object.keys(ANSWER_VALUES).filter((name) => ANSWER_VALUES[name] === "decision");
+/**
+ * The calls of `PASEO_CALLS` of one kind, by name. The `config` handle's `get` is found by the handle's name instead
+ * (`READ_CALLS`), as `get` names the reads of any map.
+ */
 const callsOfKind = (kind: "read" | "change") => [
   ...new Set(
-    Object.values(PASEO_CALLS).flatMap((calls) =>
-      Object.entries(calls)
+    Object.entries(PASEO_CALLS).flatMap(([group, calls]) =>
+      Object.entries(group === "config" ? {} : calls)
         .filter(([, k]) => k === kind)
         .map(([name]) => name),
     ),
@@ -76,7 +81,10 @@ const CHANGES = {
   functions: ["scheduleCreateArgv", "scheduleDeleteArgv"],
 };
 /** The reads of Paseo, of the settings and of the CLI's schedule list. */
-const READ_CALLS = { methods: [...callsOfKind("read"), "timeline", "read"], functions: ["scheduleListArgv"] };
+const READ_CALLS = {
+  methods: [...callsOfKind("read"), "config", "timeline", "read"],
+  functions: ["scheduleListArgv"],
+};
 
 const ERROR_NAME = /(?:Error|Refused)$/;
 
@@ -336,7 +344,8 @@ test("the part keeps its module rules", () => {
 
 test("the rules take every call of PASEO_CALLS, by its kind", () => {
   assert.deepEqual(CHANGES.methods.sort(), ["archive", "create", "notify", "reload", "send", "setMetadata"]);
-  assert.deepEqual(READ_CALLS.methods.sort(), ["list", "read", "refetch", "refresh", "snapshot", "timeline"]);
+  assert.deepEqual(READ_CALLS.methods.sort(), ["config", "list", "read", "refetch", "refresh", "snapshot", "timeline"]);
+  assert.deepEqual(Object.keys(PASEO_CALLS.config), ["get"], "the config handle offers only its read");
 });
 
 test("a rule about a file that does not exist yet passes", () => {

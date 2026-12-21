@@ -56,6 +56,9 @@ import { BoxImage } from "./box-image";
 import { OwnFiles } from "./own-files";
 import { BoxSource } from "./box-source";
 import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
+import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
+import { setupCloses, startLines, type SetupFacts } from "./setup-checklist";
+import { SetupReader } from "./setup-facts";
 import { OwnStarter } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
@@ -292,6 +295,31 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       log,
     }),
   });
+  // The setup checklist's facts; each start of the launch hooks asks the lines that close starts (`setupGate`).
+  const setup = new SetupReader({
+    daemonEnv,
+    command: boxCommand,
+    image: boxImage,
+    connection: () => setupConnection(connection),
+    now,
+  });
+  /** Infisical, the proxy and "block on failure" for the checklist, as `connection` and the proxy's CA have them. */
+  function setupConnection(current: Connection | null): Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure"> {
+    const s = current?.settings ?? null;
+    const snap = current?.vault?.catalog.snapshot();
+    const proxyUsable = !!s?.proxyUrl && !proxyUrlProblem(s.proxyUrl);
+    const ca = s && proxyUsable ? proxyCa.status(s.caFile, s.proxyUrl) : null;
+    const caReady = ca !== null && ca.mode !== "missing";
+    return {
+      infisical: {
+        configured: s !== null && missingConnectionSettings(s).every((m) => m === "proxy URL"),
+        failed: !!snap?.error,
+        answered: !!snap?.fetchedAt,
+      },
+      proxy: { configured: proxyUsable, failed: !caReady && !!ca?.error, caReady },
+      blockOnFailure: s?.onFailure === "block",
+    };
+  }
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(host, {
     lifetime: stop,
@@ -705,7 +733,28 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
    * While a starter is named or in built-in mode, a start that comes once the stop has begun is refused, so none runs
    * unwrapped.
    */
-  const closedWhenStopped = () => launchWrap.wraps();
+  const closedWhenStopped = () => launchWrap.wraps() || setup.mode === "builtIn";
+
+  /**
+   * The setup checklist's gate of one start of `hook` (S5, "Setup checklist"): while a line that closes starts is red
+   * (`startLines`), nothing starts and Paseo hears `SETUP_NOT_COMPLETE`; so too when the lines cannot be read within the
+   * hook's bound. Infisical and the proxy close through "block on failure" in `grant`, not here.
+   */
+  async function setupGate(hook: string, deadline: Deadline, paseo: PaseoCalls): Promise<void> {
+    let closed: boolean;
+    try {
+      const facts = await stop.wait(setup.startFacts(paseo), deadline, {
+        reject: () => new VaultUnavailableError(logLine`the setup check did not end in time`),
+      });
+      closed = setupCloses(startLines(facts));
+    } catch (error) {
+      log(logLine`${outside(hook)}: the setup check failed: ${failure(error)}`);
+      closed = true;
+    }
+    if (!closed) return;
+    log(logLine`${outside(hook)}: setup is not complete, nothing starts`);
+    throw new RpcError(outside(SETUP_NOT_COMPLETE));
+  }
 
   /** Paseo's projects with their folders, as a built-in box is made for one. */
   async function projectFolders(paseo: PaseoCalls): Promise<ProjectFolder[]> {
@@ -779,6 +828,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     "agent.open.before",
     async ({ request }, { paseo, deadline }) => {
       // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
+      await setupGate("agent.open.before", deadline, paseo);
       const wraps = launchWrap.wraps();
       const wrap = wraps ? await wrapOf("agent.open.before", deadline, paseo, request) : undefined;
       // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
@@ -827,6 +877,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ request }, { paseo, deadline }) => {
       claude.seen(paseo);
       // A terminal without a command too: Paseo starts the daemon's shell behind the wrap.
+      await setupGate("terminal.create.before", deadline, paseo);
       const wraps = launchWrap.wraps();
       const wrap = wraps ? await wrapOf("terminal.create.before", deadline, paseo, request) : undefined;
       const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox);
@@ -842,6 +893,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ request }, { paseo, deadline }) => {
       claude.seen(paseo);
       // A worktree's setup and teardown from `paseo.json`: Paseo starts the command's shell behind the wrap.
+      await setupGate("command.run.before", deadline, paseo);
       const wraps = launchWrap.wraps();
       const wrap = wraps ? await wrapOf("command.run.before", deadline, paseo, request) : undefined;
       const granted = await grant(paseo, request.workspaceId, request.env, wraps ? deadline : undefined, wrap?.inBox);

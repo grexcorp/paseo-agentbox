@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
-import { createHarness, openRequest, until, boundChecked } from "./harness";
+import { createHarness, openRequest, until, boundChecked, noWrapEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -60,7 +60,7 @@ function start(t: TestContext, settings: Record<string, unknown> = {}) {
   const { clock, advance } = manualClock();
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir,

@@ -29,17 +29,26 @@ starting "Agent Vault:", the log gets `<hook>: box starter refused, nothing star
 made.
 The check is held to the hook's own bound, and the session's wait ends by the same bound; a check that does not end
 in time is such a failure.
-While a starter is named or in built-in mode (LW3), a start that comes once the plugin's stop has begun is refused
-too, never let through without its wrap.
-A provider that cannot start behind a wrap fails the open in Paseo.
+While a starter is named or in built-in mode (LW3, with Podman or without), a start that comes once the plugin's stop
+has begun is refused too, never let through without its wrap.
+Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `startLines` in
+`server/setup-checklist.ts`): while one is red, the hook throws `SETUP_NOT_COMPLETE` ("Agent Vault: setup is not
+complete. Open Setup to see what is missing."), the log gets `<hook>: setup is not complete, nothing starts`, and no
+session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
+provider of Paseo cannot take a launch wrap (with a box command too), while a provider behind a wrap gets Paseo's agent
+tools (with a starter or in built-in mode), and in built-in mode while Podman is missing, not rootless or older than
+4.2.0, or the image is missing and cannot be built. On a host with a starter and a box command it closes nothing.
 
 **Test:**
 
 - "LW2: a starter the check refuses starts nothing in any hook: the one sentence to Paseo, the fixed reason in the
-  log, no session", "LW2: an error while the wrap is built refuses the start too", "LW2: a provider that cannot start
-  behind a wrap fails the open in Paseo", "LW2: a check that does not end within the hook's bound refuses the start",
-  "LW2: with a starter or in built-in mode, a start that comes once the plugin's stop has begun is refused, never let
-  through unwrapped" (`test/launch-wrap.test.ts`)
+  log, no session", "LW2: an error while the wrap is built refuses the start too", "LW2: a check that does not end within the hook's bound refuses the start",
+  "LW2: with a starter or in built-in mode (with Podman or without), a start that comes once the plugin's stop has
+  begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
+  setup checklist refuses every start, with a box command too", "LW2: with a starter, the setup checklist refuses
+  every start while a provider behind the wrap gets Paseo's agent tools" (`test/launch-wrap.test.ts`)
+- "the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy"
+  (`test/setup-checklist.test.ts`)
 
 ### LW3
 
@@ -68,13 +77,15 @@ outside the project's folder and that worktrees folder (also with a box that mou
 is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
-With a box command, or without Podman on the PATH, nothing is wrapped; the setup checklist closes the second case
-(S5 11). The tab's starter line in built-in mode: invariant LW4.
+With a box command nothing is wrapped. Without a starter and a box command, Podman missing from the PATH, not rootless
+or older than 4.2.0 closes every start through the setup checklist (LW2). With a starter and a box command the
+checklist closes nothing, without Podman too. The tab's starter line in built-in mode: invariant LW4.
 
 **Test:**
 
-- "LW3: without a starter and without Podman on the PATH nothing is wrapped, with or without a box command, and the
-  tab shows no starter line", "LW3: in built-in mode every start with a project runs behind the own starter in the
+- "LW3: without a starter and a box command, and without Podman on the PATH, the setup checklist refuses every start;
+  with a box command nothing is wrapped; the tab shows no starter line", "LW3: on a host with a starter and a box
+  command the setup checklist closes nothing, without Podman too", "LW3: in built-in mode every start with a project runs behind the own starter in the
   project's box, the variables by name only", "LW3: in built-in mode a start without a project goes into the neutral
   box, in its home, and its first start creates it without a project folder", "LW3: in built-in mode the first starts
   of a project without its box start one creation job and wait for it; a creation that failed is tried again at the
@@ -85,8 +96,9 @@ With a box command, or without Podman on the PATH, nothing is wrapped; the setup
   none", "LW3: in built-in mode a worktree start while its box is missing takes the worktrees folder its creation
   mounts, and no other", "LW3: in built-in mode a worktree start while its box is missing starts nothing when the
   worktrees folder cannot be made", "LW3: in built-in mode a start in a worktree links the history of its working folder
-  into the box's home and opens that transcripts folder for reading", "LW3: with a box command, or without Podman on the
-  PATH, built-in mode wraps nothing", "LW3: in built-in mode Git's entries are numbered from 0, as the box does not have
+  into the box's home and opens that transcripts folder for reading", "LW3: with a box command built-in mode wraps nothing;
+  without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses
+  starts", "LW3: in built-in mode Git's entries are numbered from 0, as the box does not have
   the daemon's own" (`test/launch-wrap.test.ts`)
 
 ### LW4
@@ -100,7 +112,8 @@ resolved the starter to: box mode's starter sets it only for a starter it found 
 namespace, as the host user (BM15). Without a namespace that variable counts for nothing.
 Otherwise a starter that passed the check shows the Stage 1 boundary; a refused one shows the refusal in the danger
 tone. Built-in mode shows the Stage 1 boundary too, its own starter belongs to the daemon's user as the plugin does,
-but only with the box list: with a Podman the check refuses, nothing starts and the tab shows no starter line.
+but only with the box list: with a Podman the check refuses, the setup checklist refuses every start (LW2) and the tab
+shows no starter line.
 
 **Test:**
 
@@ -112,7 +125,7 @@ but only with the box list: with a Podman the check refuses, nothing starts and 
   daemon's starter found that same file hardened outside it, never by the check inside", "LW4: a starter that is a
   script is hardened only when every interpreter its #! line leads to passes the check with every part root's", "LW4:
   in built-in mode the tab shows the Stage 1 boundary", "LW4: in built-in mode with a Podman the check refuses, the
-  tab shows no starter line, as starts are refused" (`test/launch-wrap.test.ts`)
+  tab shows no starter line, as the setup checklist refuses starts" (`test/launch-wrap.test.ts`)
 - "LW4: the tab's starter line: hardened or the Stage 1 boundary calm, a refused starter in the danger tone, none
   without a starter" (`test/boxes.view.test.ts`)
 
@@ -124,16 +137,16 @@ starts nothing in any of the three hooks: the hook throws the one sentence `WRAP
 the workspace's project gets the sentence's reason as its last error.
 A plugin that sets its wrap after the vault fails the start in Paseo; the vault does not see it, so the *Boxes* tab's
 starter line says in general that such a plugin stops every open.
-A plugin that sets no wrap changes nothing, before or after the vault; without a starter and outside built-in mode
-another plugin's wrap goes through as it is.
+A plugin that sets no wrap changes nothing, before or after the vault; with a box command and no starter another
+plugin's wrap goes through as it is.
 
 **Test:**
 
 - "LW5: a start that comes with another plugin's wrap starts nothing in any hook: the one sentence to Paseo, the
   problem under the project, no session", "LW5: another plugin that sets its wrap after the vault fails the start in
   Paseo (checked on the fake host; the vault does not see it)", "LW5: another plugin that sets no wrap changes
-  nothing, before or after the vault", "LW5: without a starter and outside built-in mode the vault sets no wrap, so
-  another plugin's wrap goes through as it is", "LW5: in built-in mode a start that comes with another plugin's wrap
+  nothing, before or after the vault", "LW5: with a box command and no starter the vault sets no wrap, so another
+  plugin's wrap goes through as it is", "LW5: in built-in mode a start that comes with another plugin's wrap
   starts nothing either" (`test/launch-wrap.test.ts`)
 - "LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every
   open" (`test/boxes.view.test.ts`)

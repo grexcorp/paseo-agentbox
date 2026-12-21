@@ -16,7 +16,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
-import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked } from "./harness";
+import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked, noWrapEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { nodesIn, parseSource } from "./source-code";
@@ -184,7 +184,7 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
   const stop = (options.plugin ?? createPlugin)(h.server, {
     time: clock.clock,
     hostId: "testhost-1234",
-    daemonEnv: {},
+    daemonEnv: noWrapEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
     dataDir: options.dataDir ?? join(h.dir, "data"),

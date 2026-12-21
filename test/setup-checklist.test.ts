@@ -16,12 +16,15 @@ import {
   judgeWrap,
   setupCloses,
   setupLines,
+  startLines,
   versionAtLeast,
   LEAST_PODMAN,
   type HostMode,
   type SetupFacts,
 } from "../server/setup-checklist";
 import { SETUP_ANCHORS, SETUP_CHECKS, SETUP_SENTENCES, setupReport, type SetupLine } from "../shared/setup-checklist";
+import { agentToolsConfig, groupNames, hostMode, providerFacts } from "../server/setup-facts";
+import { podmanInfo } from "../server/podman-boxes";
 import { propertyOptions } from "./property";
 import { ROOT } from "./sources";
 
@@ -62,12 +65,11 @@ test("Paseo can wrap when every enabled provider applies a launch wrap; one that
 
 test("Podman: missing, unreadable, not rootless and older than 4.2.0 in built-in mode are red", () => {
   const info = { rootless: true, version: "4.2.0" };
-  assert.equal(judgePodman({ onPath: true, info }, true).light, "green");
-  assert.equal(judgePodman({ onPath: false, info }, true).reason, "podmanMissing");
-  assert.equal(judgePodman({ onPath: true, info: null }, true).reason, "podmanUnreadable");
-  assert.equal(judgePodman({ onPath: true, info: { ...info, rootless: false } }, true).reason, "podmanNotRootless");
-  assert.equal(judgePodman({ onPath: true, info: { ...info, version: "4.1.1" } }, true).reason, "podmanOld");
-  assert.equal(judgePodman({ onPath: true, info: { ...info, version: "4.1.1" } }, false).light, "green");
+  assert.equal(judgePodman({ onPath: true, info }).light, "green");
+  assert.equal(judgePodman({ onPath: false, info }).reason, "podmanMissing");
+  assert.equal(judgePodman({ onPath: true, info: null }).reason, "podmanUnreadable");
+  assert.equal(judgePodman({ onPath: true, info: { ...info, rootless: false } }).reason, "podmanNotRootless");
+  assert.equal(judgePodman({ onPath: true, info: { ...info, version: "4.1.1" } }).reason, "podmanOld");
 });
 
 test("a Podman version is compared by its numbers; a text without them is too old", () => {
@@ -111,11 +113,11 @@ test("admin group and Git identity are yellow at most", () => {
   assert.equal(judgeGitIdentity({ name: null, email: null }).light, "yellow");
 });
 
-test("the lines per mode: image and Git identity only built-in, agent tools only behind a wrap", () => {
+test("the lines per mode: Podman, image and Git identity only built-in, agent tools only behind a wrap", () => {
   const checks = (mode: HostMode) => setupLines(readyHost(mode)).map((l) => l.check);
   assert.deepEqual(checks("builtIn"), [...SETUP_CHECKS]);
-  assert.deepEqual(checks("starter"), ["wrap", "podman", "infisical", "proxy", "agentTools", "adminGroup"]);
-  assert.deepEqual(checks("boxCommand"), ["wrap", "podman", "infisical", "proxy", "adminGroup"]);
+  assert.deepEqual(checks("starter"), ["wrap", "infisical", "proxy", "agentTools", "adminGroup"]);
+  assert.deepEqual(checks("boxCommand"), ["wrap", "infisical", "proxy", "adminGroup"]);
   for (const mode of ["builtIn", "starter", "boxCommand"] as const)
     assert.ok(
       setupLines(readyHost(mode)).every((l) => l.light === "green" && !l.closes),
@@ -132,7 +134,7 @@ test("a host without Podman closes starts in built-in mode, and only there", () 
   assert.ok(setupCloses(builtIn));
   for (const mode of ["starter", "boxCommand"] as const) {
     const lines = setupLines(noPodman(mode));
-    assert.equal(light(lines, "podman")?.light, "yellow", mode);
+    assert.equal(light(lines, "podman"), undefined, mode);
     assert.ok(!setupCloses(lines), mode);
   }
 });
@@ -211,4 +213,78 @@ test("the report has the fixed words only, one line per check, and says whether 
     }),
     propertyOptions({ seed: 20261222, numRuns: 200 }),
   );
+});
+
+test("the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", () => {
+  fc.assert(
+    fc.property(factsArb, (facts) => {
+      const all = setupLines(facts).filter((l) => l.check !== "infisical" && l.check !== "proxy");
+      const start = startLines(facts);
+      assert.deepEqual(
+        start,
+        all.filter((l) => start.some((s) => s.check === l.check)),
+      );
+      assert.equal(setupCloses(start), setupCloses(all));
+    }),
+    propertyOptions({ seed: 20261223, numRuns: 300 }),
+  );
+});
+
+test("the host mode: a starter named first, then a box command, else built-in", () => {
+  assert.equal(hostMode({ AGENT_VAULT_BOX_STARTER: "/s", AGENT_VAULT_BOX_COMMAND: "/b" }), "starter");
+  assert.equal(hostMode({ AGENT_VAULT_BOX_COMMAND: "/b" }), "boxCommand");
+  assert.equal(hostMode({ AGENT_VAULT_BOX_STARTER: "" }), "builtIn");
+  assert.equal(hostMode({}), "builtIn");
+});
+
+test("Paseo's provider snapshot: off only when it says so, a wrap only when it says so", () => {
+  assert.deepEqual(providerFacts([{ provider: "claude", enabled: true, launchWrap: true }, { provider: "pi" }]), [
+    { id: "claude", enabled: true, launchWrap: true },
+    { id: "pi", enabled: true, launchWrap: false },
+  ]);
+  assert.deepEqual(providerFacts([{ provider: "codex", enabled: false }]), [
+    { id: "codex", enabled: false, launchWrap: false },
+  ]);
+});
+
+test("Paseo's agent tools from its daemon config: the global switch, the older MCP switches without it, and each provider's", () => {
+  assert.deepEqual(agentToolsConfig({ tools: { enabled: false } }), { globalOff: true, providersOff: [] });
+  assert.deepEqual(agentToolsConfig({ tools: { enabled: true }, mcp: { injectIntoAgents: false } }), {
+    globalOff: false,
+    providersOff: [],
+  });
+  assert.deepEqual(agentToolsConfig({ mcp: { injectIntoAgents: false } }), { globalOff: true, providersOff: [] });
+  assert.deepEqual(agentToolsConfig({ mcp: { enabled: false, injectIntoAgents: true } }), {
+    globalOff: true,
+    providersOff: [],
+  });
+  assert.deepEqual(
+    agentToolsConfig({
+      mcp: { injectIntoAgents: true },
+      providers: { claude: { paseoTools: { enabled: false } }, codex: { paseoTools: {} }, pi: {} },
+    }),
+    { globalOff: false, providersOff: ["claude"] },
+  );
+  assert.equal(agentToolsConfig(null), null);
+  assert.equal(agentToolsConfig("config"), null);
+});
+
+test("podman info: rootless and the version, null for any other output", () => {
+  const out = (o: unknown) => JSON.stringify(o);
+  assert.deepEqual(podmanInfo(out({ host: { security: { rootless: true } }, version: { Version: "5.4.2" } })), {
+    rootless: true,
+    version: "5.4.2",
+  });
+  assert.deepEqual(podmanInfo(out({ host: { security: { rootless: false } }, version: { Version: "4.2.0" } })), {
+    rootless: false,
+    version: "4.2.0",
+  });
+  for (const bad of ["", "not json", "null", out({ host: {} }), out({ host: { security: { rootless: "yes" } } })])
+    assert.equal(podmanInfo(bad), null, bad);
+});
+
+test("the daemon user's group names from /etc/group, a group the file does not name left out", () => {
+  const etc = "root:x:0:\nsudo:x:27:agent\nusers:x:100:\n# comment\nbroken\nagent:x:1000:\n";
+  assert.deepEqual(groupNames(etc, [1000, 27, 4242]), ["sudo", "agent"]);
+  assert.deepEqual(groupNames(etc, []), []);
 });
