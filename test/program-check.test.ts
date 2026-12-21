@@ -16,7 +16,7 @@ import { propertyOptions } from "./property";
 
 /*
  * Invariant B26: the rule of server/program-check.ts, over a file system kept in memory, for what a test user cannot
- * make on disk (another owner, root, a sticky folder, a stat error, no user ID). Through the box command's runs on
+ * make on disk (another owner, root, a sticky folder, a stat error, no user ID). Through Podman's runs on
  * disk: test/box-source.test.ts and test/box-actions.test.ts; a stop during the check: test/child-run.test.ts.
  */
 
@@ -91,28 +91,19 @@ function memoryFacts(tree: Tree, idMap?: IdMapFacts): FileFacts {
   };
 }
 
-/** A tree with `/`, `/opt` and the box command `/opt/box`, all safe for `ME`, with `changes` over it. */
+/** A tree with `/`, `/opt` and the program `/opt/box`, all safe for `ME`, with `changes` over it. */
 const optTree = (changes: Tree = {}): Tree => ({ "/opt": dir(), "/opt/box": file(), ...changes });
 
 const check = (tree: Tree, program: string, uid: number = ME, pathValue?: string) =>
   checkProgram({ program, uid, ...(pathValue === undefined ? {} : { pathValue }) }, memoryFacts(tree));
 
 const refused = (path: string, reason: string): ProgramCheck => ({ ok: false, kind: "refused", path, reason });
-/**
- * Started at `path`, with `found` (the path as written or as found on PATH, by default `path`) as its argv[0]; `allRoot`
- * when every part the check judged belongs to root.
- */
-const started = (path: string, found = path, allRoot = false, namespace = false): ProgramCheck => ({
-  ok: true,
-  path,
-  found,
-  allRoot,
-  namespace,
-});
+/** Started at `path`, with `found` (the path as written or as found on PATH, by default `path`) as its argv[0]. */
+const started = (path: string, found = path): ProgramCheck => ({ ok: true, path, found });
 
-test("B26: a box command owned by the daemon's user or root, in folders of root or that user nobody else may write, is started at its path", async () => {
+test("B26: a program owned by the daemon's user or root, in folders of root or that user nobody else may write, is started at its path", async () => {
   assert.deepEqual(await check(optTree(), "/opt/box"), started("/opt/box"));
-  assert.deepEqual(await check(optTree({ "/opt/box": file(0) }), "/opt/box"), started("/opt/box", "/opt/box", true));
+  assert.deepEqual(await check(optTree({ "/opt/box": file(0) }), "/opt/box"), started("/opt/box"));
   assert.deepEqual(await check(optTree({ "/opt": dir(ME, 0o700) }), "/opt/box"), started("/opt/box"));
   // A folder of root that others may write, with the sticky bit, such as /tmp.
   assert.deepEqual(await check({ "/tmp": dir(0, 0o1777), "/tmp/box": file() }, "/tmp/box"), started("/tmp/box"));
@@ -255,7 +246,7 @@ test("B26: a bare name is looked up on PATH like execvp, and every PATH folder i
   assert.deepEqual(await check(sticky, "paseo", ME, "/tmp/mine:/b"), started("/b/paseo"));
 });
 
-test("B26: a box command (an absolute path) is started only when every folder of the PATH it gets is safe", async () => {
+test("B26: a program named by an absolute path is started only when every folder of the PATH it gets is safe", async () => {
   const tree = { ...pathTree, ...optTree() };
   // No PATH: nothing to look a name up on, nothing more to check.
   assert.deepEqual(await check(tree, "/opt/box"), started("/opt/box"));
@@ -328,7 +319,7 @@ test("B26: for any owners and modes along /x/y/box, the program starts exactly w
         assert.deepEqual(result, refused(path, owner ? REFUSAL.writable : REFUSAL.otherUser));
         return;
       }
-      assert.deepEqual(result, started("/x/y/box", "/x/y/box", x.uid === 0 && y.uid === 0 && box.uid === 0));
+      assert.deepEqual(result, started("/x/y/box"));
     }),
     params,
   );
@@ -350,31 +341,6 @@ test("B26: for any PATH, the match is started exactly when no entry of it is emp
     }),
     params,
   );
-});
-
-test("B26: the answer says whether every part it judged belongs to root: the file, its folders, a link on the way and every PATH folder", async () => {
-  const root: Tree = { "/opt": dir(), "/opt/box": file(0), "/srv": dir(), "/srv/real": file(0), "/usr": dir() };
-  const allRoot = async (tree: Tree, program: string, pathValue?: string) => {
-    const result = await check(tree, program, ME, pathValue);
-    assert.ok(result.ok, JSON.stringify(result));
-    return result.allRoot;
-  };
-  assert.equal(await allRoot(root, "/opt/box"), true);
-  assert.equal(await allRoot(root, "/opt/box", "/usr:/srv"), true);
-  // A PATH entry that is not there counts by the nearest folder above it, which the check judged.
-  assert.equal(await allRoot(root, "/opt/box", "/usr/local/bin"), true);
-  assert.equal(await allRoot({ ...root, "/home": dir(ME) }, "/opt/box", "/home/bin"), false);
-  // The file, a folder above it, a link as written, a folder behind a link, a PATH folder of the daemon's user.
-  assert.equal(await allRoot({ ...root, "/opt/box": file(ME) }, "/opt/box"), false);
-  assert.equal(await allRoot({ ...root, "/opt": dir(ME) }, "/opt/box"), false);
-  assert.equal(await allRoot({ ...root, "/opt/l": link("/srv/real", ME) }, "/opt/l"), false);
-  assert.equal(await allRoot({ ...root, "/opt/l": link("/srv/real", 0) }, "/opt/l"), true);
-  assert.equal(await allRoot({ ...root, "/srv": dir(ME), "/opt/l": link("/srv/real", 0) }, "/opt/l"), false);
-  assert.equal(await allRoot({ ...root, "/mine": dir(ME) }, "/opt/box", "/usr:/mine"), false);
-  assert.equal(await allRoot({ ...root, "/l": link("/usr", ME) }, "/opt/box", "/l"), false);
-  // A bare name: the file found on PATH counts too.
-  assert.equal(await allRoot({ ...root, "/usr/box": file(0) }, "box", "/usr"), true);
-  assert.equal(await allRoot({ ...root, "/usr/box": file(ME) }, "box", "/usr"), false);
 });
 
 /*
@@ -405,8 +371,8 @@ const usrTree = (owner: number, mode = 0o755, folders = OVERFLOW): Tree => ({
   "/usr/bin/box": file(owner, mode),
 });
 
-test("B26: in a user namespace an owner counts as the host sees it: root, the host user and the daemon's user (the box's uid) may own a program, another sub-UID not, and none is all root's", async () => {
-  const ns = (path: string) => started(path, path, false, true);
+test("B26: in a user namespace an owner counts as the host sees it: root, the host user and the daemon's user (the box's uid) may own a program, another sub-UID not", async () => {
+  const ns = (path: string) => started(path);
   // Root of the host, or another user of the host: the map leaves both out, so the owner is the overflow uid.
   assert.deepEqual(await nsCheck(usrTree(OVERFLOW), "/usr/bin/box"), ns("/usr/bin/box"));
   // The host user, who made the namespace: its root.
@@ -437,7 +403,7 @@ test("B26: in a user namespace an owner the map leaves out may own a program onl
   // The host user's sticky folder: the namespace's root stands in for root. The box's uid's: no exception.
   assert.deepEqual(
     await nsCheck({ "/tmp": dir(HOST_USER, 0o1777), "/tmp/box": file(HOST_USER) }, "/tmp/box"),
-    started("/tmp/box", "/tmp/box", false, true),
+    started("/tmp/box"),
   );
   assert.deepEqual(
     await nsCheck({ "/tmp": dir(BOX, 0o1777), "/tmp/box": file(HOST_USER) }, "/tmp/box"),
@@ -451,13 +417,10 @@ test("B26: in a user namespace an owner the map leaves out may own a program onl
   // A PATH entry of root's is held to the same rule.
   const tree: Tree = { ...usrTree(OVERFLOW), "/opt": dir(OVERFLOW, 0o775) };
   assert.deepEqual(await nsCheck(tree, "/usr/bin/box", UNSHARE, "/usr/bin:/opt"), refused("/opt", REFUSAL.writable));
-  assert.deepEqual(
-    await nsCheck(tree, "/usr/bin/box", UNSHARE, "/usr/bin"),
-    started("/usr/bin/box", "/usr/bin/box", false, true),
-  );
+  assert.deepEqual(await nsCheck(tree, "/usr/bin/box", UNSHARE, "/usr/bin"), started("/usr/bin/box"));
 });
 
-test("B26: in a user namespace that maps root of the host, root's parts count as root's again", async () => {
+test("B26: in a user namespace that maps root of the host, root's parts and root's sticky folder pass as root's", async () => {
   const rootMapped: IdMapFacts = { ok: true, uidMap: "0 0 1\n1 100000 65536\n", overflowUid: "65534" };
   const tree: Tree = {
     "/usr": dir(0),
@@ -466,16 +429,13 @@ test("B26: in a user namespace that maps root of the host, root's parts count as
     "/tmp": dir(0, 0o1777),
     "/tmp/box": file(0),
   };
-  assert.deepEqual(
-    await nsCheck(tree, "/usr/bin/box", rootMapped),
-    started("/usr/bin/box", "/usr/bin/box", true, true),
-  );
-  assert.deepEqual(await nsCheck(tree, "/tmp/box", rootMapped), started("/tmp/box", "/tmp/box", true, true));
+  assert.deepEqual(await nsCheck(tree, "/usr/bin/box", rootMapped), started("/usr/bin/box"));
+  assert.deepEqual(await nsCheck(tree, "/tmp/box", rootMapped), started("/tmp/box"));
 });
 
 test("B26: without a namespace nothing changes: the identity map and no map at all judge alike, and a map that cannot be read or makes no sense refuses every program", async () => {
   const tree = optTree({ "/opt/box": file(0) });
-  assert.deepEqual(await nsCheck(tree, "/opt/box", IDENTITY, undefined, ME), started("/opt/box", "/opt/box", true));
+  assert.deepEqual(await nsCheck(tree, "/opt/box", IDENTITY, undefined, ME), started("/opt/box"));
   assert.deepEqual(await nsCheck(optTree(), "/opt/box", IDENTITY, undefined, ME), started("/opt/box"));
   assert.deepEqual(
     await nsCheck(optTree({ "/opt/box": file(OTHER) }), "/opt/box", IDENTITY, undefined, ME),
@@ -527,7 +487,7 @@ test("B26: in a user namespace, for any owners and modes along /x/y/box, the pro
         assert.deepEqual(result, refused(path, owner ? REFUSAL.writable : REFUSAL.otherUser));
         return;
       }
-      assert.deepEqual(result, started("/x/y/box", "/x/y/box", false, true));
+      assert.deepEqual(result, started("/x/y/box"));
     }),
     params,
   );

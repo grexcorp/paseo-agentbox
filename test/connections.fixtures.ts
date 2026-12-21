@@ -38,9 +38,6 @@ export const box = (name: string, state = "running"): Box => ({
   state,
   imageCurrent: true,
   preview: null,
-  role: null,
-  profile: null,
-  memory: null,
 });
 /** A box list as read: the answer of the boxes call. */
 export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResult> => ({
@@ -49,7 +46,6 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     available: true,
     boxes,
     skipped: 0,
-    profiles: null,
     checkedAt: iso(CHECKED),
     jobs: [],
     starter: null,

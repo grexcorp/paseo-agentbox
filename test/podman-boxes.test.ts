@@ -17,13 +17,13 @@ import {
   PREVIEW_PORT_LABEL,
 } from "../server/podman-boxes";
 import { boxesRpc } from "../shared/rpc";
-import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
+import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 
 /*
- * Invariant B27: the built-in Podman way (`server/podman-boxes.ts`) behind the box command's interface, at seam 1 with
+ * Invariant B27: the built-in Podman way (`server/podman-boxes.ts`) behind the one runner (`server/box-command.ts`), at seam 1 with
  * test/fixtures/podman.mjs as `podman` on the PATH. It notes every start in $XDG_RUNTIME_DIR/podman-runs and prints
  * $XDG_RUNTIME_DIR/podman-ps.json for `ps`. The PATH holds the fixture's folder and node's, never a folder with a
  * real Podman.
@@ -74,7 +74,7 @@ function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
   return { h, stop, logs };
 }
 
-test("B27: without a box command, the list is Podman's boxes in the box command's form, with no profiles and no log line", async () => {
+test("B27: the list is Podman's boxes in the box list's form, with no log line", async () => {
   const dir = runDir();
   const port = (box: string, value: unknown) => ({ Labels: { [BOX_LABEL]: box, [PREVIEW_PORT_LABEL]: value } });
   writeFileSync(
@@ -107,32 +107,21 @@ test("B27: without a box command, the list is Podman's boxes in the box command'
       state: "running",
       imageCurrent: true,
       preview: "http://127.0.0.1:47100/",
-      role: null,
-      profile: null,
-      memory: null,
     },
     {
       name: "db",
       state: "exited",
       imageCurrent: false,
       preview: "http://127.0.0.1:47199/",
-      role: null,
-      profile: null,
-      memory: null,
     },
     ...["low", "high", "zero", "space", "num", "text", "none"].map((name) => ({
       name,
       state: "running",
       imageCurrent: true,
       preview: null,
-      role: null,
-      profile: null,
-      memory: null,
     })),
   ]);
   assert.equal(answer.skipped, 5);
-  // No profile and memory block: the built-in way offers none, which is no fault.
-  assert.equal(answer.profiles, null);
   assert.deepEqual(logs, []);
   // Only the list ran, with exactly its argv, no shell, in /, with only the allowed variables.
   const seen = runs(dir);
@@ -150,19 +139,19 @@ test("B27: without Podman on the PATH there is no box list and no log line; a Po
   const none = await absent.boxes.read();
   assert.deepEqual(
     { ...none, checkedAt: "" },
-    { available: false, boxes: [], skipped: 0, profiles: null, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
+    { available: false, boxes: [], skipped: 0, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
   );
   assert.deepEqual(absent.logs, []);
 
   writeFileSync(join(dir, "podman-ps.json"), `${MARKER} not json`);
   const failing = parts(env(dir));
   assert.equal((await failing.boxes.read()).available, false);
-  assert.deepEqual(failing.logs, ["box command: output is not valid JSON"]);
+  assert.deepEqual(failing.logs, ["box list: output is not valid JSON"]);
 
   writeFileSync(join(dir, "podman-ps.json"), JSON.stringify({ marker: MARKER }));
   failing.logs.length = 0;
   assert.equal((await failing.boxes.read()).available, false);
-  assert.deepEqual(failing.logs, ["box command: output is not a JSON array"]);
+  assert.deepEqual(failing.logs, ["box list: output is not a JSON array"]);
 });
 
 test("B27: without Podman, a PATH folder the program check would refuse gives no log line either", async () => {
@@ -187,7 +176,7 @@ test("B27: a Podman the program check refuses starts nothing, and the log names 
   chmodSync(join(unsafe, "podman"), 0o757);
   const { boxes, actions, logs } = parts({ PATH: `${unsafe}:${nodeFolder()}`, XDG_RUNTIME_DIR: dir });
   assert.equal((await boxes.read()).available, false);
-  assert.deepEqual(logs, [`box command: ${join(unsafe, "podman")} is writable by group or others`]);
+  assert.deepEqual(logs, [`box list: ${join(unsafe, "podman")} is writable by group or others`]);
   assert.deepEqual(actions.start({ action: "stop", name: "web" }), { ok: true });
   await actions.settled();
   assert.deepEqual(
@@ -234,7 +223,7 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
   assert.ok(!JSON.stringify(actions.list()).includes(MARKER));
 });
 
-test("B27: what the built-in way does not offer yet fails as could not start and runs nothing; busy and full hold as for a box command", async () => {
+test("B27: without the built-in steps, New, Set Up Again and Delete fail as could not start and run nothing; busy and full hold", async () => {
   const dir = runDir();
   const { actions, logs } = parts(env(dir));
   // New, Set Up Again and Delete are B29's and B30's (`server/built-in-boxes.ts`); without it here, they too fail
@@ -243,8 +232,6 @@ test("B27: what the built-in way does not offer yet fails as could not start and
     { action: "new", name: "web" },
     { action: "renew", name: "db" },
     { action: "rm", name: "shop", data: true },
-    { action: "profile", name: "app", profile: "lean" },
-    { action: "memory", name: "api", memory: "8g" },
   ]) {
     assert.deepEqual(actions.start(request), { ok: true }, JSON.stringify(request));
     await actions.settled();
@@ -269,16 +256,6 @@ test("B27: what the built-in way does not offer yet fails as could not start and
   await hanging.actions.settled();
   assert.ok(hanging.actions.list().every((j) => j.state === "failed" && j.reason === "stopped with the plugin"));
   assert.equal(hanging.actions.list().length, 4);
-});
-
-test("B27: with a box command set, Podman is never run", async () => {
-  const dir = runDir();
-  const { boxes, actions } = parts({ ...env(dir), AGENTBOX_BOX_COMMAND: boxFixture("box-act.mjs") });
-  assert.equal((await boxes.read()).available, true);
-  assert.deepEqual(actions.start({ action: "stop", name: "web" }), { ok: true });
-  await actions.settled();
-  assert.deepEqual(runs(dir), []);
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, "runs"), "utf8").split("\n")[0] ?? "").argv, ["stop", "web"]);
 });
 
 test("B91: through the plugin, the boxes answer names the preview base of the daemon's environment and lists each preview at it", async () => {
@@ -327,7 +304,6 @@ test("B27: through the plugin, the boxes answer lists the built-in boxes and Sto
     answer.boxes.map((b) => [b.name, b.state]),
     [["web", "running"]],
   );
-  assert.equal(answer.profiles, null);
   assert.deepEqual(await h.rpc("agentbox.boxes.action", { action: "stop", name: "web" }), { ok: true });
   await until(async () => {
     const jobs = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).jobs;
