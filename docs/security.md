@@ -363,8 +363,10 @@ What holds the line:
   of your namespace opens it.
 - Boxes never get the socket: a box runs as the same uid on disk, so a socket in a data root would hand it to every
   box. The starter refuses a socket below any data root, and one below a folder of the boxes' user.
-- Nothing from a box runs in the daemon: Paseo is patched so that a `portScript` from `paseo.json` runs only behind a
-  plugin's wrap and is refused without one ([Box mode: what a project names](#box-mode-what-a-project-names)), the data roots are
+- Nothing from a box runs in the daemon: Paseo is patched so that a `portScript`, every terminal and every
+  `worktree.setup` and `worktree.teardown` command runs only behind a plugin's wrap and is refused without one, also
+  while the plugin is turned off, reloading or crashed
+  ([Box mode: what a project names](#box-mode-what-a-project-names)), the data roots are
   mounted `noexec` and `nosymfollow` for the daemon, and Paseo's git runs under Landlock
   ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)). What runs in the daemon's place enters a box through the
   socket; whatever runs in the box has no socket.
@@ -421,6 +423,16 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   wrap is its own starter in built-in mode, the way into the box ([Setup](setup.md#box-mode-built-in-boxes),
   invariant BM27); without it every port script is refused in box mode. The patch also refuses a Paseo where another
   file of the package's code names `portScript`.
+- **Terminals and `paseo.json`'s worktree commands run only behind a plugin's wrap.** Every terminal (the app's, a
+  script's, one of `worktree.terminals`) goes through the `terminal.create.before` hook, every `worktree.setup` and
+  `worktree.teardown` command through `command.run.before`. Without a wrap Paseo started them in the daemon: while
+  Agentbox is turned off, `pluginsEnabled` is off, the plugin reloads, updates, failed to start or crashed (`required`
+  does not hold: turning a plugin off drops it), or Podman is missing from the daemon's `PATH`. The same patch makes
+  Paseo's terminal hook (`withTerminalCreateHook`) and its one step before each worktree command
+  (`prepareLifecycleCommand`, also for a teardown no hook was asked for) refuse a start without a wrap. A refused
+  terminal shows its error in the app, a refused setup fails the worktree's setup, and a refused teardown keeps the
+  worktree's folder on archive. The patch also refuses a Paseo with a second worker terminal manager or a second run
+  of a worktree command (invariant BM32).
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as
   the daemon, so it cannot put an unpatched Paseo in place itself; box mode's updater does the update for it and
@@ -448,11 +460,13 @@ What it does not close:
 - A provider command changed after the setup. Paseo's config lies in `PASEO_HOME`, which the daemon, as the boxes'
   user, may write: a command without the guard runs on the host again for a draft list. A box itself does not see
   the file, nor the neutral start file in the plugin's data folder.
-- A Paseo version that runs a `portScript` from a place that does not name it as such. The patch fits only when its
-  anchors fit exactly; the box mode tests run it against the devDependency's Paseo, and the upstream watch reads
-  each new version's changes to those files.
-- Another plugin's wrap. The patched allocator runs a port script behind any wrap a plugin gives, not only the way
-  into the box. In built-in mode the plugin refuses a start another plugin
+- A Paseo version that runs a `portScript`, a terminal or a worktree command from a place that does not name it as
+  such. The patch fits only when its anchors fit exactly; the box mode tests run it against the devDependency's Paseo,
+  and the upstream watch reads each new version's changes to those files.
+- Terminals adopted after a daemon restart: Paseo does not create them again, so no hook runs for them. Each was
+  created behind a wrap.
+- Another plugin's wrap. The patched Paseo starts a port script, a terminal or a worktree command behind any wrap a
+  plugin gives, not only the way into the box. In built-in mode the plugin refuses a start another plugin
   wrapped first (invariant LW5); otherwise another plugin's wrap stands. A plugin runs in the daemon and is trusted as
   such.
 - A worker of the daemon that runs on after Paseo was changed on disk under it: Paseo's supervisor restarts a worker

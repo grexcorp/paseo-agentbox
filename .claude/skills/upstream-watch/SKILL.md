@@ -123,7 +123,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/workspace-git-service.ts`, `packages/server/src/server/workspace-git-fetch.ts`,
   `packages/server/src/utils/git-quarantined-fetch.ts`,
   `packages/server/src/server/workspace-service-port-allocator.ts`, `packages/server/src/server/command-run-hook.ts`,
-  `packages/server/src/utils/worktree.ts`, `plugins/worktree-include`, `packages/server/src/executable-resolution`,
+  `packages/server/src/utils/worktree.ts`, `packages/server/src/terminal/terminal-create-hook.ts`,
+  `packages/server/src/terminal/worker-terminal-manager.ts`, `plugins/worktree-include`,
+  `packages/server/src/executable-resolution`,
   `packages/server/src/server/agent/provider-registry.ts`, `packages/server/src/server/agent/provider-launch-config.ts`,
   `packages/server/src/server/config.ts`, `packages/server/src/server/agent/agent-manager.ts`,
   `packages/server/src/server/session.ts`, `packages/server/src/server/plugins/runtime.ts`,
@@ -157,7 +159,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `session.ts`, `bootstrap.ts` and `command-run-hook.ts` (`paseo-box-mode-patch.diff`). A new place that runs a port script, a changed anchor
   (`node box-mode/apply-patch.mjs --check <@getpaseo/server>` reports it), or a changed allocator (a new sha256 for
   `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
-  removable.
+  removable. The same patch relies on `withTerminalCreateHook` (`terminal/terminal-create-hook.ts`) being the one way a
+  terminal starts (around the one `startWorkerTerminalManager` call in `bootstrap.ts`) and on
+  `prepareLifecycleCommand` in `utils/worktree.ts` coming before each of the two runs of a `worktree.setup` or
+  `worktree.teardown` command (`execLifecycleCommand`): it refuses a start without a wrap there (BM32), a teardown
+  without `prepareCommand` (`prepareAndTryPluginWorktreeRemove`) included. Another terminal manager, a third run of a
+  worktree command, or a new way to start either without those two functions is a finding; any change to the patch
+  raises its `VERSION` (the patched allocator's sha256 stands for the whole patch).
 - **Paseo, a project's worktrees folder** (`server/paseo-worktrees.ts`, the mount of built-in boxes and the own
   starter's check, docs/setup.md "Built-in boxes", as of 0.21.6) (premise `worktrees-folder`:
   `packages/server/src/utils/worktree.ts`, `packages/server/src/server/config.ts`, `packages/server/src/utils/path.ts`):

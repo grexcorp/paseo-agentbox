@@ -460,17 +460,24 @@ the patch as `box-mode/apply-patch.mjs`:
    folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
 3. Restart the daemon through box mode's starter.
 
-The patch changes five files of `@getpaseo/server` (the allocator, and four that hand it the hook) and writes nothing
-unless every anchor fits exactly and the allocator is the only file of the package's code that names `portScript`. It
+The patch changes seven files of `@getpaseo/server`: the allocator and four that hand it the hook, Paseo's terminal
+hook, and its worktree commands' file. It writes nothing unless every anchor fits exactly and each place it closes is
+the only one of its kind in the package's code (the allocator names `portScript`, one worker terminal manager, two runs
+of a worktree command). It
 fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change it and the CLI's program; otherwise it prints one sentence, exits 78 and
 starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
 mode's updater it shows npm's error, and you update Paseo yourself (steps 2 and 3). With it, the button works
 ([Box mode: Paseo's update button](#box-mode-paseos-update-button)).
 
-A port script runs only behind the plugin's wrap, which the plugin's own starter gives in built-in mode
-([Box mode: built-in boxes](#box-mode-built-in-boxes)). Without it every port script is refused in box mode, with the
-error shown in the app.
+A port script, a terminal and a `worktree.setup` or `worktree.teardown` command run only behind the plugin's wrap,
+which the plugin's own starter gives in built-in mode ([Box mode: built-in boxes](#box-mode-built-in-boxes)). Without
+it, Agentbox turned off for example, each is refused in box mode, with the error shown in the app
+([Security](security.md#box-mode-what-a-project-names)).
+
+A Paseo patched by an older version of the patch does not take the new one ("already patched"), and the starter
+refuses it, as its allocator's sha256 is no longer on the allowlist: install Paseo anew
+(`npm install -g @getpaseo/cli`), then patch it (step 2) or run `setup.sh on`.
 
 ## Box mode: Paseo's update button
 
@@ -760,7 +767,7 @@ aside.
    (`shared/preview-base.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
    them as you, and the plugin's own copies lie in `PASEO_HOME`;
 2. links the [CLI wrapper](#in-your-terminal-in-box-mode) as `~/.local/bin/paseo`;
-3. [patches Paseo](#box-mode-a-paseo-patched-for-it), keeping the five files as they were, unless it is patched
+3. [patches Paseo](#box-mode-a-paseo-patched-for-it), keeping the files it changes as they were, unless it is patched
    already;
 4. writes the user units into `~/.config/systemd/user`: `paseo-box-daemon.service` (the starter, with the daemon's
    arguments), `paseo-box-podman.socket` and `.service` (your Podman service on
@@ -803,8 +810,8 @@ unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, neve
 boxes' user may have changed by then.
 
 **`off`** stops, disables and removes the new units, hands `PASEO_HOME` back to you (with what the daemon made there),
-puts Paseo's five files back as they were before the patch, removes the CLI link and the copies, and starts the old
-unit (enabled again if it was). The five files go back only while all five are as `on` patched them: after an update
+puts Paseo's patched files back as they were before the patch, removes the CLI link and the copies, and starts the old
+unit (enabled again if it was). The files go back only while all of them are as `on` patched them: after an update
 of Paseo (patched anew by the update) `off` refuses and changes nothing, saying to install Paseo anew; a Paseo
 installed anew, not patched, keeps its files.
 

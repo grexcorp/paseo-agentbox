@@ -9,7 +9,9 @@ Each way Paseo starts a program without a hook is closed where Paseo takes the p
 Provider commands (draft lists, model lists, the version check, ACP probes, archive, import, update): box mode's setup
 puts its guard before each provider's command, which runs the start in the neutral box `none` and nothing on the host
 (BM12, BM22).
-A port script runs only behind a plugin's wrap (box mode's patch of Paseo); Paseo's own Git goes through box mode's
+A port script, every terminal (the app's, a script's, `worktree.terminals`) and every `worktree.setup` and
+`worktree.teardown` command run only behind a plugin's wrap (box mode's patch of Paseo), so a start without the plugin
+(turned off, reloading, crashed, Podman missing) is refused, not run on the host (BM32); Paseo's own Git goes through box mode's
 git wrapper (docs/security.md, "Box mode: Paseo's own Git"); `worktree-include` follows no link (BM13).
 A new way is found by the upstream watch (`.claude/skills/upstream-watch/SKILL.md`), which reads the files where Paseo
 starts programs without a hook, and is listed in docs/limits.md, "Boxes: what Paseo runs on the host".
@@ -20,3 +22,4 @@ starts programs without a hook, and is listed in docs/limits.md, "Boxes: what Pa
   `test/launch-wrap.test.ts`, `test/box-mode/own-starter.test.ts`)
 - BM22 (`test/box-mode-setup-config.test.ts`)
 - BM13 and the port script tests of `test/box-mode/project-code.test.ts`
+- BM32 (`test/box-mode/project-code.test.ts`, `test/box-mode-apply-patch.test.ts`)
