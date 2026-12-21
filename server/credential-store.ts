@@ -106,20 +106,23 @@ export class CredentialStore {
   /**
    * Reads the client ID and secret the settings name. For the files stored here, refuses a pair
    * that does not match its fingerprint: one whose save or deletion was cut off. A pair without a
-   * fingerprint was stored before there was one and is used as it is.
+   * fingerprint is refused the same way: a save writes it first and a deletion removes it last, so
+   * such a pair comes only from data of the old package.
    */
   async read(settings: Settings): Promise<CredentialPair> {
     const { id, secret } = await readCredentialFiles(settings);
     if (!this.inUse(settings)) return { id, secret };
-    let stored: string;
+    let stored: string | null;
     try {
       stored = (await readFile(this.fingerprintFile, "utf8")).trim();
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
-      if (code === "ENOENT") return { id, secret };
-      throw new RpcError(
-        logLine`Cannot read the credential fingerprint file ${outside(this.fingerprintFile)} (${outside(code)})`,
-      );
+      if (code !== "ENOENT") {
+        throw new RpcError(
+          logLine`Cannot read the credential fingerprint file ${outside(this.fingerprintFile)} (${outside(code)})`,
+        );
+      }
+      stored = null;
     }
     if (stored !== fingerprint(id, secret)) {
       throw new RpcError(logLine`The stored client ID and secret do not belong together; store them again`);

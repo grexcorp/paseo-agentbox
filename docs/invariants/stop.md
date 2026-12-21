@@ -109,16 +109,15 @@ client ID and secret that were not stored together: a save writes a fingerprint 
 it last, and a pair that does not match its fingerprint is refused with "The stored client ID and secret do not belong
 together; store them again" in the catalog, the status and the connection test, holding neither value.
 A half-deleted pair has a file missing and cannot log in.
-*Narrowed:* a pair stored before the fingerprint existed has none and is used as it is.
-A pair stored by version 1.4.0 after a downgrade, or written into the stored files by anything but the plugin, no longer
-matches the fingerprint left there and is refused until it is stored again.
+A pair without a fingerprint is refused the same way: a save writes it first and a deletion removes it last, so such a
+pair comes only from data of the old package.
 The same holds for the proxy CA and its record: a CA file its record does not describe is not used after a restart.
 
 **Test:**
 
 - "a pair whose save was cut off between its two files is not used, and says so"
 - "a deletion cut off between the two files leaves nothing that logs in"
-- "a pair stored before there was a fingerprint is still used" in `test/credentials.test.ts`
+- "a pair without a fingerprint is not used, and says so" in `test/credentials.test.ts`
 
 ### P5
 
