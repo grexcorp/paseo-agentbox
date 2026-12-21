@@ -33,7 +33,7 @@ import { worktreesHash } from "../server/paseo-worktrees";
 import { NO_BOX } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
-import { boxFixture, nodeFolder, podmanFolder } from "./box-fixtures";
+import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
@@ -691,7 +691,7 @@ test("B29: a missing Git value gets no entry and a log line; a value is quoted a
   assert.ok(none.logs.includes("box new: the daemon user's Git user.email is not set, the box gets none"));
 });
 
-test("B29: a Podman step that fails ends the job refused, never with Podman's output; with a box command the steps never run and it gets no project", async () => {
+test("B29: a Podman step that fails ends the job refused, never with Podman's output", async () => {
   const w = world();
   w.project("web");
   writeFileSync(join(w.run, "podman-fail"), "run\n");
@@ -701,28 +701,6 @@ test("B29: a Podman step that fails ends the job refused, never with Podman's ou
     w.podmanRuns().map((argv) => argv[0]),
     ["image", "unshare", "run"],
   );
-
-  const commandRun = mkdtempSync(join(tmpdir(), "av-built-in-cmd-"));
-  const daemonEnv = { ...w.daemonEnv, XDG_RUNTIME_DIR: commandRun, AGENTBOX_BOX_COMMAND: boxFixture("box-act.mjs") };
-  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
-  const data = new DataFolder(join(w.root, "data2"), { land: (write) => write() });
-  const image = new BoxImage({ command, data, log: () => undefined });
-  const builtIn = new BuiltInBoxes({ command, data, image, daemonEnv, caFile: async () => "", log: () => undefined });
-  const actions = new BoxActions({ command, builtIn, log: () => undefined });
-  assert.deepEqual(actions.start({ action: "new", name: "web" }), { ok: true });
-  await actions.settled();
-  assert.deepEqual(actions.start({ action: "rm", name: "web", data: true }), { ok: true });
-  await actions.settled();
-  const argvs = readFileSync(join(commandRun, "runs"), "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => (JSON.parse(line) as { argv: string[] }).argv);
-  assert.deepEqual(argvs, [
-    ["new", "web"],
-    ["rm", "web", "--data"],
-  ]);
-  assert.ok(!existsSync(join(commandRun, "podman-runs")));
-  rmSync(commandRun, { recursive: true, force: true });
 });
 
 test("B29: through the plugin, Create Box makes the box for the project Paseo lists under that id", async () => {
@@ -1715,7 +1693,7 @@ test("B33: a creation marks the box with the daemon's pid and start time while i
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")), "the state folder goes, the mark with it");
 });
 
-test("B33: while another job runs on the box, a start's creation is refused as busy; a creation without the built-in way is unavailable", async () => {
+test("B33: while another job runs on the box, a start's creation is refused as busy; one by jobs without a state folder is unavailable", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -1724,11 +1702,9 @@ test("B33: while another job runs on the box, a start's creation is refused as b
   assert.deepEqual(await w.actions.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "busy" });
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
-  const command = new BoxCommand({
-    daemonEnv: { ...w.daemonEnv, AGENTBOX_BOX_COMMAND: boxFixture("box-list.mjs") },
-    lifetime: new Lifetime(),
-  });
-  const other = new BoxActions({ command, log: () => undefined });
+  // Jobs without a state folder hold no lock a start could wait for: they make no box for a start.
+  const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+  const other = new BoxActions({ command, builtIn: w.builtIn, log: () => undefined });
   assert.deepEqual(await other.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "unavailable" });
 });
 

@@ -721,8 +721,7 @@ Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
   (`test/built-in-boxes.test.ts`)
-- "B29: a Podman step that fails ends the job refused, never with Podman's output; with a box command the steps never
-  run and it gets no project" (`test/built-in-boxes.test.ts`)
+- "B29: a Podman step that fails ends the job refused, never with Podman's output" (`test/built-in-boxes.test.ts`)
 - "B29: through the plugin, Create Box makes the box for the project Paseo lists under that id"
   (`test/built-in-boxes.test.ts`)
 - "B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it"
@@ -917,7 +916,7 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   and no history link; Set Up Again keeps it so", "B33: the tab's New Box never makes the neutral box without a
   project", "B33: a creation marks the box with the daemon's pid and start time while it runs and leaves `missing` when
   it fails; Delete Box without data marks it missing, with data the mark goes", "B33: while another job runs on the box,
-  a start's creation is refused as busy; a creation without the built-in way is unavailable", "B33: a start never joins
+  a start's creation is refused as busy; one by jobs without a state folder is unavailable", "B33: a start never joins
   a creation of its box name for another project folder; the tab never makes `none` for a project", "B33: Set Up Again
   of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark"
   (`test/built-in-boxes.test.ts`)

@@ -12,6 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { BoxCommand } from "../server/box-command";
+import { BoxImage } from "../server/box-image";
+import { BuiltInBoxes } from "../server/built-in-boxes";
+import { DataFolder } from "../server/data-dir";
 
 /*
  * The box command fixtures (test/fixtures/box-*.mjs) as the tests start them: copied once per test process into a
@@ -175,4 +179,14 @@ export function starterFixture(): { path: string; real: string } {
   writeFileSync(path, '#!/bin/sh\n[ "$1" = --wrap ] && [ "$2" = -- ] && shift 2 && exec "$@"\nexit 64\n');
   chmodSync(path, 0o755);
   return { path, real: realpathSync(path) };
+}
+
+/**
+ * The built-in steps (New, Set Up Again, Delete) on `command`, with a data folder of their own, no CA and no log: for
+ * jobs whose tests look only at Stop and Start, which run Podman directly.
+ */
+export function builtInBoxesFor(command: BoxCommand, daemonEnv: NodeJS.ProcessEnv): BuiltInBoxes {
+  const data = new DataFolder(mkdtempSync(join(tmpdir(), "av-box-data-")), { land: (write) => write() });
+  const image = new BoxImage({ command, data, log: () => undefined });
+  return new BuiltInBoxes({ command, data, image, daemonEnv, caFile: async () => "", log: () => undefined });
 }

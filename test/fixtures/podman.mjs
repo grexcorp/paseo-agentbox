@@ -13,12 +13,16 @@
 // last argument) begins:
 //   paseo-agentbox-refuse   exit 125, as Podman for a container it does not know
 //   paseo-agentbox-hang     never ends
+//   paseo-agentbox-slow     ends 0 after half a second
+//   paseo-agentbox-signal   ends by SIGTERM
+//   paseo-agentbox-grandchild  starts a program of its own that writes its pid to $XDG_RUNTIME_DIR/grandchild.pid,
+//                           then both never end
 //   anything else        exit 0
 // except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -74,4 +78,11 @@ if (args[0] === "ps") {
   else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
   else if (container.startsWith("paseo-agentbox-refuse")) process.exitCode = 125;
   else if (container.startsWith("paseo-agentbox-hang")) setInterval(() => undefined, 60_000);
+  else if (container.startsWith("paseo-agentbox-slow")) setTimeout(() => undefined, 500);
+  else if (container.startsWith("paseo-agentbox-signal")) process.kill(process.pid, "SIGTERM");
+  else if (container.startsWith("paseo-agentbox-grandchild")) {
+    const script = `require("fs").writeFileSync(${JSON.stringify(join(dir, "grandchild.pid"))}, String(process.pid)); setInterval(() => {}, 60000);`;
+    spawn(process.execPath, ["-e", script], { stdio: "ignore" });
+    setInterval(() => undefined, 60_000);
+  }
 }

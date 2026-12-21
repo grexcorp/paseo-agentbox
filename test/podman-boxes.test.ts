@@ -17,7 +17,7 @@ import {
   PREVIEW_PORT_LABEL,
 } from "../server/podman-boxes";
 import { boxesRpc } from "../shared/rpc";
-import { nodeFolder, podmanFolder } from "./box-fixtures";
+import { builtInBoxesFor, nodeFolder, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
@@ -57,7 +57,7 @@ function parts(daemonEnv: NodeJS.ProcessEnv) {
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
   const boxes = new BoxSource({ command, log: (m) => logs.push(m) });
-  const actions = new BoxActions({ command, log: (m) => logs.push(m) });
+  const actions = new BoxActions({ command, builtIn: builtInBoxesFor(command, daemonEnv), log: (m) => logs.push(m) });
   return { boxes, actions, command, logs };
 }
 
@@ -223,23 +223,8 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
   assert.ok(!JSON.stringify(actions.list()).includes(MARKER));
 });
 
-test("B27: without the built-in steps, New, Set Up Again and Delete fail as could not start and run nothing; busy and full hold", async () => {
+test("B27: busy and full hold for Podman's jobs, and the plugin's stop ends them", async () => {
   const dir = runDir();
-  const { actions, logs } = parts(env(dir));
-  // New, Set Up Again and Delete are B29's and B30's (`server/built-in-boxes.ts`); without it here, they too fail
-  // as could not start.
-  for (const request of [
-    { action: "new", name: "web" },
-    { action: "renew", name: "db" },
-    { action: "rm", name: "shop", data: true },
-  ]) {
-    assert.deepEqual(actions.start(request), { ok: true }, JSON.stringify(request));
-    await actions.settled();
-  }
-  assert.ok(actions.list().every((j) => j.state === "failed" && j.reason === "could not start"));
-  assert.ok(logs.includes("box action: new web: failed (the built-in way does not offer new)"));
-  assert.deepEqual(runs(dir), []);
-
   // Jobs under way: a second action for a box is busy; past four at once, full; the plugin's stop ends them.
   const hanging = parts(env(dir));
   try {
