@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Box mode: the daemon gets a temporary folder of its own (`TMPDIR=/tmp/pb-<host uid>-<boxes' uid>`). Before, with a
+  `PASEO_HOME` too long for the terminal worker's socket, every terminal and port script failed when the host user
+  had the uid the daemon has in the namespace and a Paseo of the host user had made `/tmp/paseo-<uid>` first
+  (invariant BM31).
 - Built-in boxes: an agent in a box gets the host's time zone (`TZ`: the daemon's, or else the zone of
   `/etc/localtime`) and, with Switchboard on, its badge (`SWITCHBOARD_BADGE`; none while the daemon's own environment
   holds one). Before, times in a box stood in UTC and an agent's requests to Switchboard failed for lack of a badge

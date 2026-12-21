@@ -14,8 +14,8 @@ Every `git` the daemon starts runs through the git wrapper under Landlock (docs/
 own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
 `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
-`test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`
-and `test/box-mode/paseo-update.test.ts`
+`test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`,
+`test/box-mode/paseo-update.test.ts` and `test/box-mode/terminal-socket.test.ts`
 (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
 the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
@@ -701,3 +701,20 @@ variable.
   base rule runs as the host user" in `test/box-mode-setup.test.ts`
 - "box mode: the daemon gets the box starter the unit names, no hardened path the check outside did not find, and the
   box homes' folder, which Paseo's git may not write" in `test/box-mode/files.test.ts`
+
+### BM31
+
+The daemon's `TMPDIR` is `/tmp/pb-<host uid>-<the boxes' uid>`, made by the boxes' user with mode 700 (docs/setup.md,
+"Box mode: the daemon's temporary folder").
+So with a `PASEO_HOME` too long for the terminal worker's socket the worker never falls back to `/tmp/paseo-<uid>`,
+which a Paseo of a host user with the same uid may own: Paseo, as of 0.21.6, takes `$TMPDIR/paseo-<uid>` before it
+(premise `terminal-socket`).
+A folder of that name that is a link, no folder, not the boxes' user's or not mode 700, or a name too long for the
+socket, is left as it is: the daemon gets a new folder of the boxes' user from `mktemp`, and the starter says so on
+stderr.
+
+**Test:**
+
+- "box mode: a terminal starts with a long PASEO_HOME while the host user's /tmp/paseo-<uid> exists" in
+  `test/box-mode/terminal-socket.test.ts`; the fallback to `mktemp` is not tested: the starter's half in the namespace
+  runs only with a real rootless Podman, where every daemon of the test files shares the folder's name.

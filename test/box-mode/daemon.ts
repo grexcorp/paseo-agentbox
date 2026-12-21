@@ -158,6 +158,8 @@ export interface Setup {
   image?: string;
   /** A box home's name: `box-homes/<name>` is made and mounted into the box at its home (BOX_HOME). */
   boxHome?: string;
+  /** A PASEO_HOME too long for the terminal worker's socket, as `~/.paseo` of a longer user name is on a real host. */
+  longHome?: boolean;
 }
 
 /** The pids of the daemon's processes for PASEO_HOME `home`: each command line ends with `daemon run --home <home>`. */
@@ -176,14 +178,19 @@ export function daemonPids(home: string): string[] {
 
 /**
  * Room Paseo's terminal worker needs under PASEO_HOME for its socket, `terminal-worker/sock/tw-<16 hex>-<pid, up to 7
- * digits>-<uuid>.sock`, within a socket path's 107 bytes. With a longer PASEO_HOME Paseo falls back to
- * `/tmp/paseo-<uid>`, a folder a run before (or the host user, whose uid can be the daemon's in its namespace) may
- * already own: each run of these tests must work on its own, so it never takes that fallback.
+ * digits>-<uuid>.sock`, within a socket path's 107 bytes. With a longer PASEO_HOME Paseo falls back to the daemon's
+ * TMPDIR, which the starter sets (terminal-socket.test.ts tests that fallback on its own).
  */
 const TERMINAL_SOCKET_BYTES = "/terminal-worker/sock/tw-".length + 16 + 1 + 7 + 1 + 36 + ".sock".length;
 
-/** A PASEO_HOME short enough for the terminal worker's socket, whatever the test's `name`. */
-function homeFolder(): string {
+/** A PASEO_HOME short enough for the terminal worker's socket, whatever the test's `name`, or one too long for it. */
+function homeFolder(long = false): string {
+  if (long) {
+    const home = mkdtempSync(join(tmpdir(), `h${"l".repeat(60)}`));
+    // Too long even with a pid of one digit, 6 bytes shorter than the 7 counted.
+    assert.ok(Buffer.byteLength(home) + TERMINAL_SOCKET_BYTES - 6 > 107, `PASEO_HOME ${home} is not long enough`);
+    return home;
+  }
   const home = mkdtempSync(join(tmpdir(), "h"));
   assert.ok(
     Buffer.byteLength(home) + TERMINAL_SOCKET_BYTES <= 107,
@@ -207,7 +214,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const worktrees = join(base, "worktrees");
   const outside = join(base, "outside");
   const boxHomes = join(base, "box-homes");
-  const home = homeFolder();
+  const home = homeFolder(setup.longHome);
   for (const dir of [project, worktrees, outside, boxHomes]) mkdirSync(dir, { recursive: true });
   if (setup.boxHome !== undefined) mkdirSync(join(boxHomes, setup.boxHome));
   const socket = moved?.socket ?? join(base, "podman.sock");

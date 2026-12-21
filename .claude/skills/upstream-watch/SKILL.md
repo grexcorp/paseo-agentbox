@@ -172,6 +172,12 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   write a box can swap a folder for a link, so box mode closes that by the kernel: the data roots are mounted with
   `nosymfollow`. A save that no longer goes through a path inside the project, or an explorer that follows links
   itself (`readlink` and join), is a finding: `nosymfollow` does not stop a link Paseo resolves by hand.
+- **Paseo, the terminal worker's socket in box mode** (`box-mode/paseo-daemon-ns.sh`, invariant BM31, as of 0.21.6)
+  (premise `terminal-socket`: `packages/server/src/terminal/terminal-worker-socket-path.ts`): the worker's socket
+  is `tw-<16 hex>-<pid>-<uuid>.sock`, in `eligibleUnixSocketPaths` first in `$PASEO_HOME/terminal-worker/sock`, then in
+  `paseo-<uid>` under `tmpdir()` (`TMPDIR`), then under `/tmp`, the first whose path fits
+  `SOCKET_PATH_BYTE_BUDGET` (107 bytes on Linux). Box mode's starter gives the daemon a `TMPDIR` of its own so the
+  last never comes. Another order, another name or a longer name breaks terminals in box mode: a finding.
 - **Paseo, box mode's setup** (`box-mode/setup.sh`, `box-mode/setup-config.mjs`, docs/setup.md "Box mode: set up
   and back", as of 0.21.6): Paseo ships no service unit (the user names the unit that runs the daemon,
   `--old-unit`); a global npm install lays out `<prefix>/lib/node_modules/@getpaseo/cli` with `@getpaseo/server`
