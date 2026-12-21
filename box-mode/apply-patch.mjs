@@ -73,25 +73,6 @@ function codeFiles(dir) {
     .filter((file) => !relative(dist, file).startsWith("server/web-ui/"));
 }
 
-/** Paseo's terminal hook's `createTerminal`, whole, as 0.21.6 has it. */
-const TERMINAL_HOOK = `        async createTerminal({ origin, ...options }) {
-            const args = options.args ?? [];
-            const request = await lifecycle.before("terminal.create.before", {
-                workspaceId: options.workspaceId,
-                cwd: options.cwd,
-                source: origin?.source ?? "client",
-                name: options.name ?? null,
-                command: options.command ?? null,
-                args,
-                input: origin?.input ?? null,
-                env: options.env ?? {},
-            });
-            if (!request.wrap)
-                return manager.createTerminal({ ...options, env: request.env });
-            const command = options.command ?? resolveDefaultTerminalShell({ env: options.baseEnv });
-            const launch = applyLaunchWrap({ command, args }, request.wrap);
-            return manager.createTerminal({ ...options, env: request.env, ...launch });
-        },`;
 /** Paseo's one step before each `paseo.json` worktree command, whole, as 0.21.6 has it. */
 const LIFECYCLE = `async function prepareLifecycleCommand(options) {
     const { prepare, command, signal } = options;
@@ -212,20 +193,21 @@ export function createWorkspaceScriptsService(deps) {`,
             assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),`,
     ],
   ],
-  // Whole functions: a change anywhere in them (an early start before the hook, say) is a misfit.
+  // The terminal hook by its parts, not whole: Paseo reshapes the hook call (0.22.3 hands it the caller). It starts
+  // through the manager only twice, the start without a wrap (refused here) and the one behind it, so a start before
+  // the hook is a misfit; and it asks the hook once.
   "terminal/terminal-create-hook.js": [
+    ["manager.createTerminal(", "manager.createTerminal(", 2],
+    [`lifecycle.before("terminal.create.before", {`, `lifecycle.before("terminal.create.before", {`],
     [
-      TERMINAL_HOOK,
-      swap(
-        TERMINAL_HOOK,
-        `            if (!request.wrap)
+      `            if (!request.wrap)
                 return manager.createTerminal({ ...options, env: request.env });`,
-        `            // BOX-MODE PATCH: no terminal starts in the daemon; only behind a plugin's wrap.
+      `            // BOX-MODE PATCH: no terminal starts in the daemon; only behind a plugin's wrap.
             if (!request.wrap?.length)
                 throw new Error(${JSON.stringify(REFUSED("a terminal"))});`,
-      ),
     ],
   ],
+  // Whole function: a change anywhere in it (an early run before the hook, say) is a misfit.
   // Setup and teardown, a teardown without a hook (no prepare) included.
   "utils/worktree.js": [
     [

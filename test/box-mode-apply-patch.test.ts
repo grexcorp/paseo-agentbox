@@ -79,6 +79,20 @@ test("apply-patch: it fits the devDependency's Paseo, and the patched allocator 
   assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
 });
 
+test("apply-patch: it fits a terminal hook that hands the hook a caller (Paseo 0.22.3-nightly.20261221.1)", () => {
+  const dir = server();
+  const hook = join(dir, "dist", "server", "terminal", "terminal-create-hook.js");
+  const text = readFileSync(hook, "utf8");
+  const from = "                env: options.env ?? {},\n            });";
+  assert.equal(text.split(from).length, 2, "the devDependency's hook call is not as 0.21.6 has it");
+  writeFileSync(hook, text.replace(from, "                env: options.env ?? {},\n            }, origin?.caller);"));
+  const r = patch(dir);
+  assert.equal(r.status, 0, r.out);
+  assert.match(readFileSync(hook, "utf8"), /BOX-MODE PATCH: no terminal starts in the daemon/);
+  const allowed = readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt"), "utf8").split("\n");
+  assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
+});
+
 test("apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written", () => {
   for (const file of [
     "server/utils/run-port.js",
@@ -147,6 +161,13 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
   for (const [file, from, to] of [
     ["server/session.js", "spawnWorkspaceScript,", "spawnScript,"],
     ["terminal/terminal-create-hook.js", "if (!request.wrap)", "if (request.wrap === undefined)"],
+    // A start before the hook, or no hook at all: the terminal would run without a wrap.
+    [
+      "terminal/terminal-create-hook.js",
+      "const args = options.args ?? [];",
+      "const args = options.args ?? [];\n            await manager.createTerminal(options);",
+    ],
+    ["terminal/terminal-create-hook.js", `lifecycle.before("terminal.create.before"`, `lifecycle.before("other"`],
     ["utils/worktree.js", "return { env: command.env };", "return { env: command.env, wrap: undefined };"],
   ] as const) {
     const other = server();
