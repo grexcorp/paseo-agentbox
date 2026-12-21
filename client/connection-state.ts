@@ -98,7 +98,7 @@ export function testView(test: ConnectionTestResult | null, running: boolean, un
     test && !running
       ? test.steps.map((step): TestStepView => ({
           key: `step-${step.id}`,
-          label: `${step.status === "ok" ? "✓" : step.status === "failed" ? "✗" : "–"}  ${step.label}`,
+          label: `${step.status === "ok" ? "✓" : step.status === "failed" ? "✗" : "-"}  ${step.label}`,
           hint:
             step.status === "skipped" ? "Not checked" : step.status === "ok" ? (step.detail ?? undefined) : undefined,
           error: step.status === "failed" ? step.detail : null,

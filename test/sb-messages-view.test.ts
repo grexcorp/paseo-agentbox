@@ -389,13 +389,14 @@ test("one state of Messages between projects on the tab: the job card's pill and
         const card = jobCardView(values, status);
         const toggle = messagesSwitchView(values, status);
         const at = `${stage2Enabled} ${activeIn} ${status.state === "read" ? status.value.state : status.state}`;
-        assert.equal(toggle.on, phaseView(values, status).messagesOn, at);
-        assert.equal(toggle.hint, phaseView(values, status).locked ?? toggle.hint, at);
+        assert.equal(toggle.on, stage2Enabled, at);
+        const { locked } = phaseView(values, status);
+        if (locked !== null) assert.equal(toggle.hint, locked, at);
         if (!toggle.on) assert.doesNotMatch(card.hint, /turned on/i, at);
         if (card.pill === null) continue;
         assert.equal(card.pill.word === "Off", !toggle.on, at);
         assert.equal(card.hint, toggle.on ? MESSAGES_TEXTS.job.done.on : MESSAGES_TEXTS.job.done.off, at);
-        if (phaseView(values, status).locked === null)
+        if (locked === null)
           assert.equal(toggle.hint, toggle.on ? MESSAGES_TEXTS.switch.on : MESSAGES_TEXTS.switch.off, at);
       }
 });

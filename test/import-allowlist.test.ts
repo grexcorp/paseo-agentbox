@@ -1729,8 +1729,8 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
 // ---- raw status only in its state module ------------------------------------------------------------------------------
 
 /**
- * The raw status of a route, a Claude account, a box, the connection test, the setup lines and the Messages switch: the fields of the RPC answers and settings documents a state
- * module turns into the thing's state, each by the shared file and the top-level value its schema stands in, with its
+ * The raw status of a route, a Claude account, a box, the connection test, the setup lines and the Messages switch:
+ * the fields of the RPC answers and settings documents a state module turns into the thing's state, each by the shared file and the top-level value its schema stands in, with its
  * homes, the client files (or one function of one, `file:function`) that may read them: the thing's state modules.
  * Every other client file takes the state from them, so no surface decides from the raw status on its own. A field
  * not listed (a box's name, the profiles, the switches and waiting agents of the Claude status) is data a surface
@@ -1743,8 +1743,7 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
  * - account: the checks of each account and of each model, and whether a check found numbers and why not
  *   (client/claude-account.ts).
  * - a box's image: whether it is current (client/box-state.ts, `boxUpdate`), B4.
- * - the Messages switch: the document's `stage2Enabled` (client/sb-phase.ts, `messagesOn`; and a route's Off in
- *   client/sb-routes.ts), B3.
+ * - the Messages switch: the document's `stage2Enabled` (client/sb-phase.ts, `messagesOn`), B3.
  * - the Agent Vault connection: the last connection test and its steps (client/connection-state.ts), B2.
  * - the setup lines, Podman and the image among them (client/setup-view.ts, which says them Not ready while the box
  *   list has no overview, as the box card does; client/setup-read.ts for the poll's pace), B1.
@@ -1770,12 +1769,12 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       fields: ["activeIn"],
       homes: ["client/sb-phase.ts"],
     },
-    // The switch Messages between projects: the phase's `messagesOn` (B3), and a route's Off in the route module.
+    // The switch Messages between projects: the phase's `messagesOn` (B3), which every other module takes.
     {
       file: "shared/switchboard/settings.ts",
       holder: "settingsSchema",
       fields: ["stage2Enabled"],
-      homes: ["client/sb-phase.ts", "client/sb-routes.ts"],
+      homes: ["client/sb-phase.ts"],
     },
     {
       file: "shared/switchboard/rpc.ts",

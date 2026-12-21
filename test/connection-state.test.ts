@@ -46,7 +46,7 @@ test("after a test that failed at the proxy, the status pill is not Ready but th
       ["✓  Required settings", null],
       ["✓  Login to Infisical", null],
       ["✗  Proxy", "The proxy answered 404"],
-      ["–  Test session", null],
+      ["-  Test session", null],
     ],
   );
   // A test that passed leaves the pill to the service list.

@@ -673,7 +673,8 @@ export function listenerPollMs(
 ): number | false {
   if (listener === undefined) return false;
   // Whether the job is here as the one table says it, which the listener's query key goes by too.
-  const fit = listenerFit(values, listener, phaseView(values, status).settingsWritable);
+  const phase = phaseView(values, status);
+  const fit = listenerFit(values, listener, phase.settingsWritable && phase.messagesOn);
   if (fit === "matches") return false;
   if (fit === "settled") return answers >= 2 ? false : LISTENER_POLL_MS;
   return LISTENER_POLL_MS;

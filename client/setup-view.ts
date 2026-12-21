@@ -23,8 +23,8 @@ import type { Known } from "./known";
  * line with its light as a pill, its one sentence and a link to its one topic of "Recommended hardening"; the image
  * line also with the build button while the image is missing, and the box mode line with *Set Up Box Mode…* while
  * the daemon offers it (`BOX_MODE_OFFERED`). While the box list has no overview (`noBoxOverview`, the box card's rule)
- * the Podman and image lines say Not ready with the card's sentence, whatever the daemon judged before. Every word is one of the fixed texts; nothing read on
- * the host is shown, so the copyable report holds no token, path or host name.
+ * the Podman and image lines say Not ready with the card's sentence, whatever the daemon judged before. Every word
+ * is one of the fixed texts; nothing read on the host is shown, so the copyable report holds no token, path or host name.
  */
 
 export interface SetupRowView {
