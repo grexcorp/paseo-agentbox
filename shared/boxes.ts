@@ -3,33 +3,19 @@ import { withoutTrailing } from "./outside-text";
 import type { PreviewBase } from "./preview-base";
 
 /*
- * The box overview: the list of boxes an outside program (the box command, see
- * `server/box-source.ts`) prints, and how projects find their box in it. One home for the format:
+ * The box overview: the list of built-in boxes the daemon reads from Podman (`server/box-source.ts`,
+ * `server/podman-boxes.ts`), and how projects find their box in it. One home for the format:
  * the daemon checks the list with it, the app shows it and checks a preview again before opening it.
  */
 
 /** The longest box name, in characters. */
 export const BOX_NAME_MAX = 63;
-/** A box name, as the box command prints it and as the last segment of a project's folder. */
+/** A box name, as the box list names it and as the last segment of a project's folder. */
 export const BOX_NAME_PATTERN = new RegExp(`^[a-z0-9][a-z0-9-]{0,${BOX_NAME_MAX - 1}}$`);
 /** The most boxes kept from one list; further entries count as skipped. */
 export const MAX_BOXES = 1000;
 /** The longest preview address kept, before and after URL parsing. */
 export const MAX_PREVIEW_LENGTH = 2048;
-
-/**
- * A profile name, as the box list reports a box's profile, the profile list (`profiles --json`)
- * names one, and a profile change asks for one. Never `-` (back to Standard) or an option.
- */
-export const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
-/** The memory sizes a box can have, in the box command's words, smallest first. */
-export const MEMORY_SIZES = ["4g", "6g", "8g", "10g"] as const;
-export type MemorySize = (typeof MEMORY_SIZES)[number];
-/** The memory a box has when none was chosen (Standard); the box list reports it as null. */
-export const STANDARD_MEMORY = "6g" satisfies MemorySize;
-/** A memory size the box list reports: every size but Standard. */
-export type BoxMemory = Exclude<MemorySize, typeof STANDARD_MEMORY>;
-export const BOX_MEMORIES = MEMORY_SIZES.filter((size): size is BoxMemory => size !== STANDARD_MEMORY);
 
 /**
  * The preview ports of built-in boxes, one per box, published only on 127.0.0.1 (`docs/setup.md`, "Built-in boxes").
@@ -71,7 +57,7 @@ export function safePreview(value: unknown, base: PreviewBase): string | null {
 }
 
 /**
- * Characters not taken in a role, a profile's title or text, or a group's name: control characters
+ * Characters not taken in a group's name: control characters
  * (Cc: C0, DEL, C1), format characters (Cf: zero-width characters, bidi overrides and isolates, the
  * soft hyphen) and the line and paragraph separators (Zl, Zp), invisible or able to turn the text
  * around it; and half of a surrogate pair alone (Cs; with the `u` flag a proper pair is one code
@@ -89,11 +75,8 @@ export function characterCount(text: string): number {
 }
 
 /**
- * One entry of the list the box command prints. Keys beyond these are dropped, not a reason to
- * skip the entry: the program may print more than the overview shows. Every value is checked
- * strictly; an entry with one bad value (an unsafe preview too) is skipped as a whole. Only
- * `profile` and `memory`, which older box commands do not print, are never a reason to skip: a
- * missing, invalid or unknown value reads as null (Standard).
+ * One entry of the box list. Keys beyond these are dropped, not a reason to skip the entry. Every value is checked
+ * strictly; an entry with one bad value (an unsafe preview too) is skipped as a whole.
  */
 export const boxSchema = z.object({
   name: z.string().regex(BOX_NAME_PATTERN),
@@ -104,17 +87,6 @@ export const boxSchema = z.object({
    * the boxes answer holds each preview to its own `previewBase` (`shared/rpc.ts`).
    */
   preview: z.string().max(MAX_PREVIEW_LENGTH).nullable(),
-  // An empty role is no role.
-  role: z
-    .string()
-    .max(64)
-    .refine((value) => !CONTROL.test(value), "control character")
-    .nullable()
-    .transform((value) => (value === "" ? null : value)),
-  /** The box's profile, or null for Standard. */
-  profile: z.string().regex(PROFILE_NAME_PATTERN).nullable().catch(null),
-  /** The box's memory, or null for Standard (`STANDARD_MEMORY`, which itself reads as null too). */
-  memory: z.enum(BOX_MEMORIES).nullable().catch(null),
 });
 export type Box = z.output<typeof boxSchema>;
 
@@ -138,27 +110,23 @@ export function previewsSafe(boxes: readonly Box[], base: PreviewBase): boolean 
   return boxes.every((box) => box.preview === null || safePreview(box.preview, base) === box.preview);
 }
 
-/** Why a list the box command printed gives nothing; never names any part of the output. */
-export type ListRefusal<Max extends number = never> =
-  "output is not valid JSON" | "output is not a JSON array" | `output has more than ${Max} entries`;
+/** Why a list gives nothing; never names any part of the output. */
+export type ListRefusal = "output is not valid JSON" | "output is not a JSON array";
 
-/** A list of named entries the box command printed, as `readNamedList` reads it. */
-export type NamedList<Item, Max extends number = never> =
-  { ok: true; items: Item[]; skipped: number } | { ok: false; reason: ListRefusal<Max> };
+/** A list of named entries, as `readNamedList` reads it. */
+export type NamedList<Item> = { ok: true; items: Item[]; skipped: number } | { ok: false; reason: ListRefusal };
 
 /**
- * Reads a JSON array of named entries the box command printed (the box list, the profile list).
+ * Reads a JSON array of named entries (the box list).
  * Entries `schema` does not take are skipped and counted; so are all entries of a name that more
- * than one valid entry claims (which of them is right is not guessed). With `refuseOver`, an array
- * of more entries is refused as a whole before any entry is read, so a huge list costs no check per
- * entry; with `keepFirst`, only that many of the entries left are kept and the rest count as
- * skipped. Kept plus skipped is the number of entries. Never throws.
+ * than one valid entry claims (which of them is right is not guessed). Only the first `keepFirst` of the entries
+ * left are kept and the rest count as skipped. Kept plus skipped is the number of entries. Never throws.
  */
-export function readNamedList<Schema extends z.ZodType<{ name: string }>, Max extends number = never>(
+export function readNamedList<Schema extends z.ZodType<{ name: string }>>(
   stdout: string,
   schema: Schema,
-  limit: { refuseOver: Max } | { keepFirst: number },
-): NamedList<z.output<Schema>, Max> {
+  limit: { keepFirst: number },
+): NamedList<z.output<Schema>> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -166,9 +134,6 @@ export function readNamedList<Schema extends z.ZodType<{ name: string }>, Max ex
     return { ok: false, reason: "output is not valid JSON" };
   }
   if (!Array.isArray(parsed)) return { ok: false, reason: "output is not a JSON array" };
-  if ("refuseOver" in limit && parsed.length > limit.refuseOver) {
-    return { ok: false, reason: `output has more than ${limit.refuseOver} entries` };
-  }
   const valid: Array<z.output<Schema>> = [];
   for (const entry of parsed) {
     const result = schema.safeParse(entry);
@@ -177,14 +142,14 @@ export function readNamedList<Schema extends z.ZodType<{ name: string }>, Max ex
   const claims = new Map<string, number>();
   for (const item of valid) claims.set(item.name, (claims.get(item.name) ?? 0) + 1);
   const once = valid.filter((item) => claims.get(item.name) === 1);
-  const items = "keepFirst" in limit ? once.slice(0, limit.keepFirst) : once;
+  const items = once.slice(0, limit.keepFirst);
   return { ok: true, items, skipped: parsed.length - items.length };
 }
 
 export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false; reason: ListRefusal };
 
 /**
- * Reads the box command's output (`readNamedList`): invalid entries and all entries of a name
+ * Reads the box list (`readNamedList`): invalid entries and all entries of a name
  * given twice are skipped and counted, and so is every entry past the first 1000 boxes. Never throws.
  */
 export function parseBoxList(stdout: string, base: PreviewBase): BoxList {

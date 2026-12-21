@@ -13,7 +13,6 @@ import {
   BOX_MODE_BOX_HOMES_VAR,
   BOX_MODE_ROOTS_VAR,
   BOX_MODE_SETUP_UNIT,
-  BOX_MODE_STARTER_VAR,
   SERVICE_NAME,
 } from "../shared/setup-checklist";
 import type { BoxModeFacts, BoxModeMissing, KernelFacts, ProviderFact, SetupUnitState } from "./setup-checklist";
@@ -79,10 +78,6 @@ export interface PlanFacts {
   unit: string | null;
   /** Whether `systemd-run` is on the daemon's PATH. */
   systemdRun: boolean;
-  /** The box command the daemon names as the program check accepts it (`BoxCommand.program`), or null. */
-  boxCommand: string | null;
-  /** The box command the daemon names and the program check refuses (`BoxProgram`'s `named`), or null. */
-  refusedBoxCommand: string | null;
   /** Paseo's providers as the setup checklist reads them (`providerFacts`), or null when unread. */
   providers: readonly ProviderFact[] | null;
 }
@@ -98,31 +93,20 @@ function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
 
 /**
  * `systemd-run`'s argv for `setup.sh on` on this host, or the first value that is missing. Pure. The data roots are
- * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the box starter, the box command, the
- * own files and the preview base are passed on when the daemon names them, as box mode's starter takes them.
+ * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the own files and the preview base are
+ * passed on when the daemon names them, as box mode's starter takes them.
  */
 export function setupPlan(
   facts: PlanFacts,
 ):
   | { ok: true; argv: string[]; unit: string }
-  | { ok: false; missing: BoxModeMissing; provider?: string; boxCommand?: string } {
+  | { ok: false; missing: BoxModeMissing; provider?: string } {
   const env = facts.daemonEnv;
   if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
   if (facts.unit === null) return { ok: false, missing: "unit" };
   if (!absolute(env, "XDG_RUNTIME_DIR")) return { ok: false, missing: "runtimeDir" };
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
-  // A box command the daemon names but the program check refuses is refused here too, never left out: without
-  // --box-command box mode would run built-in boxes instead of the box command the admin set.
-  if (facts.refusedBoxCommand !== null)
-    return { ok: false, missing: "boxCommand", boxCommand: facts.refusedBoxCommand };
-  // Without a box starter the plugin's own starter wraps the starts of built-in boxes (setup.sh on without
-  // --box-starter); a box command needs one, as nothing else wraps its starts, and a starter named must be absolute.
-  const starterSet = (env[BOX_MODE_STARTER_VAR] ?? "") !== "";
-  const starter = absolute(env, BOX_MODE_STARTER_VAR);
-  if (starter === null && (starterSet || facts.boxCommand !== null)) {
-    return { ok: false, missing: "starter" };
-  }
   const roots = (env[BOX_MODE_ROOTS_VAR] ?? "").split(":").filter((root) => root !== "");
   if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
   const boxHomes = absolute(env, BOX_MODE_BOX_HOMES_VAR);
@@ -137,8 +121,6 @@ export function setupPlan(
   const setup = ["on", "--home", paseoHomeOf(env)];
   for (const root of roots.includes(boxHomes) ? roots : [...roots, boxHomes]) setup.push("--root", root);
   setup.push("--box-homes", boxHomes, "--paseo", facts.paseo, "--old-unit", facts.unit);
-  if (starter !== null) setup.push("--box-starter", starter);
-  if (facts.boxCommand !== null) setup.push("--box-command", facts.boxCommand);
   // The base the daemon's boxes use now (`previewBaseIn`); one it refuses the daemon does not use either.
   const base = env[PREVIEW_BASE_VAR];
   if (base && !previewBaseIn(env).refused) setup.push("--preview-base", base);
@@ -177,7 +159,7 @@ export function setprivVersion(output: string): string | null {
 
 export interface BoxModeSetupOptions {
   daemonEnv: NodeJS.ProcessEnv;
-  command: Pick<BoxCommand, "runHost" | "program">;
+  command: Pick<BoxCommand, "runHost">;
   log: (line: LogText) => void;
   /** The kernel's facts; read from the host by default. */
   kernel?: () => Promise<KernelFacts>;
@@ -213,9 +195,8 @@ export class BoxModeSetup {
     ]);
     const missing = plan.ok ? null : plan.missing;
     const provider = plan.ok ? null : (plan.provider ?? null);
-    const boxCommand = plan.ok ? null : (plan.boxCommand ?? null);
     const daemonUnit = plan.ok ? plan.unit : null;
-    return { facts: { on: false, kernel, missing, provider, boxCommand, unit, daemonUnit }, plan };
+    return { facts: { on: false, kernel, missing, provider, unit, daemonUnit }, plan };
   }
 
   /**
@@ -250,19 +231,7 @@ export class BoxModeSetup {
         () => null,
       ),
     ]);
-    const program = this.options.command.program();
-    const boxCommand = program.ok && program.way === "command" ? program.path : null;
-    const refusedBoxCommand = program.ok ? null : program.named;
-    return setupPlan({
-      daemonEnv,
-      pluginFolder,
-      paseo: paseoPath,
-      unit,
-      systemdRun,
-      boxCommand,
-      refusedBoxCommand,
-      providers,
-    });
+    return setupPlan({ daemonEnv, pluginFolder, paseo: paseoPath, unit, systemdRun, providers });
   }
 
   /** The folder Paseo loaded this plugin from (its config's `plugins`), when it holds the setup; else null. */

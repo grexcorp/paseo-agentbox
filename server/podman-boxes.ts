@@ -8,11 +8,11 @@ import { BOX_IMAGE, boxImageName, IMAGE_EXISTS_ARGV, OWN_CONTAINERFILE_NAME, pod
 import type { SeccompProfilePath } from "./box-seccomp";
 
 /*
- * The built-in Podman way: what the box command's argv means when the daemon names no box command, as Podman's argv,
- * and Podman's answer as the box command would give it. One home for how the plugin knows its boxes in Podman: a container carries the label `BOX_LABEL` with the box name and is named `containerName(box)`; only
+ * The built-in boxes in Podman: what the runner's argv (`server/box-command.ts`) means as Podman's argv, and Podman's
+ * answer in the plugin's own form. One home for how the plugin knows its boxes in Podman: a container carries the label `BOX_LABEL` with the box name and is named `containerName(box)`; only
  * a container with both is a box. `server/box-command.ts` runs `podman` from the daemon's PATH through the one process
  * runner and the program check, without a shell; the list (`server/box-source.ts`) and the actions
- * (`server/box-actions.ts`) do not see which way answered. No profile and memory: the built-in way offers none.
+ * (`server/box-actions.ts`) see only that form.
  */
 
 /** The label every built-in box carries, its value the box name. */
@@ -105,14 +105,14 @@ export function dataRoots(daemonEnv: NodeJS.ProcessEnv): string[] {
 }
 
 /**
- * What Podman gets in box mode beside the box command's variables: the socket, and `HOME` (Paseo's home there), below
+ * What Podman gets in box mode beside `BOX_COMMAND_ENV`: the socket, and `HOME` (Paseo's home there), below
  * which rootless Podman looks for its configuration; without `HOME` or `XDG_CONFIG_HOME` it fails at once, and box
  * mode's daemon has no `XDG_RUNTIME_DIR` to fall back on. The built-in way and the own starter both pass these.
  */
 export const BOX_MODE_PODMAN_ENV = Object.freeze(["CONTAINER_HOST", "HOME"] as const);
 
 /**
- * The variables of the daemon's environment the built-in way passes to Podman beside the box command's: in box mode
+ * The variables of the daemon's environment the plugin passes to Podman beside `BOX_COMMAND_ENV`: in box mode
  * `BOX_MODE_PODMAN_ENV`, when `CONTAINER_HOST` is `unix://` with an absolute path; else none, so Podman never talks
  * to another service. Pure.
  */
@@ -145,9 +145,9 @@ export type PodmanArgv = readonly string[] & { readonly [builtHere]: true };
 const podman = (args: readonly string[]): PodmanArgv => Object.freeze([...args]) as unknown as PodmanArgv;
 
 /**
- * Podman's argv for one of the box command's: the list, `stop` or `start` of a box, the image check and the build
- * (`server/box-image.ts`); null for what the built-in way does not offer through one call (the profile list; `new`,
- * `renew` and `rm` run as steps, `server/built-in-boxes.ts`). Pure.
+ * Podman's argv for one of the runner's: the list, `stop` or `start` of a box, the image check and the build
+ * (`server/box-image.ts`); null for what is not one call (`new`, `renew` and `rm` run as steps,
+ * `server/built-in-boxes.ts`). Pure.
  */
 export function podmanArgv(argv: BoxCommandArgv): PodmanArgv | null {
   if (argv[0] === "image-exists" || argv[0] === "image-build") return podman(podmanImageArgv(argv));
@@ -589,10 +589,10 @@ export function podmanRmArgv(name: string): PodmanArgv {
 }
 
 /**
- * The box command's list from Podman's `ps --format json` output: one entry per container, in the box command's form
- * (`docs/setup.md`, "What it prints"), or null for a container that is not a box (no label, or a name that is not
+ * The box list from Podman's `ps --format json` output: one entry per container, in the form `shared/boxes.ts` reads
+ * (`boxSchema`), or null for a container that is not a box (no label, or a name that is not
  * `containerName` of it), which the list's check then counts as skipped. Output that is not a JSON array is passed on
- * as it is, so the check refuses it as it would the box command's. Never throws; names no part of the output itself.
+ * as it is, so the list's check refuses it. Never throws; names no part of the output itself.
  * `image` is the image boxes start from now (`BoxImage.target`), or null when that cannot be told: then none is up to date.
  * A box's preview is its port's address at `base` (`previewBaseIn`), the base the list is checked with.
  */
@@ -624,9 +624,6 @@ function boxFromContainer(container: unknown, base: PreviewBase, image: string |
     state: State,
     imageCurrent: image !== null && Image === image,
     preview: previewOf(labels[PREVIEW_PORT_LABEL], base),
-    role: null,
-    profile: null,
-    memory: null,
   };
 }
 

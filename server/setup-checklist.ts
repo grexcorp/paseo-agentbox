@@ -4,7 +4,6 @@ import {
   LEAST_NOSYMFOLLOW,
   LEAST_PODMAN,
   LEAST_SETPRIV,
-  SETUP_BOX_COMMAND_MAX,
   SETUP_PROVIDER_MAX,
   SETUP_CHECKS,
   type SetupLight,
@@ -14,18 +13,15 @@ import {
 
 /*
  * The setup checklist's judge (S5, "Setup checklist"): each check a small pure function from facts read on the host to
- * a light and one fixed sentence; `setupLines` puts them together for the host's mode and says which red closes every
+ * a light and one fixed sentence; `setupLines` puts them together and says which red closes every
  * start. Reading the facts is not done here: these functions only judge, so a test gives them any facts.
  *
- * Which red closes: "Paseo can wrap" always; Podman and the image only in built-in mode; Infisical and the proxy only
+ * Which red closes: "Paseo can wrap", Podman and the image always; Infisical and the proxy only
  * with "block on failure" (the existing setting, no second rule), and only where it refuses a start (a failed read of
  * Infisical; a proxy URL missing while Infisical is set up); Paseo's agent tools whenever a provider is behind a
  * wrap. Admin group and Git identity are yellow at most and never close; box mode never closes either (its red says
  * which kernel feature the setup would refuse without).
  */
-
-/** How the host starts agents: the hardened starter, a box command without starter (no wrap), or built-in. */
-export type HostMode = "starter" | "boxCommand" | "builtIn";
 
 /**
  * One provider of Paseo's snapshot: its ID, whether it is on (enabled and its program there, so Paseo may start it),
@@ -72,12 +68,10 @@ export type BoxModeMissing =
   | "runtimeDir"
   | "systemdRun"
   | "paseo"
-  | "starter"
   | "roots"
   | "boxHomes"
   | "providers"
-  | "provider"
-  | "boxCommand";
+  | "provider";
 
 /** The setup's own unit: running, failed (and not yet reset), or neither. */
 export type SetupUnitState = "running" | "failed" | null;
@@ -91,15 +85,12 @@ export type BoxModeFacts =
       missing: BoxModeMissing | null;
       /** With `missing` "provider": the ID of the provider the setup does not take. */
       provider: string | null;
-      /** With `missing` "boxCommand": the box command the daemon names, which the program check refuses. */
-      boxCommand: string | null;
       unit: SetupUnitState;
       /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
       daemonUnit: string | null;
     };
 
 export interface SetupFacts {
-  mode: HostMode;
   /** Paseo's providers, or null when the snapshot could not be read. */
   providers: readonly ProviderFact[] | null;
   podman: { onPath: boolean; info: PodmanInfo | null };
@@ -209,12 +200,10 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
   runtimeDir: "boxModeNoRuntimeDir",
   systemdRun: "boxModeNoSystemdRun",
   paseo: "boxModeNoPaseo",
-  starter: "boxModeNoStarter",
   roots: "boxModeNoRoots",
   boxHomes: "boxModeNoBoxHomes",
   providers: "boxModeNoProviders",
   provider: "boxModeUnknownProvider",
-  boxCommand: "boxModeBoxCommandRefused",
 });
 
 /**
@@ -240,13 +229,13 @@ export function boxModeOffered(boxMode: BoxModeFacts): boolean {
 }
 
 /** The facts of the lines that may close every start: read at each start, so the rest is not read then. */
-export type StartFacts = Pick<SetupFacts, "mode" | "providers" | "podman" | "image" | "agentTools">;
+export type StartFacts = Pick<SetupFacts, "providers" | "podman" | "image" | "agentTools">;
 
 function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean): SetupLine {
   return { check, light: judged.light, reason: judged.reason, closes: mayClose && judged.light === "red" };
 }
 
-/** A built-in host's Podman and image lines; the image counts as buildable only while Podman is green. */
+/** The host's Podman and image lines; the image counts as buildable only while Podman is green. */
 export function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
   const podman = judgePodman(facts.podman);
   const image = judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
@@ -254,29 +243,26 @@ export function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLin
 }
 
 /**
- * The lines a start is refused by while one closes (`setupCloses`), in the tab's order: Paseo can wrap; in built-in
- * mode Podman and the image; Paseo's agent tools where a provider is behind a wrap. Infisical and the proxy are not
+ * The lines a start is refused by while one closes (`setupCloses`), in the tab's order: Paseo can wrap, Podman and the
+ * image, Paseo's agent tools. Infisical and the proxy are not
  * among them: they close starts through the existing "block on failure" at each start, no second rule.
  */
 export function startLines(facts: StartFacts): SetupLine[] {
-  const builtIn = facts.mode === "builtIn";
-  const lines: SetupLine[] = [setupLine("wrap", judgeWrap(facts.providers), true)];
-  if (builtIn) lines.push(...hostLines(facts));
-  if (facts.mode !== "boxCommand")
-    lines.push(setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true));
-  return lines;
+  return [
+    setupLine("wrap", judgeWrap(facts.providers), true),
+    ...hostLines(facts),
+    setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true),
+  ];
 }
 
 /**
  * The checklist for the host's facts, in the tab's order: `startLines`, and the lines that never close a start by
- * themselves, box mode last. Podman, the image and Git identity lines only in built-in mode (with a starter or a box command the box
- * is the host's), Paseo's agent tools only where a provider is behind a wrap. Infisical and the proxy say "closes
+ * themselves, box mode last. Infisical and the proxy say "closes
  * starts" with "block on failure" only where `grant` then refuses a start that needs a session: Infisical's read
  * failed, or the proxy URL is missing while Infisical is set up. Not set up at all, or a CA not fetched, starts go on
  * without a session or without the CA.
  */
 export function setupLines(facts: SetupFacts): SetupLine[] {
-  const builtIn = facts.mode === "builtIn";
   const lines = startLines(facts);
   const infisical = judgeInfisical(facts.infisical);
   const proxy = judgeProxy(facts.proxy);
@@ -285,19 +271,16 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
     setupLine("proxy", proxy, facts.blockOnFailure && facts.infisical.configured && proxy.reason === "proxyNotSetUp"),
     setupLine("adminGroup", judgeAdminGroup(facts.groups), false),
   );
-  if (builtIn) lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
+  lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
   const boxMode = setupLine("boxMode", judgeBoxMode(facts.boxMode), false);
   const unknown = !facts.boxMode.on && boxMode.reason === "boxModeUnknownProvider" ? facts.boxMode.provider : null;
   // Named as far as the line's field holds it; an empty ID is not named.
   const named = unknown?.slice(0, SETUP_PROVIDER_MAX) ?? "";
-  const refused = !facts.boxMode.on && boxMode.reason === "boxModeBoxCommandRefused" ? facts.boxMode.boxCommand : null;
-  const command = refused?.slice(0, SETUP_BOX_COMMAND_MAX) ?? "";
   // The unit the setup stops goes with the button, for its dialog.
   const stops = !facts.boxMode.on && BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
   lines.push({
     ...boxMode,
     ...(named === "" ? {} : { provider: named }),
-    ...(command === "" ? {} : { boxCommand: command }),
     ...(stops === null ? {} : { daemonUnit: stops }),
   });
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));

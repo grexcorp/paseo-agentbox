@@ -1,13 +1,11 @@
 import { readFile } from "node:fs/promises";
-import { boxCommandEnv, boxCommandNamed, type BoxCommand, type RunLimits } from "./box-command";
+import { boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
 import type { BoxImage } from "./box-image";
-import { BOX_STARTER_VAR } from "./launch-wrap";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
 import { setupCloses } from "../shared/setup-checklist";
 import {
   hostLines,
   type AgentToolsConfig,
-  type HostMode,
   type ProviderFact,
   type SetupFacts,
   type StartFacts,
@@ -42,13 +40,6 @@ const PODMAN_INFO_LIMITS: RunLimits = Object.freeze({
   whenOver: "fail",
   stderr: false,
 });
-
-/** The host's mode as the checklist judges it: starter named, else box command named, else built-in. Pure. */
-export function hostMode(daemonEnv: NodeJS.ProcessEnv): HostMode {
-  const starter = daemonEnv[BOX_STARTER_VAR];
-  if (starter !== undefined && starter !== "") return "starter";
-  return boxCommandNamed(daemonEnv) ? "boxCommand" : "builtIn";
-}
 
 /**
  * The providers of Paseo's snapshot entries, as the checklist reads them. Pure. A provider counts as on while Paseo
@@ -142,31 +133,25 @@ export class SetupReader {
     this.hostRead = new SharedRead(() => this.readHost());
   }
 
-  get mode(): HostMode {
-    return hostMode(this.options.daemonEnv);
-  }
-
   /**
    * The facts of the lines that may close every start (`startLines`); Podman and the image as last read while that
    * read closes nothing and is fresh, or read anew with `fresh` (the tab, so a build shows at once).
    */
   async startFacts(paseo: PaseoCalls, fresh = false): Promise<StartFacts> {
-    const mode = this.mode;
     const [providers, agentTools, host] = await Promise.all([
       readProviders(paseo),
-      mode === "boxCommand" ? Promise.resolve(null) : readAgentTools(paseo),
-      mode === "builtIn" ? this.hostFacts(fresh) : Promise.resolve(NO_HOST_FACTS),
+      readAgentTools(paseo),
+      this.hostFacts(fresh),
     ]);
-    return { mode, providers, agentTools, ...host };
+    return { providers, agentTools, ...host };
   }
 
   /** Every fact of the checklist, for the tab. */
   async facts(paseo: PaseoCalls): Promise<SetupFacts> {
-    const builtIn = this.mode === "builtIn";
     const [start, groups, git, boxMode] = await Promise.all([
       this.startFacts(paseo, true),
       (this.options.groups ?? daemonGroups)().catch(() => null),
-      builtIn ? this.git() : Promise.resolve({ name: null, email: null }),
+      this.git(),
       this.options.boxMode(paseo),
     ]);
     return { ...start, ...this.options.connection(), groups, git, boxMode };
@@ -211,11 +196,6 @@ export class SetupReader {
     return { name: set(name), email: set(email) };
   }
 }
-
-const NO_HOST_FACTS: HostFacts = Object.freeze({
-  podman: { onPath: false, info: null },
-  image: { present: null, building: false, buildable: false },
-});
 
 async function readProviders(paseo: PaseoCalls): Promise<ProviderFact[] | null> {
   try {

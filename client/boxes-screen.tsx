@@ -9,7 +9,6 @@ import {
   SettingsCard,
   SettingsRow,
   SettingsSection,
-  SettingsSelect,
   SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
@@ -43,10 +42,8 @@ import { quietTextColor } from "./colors";
 import { cardDivider } from "./edges";
 import {
   boxesView,
-  changeDialog,
   claudeProjectView,
   dialogShown,
-  builtInBoxes,
   deleteDialog,
   imageBuildDialog,
   imageLine,
@@ -59,7 +56,6 @@ import {
   type BoxesView,
   type BoxRow,
   type CallRefusal,
-  type ChoiceView,
   type ConfirmDialog,
   type GroupsState,
   type ImageLineView,
@@ -91,7 +87,6 @@ import {
   Meter,
   Notice,
   ProjectMark,
-  QUIET_INSET,
   RowNotice,
   StateLine,
   StatusPill,
@@ -115,7 +110,6 @@ type Dialog =
   | { kind: "setUp"; name: string }
   | { kind: "delete"; name: string }
   /** A profile or memory change, as the view model made it when the value was chosen. */
-  | { kind: "change"; dialog: ConfirmDialog }
   | { kind: "new" }
   | { kind: "move"; group: string; title: string }
   | { kind: "groups" }
@@ -311,20 +305,15 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       {dialog?.kind === "setUp" ? (
         <SetUpModal
           name={dialog.name}
-          builtIn={builtInBoxes(answer)}
           theme={theme}
           close={() => setDialog(null)}
           send={rowProps.send}
         />
       ) : null}
-      {dialog?.kind === "change" ? (
-        <ConfirmModal dialog={dialog.dialog} theme={theme} close={() => setDialog(null)} send={rowProps.send} />
-      ) : null}
       {dialog?.kind === "delete" ? (
         <DeleteModal
           key={dialog.name}
           name={dialog.name}
-          builtIn={builtInBoxes(answer)}
           theme={theme}
           close={() => setDialog(null)}
           send={rowProps.send}
@@ -550,16 +539,11 @@ function Row({
   const { theme } = shared;
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
   const quietText = quietTextColor(theme.colors);
   const scale = grow(theme);
   const line = cardDivider(theme, "strong");
   const name = row.name;
   const group = row.group;
-  const choices = row.more.choices;
-  /** A select's choice opens the view model's dialog for it; the current value, or one it refuses, opens none. */
-  const choose = (change: ConfirmDialog | null) =>
-    change === null ? undefined : ask({ kind: "change", dialog: change });
   return (
     <View>
       <View
@@ -650,43 +634,6 @@ function Row({
           ) : (
             <Facts facts={row.more.facts} lines="strong" theme={theme} />
           )}
-          {choices !== null ? (
-            <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>
-              <View style={{ gap: 8 }}>
-                <ChoiceCard
-                  choice={choices.profile}
-                  onChoose={(value) => choose(changeDialog(row, "profile", value))}
-                  theme={theme}
-                />
-                {choices.note !== null ? (
-                  <Words theme={theme} size="small" line="small" style={{ color: quietText }}>
-                    {choices.note}
-                  </Words>
-                ) : null}
-                {/* Pulled in so the toggle's text starts at the cards' edge. */}
-                <View style={{ flexDirection: "row", marginLeft: -QUIET_INSET }}>
-                  <Button
-                    kind="plain"
-                    label={advanced ? BOX_TEXTS.less : BOX_TEXTS.advanced}
-                    icon={advanced ? "ChevronUp" : "ChevronDown"}
-                    expanded={advanced}
-                    onPress={() => setAdvanced(!advanced)}
-                    theme={theme}
-                  />
-                </View>
-              </View>
-              {/* The space above sits inside the part, so closing ends without a jump. */}
-              <SoftPart open={advanced}>
-                <View style={{ paddingTop: 8 }}>
-                  <ChoiceCard
-                    choice={choices.memory}
-                    onChoose={(value) => choose(changeDialog(row, "memory", value))}
-                    theme={theme}
-                  />
-                </View>
-              </SoftPart>
-            </View>
-          ) : null}
           {row.move !== null || row.more.setUp !== null || row.more.remove !== null || row.more.sharedNote !== null ? (
             <View style={{ paddingHorizontal: 16, paddingBottom: 14, gap: 10 }}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
@@ -730,30 +677,6 @@ function Row({
         </View>
       </SoftPart>
     </View>
-  );
-}
-
-/** One of More's selects, in a card of its own, as the view model shows it. */
-function ChoiceCard({
-  choice,
-  onChoose,
-  theme,
-}: {
-  choice: ChoiceView;
-  onChoose(value: string): void;
-  theme: PluginTheme;
-}) {
-  return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
-      <SettingsSelect
-        label={choice.label}
-        hint={choice.hint ?? undefined}
-        value={choice.value}
-        options={choice.options}
-        disabled={choice.disabled}
-        onValueChange={onChoose}
-      />
-    </AttentionCard>
   );
 }
 
@@ -822,8 +745,8 @@ interface ModalProps {
   send(request: TabRequest): void;
 }
 
-function SetUpModal({ name, builtIn, ...props }: ModalProps & { name: string; builtIn: boolean }) {
-  const dialog = setUpDialog(name, builtIn);
+function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
+  const dialog = setUpDialog(name);
   return dialog === null ? null : <ConfirmModal dialog={dialog} {...props} />;
 }
 
@@ -919,10 +842,10 @@ function BoxModeModal({
  * until the box name is typed exactly (B25); switching the option clears what was typed, and closing unmounts the
  * dialog, so an old entry never unlocks a later delete.
  */
-function DeleteModal({ name, builtIn, theme, close, send }: ModalProps & { name: string; builtIn: boolean }) {
+function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }) {
   const [withData, setWithData] = useState(false);
   const [typed, setTyped] = useState("");
-  const dialog = deleteDialog(name, withData, typed, builtIn);
+  const dialog = deleteDialog(name, withData, typed);
   if (dialog === null) return null;
   const confirm = () => {
     if (dialog.request === null) return;

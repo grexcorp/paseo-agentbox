@@ -23,8 +23,7 @@ import { wallMs } from "./time";
  * the plugin version in its tag, whether it exists, and its build as a job. The Containerfile is part of the server
  * bundle, as Paseo loads the plugin from a bundle and the server knows no folder of its own; the build writes it
  * into the plugin's data folder and has Podman build from there, through the one runner of `server/box-command.ts`
- * (no shell, the program check, the stop). No registry: the image is built on the host, never pulled whole. With a
- * box command the image is the host's and this module runs nothing. When the daemon names an own Containerfile
+ * (no shell, the program check, the stop). No registry: the image is built on the host, never pulled whole. When the daemon names an own Containerfile
  * (`server/own-files.ts`), each build builds a second image on this one from it, and boxes start from that.
  */
 
@@ -73,11 +72,11 @@ export function boxImageName(image: string): boolean {
   return image.startsWith(prefix) && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(image.slice(prefix.length));
 }
 
-/** The box command's argv for the image check; only the built-in way answers it (`server/podman-boxes.ts`). */
+/** The runner's argv for the image check (`server/podman-boxes.ts`). */
 export const IMAGE_EXISTS_ARGV = Object.freeze(["image-exists"] as const);
 
 declare const builtHere: unique symbol;
-/** The box command's argv for the build from `folder`; only `imageBuildArgv` makes one. */
+/** The runner's argv for the build from `folder`; only `imageBuildArgv` makes one. */
 export type ImageBuildArgv = readonly ["image-build", string] & { readonly [builtHere]: true };
 
 /** The build's argv for the absolute folder `folder`, frozen; null for a folder that is not absolute. Pure. */
@@ -147,14 +146,12 @@ export class BoxImage {
   }
 
   /**
-   * The image line: null with a box command, or when Podman is not there; else whether the image exists (null when
+   * The image line: null when Podman is not there; else whether the image exists (null when
    * `podman image exists` gave no plain yes or no) and the latest build. Never throws; logs nothing, as the box list
    * read alongside logs a Podman the check refuses.
    */
   async read(): Promise<BoxImageLine | null> {
     const { command } = this.options;
-    const program = command.program();
-    if (!program.ok || program.way !== "builtIn") return null;
     const limits = {
       timeoutMs: IMAGE_CHECK_TIMEOUT_MS,
       maxBytes: BUILD_OUTPUT_BYTES,
@@ -202,12 +199,10 @@ export class BoxImage {
     return this.latest === null ? null : { ...this.latest.job };
   }
 
-  /** Starts a build, or says why not: the stop has begun, a box command is set, or a build runs. Never throws. */
+  /** Starts a build, or says why not: the stop has begun, or a build runs. Never throws. */
   build(): BoxActionAnswer {
     const { command } = this.options;
     if (command.stopping) return { ok: false, reason: "stopping" };
-    const program = command.program();
-    if (!program.ok || program.way !== "builtIn") return { ok: false, reason: "unavailable" };
     if (this.latest?.job.state === "running") return { ok: false, reason: "busy" };
     this.begin(this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS);
     return { ok: true };

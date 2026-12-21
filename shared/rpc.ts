@@ -2,7 +2,6 @@ import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
-import { boxProfileSchema, MAX_PROFILES } from "./box-profiles";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
 import { type PreviewBase, previewBase } from "./preview-base";
@@ -189,22 +188,20 @@ export const deleteCredentialsRpc = defineRpc({
   output: z.object({ removed: z.boolean(), unrevoked: z.number().int().nonnegative().default(0) }),
 });
 
-/** The tab's line about the hardened starter (invariant LW4). */
-export const STARTER_LINES = ["hardened", "boundary", "refused"] as const;
+/** The tab's line about the box starter (invariant LW4): the plugin's own, at the Stage 1 boundary. */
+export const STARTER_LINES = ["boundary"] as const;
 export type StarterLine = (typeof STARTER_LINES)[number];
 
 /** A preview base as `previewBase` takes it (`shared/preview-base.ts`). */
 const previewBaseSchema = z.custom<PreviewBase>((value) => previewBase(value) !== null);
 
 /**
- * The boxes the box command lists, read anew for each call (calls at the same time share a read
- * that began after they asked). `available` is false when there is no list: no box command set, or
- * it failed; the daemon log says why. `profiles` are the profiles a box can be given besides
- * Standard, read with the list; null when there is no list or the profile list failed (also when
- * the box command knows no profiles), so the app offers no profile or memory change then. `jobs`
+ * The built-in boxes Podman lists, read anew for each call (calls at the same time share a read
+ * that began after they asked). `available` is false when there is no list: no Podman on the PATH, or
+ * it failed; the daemon log says why. `jobs`
  * are the box actions under way and those that ended in the last 10 minutes (one per box, the
- * latest), read after the list. `starter` is the tab's line for the hardened starter (server/launch-wrap.ts), null
- * without one. `image` is the box image's line (`shared/box-image.ts`), only in built-in mode with Podman there.
+ * latest), read after the list. `starter` is the tab's line for the box starter (server/launch-wrap.ts), null
+ * outside built-in mode. `image` is the box image's line (`shared/box-image.ts`), only with Podman there.
  * `attachmentsOld` names, in box mode in built-in mode, the listed boxes that mount other attachment folders of Paseo
  * than those there now (server/attachment-folders.ts): attachments from the app reach them once they are set up again.
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
@@ -219,7 +216,6 @@ export const boxesRpc = defineRpc({
       boxes: z.array(boxSchema),
       /** Entries of the list left out: invalid, a name given twice, or past the first 1000. */
       skipped: z.number().int().nonnegative(),
-      profiles: cappedArray(boxProfileSchema, MAX_PROFILES).nullable(),
       checkedAt: z.string(),
       jobs: z.array(boxJobSchema),
       starter: z.enum(STARTER_LINES).nullable(),

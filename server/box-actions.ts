@@ -12,7 +12,7 @@ import {
   type BoxJob,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
-import { NOT_ABSOLUTE, type BoxCommand, type RunFailure, type RunResult } from "./box-command";
+import type { BoxCommand, RunFailure, RunResult } from "./box-command";
 import { aloneOnBox, endCreating, IN_USE, markCreating } from "./box-lock";
 import type { BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
@@ -22,16 +22,13 @@ import { wallMs } from "./time";
 export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
   new: 15 * 60_000,
   renew: 15 * 60_000,
-  // A profile or memory change sets the box up again, like renew.
-  profile: 15 * 60_000,
-  memory: 15 * 60_000,
   stop: 2 * 60_000,
   start: 2 * 60_000,
   rm: 2 * 60_000,
 };
 /**
- * How long *Set Up Again* may take in built-in mode (B30): the image build's limit, then a set up's. A test's own
- * `timeoutMs.renew` replaces it as it replaces the box command's.
+ * How long *Set Up Again* may take (B30): the image build's limit, then a set up's. A test's own `timeoutMs.renew`
+ * replaces it.
  */
 export const BUILT_IN_RENEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew;
 /** The most read of each of an action's two outputs, only to tell "is in use"; the rest is dropped. */
@@ -44,7 +41,7 @@ export const BOX_JOB_KEPT_MS = 10 * 60_000;
 export const BOX_JOBS_KEPT = 50;
 
 export interface BoxActionsOptions {
-  /** The one runner of the box command, shared with the list; it holds the stop check. */
+  /** The one runner of Podman, shared with the list; it holds the stop check. */
   command: BoxCommand;
   /** Creating, setting up again and deleting a box in built-in mode; without it they fail there as *could not start*. */
   builtIn?: BuiltInBoxes;
@@ -109,17 +106,19 @@ export class BoxActions {
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
   ): Promise<
-    { ok: true } | { ok: false; reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "lock" | "otherProject" }
+    | { ok: true }
+    | {
+        ok: false;
+        reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "unavailable" | "lock" | "otherProject";
+      }
   > {
     let entry = this.jobs.get(name);
     if (entry?.job.state === "running" && entry.job.action !== "new") return { ok: false, reason: "busy" };
     // A creation of the same name for another project (or the neutral box) makes a box this start must not enter.
     if (entry?.job.state === "running" && entry.project !== projectId) return { ok: false, reason: "otherProject" };
     if (entry?.job.state !== "running") {
-      const program = this.options.command.program();
       const { builtIn, stateFolder } = this.options;
-      if (!program.ok || program.way !== "builtIn" || builtIn === undefined || stateFolder === undefined)
-        return { ok: false, reason: "unavailable" };
+      if (builtIn === undefined || stateFolder === undefined) return { ok: false, reason: "unavailable" };
       const answer = this.begin(
         { action: "new", name, ...(projectId === null ? {} : { project: projectId }) },
         projects,
@@ -135,15 +134,10 @@ export class BoxActions {
   private begin(input: unknown, projects: () => Promise<readonly ProjectFolder[]>, forStart: boolean): BoxActionAnswer {
     const { command, log } = this.options;
     if (command.stopping) return { ok: false, reason: "stopping" };
-    const program = command.program();
-    if (!program.ok) {
-      log(logLine`box action: ${outside(NOT_ABSOLUTE)}`);
-      return { ok: false, reason: "unavailable" };
-    }
     const plan = boxActionArgv(input);
     if (!plan.ok) return { ok: false, reason: "invalid" };
-    const builtIn = program.way === "builtIn" ? this.options.builtIn : undefined;
-    // The built-in way makes a box only for a Paseo project; the neutral one only for a start without a project.
+    const builtIn = this.options.builtIn;
+    // The plugin makes a box only for a Paseo project; the neutral one only for a start without a project.
     if (builtIn !== undefined && plan.action === "new" && plan.project === null && !(forStart && plan.name === NO_BOX))
       return { ok: false, reason: "noProject" };
     // The neutral box's name is never a project's box.
@@ -174,7 +168,7 @@ export class BoxActions {
             ? builtIn.renew(plan.name, timeoutMs)
             : command.run(plan.argv, { timeoutMs, maxBytes: BOX_ACTION_OUTPUT_BYTES, whenOver: "cut", stderr: true });
     const stateFolder = this.options.stateFolder;
-    const alone = program.way === "builtIn" && stateFolder !== undefined && ALONE.has(plan.action);
+    const alone = stateFolder !== undefined && ALONE.has(plan.action);
     // A built-in creation marks the box as being created first: a start waits for it (server/box-lock.ts).
     const creates = builtIn !== undefined && stateFolder !== undefined && plan.action === "new";
     const marked = creates ? markCreating(stateFolder(plan.name)) : Promise.resolve(null);
@@ -248,7 +242,7 @@ export class BoxActions {
   }
 }
 
-/** The built-in actions that take the box alone (spec S5): a session in the box makes them answer "is in use". */
+/** The actions that take the box alone (spec S5): a session in the box makes them answer "is in use". */
 const ALONE: ReadonlySet<BoxAction> = new Set<BoxAction>(["renew", "stop", "rm"]);
 
 const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
