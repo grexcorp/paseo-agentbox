@@ -286,7 +286,7 @@ export const BOX_TEXTS = {
     ready: "Everything is set up.",
     check: "Worth a look: the lines marked Check.",
     closed: "Agents and terminals can't start until the lines marked Not ready are fixed.",
-    closes: "Closes starts",
+    closes: "Not ready",
     learnMore: "Learn More",
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",

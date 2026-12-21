@@ -31,7 +31,7 @@ import {
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
 import { textOf, typeScale, type TypeScale } from "./type-scale";
-import { spokenLine, SUMMARY_TEXTS } from "./ui-texts";
+import { spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
 
 export type { ButtonKind, CardLines, Tone };
@@ -71,7 +71,7 @@ export function usePhone(): boolean {
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
  * icon carry the state, so colour is never the only signal.
  */
-export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; theme: PluginTheme }) {
+export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord; theme: PluginTheme }) {
   const colors = pillColors(tone, theme.colors);
   const scale = typeScale(theme.fontSize);
   return (
@@ -718,7 +718,7 @@ export function Tile({
   title: string;
   line: string;
   tone: Tone;
-  pill: string;
+  pill: PillWord;
   hint: string;
   onPress(): void;
 }) {

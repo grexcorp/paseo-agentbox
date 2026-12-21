@@ -19,7 +19,7 @@ import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
 import { count } from "./count";
 import type { ButtonKind } from "./colors";
-import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
+import { SUMMARY_TEXTS, titleCase, type PillWord } from "./ui-texts";
 import type { Known } from "./known";
 import {
   boxLine,
@@ -176,7 +176,7 @@ export interface BoxRow {
   /** The state line with its dot (`boxLine`); null without a box and with nothing under way. */
   state: BoxLine | null;
   /** The small yellow pill beside the state line while the box runs an older image (`boxUpdate`); else null. */
-  update: string | null;
+  update: PillWord | null;
   hint: string | null;
   /** An address `safePreview` keeps at the answer's base, to open only while the box reads as running; else null. */
   preview: PreviewLink | null;

@@ -3,6 +3,7 @@ import type { CatalogResult, ConnectionTestResult } from "../shared/rpc";
 import { clock } from "./clock";
 import { count } from "./count";
 import type { Tone } from "./colors";
+import type { PillWord } from "./ui-texts";
 
 /*
  * The Agent Vault connection's one state: decided here from the service list and the last connection test, and
@@ -15,7 +16,7 @@ export interface ConnectionState {
   label: string;
   hint: string;
   tone: Tone;
-  pill: string;
+  pill: PillWord;
 }
 
 /** When `iso` was, as a clock time with its weekday when it was not today. */
@@ -41,7 +42,7 @@ export function connectionState(
       label: "Not set up yet",
       hint: `${cat.configProblems.join(". ")}. The sections below go in order.`,
       tone: "warning",
-      pill: "Setup needed",
+      pill: "Not set up",
     };
   }
   if (test !== null && !test.ok) {
@@ -50,7 +51,7 @@ export function connectionState(
       label: `Test failed at ${clockOf(test.ranAt)}`,
       hint: at === undefined ? "The connection test failed." : `${at.label}: ${at.detail ?? "failed"}`,
       tone: "danger",
-      pill: at === undefined ? "Test failed" : `${at.label} failed`,
+      pill: "Test failed",
     };
   }
   if (cat.error) return { label: "Cannot read the services", hint: cat.error, tone: "danger", pill: "Error" };

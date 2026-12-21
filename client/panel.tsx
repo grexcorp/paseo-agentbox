@@ -20,6 +20,7 @@ import { ProjectServicesEditor } from "./project-services";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetOffered } from "./settings-update";
 import { StatusPill, type Tone } from "./visuals";
+import type { PillWord } from "./ui-texts";
 import { messageOf } from "../shared/one-line";
 
 function formatTime(iso: string | null): string {
@@ -35,7 +36,7 @@ function sessionLine(status: ProjectStatus | undefined): string {
   return "The next agent or terminal start fetches one";
 }
 
-function sessionPill(status: ProjectStatus | undefined, untrusted: boolean): { tone: Tone; label: string } {
+function sessionPill(status: ProjectStatus | undefined, untrusted: boolean): { tone: Tone; label: PillWord } {
   if (untrusted) return { tone: "warning", label: "Blocked" };
   if (!status) return { tone: "muted", label: "Checking" };
   if (status.assigned.length === 0) return { tone: "muted", label: "No services" };

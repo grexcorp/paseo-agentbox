@@ -202,11 +202,11 @@ export function setupCloses(lines: readonly SetupLine[]): boolean {
 export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup to see what is missing.";
 
 /** Each light's word, in the tab's pill and the report. */
-export const SETUP_LIGHT_WORDS: Readonly<Record<SetupLight, string>> = Object.freeze({
+export const SETUP_LIGHT_WORDS = Object.freeze({
   green: "OK",
   yellow: "Check",
   red: "Not ready",
-});
+} as const satisfies Record<SetupLight, string>);
 
 /**
  * The copyable report: one line per check, of the fixed title, light and sentence only, plus whether starts are

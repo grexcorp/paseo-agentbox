@@ -81,7 +81,7 @@ whose pill says At limit or Problem, or one Running low while another says Has r
 - "one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint
   say the same, for every document's switch and place of the job and every job status" (`test/sb-messages-view.test.ts`)
 - "one state of the Agent Vault connection: for any service list and last test, the status pill never says Ready
-  while the test's rows say Failed, and a failed test's pill names the step that failed"
+  while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed"
   (`test/connection-state.test.ts`)
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
   word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show

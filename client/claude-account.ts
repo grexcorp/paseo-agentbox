@@ -14,6 +14,7 @@ import { gatewayUrlProblem, type ClaudeAccount, type ClaudeSettings } from "../s
 import { checkErrorText, limitNotice, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
+import type { PillWord } from "./ui-texts";
 
 /**
  * A Claude account's standing: the one place that judges an account for every tab (the accounts tab's card, the
@@ -25,7 +26,7 @@ import type { Tone } from "./colors";
 /** An account's state as the tabs tell it, in one word on its pill. */
 export type Standing = "unchecked" | "problem" | "limited" | "low" | "room";
 
-const PILLS: Record<Standing, { tone: Tone; word: string }> = {
+const PILLS: Record<Standing, { tone: Tone; word: PillWord }> = {
   unchecked: { tone: "muted", word: "Not checked" },
   problem: { tone: "danger", word: "Problem" },
   limited: { tone: "danger", word: "At limit" },
@@ -37,7 +38,7 @@ export interface AccountJudgement {
   /** The account as its checks show it, by `stateFor` without a model. */
   state: AccountState;
   standing: Standing;
-  pill: { tone: Tone; word: string };
+  pill: { tone: Tone; word: PillWord };
   /** What went wrong and what to do, when a limit ends, or why there are no numbers; null while it has none to tell. */
   reason: { text: string; tone: "warning" | "danger" } | null;
   /** Below 70 percent of both limits and lasting until their resets at the recent pace, by the checks alone. */

@@ -76,6 +76,7 @@ import {
   type Fact,
   type Tone,
 } from "./visuals";
+import type { PillWord } from "./ui-texts";
 
 /*
  * The Messages tab: where the job is (Turn On, Turn Off), the switch of messages between projects, what they need, a
@@ -263,8 +264,8 @@ function LineRow({
 }: {
   label: string;
   hint: string | null;
-  pill?: { tone: Tone; word: string } | null;
-  words?: readonly string[];
+  pill?: { tone: Tone; word: PillWord } | null;
+  words?: readonly PillWord[];
   end?: ReactNode;
   theme: PluginTheme;
   /** Before the label, such as a spinner. */

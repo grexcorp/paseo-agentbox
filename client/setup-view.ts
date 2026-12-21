@@ -17,6 +17,7 @@ import { noBoxOverview } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
 import type { Known } from "./known";
+import type { PillWord } from "./ui-texts";
 
 /*
  * The setup checklist of the Boxes tab (S5, "Setup checklist"), worked out without React: a summary line, then each
@@ -31,7 +32,7 @@ export interface SetupRowView {
   key: SetupCheck;
   title: string;
   sentence: string;
-  pill: { tone: Tone; label: string };
+  pill: { tone: Tone; label: PillWord };
   /** The page "Recommended hardening" at this line's one anchor. */
   link: string;
   /** The image line's build button (opens the build dialog), while the image is missing or being built. */

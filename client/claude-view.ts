@@ -5,6 +5,7 @@ import { checkErrorShort, GOES_ON_BY_ITSELF, tokenText, windowLabel } from "../s
 import { accountJudge, recommendation, type Standing } from "./claude-account";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
+import type { PillWord } from "./ui-texts";
 
 /**
  * What the Claude accounts tab and the overview show, worked out from the settings and the
@@ -39,7 +40,7 @@ export interface AccountView {
   mark: Mark;
   active: boolean;
   standing: Standing;
-  pill: { tone: Tone; word: string };
+  pill: { tone: Tone; word: PillWord };
   meters: MeterView[];
   /** A line for each model at a limit of its own on this account, while the account is not at a limit for every model. */
   models: string[];
@@ -181,7 +182,7 @@ export interface OverviewTileView {
   title: string;
   line: string;
   tone: Tone;
-  pill: string;
+  pill: PillWord;
 }
 
 /** The overview's tiles for the Claude accounts: their state, and automatic switching. */

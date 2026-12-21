@@ -14,7 +14,7 @@ import { clock } from "./clock";
 import { paseoTime } from "../shared/paseo-values";
 import { phaseView } from "./sb-phase";
 import type { Known } from "./known";
-import { SUMMARY_TEXTS } from "./ui-texts";
+import { SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 
 /*
  * What the Scheduled runs tab shows (client/sb-runs-screen.tsx), without React: Switchboard's schedule list ported
@@ -133,7 +133,7 @@ export const RUNS_TEXTS = {
 } as const;
 
 /** The pill words a Needs a look row can show, so its slot is as wide as the widest. */
-export const LOOK_WORDS: readonly string[] = [RUNS_TEXTS.look.pill, RUNS_TEXTS.look.failed, RUNS_TEXTS.look.gone];
+export const LOOK_WORDS: readonly PillWord[] = [RUNS_TEXTS.look.pill, RUNS_TEXTS.look.failed, RUNS_TEXTS.look.gone];
 /** The words beside a run's switch, so its slot is as wide as the widest. */
 export const TIDY_WORDS: readonly string[] = [RUNS_TEXTS.tidy.owner, RUNS_TEXTS.tidy.agent];
 
@@ -426,7 +426,7 @@ export interface RunProject {
 
 export interface Pill {
   tone: "warning" | "danger" | "muted";
-  word: string;
+  word: PillWord;
 }
 
 /** One schedule of Paseo's list. */
