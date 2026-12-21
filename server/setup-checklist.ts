@@ -4,6 +4,7 @@ import {
   LEAST_NOSYMFOLLOW,
   LEAST_PODMAN,
   LEAST_SETPRIV,
+  SETUP_PROVIDER_MAX,
   SETUP_CHECKS,
   type SetupLight,
   type SetupLine,
@@ -280,6 +281,8 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
   if (builtIn) lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
   const boxMode = setupLine("boxMode", judgeBoxMode(facts.boxMode), false);
   const unknown = !facts.boxMode.on && boxMode.reason === "boxModeUnknownProvider" ? facts.boxMode.provider : null;
-  lines.push(unknown === null ? boxMode : { ...boxMode, provider: unknown });
+  // Named as far as the line's field holds it; an empty ID is not named.
+  const named = unknown?.slice(0, SETUP_PROVIDER_MAX) ?? "";
+  lines.push(named === "" ? boxMode : { ...boxMode, provider: named });
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
 }

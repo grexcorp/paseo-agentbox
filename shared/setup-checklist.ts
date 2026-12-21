@@ -153,6 +153,9 @@ export type SetupReason = keyof typeof SETUP_SENTENCES;
 export const BOX_MODE_OFFERED: readonly SetupReason[] = Object.freeze(["boxModeOff", "boxModeFailed"]);
 const SETUP_REASONS = Object.keys(SETUP_SENTENCES) as [SetupReason, ...SetupReason[]];
 
+/** The most characters of a provider's ID the box mode line names; a longer one is cut. */
+export const SETUP_PROVIDER_MAX = 200;
+
 /** One line as the daemon answers it: `closes` when its red closes every start. */
 export const setupLineSchema = z.object({
   check: z.enum(SETUP_CHECKS),
@@ -163,7 +166,7 @@ export const setupLineSchema = z.object({
    * The box mode line only: the provider whose ID the setup does not take (`boxModeUnknownProvider`). Shown in the tab
    * after the sentence, never in the report, which keeps to the fixed words.
    */
-  provider: z.string().min(1).max(200).optional(),
+  provider: z.string().min(1).max(SETUP_PROVIDER_MAX).optional(),
 });
 export type SetupLine = z.output<typeof setupLineSchema>;
 

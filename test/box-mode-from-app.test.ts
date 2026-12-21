@@ -418,6 +418,21 @@ test("seam 1: a provider Paseo can start whose ID setup.sh does not take: no but
   assert.equal(started(host), null);
 });
 
+test("seam 1: a provider ID the line cannot hold (empty, or longer than its field) still gives the checklist, cut or left out", async (t) => {
+  const host = readyHost();
+  const { h } = start(t, host);
+  h.providers.push({ provider: "", launchWrap: true });
+  assert.deepEqual(await boxModeLine(h), {
+    check: "boxMode",
+    light: "yellow",
+    reason: "boxModeUnknownProvider",
+    closes: false,
+  });
+  h.providers.splice(0, 1, { provider: `${"x".repeat(250)} y`, launchWrap: true });
+  assert.equal((await boxModeLine(h))?.provider, "x".repeat(200));
+  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+});
+
 test("seam 1: a variable the setup needs is missing: the line names it, and the button starts nothing", async (t) => {
   const host = readyHost();
   delete host.env[BOX_MODE_ROOTS_VAR];
