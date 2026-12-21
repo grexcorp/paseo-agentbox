@@ -64,6 +64,21 @@ export const OWN_STARTER_FILE = "own-starter.mjs";
 export const HOST_GUARD_FILE = "no-host-start";
 
 /**
+ * The neutral start file in the plugin's data folder, written in box mode (`OwnStarter.writeNeutralStart`): a shell
+ * script that runs the own starter with its arguments for the neutral box (`NO_BOX`), then the command it is given.
+ * Box mode's guard runs it for every start Paseo makes without the hook (box-mode/no-host-start, which names the file
+ * below `$PASEO_HOME/plugin-data/agentbox`, the plugin's data folder in box mode), so such a start runs in `none`,
+ * which holds no project folder, never on the host.
+ */
+export const NEUTRAL_START_FILE = "neutral-start.sh";
+
+/** The neutral start file's text for `wrap` (`ownStarterWrap`): each word single-quoted, then the given command. Pure. */
+export function neutralStartScript(wrap: PluginLaunchWrap): string {
+  const quoted = wrap.map((word) => `'${word.replaceAll("'", `'\\''`)}'`);
+  return `# Written by the Agentbox plugin (NEUTRAL_START_FILE in server/own-starter.ts); run by box mode's guard.\nexec ${quoted.join(" ")} "$@"\n`;
+}
+
+/**
  * The variables a start in a built-in box gets by name, when the request's environment has them: what `grant` sets
  * (server/env.ts), the account name for the gateway (checked), and Git's numbered entries up to `GIT_CONFIG_COUNT`.
  * Never one of the daemon's own (PATH, HOME, PASEO_HOME, …): the box has its own.
@@ -497,6 +512,22 @@ export interface OwnStarterOptions {
 /** Prepares the own starter's wrap of a start in built-in mode (`LaunchWrap`, server/launch-wrap.ts). */
 export class OwnStarter {
   constructor(private readonly options: OwnStarterOptions) {}
+
+  /**
+   * In box mode, at the plugin's start: prepares a start without a project (into the neutral box `NO_BOX`, in its home,
+   * which starts its creation when it is missing, `prepare`) and writes its wrap, with the variables a start without
+   * the hook may name (`wrapEnvNames` of none), as the neutral start file (`NEUTRAL_START_FILE`). Box mode's guard runs
+   * that file for every start Paseo makes without the hook. Throws as `prepare` does; the file stays as it was then.
+   */
+  async writeNeutralStart(): Promise<void> {
+    const finish = await this.prepare("neutral start", {
+      cwd: BOX_HOME,
+      project: () => Promise.resolve(null),
+      projects: () => Promise.resolve([]),
+    });
+    const { data } = this.options;
+    await data.write(join(data.dir, NEUTRAL_START_FILE), neutralStartScript(finish({})), 0o600);
+  }
 
   /**
    * Everything of the wrap but the variables, checked now: the start's project and its box, its working folder inside

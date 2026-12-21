@@ -23,6 +23,8 @@ import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
 import {
   CREATE_WAIT_MS,
   HOST_GUARD_FILE,
+  NEUTRAL_START_FILE,
+  neutralStartScript,
   OWN_STARTER_SENTENCES,
   OWN_STARTER_SOURCE,
   ownStarterWrap,
@@ -31,6 +33,7 @@ import {
 } from "../server/own-starter";
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
+import { defaultDataDir } from "../server/data-dir";
 import { nodeFolder } from "./box-fixtures";
 import { until } from "./harness";
 
@@ -302,6 +305,53 @@ test("OS3: a command that starts with box mode's guard runs in the box without i
   assert.equal(refused.status, 2);
   assert.equal(refused.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.usage}\n`);
   assert.deepEqual(alone.runs(), []);
+});
+
+test("OS3: the neutral start file runs the own starter with the plugin's arguments and the command as given, each word as it is", () => {
+  const dir = mkdtempSync(join(tmpdir(), "av-neutral-start-"));
+  const printer = join(dir, "printer");
+  writeFileSync(printer, `#!/bin/sh\nfor word in "$@"; do printf '[%s]\\n' "$word"; done\n`);
+  chmodSync(printer, 0o755);
+  const file = join(dir, NEUTRAL_START_FILE);
+  writeFileSync(file, neutralStartScript([printer, "it's", "a b", "$HOME", "`x`", "\\", "two\nlines", "--"]));
+  const out = spawnSync("sh", [file, "claude", "--version", "it's here"], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(
+    out.stdout,
+    "[it's]\n[a b]\n[$HOME]\n[`x`]\n[\\]\n[two\nlines]\n[--]\n[claude]\n[--version]\n[it's here]\n",
+  );
+});
+
+test("OS3: a start without the hook goes through box mode's guard and the neutral start file into the box, never on the host", () => {
+  const b = box();
+  const marker = join(b.dir, "ran");
+  const paseoHome = join(b.dir, "paseo");
+  const data = defaultDataDir({ PASEO_HOME: paseoHome });
+  mkdirSync(data, { recursive: true });
+  const wrap = ownStarterWrap({
+    node: process.execPath,
+    script: b.script,
+    podman: b.podman,
+    box: "none",
+    state: join(b.dir, "data", "boxes", "none"),
+    workdir: b.work,
+    env: [],
+    transcripts: null,
+    containerHost: false,
+  });
+  writeFileSync(join(data, NEUTRAL_START_FILE), neutralStartScript(wrap), { mode: 0o600 });
+  const guard = join(ROOT, "box-mode", HOST_GUARD_FILE);
+  const out = spawnSync(guard, ["sh", "-c", `pwd > ${marker}; echo "$0" >> ${marker}`, "--version"], {
+    env: { ...b.env, PASEO_HOME: paseoHome },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(readFileSync(marker, "utf8"), `${b.work}\n--version\n`);
+  const runs = b.runs();
+  assert.deepEqual(runs[0]!.argv, ["start", containerName("none")]);
+  assert.equal(runs[1]!.argv[4], containerName("none"));
+  assert.ok(!runs[1]!.argv.includes(guard), "the guard never reaches the box");
 });
 
 /** Whether the process `pid` still runs. */

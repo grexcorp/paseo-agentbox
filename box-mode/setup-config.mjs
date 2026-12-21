@@ -12,7 +12,8 @@
 // on: each provider (claude and codex unless --provider names others) gets the guard <file> (no-host-start, its copy in
 // LIB) before the command it runs: its own, else that of the configured provider it extends, else Paseo's default
 // (`DEFAULT_COMMANDS`; a provider without one is refused). Paseo runs that command without any plugin hook to list a
-// draft agent's slash commands or controls, and the guard then starts nothing on the host; behind the plugin's hook the
+// draft agent's slash commands or controls, and the guard then runs it in the neutral box, never on the host (through
+// the plugin's neutral start file, box-mode/no-host-start); behind the plugin's hook the
 // own starter takes the guard off and runs the rest in the project's box. A command that starts with the guard already
 // stays as it is. Each provider also loses Paseo's agent tools (`paseoTools.enabled` false in config.json:
 // `list_agents`, `send_agent_prompt` and the others reach every agent on the host; the starter refuses a provider

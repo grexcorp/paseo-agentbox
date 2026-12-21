@@ -17,6 +17,7 @@ import { packageCopy } from "../../scripts/package-copy.mjs";
 import { ATTACHMENT_FOLDERS } from "../../server/attachment-folders";
 import { BOX_IMAGE } from "../../server/box-image";
 import { BOX_LABEL, BOX_USER, containerName } from "../../server/podman-boxes";
+import { NO_BOX } from "../../shared/box-actions";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
 import {
@@ -36,6 +37,8 @@ const CODEX_VERSION = "0.179.0";
 /** The project's folder name, so its built-in box's name: one of this run alone. */
 const NAME = `own-${process.pid}`;
 const CONTAINER = containerName(NAME);
+/** The neutral box, which the plugin creates at its start in box mode for the starts without a hook. */
+const NEUTRAL_CONTAINER = containerName(NO_BOX);
 
 let daemon: BoxDaemon | undefined;
 let project = "";
@@ -111,6 +114,8 @@ before(async () => {
     `FROM ${NODE_IMAGE}\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`,
   );
   sh("podman", ["build", "--quiet", "--pull=never", `--tag=${BOX_IMAGE}`, build]);
+  // A neutral box another test file's plugin left would carry no record in this daemon's data folder.
+  spawnSync("podman", ["rm", "--force", "--time=0", NEUTRAL_CONTAINER]);
   sh("rm", ["-rf", build]);
   tagged = true;
   const plugin = await packageCopy(join(import.meta.dirname, "..", ".."));
@@ -152,7 +157,7 @@ before(async () => {
 });
 
 after(async () => {
-  spawnSync("podman", ["rm", "--force", "--time=0", CONTAINER]);
+  spawnSync("podman", ["rm", "--force", "--time=0", CONTAINER, NEUTRAL_CONTAINER]);
   await daemon?.stop();
   if (tagged) spawnSync("podman", ["rmi", BOX_IMAGE]);
   if (builtBefore !== "") spawnSync("podman", ["tag", builtBefore, BOX_IMAGE]);
@@ -209,10 +214,16 @@ async function codexEntry(): Promise<ProviderEntry> {
   return entry!;
 }
 
-test("built-in mode in box mode: with setup's guard before Codex's command, a Codex agent is created and starts in the project's box without a model list from the host", async () => {
-  // The host's model list needs `codex app-server` without a hook, which the guard refuses: Paseo has none.
+test("built-in mode in box mode: with setup's guard before Codex's command, Codex's model list comes from the neutral box, and a Codex agent is created and starts in the project's box", async () => {
+  // Paseo reads the model list with `codex app-server` without a hook: the guard sends it to the neutral box, which
+  // the plugin created at its start. No Codex lies on the daemon's PATH, so a list can only come from a box.
   const entry = await codexEntry();
-  assert.deepEqual(entry.models ?? [], [], `the host gave a model list: ${JSON.stringify(entry).slice(0, 600)}`);
+  assert.equal(entry.status, "ready", `${JSON.stringify(entry).slice(0, 600)} || ${await diagnosis()}`);
+  assert.ok((entry.models ?? []).length > 0, `${JSON.stringify(entry).slice(0, 600)} || ${await diagnosis()}`);
+  assert.equal(
+    sh("podman", ["inspect", "--format", `{{index .Config.Labels "${BOX_LABEL}"}}`, NEUTRAL_CONTAINER]).trim(),
+    NO_BOX,
+  );
   const created = (await c()
     .createAgent({ provider: "codex" as never, cwd: project, workspaceId: wsId })
     .catch(async (error: unknown) => {

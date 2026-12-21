@@ -65,6 +65,9 @@ project, or for `none` without a project folder; the hook returns the wrap once 
 the own starter waits for the job (invariant OS7), and logs `<hook>: the box <box> is being created, the start waits for
 it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
 start.
+In box mode the plugin at its start prepares such a start without a project (creating `none` when it is missing) and
+writes its wrap as the neutral start file (`NEUTRAL_START_FILE`, mode 0600), which box mode's guard runs for every
+start without a hook (invariant BM12); outside box mode it does neither.
 A start in a worktree runs in the box only in the worktrees folder its box mounts (the record's `worktrees`, B29;
 while the box is missing or being created, the one its creation mounts, made by the start then; none when it cannot
 be made), in it or a folder below it.
@@ -95,7 +98,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts", "LW3: in built-in mode Git's
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
-  at each read, so a build that ended shows at once" (`test/launch-wrap.test.ts`)
+  at each read, so a build that ended shows at once", "LW3: in box mode the plugin at its start writes the neutral start
+  file with the neutral box's wrap and creates that box; outside box mode neither" (`test/launch-wrap.test.ts`)
 
 ### LW4
 
@@ -171,13 +175,17 @@ The session file stands while the session runs and is gone after any end.
 A box that does not start (Podman's `start` fails, also for a missing image) starts nothing: one sentence, no exec.
 Arguments the starter does not take (a missing part, a relative path, a variable name that is no name, an unknown
 option, no command) start nothing (exit 2). A first word of the command that names box mode's guard
-(`HOST_GUARD_FILE`, invariant BM12) is taken off: the box runs the rest, and the guard alone is no command.
+(`HOST_GUARD_FILE`, invariant BM12) is taken off: the box runs the rest, and the guard alone is no command. The
+neutral start file (`neutralStartScript`) runs the starter with the plugin's arguments and then the command it gets,
+each word as it is; through box mode's guard a start without the hook so runs in the box, never on the host.
 
 **Test:**
 
 - "OS3: a box that does not start (or whose image is missing) starts nothing: the one sentence", "OS3: arguments it
   does not take start nothing", "OS3: a command that starts with box mode's guard runs in the box without it; the
-  guard alone starts nothing" (`test/own-starter.test.ts`)
+  guard alone starts nothing", "OS3: the neutral start file runs the own starter with the plugin's arguments and the
+  command as given, each word as it is", "OS3: a start without the hook goes through box mode's guard and the neutral
+  start file into the box, never on the host" (`test/own-starter.test.ts`)
 
 ### OS4
 

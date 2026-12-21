@@ -135,12 +135,15 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   mode: what a project names") relies on three facts of these files: every start of Claude Code and Codex, the
   draft listings, model lists and updates included, runs the `command` array as it stands with Paseo's arguments
   after it; a plugin's wrap goes before that array (`applyLaunchWrap`, `spawnProcess`), so the own starter finds the
-  guard as the command's first word; and Paseo's version check is the command with `--version` as its last word,
-  which no other start without a hook ends with. Setup's own reading of the config (`commandOf` and
+  guard as the command's first word; and the guard gets `PASEO_HOME` in its environment, as each start's
+  environment is the daemon's with the provider's `env` over it (`createExternalProcessEnv`), and finds the plugin's
+  neutral start file below it. Setup's own reading of the config (`commandOf` and
   `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs`) relies on `defaultBinary` of each built-in provider, the
   `{ mode: "replace", argv }` form and `mergeRuntimeSettings` (`override?.command ?? base?.command`). A start that
-  takes the provider's program from elsewhere, a start without a hook that ends with `--version`, or a change to
-  those three is a finding. `command.run.before`
+  takes the provider's program from elsewhere, an environment without `PASEO_HOME`, or a change to those three is a
+  finding. Paseo creates an agent only while its provider's snapshot entry is `ready` (`resolveCreateConfig`,
+  `getReadyProvider`), which the model list without a hook decides: the reason starts without a hook go to the
+  neutral box instead of being refused. `command.run.before`
   reaches only worktree setup and teardown; the first `agent.open.before` wrap by plugin id stays, and a failed open
   tells no plugin. A new hook or setting that reaches one of them, or a new thing run on the host without a hook, is a
   finding. Box mode's git wrapper (`box-mode/bin/git`, docs/security.md "Box mode: Paseo's own Git") relies on two

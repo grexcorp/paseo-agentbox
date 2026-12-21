@@ -220,21 +220,28 @@ port script runs there and its port reaches the service; worktrees are made, arc
 With Paseo's config as box mode's setup writes it (setup-config.mjs, no provider command of the test's own), listing a
 draft agent's slash commands or controls starts neither Claude Code nor Codex in the daemon, and no hook or MCP
 server of the project's `.claude/settings.json` or `.mcp.json` runs there. The guard before the provider's command
-(`box-mode/no-host-start`) starts nothing without the plugin's hook; only Paseo's version check runs (the command with
-`--version` as its last word). Behind the hook the own starter takes the guard off, so the provider runs in the box.
+(`box-mode/no-host-start`) runs every start without the plugin's hook (draft lists, model lists, the version check,
+ACP probes) in the neutral box `none`, which holds no project folder, through the neutral start file the plugin writes
+in box mode (`NEUTRAL_START_FILE`); without that file it starts nothing. The plugin writes the file and creates `none`
+at its start in box mode. Behind the hook the own starter takes the guard off, so the provider runs in the project's
+box.
 
 **Test:**
 
 - "box mode project code: with the config as setup writes it, listing a draft's slash commands and controls starts
   neither Claude Code nor Codex in the daemon, and no project hook or MCP server runs there" in
   `test/box-mode/project-code.test.ts`
-- "host guard: every start but the version check prints its sentence, exits 78 and starts nothing", "host guard: a
-  command with `--version` as its last word runs as it is and hands on its answer, also with the command's own
-  arguments before it" in `test/box-mode-host-guard.test.ts`
-- "OS3: a command that starts with box mode's guard runs in the box without it; the guard alone starts nothing" in
-  `test/own-starter.test.ts`
-- "built-in mode in box mode: with setup's guard before Codex's command, a Codex agent is created and starts in the
-  project's box without a model list from the host" in `test/box-mode/own-starter.test.ts`
+- "host guard: every start, the version check too, goes to the neutral start file with the whole command and hands on
+  its answer; nothing runs on the host", "host guard: without the neutral start file, without PASEO_HOME or without a
+  command it prints its sentence, exits 78 and starts nothing" in `test/box-mode-host-guard.test.ts`
+- "OS3: a command that starts with box mode's guard runs in the box without it; the guard alone starts nothing", "OS3:
+  the neutral start file runs the own starter with the plugin's arguments and the command as given, each word as it
+  is", "OS3: a start without the hook goes through box mode's guard and the neutral start file into the box, never on
+  the host" in `test/own-starter.test.ts`
+- "LW3: in box mode the plugin at its start writes the neutral start file with the neutral box's wrap and creates that
+  box; outside box mode neither" in `test/launch-wrap.test.ts`
+- "built-in mode in box mode: with setup's guard before Codex's command, Codex's model list comes from the neutral box,
+  and a Codex agent is created and starts in the project's box" in `test/box-mode/own-starter.test.ts`
 
 ### BM13
 

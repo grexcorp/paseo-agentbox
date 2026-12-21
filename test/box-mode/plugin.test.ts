@@ -5,9 +5,12 @@
 // part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
+import { containerName } from "../../server/podman-boxes";
+import { NO_BOX } from "../../shared/box-actions";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical, PROJECT_ID } from "../mock-infisical";
 import { nodeFolder, removeNodeFolder, sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
 
@@ -72,6 +75,8 @@ before(async () => {
 
 after(async () => {
   await daemon?.stop();
+  // The neutral box the plugin creates at its start in box mode, when the box image is there.
+  spawnSync("podman", ["rm", "--force", "--time=0", containerName(NO_BOX)]);
   await infisical?.stop();
   removeNodeFolder();
 });

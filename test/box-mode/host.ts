@@ -12,6 +12,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
+import { defaultDataDir } from "../../server/data-dir";
+import { NEUTRAL_START_FILE } from "../../server/own-starter";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
 import { nodeFolder, NS_UID_OF_BOX_USER, sh } from "./daemon";
@@ -54,7 +56,7 @@ export interface Host {
  * A test plugin in a folder of the host user's that stands in for the plugin's own starter at an agent's start: its
  * `agent.open.before` wraps the start in a program that takes box mode's guard (box-mode/no-host-start, which setup
  * puts before each provider's command) off the command and runs the rest, here on the host, as no box is set up.
- * Without the hook the guard would refuse the start (invariant BM12). For a failure's message (CI's job log cannot
+ * Without the hook the guard would send the start to the neutral start file (invariant BM12, `neutralStandIn`). For a failure's message (CI's job log cannot
  * be read) the hook notes each call in `<results>/unguard-hook.log` and the program each start in
  * `<results>/unguard-run.log`, where the boxes' user may write (`unguardLogs`).
  */
@@ -96,11 +98,35 @@ export default function contribute(server: any) {
   return dir;
 }
 
-/** What the test plugin of `unguardPlugin` noted so far, in one line, for a failure's message. */
+/**
+ * A stand-in for the plugin's neutral start file (`NEUTRAL_START_FILE`, which the plugin writes in box mode; the agentbox
+ * plugin does not run here) in the old daemon's PASEO_HOME, which `setup.sh on` hands to the boxes' user: box mode's
+ * guard runs it for each start without a hook (Paseo's probe of the provider), and it runs the command on the host, as
+ * no neutral box is set up, noting each start in `<results>/neutral-run.log`.
+ */
+export function neutralStandIn(host: Host): void {
+  const data = defaultDataDir({ PASEO_HOME: host.paseoHome });
+  mkdirSync(data, { recursive: true });
+  const runLog = JSON.stringify(join(host.results, "neutral-run.log"));
+  writeFileSync(join(data, NEUTRAL_START_FILE), `{ echo "$(id -u) $*" >> ${runLog}; } 2>/dev/null\nexec "$@"\n`, {
+    mode: 0o600,
+  });
+}
+
+/** What `podman unshare cat` reads of `name` in `host.results`, or "none". */
+export function resultLog(host: Host, name: string): string {
+  return (
+    spawnSync("podman", ["unshare", "cat", join(host.results, name)], { encoding: "utf8" }).stdout.trim() || "none"
+  );
+}
+
+/** What the test plugin of `unguardPlugin` and the stand-in of `neutralStandIn` noted so far, in one line. */
 export function unguardLogs(host: Host): string {
-  const read = (name: string) =>
-    spawnSync("podman", ["unshare", "cat", join(host.results, name)], { encoding: "utf8" }).stdout.trim() || "none";
-  return `hook calls: ${read("unguard-hook.log")} || wrapped starts: ${read("unguard-run.log")}`.replace(/\n/g, " | ");
+  const read = (name: string) => resultLog(host, name);
+  return `hook calls: ${read("unguard-hook.log")} || wrapped starts: ${read("unguard-run.log")} || neutral starts: ${read("neutral-run.log")}`.replace(
+    /\n/g,
+    " | ",
+  );
 }
 
 export const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });

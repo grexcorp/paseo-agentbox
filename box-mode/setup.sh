@@ -13,8 +13,8 @@
 # starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
 # unit, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
 # starts box mode. The plugin's own starter wraps every start in its project's built-in box; each provider's command
-# gets box mode's guard before it (no-host-start in LIB), so a start Paseo makes without the plugin's hook runs nothing
-# on the host. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
+# gets box mode's guard before it (no-host-start in LIB), so a start Paseo makes without the plugin's hook runs in the
+# neutral box, never on the host. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
 # off undoes every step `on` took, as far as it got: the new units go, PASEO_HOME is the host user's again, config and
 # settings are put back, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
 # starts. Run again, it says so and changes nothing.

@@ -20,6 +20,8 @@ import {
   onArgs as onArgsOf,
   prepareHost,
   removeHost,
+  neutralStandIn,
+  resultLog,
   runSetup,
   systemctl,
   unguardLogs,
@@ -113,6 +115,8 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
   // The old daemon's terminal worker runs in the old unit, detached from the daemon (B100): on takes it as the
   // daemon's, and it ends with the old unit, with every terminal of the old daemon.
   const workers = await oldUnitWorkers(host);
+  // Paseo's probe of the provider runs without a hook: through box mode's guard to the neutral start file.
+  neutralStandIn(host);
 
   const on = setup(onArgs());
   assert.equal(on.status, 0, on.out);
@@ -156,6 +160,8 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
       [{ error: "Paseo handed this agent no MCP server" }],
       JSON.stringify(ran).slice(0, 600),
     );
+    // Paseo's probe of the provider, without a hook, went through box mode's guard to the neutral start file.
+    assert.match(resultLog(host, "neutral-run.log"), /fake-acp-agent\.mjs/, unguardLogs(host));
   } finally {
     await inBoxMode.close();
   }

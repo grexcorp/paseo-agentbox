@@ -5,14 +5,16 @@
 // no plugin gives one, so every port script is refused; with a wrap: test/box-mode/portscript.test.ts), the starter
 // mounts the data roots `noexec` and `nosymfollow` for the daemon, and box mode's setup puts its guard before each
 // provider's command (box-mode/setup-config.mjs, run here on the daemon's config as setup.sh runs it), so a start
-// without the plugin's hook starts nothing on the host. The real daemon in a real rootless Podman box, spoken to with
+// without the plugin's hook goes to the neutral start file (here a stand-in that notes the command, as the plugin does
+// not run), never to the host. The real daemon in a real rootless Podman box, spoken to with
 // Paseo's own client (test/box-mode/daemon.ts has the setup). Not part of `npm test`: `npm run test:box-mode`, and
 // CI's job `box-mode-tests`.
 //
 // The repositories are made by the host's git before they are handed to the box's uid, which stands for "the box
 // wrote them". Every program a project names writes a marker file `marker-<name>` into its project when it runs, and
 // one into `outside`; no marker means it never ran. Stand-ins for Claude Code and Codex lie on the daemon's PATH, as
-// the host's own installs would: started for anything but `--version` they write `marker-host-<name>` into `outside`.
+// the host's own installs would: started at all, the version check too, they write `marker-host-<name>` into
+// `outside`. The stand-in neutral start file notes each command it gets in `outside/neutral-starts`.
 //   projects/svc     paseo.json: a service whose portScript is the project's own executable ./port.sh
 //   projects/interp  paseo.json: a service whose portScript is the shell, and a file named like the service
 //   projects/hooked  .claude/settings.json with hooks and an MCP server that would write markers
@@ -23,11 +25,13 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { defaultDataDir } from "../../server/data-dir";
+import { NEUTRAL_START_FILE } from "../../server/own-starter";
 import { until } from "../harness";
 import { setUpConfig, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
 
 const IDENTITY = ["-c", "user.name=Box", "-c", "user.email=box@example.com"];
-/** How long Paseo may take to ask the stand-in Claude Code for its version, its first check included. */
+/** How long Paseo may take to start Claude Code's version check through the guard, its first check included. */
 const ASKED_MS = 60_000;
 /** What the patched Paseo answers to a port script while no plugin gives a wrap (box-mode/apply-patch.mjs). */
 const WRAP_REFUSED = /a port script runs only behind a plugin's launch wrap/;
@@ -90,23 +94,17 @@ function makeHostBin(): string {
   return dir;
 }
 
-function writeStandIns(dir: string, outside: string): void {
-  for (const [name, version] of [
-    ["claude", "2.1.0 (Claude Code)"],
-    ["codex", "codex-cli 0.80.0"],
-  ] as const) {
-    writeFileSync(
-      join(dir, name),
-      [
-        "#!/bin/sh",
-        `if [ "$#" -eq 1 ] && [ "$1" = --version ]; then echo x >> '${outside}/asked-${name}'; echo '${version}'; exit 0; fi`,
-        `touch '${outside}/marker-host-${name}'`,
-        "exit 1",
-        "",
-      ].join("\n"),
-    );
+function writeStandIns(dir: string, l: Layout): void {
+  for (const name of ["claude", "codex"]) {
+    writeFileSync(join(dir, name), `#!/bin/sh\ntouch '${l.outside}/marker-host-${name}'\nexit 1\n`);
     chmodSync(join(dir, name), 0o755);
   }
+  // The neutral start file as the plugin would write it in box mode, here a stand-in that only notes the command.
+  const data = defaultDataDir({ PASEO_HOME: l.home });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, NEUTRAL_START_FILE), `echo "$*" >> '${l.outside}/neutral-starts'\nexit 1\n`, {
+    mode: 0o644,
+  });
 }
 
 function makeProjects(l: Layout): void {
@@ -169,10 +167,10 @@ function markers(...names: string[]): string[] {
     .filter((line) => line !== "");
 }
 
-/** Whether the stand-in `name` was asked for its version: Paseo found the provider through the guard. */
-function asked(name: string): boolean {
+/** The commands the stand-in neutral start file got so far, as the box's uid wrote them. */
+function neutralStarts(): string {
   assert.ok(layout, "no layout");
-  return spawnSync("podman", ["unshare", "test", "-s", join(layout.outside, `asked-${name}`)]).status === 0;
+  return spawnSync("podman", ["unshare", "cat", join(layout.outside, "neutral-starts")], { encoding: "utf8" }).stdout;
 }
 
 async function workspaceOf(path: string): Promise<string> {
@@ -188,7 +186,7 @@ before(async () => {
     files: (l) => {
       layout = l;
       makeProjects(l);
-      writeStandIns(bin, l.outside);
+      writeStandIns(bin, l);
       setUpConfig(l);
     },
     // node and the stand-ins first: the starter takes node's folder onto the daemon's PATH.
@@ -247,12 +245,22 @@ test("box mode project code: with the config as setup writes it, listing a draft
       );
     }
   }
-  // Paseo checks the installed version through the guard before Claude Code's query: the draft list got that far.
-  await until(() => asked("claude"), "Paseo asked the stand-in Claude Code for its version", {
-    timeoutMs: ASKED_MS,
-    everyMs: 500,
-  }).catch((error: unknown) => {
-    throw new Error(`${String(error)}; answers: ${JSON.stringify(answers)}\n${d().output()}`);
+  // Paseo checks the installed version through the guard before Claude Code's query: the guard handed it to the
+  // neutral start file, with the provider's command whole.
+  await until(
+    () => /(^|\/)claude( |$)/m.test(neutralStarts()),
+    "the guard handed Claude Code's start to the neutral start file",
+    {
+      timeoutMs: ASKED_MS,
+      everyMs: 500,
+    },
+  ).catch((error: unknown) => {
+    throw new Error(
+      `${String(error)}; neutral starts: ${neutralStarts()}; answers: ${JSON.stringify(answers)} | ${d().output()}`.replace(
+        /\n/g,
+        " | ",
+      ),
+    );
   });
   assert.deepEqual(markers("host-claude", "host-codex", "hook", "mcp"), [], JSON.stringify(answers));
 });
