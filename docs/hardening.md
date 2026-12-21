@@ -163,6 +163,19 @@ off in Paseo's `config.json`:
 [Messages and scheduled runs](messages.md) gives back the two things agents lose (asking another project, scheduling
 a check), only where you allow them.
 
+<a id="simple-box-mode"></a>
+
+### Box mode
+
+In box mode the daemon runs as the boxes' user in a namespace of its own: it reads and saves the boxes' files without
+following a link a box put there, and no Git config or port script a box wrote runs as you
+([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). The kernel must offer Landlock (ABI 2),
+`nosymfollow` and user namespaces, with `setpriv` from util-linux 2.40 or later
+([Limits](limits.md#box-mode-what-the-kernel-must-offer)). The line *Box mode* of the setup checklist says which is
+missing; with all of it there, its *Set Up Box Mode…* starts the setup
+([Box mode: set up from the app](setup.md#box-mode-set-up-from-the-app)). The way back:
+[Box mode: set up and back](setup.md#box-mode-set-up-and-back), `off`.
+
 <a id="simple-systemd-options"></a>
 
 ### systemd options for the daemon

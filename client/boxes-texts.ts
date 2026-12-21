@@ -332,5 +332,25 @@ export const BOX_TEXTS = {
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",
+    /** After the box mode line's sentence: the provider whose ID box mode's setup does not take. */
+    provider: (id: string) => `Provider: ${quoted(id)}.`,
+    /** The box mode line's button and the dialog it opens before the setup starts. */
+    boxMode: {
+      button: "Set Up Box Mode…",
+      busyButton: "Setting Up…",
+      title: "Set Up Box Mode",
+      what: "Box mode runs Paseo as the boxes' user, so Paseo reads and saves box files safely and runs nothing a box wrote.",
+      restart:
+        "The setup checks this computer first and changes nothing if a check fails. Then it stops Paseo, hands Paseo's folder to the boxes' user and starts Paseo again in box mode. Agents and terminals that run now end, and the app connects again after about a minute. If a step fails, the setup puts everything back and Paseo runs as before.",
+      back: "To go back later, run the setup's off step on this computer. It brings Paseo back as it was before.",
+      backLink: "How to go back",
+      confirm: "Set Up Box Mode",
+      /** Why the request did not start the setup, by its fixed reason. */
+      refusals: {
+        notOffered: "Box mode can't be set up right now. Refresh the setup checklist to see why.",
+        failed: "The setup couldn't start. The daemon log says why.",
+        error: TRY_AGAIN,
+      },
+    },
   },
 } as const;

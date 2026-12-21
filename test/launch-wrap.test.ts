@@ -1075,7 +1075,7 @@ test("LW3: on a host with a starter and a box command the setup tab closes nothi
   const lines = await setupAnswer(h);
   assert.deepEqual(
     lines.map((l) => l.check),
-    ["wrap", "infisical", "proxy", "agentTools", "adminGroup"],
+    ["wrap", "infisical", "proxy", "agentTools", "adminGroup", "boxMode"],
   );
   assert.deepEqual(
     lines.filter((l) => l.closes),
@@ -1089,7 +1089,7 @@ test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines,
   const lines = await setupAnswer(h);
   assert.deepEqual(
     lines.map((l) => l.check),
-    ["wrap", "podman", "image", "infisical", "proxy", "agentTools", "adminGroup", "gitIdentity"],
+    ["wrap", "podman", "image", "infisical", "proxy", "agentTools", "adminGroup", "gitIdentity", "boxMode"],
   );
   assert.equal(lines.find((l) => l.check === "podman")?.light, "green");
   const runs = existsSync(join(run, "podman-runs"))

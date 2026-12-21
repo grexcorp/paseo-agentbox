@@ -1,6 +1,10 @@
 import {
   ADMIN_GROUPS,
+  BOX_MODE_OFFERED,
+  LEAST_NOSYMFOLLOW,
   LEAST_PODMAN,
+  LEAST_SETPRIV,
+  SETUP_PROVIDER_MAX,
   SETUP_CHECKS,
   type SetupLight,
   type SetupLine,
@@ -15,7 +19,8 @@ import {
  * Which red closes: "Paseo can wrap" always; Podman and the image only in built-in mode; Infisical and the proxy only
  * with "block on failure" (the existing setting, no second rule), and only where it refuses a start (a failed read of
  * Infisical; a proxy URL missing while Infisical is set up); Paseo's agent tools whenever a provider is behind a
- * wrap. Admin group and Git identity are yellow at most and never close.
+ * wrap. Admin group and Git identity are yellow at most and never close; box mode never closes either (its red says
+ * which kernel feature the setup would refuse without).
  */
 
 /** How the host starts agents: the hardened starter, a box command without starter (no wrap), or built-in. */
@@ -45,6 +50,48 @@ export interface AgentToolsConfig {
   providersOff: readonly string[];
 }
 
+/** The kernel and util-linux as box mode needs them (box-mode/checks.sh, `kernel_ready`). */
+export interface KernelFacts {
+  /** `setpriv`'s util-linux version, or null when it gave none. */
+  setpriv: string | null;
+  /** Landlock among the kernel's security modules (`/sys/kernel/security/lsm`). */
+  landlock: boolean;
+  /** `setpriv --landlock-access fs:refer` works: Landlock ABI 2 or later. */
+  landlockRefer: boolean;
+  /** `user.max_user_namespaces` is above 0. */
+  userNamespaces: boolean;
+  /** The kernel's release (`uname -r`), for `nosymfollow`. */
+  release: string;
+}
+
+/** The first value box mode's setup lacks on this host (`server/box-mode-setup.ts`, `setupPlan`). */
+export type BoxModeMissing =
+  | "plugin"
+  | "unit"
+  | "runtimeDir"
+  | "systemdRun"
+  | "paseo"
+  | "starter"
+  | "roots"
+  | "boxHomes"
+  | "providers"
+  | "provider";
+
+/** The setup's own unit: running, failed (and not yet reset), or neither. */
+export type SetupUnitState = "running" | "failed" | null;
+
+/** Box mode: on, or off with the kernel, what the setup lacks, and the state of its unit. */
+export type BoxModeFacts =
+  | { on: true }
+  | {
+      on: false;
+      kernel: KernelFacts;
+      missing: BoxModeMissing | null;
+      /** With `missing` "provider": the ID of the provider the setup does not take. */
+      provider: string | null;
+      unit: SetupUnitState;
+    };
+
 export interface SetupFacts {
   mode: HostMode;
   /** Paseo's providers, or null when the snapshot could not be read. */
@@ -61,6 +108,7 @@ export interface SetupFacts {
   git: { name: boolean | null; email: boolean | null };
   /** The existing setting "block on failure". */
   blockOnFailure: boolean;
+  boxMode: BoxModeFacts;
 }
 
 interface Judged {
@@ -149,6 +197,41 @@ export function judgeGitIdentity(git: SetupFacts["git"]): Judged {
   return git.name === true && git.email === true ? green("gitIdentityReady") : yellow("gitIdentityMissing");
 }
 
+const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.freeze({
+  plugin: "boxModeNoPlugin",
+  unit: "boxModeNoUnit",
+  runtimeDir: "boxModeNoRuntimeDir",
+  systemdRun: "boxModeNoSystemdRun",
+  paseo: "boxModeNoPaseo",
+  starter: "boxModeNoStarter",
+  roots: "boxModeNoRoots",
+  boxHomes: "boxModeNoBoxHomes",
+  providers: "boxModeNoProviders",
+  provider: "boxModeUnknownProvider",
+});
+
+/**
+ * Box mode: green while on; a setup under way yellow; a kernel feature missing red, naming it; else yellow, naming
+ * the first value the setup lacks, or the last setup's failure, or that it can be set up here. Never closes a start.
+ */
+export function judgeBoxMode(boxMode: BoxModeFacts): Judged {
+  if (boxMode.on) return green("boxModeOn");
+  if (boxMode.unit === "running") return yellow("boxModeSettingUp");
+  const { kernel } = boxMode;
+  if (kernel.setpriv === null || !versionAtLeast(kernel.setpriv, LEAST_SETPRIV)) return red("boxModeSetpriv");
+  if (!kernel.landlock) return red("boxModeLandlock");
+  if (!kernel.landlockRefer) return red("boxModeLandlockAbi");
+  if (!kernel.userNamespaces) return red("boxModeUserNamespaces");
+  if (!versionAtLeast(kernel.release, LEAST_NOSYMFOLLOW)) return red("boxModeNosymfollow");
+  if (boxMode.missing !== null) return yellow(MISSING_REASONS[boxMode.missing]);
+  return yellow(boxMode.unit === "failed" ? "boxModeFailed" : "boxModeOff");
+}
+
+/** Whether the box mode line offers its button: the one rule of the tab and of the button's request. */
+export function boxModeOffered(boxMode: BoxModeFacts): boolean {
+  return BOX_MODE_OFFERED.includes(judgeBoxMode(boxMode).reason);
+}
+
 /** The facts of the lines that may close every start: read at each start, so the rest is not read then. */
 export type StartFacts = Pick<SetupFacts, "mode" | "providers" | "podman" | "image" | "agentTools">;
 
@@ -179,7 +262,7 @@ export function startLines(facts: StartFacts): SetupLine[] {
 
 /**
  * The checklist for the host's facts, in the tab's order: `startLines`, and the lines that never close a start by
- * themselves. Podman, the image and Git identity lines only in built-in mode (with a starter or a box command the box
+ * themselves, box mode last. Podman, the image and Git identity lines only in built-in mode (with a starter or a box command the box
  * is the host's), Paseo's agent tools only where a provider is behind a wrap. Infisical and the proxy say "closes
  * starts" with "block on failure" only where `grant` then refuses a start that needs a session: Infisical's read
  * failed, or the proxy URL is missing while Infisical is set up. Not set up at all, or a CA not fetched, starts go on
@@ -196,5 +279,10 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
     setupLine("adminGroup", judgeAdminGroup(facts.groups), false),
   );
   if (builtIn) lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
+  const boxMode = setupLine("boxMode", judgeBoxMode(facts.boxMode), false);
+  const unknown = !facts.boxMode.on && boxMode.reason === "boxModeUnknownProvider" ? facts.boxMode.provider : null;
+  // Named as far as the line's field holds it; an empty ID is not named.
+  const named = unknown?.slice(0, SETUP_PROVIDER_MAX) ?? "";
+  lines.push(named === "" ? boxMode : { ...boxMode, provider: named });
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
 }

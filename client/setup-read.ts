@@ -7,7 +7,7 @@ import { latest } from "./sb-route-reads";
 
 /**
  * The setup checklist as the Boxes tab reads it (S5, "Setup checklist"): every minute, every 2 s while the image is
- * being built; the answer as a `Known`.
+ * being built or box mode is being set up; the answer as a `Known`.
  */
 export function useSetup() {
   const getSetup = useRpc(setupRpc);
@@ -15,7 +15,9 @@ export function useSetup() {
     queryKey: SETUP_KEY,
     queryFn: () => getSetup({}),
     refetchInterval: (q) =>
-      q.state.data?.lines.some((line) => line.reason === "imageBuilding") ? POLL_FAST_MS : POLL_MS,
+      q.state.data?.lines.some((line) => line.reason === "imageBuilding" || line.reason === "boxModeSettingUp")
+        ? POLL_FAST_MS
+        : POLL_MS,
   });
   return { query, answer: latest(query) };
 }

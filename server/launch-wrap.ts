@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { BOX_MODE_STARTER_VAR } from "../shared/setup-checklist";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
 import type { StarterLine } from "../shared/rpc";
 import { boxCommandNamed } from "./box-command";
@@ -21,7 +22,7 @@ import { RpcError } from "./stop";
  */
 
 /** The daemon variable naming the hardened starter; read from the daemon's environment only. */
-export const BOX_STARTER_VAR = "AGENT_VAULT_BOX_STARTER";
+export const BOX_STARTER_VAR = BOX_MODE_STARTER_VAR;
 
 /**
  * In box mode, the daemon variable naming the starter the daemon's starter found hardened outside the user namespace,

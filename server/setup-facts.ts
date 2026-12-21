@@ -126,6 +126,8 @@ export interface SetupReaderOptions {
   now: () => number;
   /** The daemon user's group names; by default from the process and `/etc/group`. */
   groups?: () => Promise<readonly string[] | null>;
+  /** The box mode line's facts (`server/box-mode-setup.ts`). */
+  boxMode: (paseo: PaseoCalls) => Promise<SetupFacts["boxMode"]>;
 }
 
 type HostFacts = Pick<SetupFacts, "podman" | "image">;
@@ -161,12 +163,13 @@ export class SetupReader {
   /** Every fact of the checklist, for the tab. */
   async facts(paseo: PaseoCalls): Promise<SetupFacts> {
     const builtIn = this.mode === "builtIn";
-    const [start, groups, git] = await Promise.all([
+    const [start, groups, git, boxMode] = await Promise.all([
       this.startFacts(paseo, true),
       (this.options.groups ?? daemonGroups)().catch(() => null),
       builtIn ? this.git() : Promise.resolve({ name: null, email: null }),
+      this.options.boxMode(paseo),
     ]);
-    return { ...start, ...this.options.connection(), groups, git };
+    return { ...start, ...this.options.connection(), groups, git, boxMode };
   }
 
   /** Podman and the image: the last read that closes nothing while it is fresh, else a read (shared meanwhile); with

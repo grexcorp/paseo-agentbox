@@ -1,4 +1,5 @@
 import {
+  BOX_MODE_OFFERED,
   SETUP_LIGHT_WORDS,
   SETUP_SENTENCES,
   SETUP_TITLES,
@@ -9,7 +10,7 @@ import {
   type SetupLight,
   type SetupReason,
 } from "../shared/setup-checklist";
-import { PLUGIN_VERSION } from "../shared/plugin-version";
+import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
 import type { SetupResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
@@ -18,7 +19,8 @@ import type { Known } from "./known";
 /*
  * The setup checklist of the Boxes tab (S5, "Setup checklist"), worked out without React: a summary line, then each
  * line with its light as a pill, its one sentence and a link to its one topic of "Recommended hardening"; the image
- * line also with the build button while the image is missing. Every word is one of the fixed texts; nothing read on
+ * line also with the build button while the image is missing, and the box mode line with *Set Up Box Mode…* while
+ * the daemon offers it (`BOX_MODE_OFFERED`). Every word is one of the fixed texts; nothing read on
  * the host is shown, so the copyable report holds no token, path or host name.
  */
 
@@ -31,6 +33,8 @@ export interface SetupRowView {
   link: string;
   /** The image line's build button (opens the build dialog), while the image is missing or being built. */
   build: { label: string; disabled: boolean } | null;
+  /** The box mode line's button (opens the box mode dialog), while the line offers the setup or it is being sent. */
+  setUpBoxMode: { label: string; disabled: boolean } | null;
 }
 
 export interface SetupView {
@@ -48,9 +52,9 @@ const TONES: Readonly<Record<SetupLight, Tone>> = Object.freeze({ green: "succes
 
 /**
  * The checklist as the tab shows it. `building` is whether the build call is under way, so the image line's button is
- * disabled until the answer shows the build.
+ * disabled until the answer shows the build; `settingUp` the same for the box mode setup's call.
  */
-export function setupView(answer: Known<SetupResult>, building: boolean): SetupView {
+export function setupView(answer: Known<SetupResult>, building: boolean, settingUp = false): SetupView {
   const words = BOX_TEXTS.setup;
   if (answer.state !== "read") {
     const summary = answer.state === "reading" ? words.reading : words.failed;
@@ -62,10 +66,14 @@ export function setupView(answer: Known<SetupResult>, building: boolean): SetupV
   const rows = lines.map((line): SetupRowView => ({
     key: line.check,
     title: SETUP_TITLES[line.check],
-    sentence: SETUP_SENTENCES[line.reason],
+    sentence:
+      line.provider === undefined
+        ? SETUP_SENTENCES[line.reason]
+        : `${SETUP_SENTENCES[line.reason]} ${BOX_TEXTS.setup.provider(line.provider)}`,
     pill: { tone: TONES[line.light], label: line.closes ? words.closes : SETUP_LIGHT_WORDS[line.light] },
     link: setupLink(line.check),
     build: line.check === "image" ? imageBuild(line.reason, building) : null,
+    setUpBoxMode: line.check === "boxMode" ? boxModeButton(line.reason, settingUp) : null,
   }));
   return {
     summary: closed ? words.closed : look ? words.check : words.ready,
@@ -81,4 +89,34 @@ function imageBuild(reason: SetupReason, building: boolean): SetupRowView["build
   const image = BOX_TEXTS.image;
   if (building || reason === "imageBuilding") return { label: image.buildingButton, disabled: true };
   return reason === "imageMissing" ? { label: image.build, disabled: false } : null;
+}
+
+/** The box mode line's button: only while the line offers the setup, disabled while its call is under way. */
+function boxModeButton(reason: SetupReason, settingUp: boolean): SetupRowView["setUpBoxMode"] {
+  const words = BOX_TEXTS.setup.boxMode;
+  if (!BOX_MODE_OFFERED.includes(reason)) return null;
+  return settingUp ? { label: words.busyButton, disabled: true } : { label: words.button, disabled: false };
+}
+
+/** Where the docs say how to leave box mode again (docs/setup.md, "Box mode: set up and back"). */
+export const BOX_MODE_BACK_URL = `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`;
+
+export interface BoxModeDialog {
+  title: string;
+  /** What box mode is, that the daemon restarts, and how to come back, each a paragraph. */
+  paragraphs: string[];
+  /** The docs on the way back. */
+  back: { label: string; href: string };
+  confirm: string;
+}
+
+/** The dialog *Set Up Box Mode…* opens before the setup starts. */
+export function boxModeDialog(): BoxModeDialog {
+  const words = BOX_TEXTS.setup.boxMode;
+  return {
+    title: words.title,
+    paragraphs: [words.what, words.restart, words.back],
+    back: { label: words.backLink, href: BOX_MODE_BACK_URL },
+    confirm: words.confirm,
+  };
 }

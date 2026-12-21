@@ -10,22 +10,28 @@ import { AttentionCard, Button, FoldingSection, StatusPill } from "./visuals";
 
 /*
  * The setup checklist in the Boxes tab (S5, "Setup checklist"): what it shows comes from `setupView`. It only reads;
- * its one request that changes something is the image build, sent by the tab's build dialog (`onBuild` opens it).
+ * its requests that change something are the image build, sent by the tab's build dialog (`onBuild` opens it), and
+ * box mode's setup, sent by the tab's box mode dialog (`onSetUpBoxMode` opens it).
  */
 
 export function SetupSection({
   answer,
   building,
+  settingUp,
   theme,
   onBuild,
+  onSetUpBoxMode,
 }: {
   answer: Known<SetupResult>;
   building: boolean;
+  /** Whether box mode's setup call is under way. */
+  settingUp: boolean;
   theme: PluginTheme;
   onBuild(): void;
+  onSetUpBoxMode(): void;
 }) {
   const toast = useToast();
-  const view = setupView(answer, building);
+  const view = setupView(answer, building, settingUp);
   /** Folded or opened by hand; until then folded only while every line is green. */
   const [open, setOpen] = useState<boolean | null>(null);
   const collapsed = open === null ? view.folded : !open;
@@ -52,20 +58,40 @@ export function SetupSection({
           {report !== null ? <Button kind="plain" label={words.copyReport} onPress={copy} theme={theme} /> : null}
         </SettingsRow>
         {view.rows.map((row) => (
-          <SetupRow key={row.key} row={row} theme={theme} onBuild={onBuild} />
+          <SetupRow key={row.key} row={row} theme={theme} onBuild={onBuild} onSetUpBoxMode={onSetUpBoxMode} />
         ))}
       </AttentionCard>
     </FoldingSection>
   );
 }
 
-function SetupRow({ row, theme, onBuild }: { row: SetupRowView; theme: PluginTheme; onBuild(): void }) {
+function SetupRow({
+  row,
+  theme,
+  onBuild,
+  onSetUpBoxMode,
+}: {
+  row: SetupRowView;
+  theme: PluginTheme;
+  onBuild(): void;
+  onSetUpBoxMode(): void;
+}) {
   return (
     <SettingsRow label={row.title} hint={row.sentence}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      {/* Wraps on a phone's width, so the pill, a button and the link never run off the row. */}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <StatusPill tone={row.pill.tone} label={row.pill.label} theme={theme} />
         {row.build !== null ? (
           <Button kind="plain" label={row.build.label} disabled={row.build.disabled} onPress={onBuild} theme={theme} />
+        ) : null}
+        {row.setUpBoxMode !== null ? (
+          <Button
+            kind="plain"
+            label={row.setUpBoxMode.label}
+            disabled={row.setUpBoxMode.disabled}
+            onPress={onSetUpBoxMode}
+            theme={theme}
+          />
         ) : null}
         <ExternalLink href={row.link} accessibilityLabel={`${BOX_TEXTS.setup.learnMore}: ${row.title}`}>
           {BOX_TEXTS.setup.learnMore}
