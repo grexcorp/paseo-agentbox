@@ -17,7 +17,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { containerName } from "../server/podman-boxes";
 import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
-import { CREATE_MISSING, CREATING_FILE, creationMark, holderOf, holds } from "../server/box-lock";
+import { CREATE_MISSING, CREATING_FILE, creationMark } from "../server/box-lock";
+import { holderOf } from "../server/lock-reader.mjs";
+import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
 import {
   CREATE_WAIT_MS,
   OWN_STARTER_SENTENCES,
@@ -203,32 +205,18 @@ test("OS2: a job file left by a process that is gone, or whose pid a live proces
   }
 });
 
-test("OS2: the starter and the plugin read a job file and a creation mark alike: pid and start time of a live process, nothing else", async () => {
-  const b = box();
-  mkdirSync(b.state, { recursive: true });
-  const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
-  const other = holderOf(1);
-  const contents = [ME, `${ME}\n`, REUSED, String(process.pid), `${gone.stdout} 1`, "", "x 1", `0 ${ME.split(" ")[1]}`];
-  if (other !== null) contents.push(other);
-  for (const content of contents) {
-    writeFileSync(join(b.state, "job"), content);
-    const out = run(b, argv(b, ["true"]));
-    assert.equal(out.status === 1 && out.stderr.includes(OWN_STARTER_SENTENCES.busy), holds(content), content);
-    rmSync(join(b.state, "job"));
-    creating(b, content);
-    assert.equal(await creationMark(b.state), holds(content) ? "running" : "missing", content);
-    if (holds(content)) {
-      // A live mark: the starter waits for the creation, and ends once it failed.
-      const s = background(b, argv(b, ["true"]));
-      await until(() => s.stderr().includes(OWN_STARTER_SENTENCES.creating), `it waits: ${content}`);
-      creating(b, CREATE_MISSING);
-      assert.equal(await ended(s.child), 1, content);
-    } else {
-      const mark = run(b, argv(b, ["true"]));
-      assert.equal(mark.stderr, `Agent Vault: ${OWN_STARTER_SENTENCES.created}\n`, content);
-    }
-    rmSync(join(b.state, CREATING_FILE));
-  }
+test("OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again", () => {
+  assert.equal(
+    LOCK_READER_SOURCE,
+    readFileSync(join(import.meta.dirname, "..", "server", "lock-reader.mjs"), "utf8"),
+    "server/lock-reader-source.ts is made again with node scripts/lock-reader-source.mjs",
+  );
+  const names = [...LOCK_READER_SOURCE.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]!);
+  assert.deepEqual(names, ["START_TIME_FIELD", "HOLDER", "startTimeIn", "holderOf", "holds"]);
+  const parts = OWN_STARTER_SOURCE.split(LOCK_READER_SOURCE);
+  assert.equal(parts.length, 2, "the starter text holds the source once");
+  for (const name of names)
+    assert.doesNotMatch(parts.join(""), new RegExp(`\\b(function|const|let|var|class) ${name}\\b`), name);
 });
 
 test("OS2: the session file stands while the session runs", async () => {
