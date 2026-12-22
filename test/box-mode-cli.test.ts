@@ -10,15 +10,14 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const WRAPPER = join(import.meta.dirname, "..", "box-mode", "paseo-cli.sh");
 /** The exit code of every refused run (EX_CONFIG), as the daemon's starter. */
@@ -42,7 +41,7 @@ function executable(path: string, text: string): void {
 /** A stand-in machine: podman, setpriv and paseo in `bin`, a PASEO_HOME of this test's user. */
 function machine(): Machine {
   assert.ok(existsSync(WRAPPER), `the wrapper ${WRAPPER} is missing`);
-  const dir = mkdtempSync(join(tmpdir(), "pn04-cli-"));
+  const dir = tempDir("pn04-cli-");
   const bin = join(dir, "bin");
   const home = join(dir, "paseo-home");
   mkdirSync(bin);

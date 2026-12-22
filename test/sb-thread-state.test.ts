@@ -6,9 +6,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DataFolder } from "../server/data-dir";
 import {
@@ -19,6 +18,7 @@ import {
   type MetadataWrite,
   type ThreadFields,
 } from "../server/switchboard/thread-state";
+import { tempDir } from "./temp-dir";
 
 const SECRET_A = Buffer.from("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "hex");
 const SECRET_B = Buffer.from("7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7fa5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5", "hex");
@@ -114,7 +114,7 @@ const HOLDER = "agent-holder";
 
 /** A data folder of its own, and the state opened in it with SECRET_A. */
 async function opened() {
-  const dir = join(mkdtempSync(join(tmpdir(), "av-sb-thread-state-")), "data");
+  const dir = join(tempDir("av-sb-thread-state-"), "data");
   const landing = { refused: null as Error | null };
   const data = new DataFolder(dir, {
     land: (write) => (landing.refused === null ? write() : Promise.reject(landing.refused)),

@@ -6,14 +6,12 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { containerName } from "../server/podman-boxes";
 import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
@@ -38,6 +36,7 @@ import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
 import { nodeFolder } from "./box-fixtures";
 import { netGuardFixture, until } from "./harness";
+import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -67,7 +66,7 @@ interface Box {
 
 /** A fresh folder with the starter written as the plugin writes it, the stand-in Podman and a box state folder. */
 function box(): Box {
-  const dir = mkdtempSync(join(tmpdir(), "av-own-starter-"));
+  const dir = tempDir("av-own-starter-");
   const podman = join(dir, "podman");
   copyFileSync(join(import.meta.dirname, "fixtures", "podman-exec.mjs"), podman);
   chmodSync(podman, 0o755);
@@ -330,7 +329,7 @@ test("OS3: a command that starts with box mode's guard runs in the box without i
 });
 
 test("OS3: the neutral start file runs the own starter with the plugin's arguments and the command as given, each word as it is", () => {
-  const dir = mkdtempSync(join(tmpdir(), "av-neutral-start-"));
+  const dir = tempDir("av-neutral-start-");
   const printer = join(dir, "printer");
   writeFileSync(printer, `#!/bin/sh\nfor word in "$@"; do printf '[%s]\\n' "$word"; done\n`);
   chmodSync(printer, 0o755);

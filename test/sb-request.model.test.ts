@@ -9,8 +9,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { close, closeSync, constants, mkdtempSync, open, openSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { close, closeSync, constants, open, openSync, rmSync } from "node:fs";
 import net from "node:net";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -30,6 +29,7 @@ import {
   type Faults,
   type ModelEvent,
 } from "./switchboard/request-model";
+import { tempDir } from "./temp-dir";
 
 let uninstall: (() => void) | null = null;
 before(() => {
@@ -356,7 +356,7 @@ test("request model: the same inputs with a restart tell the same story twice", 
 // the wait is bounded by real time, as `until` is. Here a read of a FIFO stays open until 250,000 turns have passed.
 test("request model: a file access that outlasts 200,000 turns of the event loop is still waited for", async () => {
   const [s] = fc.sample(fc.scheduler(), { seed: 1, numRuns: 1 });
-  const dir = mkdtempSync(join(tmpdir(), "av-slow-read-"));
+  const dir = tempDir("av-slow-read-");
   const fifo = join(dir, "slow-read");
   execFileSync("mkfifo", [fifo]);
   let released: Promise<void> = Promise.resolve();

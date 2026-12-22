@@ -5,13 +5,13 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const PRELOAD = join(import.meta.dirname, "..", "box-mode", "node-paths.cjs");
 
-const dir = mkdtempSync(join(tmpdir(), "box-mode-node-paths-"));
+const dir = tempDir("box-mode-node-paths-");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 /** A module `name` in `folder` that leaves a mark beside the test's files when it is loaded. */

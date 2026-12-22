@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { PODMAN_LIST_ARGV } from "../server/podman-boxes";
@@ -21,6 +11,7 @@ import { Lifetime } from "../server/lifetime";
 import { paseoFixture, nodeFolder, podmanFolder } from "./box-fixtures";
 import { PROCESS_START_MS, until, alive, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
+import { tempDir } from "./temp-dir";
 
 /*
  * The contract of a child process (B4, B23, PC2, PC3), checked on the started process, for both runners: the box
@@ -31,7 +22,7 @@ import { manualClock } from "./manual-clock";
 
 /** A safe folder with node (nodeFolder), so `#!/usr/bin/env node` finds it with the allowed PATH alone. */
 const NODE_PATH = `${nodeFolder()}:/usr/bin:/bin`;
-const runDir = () => mkdtempSync(join(tmpdir(), "av-child-run-"));
+const runDir = () => tempDir("av-child-run-");
 
 /** Runs `fn` with NODE_V8_COVERAGE set in the test process, as a daemon run for coverage has it; restores it after. */
 async function withCoverageVar<T>(fn: (value: string) => Promise<T>): Promise<T> {

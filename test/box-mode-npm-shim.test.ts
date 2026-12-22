@@ -5,10 +5,10 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const SHIM_DIR = join(ROOT, "box-mode", "bin");
@@ -29,7 +29,7 @@ after(() => {
 async function setup(
   answer: { code: number; stdout: string; stderr: string } = { code: 0, stdout: "OUT\n", stderr: "" },
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "pn09-shim-"));
+  const dir = tempDir("pn09-shim-");
   dirs.push(dir);
   const real = join(dir, "real");
   const log = join(dir, "real-npm-args");

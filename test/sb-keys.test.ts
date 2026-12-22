@@ -14,7 +14,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -23,7 +22,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import { DataFolder } from "../server/data-dir";
@@ -43,6 +41,7 @@ import {
 } from "../server/switchboard/keys";
 import { KeyFolder } from "../server/switchboard/key-folder";
 import { allowed } from "./switchboard/harness";
+import { tempDir } from "./temp-dir";
 
 const STOPPED = "The plugin stopped";
 
@@ -212,7 +211,7 @@ test("badges and tokens of any length compare in constant time, without an excep
 
 /** A data folder in a fresh temporary directory, with writes landing through `landing`. */
 function folder(landing: { land<T>(write: () => Promise<T>): Promise<T> } = { land: (write) => write() }) {
-  const root = mkdtempSync(join(tmpdir(), "sb-keys-"));
+  const root = tempDir("sb-keys-");
   const dir = join(root, "agentbox");
   const data = new DataFolder(dir, landing);
   const sb = join(dir, "switchboard");

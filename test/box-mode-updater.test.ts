@@ -6,23 +6,13 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect, type Server, type Socket } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUpdater, FLOOR, LIMITS, type UpdaterOptions } from "../box-mode/paseo-updater.mjs";
 import { PATCHED_FILES, READ_FILES } from "./box-mode-install";
 import { until } from "./harness";
+import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const DEV_SERVER = join(ROOT, "node_modules", "@getpaseo", "server");
@@ -62,7 +52,7 @@ interface FakeNpm {
  * `calls` (one JSON array per line). Returns the paths.
  */
 function machine(fake: FakeNpm = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "pn09-updater-"));
+  const dir = tempDir("pn09-updater-");
   dirs.push(dir);
   chmodSync(dir, 0o755);
   const prefix = join(dir, "prefix");

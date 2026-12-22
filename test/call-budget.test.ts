@@ -1,7 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
@@ -31,6 +30,7 @@ import { createHarness, openRequest, until, boundChecked, checkPastBound, builtI
 import { workspace } from "./fake-host";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { ROOT } from "./sources";
+import { tempDir } from "./temp-dir";
 
 /*
  * Invariants RB1-RB4: every request Paseo makes of the plugin (an RPC, a usage read, a hook with all of the
@@ -194,7 +194,7 @@ function start(t: TestContext, options: Options = {}) {
     };
   };
   // Paseo's CLI: the fixture, told to hang.
-  const bin = mkdtempSync(join(tmpdir(), "av-cli-"));
+  const bin = tempDir("av-cli-");
   paseoFixture(bin);
   const paseoHome = join(bin, "home");
   mkdirSync(paseoHome);

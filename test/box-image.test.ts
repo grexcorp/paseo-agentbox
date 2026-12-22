@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import pkg from "../package.json" with { type: "json" };
@@ -18,6 +17,7 @@ import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
+import { tempDir } from "./temp-dir";
 
 /*
  * Invariant B28: the box image of the built-in Podman way (`server/box-image.ts`), at seam 1 with
@@ -27,7 +27,7 @@ import { propertyOptions } from "./property";
 
 const PATH = `${podmanFolder()}:${nodeFolder()}`;
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
-const runDir = () => mkdtempSync(join(tmpdir(), "av-image-"));
+const runDir = () => tempDir("av-image-");
 const env = (dir: string): NodeJS.ProcessEnv => ({ PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8", HOME: "/root" });
 
 function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<string, string> }> {
@@ -42,7 +42,7 @@ function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<str
 function parts(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
-  const dataDir = join(mkdtempSync(join(tmpdir(), "av-image-data-")), "agentbox");
+  const dataDir = join(tempDir("av-image-data-"), "agentbox");
   const data = new DataFolder(dataDir, { land: (write) => write() });
   const image = new BoxImage({ command, data, log: (m) => logs.push(m), timeoutMs });
   return { image, command, logs, dataDir };

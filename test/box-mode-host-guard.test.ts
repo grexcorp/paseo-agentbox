@@ -6,11 +6,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_GUARD_FILE, NEUTRAL_START_FILE } from "../server/own-starter";
 import { defaultDataDir } from "../server/data-dir";
+import { tempDir } from "./temp-dir";
 
 const GUARD = join(import.meta.dirname, "..", "box-mode", HOST_GUARD_FILE);
 
@@ -22,7 +22,7 @@ const REFUSED =
  * on its own line in `ran`, and a stand-in provider that would note its arguments in `onHost`.
  */
 function home(neutral = true): { paseoHome: string; program: string; ran: string; onHost: string } {
-  const paseoHome = mkdtempSync(join(tmpdir(), "host-guard-"));
+  const paseoHome = tempDir("host-guard-");
   const data = defaultDataDir({ PASEO_HOME: paseoHome });
   mkdirSync(data, { recursive: true });
   const ran = join(paseoHome, "ran");

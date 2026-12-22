@@ -1,12 +1,11 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { getEventListeners } from "node:events";
 import { probe } from "../server/claude-probe";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { createPlugin } from "../server/plugin";
@@ -20,6 +19,7 @@ import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecke
 import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { nodesIn, parseSource } from "./source-code";
+import { tempDir } from "./temp-dir";
 
 /*
  * Claude accounts through the plugin: the open hook's variable, the usage checks against a
@@ -1729,7 +1729,7 @@ test("C12: a waiting agent whose message to go on fails after the settings chang
  */
 async function pluginWithAccounts(edit: (code: string) => string): Promise<typeof createPlugin> {
   const server = join(import.meta.dirname, "..", "server");
-  const folder = mkdtempSync(join(tmpdir(), "claude-accounts-"));
+  const folder = tempDir("claude-accounts-");
   const moduleOf = (spec: string) => {
     if (!spec.startsWith(".")) {
       try {
