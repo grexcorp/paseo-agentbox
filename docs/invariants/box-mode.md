@@ -84,8 +84,8 @@ The starter refuses such a home with one sentence and exit 78, as it does a home
 
 The host user's `paseo` in box mode (`box-mode/paseo-cli.sh`) runs the first `paseo` on `PATH` that is not the wrapper
 as the owner of PASEO_HOME in the user's namespace, with no new privileges and no other groups. Every argument reaches
-it unchanged, read by no shell. Its environment is PASEO_HOME, PATH and the caller's terminal and language variables
-(docs/setup.md, "In your terminal, in box mode", lists them), nothing else. It refuses with one sentence and exit 78,
+it unchanged, read by no shell. Its environment is `HOME=/nonexistent` (PC2 has the reason), PASEO_HOME, PATH
+and the caller's terminal and language variables (docs/setup.md, "In your terminal, in box mode", lists them), nothing else. It refuses with one sentence and exit 78,
 and runs nothing, in each case that section lists: among them a second half or its checks (`checks.sh`) others may write, `PASEO_HOST` set, a
 command that starts the daemon (it would skip the starter, BM1), and a PASEO_HOME that is no folder reached without
 links or belongs to the host user itself.
@@ -94,8 +94,8 @@ links or belongs to the host user itself.
 
 - In `test/box-mode-cli.test.ts`: "paseo cli: every argument reaches paseo unchanged, a space, a $ and an empty one
   too", "paseo cli: paseo runs as the owner of PASEO_HOME, with no new privileges and no other groups", "paseo cli:
-  paseo gets PASEO_HOME, PATH and the terminal's variables, no other variable of the caller", "paseo cli: without
-  PASEO_HOME it takes Paseo's default, ~/.paseo", "paseo cli: a PASEO_HOME with a trailing slash or a doubled one is
+  paseo gets PASEO_HOME, PATH, HOME=/nonexistent and the terminal's variables, no other variable of the caller", "paseo
+  cli: without PASEO_HOME it takes Paseo's default, ~/.paseo", "paseo cli: a PASEO_HOME with a trailing slash or a doubled one is
   taken as Paseo takes it", "paseo cli: linked as paseo first in PATH, it skips itself and runs the paseo after it",
   "paseo cli: copied as paseo first in PATH, with its second half and its checks beside it, it skips itself too"
 - In `test/box-mode-cli.test.ts`: "paseo cli: starting the daemon through it is refused, as it would skip box mode's
@@ -106,6 +106,10 @@ links or belongs to the host user itself.
   "paseo cli: a PASEO_HOME of the host user itself refuses the run, as it is no box mode home"
 - "box mode: the host user's paseo ls --json reaches the daemon through the wrapper", "box mode: the host user's paseo
   gets an argument with a space and a $ unchanged, after the daemon's answer" in `test/box-mode/files.test.ts`
+- "B159 box mode: without a passwd entry for the box's uid, the host user's paseo ls and the plugin's schedule list
+  reach the daemon" in `test/box-mode/plugin.test.ts`
+- The folders it prints are the real ones, without a false `~`: "box mode git: in a plain repo, worktree create and
+  archive, branch rename, commit and stash work" in `test/box-mode/git.test.ts`
 
 ### BM6
 
@@ -929,7 +933,7 @@ which Paseo hands on to its supervisor, worker and terminal worker: it builds ea
 variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
 a folder from either variable, ends the process before its program runs. A launch into a box never gets
 `NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Paseo's CLI as the plugin starts it
-gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. The
+gets no `NODE_OPTIONS` and in box mode `HOME=/nonexistent` (PC2), so its search holds nothing of `PASEO_HOME` either. The
 terminal worker, which Paseo copies with node-pty into `PASEO_HOME/terminal-worker/` and runs from there, runs from no
 folder the boxes' user can change: the starter makes the copy as the host user with Paseo's own copy function
 (`box-mode/worker-copy.mjs`) in the folder `--worker-copies` names, which it refuses unless it is the host user's and
@@ -951,6 +955,8 @@ the copy of a new Paseo right after it swaps it in.
   change" in `test/box-mode/terminal-worker.test.ts`
 - "starter B140: --worker-copies, a folder only the host user can change outside PASEO_HOME and the data roots,
   reaches the daemon's half" in `test/box-mode-starter.test.ts`
+- "B159 box mode: without a passwd entry for the box's uid, the starter reads the worker records: the copy one names
+  stays, an old one goes" in `test/box-mode/plugin.test.ts`
 - "box mode B143: worker records in PASEO_HOME that name copies by names of 100 KB do not keep the daemon from
   starting" in `test/box-mode/terminal-worker.test.ts`
 - "worker copy B143: records prints each name of a copy Paseo gives once, and none for a worker run from source (no

@@ -32,7 +32,8 @@ setpriv=$(command -v setpriv) || refuse "paseo (box mode): no setpriv on PATH; n
 
 # paseo runs as the box's uid, whose processes (the daemon among them) may read its environment: it gets PASEO_HOME,
 # PATH, and of the caller's variables only those for the terminal's look and language, never a token the host user
-# has exported. They go in front of paseo's arguments: the assignments, then paseo, then the arguments as given.
+# has exported. HOME is /nonexistent (BOX_MODE_HOME in server/paseo-cli.ts has the reason). They go in front of paseo's arguments:
+# the assignments, then paseo, then the arguments as given.
 n=$#
 [ -z "${TERM+x}" ] || set -- "$@" "TERM=$TERM"
 [ -z "${COLORTERM+x}" ] || set -- "$@" "COLORTERM=$COLORTERM"
@@ -47,4 +48,4 @@ while [ "$n" -gt 0 ]; do
   n=$((n - 1))
 done
 exec "$setpriv" --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs \
-  /usr/bin/env -i PASEO_HOME="$home" PATH="$(dirname "$node"):/usr/bin:/bin" "$@"
+  /usr/bin/env -i HOME=/nonexistent PASEO_HOME="$home" PATH="$(dirname "$node"):/usr/bin:/bin" "$@"

@@ -82,10 +82,12 @@ export interface BoxDaemon {
   home: string;
   /** The Podman socket the starter was given. */
   socket: string;
-  /** The port of the daemon's `daemon.listen`. */
+  /** The port of the daemon's `daemon.listen`, or with `Setup.listenOnSocket` of the relay to it. */
   port: number;
   /** The box's container name. */
   box: string;
+  /** With `Setup.noPasswdEntry`, the folder of the stand-in podman, first on the starter's and the CLI's PATH. */
+  podmanFolder?: string;
   client: Client;
   /** Connects again (after the daemon restarted its worker), replacing `client`. */
   reconnect(): Promise<Client>;
@@ -147,6 +149,50 @@ export function sh(cmd: string, args: string[]): string {
   return r.stdout;
 }
 
+/**
+ * A folder with a `podman` whose `unshare` runs its program where /etc/passwd has no entry for the box's uid, as on a
+ * host without a user of that number; GitHub's runner has one, its own user. Only that program sees the changed file (a
+ * mount namespace of its own); every other call is the real podman's.
+ */
+function podmanWithoutPasswdEntry(base: string): string {
+  const folder = join(base, "podman-no-passwd");
+  mkdirSync(folder, { mode: 0o755 });
+  const passwd = join(folder, "passwd");
+  const entries = readFileSync("/etc/passwd", "utf8").split("\n");
+  writeFileSync(passwd, entries.filter((line) => line.split(":")[2] !== NS_UID_OF_BOX_USER).join("\n"), {
+    mode: 0o644,
+  });
+  const podman = sh("/bin/sh", ["-c", "command -v podman"]).trim();
+  writeFileSync(
+    join(folder, "podman"),
+    `#!/bin/sh
+[ "$1" = unshare ] || exec '${podman}' "$@"
+shift
+exec '${podman}' unshare unshare --mount --propagation private /bin/sh -c \
+  'mount --bind "$1" /etc/passwd && shift && exec "$@"' sh '${passwd}' "$@"
+`,
+    { mode: 0o755 },
+  );
+  return folder;
+}
+
+/**
+ * Relays 127.0.0.1:`port` to the daemon's Unix socket `path`, which only the box's uid may use: run as root of the
+ * user's namespace. A connection ends at once while the daemon does not listen yet. Ends with its stdin.
+ */
+function socketRelay(port: number, path: string): ChildProcess {
+  const code = `const net = require("node:net");
+    process.stdin.on("end", () => process.exit(0)).resume();
+    net.createServer((client) => {
+      const daemon = net.connect(process.argv[2]);
+      for (const [from, to] of [[client, daemon], [daemon, client]])
+        from.on("error", () => to.destroy()).on("close", () => to.destroy()).pipe(to);
+    }).listen(Number(process.argv[1]), "127.0.0.1");`;
+  return spawn("podman", ["unshare", process.execPath, "-e", code, String(port), path], {
+    stdio: ["pipe", "ignore", "inherit"],
+  });
+}
+
 /** Runs `paseo` as the host user through box-mode/paseo-cli.sh against `daemon`, as a user's terminal would. */
 export function hostPaseo(
   daemon: BoxDaemon,
@@ -158,7 +204,7 @@ export function hostPaseo(
     timeout: 60_000,
     env: {
       ...process.env,
-      PATH: `${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PATH: `${daemon.podmanFolder ? `${daemon.podmanFolder}:` : ""}${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
       PASEO_HOME: daemon.home,
     },
   });
@@ -296,6 +342,13 @@ export interface Setup {
    * LAN sets it. The client connects to 127.0.0.1 either way.
    */
   listenHost?: string;
+  /** The daemon and `hostPaseo` run where the box's uid has no entry in /etc/passwd (`podmanWithoutPasswdEntry`). */
+  noPasswdEntry?: boolean;
+  /**
+   * The daemon listens on a Unix socket in PASEO_HOME instead of TCP, so Paseo's CLI connects over a socket, as it
+   * does to a local daemon in Paseo 0.22.3 and 0.22.4 nightly. The test's own client gets there through `socketRelay`.
+   */
+  listenOnSocket?: boolean;
   /** A PASEO_HOME too long for the terminal worker's socket, as `~/.paseo` of a longer user name is on a real host. */
   longHome?: boolean;
 }
@@ -358,13 +411,15 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const socket = moved?.socket ?? join(base, "podman.sock");
   const layout: Layout = { base, projects, project, worktrees, outside, boxHomes, home, socket };
   const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const daemonSocket = setup.listenOnSocket ? join(home, "d.sock") : undefined;
+  const listen = daemonSocket === undefined ? `${setup.listenHost ?? "127.0.0.1"}:${port}` : `unix://${daemonSocket}`;
   const more = (typeof setup.config === "function" ? setup.config(layout) : setup.config) ?? {};
   const agents = (more.agents ?? {}) as { providers?: Record<string, unknown> };
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
       version: 1,
-      daemon: { listen: `${setup.listenHost ?? "127.0.0.1"}:${port}`, relay: { enabled: false } },
+      daemon: { listen, relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
       worktrees: { root: worktrees },
       ...more,
@@ -431,11 +486,16 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   let serviceOutput = "";
   service?.stderr?.on("data", (chunk: Buffer) => (serviceOutput += chunk.toString()));
 
+  const podmanFolder = setup.noPasswdEntry ? podmanWithoutPasswdEntry(base) : undefined;
+  const starterEnv: NodeJS.ProcessEnv = { ...process.env, ...setup.env };
+  if (podmanFolder !== undefined) starterEnv.PATH = `${podmanFolder}:${starterEnv.PATH ?? ""}`;
   let output = "";
   let daemon: ChildProcess | undefined;
   let client: Client | undefined;
+  let relay: ChildProcess | undefined;
   const stop = async () => {
     await client?.close().catch(() => {});
+    relay?.stdin?.end();
     daemon?.kill("SIGTERM");
     service?.kill("SIGTERM");
     spawnSync("podman", ["rm", "-f", "-t", "0", box]);
@@ -473,10 +533,11 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
         ...((setup.starterArgs ?? []).includes("--worker-copies") ? [] : ["--worker-copies", workerCopies(base)]),
         ...(setup.starterArgs ?? []),
       ],
-      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...setup.env } },
+      { stdio: ["ignore", "pipe", "pipe"], env: starterEnv },
     );
     daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     daemon.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    if (daemonSocket !== undefined) relay = socketRelay(port, daemonSocket);
     client = await connect(port, daemon, () => output);
   } catch (error) {
     await stop();
@@ -493,6 +554,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     socket,
     port,
     box,
+    podmanFolder,
     client,
     reconnect: async () => {
       await started.client.close().catch(() => {});
