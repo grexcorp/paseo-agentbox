@@ -57,6 +57,16 @@ export function controlSizing(windowWidth: number, touchPrimary: boolean): Contr
  */
 export const BUTTON_HEIGHT: Readonly<Record<ControlSizing, number>> = { touch: 44, pointer: 32 };
 
+/**
+ * The plugin's one switch (`Toggle` in `client/visuals.tsx`), as Paseo draws its own (`SWITCH_TOUCH`, `SWITCH_POINTER`
+ * in Paseo's `control-geometry.ts`, 0.21.6): its track's width and height and its thumb's size, the thumb inset
+ * evenly in the track.
+ */
+export const SWITCH: Readonly<Record<ControlSizing, { width: number; height: number; thumb: number }>> = {
+  touch: { width: 44, height: 26, thumb: 22 },
+  pointer: { width: 34, height: 20, thumb: 16 },
+};
+
 /** The gap between a More line's label and its value, and between the value and its action. */
 export const MORE_GAP = 12;
 

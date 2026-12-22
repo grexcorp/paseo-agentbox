@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Switch, View } from "react-native";
+import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Loading, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
@@ -47,6 +47,7 @@ import {
   Prose,
   StatusPill,
   SummaryLine,
+  Toggle,
   usePhone,
   WordSlot,
   type Fact,
@@ -295,31 +296,6 @@ function MoreToggle({
       accessibilityLabel={RUNS_TEXTS.moreLabel(name)}
       onPress={onPress}
       theme={theme}
-    />
-  );
-}
-
-/** A switch in the theme's accent, locked while it cannot be changed. */
-function Toggle({
-  on,
-  label,
-  disabled,
-  theme,
-  onChange,
-}: {
-  on: boolean;
-  label: string;
-  disabled: boolean;
-  theme: PluginTheme;
-  onChange(on: boolean): void;
-}) {
-  return (
-    <Switch
-      value={on}
-      disabled={disabled}
-      accessibilityLabel={label}
-      trackColor={{ true: theme.colors.accent }}
-      onValueChange={onChange}
     />
   );
 }

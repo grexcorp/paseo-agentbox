@@ -1,6 +1,6 @@
 /**
  * Every clock time and date the client shows, in the reader's language and zone: 12 or 24 hours, the order of day and
- * month and their names as the device writes them. The one home of time formats in `client/`.
+ * month and their names as the device writes them. The one home of time formats in `client/` (L15).
  *
  * Without making a format per call: `toLocaleTimeString` and the like make one on every call, which costs about a
  * tenth of a millisecond, so a list of a few thousand lines would take a second; even a format made once costs a few

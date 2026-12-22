@@ -35,6 +35,7 @@ import {
   returnedJsx,
 } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
+import { themeColorsAt } from "./theme-colors-check";
 
 /** The type scale at Paseo's default Interface size on the web, where a row's text is 14 px. */
 const ONE = typeScale(undefined);
@@ -602,7 +603,14 @@ test("L13: every button and the outside link are at least as high as Paseo's Set
     nodesIn(hook)
       .filter(ts.isReturnStatement)
       .map((r) => printed(r.expression!)),
-    ["BUTTON_HEIGHT[controlSizing(width, TOUCH_PRIMARY)]"],
+    ["BUTTON_HEIGHT[useControlSizing()]"],
+  );
+  const sizing = functionIn("client/visuals.tsx", "useControlSizing", visuals);
+  assert.deepEqual(
+    nodesIn(sizing)
+      .filter(ts.isReturnStatement)
+      .map((r) => printed(r.expression!)),
+    ["controlSizing(width, TOUCH_PRIMARY)"],
   );
   for (const name of ["Button", "OutsideLink"]) {
     const piece = functionIn("client/visuals.tsx", name, visuals);
@@ -612,6 +620,149 @@ test("L13: every button and the outside link are at least as high as Paseo's Set
     assert.equal(objectOf(style.body).get("minHeight"), "height", name);
     assert.equal(objectOf(style.body).get("height"), undefined, name);
   }
+});
+
+/** Whether a JSX tag stands for react-native's `Pressable`, by its declaration, under any name. */
+function isPressable(checker: ts.TypeChecker, tag: ts.JsxTagNameExpression): boolean {
+  const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
+  return (
+    symbol?.declarations?.some(
+      (d) => d.getSourceFile().fileName.includes("/node_modules/react-native/") && symbol.name === "Pressable",
+    ) ?? false
+  );
+}
+
+/** The fill and edge styles of a pressable a choice or a button would take. */
+const FILL_KEYS = /^(?:backgroundColor|border(?:Top|Bottom|Left|Right)?Color)$/;
+
+/**
+ * Where a client file fills a pressable by hand with the theme's text colour or accent (L14), as a chosen tile or a
+ * main button would be drawn: a `Pressable`'s style, written in place or held in a const, that takes `foreground` or
+ * `accent` of the theme's colours (`themeColorsAt`). `client/visuals.tsx`, where the blocks draw them, is left out.
+ */
+function handFills(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/") || file.fileName === join(CLIENT, "visuals.tsx")) continue;
+    for (const e of jsxIn(file)) {
+      const tag = ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName;
+      const style = e.values.get("style");
+      if (style === undefined || !isPressable(checker, tag)) continue;
+      const held = ts.isIdentifier(style) ? checker.getSymbolAtLocation(style)?.declarations?.[0] : undefined;
+      const roots: ts.Node[] = [style];
+      if (held !== undefined && ts.isVariableDeclaration(held) && held.initializer !== undefined)
+        roots.push(held.initializer);
+      for (const root of roots)
+        for (const line of themeColorsAt(program, root, FILL_KEYS, new Set(["foreground", "accent"])))
+          found.push(`${file.fileName.slice(CLIENT.length + 1)}:${line}`);
+    }
+  }
+  return found;
+}
+
+test("L14: the fill check finds a pressable filled by hand with the theme's text colour or accent, however the colour is reached, and lets the blocks and other colours pass", () => {
+  const head =
+    'import { Pressable, Pressable as Press, View } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const on: boolean;\n';
+  const cases: [string, number][] = [
+    ["export const a = <Pressable onPress={() => {}} style={{ backgroundColor: theme.colors.surface1 }} />;", 0],
+    ["export const a = <View style={{ backgroundColor: theme.colors.foreground }} />;", 0],
+    [
+      "export const a = <Pressable onPress={() => {}} style={{ backgroundColor: on ? theme.colors.foreground : theme.colors.surface1 }} />;",
+      1,
+    ],
+    [
+      "const { accent } = theme.colors;\nexport const a = <Press onPress={() => {}} style={() => ({ borderColor: accent })} />;",
+      1,
+    ],
+    [
+      'const fill = { backgroundColor: theme.colors["accent"] };\nexport const a = <Pressable onPress={() => {}} style={fill} />;',
+      1,
+    ],
+    [
+      "const c = theme.colors;\nexport const a = <Pressable onPress={() => {}} style={({ pressed }) => ({ backgroundColor: pressed ? c.surface2 : c.foreground })} />;",
+      1,
+    ],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l14-case-${i}.tsx`), head + body] as const);
+  const all = handFills(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l14-case-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L14: no pressable of the client is filled by hand with the theme's text colour or accent: a choice is SelectTile or Segments, a filled button is Button", () => {
+  assert.deepEqual(handFills(clientProgram()), []);
+});
+
+/** The ways of writing a date or clock time the language's library has: a `Date`'s `toLocale…String`, `Intl.DateTimeFormat`. */
+const DATE_METHODS = new Set(["toLocaleTimeString", "toLocaleDateString", "toLocaleString"]);
+
+/** Whether `declaration`, in the language's library, is one of the ways of writing a time (`DATE_METHODS`). */
+function writesTime(program: ts.Program, declaration: ts.Declaration): boolean {
+  if (!program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
+  const name = ts.getNameOfDeclaration(declaration);
+  const text = name !== undefined && ts.isIdentifier(name) ? name.text : null;
+  if (text !== null && DATE_METHODS.has(text))
+    return ts.isInterfaceDeclaration(declaration.parent) && declaration.parent.name.text === "Date";
+  if (text !== "DateTimeFormat") return false;
+  for (let at: ts.Node = declaration; at !== undefined; at = at.parent)
+    if (ts.isModuleDeclaration(at) && at.name.text === "Intl") return true;
+  return false;
+}
+
+/**
+ * Where a client file writes a date or clock time itself rather than through `client/clock.ts` (L15): a `Date`'s
+ * `toLocaleTimeString`, `toLocaleDateString` or `toLocaleString` and `Intl.DateTimeFormat`, by the declaration a name
+ * stands for, however it is reached: called, held, renamed, destructured, by a string key or through `prototype`.
+ * A number's `toLocaleString` is another declaration and passes. `client/clock.ts` is left out.
+ */
+function timeFormats(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/") || file.fileName === join(CLIENT, "clock.ts")) continue;
+    for (const node of nodesIn(file)) {
+      let symbols: Array<ts.Symbol | undefined> = [];
+      if (ts.isIdentifier(node) || (ts.isStringLiteral(node) && ts.isElementAccessExpression(node.parent)))
+        symbols = [resolved(checker, checker.getSymbolAtLocation(node))];
+      if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+        const key = node.propertyName ?? node.name;
+        if (ts.isIdentifier(key) || ts.isStringLiteral(key))
+          symbols = [checker.getTypeAtLocation(node.parent).getProperty(key.text)];
+      }
+      if (symbols.some((symbol) => symbol?.declarations?.some((d) => writesTime(program, d)) ?? false))
+        found.push(
+          `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`,
+        );
+    }
+  }
+  return found;
+}
+
+test("L15: the time check finds a date or clock time written outside clock.ts, however it is reached, and lets a number's toLocaleString pass", () => {
+  const cases: [string, number][] = [
+    ["export const a = (n: number) => n.toLocaleString();", 0],
+    ["export const a = (d: Date) => d.toLocaleTimeString();", 1],
+    ['export const a = (d: Date) => d.toLocaleDateString("en-GB");', 1],
+    ['export const a = (d: Date) => d["toLocaleString"]();', 1],
+    ["export const a = (d: Date) => { const { toLocaleString: f } = d; return f; };", 1],
+    ["export const a = (d: Date) => Date.prototype.toLocaleString.call(d);", 1],
+    ['export const a = new Intl.DateTimeFormat(undefined, { hour: "numeric" });', 1],
+    ["const I = Intl;\nexport const a = I.DateTimeFormat;", 1],
+    ["const { DateTimeFormat: F } = Intl;\nexport const a = new F();", 1],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l15-case-${i}.ts`), body] as const);
+  const all = timeFormats(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l15-case-${i}.ts:`)).length > 0),
+    cases.map(([, n]) => n > 0),
+  );
+});
+
+test("L15: every date and clock time of the client is written by client/clock.ts, nowhere else", () => {
+  assert.deepEqual(timeFormats(clientProgram()), []);
 });
 
 /**

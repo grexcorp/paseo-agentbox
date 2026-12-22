@@ -6,6 +6,7 @@
 // to the messages document as saved by then: safe on any document, and refused while the job is turned off.
 import type { JobRead } from "../client/sb-job-reads";
 import { test } from "node:test";
+import { clock } from "../client/clock";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow } from "../shared/switchboard/rpc";
@@ -549,15 +550,14 @@ test("with only the runs unread, the summary line says so and claims no count th
       { scheduleId: "gone1", push: true },
     ],
   };
-  const view = runsView(
-    input({
-      values,
-      list: { listed: true, runsRead: false, schedules: [{ ...ROW, id: "a", lastRun: null, recent: [] }] },
-    }),
-  );
+  const read = input({
+    values,
+    list: { listed: true, runsRead: false, schedules: [{ ...ROW, id: "a", lastRun: null, recent: [] }] },
+  });
+  const view = runsView(read);
   assert.equal(view.counts, "1 tidied up · the runs can't be read");
   assert.doesNotMatch(view.counts, /waits for first run|need/);
-  assert.match(view.updated ?? "", /^Updated \d{2}:\d{2}$/);
+  assert.equal(view.updated, `Updated ${clock(read.updatedAt!, read.now.getTime())}`);
 });
 
 test("A-N6: a schedule whose mark could not be checked is neither an agent's nor the owner's: not You, in Paseo, its Tidy up locked, tidied up only as the document says", () => {
@@ -687,8 +687,9 @@ test("the list: still reading, unread, Paseo's list unread, runs unread, empty; 
 });
 
 test("the summary line says when the list was read, as a clock time of the reader's", () => {
-  const view = runsView(input());
-  assert.match(view.updated ?? "", /^Updated \d{2}:\d{2}$/);
+  // In the device's language (clock.ts): 12 or 24 hours as the device writes them.
+  const read = input();
+  assert.equal(runsView(read).updated, `Updated ${clock(read.updatedAt!, read.now.getTime())}`);
 });
 
 // ---- stage-rows and guide: the stage and its setup, as the tab explains them -----------------------------------

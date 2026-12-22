@@ -506,6 +506,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "selectionColors",
       "stateWordColor",
       "strongerColors",
+      "switchColors",
     ],
     "client/connections-list.ts": ["RoutePill"],
     "client/edges.ts": ["cardDivider", "cardEdge"],
@@ -517,6 +518,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "BUTTON",
       "BUTTON_HEIGHT",
       "CARD_RADIUS",
+      "ControlSizing",
       "MAP_NODE_RADIUS",
       "MORE_BLEED",
       "MORE_CHEVRON",
@@ -526,6 +528,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "PROJECT_CARD_RADIUS",
       "PROJECT_MARK",
       "SMALL_RADIUS",
+      "SWITCH",
       "controlSizing",
       "moreLabel",
     ],
@@ -680,7 +683,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "@tanstack/react-query": ["useQuery", "useQueryClient"],
     react: ["ReactElement", "ReactNode", "useCallback", "useEffect", "useMemo", "useRef", "useState"],
-    "react-native": ["PixelRatio", "Pressable", "Switch", "View"],
+    "react-native": ["PixelRatio", "Pressable", "View"],
     zod: ["z"],
     "client/box-groups-dialogs.ts": [
       "MoveChoice",
@@ -1009,6 +1012,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "StatusPill",
       "SummaryLine",
       "Tile",
+      "Toggle",
       "ToneIcon",
       "WordSlot",
       "usePhone",
@@ -1711,6 +1715,79 @@ test("L12: the import allowlist keeps the More line's, the pills' and the accoun
   );
   for (const group of ["state", "screens"] as const)
     for (const [module, names] of Object.entries(BLOCKS_ONLY))
+      assert.deepEqual(
+        names.filter((name) => ALLOWED[group][module]?.includes(name) ?? false),
+        [],
+        `${group}: ${module}`,
+      );
+});
+
+/**
+ * The colours of a button, a choice and a pill (L13, L14, F7): only the building blocks reach them, so a screen draws a
+ * button only as `Button`, a choice only as `SelectTile` or `Segments`, a pill only as `StatusPill`.
+ */
+const DRAWN_BY_BLOCKS: Readonly<Record<string, readonly string[]>> = {
+  "client/colors.ts": ["buttonColors", "pillColors", "segmentTrack", "selectionColors", "switchColors"],
+  "client/shapes.ts": ["BUTTON", "BUTTON_HEIGHT", "SWITCH", "controlSizing"],
+};
+
+test("L12: the import allowlist keeps a button's, a choice's and a pill's colours and a button's height to the building blocks, and react-native's Switch to no group, in every form", () => {
+  const cases: Array<[string, string, string]> = [
+    [
+      "button-colors.tsx",
+      `import { buttonColors } from "./colors";\nexport const a = (c: never) => buttonColors("main", c).fill;\n`,
+      "client/colors.ts: buttonColors",
+    ],
+    [
+      "selection-renamed.tsx",
+      `import { selectionColors as pick } from "./colors";\nexport const a = (c: never) => pick("tile", true, c).fill;\n`,
+      "client/colors.ts: selectionColors",
+    ],
+    [
+      "segment-member.tsx",
+      `import * as colors from "./colors";\nexport const a = (c: never) => colors["segmentTrack"](c);\n`,
+      "client/colors.ts: segmentTrack",
+    ],
+    [
+      "pill-required.tsx",
+      `const { pillColors: p } = require("./colors");\nexport const a = (c: never) => p("muted", c).fill;\n`,
+      "client/colors.ts: pillColors",
+    ],
+    [
+      "button-height-loaded.tsx",
+      `export const a = async () => (await import("./shapes")).BUTTON_HEIGHT.touch;\n`,
+      "client/shapes.ts: BUTTON_HEIGHT",
+    ],
+    ["switch.tsx", `import { Switch } from "react-native";\nexport const a = Switch;\n`, "react-native: Switch"],
+    [
+      "switch-renamed.tsx",
+      `import { Switch as Toggle } from "react-native";\nexport const a = Toggle;\n`,
+      "react-native: Switch",
+    ],
+    ["switch-member.tsx", `import * as RN from "react-native";\nexport const a = RN.Switch;\n`, "react-native: Switch"],
+    [
+      "switch-required.tsx",
+      `const { Switch } = require("react-native");\nexport const a = Switch;\n`,
+      "react-native: Switch",
+    ],
+  ];
+  for (const group of ["blocks", "state", "screens"] as const) {
+    // The blocks may take the colours and the height; no group may take the Switch.
+    const asked = cases.filter(([name]) => group !== "blocks" || name.startsWith("switch"));
+    const found = refusedIn(
+      asked.map(([name, code]) => [name, code]),
+      group,
+    );
+    assert.deepEqual(
+      asked.flatMap(([name, , refused], i) =>
+        found[i]!.includes(refused) ? [] : [`${group} ${name}: ${found[i]!.join(", ")}`],
+      ),
+      [],
+    );
+    assert.equal(ALLOWED[group]["react-native"]?.includes("Switch") ?? false, false, group);
+  }
+  for (const group of ["state", "screens"] as const)
+    for (const [module, names] of Object.entries(DRAWN_BY_BLOCKS))
       assert.deepEqual(
         names.filter((name) => ALLOWED[group][module]?.includes(name) ?? false),
         [],

@@ -603,7 +603,7 @@ test("F17: the text check finds three dots and a plural in brackets in a literal
   ]);
 });
 
-test('F17: no text of the client says "..." or "(s)": "…" and the plural written out', () => {
+test("F17: no text of the client writes three dots or a plural in brackets: the ellipsis and the plural written out", () => {
   const found = readdirSync(CLIENT)
     .filter((f) => /\.tsx?$/.test(f))
     .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8")));

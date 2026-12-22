@@ -15,6 +15,7 @@ import {
   selectionColors,
   stateWordColor,
   strongerColors,
+  switchColors,
   type ButtonKind,
   type CardLines,
   type Tone,
@@ -24,6 +25,8 @@ import {
   BUTTON,
   BUTTON_HEIGHT,
   controlSizing,
+  type ControlSizing,
+  SWITCH,
   MORE_BLEED,
   MORE_CHEVRON,
   MORE_GAP,
@@ -120,10 +123,72 @@ function touchPrimaryOnWeb(): boolean {
   return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 }
 
+/** How Paseo sizes its controls on this device and window (`controlSizing`). */
+function useControlSizing(): ControlSizing {
+  const { width } = useWindowDimensions();
+  return controlSizing(width, TOUCH_PRIMARY);
+}
+
 /** The least height of a button here: Paseo's `SettingsAction`'s on this device and window (`BUTTON_HEIGHT`). */
 function useButtonHeight(): number {
-  const { width } = useWindowDimensions();
-  return BUTTON_HEIGHT[controlSizing(width, TOUCH_PRIMARY)];
+  return BUTTON_HEIGHT[useControlSizing()];
+}
+
+/**
+ * The plugin's one switch, drawn as Paseo's own (its sizes `SWITCH`, its colours `switchColors`), for a line of the
+ * plugin's where Paseo's `SettingsSwitch`, a whole settings row, does not fit; Paseo hands plugins no bare switch.
+ * Locked, it is drawn at half strength as Paseo's. It changes at once: a move belongs to `client/soft.tsx` (L11).
+ */
+export function Toggle({
+  on,
+  label,
+  disabled = false,
+  onChange,
+  theme,
+}: {
+  on: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange(on: boolean): void;
+  theme: PluginTheme;
+}) {
+  const size = SWITCH[useControlSizing()];
+  const colors = switchColors(on, theme.colors);
+  const inset = (size.height - size.thumb) / 2;
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: on, disabled }}
+      aria-checked={on}
+      disabled={disabled}
+      hitSlop={8}
+      onPress={() => onChange(!on)}
+      style={{ opacity: disabled ? 0.5 : 1 }}
+    >
+      <View
+        style={{
+          width: size.width,
+          height: size.height,
+          borderRadius: 9999,
+          padding: inset,
+          justifyContent: "center",
+          alignItems: on ? "flex-end" : "flex-start",
+          backgroundColor: colors.track,
+        }}
+      >
+        <View
+          style={{
+            width: size.thumb,
+            height: size.thumb,
+            borderRadius: 9999,
+            backgroundColor: colors.thumb,
+            boxShadow: colors.shadow,
+          }}
+        />
+      </View>
+    </Pressable>
+  );
 }
 
 /**

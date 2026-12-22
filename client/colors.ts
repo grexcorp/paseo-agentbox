@@ -278,6 +278,24 @@ function standingOut(color: string, colors: Colors): string {
   return hexOf(rgb);
 }
 
+/**
+ * The colours of the plugin's one switch (`Toggle` in `client/visuals.tsx`), as Paseo's: on, the track in the accent
+ * and the thumb in the accent's text colour, as a main button (`buttonColors`, so the thumb reads on any accent); off,
+ * a white thumb on a grey track a step darker than a pill's raised surface (Paseo's `surface3`, which plugins do not
+ * get), so the track shows on a card. Pure, for the tests.
+ */
+export function switchColors(on: boolean, colors: Colors): { track: string; thumb: string; shadow: string } {
+  if (on) {
+    const main = buttonColors("main", colors);
+    return { track: main.fill, thumb: main.text, shadow: THUMB_SHADOW };
+  }
+  const track = mix(opaque(colors.surface2, ground(colors)), colors.foreground, 0.18);
+  return { track, thumb: "#ffffff", shadow: THUMB_SHADOW };
+}
+
+/** The shadow under a switch's thumb, as Paseo's (`styles.thumb` in Paseo's `switch.tsx`). */
+const THUMB_SHADOW = "0px 1px 2px rgba(0, 0, 0, 0.25)";
+
 /** The track a row of segments lies on (`Segments` in `client/visuals.tsx`): Paseo's segmented control's grey. */
 export function segmentTrack(colors: Colors): string {
   return opaque(colors.surface2, ground(colors));
