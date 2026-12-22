@@ -28,6 +28,7 @@ import { BOX_HOME, containerName, podmanChownArgv, podmanRunArgv } from "../../s
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 import { until } from "../harness";
+import { installDir } from "../install-dir";
 import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -102,11 +103,18 @@ export interface BoxDaemon {
   stop(): Promise<void>;
 }
 
-/** `<base>/terminal-worker`, the host user's and 755, made if missing: the starter's `--worker-copies` in a test. */
+/**
+ * The starter's `--worker-copies` for the daemon of `base`: a folder of the host user's, 755, where tests install Paseo
+ * (installsFolder, never below a folder others may write, as /tmp), as box mode's setup makes it in LIB. One per base.
+ */
+const copiesOf = new Map<string, string>();
 export function workerCopies(base: string): string {
-  const copies = join(base, "terminal-worker");
-  mkdirSync(copies, { recursive: true });
-  chmodSync(copies, 0o755);
+  let copies = copiesOf.get(base);
+  if (copies === undefined) {
+    copies = installDir("box-mode-copies-");
+    chmodSync(copies, 0o755);
+    copiesOf.set(base, copies);
+  }
   return copies;
 }
 

@@ -202,7 +202,7 @@ before(async () => {
     copyFileSync(join(ROOT, "box-mode", file), join(lib, file));
   }
   // The folder of the terminal worker's copies the starter and the updater share, as setup makes it.
-  copies = tempDir("pn09-copies-");
+  copies = tempDir("pn09-copies-", installsFolder());
   chmodSync(copies, 0o755);
   sockDir = tempDir("pn09-sock-");
   chmodSync(sockDir, 0o755);
