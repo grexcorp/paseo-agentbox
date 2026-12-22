@@ -30,6 +30,8 @@ jobs:
       - run: npm run check
       # Staged: the version goes live only once a maintainer approves it on npmjs.com with 2FA. The tag comes from
       # scripts/npm-tag.mjs: a prerelease goes to next, so latest moves only with a version without a prerelease part.
+      # latest stays npm's default tag, not an explicit --tag: only then does npm refuse to move latest to a version
+      # lower than one already published.
       - name: Stage the version for approval unless it is already on npm
         run: |
           spec="$(node -p 'const p=require("./package.json"); p.name + "@" + p.version')"
@@ -37,5 +39,9 @@ jobs:
             echo "$spec is already published"
           else
             tag="$(node scripts/npm-tag.mjs)"
-            npm stage publish --tag "$tag"
+            if [ "$tag" = latest ]; then
+              npm stage publish
+            else
+              npm stage publish --tag "$tag"
+            fi
           fi
