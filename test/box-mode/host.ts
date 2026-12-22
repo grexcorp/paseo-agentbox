@@ -148,9 +148,9 @@ export function setupEnv(host: Host): NodeJS.ProcessEnv {
   };
 }
 
-/** The copy of setup.sh `on` makes in LIB, which `off` runs from. */
 /** The folder setup.sh installs box mode into on `host`. */
 const lib = (host: Host) => join(host.user, ".local", "lib", "paseo-box");
+/** The copy of setup.sh `on` makes in LIB, which `off` runs from. */
 export const libSetup = (host: Host) => join(lib(host), "box-mode", "setup.sh");
 /** The folder setup.sh keeps its state in on `host` while box mode is on. */
 export const stateDir = (host: Host) => join(lib(host), "state");
