@@ -72,14 +72,15 @@ Promise.all(targets.map((t) => new Promise((done) => {
   const s = "path" in t
     ? net.connect({ path: t.path.startsWith("@") ? "\\0" + t.path.slice(1) : t.path })
     : net.connect({ host: t.host, port: t.port });
-  const end = (outcome) => { s.destroy(); done({ ...t, outcome }); };
+  const end = (outcome, address) => { s.destroy(); done({ ...t, outcome, ...(address ? { address } : {}) }); };
   s.setTimeout(${CONNECT_MS}, () => end("timeout"));
-  s.on("connect", () => end("connected"));
+  s.on("connect", () => end("connected", s.remoteAddress));
   s.on("error", (e) => end(e.code || String(e)));
 }))).then((r) => console.log(JSON.stringify(r)));
 `;
 
-type Outcome = Target & { outcome: string };
+/** A try and its outcome; `address` the one a connection reached. */
+type Outcome = Target & { outcome: string; address?: string };
 
 function parse(stdout: string): Outcome[] {
   return JSON.parse(stdout.trim().split("\n").at(-1) ?? "[]") as Outcome[];
@@ -225,7 +226,12 @@ test("BM34 box mode: a built-in box reaches none of the daemon's listeners, TCP 
   // Every target was tried: the TCP ones, the gateway and name servers the box adds, every socket.
   assert.ok(fromBox.length >= tcp.length + unix.length, JSON.stringify(fromBox));
   const reached = fromBox.filter((t) => t.outcome === "connected");
-  assert.deepEqual(reached, [], `the box reached the daemon:\n${JSON.stringify(fromBox, null, 2)}`);
+  const hosts = inBox(["cat", "/etc/hosts"]).stdout;
+  assert.deepEqual(
+    reached,
+    [],
+    `the box reached the daemon:\n${JSON.stringify(fromBox, null, 2)}\nthe box's /etc/hosts:\n${hosts}\nthe host's interfaces: ${JSON.stringify(networkInterfaces())}`,
+  );
 
   // The box's network itself works: it reaches the outside, as the boxes' way to Infisical, Git and the providers.
   const [outside] = tryFromBox([OUTSIDE]);
