@@ -101,6 +101,20 @@ const TERMINAL_HOOK = `export function withTerminalCreateHook(manager, lifecycle
         },
     };
 }`;
+/**
+ * The rest of the hook's file, whole: the imports above the hook (its `applyLaunchWrap` is Paseo's, LAUNCH_WRAP) and the
+ * source map line below it. Between the imports and the hook only one doc comment (`/** ... *\/`) may stand, or none:
+ * a statement there, a wrap of the file's own or the hook bound anew below it would pass the hook's anchor alone.
+ */
+const TERMINAL_HOOK_FILE = [
+  `import { applyLaunchWrap } from "../utils/launch-wrap.js";
+import { resolveDefaultTerminalShell } from "./default-terminal-shell.js";
+`,
+  `
+//# sourceMappingURL=terminal-create-hook.js.map`,
+];
+/** Whether `text` is nothing or one doc comment on lines of its own: a comment ends at its first `*\/`. */
+const onlyDocComment = (text) => text === "" || /^\/\*\*(?:(?!\*\/)[\s\S])*\*\/\n$/.test(text);
 /** One name or path of names (`origin?.caller`) Paseo may append to the hook's call: no call, no `await`. */
 const HOOK_ARG = /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*$/;
 /** Whether `gap` is nothing or only appended names (`, origin?.caller, x`). */
@@ -122,6 +136,19 @@ function fitAround(text, [before, after]) {
   const gapEnd = text.indexOf(after, gapStart);
   if (gapEnd < 0 || !onlyNames(text.slice(gapStart, gapEnd))) return undefined;
   return { start, end: gapEnd + after.length, gap: text.slice(gapStart, gapEnd) };
+}
+/**
+ * fitAround, and when `file` (the text above and below) is given, the whole of `text`: `file`'s top, one doc comment
+ * or none, the fit, `file`'s bottom.
+ */
+function fitFile(text, { around, file }) {
+  const fit = fitAround(text, around);
+  if (fit === undefined || file === undefined) return fit;
+  const [top, bottom] = file;
+  const above = text.slice(0, fit.start);
+  if (!above.startsWith(top) || !onlyDocComment(above.slice(top.length)) || text.slice(fit.end) !== bottom)
+    return undefined;
+  return fit;
 }
 /** Paseo's `applyLaunchWrap`, whole, as 0.21.6 to 0.22.3 have it: the patch relies on it putting the wrap first. */
 const LAUNCH_WRAP = `export function applyLaunchWrap(launch, wrap) {
@@ -250,11 +277,12 @@ export function createWorkspaceScriptsService(deps) {`,
             assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),`,
     ],
   ],
-  // The terminal hook whole, the factory that holds the manager included (no alias of it outside the hook), but for
-  // the names Paseo appends to the hook's call (TERMINAL_HOOK), which the patched text keeps where @ARGS@ stands.
+  // The terminal hook's file whole (TERMINAL_HOOK_FILE), the factory that holds the manager included (no alias of it
+  // outside the hook), but for its doc comment and the names Paseo appends to the hook's call (TERMINAL_HOOK), which
+  // the patched text keeps where @ARGS@ stands.
   "terminal/terminal-create-hook.js": [
     [
-      { around: TERMINAL_HOOK.split("@ARGS@") },
+      { around: TERMINAL_HOOK.split("@ARGS@"), file: TERMINAL_HOOK_FILE },
       swap(
         TERMINAL_HOOK,
         `            if (!request.wrap)
@@ -312,11 +340,12 @@ for (const [file, list] of Object.entries(edits)) {
   if (text.includes(MARKER)) bad.push("already patched");
   for (const [from, to, count = 1] of list) {
     if (typeof from !== "string") {
-      // Text around a gap of appended names: once, and the names kept where @ARGS@ stands in `to`.
-      const fit = fitAround(text, from.around);
+      // Text around a gap of appended names: once (with `file`, the file whole), and the names kept where @ARGS@
+      // stands in `to`.
+      const fit = fitFile(text, from);
       if (fit === undefined)
         bad.push(
-          `expected 1 match with only names between, found none: ${JSON.stringify(from.around[0].slice(0, 70))}`,
+          `expected 1 match with only names between${from.file ? ", the file whole" : ""}, found none: ${JSON.stringify(from.around[0].slice(0, 70))}`,
         );
       else text = text.slice(0, fit.start) + to.split("@ARGS@").join(fit.gap) + text.slice(fit.end);
       continue;

@@ -433,7 +433,7 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   terminal shows its error in the app, a refused setup fails the worktree's setup, and a refused teardown keeps the
   worktree's folder on archive. The patch also refuses a Paseo with a second terminal manager or a third run of a
   worktree command (Paseo runs them in two places, setup and teardown), and a Paseo where either function changed
-  anywhere (invariant BM32).
+  anywhere, or the terminal hook's file anywhere but its doc comment (invariant BM32).
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as
   the daemon, so it cannot put an unpatched Paseo in place itself; box mode's updater does the update for it and
