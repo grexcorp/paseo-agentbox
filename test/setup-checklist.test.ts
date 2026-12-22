@@ -6,23 +6,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import {
-  judgeAdminGroup,
-  judgeAgentTools,
-  judgeGitIdentity,
-  judgeImage,
-  judgeInfisical,
-  judgePodman,
-  judgeProxy,
-  judgeWrap,
-  setupLines,
-  startLines,
-  versionAtLeast,
-  judgeBoxMode,
-  boxModeOffered,
+  PROVIDERS_LOADING_MS,
+  PROVIDERS_POLL_MS,
+  SetupChecklist,
   type BoxModeFacts,
   type BoxModeMissing,
   type KernelFacts,
   type SetupFacts,
+  type StartFacts,
   type SetupUnitState,
 } from "../server/setup-checklist";
 import {
@@ -32,6 +23,7 @@ import {
   LEAST_PODMAN,
   SETUP_ANCHORS,
   SETUP_CHECKS,
+  SETUP_NOT_COMPLETE,
   SETUP_SENTENCES,
   setupCloses,
   setupLineSchema,
@@ -42,6 +34,11 @@ import { agentToolsConfig, groupNames, providerFacts } from "../server/setup-fac
 import { podmanInfo } from "../server/podman-boxes";
 import { propertyOptions } from "./property";
 import { ROOT } from "./sources";
+import { Lifetime } from "../server/lifetime";
+import type { Deadline } from "../server/deadline";
+import type { PaseoCalls } from "../server/stop";
+import { manualClock } from "./manual-clock";
+import { until } from "./harness";
 
 /** A host where every check is green. */
 function readyHost(): SetupFacts {
@@ -65,100 +62,193 @@ function readyHost(): SetupFacts {
 
 const light = (lines: SetupLine[], check: SetupLine["check"]) => lines.find((l) => l.check === check);
 
-test("every check names an anchor that the page Recommended hardening has, each its own", () => {
+/*
+ * The checklist is tested through its interface (`SetupChecklist`) with a stand-in for its readers: each table below
+ * gives facts and reads the lines the tab gets (`lines`), what a start's gate refuses (`gate`), or whether the box mode
+ * button may start the setup (`setUpBoxMode`).
+ */
+const PASEO = {} as PaseoCalls;
+
+/** The facts a start reads, of `facts`. */
+const startOf = ({ providers, inBoxMode, podman, image, agentTools }: SetupFacts): StartFacts => ({
+  providers,
+  inBoxMode,
+  podman,
+  image,
+  agentTools,
+});
+
+/** The checklist over readers that answer `facts` (a function: read anew at each read), logging into `logs`. */
+function checklistOf(
+  facts: SetupFacts | (() => SetupFacts),
+  options: { logs?: string[]; lifetime?: Lifetime; offered?: (offered: boolean) => void } = {},
+) {
+  const read = typeof facts === "function" ? facts : () => facts;
+  return new SetupChecklist({
+    reader: { facts: async () => read(), startFacts: async () => startOf(read()) },
+    boxMode: {
+      start: async (_paseo, offered) => {
+        options.offered?.(offered(read().boxMode));
+        return null;
+      },
+    },
+    lifetime: options.lifetime ?? new Lifetime(),
+    log: (line) => options.logs?.push(line),
+  });
+}
+
+/** The tab's lines for `facts`. */
+const setupLines = (facts: SetupFacts) => checklistOf(facts).lines(PASEO);
+
+/** The tab's line of `check` on a ready host with `over`, as its light and reason. */
+async function judged(check: SetupLine["check"], over: Partial<SetupFacts>) {
+  const line = light(await setupLines({ ...readyHost(), ...over }), check)!;
+  return { light: line.light, reason: line.reason };
+}
+const wrapLine = (providers: SetupFacts["providers"], inBoxMode: boolean) => judged("wrap", { providers, inBoxMode });
+const podmanLine = (podman: SetupFacts["podman"]) => judged("podman", { podman });
+const imageLine = (image: SetupFacts["image"]) => judged("image", { image });
+const infisicalLine = (infisical: SetupFacts["infisical"]) => judged("infisical", { infisical });
+const proxyLine = (proxy: SetupFacts["proxy"]) => judged("proxy", { proxy });
+const agentToolsLine = (agentTools: SetupFacts["agentTools"], providers: SetupFacts["providers"]) =>
+  judged("agentTools", { agentTools, providers });
+const adminGroupLine = (groups: SetupFacts["groups"]) => judged("adminGroup", { groups });
+const gitIdentityLine = (git: SetupFacts["git"]) => judged("gitIdentity", { git });
+const boxModeLine = (boxMode: BoxModeFacts) => judged("boxMode", { boxMode });
+/** Whether Podman's line takes `version` as new enough. */
+const podmanAtLeast = async (version: string, _least: typeof LEAST_PODMAN) =>
+  (await podmanLine({ onPath: true, info: { rootless: true, version } })).reason !== "podmanOld";
+
+/** Whether the box mode button starts the setup for `boxMode`: the rule `setUpBoxMode` hands box mode's setup. */
+async function boxModeOffered(boxMode: BoxModeFacts): Promise<boolean> {
+  let got: boolean | null = null;
+  await checklistOf({ ...readyHost(), boxMode }, { offered: (offered) => (got = offered) }).setUpBoxMode(PASEO);
+  assert.notEqual(got, null, "the checklist asked box mode's setup");
+  return got!;
+}
+
+/** A deadline that never passes, for a gate that does not wait. */
+const NO_DEADLINE: Deadline = new Lifetime().deadline(Infinity);
+
+/** What the gate of a start does with `facts`: open, or refused with the lines it logs as closing. */
+async function gateOf(facts: SetupFacts): Promise<{ open: true } | { open: false; closing: string }> {
+  const logs: string[] = [];
+  try {
+    await checklistOf(facts, { logs }).gate("terminal.create.before", NO_DEADLINE, PASEO);
+    return { open: true };
+  } catch (error) {
+    assert.equal((error as Error).message, SETUP_NOT_COMPLETE);
+    const prefix = "terminal.create.before: setup is not complete, nothing starts: ";
+    const line = logs.find((l) => l.startsWith(prefix));
+    assert.ok(line, logs.join(" | "));
+    return { open: false, closing: line.slice(prefix.length) };
+  }
+}
+
+test("every check names an anchor that the page Recommended hardening has, each its own", async () => {
   const page = readFileSync(join(ROOT, "docs/hardening.md"), "utf8");
   const anchors = new Set([...page.matchAll(/<a id="([^"]+)"><\/a>/g)].map((m) => m[1]));
   for (const check of SETUP_CHECKS) assert.ok(anchors.has(SETUP_ANCHORS[check]), `${check}: #${SETUP_ANCHORS[check]}`);
   assert.equal(new Set(Object.values(SETUP_ANCHORS)).size, SETUP_CHECKS.length);
 });
 
-test("Paseo can wrap when every enabled provider applies a launch wrap; one that is off is not asked", () => {
-  assert.equal(judgeWrap([{ id: "a", enabled: true, launchWrap: true, loading: false }], false).light, "green");
-  assert.equal(judgeWrap([{ id: "a", enabled: false, launchWrap: false, loading: false }], false).light, "green");
-  assert.deepEqual(judgeWrap([{ id: "a", enabled: true, launchWrap: false, loading: false }], false), {
+test("Paseo can wrap when every enabled provider applies a launch wrap; one that is off is not asked", async () => {
+  assert.equal((await wrapLine([{ id: "a", enabled: true, launchWrap: true, loading: false }], false)).light, "green");
+  assert.equal(
+    (await wrapLine([{ id: "a", enabled: false, launchWrap: false, loading: false }], false)).light,
+    "green",
+  );
+  assert.deepEqual(await wrapLine([{ id: "a", enabled: true, launchWrap: false, loading: false }], false), {
     light: "red",
     reason: "wrapMissing",
   });
-  assert.deepEqual(judgeWrap(null, false), { light: "red", reason: "wrapUnknown" });
+  assert.deepEqual(await wrapLine(null, false), { light: "red", reason: "wrapUnknown" });
 });
 
-test("BM33: in box mode Paseo can wrap only while no provider but claude and codex is on, as the starter says", () => {
+test("BM33: in box mode Paseo can wrap only while no provider but claude and codex is on, as the starter says", async () => {
   const p = (id: string, enabled = true) => ({ id, enabled, launchWrap: true, loading: false });
-  assert.deepEqual(judgeWrap([p("claude"), p("codex"), p("opencode", false)], true), {
+  assert.deepEqual(await wrapLine([p("claude"), p("codex"), p("opencode", false)], true), {
     light: "green",
     reason: "wrapReady",
   });
   for (const other of ["opencode", "copilot", "acp:my agent"]) {
-    assert.deepEqual(judgeWrap([p("claude"), p(other)], true), { light: "red", reason: "wrapOtherProvider" }, other);
+    assert.deepEqual(
+      await wrapLine([p("claude"), p(other)], true),
+      { light: "red", reason: "wrapOtherProvider" },
+      other,
+    );
     // Outside box mode a provider that wraps is fine.
-    assert.equal(judgeWrap([p("claude"), p(other)], false).light, "green", other);
+    assert.equal((await wrapLine([p("claude"), p(other)], false)).light, "green", other);
   }
   // One still loading counts as on: Paseo may yet find its program.
-  assert.equal(judgeWrap([{ ...p("pi"), loading: true }], true).reason, "wrapOtherProvider");
+  assert.equal((await wrapLine([{ ...p("pi"), loading: true }], true)).reason, "wrapOtherProvider");
   assert.match(SETUP_SENTENCES.wrapOtherProvider, /only Claude and Codex/);
   // The line closes every start, as the starter refuses one.
   const facts = { ...readyHost(), inBoxMode: true, providers: [p("claude"), p("goose")] };
-  assert.deepEqual(light(setupLines(facts), "wrap"), {
+  assert.deepEqual(light(await setupLines(facts), "wrap"), {
     check: "wrap",
     light: "red",
     reason: "wrapOtherProvider",
     closes: true,
   });
-  assert.equal(light(startLines(facts), "wrap")?.closes, true);
+  assert.deepEqual(await gateOf(facts), { open: false, closing: "wrap (wrapOtherProvider)" });
 });
 
-test("Podman: missing, unreadable, not rootless and older than 4.2.0 in built-in mode are red", () => {
+test("Podman: missing, unreadable, not rootless and older than 4.2.0 in built-in mode are red", async () => {
   const info = { rootless: true, version: "4.2.0" };
-  assert.equal(judgePodman({ onPath: true, info }).light, "green");
-  assert.equal(judgePodman({ onPath: false, info }).reason, "podmanMissing");
-  assert.equal(judgePodman({ onPath: true, info: null }).reason, "podmanUnreadable");
-  assert.equal(judgePodman({ onPath: true, info: { ...info, rootless: false } }).reason, "podmanNotRootless");
-  assert.equal(judgePodman({ onPath: true, info: { ...info, version: "4.1.1" } }).reason, "podmanOld");
+  assert.equal((await podmanLine({ onPath: true, info })).light, "green");
+  assert.equal((await podmanLine({ onPath: false, info })).reason, "podmanMissing");
+  assert.equal((await podmanLine({ onPath: true, info: null })).reason, "podmanUnreadable");
+  assert.equal((await podmanLine({ onPath: true, info: { ...info, rootless: false } })).reason, "podmanNotRootless");
+  assert.equal((await podmanLine({ onPath: true, info: { ...info, version: "4.1.1" } })).reason, "podmanOld");
 });
 
-test("a Podman version is compared by its numbers; a text without them is too old", () => {
-  for (const v of ["4.2.0", "4.2.1", "4.10.0", "5.0.0-dev", "v4.3"]) assert.ok(versionAtLeast(v, LEAST_PODMAN), v);
-  for (const v of ["4.1.9", "3.9.9", "", "dev", "4"]) assert.ok(!versionAtLeast(v, LEAST_PODMAN), v);
+test("a Podman version is compared by its numbers; a text without them is too old", async () => {
+  for (const v of ["4.2.0", "4.2.1", "4.10.0", "5.0.0-dev", "v4.3"]) assert.ok(await podmanAtLeast(v, LEAST_PODMAN), v);
+  for (const v of ["4.1.9", "3.9.9", "", "dev", "4"]) assert.ok(!(await podmanAtLeast(v, LEAST_PODMAN)), v);
 });
 
-test("the image: there green; building or missing but buildable yellow; missing and not buildable red", () => {
-  assert.equal(judgeImage({ present: true, building: false, buildable: false }).light, "green");
-  assert.equal(judgeImage({ present: false, building: true, buildable: true }).reason, "imageBuilding");
-  assert.equal(judgeImage({ present: false, building: false, buildable: true }).reason, "imageMissing");
-  assert.equal(judgeImage({ present: null, building: false, buildable: false }).light, "red");
+test("the image: there green; building or missing but buildable yellow; missing and not buildable red", async () => {
+  assert.equal((await imageLine({ present: true, building: false, buildable: false })).light, "green");
+  assert.equal((await imageLine({ present: false, building: true, buildable: true })).reason, "imageBuilding");
+  assert.equal((await imageLine({ present: false, building: false, buildable: true })).reason, "imageMissing");
+  assert.equal((await imageLine({ present: null, building: false, buildable: false })).light, "red");
 });
 
-test("Infisical and the proxy: not set up or failed red, not yet answered yellow", () => {
-  assert.equal(judgeInfisical({ configured: false, failed: false, answered: false }).reason, "infisicalNotSetUp");
-  assert.equal(judgeInfisical({ configured: true, failed: true, answered: true }).light, "red");
-  assert.equal(judgeInfisical({ configured: true, failed: false, answered: false }).light, "yellow");
-  assert.equal(judgeProxy({ configured: false, failed: false, caReady: false }).reason, "proxyNotSetUp");
-  assert.equal(judgeProxy({ configured: true, failed: true, caReady: false }).light, "red");
-  assert.equal(judgeProxy({ configured: true, failed: false, caReady: false }).light, "yellow");
+test("Infisical and the proxy: not set up or failed red, not yet answered yellow", async () => {
+  assert.equal(
+    (await infisicalLine({ configured: false, failed: false, answered: false })).reason,
+    "infisicalNotSetUp",
+  );
+  assert.equal((await infisicalLine({ configured: true, failed: true, answered: true })).light, "red");
+  assert.equal((await infisicalLine({ configured: true, failed: false, answered: false })).light, "yellow");
+  assert.equal((await proxyLine({ configured: false, failed: false, caReady: false })).reason, "proxyNotSetUp");
+  assert.equal((await proxyLine({ configured: true, failed: true, caReady: false })).light, "red");
+  assert.equal((await proxyLine({ configured: true, failed: false, caReady: false })).light, "yellow");
 });
 
-test("Paseo's agent tools: off globally or for each enabled provider is green; one left on or unread is red", () => {
+test("Paseo's agent tools: off globally or for each enabled provider is green; one left on or unread is red", async () => {
   const providers = [
     { id: "claude", enabled: true, launchWrap: true, loading: false },
     { id: "pi", enabled: false, launchWrap: true, loading: false },
   ];
-  assert.equal(judgeAgentTools({ globalOff: true, providersOff: [] }, providers).light, "green");
-  assert.equal(judgeAgentTools({ globalOff: false, providersOff: ["claude"] }, providers).light, "green");
-  assert.equal(judgeAgentTools({ globalOff: false, providersOff: ["pi"] }, providers).reason, "agentToolsOn");
-  assert.equal(judgeAgentTools(null, providers).reason, "agentToolsUnknown");
+  assert.equal((await agentToolsLine({ globalOff: true, providersOff: [] }, providers)).light, "green");
+  assert.equal((await agentToolsLine({ globalOff: false, providersOff: ["claude"] }, providers)).light, "green");
+  assert.equal((await agentToolsLine({ globalOff: false, providersOff: ["pi"] }, providers)).reason, "agentToolsOn");
+  assert.equal((await agentToolsLine(null, providers)).reason, "agentToolsUnknown");
 });
 
-test("admin group and Git identity are yellow at most", () => {
-  assert.equal(judgeAdminGroup(["users"]).light, "green");
-  for (const g of ["sudo", "wheel", "admin"]) assert.equal(judgeAdminGroup(["users", g]).light, "yellow", g);
-  assert.equal(judgeAdminGroup(null).light, "yellow");
-  assert.equal(judgeGitIdentity({ name: true, email: true }).light, "green");
-  assert.equal(judgeGitIdentity({ name: true, email: false }).light, "yellow");
-  assert.equal(judgeGitIdentity({ name: null, email: null }).light, "yellow");
+test("admin group and Git identity are yellow at most", async () => {
+  assert.equal((await adminGroupLine(["users"])).light, "green");
+  for (const g of ["sudo", "wheel", "admin"]) assert.equal((await adminGroupLine(["users", g])).light, "yellow", g);
+  assert.equal((await adminGroupLine(null)).light, "yellow");
+  assert.equal((await gitIdentityLine({ name: true, email: true })).light, "green");
+  assert.equal((await gitIdentityLine({ name: true, email: false })).light, "yellow");
+  assert.equal((await gitIdentityLine({ name: null, email: null })).light, "yellow");
 });
 
-test("every check has its line, all green on a ready host", () => {
-  const lines = setupLines(readyHost());
+test("every check has its line, all green on a ready host", async () => {
+  const lines = await setupLines(readyHost());
   assert.deepEqual(
     lines.map((l) => l.check),
     [...SETUP_CHECKS],
@@ -166,20 +256,20 @@ test("every check has its line, all green on a ready host", () => {
   assert.ok(lines.every((l) => l.light === "green" && !l.closes));
 });
 
-test("a host without Podman closes starts", () => {
+test("a host without Podman closes starts", async () => {
   const noPodman = { ...readyHost(), podman: { onPath: false, info: null } };
-  const lines = setupLines(noPodman);
+  const lines = await setupLines(noPodman);
   assert.deepEqual(light(lines, "podman"), { check: "podman", light: "red", reason: "podmanMissing", closes: true });
-  const noImage = setupLines({ ...noPodman, image: { present: false, building: false, buildable: true } });
+  const noImage = await setupLines({ ...noPodman, image: { present: false, building: false, buildable: true } });
   assert.equal(light(noImage, "image")?.reason, "imageNotBuildable", "a missing image with no Podman cannot be built");
   assert.ok(setupCloses(lines));
 });
 
-test("a missing image is not buildable while Podman is not green", () => {
+test("a missing image is not buildable while Podman is not green", async () => {
   const facts = { ...readyHost(), image: { present: false, building: false, buildable: true } };
-  assert.equal(light(setupLines(facts), "image")?.light, "yellow");
+  assert.equal(light(await setupLines(facts), "image")?.light, "yellow");
   const old = { ...facts, podman: { onPath: true, info: { rootless: true, version: "4.0.0" } } };
-  assert.deepEqual(light(setupLines(old), "image"), {
+  assert.deepEqual(light(await setupLines(old), "image"), {
     check: "image",
     light: "red",
     reason: "imageNotBuildable",
@@ -252,10 +342,10 @@ const factsArb = fc.record<SetupFacts>({
   ),
 });
 
-test("only a red line closes; admin group, Git identity and box mode never; Infisical and proxy only with block on failure, where it refuses a start", () => {
-  fc.assert(
-    fc.property(factsArb, (facts) => {
-      for (const l of setupLines(facts)) {
+test("only a red line closes; admin group, Git identity and box mode never; Infisical and proxy only with block on failure, where it refuses a start", async () => {
+  await fc.assert(
+    fc.asyncProperty(factsArb, async (facts) => {
+      for (const l of await setupLines(facts)) {
         if (l.closes) assert.equal(l.light, "red");
         if (l.check === "adminGroup" || l.check === "gitIdentity") assert.ok(l.light !== "red" && !l.closes);
         if (l.check === "boxMode") assert.ok(!l.closes);
@@ -270,10 +360,10 @@ test("only a red line closes; admin group, Git identity and box mode never; Infi
   );
 });
 
-test("the report has the fixed words only, one line per check, and says whether starts are closed", () => {
-  fc.assert(
-    fc.property(factsArb, (facts) => {
-      const lines = setupLines(facts);
+test("the report has the fixed words only, one line per check, and says whether starts are closed", async () => {
+  await fc.assert(
+    fc.asyncProperty(factsArb, async (facts) => {
+      const lines = await setupLines(facts);
       const report = setupReport(lines, "2.0.0").split("\n");
       assert.equal(report.length, lines.length + 2);
       assert.equal(report[1], `Starts: ${setupCloses(lines) ? "closed" : "open"}`);
@@ -284,22 +374,29 @@ test("the report has the fixed words only, one line per check, and says whether 
   );
 });
 
-test("the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", () => {
-  fc.assert(
-    fc.property(factsArb, (facts) => {
-      const all = setupLines(facts).filter((l) => l.check !== "infisical" && l.check !== "proxy");
-      const start = startLines(facts);
-      assert.deepEqual(
-        start,
-        all.filter((l) => start.some((s) => s.check === l.check)),
+test("the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", async () => {
+  // No provider still loading: the gate's wait for one is tested on its own below.
+  const noneLoading = (facts: SetupFacts): SetupFacts => ({
+    ...facts,
+    providers: facts.providers?.map((p) => ({ ...p, loading: false })) ?? null,
+  });
+  await fc.assert(
+    fc.asyncProperty(factsArb.map(noneLoading), async (facts) => {
+      const closing = (await setupLines(facts)).filter(
+        (l) => l.closes && l.check !== "infisical" && l.check !== "proxy",
       );
-      assert.equal(setupCloses(start), setupCloses(all));
+      assert.deepEqual(
+        await gateOf(facts),
+        closing.length === 0
+          ? { open: true }
+          : { open: false, closing: closing.map((l) => `${l.check} (${l.reason})`).join(", ") },
+      );
     }),
     propertyOptions({ seed: 20261223, numRuns: 300 }),
   );
 });
 
-test("Paseo's provider snapshot: off only when it says so, a wrap only when it says so", () => {
+test("Paseo's provider snapshot: off only when it says so, a wrap only when it says so", async () => {
   assert.deepEqual(providerFacts([{ provider: "claude", enabled: true, launchWrap: true }, { provider: "pi" }]), [
     { id: "claude", enabled: true, launchWrap: true, loading: false },
     { id: "pi", enabled: true, launchWrap: false, loading: false },
@@ -309,7 +406,7 @@ test("Paseo's provider snapshot: off only when it says so, a wrap only when it s
   ]);
 });
 
-test("a provider Paseo cannot start (status unavailable: its program is not installed) counts as off, so its agent tools close nothing; one loading or in error counts", () => {
+test("a provider Paseo cannot start (status unavailable: its program is not installed) counts as off, so its agent tools close nothing; one loading or in error counts", async () => {
   const facts = providerFacts([
     { provider: "claude", enabled: true, launchWrap: true, status: "ready" },
     { provider: "copilot", enabled: true, launchWrap: true, status: "unavailable" },
@@ -326,10 +423,10 @@ test("a provider Paseo cannot start (status unavailable: its program is not inst
     ],
   );
   const config = { globalOff: false, providersOff: ["claude", "pi", "opencode"] };
-  assert.equal(judgeAgentTools(config, facts).light, "green");
+  assert.equal((await agentToolsLine(config, facts)).light, "green");
 });
 
-test("Paseo's agent tools from its daemon config: the global switch, the older MCP switches without it, and each provider's", () => {
+test("Paseo's agent tools from its daemon config: the global switch, the older MCP switches without it, and each provider's", async () => {
   assert.deepEqual(agentToolsConfig({ tools: { enabled: false } }), { globalOff: true, providersOff: [] });
   assert.deepEqual(agentToolsConfig({ tools: { enabled: true }, mcp: { injectIntoAgents: false } }), {
     globalOff: false,
@@ -351,7 +448,7 @@ test("Paseo's agent tools from its daemon config: the global switch, the older M
   assert.equal(agentToolsConfig("config"), null);
 });
 
-test("podman info: rootless and the version, null for any other output", () => {
+test("podman info: rootless and the version, null for any other output", async () => {
   const out = (o: unknown) => JSON.stringify(o);
   assert.deepEqual(podmanInfo(out({ host: { security: { rootless: true } }, version: { Version: "5.4.2" } })), {
     rootless: true,
@@ -365,29 +462,29 @@ test("podman info: rootless and the version, null for any other output", () => {
     assert.equal(podmanInfo(bad), null, bad);
 });
 
-test("the daemon user's group names from /etc/group, a group the file does not name left out", () => {
+test("the daemon user's group names from /etc/group, a group the file does not name left out", async () => {
   const etc = "root:x:0:\nsudo:x:27:agent\nusers:x:100:\n# comment\nbroken\nagent:x:1000:\n";
   assert.deepEqual(groupNames(etc, [1000, 27, 4242]), ["sudo", "agent"]);
   assert.deepEqual(groupNames(etc, []), []);
 });
 
-test("the Podman and admin group sentences name the least Podman and the admin groups as their constants have them", () => {
+test("the Podman and admin group sentences name the least Podman and the admin groups as their constants have them", async () => {
   assert.ok(SETUP_SENTENCES.podmanOld.includes(` ${LEAST_PODMAN.join(".")},`), SETUP_SENTENCES.podmanOld);
   for (const group of ADMIN_GROUPS) assert.match(SETUP_SENTENCES.adminGroupMember, new RegExp(`\\b${group}\\b`));
 });
 
-test("Paseo's agent tools: a provider still loading that would have them on is red for loading, unless one ready has them on", () => {
+test("Paseo's agent tools: a provider still loading that would have them on is red for loading, unless one ready has them on", async () => {
   const tools = { globalOff: false, providersOff: ["claude"] };
   const claude = { id: "claude", enabled: true, launchWrap: true, loading: false };
   const copilot = { id: "copilot", enabled: true, launchWrap: true, loading: true };
-  assert.deepEqual(judgeAgentTools(tools, [claude, copilot]), { light: "red", reason: "agentToolsLoading" });
+  assert.deepEqual(await agentToolsLine(tools, [claude, copilot]), { light: "red", reason: "agentToolsLoading" });
   assert.deepEqual(
-    judgeAgentTools({ ...tools, providersOff: ["claude", "copilot"] }, [claude, copilot]).light,
+    (await agentToolsLine({ ...tools, providersOff: ["claude", "copilot"] }, [claude, copilot])).light,
     "green",
   );
-  assert.deepEqual(judgeAgentTools({ globalOff: true, providersOff: [] }, [claude, copilot]).light, "green");
+  assert.deepEqual((await agentToolsLine({ globalOff: true, providersOff: [] }, [claude, copilot])).light, "green");
   const pi = { id: "pi", enabled: true, launchWrap: true, loading: false };
-  assert.deepEqual(judgeAgentTools(tools, [claude, copilot, pi]).reason, "agentToolsOn");
+  assert.deepEqual((await agentToolsLine(tools, [claude, copilot, pi])).reason, "agentToolsOn");
   assert.deepEqual(
     providerFacts([{ provider: "copilot", status: "loading" }]).map((p) => p.loading),
     [true],
@@ -412,30 +509,30 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   ...over,
 });
 
-test("box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again", () => {
-  assert.deepEqual(judgeBoxMode({ on: true, refused: null }), { light: "green", reason: "boxModeOn" });
+test("box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again", async () => {
+  assert.deepEqual(await boxModeLine({ on: true, refused: null }), { light: "green", reason: "boxModeOn" });
   // Box mode the plugin refuses for its box homes' folder (BM34): red with the profile's reason, and the line still
   // offers no setup.
-  assert.deepEqual(judgeBoxMode({ on: true, refused: "noBoxHomes" }), {
+  assert.deepEqual(await boxModeLine({ on: true, refused: "noBoxHomes" }), {
     light: "red",
     reason: "boxModeRefusedNoBoxHomes",
   });
-  assert.deepEqual(judgeBoxMode({ on: true, refused: "badBoxHomes" }), {
+  assert.deepEqual(await boxModeLine({ on: true, refused: "badBoxHomes" }), {
     light: "red",
     reason: "boxModeRefusedBadBoxHomes",
   });
-  assert.ok(!boxModeOffered({ on: true, refused: "noBoxHomes" }));
-  assert.ok(!boxModeOffered({ on: true, refused: "badBoxHomes" }));
-  assert.deepEqual(judgeBoxMode(off()), { light: "yellow", reason: "boxModeOff" });
-  assert.deepEqual(judgeBoxMode(off({ unit: "failed" })), { light: "yellow", reason: "boxModeFailed" });
-  assert.deepEqual(judgeBoxMode(off({ unit: "running" })), { light: "yellow", reason: "boxModeSettingUp" });
-  assert.ok(boxModeOffered(off()));
-  assert.ok(boxModeOffered(off({ unit: "failed" })));
-  assert.ok(!boxModeOffered({ on: true, refused: null }));
-  assert.ok(!boxModeOffered(off({ unit: "running" })));
+  assert.ok(!(await boxModeOffered({ on: true, refused: "noBoxHomes" })));
+  assert.ok(!(await boxModeOffered({ on: true, refused: "badBoxHomes" })));
+  assert.deepEqual(await boxModeLine(off()), { light: "yellow", reason: "boxModeOff" });
+  assert.deepEqual(await boxModeLine(off({ unit: "failed" })), { light: "yellow", reason: "boxModeFailed" });
+  assert.deepEqual(await boxModeLine(off({ unit: "running" })), { light: "yellow", reason: "boxModeSettingUp" });
+  assert.ok(await boxModeOffered(off()));
+  assert.ok(await boxModeOffered(off({ unit: "failed" })));
+  assert.ok(!(await boxModeOffered({ on: true, refused: null })));
+  assert.ok(!(await boxModeOffered(off({ unit: "running" }))));
 });
 
-test("box mode: a kernel feature missing is red, names it, and offers no button", () => {
+test("box mode: a kernel feature missing is red, names it, and offers no button", async () => {
   const cases: [Partial<KernelFacts>, string][] = [
     [{ setpriv: null }, "boxModeSetpriv"],
     [{ setpriv: "2.39.3" }, "boxModeSetpriv"],
@@ -447,15 +544,15 @@ test("box mode: a kernel feature missing is red, names it, and offers no button"
   ];
   for (const [kernel, reason] of cases) {
     const facts = off({ kernel: { ...KERNEL_READY, ...kernel } });
-    assert.deepEqual(judgeBoxMode(facts), { light: "red", reason }, JSON.stringify(kernel));
-    assert.ok(!boxModeOffered(facts));
-    assert.ok(!boxModeOffered(off({ kernel: { ...KERNEL_READY, ...kernel }, unit: "failed" })));
+    assert.deepEqual(await boxModeLine(facts), { light: "red", reason }, JSON.stringify(kernel));
+    assert.ok(!(await boxModeOffered(facts)));
+    assert.ok(!(await boxModeOffered(off({ kernel: { ...KERNEL_READY, ...kernel }, unit: "failed" }))));
   }
-  assert.equal(judgeBoxMode(off({ kernel: { ...KERNEL_READY, setpriv: "2.40" } })).light, "yellow");
-  assert.equal(judgeBoxMode(off({ kernel: { ...KERNEL_READY, release: "5.10.0" } })).light, "yellow");
+  assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, setpriv: "2.40" } }))).light, "yellow");
+  assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, release: "5.10.0" } }))).light, "yellow");
 });
 
-test("box mode: a value the setup lacks is yellow, names its variable, and offers no button", () => {
+test("box mode: a value the setup lacks is yellow, names its variable, and offers no button", async () => {
   const vars: Record<BoxModeMissing, RegExp | null> = {
     plugin: null,
     unit: null,
@@ -468,28 +565,32 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     previewBase: /preview base box mode does not take/,
   };
   for (const [missing, names] of Object.entries(vars) as [BoxModeMissing, RegExp | null][]) {
-    const judged = judgeBoxMode(off({ missing }));
+    const judged = await boxModeLine(off({ missing }));
     assert.equal(judged.light, "yellow", missing);
     if (names !== null) assert.match(SETUP_SENTENCES[judged.reason], names, missing);
-    assert.ok(!boxModeOffered(off({ missing })), missing);
+    assert.ok(!(await boxModeOffered(off({ missing }))), missing);
   }
   assert.equal(
-    new Set(Object.keys(vars).map((m) => judgeBoxMode(off({ missing: m as BoxModeMissing })).reason)).size,
+    new Set(
+      await Promise.all(
+        Object.keys(vars).map(async (m) => (await boxModeLine(off({ missing: m as BoxModeMissing }))).reason),
+      ),
+    ).size,
     9,
   );
 });
 
-test("B106: a variable whose value box mode does not take is yellow, names the variable on the line only, and offers no button", () => {
+test("B106: a variable whose value box mode does not take is yellow, names the variable on the line only, and offers no button", async () => {
   const cases: [BoxModeMissing, string, string][] = [
     ["ownFile", "AGENTBOX_BOX_PROJECT_RULES", "boxModeOwnFileRefused"],
     ["previewBase", "AGENTBOX_PREVIEW_BASE", "boxModePreviewBaseRefused"],
   ];
   for (const [missing, variable, reason] of cases) {
     const facts = off({ missing, variable });
-    assert.deepEqual(judgeBoxMode(facts), { light: "yellow", reason });
-    assert.ok(!boxModeOffered(facts));
-    assert.ok(!boxModeOffered(off({ missing, variable, unit: "failed" })));
-    const lines = setupLines({ ...readyHost(), boxMode: facts });
+    assert.deepEqual(await boxModeLine(facts), { light: "yellow", reason });
+    assert.ok(!(await boxModeOffered(facts)));
+    assert.ok(!(await boxModeOffered(off({ missing, variable, unit: "failed" }))));
+    const lines = await setupLines({ ...readyHost(), boxMode: facts });
     const line = lines.find((l) => l.check === "boxMode");
     assert.deepEqual(line, { check: "boxMode", light: "yellow", reason, closes: false, variable });
     assert.doesNotThrow(() => setupLineSchema.parse(line));
@@ -497,18 +598,18 @@ test("B106: a variable whose value box mode does not take is yellow, names the v
     assert.doesNotMatch(setupReport(lines, "2.0.0"), new RegExp(variable));
   }
   // Another line's reason never carries a variable.
-  const other = setupLines({
+  const other = await setupLines({
     ...readyHost(),
     boxMode: off({ missing: "roots", variable: "AGENTBOX_BOX_CONTAINERFILE" }),
   });
   assert.equal(other.find((l) => l.check === "boxMode")?.variable, undefined);
 });
 
-test("box mode: a line that offers the setup names the unit it stops; no other line does, nor the report", () => {
-  const lineFor = (facts: BoxModeFacts) =>
-    setupLines({ ...readyHost(), boxMode: facts }).find((l) => l.check === "boxMode");
-  assert.equal(lineFor(off({ daemonUnit: "pm2-u.service" }))?.daemonUnit, "pm2-u.service");
-  assert.equal(lineFor(off({ daemonUnit: "pm2-u.service", unit: "failed" }))?.daemonUnit, "pm2-u.service");
+test("box mode: a line that offers the setup names the unit it stops; no other line does, nor the report", async () => {
+  const lineFor = async (facts: BoxModeFacts) =>
+    (await setupLines({ ...readyHost(), boxMode: facts })).find((l) => l.check === "boxMode");
+  assert.equal((await lineFor(off({ daemonUnit: "pm2-u.service" })))?.daemonUnit, "pm2-u.service");
+  assert.equal((await lineFor(off({ daemonUnit: "pm2-u.service", unit: "failed" })))?.daemonUnit, "pm2-u.service");
   for (const facts of [
     off({ daemonUnit: "pm2-u.service", unit: "running" }),
     off({ daemonUnit: "pm2-u.service", kernel: { ...KERNEL_READY, landlock: false } }),
@@ -516,8 +617,123 @@ test("box mode: a line that offers the setup names the unit it stops; no other l
     { on: true as const, refused: null },
     { on: true as const, refused: "noBoxHomes" as const },
   ]) {
-    assert.equal(lineFor(facts)?.daemonUnit, undefined, JSON.stringify(facts));
+    assert.equal((await lineFor(facts))?.daemonUnit, undefined, JSON.stringify(facts));
   }
-  const report = setupReport(setupLines({ ...readyHost(), boxMode: off({ daemonUnit: "pm2-u.service" }) }), "2.0.0");
+  const report = setupReport(
+    await setupLines({ ...readyHost(), boxMode: off({ daemonUnit: "pm2-u.service" }) }),
+    "2.0.0",
+  );
   assert.doesNotMatch(report, /pm2-u/);
+});
+
+/** A host where every line that closes a start is green but Paseo's agent tools, on for a provider still loading. */
+function loadingHost(): SetupFacts {
+  return {
+    ...readyHost(),
+    providers: [
+      { id: "claude", enabled: true, launchWrap: true, loading: false },
+      { id: "copilot", enabled: true, launchWrap: true, loading: true },
+    ],
+    agentTools: { globalOff: false, providersOff: ["claude"] },
+    inBoxMode: false,
+  };
+}
+
+/**
+ * Runs the gate of one start of `facts` on a manual clock, moving it only past the gate's pauses (at most
+ * `PROVIDERS_POLL_MS` at a time), so the test runs at its own pace on any machine. `between` gets how far the clock has
+ * moved before each step. Fails with the log and the timers pending when the gate has not settled within `REAL_MS` of
+ * real time; also when the clock moved past the wait's bound (`PROVIDERS_LOADING_MS`): a gate that waits never takes
+ * longer.
+ */
+async function gateWhileLoading(
+  facts: () => SetupFacts,
+  between: (moved: number) => void = () => undefined,
+): Promise<{ outcome: { ok: true } | { ok: false; error: unknown }; logs: string[] }> {
+  const REAL_MS = 20_000;
+  const manual = manualClock();
+  const lifetime = new Lifetime({ clock: manual.clock });
+  const logs: string[] = [];
+  const work = checklistOf(facts, { logs, lifetime }).gate(
+    "terminal.create.before",
+    lifetime.deadline(Infinity),
+    PASEO,
+  );
+  let outcome: { ok: true } | { ok: false; error: unknown } | null = null;
+  void work.then(
+    () => (outcome = { ok: true }),
+    (error: unknown) => (outcome = { ok: false, error }),
+  );
+  let moved = 0;
+  const diagnosis = () =>
+    `moved ${moved} ms; timers due in ${JSON.stringify(manual.dueIn())}; the checklist logged: ${logs.join(" | ")}`;
+  await until(
+    () => {
+      if (outcome !== null) return true;
+      assert.ok(moved <= PROVIDERS_LOADING_MS + PROVIDERS_POLL_MS, `the gate waited past its bound: ${diagnosis()}`);
+      const due = manual.dueIn().filter((ms) => ms >= 0);
+      const next = due.length > 0 ? Math.min(...due) : null;
+      // Only the gate's pause, or the wait's own end once the pauses have used it up, is moved past.
+      if (next !== null && next <= PROVIDERS_POLL_MS) {
+        between(moved);
+        manual.advance(next);
+        moved += next;
+      }
+      return false;
+    },
+    "the gate settled",
+    { timeoutMs: REAL_MS, everyMs: 5 },
+  ).catch((error: unknown) => {
+    throw new Error(`${String(error)}: ${diagnosis()}`);
+  });
+  return { outcome: outcome!, logs };
+}
+
+test("LW2: while a provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot start no longer counts", async () => {
+  const facts = loadingHost();
+  const { outcome } = await gateWhileLoading(
+    () => facts,
+    (moved) => {
+      // Paseo finds copilot not installed: it no longer counts as on (`providerFacts`).
+      if (moved >= PROVIDERS_POLL_MS) facts.providers = [facts.providers![0]!];
+    },
+  );
+  assert.ok(outcome.ok, String(!outcome.ok && outcome.error));
+});
+
+test("LW2: a provider with Paseo's agent tools on that is still loading after the wait closes the start, and the log names loading", async () => {
+  const { outcome, logs } = await gateWhileLoading(() => loadingHost());
+  assert.ok(!outcome.ok && (outcome.error as Error).message === SETUP_NOT_COMPLETE, JSON.stringify(outcome));
+  assert.ok(
+    logs.includes("terminal.create.before: setup is not complete, nothing starts: agentTools (agentToolsLoading)"),
+    logs.join(" | "),
+  );
+});
+
+test("LW2: a start another line closes is refused at once, without waiting for a provider still loading", async () => {
+  const facts: SetupFacts = {
+    ...loadingHost(),
+    providers: [
+      { id: "codex", enabled: true, launchWrap: false, loading: false },
+      { id: "copilot", enabled: true, launchWrap: true, loading: true },
+    ],
+    agentTools: { globalOff: false, providersOff: ["codex"] },
+  };
+  const manual = manualClock();
+  const lifetime = new Lifetime({ clock: manual.clock });
+  const logs: string[] = [];
+  let settled = false;
+  const run = checklistOf(facts, { logs, lifetime })
+    .gate("terminal.create.before", lifetime.deadline(Infinity), PASEO)
+    .finally(() => (settled = true));
+  run.catch(() => undefined);
+  // The clock never moves: a gate that waited for the provider would not settle; real work gets 20 s.
+  await until(() => settled, "the gate settled", { timeoutMs: 20_000, everyMs: 5 }).catch((error: unknown) => {
+    throw new Error(`${String(error)}: the gate waited; the checklist logged: ${logs.join(" | ")}`);
+  });
+  await assert.rejects(run, (error: Error) => error.message === SETUP_NOT_COMPLETE);
+  assert.ok(
+    logs.some((line) => line.includes("wrap (wrapMissing)")),
+    logs.join(" | "),
+  );
 });

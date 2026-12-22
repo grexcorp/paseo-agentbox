@@ -2,21 +2,15 @@ import { readFile } from "node:fs/promises";
 import { boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
 import type { BoxImage } from "./boxes";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
-import { setupCloses } from "../shared/setup-checklist";
-import {
-  hostLines,
-  type AgentToolsConfig,
-  type ProviderFact,
-  type SetupFacts,
-  type StartFacts,
-} from "./setup-checklist";
+import type { AgentToolsConfig, ProviderFact, SetupFacts, StartFacts } from "./setup-checklist";
 import { SharedRead } from "./shared-read";
 import type { PaseoCalls } from "./stop";
 
 /*
  * The setup checklist's readers (S5, "Setup checklist"): they fill `SetupFacts` from the host, Paseo and the plugin's
- * own state, and change nothing. `startFacts` reads only what the lines that close starts need, as each start of the
- * launch hooks asks; `facts` reads everything for the tab. Every read that fails is a fact of its own ("could not be
+ * own state, and change nothing; only the checklist (`SetupChecklist` in server/setup-checklist.ts) reads through them.
+ * `startFacts` reads only what the lines that close starts need, as each start of the launch hooks asks; `facts` reads
+ * everything for the tab. Every read that fails is a fact of its own ("could not be
  * read"), never a throw.
  */
 
@@ -25,14 +19,6 @@ import type { PaseoCalls } from "./stop";
  * Podman; a read that closes starts is read again at the next start.
  */
 export const HOST_FACTS_MS = 30_000;
-
-/**
- * How long a start waits, within its hook's budget, while a provider that would close it is still loading in Paseo's
- * snapshot (Paseo has not looked for its program yet, as right after the daemon starts); how often it reads again
- * meanwhile. Still loading after that, the start is refused.
- */
-export const PROVIDERS_LOADING_MS = 5_000;
-export const PROVIDERS_POLL_MS = 250;
 
 const PODMAN_INFO_LIMITS: RunLimits = Object.freeze({
   timeoutMs: 10_000,
@@ -121,9 +107,11 @@ export interface SetupReaderOptions {
   inBoxMode: () => boolean;
   /** The box mode line's facts (`server/box-mode-setup.ts`). */
   boxMode: (paseo: PaseoCalls) => Promise<SetupFacts["boxMode"]>;
+  /** Whether the lines of Podman and the image close starts (the checklist's judges), so the read is not kept. */
+  hostCloses: (facts: HostFacts) => boolean;
 }
 
-type HostFacts = Pick<SetupFacts, "podman" | "image">;
+export type HostFacts = Pick<SetupFacts, "podman" | "image">;
 
 /** Reads the checklist's facts; never throws. */
 export class SetupReader {
@@ -180,7 +168,7 @@ export class SetupReader {
       podman: { onPath, info },
       image: { present: line?.present ?? null, building: line?.job?.state === "running", buildable: target.ok },
     };
-    this.open = setupCloses(hostLines(facts)) ? null : { facts, at };
+    this.open = this.options.hostCloses(facts) ? null : { facts, at };
     return facts;
   }
 
