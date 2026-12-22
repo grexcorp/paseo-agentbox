@@ -91,6 +91,54 @@ test("apply-patch: it fits a terminal hook that hands the hook a caller (Paseo 0
   assert.match(readFileSync(hook, "utf8"), /BOX-MODE PATCH: no terminal starts in the daemon/);
   const allowed = readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt"), "utf8").split("\n");
   assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
+  assert.match(readFileSync(hook, "utf8"), /\}, origin\?\.caller\);/);
+});
+
+test("apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing written", () => {
+  const CALL = "                env: options.env ?? {},\n            });";
+  const cases: [string, string, [string, string][]][] = [
+    [
+      "a start in the hook's arguments through an alias of the manager",
+      "terminal/terminal-create-hook.js",
+      [
+        [
+          "export function withTerminalCreateHook(manager, lifecycle) {",
+          "export function withTerminalCreateHook(manager, lifecycle) {\n    const start = arguments[0];",
+        ],
+        [CALL, CALL.replace("});", "}, origin?.caller, options.trusted && await start.createTerminal(options));")],
+      ],
+    ],
+    [
+      "a call among the hook's arguments",
+      "terminal/terminal-create-hook.js",
+      [[CALL, CALL.replace("});", "}, run());")]],
+    ],
+    [
+      "a changed object handed to the hook",
+      "terminal/terminal-create-hook.js",
+      [[CALL, CALL.replace("{},", "{},\n                run: () => manager.createTerminal(options),")]],
+    ],
+    [
+      "a wrap that starts the program bare",
+      "utils/launch-wrap.js",
+      [["    if (!wrap)\n        return launch;", "    return launch;"]],
+    ],
+  ];
+  for (const [what, file, replacements] of cases) {
+    const dir = server();
+    const path = join(dir, "dist", "server", file);
+    let text = readFileSync(path, "utf8");
+    for (const [from, to] of replacements) {
+      assert.equal(text.split(from).length, 2, `${what}: ${JSON.stringify(from)} is not once in ${file}`);
+      text = text.replace(from, to);
+    }
+    writeFileSync(path, text);
+    const before = texts(dir);
+    const r = patch(dir);
+    assert.equal(r.status, 1, `${what}: ${r.out}`);
+    assert.match(r.out, new RegExp(`MISFIT ${file.replace(/[./]/g, "\\$&")}`), what);
+    assert.deepEqual(texts(dir), before, `${what}: the patch wrote although it was refused`);
+  }
 });
 
 test("apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written", () => {
