@@ -201,7 +201,7 @@ export class BoxModeSetup {
    */
   async start(paseo: PaseoCalls, offered: (facts: BoxModeFacts) => boolean): Promise<BoxModeSetupRefusal | null> {
     const { facts, plan } = await this.read(paseo);
-    if (!offered(facts) || plan === null || !plan.ok) return "notOffered";
+    if (!offered(facts) || plan === null || !plan.ok) return "unavailable";
     const { command, log } = this.options;
     if (!facts.on && facts.unit === "failed") {
       await command.runHost("systemctl", ["--user", "reset-failed", BOX_MODE_SETUP_UNIT], SYSTEMD_ENV, SHORT_RUN);

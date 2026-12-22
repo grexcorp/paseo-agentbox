@@ -75,13 +75,8 @@ const STRUCK: readonly RegExp[] = [
   /\bStarterMode\b/,
   /\bSTARTER_LINES\b/,
   /\bstarterLine\b/,
+  /\bnotOffered\b/,
 ];
-
-/**
- * Struck only in the box module: box mode's setup keeps its own refusal `notOffered` (shared/rpc.ts,
- * `BOX_MODE_SETUP_REFUSALS`), which is another thing than the runner's old failure of that name.
- */
-const STRUCK_IN_MODULE: readonly RegExp[] = [/\bnotOffered\b/];
 
 /**
  * The repo path a relative module specifier of `file` names, as `.ts`; null for a package. A `.js` ending names the
@@ -152,7 +147,7 @@ function breaches(file: string, code: string): string[] {
   }
   const lines = code.split("\n");
   for (const [i, line] of lines.entries()) {
-    for (const word of [...STRUCK, ...(inModule ? STRUCK_IN_MODULE : [])])
+    for (const word of STRUCK)
       if (word.test(line)) found.push(`${file}:${i + 1} struck word ${word.source}`);
   }
   return found;
@@ -198,11 +193,11 @@ test("B36: the check finds each breach: an import of an internal file, the progr
       `${file}: ${code}`,
     );
   }
-  // The interface, a package, a comment, the exceptions, box mode setup's own refusal, a type's "podman", the setup
+  // The interface, a package, a comment, the exceptions, a type's "podman", the setup
   // line about Podman and another program's JSON outside the module are no breach.
   assert.deepEqual(breaches("server/plugin.ts", 'import { Boxes } from "./boxes";\nimport ts from "typescript";'), []);
   assert.deepEqual(breaches("server/plugin.ts", '// import { BoxCommand } from "./box-command";'), []);
-  assert.deepEqual(breaches("server/rpc.ts", 'const r = ["notOffered", "failed"];'), []);
+  assert.deepEqual(breaches("shared/rpc.ts", 'const r = ["notOffered", "failed"];'), ["shared/rpc.ts:1 struck word \\bnotOffered\\b"]);
   assert.deepEqual(breaches("server/planted.ts", 'type R = Pick<BoxCommand, "podman">;'), []);
   assert.deepEqual(breaches("server/setup-checklist.ts", 'const line = setupLine("podman", podman, true);'), []);
   assert.deepEqual(breaches("server/paseo-cli.ts", "const out = JSON.parse(end.stdout);"), []);

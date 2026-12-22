@@ -928,8 +928,8 @@ circle. Outside the translation no shipped code names
 the program `podman` (a type's or the setup line's `"podman"` is no program), makes an argv that begins with `ps`,
 `ls`, `stop`, `start`, `rm` or `build`, or, in the module and its exceptions, parses a program's output as JSON. The
 struck words of the old protocol (`BoxCommandArgv`, `BOX_LIST_ARGV`, `readNamedList`, `NamedList`, `parseBoxList`,
-`IN_USE`, `is in use`, `StarterMode`, `STARTER_LINES`, `starterLine`) stand in no shipped file, comments too;
-`notOffered` stands in no file of the module (box mode's setup keeps its own refusal of that name).
+`IN_USE`, `is in use`, `StarterMode`, `STARTER_LINES`, `starterLine`, `notOffered`) stand in no shipped file,
+comments too.
 
 **Test:**
 
