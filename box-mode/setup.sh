@@ -172,7 +172,7 @@ STAT
     [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
       printf '%s\n' "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
-    rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode"
+    rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode" "$lib/terminal-worker"
   }
 
   if [ "$how" = off ]; then

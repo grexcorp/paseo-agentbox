@@ -5,6 +5,8 @@
 // - every terminal (`withTerminalCreateHook`, `terminal.create.before`): the app's, a script's, `worktree.terminals`;
 // - every `worktree.setup` and `worktree.teardown` command (`prepareLifecycleCommand`, `command.run.before`), a
 //   teardown that no hook was asked for included.
+// And Paseo's terminal worker runs only from the copy box mode's starter made as the host user (worker-copy.mjs),
+// never from a copy in PASEO_HOME, which the boxes' user can change (`resolveTerminalWorkerEntry`).
 // So a start without the plugin (turned off, reloading, crashed, or no wrap while Podman is missing) fails with a
 // message instead of running in the daemon.
 // Usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server>
@@ -39,6 +41,7 @@ const MARKER = "BOX-MODE PATCH";
  */
 const DIGEST = "@EDITS-DIGEST@";
 const ALLOCATOR = "server/workspace-service-port-allocator.js";
+const WORKER_REFUSED = (why) => `box mode: the terminal worker runs only from box mode's copy, and ${why}`;
 const REFUSED = (what) => `box mode: ${what} runs only behind a plugin's launch wrap, and no plugin gave one`;
 /**
  * Each name, with how often each file of the daemon's code names it (true: at least once); every other file must not.
@@ -291,6 +294,43 @@ export function createWorkspaceScriptsService(deps) {`,
             if (!request.wrap?.length)
                 throw new Error(${JSON.stringify(REFUSED("a terminal"))});`,
       ),
+    ],
+  ],
+  // The worker's entry from the starter's copy (BOX_MODE_TERMINAL_WORKER_COPIES, worker-copy.mjs), named as Paseo
+  // names its own copy, so the name the starter's copy got from prepareTerminalWorkerRuntime is the one looked for.
+  "terminal/terminal-worker-runtime.js": [
+    [
+      `    const name = runtimeName(input);
+    const directory = path.join(root, name);`,
+      `    const name = runtimeName(input);
+    const directory = path.join(root, name);`,
+    ],
+    [
+      `function isCompleteRuntime(directory) {
+    return existsSync(path.join(directory, RUNTIME_MARKER));
+}`,
+      `function isCompleteRuntime(directory) {
+    return existsSync(path.join(directory, RUNTIME_MARKER));
+}`,
+    ],
+    [
+      `    return prepareTerminalWorkerRuntime({
+        paseoHome: input.paseoHome,
+        paseoVersion: input.paseoVersion,
+        bundleDirectory,
+        nodePtyDirectory,
+    });
+}`,
+      `    // BOX-MODE PATCH: the worker runs only from the copy box mode's starter made as the host user, never from one in PASEO_HOME.
+    const copies = process.env.BOX_MODE_TERMINAL_WORKER_COPIES;
+    if (!copies?.startsWith("/"))
+        throw new TerminalWorkerRuntimeError(${JSON.stringify(WORKER_REFUSED("no folder of copies was given"))});
+    const name = runtimeName({ paseoVersion: input.paseoVersion, bundleDirectory, nodePtyDirectory });
+    const directory = path.join(copies, name);
+    if (!isCompleteRuntime(directory))
+        throw new TerminalWorkerRuntimeError(${JSON.stringify(WORKER_REFUSED("the starter made no copy of this one"))} + \` (\${directory}); restart the daemon\`);
+    return { scriptPath: path.join(directory, TERMINAL_WORKER_BUNDLE_NAME), execArgv: [], runtime: name };
+}`,
     ],
   ],
   // Whole function: a change anywhere in it (an early run before the hook, say) is a misfit.

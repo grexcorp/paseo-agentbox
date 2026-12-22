@@ -53,6 +53,8 @@ interface FakeNpm {
   registry?: Record<string, unknown>;
   /** The install starts a program that leaves npm's process group and keeps npm's output open (an install script). */
   escape?: boolean;
+  /** The stand-in for worker-copy.mjs fails. */
+  copyFails?: boolean;
 }
 
 /**
@@ -120,7 +122,24 @@ if (args[0] === "install") {
   chmodSync(npm, 0o755);
   const allowlist = join(dir, "allocator-sha256.txt");
   writeFileSync(allowlist, readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt")));
-  return { dir, prefix, cli, npm, calls, done, pid, escaped, allowlist };
+  // A stand-in for worker-copy.mjs (the stand-in npm installs no terminal worker): it logs its arguments and whether
+  // the install was swapped in yet, as `[args, version of the install]`.
+  const copies = join(dir, "copies");
+  mkdirSync(copies);
+  const copyCalls = join(dir, "copy-calls");
+  const workerCopy = join(dir, "worker-copy.mjs");
+  writeFileSync(
+    workerCopy,
+    `import { appendFileSync, readFileSync } from "node:fs";
+const installed = JSON.parse(readFileSync(${JSON.stringify(join(cli, "package.json"))}, "utf8")).version;
+appendFileSync(${JSON.stringify(copyCalls)}, JSON.stringify([process.argv.slice(2), installed]) + "\\n");
+if (${String(fake.copyFails === true)}) {
+  process.stderr.write("box mode: no copy of Paseo's terminal worker (stand-in)\\n");
+  process.exit(1);
+}
+`,
+  );
+  return { dir, prefix, cli, npm, calls, done, pid, escaped, allowlist, copies, copyCalls, workerCopy };
 }
 
 type Machine = ReturnType<typeof machine>;
@@ -128,7 +147,15 @@ type Machine = ReturnType<typeof machine>;
 /** Starts the updater for `m` on a socket of its own; returns the socket. */
 async function updater(m: Machine, options: Partial<UpdaterOptions> = {}): Promise<string> {
   const socket = join(m.dir, "update.sock");
-  const server = createUpdater({ prefix: m.prefix, npm: m.npm, allowlist: m.allowlist, log: () => {}, ...options });
+  const server = createUpdater({
+    prefix: m.prefix,
+    npm: m.npm,
+    allowlist: m.allowlist,
+    workerCopy: m.workerCopy,
+    copies: m.copies,
+    log: () => {},
+    ...options,
+  });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(socket, resolve));
   return socket;
@@ -214,6 +241,32 @@ test("updater: install latest installs the exact version into a stage, patches i
     `npm installed ${JSON.stringify(install)}, not the exact version`,
   );
   assert.ok(install.includes("--registry=https://registry.npmjs.org/"));
+  assert.deepEqual(stages(m), []);
+});
+
+test("updater: the terminal worker of the patched stage is copied into the folder of copies before the stage is swapped in", async () => {
+  const m = machine();
+  const reply = await ask(await updater(m), "install latest");
+  assert.equal(reply.code, 0, reply.stderr);
+  const lines = readFileSync(m.copyCalls, "utf8").trim().split("\n");
+  assert.equal(lines.length, 1, lines.join("\n"));
+  const [[server, copies, ...rest], installed] = JSON.parse(lines[0]!) as [string[], string];
+  assert.deepEqual(rest, [], "the updater names no PASEO_HOME: it cannot read the worker records");
+  assert.equal(copies, m.copies);
+  assert.ok(server!.startsWith(join(m.prefix, ".paseo-update-")), `${server} is not in a stage`);
+  assert.ok(server!.endsWith(join("node_modules", "@getpaseo", "server")), server);
+  assert.equal(installed, INSTALLED, "the copy ran after the swap");
+});
+
+test("updater: a terminal worker that cannot be copied is refused in one sentence, the install unchanged, no stage left", async () => {
+  const m = machine({ copyFails: true });
+  const reply = await ask(await updater(m), "install latest");
+  assert.equal(reply.code, 1);
+  assert.equal(
+    reply.stderr,
+    "Box mode: the terminal worker of Paseo 0.22.1 could not be copied (box mode: no copy of Paseo's terminal worker (stand-in)); nothing was changed.\n",
+  );
+  assert.equal(version(m), INSTALLED);
   assert.deepEqual(stages(m), []);
 });
 

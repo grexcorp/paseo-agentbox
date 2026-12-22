@@ -25,7 +25,7 @@ const invariantPlugin = {
 
 export default defineConfig(
   {
-    ignores: ["node_modules/", "tmp/", ".scratch/"],
+    ignores: ["node_modules/", "tmp/", ".scratch/", "terminal-worker/"],
   },
   {
     // The script files outside tsconfig.json (the .mjs scripts, their .d.mts types, the test fixtures, this file)

@@ -277,6 +277,18 @@ done
 # The PATH the daemon and everything it starts get (checks.sh).
 daemon_path=$(box_daemon_path "$here" "$node" "$paseo")
 
+# Paseo's terminal worker runs from a copy paseo-daemon-ns.sh makes as the host user (worker-copy.mjs) in this
+# folder beside box mode's own, never from Paseo's own copy in PASEO_HOME, which the boxes' user can change
+# (docs/security.md, "Box mode: the daemon's module search"). The folder is the host user's and closed to group and
+# others (no sticky exception: others could put a copy there); the folders above it are those above box mode's own,
+# whose node-paths.cjs and git wrapper the daemon runs too, and which box mode's setup checks (LIB).
+copies=$(dirname -- "$here")/terminal-worker
+[ -e "$copies" ] || [ -L "$copies" ] || mkdir -m 755 -- "$copies" 2>/dev/null || true
+if [ ! -d "$copies" ] || [ -L "$copies" ] || [ "$(stat -c %u -- "$copies")" != "$(id -u)" ] ||
+  [ $((0$(stat -c %a -- "$copies") & 022)) -ne 0 ]; then
+  refuse "Box mode: the folder $copies for Paseo's terminal worker is not the host user's alone to change; nothing was started."
+fi
+
 # `podman unshare` runs only locally: a CONTAINER_HOST from the unit would send it to the service, which refuses it.
 exec env -u CONTAINER_HOST podman unshare unshare --mount --propagation private "$here/paseo-daemon-ns.sh" "$@" \
-  --node "$node" --path "$daemon_path"
+  --node "$node" --path "$daemon_path" --server "$server" --worker-copies "$copies"

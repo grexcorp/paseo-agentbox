@@ -380,9 +380,13 @@ gives the daemon `NODE_OPTIONS` naming `box-mode/node-paths.cjs`, which every No
 (Paseo hands its environment on to its supervisor, worker and terminal worker): it builds the search again without
 `HOME` and `NODE_PATH` and stops the process if either still shows in it. `HOME` itself stays `PASEO_HOME` for
 everything else (invariant BM37). Paseo's CLI as the plugin starts it gets no `NODE_OPTIONS`, and in box mode no
-`HOME` either, so its search holds nothing of `PASEO_HOME` (invariant PC2). One gap remains open: Paseo copies its
-terminal worker into `PASEO_HOME/terminal-worker/` and runs it from there, where the boxes' user can change the
-worker's files and the `node_modules` folders above them.
+`HOME` either, so its search holds nothing of `PASEO_HOME` (invariant PC2). Paseo copies its terminal worker with
+node-pty into `PASEO_HOME/terminal-worker/` and runs it from there, so that a worker outlives an update of the install;
+there the boxes' user could change the worker's files and the `node_modules` folders above them. In box mode the
+starter makes that copy as you, with Paseo's own copy function (`box-mode/worker-copy.mjs`), in
+`~/.local/lib/paseo-box/terminal-worker/`, yours and closed to group and others, and the patched Paseo starts the
+worker only from there and copies nothing into `PASEO_HOME` (invariant BM37). Box mode's updater makes the copy of a
+new Paseo before it swaps it in, since Paseo starts the new worker without a new start of the daemon.
 
 ## Box mode: Paseo's update button
 

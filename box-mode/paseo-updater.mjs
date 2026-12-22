@@ -10,7 +10,9 @@
 // An install resolves the exact version on the registry and refuses one below FLOOR, below the installed one, or a
 // nightly unless allowed. It installs into a stage next to the install (npm checks each download's integrity against
 // the registry), applies the box-mode patch (apply-patch.mjs beside this file), checks the patched allocator's sha256
-// against allocator-sha256.txt beside this file, and only then swaps the stage in with one rename (renameat2
+// against allocator-sha256.txt beside this file, makes the copy of its terminal worker the patched Paseo starts the
+// worker from (worker-copy.mjs beside this file, into the folder of copies beside this file's folder, as the starter
+// makes it: Paseo starts the new worker without a new start of the daemon), and only then swaps the stage in with one rename (renameat2
 // RENAME_EXCHANGE, `mv --exchange`). Anything else changes nothing and says so in one sentence.
 // Limits (LIMITS): one request at a time, one line of at most `lineBytes`, a deadline per request, a number of
 // requests per minute, a number of open connections; the unit adds memory and task limits. docs/security.md, "Box
@@ -137,8 +139,10 @@ function run(file, args, env, signal) {
  *   prefix        npm prefix of Paseo's install (lib/node_modules/@getpaseo/cli below it)
  *   registry      the registry (REGISTRY)
  *   allowNightly  takes nightlies too (false)
- *   npm, patch, allowlist  npm, apply-patch.mjs and allocator-sha256.txt (default: npm beside node, the files beside
- *                 this one)
+ *   npm, patch, allowlist, workerCopy  npm, apply-patch.mjs, allocator-sha256.txt and worker-copy.mjs (default: npm
+ *                 beside node, the files beside this one)
+ *   copies        the folder of the terminal worker's copies (default: terminal-worker beside this file's folder, as
+ *                 the starter, paseo-daemon.sh, names it)
  *   limits        LIMITS, or some of them changed
  *   log           where each request's outcome goes (stderr, the unit's journal)
  */
@@ -149,6 +153,8 @@ export function createUpdater(options) {
   const npm = options.npm ?? join(dirname(process.execPath), "npm");
   const patch = options.patch ?? join(HERE, "apply-patch.mjs");
   const allowlist = options.allowlist ?? join(HERE, "allocator-sha256.txt");
+  const workerCopy = options.workerCopy ?? join(HERE, "worker-copy.mjs");
+  const copies = options.copies ?? join(dirname(HERE), "terminal-worker");
   const limits = { ...LIMITS, ...options.limits };
   const log = options.log ?? ((text) => process.stderr.write(`${text}\n`));
   const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: process.env.HOME ?? "/nonexistent" };
@@ -234,6 +240,10 @@ export function createUpdater(options) {
       if (signal.aborted) return late();
       if (closed.code !== 0)
         return fail(`the files of Paseo ${version} could not be closed to others (${firstLine(closed.stderr)})`);
+      const copied = await run(process.execPath, [workerCopy, server, copies], env, signal);
+      if (signal.aborted) return late();
+      if (copied.code !== 0)
+        return fail(`the terminal worker of Paseo ${version} could not be copied (${lastLine(copied.stderr)})`);
       const swapped = await run("mv", ["-T", "--exchange", staged, cliDir(prefix)], env, new AbortController().signal);
       if (swapped.code !== 0) return fail(`Paseo ${version} could not be swapped in (${firstLine(swapped.stderr)})`);
       log(`installed ${version} (was ${current}), allocator ${sum.slice(0, 12)}`);
@@ -342,6 +352,7 @@ function main(argv) {
     import.meta.filename,
     join(HERE, "apply-patch.mjs"),
     join(HERE, "allocator-sha256.txt"),
+    join(HERE, "worker-copy.mjs"),
     cliDir(options.prefix),
   ]) {
     if (!existsSync(path)) refuse(`${path} is missing`);

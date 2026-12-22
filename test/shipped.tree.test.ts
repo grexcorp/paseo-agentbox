@@ -180,7 +180,7 @@ const CHILD_RUN_USERS = new Set(["server/box-command.ts", "server/paseo-cli.ts"]
 /**
  * The one shipped file that may import `child_process` besides `CHILD_RUN`: box mode's updater, which runs never in the
  * daemon but as the host user's own program (a systemd user unit), and must start npm. The daemon's code never loads
- * it ("source check: no file of the daemon's code loads box mode's updater").
+ * it ("source check: no file of the daemon's code loads box mode's updater or its copy of the terminal worker").
  */
 const HOST_UPDATER = "box-mode/paseo-updater.mjs";
 /**
@@ -189,8 +189,14 @@ const HOST_UPDATER = "box-mode/paseo-updater.mjs";
  * builds Node's module search again without HOME and NODE_PATH (`_initPaths`, which only `module` offers; BM37).
  */
 const NODE_PATHS_PRELOAD = "box-mode/node-paths.cjs";
-/** A module name that leads to `HOST_UPDATER`. */
-const HOST_UPDATER_MODULE = /(^|\/)paseo-updater(\.[cm]?[jt]sx?)?$/;
+/**
+ * The one shipped file that may import `module` and `url` and load a module by a name made at run time: box mode's copy
+ * of Paseo's terminal worker, which box mode's starter (paseo-daemon-ns.sh) and its updater run as the host user, never
+ * in the daemon. It loads Paseo's own copy function from the install they checked, by its path (B140).
+ */
+const WORKER_COPY = "box-mode/worker-copy.mjs";
+/** A module name that leads to `HOST_UPDATER` or `WORKER_COPY`, which run as the host user, never in the daemon. */
+const HOST_UPDATER_MODULE = /(^|\/)(paseo-updater|worker-copy)(\.[cm]?[jt]sx?)?$/;
 /** A module name that leads to `CHILD_RUN`. */
 const CHILD_RUN_MODULE = /(^|\/)child-run(\.[cm]?[jt]sx?)?$/;
 /** Names that run code made from a text (`eval`, `Function`) or load a built-in past the allowlist (`getBuiltinModule`). */
@@ -348,9 +354,9 @@ function isDynamicCode(node: ts.Identifier): boolean {
 /**
  * What in `code`, a file the plugin ships, breaks the rule of the shipped code: a Node built-in imported other than
  * from `SHIPPED_BUILTINS` (so `child_process` anywhere but in `CHILD_RUN`, and there other than as a named `spawn`, and
- * `module` anywhere but in `NODE_PATHS_PRELOAD`),
+ * `module` anywhere but in `NODE_PATHS_PRELOAD` and `WORKER_COPY`, `url` anywhere but in `WORKER_COPY`),
  * a package imported for more than its types other than from `SHIPPED_PACKAGES`, a module loaded by a name made at
- * run time, `CHILD_RUN` used outside `CHILD_RUN_USERS` (by its module's name or by `runInGroup`) or in them other
+ * run time (but in `WORKER_COPY`), `CHILD_RUN` used outside `CHILD_RUN_USERS` (by its module's name or by `runInGroup`) or in them other
  * than by named imports (`importsChildRunByName`) and direct calls of `runInGroup` (`runInGroupBreaks`), in
  * `CHILD_RUN` a `spawn` other than one called directly with the options `isChildOptions` takes, or a second one, and
  * code made from a text (`isDynamicCode`). An allowlist, so no starter of children is within reach outside
@@ -367,11 +373,12 @@ function shippedCodeBreaks(file: string, code: string): string[] {
       if (!isBuiltin(node.text)) return !SHIPPED_PACKAGES.has(node.text) && !importsTypesOnly(node);
       const name = node.text.replace(/^node:/, "");
       if (name === "child_process") return (file !== CHILD_RUN && file !== HOST_UPDATER) || !importsOnlySpawn(node);
-      if (name === "module") return file !== NODE_PATHS_PRELOAD;
+      if (name === "module") return file !== NODE_PATHS_PRELOAD && file !== WORKER_COPY;
+      if (name === "url") return file !== WORKER_COPY;
       return !SHIPPED_BUILTINS.has(name);
     }
     if (ts.isCallExpression(node) && isModuleLoad(node))
-      return !(node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!));
+      return file !== WORKER_COPY && !(node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]!));
     if (!ts.isIdentifier(node)) return false;
     if (isDynamicCode(node)) return true;
     if (node.text === "runInGroup") return file !== CHILD_RUN && runInGroupBreaks(file, node);
@@ -436,7 +443,7 @@ test("source check: the shipped code imports only the allowed built-ins and pack
   assert.equal(spawns.length, 1);
 });
 
-test("source check: no file of the daemon's code loads box mode's updater", () => {
+test("source check: no file of the daemon's code loads box mode's updater or its copy of the terminal worker", () => {
   const daemon = shippedSources().filter(
     ([file]) => file.startsWith("server/") || file.startsWith("shared/") || file === "index.server.ts",
   );
@@ -460,6 +467,7 @@ test("source check: no file of the daemon's code loads box mode's updater", () =
   assert.equal(found('export * from "../box-mode/paseo-updater";'), 1);
   assert.equal(found('const u = await import("../box-mode/paseo-updater.mjs");'), 1);
   assert.equal(found('const u = require("../box-mode/paseo-updater.mjs");'), 1);
+  assert.equal(found('await import("../box-mode/worker-copy.mjs");'), 1);
   assert.equal(found('import { x } from "./paseo-updater-text";'), 0);
 });
 

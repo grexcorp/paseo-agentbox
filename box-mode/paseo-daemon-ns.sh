@@ -4,11 +4,13 @@
 # `nosymfollow` and `noexec`, so no link the box made leads the daemon's reads and writes out of it and no program
 # the box wrote runs in the daemon's view, derives the box's uid from the owner of the data roots on disk (as
 # `podman unshare` maps it, never written down), hands the host user's Podman socket to that uid alone, fixes what the
-# git wrapper (bin/git) may run, and starts the daemon as that uid with no new privileges, a clean environment, the
+# git wrapper (bin/git) may run, makes the copy of Paseo's terminal worker the daemon runs (worker-copy.mjs), and starts
+# the daemon as that uid with no new privileges, a clean environment, the
 # wrapper first in its PATH and `CONTAINER_HOST` naming the socket.
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
+#          --server <@getpaseo/server> --worker-copies <folder for the terminal worker's copy>
 #          --box-homes <data root> [--box-containerfile <file>] [--box-claude-settings <file>]
 #          [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
@@ -58,6 +60,8 @@ socket=
 update_socket=
 node=
 daemon_path=
+server=
+worker_copies=
 box_homes=
 preview_base=
 own_vars=
@@ -73,6 +77,8 @@ while [ $# -gt 0 ]; do
     --podman-socket) socket=$2 ;;
     --update-socket) update_socket=$2 ;;
     --path) daemon_path=$2 ;;
+    --server) server=$2 ;;
+    --worker-copies) worker_copies=$2 ;;
     --box-homes) box_homes=$2 ;;
     --preview-base) preview_base=$2 ;;
     --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules)
@@ -108,8 +114,9 @@ while [ $# -gt 0 ]; do
   esac
   shift 2
 done
-if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ -z "$node" ] || [ -z "$daemon_path" ] || [ -z "$owner" ]; then
-  refuse "Box mode needs --home, --paseo, --podman-socket, --node, --path and at least one --root; nothing was started."
+if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ -z "$node" ] || [ -z "$daemon_path" ] || [ -z "$owner" ] ||
+  [ -z "$server" ] || [ -z "$worker_copies" ]; then
+  refuse "Box mode needs --home, --paseo, --podman-socket, --node, --path, --server, --worker-copies and at least one --root; nothing was started."
 fi
 [ -n "$box_homes" ] || refuse "Box mode needs --box-homes, one of the data roots (--root); nothing was started."
 
@@ -235,6 +242,14 @@ self_loader=$(loader_of "$self") || exit 78
 setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$here/bin/git" ||
   refuse "Box mode: the box's user cannot run the git wrapper $here/bin/git; nothing was started."
 
+# Paseo's terminal worker, as the host user (0 here): its copy in the folder paseo-daemon.sh checked, never one in
+# PASEO_HOME (worker-copy.mjs; the patched Paseo starts the worker only from BOX_MODE_TERMINAL_WORKER_COPIES).
+worker=$("$node" "$here/worker-copy.mjs" "$server" "$worker_copies" "$home") ||
+  refuse "Box mode could not copy Paseo's terminal worker into $worker_copies; nothing was started."
+# A copy the box's uid cannot read would fail at the first terminal: refused now.
+setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1"' sh "$worker" ||
+  refuse "Box mode: the box's user cannot read Paseo's terminal worker $worker; nothing was started."
+
 # The git wrapper may write below the data roots but the box homes' folder: a repository a box set up must not lead
 # Paseo's git into another box's home. The plugin reads the same list as the data roots a project folder may lie in.
 git_roots=$(printf '%s' "$roots" | grep -Fxv -- "$box_homes" || true)
@@ -265,6 +280,7 @@ fi
 # socket (podman runs remote when it is set). HOME is PASEO_HOME, the box's uid's own, which no box mounts (box mode's
 # setup copies the credential files the plugin's settings name there).
 # BOX_MODE_UPDATE_SOCKET names the updater's socket to the npm shim (bin/npm), empty without --update-socket.
+# BOX_MODE_TERMINAL_WORKER_COPIES names the folder the patched Paseo starts its terminal worker from (above).
 # NODE_OPTIONS loads node-paths.cjs first in the daemon and every Node process it starts with its environment: their
 # module search then holds neither HOME's `.node_modules` and `.node_libraries` (PASEO_HOME's, which the boxes' user can
 # write) nor NODE_PATH (docs/security.md, "Box mode: the daemon's module search"). Inside its double quotes Node reads
@@ -272,6 +288,7 @@ fi
 preload=$(printf '%s' "$here/node-paths.cjs" | sed -e 's/[\\"]/\\&/g')
 set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
   NODE_OPTIONS="--require \"$preload\"" BOX_MODE_UPDATE_SOCKET="$update_socket" \
+  BOX_MODE_TERMINAL_WORKER_COPIES="$worker_copies" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
   BOX_MODE_GIT_ROOTS="$git_roots"
 # The box homes' folder, a data root paseo-daemon.sh checked: the plugin finds box mode by it and makes the built-in

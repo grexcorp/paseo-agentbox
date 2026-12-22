@@ -909,10 +909,13 @@ which Paseo hands on to its supervisor, worker and terminal worker: it builds ea
 variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
 a folder from either variable, ends the process before its program runs. A launch into a box never gets
 `NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Paseo's CLI as the plugin starts it
-gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. Not
-covered: the terminal worker, which Paseo copies into
-`PASEO_HOME/terminal-worker/` and runs from there, so its own files and the `node_modules` folders above it lie in
-`PASEO_HOME`.
+gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. The
+terminal worker, which Paseo copies with node-pty into `PASEO_HOME/terminal-worker/` and runs from there, runs from no
+folder the boxes' user can change: the starter makes the copy as the host user with Paseo's own copy function
+(`box-mode/worker-copy.mjs`) in `terminal-worker` beside box mode's folder, which it refuses unless it is the host
+user's and closed to group and others, and the patched Paseo starts the worker only from there
+(`BOX_MODE_TERMINAL_WORKER_COPIES`) and copies nothing into `PASEO_HOME`. Box mode's updater makes the copy of a new
+Paseo before it swaps it in.
 
 **Test:**
 
@@ -921,3 +924,10 @@ covered: the terminal worker, which Paseo copies into
   `test/box-mode-node-paths.test.ts`
 - "box mode: the daemon loads no module the boxes' user put into PASEO_HOME's .node_modules or .node_libraries" in
   `test/box-mode/node-paths.test.ts`
+- "box mode: the terminal worker runs from a folder of the host user outside PASEO_HOME, which the boxes' user cannot
+  change" in `test/box-mode/terminal-worker.test.ts`
+- "starter B140: the folder for the terminal worker's copy beside box mode's own reaches the daemon's half, refused
+  when others may change it" in `test/box-mode-starter.test.ts`
+- "updater: the terminal worker of the patched stage is copied into the folder of copies before the stage is swapped
+  in", "updater: a terminal worker that cannot be copied is refused in one sentence, the install unchanged, no stage
+  left" in `test/box-mode-updater.test.ts`

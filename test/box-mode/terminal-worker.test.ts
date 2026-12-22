@@ -1,4 +1,4 @@
-// Box mode (box-mode/apply-patch.mjs, box-mode/terminal-worker.mjs, box-mode/paseo-daemon-ns.sh): Paseo copies its
+// Box mode (box-mode/apply-patch.mjs, box-mode/worker-copy.mjs, box-mode/paseo-daemon-ns.sh): Paseo copies its
 // terminal worker with node-pty into `$PASEO_HOME/terminal-worker/<version>-<hash>/` and starts it from there. In box
 // mode PASEO_HOME is the boxes' user's: it could change the worker's files, or put a package into a node_modules folder
 // above them, and the next worker would run it as the daemon. The starter makes the copy as the host user in LIB, and
