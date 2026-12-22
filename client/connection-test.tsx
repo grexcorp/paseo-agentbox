@@ -37,9 +37,8 @@ export function useConnectionTest() {
   });
 
   const run = useCallback(async (): Promise<ConnectionTestResult | null> => {
-    // The settings as the test starts: a test the plugin could not answer holds for these, as an answer names its own.
-    const at = latest.current;
-    if (at === null) return null;
+    const started = latest.current;
+    if (started === null) return null;
     setRunning(true);
     try {
       const result = await invoke({});
@@ -51,7 +50,8 @@ export function useConnectionTest() {
         ok: false,
         ranAt: new Date().toISOString(),
         steps: [{ id: "run", label: "Test", status: "failed", detail: messageOf(error) }],
-        ranWith: testedSettings(at),
+        // The saved settings as the call ended, which a save just before the run (the identity form's) has reached.
+        ranWith: testedSettings(latest.current ?? started),
       };
       queryClient.setQueryData(TEST_KEY, failed);
       return failed;
