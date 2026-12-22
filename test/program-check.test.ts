@@ -17,7 +17,7 @@ import { propertyOptions } from "./property";
 /*
  * Invariant B26: the rule of server/program-check.ts, over a file system kept in memory, for what a test user cannot
  * make on disk (another owner, root, a sticky folder, a stat error, no user ID). Through Podman's runs on
- * disk: test/box-source.test.ts and test/box-actions.test.ts; a stop during the check: test/child-run.test.ts.
+ * disk: test/boxes-interface.test.ts; a stop during the check: test/child-run.test.ts.
  */
 
 const params = propertyOptions({ seed: 20261219, numRuns: 300 });

@@ -128,6 +128,11 @@ export class Boxes {
     return this.actions.start(input, projects);
   }
 
+  /** Resolves once every action and image build under way has ended (the tests wait on it). */
+  async settled(): Promise<void> {
+    await Promise.all([this.actions.settled(), this.image.settled()]);
+  }
+
   /** Builds the box image; answers at once, the build's progress comes with the answer's image line. */
   buildImage(): BoxActionAnswer {
     return this.image.build();

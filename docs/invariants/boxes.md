@@ -5,10 +5,10 @@ Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
 (B27), through one runner, `BoxCommand` in `server/box-command.ts`. Property tests of the box list and the
-join in `test/boxes.test.ts`; the list and the `agentbox.boxes` RPC in `test/box-source.test.ts`, against the
-Podman stand-in `test/fixtures/podman.mjs`; the plan builder, the actions, their jobs and the
-`agentbox.boxes.action` RPC in `test/box-actions.test.ts`, against the same stand-in, which
-behaves by the container name it gets; what the *Boxes* tab shows and may send (`client/boxes-view.ts`) in
+join in `test/boxes.test.ts`; the interface itself, the list, the plan builder, the actions, their jobs and the
+`agentbox.boxes` and `agentbox.boxes.action` RPCs in `test/boxes-interface.test.ts`, against the Podman stand-in
+`test/fixtures/podman.mjs`, which behaves by the container name it gets (a test of a deadline, a cap or a held
+runner builds the internal seam whose knob it sets); what the *Boxes* tab shows and may send (`client/boxes-view.ts`) in
 `test/boxes.view.test.ts`; a box's one state, its dot and word for the Boxes and Connections tabs
 (`client/box-state.ts`), in `test/box-state.test.ts`.
 
@@ -158,13 +158,16 @@ the project only for `new`. Only a plain object's own properties count (an objec
 so an inherited `data` never sets `data`); an input with any other key, `__proto__` too, is
 refused, and so is one that throws when looked at (a revoked proxy, a proxy trap that throws).
 `rm none` is always refused, with or without `data`, and so is `data` (true) with
-any action but `rm`; any other well-formed request is accepted.
+any action but `rm`; any other well-formed request is accepted. The interface's action (`Boxes.act`) gives its
+input to the builder as it came: it answers `invalid` for every input the builder refuses, and of the ones it takes
+only for a new box for a project under the neutral box's name.
 
 **Test:**
 
 - "B11: a plan is the request's own action, name and data (data only for rm), or the request is refused"
 - "B11: rm of none is always refused, and data with any action but rm"
 - "B11: examples"
+- "B11: the interface refuses as invalid the inputs the plan builder refuses, and only those"
 
 ### B12
 
@@ -175,7 +178,7 @@ variables of B4. A request the builder refuses starts no program and no job.
 
 - "B12: a request the builder refuses starts nothing"
 - "B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output"
-  (`test/podman-boxes.test.ts`, with the folder and the variables of each run)
+  (`test/boxes-interface.test.ts`, with the folder and the variables of each run)
 
 ### B13
 
@@ -409,7 +412,7 @@ that cannot be read or makes no sense refuses every program with the reason for 
   group nor others may write it (but a sticky folder of the host user), else the first such part from the top is
   named" (`test/program-check.test.ts`, with the uid map put in)
 - "B27: a Podman the program check refuses starts nothing, and the log names its path and why"
-  (`test/podman-boxes.test.ts`)
+  (`test/boxes-interface.test.ts`)
 - "B26: a stop that begins while the program check runs starts nothing: Podman", "B26: a stop that begins
   while the program check runs starts nothing: Paseo's CLI", "B26: a cancel while the program check runs ends the run
   with nothing started" (`test/child-run.test.ts`)
@@ -857,7 +860,7 @@ shows and opens a preview only at it (B9). The port stays published on `127.0.0.
   (`test/built-in-boxes.test.ts`)
 - "B91: through the plugin, the boxes answer names the preview base of the daemon's environment and lists each preview
   at it", "B91: a preview base the plugin does not take is logged once at the start, and the default stands"
-  (`test/podman-boxes.test.ts`)
+  (`test/boxes-interface.test.ts`)
 - "B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base"
   (`test/boxes.view.test.ts`)
 
