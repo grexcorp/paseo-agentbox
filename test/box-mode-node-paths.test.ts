@@ -58,7 +58,10 @@ test("node paths: with the preload no Node process of the daemon searches HOME o
   assert.equal(seen.length, 2);
   for (const { paths, home: seenHome, tried } of seen) {
     for (const path of paths) {
-      assert.ok(!path.startsWith(home) && !path.startsWith(nodePath), `${path} is in the search: ${paths.join(", ")}`);
+      assert.ok(
+        ![home, nodePath].some((folder) => path === folder || path.startsWith(`${folder}/`)),
+        `${path} is in the search: ${paths.join(", ")}`,
+      );
     }
     assert.equal(seenHome, home);
     assert.deepEqual(tried, {
