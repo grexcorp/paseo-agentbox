@@ -811,7 +811,8 @@ aside.
    other), so Paseo never asks it; a `--provider` other than `claude` and `codex` stops the setup before it changes
    anything. For `claude` and `codex` (both unless `--provider` names one) `agents.providers.<id>.command` gets box
    mode's guard `~/.local/lib/paseo-box/box-mode/no-host-start` (links resolved) before the command the provider runs
-   (its own, else Paseo's default as `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs` names it, also for Paseo's old
+   (its own, else Paseo's default as `DEFAULT_COMMANDS` in `shared/paseo-config.mjs`, Paseo's config reader that
+   the plugin and box mode's scripts share, names it, also for Paseo's old
    forms `{ "mode": "default" }` and `{ "mode": "append" }`; a command that is no list of words, in the old form
    `{ "mode": "replace", "argv": [...] }` too, and any other form stop the setup before it changes anything). Paseo runs that command without any plugin hook to list a draft agent's slash
    commands or controls, its models and version, a Codex thread to archive or import, and the provider's update; the
@@ -838,9 +839,9 @@ aside.
    `PASEO_HOME` is also the daemon's `HOME` in box mode, its own;
 10. enables and starts the sockets and the daemon's unit, and waits ten seconds for it to stay up.
 
-At each start the starter refuses, with one sentence, while a provider behind the wrap has Paseo's agent tools on: one
-whose command is `<program> --wrap ...`, or that extends such a provider without a command of its own, and whose
-`paseoTools.enabled` is not `false`, and one in Paseo's old command form (`{ "mode": "replace", "argv": [...] }`),
+At each start the starter refuses, with one sentence, while a provider behind the guard has Paseo's agent tools on: one
+whose command starts with box mode's guard `no-host-start`, as step 7 writes it, or that extends such a provider
+without a command of its own, and whose `paseoTools.enabled` is not `false`, and one in Paseo's old command form (`{ "mode": "replace", "argv": [...] }`),
 whose `paseoTools` Paseo drops (invariant BM26). It refuses too while a provider other than `claude` and `codex` is on
 (named in `config.json`, or on by Paseo's default without an entry) or `claude` or `codex` is on without the guard as
 its command's first word; the sentence names the provider and how to turn it off (invariant BM33). A host set up

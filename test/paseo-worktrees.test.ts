@@ -24,7 +24,7 @@ test("B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOM
     const env: NodeJS.ProcessEnv = { HOME, ...(value === undefined ? {} : { PASEO_HOME: value }) };
     const home = resolvePaseoHome(env);
     assert.equal(paseoHomeOf(env), home, String(value));
-    for (const root of [undefined, "", "  trees  ", "~", "~/wt", "/abs/wt", "../up"]) {
+    for (const root of [undefined, "", "  trees  ", "~", "~/wt", "~//wt", "/abs/wt", "../up"]) {
       const config = root === undefined ? null : JSON.stringify({ worktrees: { root } });
       // Paseo trims the configured root before it passes it on (`resolveWorktreesRoot`).
       const configured = root?.trim() || undefined;

@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
 import type { BoxImage } from "./boxes";
+import { agentToolsConfig } from "../shared/paseo-config.mjs";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
 import type { AgentToolsConfig, ProviderFact, SetupFacts, StartFacts } from "./setup-checklist";
 import { SharedRead } from "./shared-read";
@@ -46,30 +47,6 @@ export function providerFacts(
     launchWrap: e.launchWrap === true,
     loading: e.status === "loading",
   }));
-}
-
-interface ToolsSwitches {
-  tools?: { enabled?: unknown } | null;
-  mcp?: { enabled?: unknown; injectIntoAgents?: unknown } | null;
-  providers?: Record<string, { paseoTools?: { enabled?: unknown } | null } | null> | null;
-}
-
-/**
- * Paseo's agent tools as its daemon config has them (`config.get`): the global switch `tools.enabled`, or without
- * `tools` the older `mcp.enabled` and `mcp.injectIntoAgents` (Paseo's `resolveDaemonToolsFromMutableConfig`); and each
- * provider with `paseoTools.enabled: false` (`agents.providers` in config.json). Pure.
- */
-export function agentToolsConfig(config: unknown): AgentToolsConfig | null {
-  if (config === null || typeof config !== "object") return null;
-  const c = config as ToolsSwitches;
-  const globalOff =
-    c.tools !== undefined && c.tools !== null
-      ? c.tools.enabled === false
-      : c.mcp?.enabled === false || c.mcp?.injectIntoAgents === false;
-  const providersOff = Object.entries(c.providers ?? {})
-    .filter(([, p]) => p?.paseoTools?.enabled === false)
-    .map(([id]) => id);
-  return { globalOff, providersOff };
 }
 
 /** The names of the groups `gids` in `/etc/group`'s text; a group the file does not name is left out. Pure. */

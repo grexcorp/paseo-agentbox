@@ -30,7 +30,7 @@ import {
   setupReport,
   type SetupLine,
 } from "../shared/setup-checklist";
-import { agentToolsConfig, groupNames, providerFacts } from "../server/setup-facts";
+import { groupNames, providerFacts } from "../server/setup-facts";
 import { podmanInfo } from "../server/podman-boxes";
 import { propertyOptions } from "./property";
 import { ROOT } from "./sources";
@@ -462,28 +462,6 @@ test("a provider Paseo cannot start (status unavailable: its program is not inst
   );
   const config = { globalOff: false, providersOff: ["claude", "pi", "opencode"] };
   assert.equal((await agentToolsLine(config, facts)).light, "green");
-});
-
-test("Paseo's agent tools from its daemon config: the global switch, the older MCP switches without it, and each provider's", async () => {
-  assert.deepEqual(agentToolsConfig({ tools: { enabled: false } }), { globalOff: true, providersOff: [] });
-  assert.deepEqual(agentToolsConfig({ tools: { enabled: true }, mcp: { injectIntoAgents: false } }), {
-    globalOff: false,
-    providersOff: [],
-  });
-  assert.deepEqual(agentToolsConfig({ mcp: { injectIntoAgents: false } }), { globalOff: true, providersOff: [] });
-  assert.deepEqual(agentToolsConfig({ mcp: { enabled: false, injectIntoAgents: true } }), {
-    globalOff: true,
-    providersOff: [],
-  });
-  assert.deepEqual(
-    agentToolsConfig({
-      mcp: { injectIntoAgents: true },
-      providers: { claude: { paseoTools: { enabled: false } }, codex: { paseoTools: {} }, pi: {} },
-    }),
-    { globalOff: false, providersOff: ["claude"] },
-  );
-  assert.equal(agentToolsConfig(null), null);
-  assert.equal(agentToolsConfig("config"), null);
 });
 
 test("podman info: rootless and the version, null for any other output", async () => {

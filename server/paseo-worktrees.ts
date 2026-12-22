@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { parseConfig, worktreesRoot } from "../shared/paseo-config.mjs";
 
 /*
  * Where Paseo puts the worktrees of a project (S5 16): `<base>/<hash>`, as `getPaseoWorktreesRoot` in
@@ -32,24 +33,11 @@ function expandHome(daemonEnv: NodeJS.ProcessEnv, path: string): string {
  * text is not a JSON object, as Paseo would not start with it. Pure.
  */
 export function worktreesBase(daemonEnv: NodeJS.ProcessEnv, configText: string | null): string | null {
-  const paseoHome = resolve(paseoHomeOf(daemonEnv));
-  let configured: unknown;
-  if (configText !== null) {
-    let config: unknown;
-    try {
-      // Paseo drops a leading byte order mark before it parses (`persisted-config.js`).
-      config = JSON.parse(configText.replace(/^\uFEFF/, ""));
-    } catch {
-      return null;
-    }
-    if (config === null || typeof config !== "object" || Array.isArray(config)) return null;
-    const worktrees = (config as { worktrees?: unknown }).worktrees;
-    if (worktrees !== null && typeof worktrees === "object") configured = (worktrees as { root?: unknown }).root;
-  }
-  const root = typeof configured === "string" ? configured.trim() : "";
-  if (root === "") return join(paseoHome, "worktrees");
-  const expanded = expandHome(daemonEnv, root);
-  return isAbsolute(expanded) ? resolve(expanded) : resolve(paseoHome, expanded);
+  const paseoHome = paseoHomeOf(daemonEnv);
+  const config = configText === null ? {} : parseConfig(configText);
+  if (config === null) return null;
+  const home = daemonEnv.HOME || homedir();
+  return worktreesRoot(config, { paseoHome, home, resolve }) ?? join(paseoHome, "worktrees");
 }
 
 /** Paseo's folder name for the worktrees of the repository root `repoRoot` (`deriveShortAlphanumericHash`). Pure. */
