@@ -73,7 +73,8 @@ from that box's record, links resolved), and a worktrees folder that meets anoth
 or set up again never writes into another box's project, whose `.git/config` and hooks that box and its Git run
 (invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is deleted or
 set up again. The home and port a *Delete Box* without data keeps come back only to the project they were made for
-(its folder from the kept record, links resolved): *Create Box* for another project whose folder ends in the same
+(its folder from the kept record, links resolved; a kept home without a readable record goes to none): *Create Box*
+for another project whose folder ends in the same
 name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant B29).
 *Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's record
 names; a box whose worktrees folder alone lies in the other box's project folder is set up again without mounting it,

@@ -179,8 +179,8 @@ sentence; the setup checklist does not check pasta.
   the box is called like the project's last folder. *New Box…* with a name of your own is refused here ("Here a box is
   made only for a project"): add the folder as a project in Paseo first. A project folder reached through a link,
   one whose last folder is not the box name, or one whose path holds `:` or `,` fails as *no project folder*. When a
-  box of the same name was deleted without its files and chats for another project, *Create Box* fails and hands
-  none of them over (invariant B29). What it sets up, once, as agentbox does:
+  box of the same name was deleted without its files and chats for another project, *Create Box* fails as *another project's box
+  data* and hands none of them over (invariant B29). What it sets up, once, as agentbox does:
   - **Folders.** The box image has to be built first; without it nothing changes and the job ends refused. The
     project folder may not be your home, Paseo's home or the plugin's data folder, nor lie above one, nor inside
     Paseo's home, the data folder or a hidden folder of your home (`~/.config`, `~/.claude`, …), links resolved;

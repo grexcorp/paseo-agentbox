@@ -523,14 +523,15 @@ folder's last part is not the box name, that is reached through a link, is no fo
 character, or that (links resolved, the own folders too) is the daemon user's home, Paseo's home or the plugin's data
 folder or lies above one, lies inside Paseo's home or the data folder, or lies in a hidden folder directly in the
 home, or that is, holds or lies in a folder another box mounts writable (the project folder or worktrees folder of
-any other record `boxes/<name>/box.json`, its links resolved), fails as `no project folder` with nothing run. A record
-`boxes/<name>/box.json` that a *Delete Box* without data kept for another project folder (links resolved on both
-sides) ends the job `failed` as `another project's box data` with nothing run, made, changed or removed: the kept home
-and port come back only to their own project, never to another project whose folder ends in the same name. That
+any other record `boxes/<name>/box.json`, its links resolved), fails as `no project folder` with nothing run. That
 check runs once more on the one chain that writes records, together with the record's write (at *Set Up Again*
 together with writing the new worktrees folder into the record before the old box goes), so no two boxes made or
 set up again at once take folders one inside the other; a worktrees folder that meets another box's folder there is
-not mounted, with the same log line. Then, in this order: exactly `image exists <image>` (a missing image ends the
+not mounted, with the same log line. A record `boxes/<name>/box.json` that a *Delete Box* without data kept
+for another project folder (links resolved on both sides), and a kept home with no readable record naming the
+project's folder, end the job `failed` as `another project's box data` with nothing run, made, changed or removed:
+the kept home and port come back only to their own project, never to another project whose folder ends in the same
+name. Then, in this order: exactly `image exists <image>` (a missing image ends the
 job `refused` before any owner changes), a preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
@@ -643,7 +644,9 @@ Again* runs it from the own image its build made.
 - "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port"
   (`test/built-in-boxes.test.ts`)
 - "B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as
-  another project's box data with nothing run or changed, also in box mode", "B29: the kept home comes back to its own
+  another project's box data with nothing run or changed, also in box mode", "B29: a kept home whose record is
+  unreadable or gone is never handed to a project either: Create Box fails as another project's box data, also in box
+  mode", "B29: the kept home comes back to its own
   project also when its record names the folder through a link" (`test/built-in-boxes.test.ts`)
 - "B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a
   folder of the user's own stays in place of the history link" (`test/built-in-boxes.test.ts`)

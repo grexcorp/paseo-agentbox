@@ -660,6 +660,29 @@ test("B29: Create Box for another project of the same folder name never takes th
   }
 });
 
+test("B29: a kept home whose record is unreadable or gone is never handed to a project either: Create Box fails as another project's box data, also in box mode", async () => {
+  for (const boxMode of [false, true]) {
+    for (const damage of ["unreadable", "gone"] as const) {
+      const label = `box mode ${boxMode}, record ${damage}`;
+      const w = world(undefined, undefined, boxMode);
+      w.project("web");
+      assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done", label);
+      const secret = join(w.boxHome("web"), ".claude", ".credentials.json");
+      mkdirSync(dirname(secret), { recursive: true });
+      writeFileSync(secret, "a login\n");
+      assert.equal((await w.act({ action: "rm", name: "web" })).state, "done", label);
+      if (damage === "unreadable") writeFileSync(w.record("web"), "{not json");
+      else rmSync(w.record("web"));
+      w.podmanRuns();
+
+      const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+      assert.deepEqual([job.state, job.reason], ["failed", OTHER_PROJECTS_DATA], label);
+      assert.deepEqual(w.podmanRuns(), [], label);
+      assert.equal(readFileSync(secret, "utf8"), "a login\n", label);
+    }
+  }
+});
+
 test("B29: the kept home comes back to its own project also when its record names the folder through a link", async () => {
   const w = world();
   const web = w.project("web");
