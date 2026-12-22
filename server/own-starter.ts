@@ -10,15 +10,8 @@ import { boxStateFolder, inside, transcriptsInBox, type BuiltInBoxes, type Proje
 import type { DataFolder } from "./data-dir";
 import { LOCK_READER_SOURCE } from "./lock-reader-source";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import {
-  BOX_HOME,
-  BOX_MODE_PODMAN_ENV,
-  BOX_USER,
-  boxHomesFolder,
-  containerName,
-  PODMAN,
-  podmanOwnVariables,
-} from "./podman-boxes";
+import { BOX_MODE_PODMAN_ENV, type HostProfile, podmanVariablesOf } from "./host-profile";
+import { BOX_HOME, BOX_USER, containerName, PODMAN } from "./podman-boxes";
 import { checkProgram, type FileFacts } from "./program-check";
 import { RpcError } from "./stop";
 import { BADGE_VARIABLE } from "./switchboard/keys";
@@ -151,7 +144,7 @@ export interface OwnStarterStart {
   transcripts: string | null;
   /**
    * In box mode: Podman reaches the host user's service over `CONTAINER_HOST` and gets `HOME`
-   * (`BOX_MODE_PODMAN_ENV`, `podmanOwnVariables`).
+   * (`BOX_MODE_PODMAN_ENV`, the host profile's `podmanVariables`).
    */
   containerHost: boolean;
 }
@@ -476,6 +469,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   podman: logLine`Agentbox: Podman did not pass the check, so nothing starts. The daemon log says why.`,
   account: logLine`Agentbox: the Claude account name is not one the plugin takes, so nothing starts.`,
   failed: logLine`Agentbox: the box start could not be prepared, so nothing starts. The daemon log says why.`,
+  boxMode: logLine`Agentbox: box mode runs without a box homes' folder, so nothing starts. The daemon log says why.`,
 });
 
 /** One start the own starter is prepared for: its working folder and how to find its project. */
@@ -496,7 +490,10 @@ export type FinishWrap = ((env: Readonly<Record<string, string>>) => PluginLaunc
 
 export interface OwnStarterOptions {
   data: DataFolder;
+  /** The daemon's environment, for its PATH and the badge a start would find there. */
   daemonEnv: NodeJS.ProcessEnv;
+  /** The host profile: box mode, also one the plugin refuses, and what Podman gets there. */
+  profile: HostProfile;
   boxes: Pick<BuiltInBoxes, "recordOf" | "worktreesFolder" | "linkHistory" | "checkAttachments">;
   /** Starts the creation of a missing box, or joins the one under way (`BoxActions.ensure`). */
   create: BoxActions["ensure"];
@@ -565,11 +562,12 @@ export class OwnStarter {
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
    */
   async prepare(hook: string, start: BuiltInStart): Promise<FinishWrap> {
-    const { data, daemonEnv, boxes, log } = this.options;
+    const { data, daemonEnv, profile, boxes, log } = this.options;
     const refuse = (sentence: LogText, why: LogText): never => {
       log(logLine`${outside(hook)}: nothing starts in a built-in box: ${why}`);
       throw new RpcError(sentence);
     };
+    if (profile.kind === "refused") return refuse(BUILT_IN_REFUSED.boxMode, outside(profile.reason));
     const project = await start.project();
     const folder = project?.rootPath ?? null;
     let box: string = NO_BOX;
@@ -645,9 +643,8 @@ export class OwnStarter {
       state,
       workdir,
       // In box mode the daemon owns the transcripts: nothing to open for it; the neutral box keeps none for Paseo.
-      transcripts:
-        boxHomesFolder(daemonEnv) === null && folder !== null ? transcriptsInBox(inWorktree ? workdir : folder) : null,
-      containerHost: podmanOwnVariables(daemonEnv).includes("CONTAINER_HOST"),
+      transcripts: profile.kind === "host" && folder !== null ? transcriptsInBox(inWorktree ? workdir : folder) : null,
+      containerHost: podmanVariablesOf(profile).length > 0,
     };
     const finish = (env: Readonly<Record<string, string>>) => {
       const names = wrapEnvNames(env, daemonEnv);

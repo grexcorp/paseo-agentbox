@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { profileOf } from "./harness";
 import assert from "node:assert/strict";
 import {
   chmodSync,
@@ -54,12 +55,15 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "secret-value",
     };
-    const result = await new BoxCommand({ daemonEnv, lifetime: new Lifetime() }).run(BOX_LIST_ARGV, {
-      timeoutMs: 10_000,
-      maxBytes: 1 << 20,
-      whenOver: "fail",
-      stderr: false,
-    });
+    const result = await new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() }).run(
+      BOX_LIST_ARGV,
+      {
+        timeoutMs: 10_000,
+        maxBytes: 1 << 20,
+        whenOver: "fail",
+        stderr: false,
+      },
+    );
     assert.deepEqual(result, { ok: true, code: 0, stdout: "[]", stderr: "" });
     const [seen] = readFileSync(join(dir, "podman-runs"), "utf8")
       .split("\n")
@@ -132,7 +136,11 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       const pidFile = join(dir, "helper.pid");
       programWithHelper(join(dir, "podman"), pidFile);
       try {
-        const box = new BoxCommand({ daemonEnv: { PATH: `${dir}:/usr/bin:/bin` }, lifetime: new Lifetime() });
+        const box = new BoxCommand({
+          daemonEnv: { PATH: `${dir}:/usr/bin:/bin` },
+          profile: profileOf({ PATH: `${dir}:/usr/bin:/bin` }),
+          lifetime: new Lifetime(),
+        });
         const run = box.run(BOX_LIST_ARGV, {
           timeoutMs: limitMs(end),
           maxBytes: 1 << 20,
@@ -214,14 +222,19 @@ test("B26: a stop that begins while the program check runs starts nothing: Podma
   const limits = { timeoutMs: 10_000, maxBytes: 1 << 20, whenOver: "fail", stderr: false } as const;
   // How long a whole run takes now, its check and its start included: the time a start would have had to note itself.
   const started = Date.now();
-  const measured = await new BoxCommand({ daemonEnv: { PATH: `${dir}:/usr/bin:/bin` }, lifetime: new Lifetime() }).run(
-    BOX_LIST_ARGV,
-    limits,
-  );
+  const measured = await new BoxCommand({
+    daemonEnv: { PATH: `${dir}:/usr/bin:/bin` },
+    profile: profileOf({ PATH: `${dir}:/usr/bin:/bin` }),
+    lifetime: new Lifetime(),
+  }).run(BOX_LIST_ARGV, limits);
   const runMs = Date.now() - started;
   assert.equal(measured.ok && measured.code, 0, "a run without a stop starts the program");
   assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n");
-  const box = new BoxCommand({ daemonEnv: { PATH: `${dir}:/usr/bin:/bin` }, lifetime: new Lifetime() });
+  const box = new BoxCommand({
+    daemonEnv: { PATH: `${dir}:/usr/bin:/bin` },
+    profile: profileOf({ PATH: `${dir}:/usr/bin:/bin` }),
+    lifetime: new Lifetime(),
+  });
   const run = box.run(BOX_LIST_ARGV, limits);
   // The check reads the disk asynchronously: it is under way now, and the stop begins before it answers.
   box.stop();
@@ -327,7 +340,11 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
   const limitMs = 5000;
   const runners = {
     Podman: (lifetime: Lifetime, program: string) =>
-      new BoxCommand({ daemonEnv: { PATH: `${dirname(program)}:/usr/bin:/bin` }, lifetime })
+      new BoxCommand({
+        daemonEnv: { PATH: `${dirname(program)}:/usr/bin:/bin` },
+        profile: profileOf({ PATH: `${dirname(program)}:/usr/bin:/bin` }),
+        lifetime,
+      })
         .run(BOX_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })
         .then((r) => (r.ok ? "ok" : r.kind)),
     "Paseo's CLI": (lifetime: Lifetime, program: string) =>

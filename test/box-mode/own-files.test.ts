@@ -7,6 +7,7 @@
 // own, put in place of `BOX_IMAGE` in each argv the plugin makes (as seccomp.test.ts does), so the plugin's own build
 // does not run and the tests beside it that borrow `BOX_IMAGE` (own-starter.test.ts) keep theirs. Fails, never
 // skips, without Podman. B95 the same way for a box's project rules (`server/project-rules.ts`). Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
+import { profileOf } from "../harness";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -21,9 +22,9 @@ import { Lifetime } from "../../server/lifetime";
 import { Deadline } from "../../server/deadline";
 import { OwnFiles } from "../../server/own-files";
 import { ProjectRules } from "../../server/project-rules";
+import { hostProfile } from "../../server/host-profile";
 import {
   BOX_USER,
-  caCopyFolder,
   containerName,
   podmanChownArgv,
   podmanCopyArgv,
@@ -105,7 +106,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
     AGENTBOX_BOX_CONTAINERFILE: join(etc, "Containerfile"),
     AGENTBOX_BOX_CLAUDE_SETTINGS: join(etc, "managed-settings.json"),
   };
-  const real = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const real = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
   // The plugin's argv, with the stand-in in place of the image of this plugin version.
   const command: Pick<BoxCommand, "podman"> = {
     podman: (argv, limits) =>
@@ -115,7 +116,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
       ),
   };
   const dataDir = join(base, "data");
-  const own = new OwnFiles({ command, daemonEnv, dataDir });
+  const own = new OwnFiles({ command, daemonEnv, profile: profileOf(daemonEnv), dataDir });
 
   // Read through the helper container, as the host user.
   const containerfile = await own.read("containerfile");
@@ -134,7 +135,8 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
   assert.deepEqual(built.ok ? built.code : built, 0, "the own build, --pull=missing on the localhost/ base");
 
   // The settings' copy beside the socket, then the box from the own image with the copy read-only.
-  const copies = caCopyFolder(daemonEnv);
+  const profile = hostProfile(daemonEnv);
+  const copies = profile.kind === "boxMode" ? profile.caCopyFolder : null;
   assert.ok(copies);
   const copied = await command.podman(podmanCopyArgv(copies, RULES_COPY_FILES.claudeSettings, settings.text), LIMITS);
   assert.deepEqual(copied.ok ? copied.code : copied, 0);
@@ -203,7 +205,7 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
     AGENTBOX_BOX_HOMES: homes,
     AGENTBOX_BOX_PROJECT_RULES: rules,
   };
-  const real = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const real = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
   const command: Pick<BoxCommand, "podman"> = {
     podman: (argv, limits) =>
       real.podman(
@@ -212,9 +214,10 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
       ),
   };
   const dataDir = join(base, "data-b95");
-  const copies = caCopyFolder(daemonEnv);
+  const profile = hostProfile(daemonEnv);
+  const copies = profile.kind === "boxMode" ? profile.caCopyFolder : null;
   assert.ok(copies);
-  const projectRules = new ProjectRules({ command, daemonEnv, dataDir });
+  const projectRules = new ProjectRules({ command, daemonEnv, profile: profileOf(daemonEnv), dataDir });
 
   const taken = await projectRules.read("taken", Deadline.start(120_000), copies);
   assert.ok(!taken.ok, JSON.stringify(taken));

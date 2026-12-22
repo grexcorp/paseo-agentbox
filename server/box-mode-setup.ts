@@ -1,21 +1,14 @@
-import { PROJECT_RULES_VARIABLE } from "./project-rules";
 import { readFile, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
-import { OWN_FILES } from "./own-files";
+import type { HostProfile, NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { boxHomesFolder, DATA_ROOTS_VAR, mountable, PREVIEW_BASE_VAR, previewBaseIn } from "./podman-boxes";
+import { mountable } from "./podman-boxes";
 import { checkProgram } from "./program-check";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
-import {
-  BOX_MODE_BOX_HOMES_VAR,
-  BOX_MODE_PROVIDERS,
-  BOX_MODE_ROOTS_VAR,
-  BOX_MODE_SETUP_UNIT,
-  SERVICE_NAME,
-} from "../shared/setup-checklist";
+import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SERVICE_NAME } from "../shared/setup-checklist";
 import type { BoxModeFacts, BoxModeMissing, KernelFacts, SetupUnitState } from "./setup-checklist";
 import type { PaseoCalls } from "./stop";
 
@@ -69,7 +62,10 @@ export function daemonUnit(cgroup: string): string | null {
 
 /** What the setup's argv is made of, besides the daemon's environment. */
 export interface PlanFacts {
+  /** The daemon's environment, for its PATH, `XDG_RUNTIME_DIR` and Paseo's home. */
   daemonEnv: NodeJS.ProcessEnv;
+  /** The host profile, with what the admin wrote for box mode and the boxes' settings. */
+  profile: HostProfile;
   /** The plugin's folder as Paseo loaded it, with `box-mode/setup.sh` in it; null when not. */
   pluginFolder: string | null;
   /** `paseo` as found on the daemon's PATH; null when not. */
@@ -80,66 +76,68 @@ export interface PlanFacts {
   systemdRun: boolean;
 }
 
-/** An absolute path from the daemon's variable `name`, or null when it is not set or not absolute. */
-function absolute(daemonEnv: NodeJS.ProcessEnv, name: string): string | null {
-  const value = daemonEnv[name];
+/** `value` when it is an absolute path, else null. */
+function absolute(value: string | null | undefined): string | null {
   return value && isAbsolute(value) ? value : null;
 }
 
-/** The setup's own-file arguments, each with the daemon variable that names its path. */
-const FILE_ARGS: readonly (readonly [variable: string, arg: string])[] = Object.freeze([
-  [OWN_FILES.containerfile.variable, "--box-containerfile"],
-  [OWN_FILES.claudeSettings.variable, "--box-claude-settings"],
-  [OWN_FILES.codexRequirements.variable, "--box-codex-requirements"],
-  // The admin's folder of rules per box (`server/project-rules.ts`), as the own files.
-  [PROJECT_RULES_VARIABLE, "--box-project-rules"],
-]);
+/** The setup's own-file arguments, each with the setting of the host profile that names its path. */
+function fileArgs(profile: HostProfile): readonly (readonly [setting: NamedPath, arg: string])[] {
+  const { ownFiles, projectRules } = profile.settings;
+  return [
+    [ownFiles.containerfile, "--box-containerfile"],
+    [ownFiles.claudeSettings, "--box-claude-settings"],
+    [ownFiles.codexRequirements, "--box-codex-requirements"],
+    // The admin's folder of rules per box (`server/project-rules.ts`), as the own files.
+    [projectRules, "--box-project-rules"],
+  ];
+}
 
 /**
- * `systemd-run`'s argv for `setup.sh on` on this host, or the first value that is missing. Pure. The data roots are
- * `BOX_MODE_ROOTS_VAR`'s, `:`-separated, with the box homes' folder among them; the own files, the rules per box and the
- * preview base are passed on when the daemon names them, and one named with a value box mode does not take is missing.
+ * `systemd-run`'s argv for `setup.sh on` on this host, or the first value that is missing. Pure. The data roots are the
+ * host profile's `setup.roots`, `:`-separated, with the box homes' folder among them; the own files, the rules per box
+ * and the preview base are passed on when the daemon names them, and one named with a value box mode does not take is
+ * missing.
  */
 export function setupPlan(
   facts: PlanFacts,
 ): { ok: true; argv: string[]; unit: string } | { ok: false; missing: BoxModeMissing; variable?: string } {
   const env = facts.daemonEnv;
+  const { setup, preview } = facts.profile.settings;
   if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
   if (facts.unit === null) return { ok: false, missing: "unit" };
-  if (!absolute(env, "XDG_RUNTIME_DIR")) return { ok: false, missing: "runtimeDir" };
+  if (!absolute(env.XDG_RUNTIME_DIR)) return { ok: false, missing: "runtimeDir" };
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
-  const roots = (env[BOX_MODE_ROOTS_VAR] ?? "").split(":").filter((root) => root !== "");
+  const roots = (setup.roots ?? "").split(":").filter((root) => root !== "");
   if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
-  const boxHomes = absolute(env, BOX_MODE_BOX_HOMES_VAR);
+  const boxHomes = absolute(setup.boxHomes);
   if (boxHomes === null) return { ok: false, missing: "boxHomes" };
   // A value the daemon names but box mode does not take stops the setup instead of being left out: box mode would run
   // without the admin's file or base, and nothing would say so any more.
-  const base = env[PREVIEW_BASE_VAR];
-  if (previewBaseIn(env).refused) return { ok: false, missing: "previewBase", variable: PREVIEW_BASE_VAR };
+  if (preview.refused) return { ok: false, missing: "previewBase", variable: preview.variable };
   const files: string[] = [];
-  for (const [variable, arg] of FILE_ARGS) {
-    const path = env[variable];
-    if (!path) continue;
+  for (const [{ variable, path }, arg] of fileArgs(facts.profile)) {
+    if (path === null) continue;
     // The check the plugin makes of the same variable outside box mode (`server/own-files.ts`, `server/project-rules.ts`).
     if (!mountable(path)) return { ok: false, missing: "ownFile", variable };
     files.push(arg, path);
   }
 
-  const setup = ["on", "--home", paseoHomeOf(env)];
-  for (const root of roots.includes(boxHomes) ? roots : [...roots, boxHomes]) setup.push("--root", root);
-  setup.push("--box-homes", boxHomes, "--paseo", facts.paseo, "--old-unit", facts.unit);
-  // The base the daemon's boxes use now (`previewBaseIn`).
-  if (base) setup.push("--preview-base", base);
-  setup.push(...files);
+  const args = ["on", "--home", paseoHomeOf(env)];
+  for (const root of roots.includes(boxHomes) ? roots : [...roots, boxHomes]) args.push("--root", root);
+  args.push("--box-homes", boxHomes, "--paseo", facts.paseo, "--old-unit", facts.unit);
+  // The base the daemon's boxes use now (the host profile's).
+  if (preview.named !== null) args.push("--preview-base", preview.named);
+  args.push(...files);
   // Box mode runs only Claude and Codex (BM33): the setup puts the guard before theirs and turns every other provider
   // off, which the setup checklist says before (`boxModeOff`).
-  for (const id of BOX_MODE_PROVIDERS) setup.push("--provider", id);
+  for (const id of BOX_MODE_PROVIDERS) args.push("--provider", id);
   // No --collect: a failed setup's unit stays, so the line can say so until the next start resets it.
   const argv = ["--user", `--unit=${BOX_MODE_SETUP_UNIT}`, "--quiet"];
   // setup.sh looks for podman, node, systemctl and paseo on its PATH: the daemon's, not the user manager's.
   if (env.PATH) argv.push(`--setenv=PATH=${env.PATH}`);
-  argv.push("--", SETUP_SHELL, join(facts.pluginFolder, SETUP_SCRIPT), ...setup);
+  argv.push("--", SETUP_SHELL, join(facts.pluginFolder, SETUP_SCRIPT), ...args);
   return { ok: true, argv, unit: facts.unit };
 }
 
@@ -156,7 +154,10 @@ export function setprivVersion(output: string): string | null {
 }
 
 export interface BoxModeSetupOptions {
+  /** The daemon's environment, for its PATH, `XDG_RUNTIME_DIR` and Paseo's home. */
   daemonEnv: NodeJS.ProcessEnv;
+  /** The host profile: box mode on, and what the setup takes. */
+  profile: HostProfile;
   command: Pick<BoxCommand, "runHost">;
   log: (line: LogText) => void;
   /** The kernel's facts; read from the host by default. */
@@ -169,13 +170,9 @@ export interface BoxModeSetupOptions {
 export class BoxModeSetup {
   constructor(private readonly options: BoxModeSetupOptions) {}
 
-  /**
-   * In box mode: box mode's starter always sets the git wrapper's roots (empty when the box homes' folder is the only
-   * data root) and names the box homes' folder when it has one (`box-mode/paseo-daemon-ns.sh`).
-   */
+  /** In box mode, also one the plugin refuses (the host profile's): the setup is done there, nothing to offer. */
   get on(): boolean {
-    const env = this.options.daemonEnv;
-    return env[DATA_ROOTS_VAR] !== undefined || boxHomesFolder(env) !== null;
+    return this.options.profile.kind !== "host";
   }
 
   /** The line's facts: in box mode nothing more; else the kernel, what the setup would miss, and its unit's state. */
@@ -218,14 +215,14 @@ export class BoxModeSetup {
   }
 
   private async plan(paseo: PaseoCalls) {
-    const { daemonEnv } = this.options;
+    const { daemonEnv, profile } = this.options;
     const [pluginFolder, paseoPath, unit, systemdRun] = await Promise.all([
       this.pluginFolder(paseo),
       onPath("paseo", daemonEnv),
       this.ownUnit(),
       onPath("systemd-run", daemonEnv).then((found) => found !== null),
     ]);
-    return setupPlan({ daemonEnv, pluginFolder, paseo: paseoPath, unit, systemdRun });
+    return setupPlan({ daemonEnv, profile, pluginFolder, paseo: paseoPath, unit, systemdRun });
   }
 
   /** The folder Paseo loaded this plugin from (its config's `plugins`), when it holds the setup; else null. */

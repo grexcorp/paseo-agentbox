@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { profileOf } from "./harness";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -33,7 +34,11 @@ function psDir(behavior: string): string {
 
 function source(dir: string, timeoutMs?: number) {
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv: { PATH, XDG_RUNTIME_DIR: dir }, lifetime: new Lifetime() });
+  const command = new BoxCommand({
+    daemonEnv: { PATH, XDG_RUNTIME_DIR: dir },
+    profile: profileOf({ PATH, XDG_RUNTIME_DIR: dir }),
+    lifetime: new Lifetime(),
+  });
   const boxes = new BoxSource({ command, log: (m) => logs.push(m), ...(timeoutMs ? { timeoutMs } : {}) });
   return { boxes, command, logs };
 }
@@ -165,7 +170,11 @@ test("B7: box reads asked during a run share the next run, never one that began 
   let clock = 1_000_000;
   const logs: string[] = [];
   const boxes = new BoxSource({
-    command: new BoxCommand({ daemonEnv: { PATH, XDG_RUNTIME_DIR: dir }, lifetime: new Lifetime() }),
+    command: new BoxCommand({
+      daemonEnv: { PATH, XDG_RUNTIME_DIR: dir },
+      profile: profileOf({ PATH, XDG_RUNTIME_DIR: dir }),
+      lifetime: new Lifetime(),
+    }),
     log: (m) => logs.push(m),
     now: () => clock++,
   });

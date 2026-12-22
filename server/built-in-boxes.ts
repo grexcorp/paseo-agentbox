@@ -28,17 +28,14 @@ import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from ".
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
+import { BOX_HOMES_NOT_USABLE, boxHomesOf, dataRootsOf, type HostProfile } from "./host-profile";
 import { OWN_FILES, OwnFiles } from "./own-files";
-import { PROJECT_RULES_VARIABLE, ProjectRules } from "./project-rules";
+import { ProjectRules } from "./project-rules";
 import {
   BOX_HOME,
-  BOX_HOMES_VAR,
-  boxHomesFolder,
   CA_COPY_FILE,
-  caCopyFolder,
   podmanCopyArgv,
   RULES_COPY_FILES,
-  dataRoots,
   mountable,
   podmanCaCopyArgv,
   podmanChownArgv,
@@ -48,30 +45,31 @@ import {
   podmanRightsArgv,
   podmanRmArgv,
   podmanRunArgv,
-  previewBaseIn,
   type PodmanArgv,
   type ReadOnlyMount,
 } from "./podman-boxes";
 
 /*
- * Creating and deleting a box in built-in mode (spec S5, "What `agentbox` sets up when creating a box"; invariant
- * B29), as the steps of one job of `server/box-actions.ts`. A box is made only for a Paseo project, named by its id:
- * its folder is that project's folder, never one the plugin makes, and deleting a box with its data never touches it.
- * What the plugin keeps per box lies in `boxes/<name>/` of its data folder: the box's home (`home/`) and a record
+ * Creating and deleting a box in built-in mode (spec S5, "What `agentbox` sets up when creating a box"; invariant B29),
+ * as the steps of one job of `server/box-actions.ts`. A box is made only for a Paseo project, named by its id: its
+ * folder is that project's folder, never one the plugin makes, and deleting a box with its data never touches it. What
+ * the plugin keeps per box lies in `boxes/<name>/` of its data folder: the box's home (`home/`) and a record
  * (`box.json`: the preview port and the project folder), so *Set Up Again* keeps the port and *Delete Box* with data
- * frees it and removes every history link into the box's home. Owners change once, when the box is made (`podman unshare chown`): the home
- * and the project folder each only while it is the daemon user's, and only after the image check; after that the
- * plugin changes no owner and no rights there. The rights the daemon user reads the history through the box sets itself.
+ * frees it and removes every history link into the box's home. Owners change once, when the box is made (`podman
+ * unshare chown`): the home and the project folder each only while it is the daemon user's, and only after the image
+ * check; after that the plugin changes no owner and no rights there. The rights the daemon user reads the history
+ * through the box sets itself.
  *
- * Box mode (`boxHomesFolder`; docs/setup.md, "Box mode: built-in boxes") differs where the daemon runs as the boxes'
- * user and reaches Podman only over its socket, where `podman unshare` does not work: the home lies in the box homes'
- * folder box mode's starter names (a data root, mounted without following links, outside Paseo's home), and the
- * daemon makes it and removes it itself, as the owner of what the box writes; no owner changes and no rights step are
- * needed. The project folder must lie in a data root. Of Paseo's home a box mounts only Paseo's two attachment folders,
- * read-only, mode 0300, without a list (server/attachment-folders.ts; the owner's exception to spec PN, point 2), and
- * the CA only as the host user's copy (`caCopyFolder`), made anew at each creation and *Set Up Again*. The folders'
- * identities as the box mounts them stand in `ATTACHMENTS_FILE`; before each start they are checked again
- * (`checkAttachments`), and a box that mounts a folder Paseo has since made anew shows in the tab (`attachmentsOld`).
+ * Box mode (the host profile, `server/host-profile.ts`; docs/setup.md, "Box mode: built-in boxes") differs where the
+ * daemon runs as the boxes' user and reaches Podman only over its socket, where `podman unshare` does not work: the
+ * home lies in the box homes' folder box mode's starter names (a data root, mounted without following links, outside
+ * Paseo's home), and the daemon makes it and removes it itself, as the owner of what the box writes; no owner changes
+ * and no rights step are needed. The project folder must lie in a data root. Of Paseo's home a box mounts only Paseo's
+ * two attachment folders, read-only, mode 0300, without a list (server/attachment-folders.ts; the owner's exception to
+ * spec PN, point 2), and the CA only as the host user's copy (the profile's `caCopyFolder`), made anew at each creation
+ * and *Set Up Again*. The folders' identities as the box mounts them stand in `ATTACHMENTS_FILE`; before each start
+ * they are checked again (`checkAttachments`), and a box that mounts a folder Paseo has since made anew shows in the
+ * tab (`attachmentsOld`).
  *
  * A box with a project also mounts Paseo's worktrees folder of that project on itself (S5 16, `worktreesFolder`), made
  * when it is not there, so worktree setup and teardown, agents and terminals in a worktree run in the box; the own
@@ -104,7 +102,10 @@ export interface BuiltInBoxesOptions {
   data: DataFolder;
   /** The image line's build, which *Set Up Again* runs first or joins, and the image a new box starts from. */
   image: Pick<BoxImage, "fresh" | "target">;
+  /** The daemon's environment, for its user's home and Paseo's. */
   daemonEnv: NodeJS.ProcessEnv;
+  /** The host profile: box mode with its folders, and the boxes' settings. */
+  profile: HostProfile;
   /** The CA file launches get now (the setting, else the one fetched from the proxy), or "" for none. */
   caFile: () => Promise<string>;
   log: (text: LogText) => void;
@@ -204,10 +205,16 @@ export class BuiltInBoxes {
   constructor(private readonly options: BuiltInBoxesOptions) {
     this.own =
       options.own ??
-      new OwnFiles({ command: options.command, daemonEnv: options.daemonEnv, dataDir: options.data.dir });
+      new OwnFiles({
+        command: options.command,
+        daemonEnv: options.daemonEnv,
+        profile: options.profile,
+        dataDir: options.data.dir,
+      });
     this.projectRules = new ProjectRules({
       command: options.command,
       daemonEnv: options.daemonEnv,
+      profile: options.profile,
       dataDir: options.data.dir,
     });
   }
@@ -217,18 +224,18 @@ export class BuiltInBoxes {
   }
 
   private homePath(name: string): string {
-    const homes = boxHomesFolder(this.options.daemonEnv);
+    const homes = boxHomesOf(this.options.profile);
     return homes === null ? join(boxStateFolder(this.options.data, name), "home") : join(homes, name);
   }
 
-  /** The base of a new box's `PREVIEW_URL`, from the daemon's environment (`previewBaseIn`). */
+  /** The base of a new box's `PREVIEW_URL`, the host profile's. */
   private previewBase(): PreviewBase {
-    return previewBaseIn(this.options.daemonEnv).base;
+    return this.options.profile.settings.preview.base;
   }
 
-  /** Whether the daemon runs in box mode. */
+  /** Whether the daemon runs in box mode, also one the plugin refuses (`boxHomesProblem` then stops every creation). */
   private get boxMode(): boolean {
-    return boxHomesFolder(this.options.daemonEnv) !== null;
+    return this.options.profile.kind !== "host";
   }
 
   /**
@@ -237,28 +244,31 @@ export class BuiltInBoxes {
    * names the box homes' folder as a data root of its own, left out of `dataRoots`), nor in or above one.
    */
   private async boxHomesUsable(): Promise<boolean> {
-    const homes = boxHomesFolder(this.options.daemonEnv);
+    const homes = boxHomesOf(this.options.profile);
     if (homes === null || !mountable(homes)) return false;
     try {
       if (!(await lstat(homes)).isDirectory() || (await realpath(homes)) !== homes) return false;
     } catch {
       return false;
     }
-    for (const other of [...(await this.ownFolders()), ...dataRoots(this.options.daemonEnv)]) {
+    for (const other of [...(await this.ownFolders()), ...dataRootsOf(this.options.profile)]) {
       if (other === homes || inside(other, homes) || inside(homes, other)) return false;
     }
     return true;
   }
 
-  /** In box mode, why the box homes' folder holds no homes, for the log; null when it may, and outside box mode. */
+  /**
+   * In box mode, why the box homes' folder holds no homes, for the log: box mode the plugin refuses with its sentence;
+   * null when it may, and outside box mode.
+   */
   private async boxHomesProblem(): Promise<RunResult | null> {
-    if (!this.boxMode || (await this.boxHomesUsable())) return null;
+    const { profile } = this.options;
+    if (profile.kind === "refused") return { ok: false, kind: "cannotStart", reason: outside(profile.reason) };
+    if (profile.kind === "host" || (await this.boxHomesUsable())) return null;
     return {
       ok: false,
       kind: "cannotStart",
-      reason: outside(
-        `${BOX_HOMES_VAR} names no folder for the box homes: see docs/setup.md, "Box mode: built-in boxes"`,
-      ),
+      reason: outside(BOX_HOMES_NOT_USABLE),
     };
   }
 
@@ -295,9 +305,9 @@ export class BuiltInBoxes {
     // As for a project folder: nothing in a hidden folder directly in the home, but in Paseo's home (its default).
     if (inside(folder, home) && folder.slice(home.length + 1).startsWith(".") && !inside(folder, paseoHome))
       return { why: "it lies in a hidden folder of the daemon user's home" };
-    const homes = boxHomesFolder(this.options.daemonEnv);
+    const homes = boxHomesOf(this.options.profile);
     if (homes !== null) {
-      if (!dataRoots(this.options.daemonEnv).some((root) => inside(folder, root)))
+      if (!dataRootsOf(this.options.profile).some((root) => inside(folder, root)))
         return { why: "it lies in no data root" };
       if (inside(folder, paseoHome)) return { why: "it lies in Paseo's home" };
       if (folder === homes || inside(folder, homes) || inside(homes, folder))
@@ -337,10 +347,10 @@ export class BuiltInBoxes {
    */
   private async mayHold(project: string): Promise<boolean> {
     const [home = "", ...closed] = await this.ownFolders();
-    const homes = boxHomesFolder(this.options.daemonEnv);
+    const homes = boxHomesOf(this.options.profile);
     if (homes !== null) {
       // Box mode: only in a data root, never in the box homes' folder (another box's home).
-      if (!dataRoots(this.options.daemonEnv).some((root) => inside(project, root))) return false;
+      if (!dataRootsOf(this.options.profile).some((root) => inside(project, root))) return false;
       closed.push(homes);
     }
     for (const own of [home, ...closed]) if (own === project || inside(own, project)) return false;
@@ -926,12 +936,12 @@ export class BuiltInBoxes {
 
   /**
    * The proxy's CA, read-only on the path the launches name, when they get one and it is a file. In box mode the box
-   * mounts the host user's copy (`caCopyFolder`) instead, which a helper container writes now; a CA file where a box
-   * can write (a data root, the box homes) is neither copied nor mounted. Ends with the mounts, or with the helper's
-   * step when it did not end 0. Never throws.
+   * mounts the host user's copy (the profile's `caCopyFolder`) instead, which a helper container writes now; a CA file
+   * where a box can write (a data root, the box homes) is neither copied nor mounted. Ends with the mounts, or with the
+   * helper's step when it did not end 0. Never throws.
    */
   private async ca(left: Deadline): Promise<ReadOnlyMount[] | RunResult> {
-    const { daemonEnv, log } = this.options;
+    const { profile, log } = this.options;
     const file = await this.options.caFile().catch(() => "");
     if (file === "") return [];
     if (!this.boxMode) {
@@ -944,7 +954,7 @@ export class BuiltInBoxes {
       return [];
     }
     // Where it really lies is checked first, and only that file is read, following no link.
-    const writable = await Promise.all([boxHomesFolder(daemonEnv) ?? "/", ...dataRoots(daemonEnv)].map(real));
+    const writable = await Promise.all([boxHomesOf(profile) ?? "/", ...dataRootsOf(profile)].map(real));
     const where = await real(file);
     if (writable.some((folder) => inside(where, folder))) {
       log(logLine`box new: the proxy's CA file lies where a box can write, the box gets none in box mode`);
@@ -966,15 +976,15 @@ export class BuiltInBoxes {
   }
 
   /**
-   * In box mode, the folder of the copies (`caCopyFolder`) when it may hold them: with the links above it resolved,
-   * neither Paseo's home nor a folder a box writes (a data root, the box homes), nor in one; else null.
+   * In box mode, the folder of the copies (the profile's `caCopyFolder`) when it may hold them: with the links above it
+   * resolved, neither Paseo's home nor a folder a box writes (a data root, the box homes), nor in one; else null.
    */
   private async copyFolder(): Promise<string | null> {
-    const { daemonEnv } = this.options;
-    const folder = caCopyFolder(daemonEnv);
+    const { profile } = this.options;
+    const folder = profile.kind === "boxMode" ? profile.caCopyFolder : null;
     if (folder === null) return null;
     const copyFolder = join(await real(dirname(folder)), basename(folder));
-    const writable = await Promise.all([boxHomesFolder(daemonEnv) ?? "/", ...dataRoots(daemonEnv)].map(real));
+    const writable = await Promise.all([boxHomesOf(profile) ?? "/", ...dataRootsOf(profile)].map(real));
     const closed = [await real(this.paseoHome()), ...writable];
     return closed.some((c) => c === copyFolder || inside(copyFolder, c)) ? null : folder;
   }
@@ -1000,7 +1010,8 @@ export class BuiltInBoxes {
     const { log } = this.options;
     const mounts: ReadOnlyMount[] = [];
     for (const file of ["claudeSettings", "codexRequirements"] as const) {
-      const { variable, target } = OWN_FILES[file];
+      const { target } = OWN_FILES[file];
+      const { variable } = this.options.profile.settings.ownFiles[file];
       const read = await this.own.read(file, left);
       if (read === null) continue;
       if (!read.ok) {
@@ -1023,10 +1034,9 @@ export class BuiltInBoxes {
     // The box's own rules after those for every box, which stay (`server/project-rules.ts`).
     const own = await this.projectRules.read(name, left, this.boxMode ? await this.copyFolder() : null);
     if (!own.ok) {
-      log(logLine`box: ${outside(PROJECT_RULES_VARIABLE)} ${outside(own.path)} ${own.detail}`);
-      return (
-        own.run ?? { ok: false, kind: "ownRules", reason: logLine`${outside(PROJECT_RULES_VARIABLE)} is not usable` }
-      );
+      const { variable } = this.options.profile.settings.projectRules;
+      log(logLine`box: ${outside(variable)} ${outside(own.path)} ${own.detail}`);
+      return own.run ?? { ok: false, kind: "ownRules", reason: logLine`${outside(variable)} is not usable` };
     }
     return { mounts: [...mounts, ...own.mounts], preview: own.preview, copy: own.copy };
   }

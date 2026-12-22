@@ -8,7 +8,7 @@
 # Usage: paseo-daemon.sh --home <PASEO_HOME> --root <data root> [--root <data root> ...] --paseo <paseo program>
 #          --podman-socket <socket of the host user's `podman system service`>
 #          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
-#          [--box-homes <the data root the plugin makes its built-in boxes' homes in>]
+#          --box-homes <the data root the plugin makes its built-in boxes' homes in>
 #          [--preview-base <the base of the built-in boxes' preview addresses, AGENTBOX_PREVIEW_BASE of the daemon>]
 #          [--box-containerfile <file>] [--box-claude-settings <file>] [--box-codex-requirements <file>]
 #            (the host's own Containerfile and agent rules for every built-in box, AGENTBOX_BOX_CONTAINERFILE,
@@ -90,33 +90,35 @@ fi
 
 # The box homes' folder (docs/setup.md, "Box mode: built-in boxes"): the plugin makes each built-in box's home there,
 # and the box mounts it. So it is one of the data roots, which paseo-daemon-ns.sh mounts without following links, and
-# lies neither in nor above PASEO_HOME, which no box mounts (the daemon's HOME is PASEO_HOME).
+# lies neither in nor above PASEO_HOME, which no box mounts (the daemon's HOME is PASEO_HOME). Without it box mode
+# would run half: the plugin refuses box mode without it (server/host-profile.ts), so nothing would start in a box.
+if [ "$box_homes_given" -eq 0 ]; then
+  refuse "Box mode needs --box-homes, one of the data roots (--root); nothing was started."
+fi
 if [ "$box_homes_given" -gt 1 ]; then
   refuse "Box mode: --box-homes $box_homes is given more than once; nothing was started."
 fi
-if [ "$box_homes_given" -eq 1 ]; then
-  if ! printf '%s' "$root_list" | grep -Fxq -- "$box_homes"; then
-    refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
-  fi
-  case "${home%/}/" in
-    "${box_homes%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above PASEO_HOME $home, which boxes never mount; nothing was started." ;;
+if ! printf '%s' "$root_list" | grep -Fxq -- "$box_homes"; then
+  refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
+fi
+case "${home%/}/" in
+  "${box_homes%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above PASEO_HOME $home, which boxes never mount; nothing was started." ;;
+esac
+case "${box_homes%/}/" in
+  "${home%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above PASEO_HOME $home, which boxes never mount; nothing was started." ;;
+esac
+# Another data root in or above it would be a box's home, or hold one: a box would mount projects as its home.
+while IFS= read -r root; do
+  [ -n "$root" ] && [ "$root" != "$box_homes" ] || continue
+  case "${root%/}/" in
+    "${box_homes%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above the data root $root; nothing was started." ;;
   esac
   case "${box_homes%/}/" in
-    "${home%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above PASEO_HOME $home, which boxes never mount; nothing was started." ;;
+    "${root%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above the data root $root; nothing was started." ;;
   esac
-  # Another data root in or above it would be a box's home, or hold one: a box would mount projects as its home.
-  while IFS= read -r root; do
-    [ -n "$root" ] && [ "$root" != "$box_homes" ] || continue
-    case "${root%/}/" in
-      "${box_homes%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above the data root $root; nothing was started." ;;
-    esac
-    case "${box_homes%/}/" in
-      "${root%/}"/*) refuse "Box mode: --box-homes $box_homes lies in or above the data root $root; nothing was started." ;;
-    esac
-  done <<ROOTS
+done <<ROOTS
 $root_list
 ROOTS
-fi
 
 # The kernel features, before podman is called (checks.sh).
 kernel_ready "nothing was started"

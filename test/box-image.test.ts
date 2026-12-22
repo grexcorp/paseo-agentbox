@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { profileOf } from "./harness";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +41,7 @@ function runs(dir: string): Array<{ argv: string[]; cwd: string; env: Record<str
 
 function parts(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const command = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
   const dataDir = join(mkdtempSync(join(tmpdir(), "av-image-data-")), "agentbox");
   const data = new DataFolder(dataDir, { land: (write) => write() });
   const image = new BoxImage({ command, data, log: (m) => logs.push(m), timeoutMs });

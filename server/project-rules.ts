@@ -5,8 +5,8 @@ import type { BoxCommand, RunResult } from "./box-command";
 import type { Deadline } from "./deadline";
 import { errorCode, logLine, outside, type LogText } from "./log-text";
 import { closedProblem, jsonObject, OWN_FILE_MAX_BYTES } from "./own-files";
+import type { HostProfile } from "./host-profile";
 import {
-  boxHomesFolder,
   mountable,
   podmanProjectRulesCopyArgv,
   podmanProjectRulesPruneArgv,
@@ -19,7 +19,7 @@ import { checkFolder, checkProgram } from "./program-check";
 
 /*
  * The admin's rules per project for built-in boxes (docs/setup.md, "Built-in boxes: rules per box"; invariant B35):
- * a folder the daemon's environment alone names (`PROJECT_RULES_VARIABLE`; in box mode the starter's argument
+ * a folder the daemon's environment alone names (the host profile's `projectRules`; in box mode the starter's argument
  * `--box-project-rules`), never a setting of the app, which any connected app may change. In it a subfolder per box,
  * named as the box. The box of that name, and no other, gets the parts of its subfolder read-only where its agents read
  * their admin's rules (`PROJECT_RULES_PARTS`), as an addition to the rules for every box (`server/own-files.ts`), which
@@ -30,9 +30,6 @@ import { checkFolder, checkProgram } from "./program-check";
  * (`podmanProjectRulesReadArgv`, `podmanProjectRulesCopyArgv`), and the starter has checked the folder at start.
  */
 
-/** The daemon variable that names the admin's folder of rules per box. */
-export const PROJECT_RULES_VARIABLE = "AGENTBOX_BOX_PROJECT_RULES";
-
 /** The most entries (files and folders, the subfolder itself counted) of one box's subfolder. */
 export const PROJECT_RULES_MAX_ENTRIES = 256;
 /** The most bytes of all files of one box's subfolder. */
@@ -42,11 +39,11 @@ export const PROJECT_RULES_MAX_BYTES = 1024 * 1024;
 export const NO_PREVIEW_FILE = "no-preview";
 
 /**
- * The parts a box's subfolder may hold, each a file or a folder, and where the box gets it read-only. Claude Code merges
- * every `*.json` in `managed-settings.d/` after `managed-settings.json` (the rules for every box) in name order, and
- * reads its admin's `CLAUDE.md`, skills and subagents (`.claude/`) under `/etc/claude-code`; `hooks/` and `bin/` lie
- * there for the settings to name. Codex reads skills of its system layer from `/etc/codex/skills`. `NO_PREVIEW_FILE`
- * is mounted nowhere.
+ * The parts a box's subfolder may hold, each a file or a folder, and where the box gets it read-only. Claude Code
+ * merges every `*.json` in `managed-settings.d/` after `managed-settings.json` (the rules for every box) in name order,
+ * and reads its admin's `CLAUDE.md`, skills and subagents (`.claude/`) under `/etc/claude-code`; `hooks/` and `bin/`
+ * lie there for the settings to name. Codex reads skills of its system layer from `/etc/codex/skills`.
+ * `NO_PREVIEW_FILE` is mounted nowhere.
  */
 export const PROJECT_RULES_PARTS = Object.freeze({
   "managed-settings.json": {
@@ -109,7 +106,10 @@ export type ProjectRulesRead =
 export interface ProjectRulesOptions {
   /** The runner of Podman, for box mode's helper containers. */
   command: Pick<BoxCommand, "podman">;
+  /** The daemon's environment, for Paseo's home. */
   daemonEnv: NodeJS.ProcessEnv;
+  /** The host profile, with the admin's folder and box mode. */
+  profile: HostProfile;
   /** The plugin's data folder, where the admin's folder may not lie. */
   dataDir: string;
 }
@@ -133,13 +133,13 @@ export class ProjectRules {
 
   /** The admin's folder, or null when the daemon names none. */
   root(): string | null {
-    return this.options.daemonEnv[PROJECT_RULES_VARIABLE] || null;
+    return this.options.profile.settings.projectRules.path;
   }
 
   /**
    * What the box `box` gets of its subfolder now: no mounts and its preview when the daemon names no folder or the
-   * folder has no subfolder of that name. In box mode `copyFolder` is the folder of the copies (`caCopyFolder`, checked
-   * by the caller), null when there is none. Never throws.
+   * folder has no subfolder of that name. In box mode `copyFolder` is the folder of the copies (the host profile's
+   * `caCopyFolder`, checked by the caller), null when there is none. Never throws.
    */
   async read(box: string, left: Deadline, copyFolder: string | null): Promise<ProjectRulesRead> {
     const none: ProjectRulesRead = { ok: true, mounts: [], preview: true, copy: null };
@@ -153,8 +153,11 @@ export class ProjectRules {
       run,
     });
     if (folder === null) return fail(outside("is no box name"));
+    // Box mode the plugin refuses reads nothing: no box gets the rules.
+    const { profile } = this.options;
+    if (profile.kind === "refused") return fail(outside(profile.reason));
     if (!mountable(root)) return fail(outside("is not an absolute path a box can mount"));
-    if (boxHomesFolder(this.options.daemonEnv) === null) {
+    if (this.options.profile.kind === "host") {
       const read = await this.readHere(root, box, folder).catch(() => outside("cannot be checked"));
       return typeof read === "string" ? fail(read) : read;
     }
@@ -167,7 +170,7 @@ export class ProjectRules {
    * why it could not, for the log, or null. Never throws.
    */
   async prune(box: string, keep: string | null, left: Deadline, copyFolder: string | null): Promise<LogText | null> {
-    if (this.root() === null || copyFolder === null || boxHomesFolder(this.options.daemonEnv) === null) return null;
+    if (this.root() === null || copyFolder === null || this.options.profile.kind === "host") return null;
     if (left.passed) return logLine`timeout`;
     const run = await this.options.command
       .podman(podmanProjectRulesPruneArgv(box, copyFolder, keep), {
@@ -184,9 +187,9 @@ export class ProjectRules {
 
   /** Outside box mode: the plugin checks the folder and its subfolder itself; the box mounts the parts as they are. */
   private async readHere(root: string, box: string, folder: string): Promise<ProjectRulesRead | LogText> {
-    const { daemonEnv, dataDir } = this.options;
+    const { daemonEnv, profile, dataDir } = this.options;
     if ((await realpath(root).catch(() => null)) !== root) return outside("is not a folder reached without links");
-    const closed = await closedProblem(root, daemonEnv, dataDir);
+    const closed = await closedProblem(root, daemonEnv, profile, dataDir);
     if (closed !== null) return outside(closed);
     const uid = process.getuid?.();
     const top = await checkFolder({ folder: root, uid });
