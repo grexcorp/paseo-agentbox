@@ -6,8 +6,14 @@ import type { Grow } from "./words";
  * scale, `client/type-scale.ts`); paddings, gaps, hairlines and card radii stay.
  */
 
-/** The radius of every rectangular card, tile, notice, stat tile and map card; a project's own card keeps `PROJECT_CARD_RADIUS`. */
+/** The radius of every rectangular card, tile, notice, stat tile and map card. */
 export const CARD_RADIUS = 8;
+
+/** The padding of a row in a card at each side, and the inset of a More panel under it (`Facts`): every tab's lists. */
+export const ROW_PADDING = 16;
+
+/** A row of a list in a card, in Boxes and in Connections alike: that padding at each side, 12 px above and below, at least 56 px high. */
+export const LIST_ROW = { paddingX: ROW_PADDING, paddingY: 12, minHeight: 56 } as const;
 
 /**
  * The radii of the small shapes, each by its name, so no card, tile or notice takes a radius by hand: a state dot (8
@@ -15,9 +21,6 @@ export const CARD_RADIUS = 8;
  * it grows with the text, the radio's dot, a meter's track (6 px high), a service chip, a text field of a dialog.
  */
 export const SMALL_RADIUS = { dot: 4, mark: 9, radio: 8, radioDot: 4, meter: 3, chip: 6, field: 8 } as const;
-
-/** The radius of a project's own card in the list by projects (`PROJECT_CARD`), shaped like a tall pill. */
-export const PROJECT_CARD_RADIUS = { wide: 22, compact: 20 } as const;
 
 /** The radius of a map node (`MAP.node`) at scale 1, half its least height, drawn at `px` of it as it grows with the text. */
 export const MAP_NODE_RADIUS = 18;

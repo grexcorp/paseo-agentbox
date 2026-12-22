@@ -9,6 +9,7 @@ import fc from "fast-check";
 import type { TabProject } from "../client/boxes-view";
 import { connectionsModel, type Inputs } from "../client/connections-model";
 import { connectionsView, moreView } from "../client/connections-list";
+import { START } from "../client/connections-state";
 import { mapView } from "../client/connections-map";
 import { sheetView } from "../client/connections-sheet-view";
 import type { Known } from "../client/known";
@@ -285,7 +286,7 @@ test("one state per route on every surface: for any document, job status, listen
         inputs({ projects: PROJECTS, ...host, messages: read(host.messages) } satisfies Partial<Inputs>),
       );
       assert.deepEqual(new Map(model.routes!.map((r) => [r.key, pill(r.state)])), byKey, "the model");
-      const list = connectionsView(model, { pivot: "routes", search: "", opened: new Set() });
+      const list = connectionsView(model, { ...START, pivot: "routes" });
       assert.equal(list.tiles.find((t) => t.pivot === "routes")!.count, given.length, "the routes tile");
       const rows = list.sections.flatMap((s) => s.rows).filter((r) => r.kind === "route");
       assert.deepEqual(new Map(rows.map((r) => [r.id, pill(r.pill)])), byKey, "the list by routes");

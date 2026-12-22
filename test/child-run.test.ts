@@ -83,13 +83,16 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "s",
     };
-    const result = await new PaseoCli({ lifetime: new Lifetime(), env }).run(scheduleListArgv(), {
-      ...CLI_LIMITS,
-      cliMs: 10_000,
-    });
+    const result = await new PaseoCli({ lifetime: new Lifetime(), profile: hostProfile({}), env }).run(
+      scheduleListArgv(),
+      {
+        ...CLI_LIMITS,
+        cliMs: 10_000,
+      },
+    );
     assert.deepEqual(result, { ok: true, output: { id: "a0000001", status: "deleted" } });
     const seen = JSON.parse(readFileSync(join(home, "seen.json"), "utf8")) as { env: Record<string, string> };
-    assert.deepEqual(seen.env, paseoCliEnv(env));
+    assert.deepEqual(seen.env, paseoCliEnv(env, hostProfile({})));
     assert.deepEqual(seen.env, { PATH: `${bin}:${NODE_PATH}`, HOME: dir, PASEO_HOME: home });
   });
 });
@@ -162,7 +165,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       programWithHelper(join(bin, "paseo"), pidFile);
       try {
         const stop = new Lifetime();
-        const cli = new PaseoCli({ lifetime: stop, env: { PATH: `${bin}:/usr/bin:/bin` } });
+        const cli = new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: { PATH: `${bin}:/usr/bin:/bin` } });
         const run = cli.run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: limitMs(end) });
         await until(() => existsSync(pidFile), "the helper started");
         if (end === "stop") stop.begin();
@@ -276,12 +279,15 @@ test("B26: a stop that begins while the program check runs starts nothing: Paseo
     existsSync(join(dir, "runs")) ? readFileSync(join(dir, "runs"), "utf8").split("\n").length - 1 : 0;
   // How long a whole run takes now, its check and its start included: the time a start would have had to note itself.
   const started = Date.now();
-  const measured = await new PaseoCli({ lifetime: new Lifetime(), env }).run(scheduleListArgv(), CLI_LIMITS);
+  const measured = await new PaseoCli({ lifetime: new Lifetime(), profile: hostProfile({}), env }).run(
+    scheduleListArgv(),
+    CLI_LIMITS,
+  );
   const runMs = Date.now() - started;
   assert.equal(measured.ok, true, "a run without a stop starts the program");
   assert.equal(starts(), 1);
   const stop = new Lifetime();
-  const run = new PaseoCli({ lifetime: stop, env }).run(scheduleListArgv(), CLI_LIMITS);
+  const run = new PaseoCli({ lifetime: stop, profile: hostProfile({}), env }).run(scheduleListArgv(), CLI_LIMITS);
   // The check reads the disk asynchronously: it is under way now, and the stop begins before it answers.
   stop.begin();
   assert.deepEqual(await run, { ok: false, why: { kind: "stopped" } });
@@ -341,7 +347,7 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
         .podman(PODMAN_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })
         .then((r) => (r.ok ? "ok" : r.kind)),
     "Paseo's CLI": (lifetime: Lifetime, program: string) =>
-      new PaseoCli({ lifetime, env: { PATH: `${dirname(program)}:/usr/bin:/bin` } })
+      new PaseoCli({ lifetime, profile: hostProfile({}), env: { PATH: `${dirname(program)}:/usr/bin:/bin` } })
         .run(scheduleListArgv(), { ...CLI_LIMITS, cliMs: limitMs })
         .then((r) => (r.ok ? "ok" : r.why.kind)),
   };
@@ -373,6 +379,7 @@ test("Paseo's CLI runner ends a run whose process runner never answers at the ru
   let killed = 0;
   const cli = new PaseoCli({
     lifetime,
+    profile: hostProfile({}),
     env: {},
     runner: () => ({ result: new Promise(() => undefined), cancel: () => void killed++ }),
   });

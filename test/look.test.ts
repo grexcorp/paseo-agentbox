@@ -13,7 +13,6 @@ import {
   MAP_NODE_RADIUS,
   MORE_LABEL,
   MORE_LINE,
-  PROJECT_CARD_RADIUS,
   SMALL_RADIUS,
 } from "../client/shapes";
 import { textOf, typeScale } from "../client/type-scale";
@@ -63,16 +62,12 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
     (n) => (ts.isIdentifier(n) || ts.isStringLiteralLike(n)) && /^(backgroundColor|surface0)$/.test(n.text),
   );
   assert.deepEqual(fills.map(printed), []);
-  // The label in quiet text; in a column of MORE_LABEL where the card's row has no columns to line up with.
+  // The label in quiet text, in a column of MORE_LABEL in every tab.
   assert.deepEqual(initializers(facts, "quiet").map(printed), ["strongerColors(theme.colors).quietText"]);
   assert.equal(objectOf(initializers(facts, "label")[0]).get("color"), "quiet");
   const labels = jsxIn(facts, "Text").filter((t) => t.children.join() === "{fact.label}");
   assert.ok(
-    labels.some(
-      (t) =>
-        t.attributes.get("style") ===
-        "{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }",
-    ),
+    labels.some((t) => t.attributes.get("style") === "{ ...label, width: moreLabel(scale) }"),
     labels.map((t) => t.attributes.get("style")).join("; "),
   );
   assert.deepEqual(initializers(facts, "scale").map(printed), ["typeScale(theme.fontSize)"]);
@@ -270,7 +265,7 @@ test("L1: the More check finds a More's lines drawn by hand or handed elsewhere"
   const connections = read("connections-screen.tsx");
   const byHand = '<Facts facts={row.more.facts} lines="strong" theme={theme} />';
   assert.ok(boxes.includes(byHand));
-  const outside = "<MoreDetails\n          more={card.more}";
+  const outside = "<MoreDetails more={card.more}";
   assert.ok(connections.includes(outside));
   const program = clientProgram(
     new Map([
@@ -998,7 +993,7 @@ test("L15: every date and clock time of the client is written by client/clock.ts
 
 /**
  * The radii a style may take, by the declaration a name stands for (not by its text): the card's, the named small
- * shapes, a map node's, a project card's, a map line's (its thickness, and a corner piece's size), and a pill's 9999.
+ * shapes, a map node's, a map line's (its thickness, and a corner piece's size), and a pill's 9999.
  */
 const RADII = new Set([
   "shapes.ts:CARD_RADIUS",
@@ -1006,7 +1001,7 @@ const RADII = new Set([
   "connections-layout.ts:MAP.line.strong",
   "connections-map.ts:Piece.size",
 ]);
-const NAMED_RADII = /^shapes\.ts:(SMALL_RADIUS|PROJECT_CARD_RADIUS)\.\w+$/;
+const NAMED_RADII = /^shapes\.ts:SMALL_RADIUS\.\w+$/;
 
 /** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
 function isScalePx(checker: ts.TypeChecker, call: ts.CallExpression): boolean {
@@ -1093,7 +1088,7 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
 /** Each source held as a file of its own beside the client's, in one program, and the radii the check finds in each. */
 function radiiIn(bodies: readonly string[]): number[] {
   const imports =
-    'import { CARD_RADIUS, MAP_NODE_RADIUS, PROJECT_CARD_RADIUS, SMALL_RADIUS } from "./shapes";\nimport { MAP } from "./connections-layout";\n';
+    'import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";\nimport { MAP } from "./connections-layout";\n';
   const files = bodies.map((body, i) => [join(CLIENT, `l3-case-${i}.tsx`), imports + body] as const);
   const program = clientProgram(new Map(files));
   return files.map(([path]) => handRadii(program, program.getSourceFile(path)!).length);
@@ -1106,7 +1101,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
       0,
     ],
     [
-      'const a = { borderRadius: PROJECT_CARD_RADIUS.wide, b: { borderRadius: PROJECT_CARD_RADIUS["compact"] }, c: { borderRadius: MAP.line.strong } };',
+      'const a = { borderRadius: SMALL_RADIUS.chip, b: { borderRadius: SMALL_RADIUS["field"] }, c: { borderRadius: MAP.line.strong } };',
       0,
     ],
     [
@@ -1119,7 +1114,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
     ['const a = { borderTopLeftRadius: 12, "borderBottomRightRadius": 3 };', 2],
     ["const a = { ...{ borderRadius: 10 } };", 1],
     ["declare const corner: string;\nconst a = { [`border${corner}Radius`]: 6 };", 1],
-    // A shorthand, a look-alike `card.radius`, `piece.size` or project card radius, and a prop.
+    // A shorthand, a look-alike `card.radius`, `piece.size` or named radius, and a prop.
     ["const borderRadius = 12;\nconst a = { borderRadius };", 1],
     ["const card = { radius: 12 };\nconst a = { borderRadius: card.radius };", 1],
     ["const piece = { size: 40 };\nconst a = { borderRadius: piece.size };", 1],
@@ -1151,9 +1146,11 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
   );
 });
 
-test("L3: every card, tile, notice and the map card has the one radius of 8; a project card, a pill and a map node keep their own, small shapes are named", () => {
+test("L3: every card, tile, notice, the map card and each section's card by projects has the one radius of 8; a pill and a map node keep their own, small shapes are named", () => {
   assert.equal(CARD_RADIUS, 8);
-  assert.deepEqual([PROJECT_CARD_RADIUS.wide, PROJECT_CARD_RADIUS.compact, MAP_NODE_RADIUS], [22, 20, 18]);
+  assert.equal(MAP_NODE_RADIUS, 18);
+  // No project card keeps a radius of its own: the list by projects draws its rows in its section's card.
+  assert.doesNotMatch(readFileSync(join(CLIENT, "shapes.ts"), "utf8"), /PROJECT_CARD/);
   // A named small shape is small: a dot, a mark (half its 18 px), a radio, a meter's track, a chip, a text field.
   for (const [name, radius] of Object.entries(SMALL_RADIUS)) assert.ok(radius <= 9, name);
   const program = clientProgram();
@@ -1320,12 +1317,13 @@ test("L5: on a phone a More line, a tile, the Claude account head and a line of 
 });
 
 test("L8: the map card's count and a list section's count are the count pill, and a project's name on a map node is exactly the base size (14 at Paseo's default)/600", () => {
-  // A section of the list (Projects, an account, a service, Routes): its count is the pill after its title, read as
-  // its words ("2 projects"), and what follows the count stays quiet text after the pill.
+  // A section of the list (Projects, an account, a service, Routes) is a folding section: its count is the pill after
+  // its title, its heading read as the title and the count's words ("Work, 2 projects"), and what follows the count
+  // stays quiet text after the pill.
   const section = functionIn("client/connections-screen.tsx", "ListSection");
   assert.deepEqual(
-    jsxIn(section, "CountPill").map((e) => [e.attributes.get("count"), e.attributes.get("accessibilityLabel")]),
-    [["section.rows.length", "section.count"]],
+    jsxIn(section, "FoldingSection").map((e) => [e.attributes.get("count"), e.attributes.get("label")]),
+    [["section.rows.length", "section.label"]],
   );
   assert.ok(!nodesIn(section).some((n) => ts.isIdentifier(n) && n.text === "countLine"), "no count as plain text");
   const card = component("MapCardView");

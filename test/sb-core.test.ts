@@ -41,6 +41,7 @@ import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { hostReads, paseoOf } from "./switchboard/host-reads";
 import { assertNoBind } from "./switchboard/stage2";
 import { NOW, addRun, archivedAgents, turnAfter } from "./switchboard/runs";
+import { hostProfile } from "../server/host-profile";
 
 /** How many TCP servers the process listens with now. */
 const listeners = () => process.getActiveResourcesInfo().filter((kind) => kind === "TCPServerWrap").length;
@@ -465,7 +466,7 @@ test("a key folder the part cannot use is logged once, without a path, and chang
   const part = createSwitchboard(stop.host(host.server), {
     data: new DataFolder(dir, stop),
     stop,
-    cli: new PaseoCli({ lifetime: stop, env: {} }),
+    cli: new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: {} }),
     log: (line) => host.logs.push(line),
   });
   t.after(() => stop.end());
@@ -508,7 +509,7 @@ test("keys that do not belong together are logged as such, holding neither value
     const part = createSwitchboard(stop.host(host.server), {
       data: new DataFolder(dir, stop),
       stop,
-      cli: new PaseoCli({ lifetime: stop, env: {} }),
+      cli: new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: {} }),
       log: (line) => logs.push(line),
     });
     await part.close();
@@ -566,7 +567,7 @@ test(
     });
     const reads = createReads({
       settings: stop.host(host.server).registerSettings(settingsDefinition),
-      cli: new PaseoCli({ lifetime: stop, env: {}, runner: fake.runner }),
+      cli: new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: {}, runner: fake.runner }),
       limits: { ...DEFAULT_LIMITS, paseoCallMs: 50, cliMs: 50, cliMaxBufferBytes: CLI_LIMITS.cliMaxBufferBytes },
       time: stop,
     }).on(paseo);

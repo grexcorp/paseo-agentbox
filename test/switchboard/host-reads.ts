@@ -13,6 +13,7 @@ import { tokenStatusRpc } from "../../shared/switchboard/rpc";
 import { settingsDefinition } from "../../shared/switchboard/settings";
 import { createHost, type Host } from "../fake-host";
 import { fakePaseo, type FakePaseo } from "./fake-paseo";
+import { hostProfile } from "../../server/host-profile";
 
 /** Paseo as the part's handlers get it from the fake host: through `PluginStop.host`. */
 export async function paseoOf(host: Host, stop: PluginStop): Promise<PaseoCalls> {
@@ -51,7 +52,7 @@ export async function hostReads(t: TestContext, host: Host = createHost()): Prom
   const paseo = await paseoOf(host, stop);
   const module = createReads({
     settings: stop.host(host.server).registerSettings(settingsDefinition),
-    cli: new PaseoCli({ lifetime: stop, env: {}, runner: cli.runner }),
+    cli: new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: {}, runner: cli.runner }),
     limits: DEFAULT_LIMITS,
     time: stop,
   });

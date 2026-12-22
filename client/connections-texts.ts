@@ -54,7 +54,17 @@ export const CONNECTION_TEXTS = {
   services: SERVICES,
   serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
   projectCount: (n: number) => count(n, "project"),
-  none: "None",
+  /**
+   * A cell of a row, or a value under More, that has nothing to show; it is read as what it means ("No services").
+   * Paseo's own sign for a value of none (its Settings rows: `formatVersionWithPrefix` in the app's
+   * `desktop/updates/desktop-updates.ts`, the daemon's PID in `desktop-updates-section.tsx`).
+   */
+  blank: "\u2014",
+  /** A section's heading as it is read out, which also folds it: its title and its count. */
+  sectionLabel: (title: string, count: string, extra: string | null) =>
+    `${title}, ${count}${extra === null ? "" : `, ${extra.toLowerCase()}`}`,
+  /** A routes cell read with its mark: the count, then that one of them needs a look. */
+  routesSaid: (word: string, attention: boolean) => (attention ? `${word}, ${NEEDS_LOOK.toLowerCase()}` : word),
   checking: BOX_TEXTS.checking,
   /** In a row or under More, where a document that cannot be read leaves a value unknown. */
   cantRead: "Can't be read right now",

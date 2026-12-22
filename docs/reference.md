@@ -382,24 +382,24 @@ without a match says so in one sentence. The text follows Paseo's Interface size
 and the search field: with larger text a narrower tab shows the rows on two lines, and a smaller map shows
 as the list.
 
-- **By projects:** one card per project, shaped like a tall pill, sorted by title, its [icon](#project-icons) before
-  its title, in fixed columns that line up from card to card: the box state with its dot, in the Boxes tab's words
+- **By projects:** one card, as in the Boxes tab, with a line per project, sorted by title; on a wide screen its first
+  line names the columns. Each line shows the project's [icon](#project-icons) before its title, in fixed columns
+  that line up from line to line: the box state with its dot, in the Boxes tab's words
   (left out without a box overview), the Claude account its new agents get with its mark (left out when no account
   is listed; *No account* when the project's account is not in the list), the number of services, and the number of
   its routes (out, in and within it), after a warning mark where one of them does not work (left out when the messages
-  settings can't be read). On a narrow screen the icon, the title (up to two lines) and *More* take the first line and
-  the columns the second, where the account gets all the width the others leave; where the tab's measured width leaves
+  settings can't be read). A project without a box, services or routes shows a dash there, which a screen reader
+  reads as *No box yet*, *No services* or *No routes*. On a narrow screen the icon, the title (up to two lines) and *More* take the first line and
+  the columns the second, each value under its column's name, where the account gets all the width the others leave; where the tab's measured width leaves
   the account too little room for its name on that line (large text on a phone), the services take a third line; the
   routes take a line of their own.
-  *More* opens three lines inside the card, under a thin line, and gives the card a stronger edge: the box, the
+  *More* opens three lines under the project's line, under a thin line: the box, the
   Claude account and whether it is chosen for this project or the active one, and the services and bundles by name.
   Each line leads to the tab where it is changed: the whole line is pressed (it takes a raised fill while pressed) and shows
   only a chevron (›) at its right end; a screen reader reads its label, its value and the tab it opens (*Claude
   account: Studio, the active account. Open in Claude Accounts*; *Services: github, stripe. Open in Agent Vault*).
-  On a wide screen the values start where the row's account column starts, so the account's mark and name stand
-  under the row's; without an account column they start where the box column stands in a card with every column,
-  taking the room of the columns the card leaves out, and without any column the labels take a column of their own.
-  A value runs to the line's right end, less the chevron; a service's name never wraps inside its tag. A jump only
+  The labels take a column of their own, so the values start where they start under *More* in the Boxes tab; a box
+  or services of none show the same dash as the line. A value runs to the line's right end, less the chevron; a service's name never wraps inside its tag. A jump only
   opens the tab; it does not preselect the project there. Under these, *Routes to* and *Routes from* name each
   project it may message and each that may message it, with its icon, the route's pill and, where it does not work,
   why; a direction without a route says *No project*; a route within the project follows as *Within this project*.
@@ -409,8 +409,9 @@ as the list.
   always written beside it.
 - **By services:** a section per service or bundle, sorted by name, then *No services*.
 
-Each section's count stands in the small count pill after its title (as on the map's card), with what follows it,
-such as that the account is the active one, after the pill.
+Each section's rows stand in one card, as in the Boxes tab. Its count stands in the small count pill after its title
+(as on the map's card), with what follows it, such as that the account is the active one, after the pill; pressing the
+title folds the section away or opens it again, as a group in the Boxes tab.
 - **By routes:** every route once, those that do not work first, then those that work, then the rest: its two
   projects (*web-shop → research-notes*, or *web-shop within this project*), what it allows or why it does not work,
   and its pill (on a phone at the left of its own line). *Find a project* finds a route by either of its projects.
