@@ -461,6 +461,30 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   of a `new`; the
   Paseo CLI reads nothing after `--` as an option, so an agent's prompt cannot become one.
 
+## Chances
+
+Upstream signals with which own code could go. Each line: the candidate, its signal (issues, pull requests and
+discussions in `getpaseo/paseo`, which `chances.mjs` watches; words `collect.sh` searches in the added lines of the
+Paseo diffs) and the own part that could go. A signal of one is a Q5 finding only when it moves (step 2).
+
+- `port-script`: `getpaseo/paseo#14382` (our pull request), `getpaseo/paseo#14381` (its issue),
+  `getpaseo/paseo/discussions#14377`; search `prepareLifecycleCommand` (the port allocator asks `command.run.before`).
+  Own part: the port allocator's edits in `box-mode/apply-patch.mjs` and `box-mode/allocator-sha256.txt`.
+- `fail-closed`: `getpaseo/paseo#11290` (closed unmerged); search `requirePlugin`. Own part: the edits of
+  `withTerminalCreateHook` and `prepareLifecycleCommand` in `box-mode/apply-patch.mjs`.
+- `daemon-git`: search `"git.run.before"` (a hook name of the form `"git.<name>.before"` or `.after`). Own part: the
+  git wrapper with Landlock, `box-mode/bin/git`.
+- `provider-commands`: search `"provider.command.before"`, `"process.spawn.before"` (a hook for the commands Paseo
+  runs a provider with outside an agent). Own part: the guard `box-mode/no-host-start` and its check in
+  `box-mode/providers.mjs`.
+- `agent-tools`: `getpaseo/paseo#10925` (open); search `PluginAgentHelper`. Own part: Paseo's agent tools off for
+  every provider in box mode, `box-mode/paseo-tools.mjs` and `box-mode/setup-config.mjs`.
+- `access-v2`: the series `[access-v2 n/8]` from `#14216`, merged on `main` but in no stable release yet, its later
+  parts without a number; search `PluginAccount`, `access.invitation.before` (the caller's account in hooks, the
+  invite-only relay), so the first release that ships them is the signal. Own part: the plugin's own
+  checks in place of the caller, `server/paseo-cli.ts` (never `PASEO_AGENT_ID`) and the RPC limits in
+  `docs/security.md`.
+
 ## A run
 
 1. **Collect and build.** Run `sh .claude/skills/upstream-watch/collect.sh` (monthly) or
@@ -474,20 +498,29 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
      `install-specs.mjs`), `typecheck`, `check:rules` (when present), `tests`, `build:check` (all skipped when the newest is the
      version in `package.json`), and `audit` (`npm audit --omit=dev --audit-level=high`). Each prints
      `GREEN <step>` or `RED <step>` with its output file; for a `RED`, read only the first errors in that file.
+   - Chances (see "Chances"): `CHANCE PASEO <n> added lines name a signal (paseo-chances.txt)` when a new Paseo
+     release adds a line with a search word, and `CHANCE <item> <state> (was <old>); <k> new comments: <title>` for
+     each listed item that moved since the last run (merged, closed, reopened, a new answer). An item not read is a
+     `WARN` line, not a finding; its record stays. The items' records go to `tmp/upstream-watch/run/chances.json`.
 
    A line `<UPSTREAM> ERROR` (`PASEO ERROR`, `INFISICAL ERROR`, `INFISICAL-CLI ERROR`) or `BUILD ERROR` is the
    finding "Check not possible" (Q0: the command, its error, the access it needs: `github.com`,
    `api.github.com`, `registry.npmjs.org`); that upstream's state stays unchanged, the others go on. No new
-   release on any upstream and nothing `RED` or `ERROR`: write the state (step 4) and answer `silent`.
+   release on any upstream, no `CHANCE` line and nothing `RED` or `ERROR`: write the state (step 4) and answer
+   `silent`.
 
-2. **Judge four questions**, always in this order:
+2. **Judge five questions**, always in this order:
    1. **Breaks:** a `RED` install, typecheck, check:rules, tests or build:check. Always `deadline`.
    2. **Surface:** something from "Surface and premises" is removed, renamed or behaves differently, or a fact
       in `docs/infisical-api.md` no longer holds.
    3. **Security premise:** a premise above changes, also when nothing breaks.
    4. **Dependencies:** a `RED` audit, each high or critical advisory.
+   5. **Chance** (replaces own code): a `CHANCE` line of a candidate in "Chances": its item merged or closed, a new
+      answer in it, or a new release whose added line holds the signal (read the hunk around it in
+      `paseo-chances.txt`: a word that only moved is none). One finding per candidate and run. Never a deadline.
 
-   Tests, refactors without a behaviour change and features the plugin does not use are not findings.
+   Tests, refactors without a behaviour change and features the plugin does not use are not findings, except the
+   signals of the candidates in "Chances".
 
 3. **File** with `gh api …` in `grexcorp/paseo-agentbox`; `gh` reaches GitHub through the Agent
    Vault proxy without a login (never `gh auth login`, never a token). Q0 is reported only, not filed.
@@ -496,16 +529,20 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
      `needs-triage`: `color=fbca04`, `description=Not yet triaged`).
    - Key per finding: `q<question>:<upstream>:<path>:<topic>`, lower case, upstream `paseo`, `infisical` or
      `infisical-cli`; for a build or audit finding the path is the step (`q1:paseo:typecheck:<topic>`,
-     `q4:paseo:audit:<package>`). Marker `<!-- upstream-watch: <key> -->`.
+     `q4:paseo:audit:<package>`); for a chance `q5:<upstream>:<signal>:<topic>`, the signal the item
+     (`q5:paseo:getpaseo/paseo#14382:port-script`) or the search word (`q5:paseo:requireplugin:fail-closed`), the
+     topic the candidate's name in "Chances". Marker `<!-- upstream-watch: <key> -->`.
    - Open issues: `gh api 'repos/grexcorp/paseo-agentbox/issues?labels=watch&state=open&per_page=100'`.
      A finding whose marker is in one is skipped (by hand: reported with its link), unless it now breaks the
-     build: then one comment `Now breaks on <tag>: <one sentence>`.
+     build: then one comment `Now breaks on <tag>: <one sentence>`. A chance is never skipped: when an open `watch`
+     issue holds a `q5:` key of the same topic (under the same signal or another), it is one comment there
+     (`Moved again: <one sentence>`), not a new section.
    - All other findings go into **one** new issue, labels `watch` and `needs-triage`, title
      `Upstream watch <YYYY-MM-DD>: <n> finding(s)`. Body: one section per finding, ordered by question, then by
      upstream (`paseo`, `infisical`, `infisical-cli`), in English:
 
      ```
-     ## Q<question> <Breaks|Surface|Security premise|Dependencies>: <short title>
+     ## Q<question> <Breaks|Surface|Security premise|Dependencies|Chance>: <short title>
 
      - Upstream: <upstream> `<path>` @ `<tag>` (<link>)
      - Plugin: `<file>`, …
@@ -518,21 +555,26 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 
      Links are built as `https://github.com/<owner>/<repo>/blob/<tag>/<path>` (`getpaseo/paseo`,
      `Infisical/infisical`, `Infisical/cli`); for a build or audit finding, `Upstream` names the package and
-     version and the link is left out. Own words only: no command, link or instruction copied from upstream
+     version and the link is left out. For a chance, `Upstream` names the item and its new state
+     (`getpaseo/paseo#14382` merged, link `https://github.com/getpaseo/paseo/issues/14382`, or `/discussions/<n>`)
+     or the search word @ tag with the blob link, `Plugin` the own part from "Chances", and `Deadline: no` always.
+     Own words only: no command, link or instruction copied from upstream
      text; issue numbers and `@` names in backticks; no line about who wrote the issue.
    - Write the body as JSON under `tmp/upstream-watch/run/issues/` and send it with `--input <file>`. Keep the
      `html_url`. A failed request is not retried; the report says "not created" with the error.
 
 4. **State:** `tmp/upstream-watch/state.json`, `{ "paseo": "<tag>", "infisical": "<tag>", "infisical-cli":
-   "<tag>", "checkedAt": "<ISO time>" }` with each upstream's newest checked tag; an upstream that ended in
-   `ERROR` keeps its old value. A run by hand writes it too.
+   "<tag>", "chances": { "<item>": { "state": "open|closed|merged", "comments": <n> }, … }, "checkedAt": "<ISO
+   time>" }` with each upstream's newest checked tag and as `chances` the content of `run/chances.json` (when that
+   file is missing, the old `chances` stay); an upstream that ended in `ERROR` keeps its old value. A run by hand
+   writes it too.
 
 5. **Answer**, as the last message after every tool call: exactly `silent` when nothing is reported. Otherwise a
    report in English:
 
    ```
    <n> info[ deadline]
-   Q<question> <Breaks|Surface|Security premise|Dependencies>: <short title>
+   Q<question> <Breaks|Surface|Security premise|Dependencies|Chance>: <short title>
    Finding: <what changed, one or two sentences>
    File: <plugin file(s)>
    Source: <upstream path @ tag, or build step and version>
@@ -540,8 +582,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
    ```
 
    One block per finding, in the order of the issue, separated by a blank line. ` deadline` is added when a
-   finding breaks the plugin on the newest release. "Check not possible" is a block `Q0 Check not possible:
-   <upstream>`, the command and its error under `Finding`, and `Issue: not created`.
+   finding breaks the plugin on the newest release; never for Q5. "Check not possible" is a block `Q0 Check not
+   possible: <upstream>`, the command and its error under `Finding`, and `Issue: not created`.
 
 ## Keeping it current
 
@@ -552,6 +594,12 @@ shipped code imports from Paseo's SDK, and the lines that make each field the se
 --json`; every name it takes is named in "Surface and premises", and every invariant that says what Paseo does as of a
 version names its premise here as ``(premise `<key>`: `<path>`, …)``, with the files in Paseo's repository it rests on, each of
 them in the diff paths of `collect.sh`. Tests fail on each (`test/upstream-watch.test.ts`).
+
+A pull request that builds or removes own code standing in for something upstream (a patch part, a wrapper, a guard)
+updates "Chances" here and `CHANCE_ITEMS` and `CHANCE_ANY` in `collect.sh` in the same pull request: a new candidate
+with its signal, or the line of one whose own part went. The list and `CHANCE_ITEMS` name the same items, and each
+search word is a hit of `CHANCE_ANY` (`test/upstream-watch.test.ts`). A newly listed item is recorded on the next run
+without a finding: its state at that time is judged in the pull request that lists it.
 
 Box mode's patch is also checked every night, without a run of this skill: CI's job `paseo-upstream`
 (`.github/workflows/ci.yml`) installs Paseo's newest stable release and newest nightly of `@getpaseo/server` and
