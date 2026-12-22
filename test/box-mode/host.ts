@@ -99,18 +99,21 @@ export default function contribute(server: any) {
 }
 
 /**
- * A stand-in for the plugin's neutral start file (`NEUTRAL_START_FILE`, which the plugin writes in box mode; the agentbox
- * plugin does not run here) in the old daemon's PASEO_HOME, which `setup.sh on` hands to the boxes' user: box mode's
- * guard runs it for each start without a hook (Paseo's probe of the provider), and it runs the command on the host, as
- * no neutral box is set up, noting each start in `<results>/neutral-run.log`.
+ * A stand-in for the plugin's neutral start file (`NEUTRAL_START_FILE`; the agentbox plugin does not run here) in
+ * box mode's PASEO_HOME, over the one `setup.sh on` wrote, which starts nothing here as no neutral box is set up: box
+ * mode's guard runs it for each start without a hook (Paseo's probe of the provider), and it runs the command on the
+ * host, noting each start in `<results>/neutral-run.log`. Written after `on`, as root of the user namespace, then the
+ * boxes' user's (mode 0600), as the rest of the plugin's data folder.
  */
 export function neutralStandIn(host: Host): void {
-  const data = defaultDataDir({ PASEO_HOME: host.paseoHome });
-  mkdirSync(data, { recursive: true });
+  const file = join(defaultDataDir({ PASEO_HOME: host.paseoHome }), NEUTRAL_START_FILE);
   const runLog = JSON.stringify(join(host.results, "neutral-run.log"));
-  writeFileSync(join(data, NEUTRAL_START_FILE), `{ echo "$(id -u) $*" >> ${runLog}; } 2>/dev/null\nexec "$@"\n`, {
-    mode: 0o600,
-  });
+  const written = spawnSync(
+    "podman",
+    ["unshare", "sh", "-c", 'cat > "$1" && chown "$2" "$1" && chmod 600 "$1"', "sh", file, BOX],
+    { input: `{ echo "$(id -u) $*" >> ${runLog}; } 2>/dev/null\nexec "$@"\n`, encoding: "utf8" },
+  );
+  assert.equal(written.status, 0, written.stderr);
 }
 
 /** What `podman unshare cat` reads of `name` in `host.results`, or "none". */
