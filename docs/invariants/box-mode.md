@@ -249,8 +249,9 @@ provider runs in the project's box.
 - "built-in mode in box mode: with setup's guard before Codex's command, Codex's model list comes from the neutral box,
   and a Codex agent is created and starts in the project's box" in `test/box-mode/own-starter.test.ts`
 - "neutral start: setup's on writes the own starter and the neutral start file (0600, in a 0700 data folder) with the
-  text the plugin writes in box mode", "neutral start: with the files setup wrote, the guard no longer ends 78; before
-  the neutral box exists the start ends with the starter's sentence and nothing runs on the host" in
+  text the plugin writes in box mode", "neutral start: with the files setup wrote, the start goes to the own starter,
+  which checks this host's network guard: without it, or before the neutral box exists, it ends with the starter's
+  sentence and nothing runs on the host" in
   `test/box-mode-neutral-start.test.ts`
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode,
   in that order" in `test/box-mode-setup.test.ts`; "box mode setup: on moves the daemon into box mode, off brings the
