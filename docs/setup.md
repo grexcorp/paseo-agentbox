@@ -459,7 +459,7 @@ wrap and refuses it without one ([Security](security.md#box-mode-what-a-project-
 the patch as `box-mode/apply-patch.mjs`:
 
 1. Install Paseo as your own user, so that only you (or root) can change it: the starter refuses a Paseo whose port
-   allocator or the CLI's program, or any folder above them, group or others may write.
+   allocator, any other file of a package node loads for it, or any folder above them, group or others may write.
 2. Patch it, after every install and every update of Paseo:
    `node <plugin>/box-mode/apply-patch.mjs <the folder of @getpaseo/server>`. That folder lies beside or inside the
    folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
@@ -471,8 +471,8 @@ it closes is the only one of its kind in the package's code (the allocator names
 two runs of a worktree command). It writes the allocator last, and the allocator's patched text carries a digest of
 the patch, so its sha256 stands for the whole patch. It
 fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
-`box-mode/allocator-sha256.txt`, and who may change the CLI's program and every file and folder of `@getpaseo/server`
-and `@getpaseo/plugin` (no links in them); otherwise it prints one sentence, exits 78 and
+`box-mode/allocator-sha256.txt`, and who may change every file and folder of every package node loads for the CLI and
+the server (the CLI itself, the server, `@getpaseo/plugin` and every package they name; no links in them); otherwise it prints one sentence, exits 78 and
 starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
 mode's updater it shows npm's error, and you update Paseo yourself (steps 2 and 3). With it, the button works
 ([Box mode: Paseo's update button](#box-mode-paseos-update-button)).
