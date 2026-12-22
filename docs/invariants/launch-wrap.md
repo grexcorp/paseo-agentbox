@@ -82,9 +82,10 @@ outside the project's folder and that worktrees folder (also with a box that mou
 is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
-A `command.run.before` whose purpose the plugin does not know (Paseo may add purposes) starts nothing, in built-in
-mode or outside it: the hook throws `UNKNOWN_PURPOSE` (`server/launches.ts`), logs
-`command.run.before: purpose "<purpose>" is not known, nothing starts`, and no session is made.
+In box mode a `command.run.before` whose purpose the plugin does not know (Paseo may add purposes) starts nothing:
+the hook throws `UNKNOWN_PURPOSE` (`server/launches.ts`), logs
+`command.run.before: purpose "<purpose>" is not known, nothing starts`, and no session is made. Outside box mode such
+a command is started as a setup command is.
 Podman missing from the PATH, not rootless or older than 4.2.0 closes every start through the setup checklist (LW2).
 The tab's checklist (`agentbox.setup`) always has the Podman, image and Git lines, and its read of Podman only asks
 (`info`, `image exists`). The tab's starter line: invariant LW4.
@@ -107,8 +108,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   starter line", "LW3: in built-in mode Git's
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
-  at each read, so a build that ended shows at once", "LW3: a command whose purpose the plugin does not know starts
-  nothing, in built-in mode or outside it, and holds no session", "LW3: in box mode the plugin at its start writes the neutral start
+  at each read, so a build that ended shows at once", "LW3: in box mode a command whose purpose the plugin does not
+  know starts nothing and holds no session; outside box mode it goes on as a setup command", "LW3: in box mode the plugin at its start writes the neutral start
   file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode
   neither" (`test/launch-wrap.test.ts`)
 

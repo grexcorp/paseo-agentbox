@@ -417,20 +417,30 @@ test("LW3: in built-in mode every start with a project runs behind the own start
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
 });
 
-test("LW3: a command whose purpose the plugin does not know starts nothing, in built-in mode or outside it, and holds no session", async (t) => {
-  // Paseo can add purposes ("Later releases can add values"): one the plugin has not checked is refused, never let
-  // through without a box or a session.
-  for (const env of [{}, { PATH: "/nonexistent" }]) {
-    const { h, logs } = builtIn(t, { env });
-    const request = command({ purpose: "later" });
-    await assert.rejects(
-      h.runHook("command.run.before", { request: structuredClone(request) }),
-      (error: Error) => error.message === UNKNOWN_PURPOSE,
-      label("command.run.before", request),
-    );
-    assert.ok(logs.includes('command.run.before: purpose "later" is not known, nothing starts'), logs.join(" | "));
-  }
+test("LW3: in box mode a command whose purpose the plugin does not know starts nothing and holds no session; outside box mode it goes on as a setup command", async (t) => {
+  // Paseo can add purposes ("Later releases can add values"): in box mode one the plugin has not checked is refused,
+  // never let through; outside box mode it is started as the plugin starts every command.
+  const request = command({ purpose: "later" });
+  const root = mkdtempSync(join(tmpdir(), "av-lw-purpose-"));
+  const paseo = join(root, "paseo");
+  const homes = join(root, "box-homes");
+  for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
+  const boxMode = builtIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
+  await assert.rejects(
+    boxMode.h.runHook("command.run.before", { request: structuredClone(request) }),
+    (error: Error) => error.message === UNKNOWN_PURPOSE,
+    label("command.run.before", request),
+  );
+  assert.ok(
+    boxMode.logs.includes('command.run.before: purpose "later" is not known, nothing starts'),
+    boxMode.logs.join(" | "),
+  );
   assert.deepEqual(mock.sessions, [], "no session for a command that never starts");
+
+  const { h, data } = builtIn(t);
+  const wrapped = await h.runHook("command.run.before", { request: structuredClone(request) });
+  assert.equal(wrapped?.wrap?.[1], join(data, "own-starter.mjs"), "in built-in mode it runs behind the own starter");
+  assert.ok(wrapEnvNames(wrapped.env, BUILT_IN_ENV)!.includes("AGENT_VAULT_PROXY"), "with the project's session");
 });
 
 test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ", async (t) => {

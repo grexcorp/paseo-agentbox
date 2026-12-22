@@ -41,7 +41,8 @@ export const WRAP_CONFLICT: LogText = logLine`Agentbox: ${WRAP_CONFLICT_REASON}`
 /**
  * The purposes of `command.run.before` the plugin knows: a `paseo.json` worktree setup or teardown command, and the port
  * script of `worktree.servicePorts` (Paseo runs it as `[...wrap, command, ...args]`, without a shell). Each gets the
- * same box and session. Paseo may add purposes; a command with one not listed here starts nothing (`UNKNOWN_PURPOSE`).
+ * same box and session. Paseo may add purposes; in box mode a command with one not listed here starts nothing
+ * (`UNKNOWN_PURPOSE`), outside box mode it is started as every command is.
  */
 const COMMAND_PURPOSES: ReadonlySet<string> = new Set(["setup", "teardown", "port"]);
 
@@ -189,7 +190,7 @@ export class Launches {
   ): Promise<PluginHookResult<"terminal.create.before" | "command.run.before">> {
     // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go on.
     this.options.claude.seen(paseo);
-    if (hook === "command.run.before") {
+    if (hook === "command.run.before" && this.options.profile.kind !== "host") {
       // A string: the plugin's Paseo types may not list every purpose Paseo sends.
       const purpose: string = (request as LaunchRequest<"command.run.before">).purpose;
       if (!COMMAND_PURPOSES.has(purpose)) {
