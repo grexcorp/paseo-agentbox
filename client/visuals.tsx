@@ -876,6 +876,25 @@ export function Prose({
   );
 }
 
+/**
+ * The title of a screen of its own in Paseo's main window (the threads screen), with the sentence that says what it
+ * shows under it: the only text at the title size (L18). A settings tab has none, since Paseo names the tab.
+ */
+export function ScreenTitle({ title, lead, theme }: { title: string; lead: string; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  return (
+    <View style={{ gap: 4, paddingHorizontal: 4 }}>
+      <Text
+        accessibilityRole="header"
+        style={{ color: theme.colors.foreground, fontWeight: "700", ...textOf("title", "title", scale) }}
+      >
+        {title}
+      </Text>
+      <Text style={{ color: strongerColors(theme.colors).quietText, ...textOf("base", "base", scale) }}>{lead}</Text>
+    </View>
+  );
+}
+
 /** More explanation behind a button, folded by default; its row is as high as a More line (`MORE_LINE`). */
 export function LearnMore({
   theme,

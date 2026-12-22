@@ -31,6 +31,7 @@ import {
   Page,
   ProjectName,
   Prose,
+  ScreenTitle,
   StatusPill,
   SummaryLine,
   usePhone,
@@ -88,7 +89,6 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
   const { refs } = useTabProjects(host.id);
   // Finished starts folded; each section folds on this page only.
   const [folded, setFolded] = useState({ open: false, finished: true });
-  const quiet = quietTextColor(theme.colors);
   const view = threadsView({
     document,
     status,
@@ -102,20 +102,7 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
 
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-      <View style={{ gap: 4, paddingHorizontal: 4 }}>
-        <Words
-          theme={theme}
-          size="title"
-          line="title"
-          accessibilityRole="header"
-          style={{ color: theme.colors.foreground, fontWeight: "700" }}
-        >
-          {THREADS_TEXTS.title}
-        </Words>
-        <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
-          {THREADS_TEXTS.intro}
-        </Words>
-      </View>
+      <ScreenTitle title={THREADS_TEXTS.title} lead={THREADS_TEXTS.intro} theme={theme} />
       {view.note !== null ? (
         <AttentionCard theme={theme} lines="strong" tone="neutral">
           <SettingsRow label={view.note}>

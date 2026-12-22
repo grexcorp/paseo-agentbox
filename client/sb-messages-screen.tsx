@@ -26,7 +26,7 @@ import {
 import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
-import { SETTINGS_TABS, useNav } from "./nav";
+import { useNav } from "./nav";
 import { useMessagesReads } from "./sb-messages-reads";
 import { phaseView, phaseWorded, type PhaseView } from "./sb-phase";
 import { loaded, type Known } from "./known";
@@ -70,6 +70,7 @@ import {
   Button,
   Facts,
   Notice,
+  Prose,
   StateDot,
   StatusPill,
   usePhone,
@@ -89,8 +90,6 @@ import type { PillWord } from "./ui-texts";
  * into a field that hides it and kept out of React state; the tab never shows it.
  */
 
-const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "messages")!.title;
-
 export function SbMessagesScreen(props: PluginSurfaceProps) {
   return <Messages key={props.host.id} {...props} />;
 }
@@ -107,30 +106,12 @@ function Messages({ theme }: PluginSurfaceProps) {
     settings.status === "ready" ? (settings.revision ?? null) : null,
   );
   const update = useSettingsUpdater<Settings>(settings);
-  const quiet = quietTextColor(theme.colors);
 
-  const header = (
-    <View style={{ gap: 4, paddingHorizontal: 4 }}>
-      <Words
-        theme={theme}
-        size="title"
-        line="title"
-        accessibilityRole="header"
-        style={{ color: theme.colors.foreground, fontWeight: "700" }}
-      >
-        {TITLE_TEXT}
-      </Words>
-      <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
-        {MESSAGES_TEXTS.intro}
-      </Words>
-    </View>
-  );
   if (document.state === "reading") return <Loading />;
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
       <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-        {header}
         <AttentionCard theme={theme} lines="strong" tone="warning">
           <Notice text={MESSAGES_TEXTS.unreadSettings} theme={theme} />
           <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
@@ -188,7 +169,6 @@ function Messages({ theme }: PluginSurfaceProps) {
 
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-      {header}
       <JobCard view={card} busy={writing} onAction={act} theme={theme} />
       <AttentionCard theme={theme} lines="strong" tone="neutral">
         <SettingsSwitch
@@ -383,7 +363,9 @@ function JobCard({
   const facts: Fact[] = more === null ? [] : [moreAction(more.action)];
   return (
     <AttentionCard theme={theme} lines="strong" tone="neutral">
-      <View>
+      {/* What the tab is for: the first sentence of its first card, as a tab has no title of its own (L18). */}
+      <Prose key="lead" lines={[MESSAGES_TEXTS.intro]} theme={theme} />
+      <View key="job">
         <LineRow
           label={view.title}
           hint={view.hint}

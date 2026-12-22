@@ -61,7 +61,7 @@ import { useSbLists } from "./connections-sheet-reads";
 import { loaded } from "./known";
 import { idLabel, removedLines } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { SETTINGS_TABS, useNav } from "./nav";
+import { useNav } from "./nav";
 import { GlideView, useGlide } from "./soft";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
@@ -115,8 +115,6 @@ interface Look {
   scale: Grow;
   widths: ColumnSets;
 }
-
-const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
 
 /** Room below the last card, before what Paseo draws under the tab. */
 const BOTTOM_SPACE = 32;
@@ -188,7 +186,6 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     scale,
     widths: columns(scale, width, columnsShown(view.columns)),
   };
-  const { quiet } = look;
   const jump = (target: Jump) => nav.openTab(target.tab);
   const notices = map?.notices ?? view.notices;
   const empty = map !== null ? map.empty : view.empty;
@@ -198,23 +195,11 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
       style={{ gap: 14, marginTop: 8, marginBottom: BOTTOM_SPACE }}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, paddingHorizontal: 4 }}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Words
-            theme={theme}
-            size="title"
-            line="title"
-            accessibilityRole="header"
-            style={{ color: theme.colors.foreground, fontWeight: "700" }}
-          >
-            {TITLE_TEXT}
-          </Words>
-          <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
-            {CONNECTION_TEXTS.intro}
-          </Words>
+      {compact ? null : (
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 4 }}>
+          <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />
         </View>
-        {compact ? null : <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />}
-      </View>
+      )}
       {!compact && views.chosen === "map" && shown === "list" ? (
         <NoticeCard text={CONNECTION_TEXTS.tooMany} theme={theme} look={look} />
       ) : null}

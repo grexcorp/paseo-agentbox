@@ -991,3 +991,10 @@ test("RT7: the document's schedules looked up through the map made once are exac
     params,
   );
 });
+
+test("F22: without schedules the tab has no count line and no time, only the empty card's sentence; with one it counts", () => {
+  const empty = runsView(input({ list: { listed: true, runsRead: true, schedules: [] } }));
+  assert.deepEqual([empty.counts, empty.updated, empty.empty], [null, null, "Paseo lists no schedules."]);
+  const one = runsView(input());
+  assert.deepEqual([one.counts !== null, one.empty], [true, null]);
+});

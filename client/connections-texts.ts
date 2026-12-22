@@ -26,8 +26,6 @@ const WITHIN = "Within this project";
  */
 
 export const CONNECTION_TEXTS = {
-  intro:
-    "What each project uses and which projects may message each other. Routes and schedules set by agents change here, the rest in its own tab.",
   tiles: { projects: BOX_TEXTS.projects, accounts: tabTitle("claude"), services: SERVICES, routes: ROUTES },
   /** A tile read aloud: the number before its label, a sentence (cannot be read) after it, and that one needs a look. */
   tileLabel: ({

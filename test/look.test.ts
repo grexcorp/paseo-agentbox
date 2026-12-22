@@ -1638,3 +1638,76 @@ test("L11: no SoftPart stands in a container with a gap, so closing ends without
     [],
   );
 });
+
+/**
+ * Where a client file outside `client/visuals.tsx` draws text at the title size (L18): a string "title" handed where a
+ * size or line of the type scale goes (`size="title"`, `textOf("title")`), or the scale's `title` or `titleLine` read,
+ * found by the type the place takes, however it is written. A tab has no page title; the threads screen takes its
+ * title from `ScreenTitle`, the only text at that size.
+ */
+const OWN_TITLE_SIZE = new Set(["visuals.tsx", "type-scale.ts"]);
+
+function titleSizes(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const scaleKeys = (type: ts.Type | undefined) => {
+    const parts = type === undefined ? [] : type.isUnion() ? type.types : [type];
+    const words = new Set(parts.filter((t) => t.isStringLiteral()).map((t) => (t as ts.StringLiteralType).value));
+    return words.has("title") && words.has("base") && words.has("small");
+  };
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/") || OWN_TITLE_SIZE.has(file.fileName.slice(CLIENT.length + 1))) continue;
+    for (const node of nodesIn(file)) {
+      let hit = false;
+      if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text === "title")
+        hit = scaleKeys(checker.getContextualType(node));
+      const key = ts.isIdentifier(node) || (ts.isStringLiteral(node) && ts.isElementAccessExpression(node.parent));
+      if (key && (node.text === "title" || node.text === "titleLine")) {
+        const symbol =
+          ts.isIdentifier(node) && ts.isBindingElement(node.parent) && node.parent.propertyName === node
+            ? checker.getTypeAtLocation(node.parent.parent).getProperty(node.text)
+            : checker.getSymbolAtLocation(node);
+        hit = symbol?.declarations?.some((d) => d.getSourceFile().fileName === join(CLIENT, "type-scale.ts")) ?? false;
+      }
+      if (hit)
+        found.push(
+          `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.parent.getText()}`,
+        );
+    }
+  }
+  return found;
+}
+
+test("L18: the title check finds text at the title size outside visuals.tsx, however it is written, and lets a title prop pass", () => {
+  const cases: [string, number][] = [
+    ['import { Words } from "./words";\nexport const a = (t: any) => <Words theme={t} size="title">A</Words>;', 1],
+    [
+      'import { Words } from "./words";\nexport const a = (t: any) => <Words theme={t} size="base" line="title">A</Words>;',
+      1,
+    ],
+    ['import { Words } from "./words";\nexport const a = (t: any) => <Words theme={t} size={"title"}>A</Words>;', 1],
+    ['import { typeScale } from "./type-scale";\nexport const a = typeScale(16).title;', 1],
+    ['import { typeScale } from "./type-scale";\nexport const a = typeScale(16)["titleLine"];', 1],
+    ['import { typeScale } from "./type-scale";\nexport const { title: a } = typeScale(16);', 1],
+    [
+      'import { textOf, typeScale } from "./type-scale";\nexport const a = textOf("title", undefined, typeScale(16));',
+      1,
+    ],
+    ['import { Words } from "./words";\nexport const a = (t: any) => <Words theme={t} size="base">title</Words>;', 0],
+    ['export const a = { title: "title" };', 0],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l18-case-${i}.tsx`), body] as const);
+  const all = titleSizes(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l18-case-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L18: no tab draws a page title: no text of the client outside visuals.tsx is at the title size, and only the threads screen takes ScreenTitle", () => {
+  assert.deepEqual(titleSizes(clientProgram()), []);
+  const users = sourcesIn(["client"])
+    .filter(([file, code]) => !file.endsWith("visuals.tsx") && /<ScreenTitle\b/.test(code))
+    .map(([file]) => file);
+  assert.deepEqual(users, ["client/sb-threads-screen.tsx"]);
+});
