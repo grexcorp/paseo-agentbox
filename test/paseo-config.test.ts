@@ -68,10 +68,10 @@ test("B108: a built-in provider's own command and its old form as Paseo reads th
     assert.ok(ours, name);
     // Paseo's own command of the entry, else its default.
     assert.deepEqual(ours.argv, paseo?.command ?? ["claude"], name);
-    assert.equal(ours.old, isOldForm(entry), name);
+    assert.equal(isOldForm(entry), ["replace", "default", "append"].includes(name), name);
     assert.equal(providerToolsOff(entry), paseo?.paseoTools?.enabled === false, name);
   }
-  assert.deepEqual(providerCommand({}, "codex"), { argv: ["codex"], old: false });
+  assert.deepEqual(providerCommand({}, "codex"), { argv: ["codex"] });
   assert.equal(providerCommand({}, "opencode"), undefined, "a default box mode does not run is not known");
   for (const command of ["claude", { mode: "other" }, { mode: "replace" }, 7])
     assert.equal(providerCommand({ claude: { command } }, "claude"), null, JSON.stringify(command));
@@ -90,10 +90,10 @@ test("B108: a provider that extends another runs its own command, else the comma
     old: { command: { mode: "replace", argv: [GUARD, "x"] }, extends: "claude" },
   };
   const expected: Record<string, unknown> = {
-    fast: { argv: [GUARD, "claude"], old: false },
-    faster: { argv: [GUARD, "claude"], old: false },
-    mine: { argv: ["/opt/x"], old: false },
-    plain: { argv: ["codex"], old: false },
+    fast: { argv: [GUARD, "claude"] },
+    faster: { argv: [GUARD, "claude"] },
+    mine: { argv: ["/opt/x"] },
+    plain: { argv: ["codex"] },
     a: undefined,
     b: undefined,
     lost: undefined,
@@ -160,6 +160,7 @@ test("B108: worktrees.root trimmed, with ~ as the daemon's HOME, a relative one 
   const root = (value: unknown) => worktreesRoot({ worktrees: { root: value } }, paths);
   assert.equal(root("  ~/wt "), "/h/wt");
   assert.equal(root("~"), "/h");
+  assert.equal(root("~//wt"), "/h/wt", "a second slash keeps the home, as Paseo replaces the ~ alone");
   assert.equal(root("rel/../wt"), "/p/wt");
   assert.equal(root("/abs//wt/"), "/abs/wt");
   for (const value of ["", "  ", 7, undefined]) assert.equal(root(value), undefined, String(value));

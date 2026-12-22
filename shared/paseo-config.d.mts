@@ -2,7 +2,6 @@
 export type PaseoConfig = Record<string, unknown>;
 export interface ProviderCommand {
   argv: unknown[];
-  old: boolean;
 }
 export interface AgentToolsConfig {
   /** Paseo's agent tools are off for every agent. */

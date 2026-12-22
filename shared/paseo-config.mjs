@@ -1,9 +1,11 @@
 // Paseo's config.json read as Paseo 0.21.6 reads it (`@getpaseo/server`, `persisted-config.js`,
-// `agent/provider-registry.js`, `agent/provider-launch-config.js`): the one reader for the plugin (server/setup-facts.ts,
-// server/paseo-worktrees.ts) and for box mode's scripts (box-mode/setup-config.mjs, box-mode/paseo-tools.mjs, which the
-// starter runs from LIB's copy as root of the namespace). Plain JavaScript that imports nothing, so node runs it as it
-// is wherever it lies, and the server bundle takes it like any other file. A check (test/paseo-config-one-home.tree.test.ts)
-// refuses any other file of the plugin or of box mode that reads these fields of Paseo's config itself.
+// `agent/provider-registry.js`, `agent/provider-launch-config.js`), and box mode's setup's entries written in it: the one
+// reader for the plugin (server/setup-facts.ts, server/paseo-worktrees.ts) and for box mode's scripts
+// (box-mode/setup-config.mjs, which also writes through it, box-mode/providers.mjs and box-mode/paseo-tools.mjs, which
+// the starter runs from LIB's copy as root of the namespace). Plain JavaScript that imports nothing, so node runs it as
+// it is wherever it lies, and the server bundle takes it like any other file. A check
+// (test/paseo-config-one-home.tree.test.ts) refuses any other file of the plugin or of box mode that reads or writes
+// these fields of Paseo's config itself.
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -106,20 +108,19 @@ export function isOldForm(entry) {
 
 /**
  * The command the provider `id` runs as Paseo resolves it from `providers` (config.json's `agents.providers`):
- * - its own: an argv array, or the old form `{ mode: "replace", argv }` (`old` true: Paseo keeps only command and env
- *   of it; an entry in the old form of a provider not built in never runs, undefined);
+ * - its own: an argv array, or the old form `{ mode: "replace", argv }` (Paseo keeps only command and env of an old
+ *   entry, `isOldForm`; an entry in the old form of a provider not built in never runs, undefined);
  * - the old forms `{ mode: "default" }` and `{ mode: "append" }` keep no command (`migrateProviderSettings`), nor does
  *   an entry without `command`: then a built-in provider runs its default (`DEFAULT_COMMANDS`, unknown for others), and
  *   any other follows `extends` to the provider it extends (`mergeRuntimeSettings`, `override.command ??
  *   base.command`), configured or built in, at most once around a loop.
- * `{ argv, old }`; undefined when no command is known (none, unknown default, a loop); null when the entry's command has
+ * `{ argv }`; undefined when no command is known (none, unknown default, a loop); null when the entry's command has
  * a form Paseo does not read (an object of another mode, a string), which setup refuses.
  */
 export function providerCommand(providers, id) {
   const all = isObject(providers) ? providers : {};
   const seen = new Set();
   let current = id;
-  let old = false;
   for (;;) {
     if (seen.has(current)) return undefined;
     seen.add(current);
@@ -130,15 +131,14 @@ export function providerCommand(providers, id) {
     if (!builtIn && isOldForm(entry)) return undefined;
     if (entry !== undefined && Object.hasOwn(entry, "command")) {
       const { command } = entry;
-      if (Array.isArray(command)) return { argv: command, old };
+      if (Array.isArray(command)) return { argv: command };
       if (!isObject(command)) return null;
-      if (command.mode === "replace") return Array.isArray(command.argv) ? { argv: command.argv, old: true } : null;
+      if (command.mode === "replace") return Array.isArray(command.argv) ? { argv: command.argv } : null;
       if (command.mode !== "default" && command.mode !== "append") return null;
-      old = true;
     }
     if (builtIn) {
       const fallback = Object.hasOwn(DEFAULT_COMMANDS, current) ? DEFAULT_COMMANDS[current] : undefined;
-      return fallback === undefined ? undefined : { argv: [...fallback], old };
+      return fallback === undefined ? undefined : { argv: [...fallback] };
     }
     if (entry === undefined || typeof entry.extends !== "string") return undefined;
     current = entry.extends;
@@ -191,10 +191,10 @@ export function worktreesRoot(config, { paseoHome, home, resolve }) {
   const worktrees = isObject(config) ? config.worktrees : undefined;
   const root = isObject(worktrees) && typeof worktrees.root === "string" ? worktrees.root.trim() : "";
   if (root === "") return undefined;
-  if (root === "~") return resolve(home);
-  // `~/` is the daemon's HOME; any other path is taken from Paseo's home, which an absolute one ignores.
-  if (root.startsWith("~/")) return resolve(home, root.slice(2));
-  return resolve(paseoHome, root);
+  // Paseo puts the daemon's HOME in place of the `~` alone (`expandTilde`), so `~//wt` stays below HOME; the result, or
+  // any other path, is taken from Paseo's home, which an absolute one ignores.
+  const expanded = root === "~" || root.startsWith("~/") ? home + root.slice(1) : root;
+  return resolve(paseoHome, expanded);
 }
 
 /**
