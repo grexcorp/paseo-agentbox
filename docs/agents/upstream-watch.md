@@ -58,7 +58,8 @@ what they print and the hunks around their hits.
      `infisical-cli`; for Q5 `q5:<upstream>:<signal>:<topic>`, the signal the item or the search word.
    - An open `watch` issue whose body holds `<!-- upstream-watch: <key> -->` has the finding already: skip it
      (by hand: report it with its link), unless it now breaks the build; then one comment: `Now breaks on <tag>:
-     <one sentence>`.
+     <one sentence>`. Q5 is never skipped: an open `watch` issue with a `q5:` key of the same topic, under any
+     signal, gets one comment `Moved again: <one sentence>` instead of a new section.
    - All other findings go into **one** new issue. Title: `Upstream watch <YYYY-MM-DD>: <n> finding(s)`.
      Body: one section per finding, ordered by question, then by upstream. Section:
 

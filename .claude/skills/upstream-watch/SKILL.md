@@ -534,9 +534,9 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
      topic the candidate's name in "Chances". Marker `<!-- upstream-watch: <key> -->`.
    - Open issues: `gh api 'repos/grexcorp/paseo-agentbox/issues?labels=watch&state=open&per_page=100'`.
      A finding whose marker is in one is skipped (by hand: reported with its link), unless it now breaks the
-     build: then one comment `Now breaks on <tag>: <one sentence>`. A chance whose candidate has an open `watch`
-     issue with a `q5:` key of the same topic, under any signal, is one comment there (`Moved again: <one
-     sentence>`), not a new section.
+     build: then one comment `Now breaks on <tag>: <one sentence>`. A chance is never skipped: when an open `watch`
+     issue holds a `q5:` key of the same topic (under the same signal or another), it is one comment there
+     (`Moved again: <one sentence>`), not a new section.
    - All other findings go into **one** new issue, labels `watch` and `needs-triage`, title
      `Upstream watch <YYYY-MM-DD>: <n> finding(s)`. Body: one section per finding, ordered by question, then by
      upstream (`paseo`, `infisical`, `infisical-cli`), in English:
