@@ -119,6 +119,26 @@ test("apply-patch: the hook call takes only appended names, and the wrap itself 
       [[CALL, CALL.replace("{},", "{},\n                run: () => manager.createTerminal(options),")]],
     ],
     [
+      "a wrap of the hook's own instead of the import",
+      "terminal/terminal-create-hook.js",
+      [['import { applyLaunchWrap } from "../utils/launch-wrap.js";', "const applyLaunchWrap = (launch) => launch;"]],
+    ],
+    [
+      "a wrap imported from another file",
+      "terminal/terminal-create-hook.js",
+      [['from "../utils/launch-wrap.js";', 'from "../utils/launch-wrap-other.js";']],
+    ],
+    [
+      "the hook bound anew at the end of the file",
+      "terminal/terminal-create-hook.js",
+      [["\n//# sourceMappingURL=", "\nwithTerminalCreateHook = (manager) => manager;\n//# sourceMappingURL="]],
+    ],
+    [
+      "a statement hidden between two doc comments",
+      "terminal/terminal-create-hook.js",
+      [["\nexport function withTerminalCreateHook(", "\nrun();\n/** */\nexport function withTerminalCreateHook("]],
+    ],
+    [
       "a wrap that starts the program bare",
       "utils/launch-wrap.js",
       [["    if (!wrap)\n        return launch;", "    return launch;"]],
