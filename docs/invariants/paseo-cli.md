@@ -33,9 +33,11 @@ A create is refused exactly when one of these does not hold.
 
 A run starts `paseo` as the PATH it hands on finds it (looked up and checked by the plugin, PC8), with exactly the
 builder's argv, no shell (a prompt with shell syntax runs nothing), in `/`, with of the daemon's variables only
-`PATH`, `HOME` and `PASEO_HOME`, those that are set: also not one Node adds from the daemon's own environment
-(`NODE_V8_COVERAGE`, left out by `childEnv` in
-`server/child-run.ts`); *narrowed* under Node's permission model as B4 is.
+`PATH`, `HOME` and `PASEO_HOME`, those that are set; in box mode, also one the plugin refuses (the host profile,
+`server/host-profile.ts`, BM35), not `HOME`: the daemon's `HOME` is `PASEO_HOME` there, so the CLI's node searches no
+module folder in it (`~/.node_modules`), and `NODE_OPTIONS` stays out as everywhere; also not one Node adds from the
+daemon's own environment (`NODE_V8_COVERAGE`, left out by `childEnv` in `server/child-run.ts`); *narrowed* under
+Node's permission model as B4 is.
 A process runner put in its place gets the same spec as `runInGroup` (the program `paseo`, the argv, only the allowed
 variables of the daemon's environment with their list, the cap and the run's deadline), and its ends are read as the
 real one's.
@@ -49,6 +51,8 @@ A program that cannot start fails with its error code.
 - "PC2: a process runner put in its place gets the program paseo, the argv, the allowed variables and the limits; its
   ends are read as the real runner's"
 - "PC2: a program that cannot start fails with its error code only"
+- "PC2: in box mode, also one the plugin refuses, the CLI gets no HOME, so its node searches no module folder in
+  PASEO_HOME"
 - "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Paseo's CLI"
   (`test/child-run.test.ts`)
 

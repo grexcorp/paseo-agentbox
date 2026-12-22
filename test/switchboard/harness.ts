@@ -12,6 +12,7 @@ import { SwitchboardKeys, type KeyCheck } from "../../server/switchboard/keys";
 import { createHost, type Host } from "../fake-host";
 import { boundChecked } from "../harness";
 import { fakePaseo } from "./fake-paseo";
+import { hostProfile } from "../../server/host-profile";
 
 export * from "../fake-host";
 /** A change's check that allows it: for tests about the keys' files, not about the decision a change rests on. */
@@ -118,7 +119,7 @@ export async function openPart(options: PartOptions = {}): Promise<StartedPart> 
   const data = new DataFolder(join(host.dir, "data"), stop);
   const env = options.env ?? { PASEO_HOME: host.dir };
   const runner = options.runner ?? fakePaseo(() => clock.wall().toISOString()).runner;
-  const cli = new PaseoCli({ lifetime: stop, env, runner });
+  const cli = new PaseoCli({ lifetime: stop, profile: hostProfile({}), env, runner });
   const part = createSwitchboard(stop.host(host.server), {
     data,
     stop,

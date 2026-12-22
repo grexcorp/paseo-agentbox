@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { CLI_LIMITS, PaseoCli, scheduleCreateArgv, scheduleDeleteArgv, scheduleListArgv } from "../server/paseo-cli";
 import { Lifetime } from "../server/lifetime";
 import { fakePaseo, inProcessPaseo, type InProcessCall } from "./switchboard/fake-paseo";
+import { hostProfile } from "../server/host-profile";
 
 /** A create as the part builds it, with `name` and `prompt`. */
 function createArgv(name: string, prompt: string) {
@@ -26,7 +27,7 @@ function createArgv(name: string, prompt: string) {
 /** The fake `paseo` behind a `PaseoCli`; `run` gives a call's output, which must succeed. */
 function fake() {
   const paseo = fakePaseo(() => "2026-12-05T10:00:00.000Z");
-  const cli = new PaseoCli({ lifetime: new Lifetime(), env: {}, runner: paseo.runner });
+  const cli = new PaseoCli({ lifetime: new Lifetime(), profile: hostProfile({}), env: {}, runner: paseo.runner });
   const run = async (argv: Parameters<PaseoCli["run"]>[0] | null) => {
     assert.ok(argv);
     const result = await cli.run(argv, CLI_LIMITS);
@@ -72,7 +73,7 @@ test("delete answers { id, status: deleted }, for an unknown ID too", async () =
 
 test("the in-process fake answers the part's runner through its runner option: create, list and delete as Paseo", async () => {
   const fake = inProcessPaseo({ now: () => "2026-12-05T10:00:00.000Z", begin: async () => undefined });
-  const cli = new PaseoCli({ lifetime: new Lifetime(), env: {}, runner: fake.runner });
+  const cli = new PaseoCli({ lifetime: new Lifetime(), profile: hostProfile({}), env: {}, runner: fake.runner });
   const made = await cli.run(createArgv(" Daily check ", "Check the build."), CLI_LIMITS);
   assert.ok(made.ok);
   const id = (made.output as { id: string }).id;
@@ -103,7 +104,7 @@ test("a call the runner gives up on at its time limit is killed, and Paseo still
     now: () => "2026-12-05T10:00:00.000Z",
     begin: () => new Promise<void>((resolve) => (release = resolve)),
   });
-  const cli = new PaseoCli({ lifetime: new Lifetime(), env: {}, runner: fake.runner });
+  const cli = new PaseoCli({ lifetime: new Lifetime(), profile: hostProfile({}), env: {}, runner: fake.runner });
   const result = await cli.run(createArgv("Late", "Prompt"), { ...CLI_LIMITS, cliMs: 50 });
   assert.deepEqual(result, { ok: false, why: { kind: "timed-out", ms: 50 } });
   const call: InProcessCall | undefined = fake.calls[0];
@@ -120,7 +121,7 @@ test("a call under way when the stop begins is killed as the CLI's kill does", a
     begin: () => new Promise<void>(() => undefined),
   });
   const stop = new Lifetime();
-  const cli = new PaseoCli({ lifetime: stop, env: {}, runner: fake.runner });
+  const cli = new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: {}, runner: fake.runner });
   const running = cli.run(scheduleListArgv(), CLI_LIMITS);
   stop.begin();
   assert.deepEqual(await running, { ok: false, why: { kind: "stopped" } });

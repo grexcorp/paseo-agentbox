@@ -22,6 +22,7 @@ import { Lifetime } from "../server/lifetime";
 import { paseoFixture, nodeFolder } from "./box-fixtures";
 import { alive, PROCESS_START_MS, until } from "./harness";
 import { inProcessPaseo, type InProcessAnswer } from "./switchboard/fake-paseo";
+import { hostProfile } from "../server/host-profile";
 
 const NODE_DIR = nodeFolder();
 
@@ -51,7 +52,7 @@ function real(behaviour: Behaviour): Adapter {
   const env = { PATH: `${bin}:${NODE_DIR}:/usr/bin:/bin`, HOME: dir, PASEO_HOME: home };
   const pidFile = join(home, "pid");
   return {
-    cli: new PaseoCli({ lifetime: stop, env }),
+    cli: new PaseoCli({ lifetime: stop, profile: hostProfile({}), env }),
     stop,
     started: () => until(() => existsSync(join(home, "runs")), "the program started"),
     killed: async () => {
@@ -78,7 +79,7 @@ function fake(behaviour: Behaviour): Adapter {
   });
   const stop = new Lifetime();
   return {
-    cli: new PaseoCli({ lifetime: stop, env: {}, runner: paseo.runner }),
+    cli: new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: {}, runner: paseo.runner }),
     stop,
     started: () => until(() => paseo.calls.length > 0, "the call started"),
     killed: async () => assert.equal(paseo.calls.at(-1)?.killed, true, "the call is killed"),
