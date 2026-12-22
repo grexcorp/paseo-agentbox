@@ -596,9 +596,9 @@ test("LW3: in box mode a command whose purpose the plugin does not know starts n
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
-  const boxMode = builtIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
+  const boxMode = launchesIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
   await assert.rejects(
-    boxMode.h.runHook("command.run.before", { request: structuredClone(request) }),
+    boxMode.run("command.run.before", request),
     (error: Error) => error.message === UNKNOWN_PURPOSE,
     label("command.run.before", request),
   );
@@ -606,12 +606,13 @@ test("LW3: in box mode a command whose purpose the plugin does not know starts n
     boxMode.logs.includes('command.run.before: purpose "later" is not known, nothing starts'),
     boxMode.logs.join(" | "),
   );
-  assert.deepEqual(mock.sessions, [], "no session for a command that never starts");
+  assert.deepEqual(boxMode.sessions, [], "no session for a command that never starts");
 
-  const { h, data } = builtIn(t);
-  const wrapped = await h.runHook("command.run.before", { request: structuredClone(request) });
+  const { run, data, sessions } = launchesIn(t);
+  const wrapped = await run("command.run.before", request);
   assert.equal(wrapped?.wrap?.[1], join(data, "own-starter.mjs"), "in built-in mode it runs behind the own starter");
   assert.ok(wrapEnvNames(wrapped.env, BUILT_IN_ENV)!.includes("AGENT_VAULT_PROXY"), "with the project's session");
+  assert.deepEqual(sessions, ["prj-a"]);
 });
 
 test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ", async (t) => {

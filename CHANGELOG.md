@@ -138,7 +138,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 - Box mode: Paseo's update button works again. The daemon's `npm` is a shim that hands only Paseo's two update calls
   to an updater running as the host user's systemd user unit (`box-mode/paseo-box-updater.socket` and `.service`),
   whose socket the starter's new `--update-socket` hands to the boxes' user alone. The updater takes only `latest` or
-  a release, never a downgrade or a Paseo older than 0.19.0, installs it in a stage, patches it, checks the allocator
+  a release, never a downgrade or a Paseo the patch cannot fit (older than `FLOOR` in `box-mode/paseo-updater.mjs`), installs it in a stage, patches it, checks the allocator
   against the allowlist and swaps it in with one rename; anything else changes nothing and the app shows why in one
   sentence. One request at a time, with a deadline and a rate limit (invariants BM16 and BM17; Setup, "Box mode:
   Paseo's update button"; Security, "Box mode: Paseo's update button").
