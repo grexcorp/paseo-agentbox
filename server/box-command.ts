@@ -42,6 +42,11 @@ export type RunFailure =
   | "unavailable"
   /** Built-in way, a new box or *Set Up Again*: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
   | "noProjectFolder"
+  /**
+   * Built-in way, a new box: the record a deleted box of its name kept names another project folder, or its kept home
+   * has no readable record (B29).
+   */
+  | "otherProjectData"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
   | "imageBuildFailed"
   /** Built-in way: the host's own Containerfile cannot be used (`server/own-files.ts`): nothing of it built or run. */

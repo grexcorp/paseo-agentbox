@@ -1069,6 +1069,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "BoxJob",
       "BUILD_FAILED",
       "NO_BOX",
+      "OTHER_PROJECTS_DATA",
       "OWN_BUILD_FAILED",
       "OWN_CONTAINERFILE_INVALID",
       "STANDARD_ARG",

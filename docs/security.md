@@ -72,7 +72,11 @@ that is, holds or lies in a folder another box mounts writable (its project fold
 from that box's record, links resolved), and a worktrees folder that meets another box's is not mounted, so a box made
 or set up again never writes into another box's project, whose `.git/config` and hooks that box and its Git run
 (invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is deleted or
-set up again. *Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's record
+set up again. The home and port a *Delete Box* without data keeps come back only to the project they were made for
+(its folder from the kept record, links resolved; a kept home without a readable record goes to none): *Create Box*
+for another project whose folder ends in the same
+name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant B29).
+*Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's record
 names; a box whose worktrees folder alone lies in the other box's project folder is set up again without mounting it,
 and after that the other box can be set up again too. Owners change once, when the box
 is made and only once its image is there: the box's home and the project folder, each while it is still the daemon

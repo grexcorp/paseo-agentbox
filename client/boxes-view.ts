@@ -2,6 +2,7 @@ import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import {
   boxActionPlan,
   NO_BOX,
+  OTHER_PROJECTS_DATA,
   type BoxAction,
   type BoxActionAnswer,
   type BoxActionInput,
@@ -306,7 +307,9 @@ function activityOf(
     if (ended === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)), details: null });
     if (ended === "refused")
       notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: null });
-    if (ended === "failed")
+    if (ended === "failed" && job.reason === OTHER_PROJECTS_DATA)
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.otherProjectsData(called(name)), details: null });
+    else if (ended === "failed")
       notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
     if (ended === "done" && job.action === "new" && !atProject) {
       notices.push({ key, tone: "success", text: BOX_TEXTS.ready(called(name)), details: null });
