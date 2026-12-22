@@ -11,8 +11,7 @@
 // named as modules or above, nor is a node_modules folder named as above.
 // Exits 1 with one line on stderr when a path holds a line break or a package folder cannot be read.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const fail = (message) => {
   console.error(message);
@@ -31,6 +30,19 @@ function addAbove(path) {
   for (let at = dirname(path); !above.has(at); at = dirname(at)) {
     above.add(at);
     if (at === dirname(at)) break;
+  }
+}
+
+/**
+ * The node_modules folders node looks in for a package name imported from `folder`, nearest first: one in `folder` and
+ * in each folder above it up to /, none in a folder named node_modules (node's own order, without the global folders
+ * only require() looks in).
+ */
+function modulesFolders(folder) {
+  const folders = [];
+  for (let at = folder; ; at = dirname(at)) {
+    if (basename(at) !== "node_modules") folders.push(join(at, "node_modules"));
+    if (at === dirname(at)) return folders;
   }
 }
 
@@ -65,10 +77,9 @@ while (queue.length > 0) {
   if (packages.has(folder)) continue;
   packages.add(folder);
   addAbove(folder);
-  const require = createRequire(join(folder, "package.json"));
   for (const name of namesOf(folder)) {
     // The node_modules folders node looks in for `name`, nearest first, as it does: up to the first that holds it.
-    for (const folderOfModules of require.resolve.paths(name) ?? []) {
+    for (const folderOfModules of modulesFolders(folder)) {
       if (!existsSync(folderOfModules)) continue;
       modules.add(folderOfModules);
       addAbove(folderOfModules);
