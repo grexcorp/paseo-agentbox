@@ -12,7 +12,7 @@ Paseo's default Interface size on the web (scale 1); what holds text is drawn at
 
 Every More is one panel (`Facts`): inside the card, under a hairline in the tab's card line, inset by the card's
 padding, on the card's own fill (no fill of its own).
-Each fact is a line at least `MORE_LINE` (44 px) high, with a hairline in the theme's border between lines: the label in
+Each fact is a line at least `MORE_LINE` (44 px) high, with a hairline between lines (`themeLineColor`, T2): the label in
 quiet text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), or, where the card's row has columns, the width
 the values leave (N8); then the value, its pill and its action at the line's right end.
 The Details row of `LearnMore` is at least as high, as in the sheet.

@@ -1677,7 +1677,7 @@ test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or mor
   }
 });
 
-test("T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text, its title and its pill's word at 4.5:1 or more on the page, a card and the raised surface", () => {
+test("T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text and its title at 4.5:1 or more on the page, a card and the raised surface, its pill's word on the page and a card, where a pill stands", () => {
   // `TickRow` in client/connections-sheet.tsx dims its parts, never the whole line with its pill.
   const row = component("TickRow", "connections-sheet.tsx");
   assert.deepEqual(row.match(/opacity: [\w.]+/g), [
@@ -1690,16 +1690,35 @@ test("T2: a locked line, drawn dimmed, still reads in every light Paseo theme: i
     assert.ok(opacity > 0 && opacity < 1, `${opacity}`);
     for (const tone of ["success", "warning", "danger", "muted", "pending", "active"] as const) {
       const pill = pillColors(tone, colors);
-      const card = colors.surface1;
-      const fill = opaque(pill.fill, card);
-      const contrast = ratio(mix(card, pill.text, pillOpacity), mix(card, fill, pillOpacity));
-      assert.ok(contrast >= 4.5, `${tone} pill at ${pillOpacity}: ${contrast.toFixed(2)}:1`);
+      for (const base of [colors.surface0, colors.surface1]) {
+        const fill = opaque(pill.fill, base);
+        const contrast = ratio(mix(base, pill.text, pillOpacity), mix(base, fill, pillOpacity));
+        assert.ok(contrast >= 4.5, `${tone} pill at ${pillOpacity} on ${base}: ${contrast.toFixed(2)}:1`);
+      }
     }
     for (const text of [strongerColors(colors).quietText, mutedTextColor(colors), colors.foreground])
       for (const base of [colors.surface0, colors.surface1, colors.surface2]) {
         const shown = mix(base, text, opacity, colors.surface0);
         assert.ok(ratio(shown, base) >= 4.5, `${text} at ${opacity} on ${base}: ${ratio(shown, base).toFixed(2)}:1`);
       }
+  }
+});
+
+test("T2: in a contributed light theme whose own text is too weak for the floors, quiet text, lines and outlines stay apart from the text colour, and a locked line is still dimmed", () => {
+  const weak: Colors[] = [
+    { ...PASEO_LIGHT, surface0: "#fdf6e3", surface1: "#f7f0dd", surface2: "#eee8d5", border: "#e0dac8" },
+    { ...PASEO_LIGHT, surface0: "#a8a8a8", surface1: "#a2a2a2", surface2: "#9c9c9c", border: "#b4b4b4" },
+  ];
+  Object.assign(weak[0]!, { foreground: "#657b83", foregroundMuted: "#93a1a1" });
+  Object.assign(weak[1]!, { foreground: "#ffffff", foregroundMuted: "#dddddd" });
+  for (const colors of weak) {
+    assert.equal(darkTheme(colors), false);
+    const { quietText, line, outline } = strongerColors(colors);
+    const text = ratio(colors.foreground, colors.surface1);
+    for (const [what, color] of Object.entries({ quietText, line, outline }))
+      assert.ok(ratio(color, colors.surface1) < text * 0.95, `${what} ${color} as strong as ${colors.foreground}`);
+    assert.ok(ratio(line, colors.surface1) < ratio(outline, colors.surface1), `line ${line}, outline ${outline}`);
+    assert.ok(dimmedOpacity(colors).words <= 0.9, `${dimmedOpacity(colors).words}`);
   }
 });
 

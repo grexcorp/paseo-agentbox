@@ -639,7 +639,7 @@ export type Fact = FactParts &
 
 /**
  * The one More panel of every tab: inside the card, under a hairline inset by the card's padding, on the card's own
- * fill. Each fact is a line at least `MORE_LINE` high, a hairline in the theme's border between lines: the label in
+ * fill. Each fact is a line at least `MORE_LINE` high, a hairline (`themeLineColor`) between lines: the label in
  * quiet text in a column of `moreLabel` (`MORE_LABEL` at scale 1), then the value, its pill and its action, which
  * ends at the line's right end. A line that leads to another tab is pressed as a whole (`FactLine`) and shows only a
  * chevron there, in a column of `MORE_CHEVRON` at scale 1, and is read as its label, its value and the tab it opens
