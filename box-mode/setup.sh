@@ -29,25 +29,34 @@ main() {
   umask 022
 
   here=$(dirname "$(readlink -f "$0")")
-  # setup.sh runs as the host user and reads checks.sh, setup-config.mjs, neutral-start.sh, neutral-start.mjs and
-  # paseo-packages.mjs beside it: they and their folder must be no one's but root's or the host user's to change. After
-  # `on` the plugin's own folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
-  for file in "$here" "$here/checks.sh" "$here/setup-config.mjs" "$here/neutral-start.sh" "$here/neutral-start.mjs" \
-    "$here/paseo-packages.mjs" "$0"; do
-    read -r self_uid self_mode <<STAT
-$(stat -L -c '%u %a' -- "$file")
-STAT
-    if { [ "$self_uid" != 0 ] && [ "$self_uid" != "$(id -u)" ]; } || [ $((0$self_mode & 022)) -ne 0 ]; then
-      if [ -f "${HOME:?}/.local/lib/paseo-box/box-mode/setup.sh" ]; then
-        todo="run the copy in ~/.local/lib/paseo-box/box-mode"
-      else
-        todo="install the plugin as your own user and run chmod -R go-w $(dirname "$here")"
-      fi
-      printf '%s\n' "Box mode setup: $here is not root's or yours alone to change, and setup runs as you; $todo; nothing was changed." >&2
-      exit 78
-    fi
-  done
   plugin=$(dirname "$here")
+  # What goes into LIB: box-mode/ whole and these two files of the plugin's (paths in it). setup runs and reads from
+  # there too (checks.sh, setup-config.mjs, apply-patch.mjs, the unit templates and every other file), as the host user,
+  # and the starter trusts the copies later: every file and folder of them and the folders the two files lie in, each
+  # link followed, must be no one's but root's or the host user's to change, before setup reads one. The copy step
+  # below copies this same set, so nothing is checked by a list by hand. After `on` the plugin's own folder lies in
+  # PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
+  lib_files="server/program-check.ts shared/preview-base.ts"
+  # It prints the first such path, from the plugin's folder; a find that fails (a link that leads nowhere or in a loop)
+  # names box-mode/.
+  # shellcheck disable=SC2046,SC2086 # lib_files and its folders hold no space
+  open=$(
+    cd -- "$plugin" &&
+      found=$(find -L "$(basename -- "$here")" $lib_files \( \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit) &&
+      if [ -z "$found" ]; then
+        found=$(find -L $(dirname -- $lib_files) -maxdepth 0 \( \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit)
+      fi &&
+      printf '%s\n' "${found:+$plugin/$found}"
+  ) 2>/dev/null || open=$here
+  if [ -n "$open" ]; then
+    if [ -f "${HOME:?}/.local/lib/paseo-box/box-mode/setup.sh" ]; then
+      todo="run the copy in ~/.local/lib/paseo-box/box-mode"
+    else
+      todo="install the plugin as your own user and run chmod -R go-w $plugin"
+    fi
+    printf '%s\n' "Box mode setup: $open is not root's or yours alone to change, and setup runs as you; $todo; nothing was changed." >&2
+    exit 78
+  fi
   lib=${HOME:?}/.local/lib/paseo-box
   # What `off` keeps for good: every folder of the PASEO_HOME it moved aside, which the boxes' user had (handed).
   handed=$lib/handed
@@ -616,8 +625,9 @@ STAT
   rm -rf -- "$lib/box-mode.new" "$lib/server" "$lib/shared"
   cp -R -- "$here" "$lib/box-mode.new"
   mkdir -p -- "$lib/server" "$lib/shared"
-  cp -- "$plugin/server/program-check.ts" "$lib/server/"
-  cp -- "$plugin/shared/preview-base.ts" "$lib/shared/"
+  for file in $lib_files; do
+    cp -- "$plugin/$file" "$lib/$(dirname -- "$file")/"
+  done
   rm -rf -- "$lib/box-mode"
   mv -- "$lib/box-mode.new" "$lib/box-mode"
   chmod -R go-w,a+rX -- "$lib/box-mode" "$lib/server" "$lib/shared"
