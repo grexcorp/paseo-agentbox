@@ -142,7 +142,7 @@ test("LW4: the tab's starter line: the Stage 1 boundary calm while agents start 
   for (const available of [true, false]) {
     const line = (starter: BoxesResult["starter"]) =>
       boxesView(PROJECTS, answer([box("web-shop")], { available, starter }), NOW).starter;
-    assert.deepEqual(line("boundary"), { ...BOX_TEXTS.starter.boundary, tone: "neutral" });
+    assert.deepEqual(line("boundary"), BOX_TEXTS.starter.boundary);
     assert.equal(line(null), null);
   }
   assert.equal(boxesView(PROJECTS, READING, NOW).starter, null);

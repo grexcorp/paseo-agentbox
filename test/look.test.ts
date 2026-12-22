@@ -483,10 +483,72 @@ function topFunction(node: ts.Node): ts.FunctionDeclaration | null {
 }
 
 /**
+ * The cards of the client (L13 counts main buttons per card, L22 wants every action in one): the blocks `AttentionCard`,
+ * a More panel's `Facts`, a `Tile`, the `SummaryLine` (a line of its own above the cards) and a `Dialog`; Paseo's
+ * `SettingsCard`; and a view drawn by hand with the card's frame (`cardEdge` or `openEdge` of client/edges.ts) in its
+ * style, written in place or held in a const.
+ */
+const CARDS = new Set([
+  "visuals.tsx:AttentionCard",
+  "visuals.tsx:Facts",
+  "visuals.tsx:Tile",
+  "visuals.tsx:SummaryLine",
+  "visuals.tsx:Dialog",
+]);
+const PASEO_CARDS = new Set(["SettingsCard"]);
+const FRAMES = new Set(["edges.ts:cardEdge", "edges.ts:openEdge"]);
+
+/** Whether a JSX tag draws a card (`CARDS`, `PASEO_CARDS`, a view framed by one of `FRAMES`). */
+function isCardOf(checker: ts.TypeChecker): (tag: ts.JsxTagNameExpression) => boolean {
+  return (tag) => {
+    // A card drawn by hand takes the card's frame (`cardEdge` or `openEdge` of client/edges.ts) in its style.
+    const style = (tag.parent as ts.JsxOpeningLikeElement).attributes.properties.find(
+      (a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === "style",
+    );
+    const framed = (node: ts.Node, depth: number): boolean =>
+      nodesIn(node).some((n) => {
+        const d = resolved(checker, checker.getSymbolAtLocation(ts.isCallExpression(n) ? n.expression : n))
+          ?.declarations?.[0];
+        if (d === undefined) return false;
+        if (ts.isCallExpression(n)) return FRAMES.has(declaredAt(d) ?? "");
+        // A const the style reads (`style={frame}`), with its frame in its value.
+        return (
+          ts.isIdentifier(n) &&
+          depth < 3 &&
+          ts.isVariableDeclaration(d) &&
+          d.initializer !== undefined &&
+          framed(d.initializer, depth + 1)
+        );
+      });
+    if (style !== undefined && framed(style, 0)) return true;
+    const name = tagOf(checker, tag);
+    if (name !== null && CARDS.has(name)) return true;
+    const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
+    const declared = symbol?.declarations?.[0]?.getSourceFile();
+    return declared !== undefined && declared.isDeclarationFile && PASEO_CARDS.has(symbol!.name);
+  };
+}
+
+/**
+ * The card `node` stands in, up its JSX parents inside the function declared at the top of its file; without one there,
+ * that function (whose card is where it is drawn), or null at the file's top.
+ */
+function cardAround(node: ts.Node, isCard: (tag: ts.JsxTagNameExpression) => boolean): ts.Node | null {
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    if ((ts.isJsxElement(at) || ts.isJsxSelfClosingElement(at)) && at !== node)
+      if (isCard(ts.isJsxElement(at) ? at.openingElement.tagName : at.tagName)) return at;
+    if (ts.isFunctionDeclaration(at) && at.parent !== undefined && ts.isSourceFile(at.parent)) return at;
+  }
+  return null;
+}
+
+/**
  * Where a client file breaks the button rule (L13): a `Button` whose kind is not written as a literal or that takes a
- * spread (so a main one can be counted), a main one drawn once per item of a list, two main ones in one function, a
- * function holding a main one drawn per item or twice in one function, and a text link by hand (a `Text` that takes
- * a press). `client/visuals.tsx`, where the blocks are, is left out.
+ * spread (so a main one can be counted), a main one drawn once per item of a list, two main ones in one card
+ * (`cardAround`), a function holding a main one outside a card of its own drawn per item, and a text link by hand (a
+ * `Text` that takes a press). A function whose main button no card of its own holds counts as a main one where it is
+ * drawn, so it and another main one in the card it is drawn in are two. `client/visuals.tsx`, where the blocks are, is
+ * left out.
  */
 function buttonFindings(program: ts.Program): string[] {
   const checker = program.getTypeChecker();
@@ -498,13 +560,22 @@ function buttonFindings(program: ts.Program): string[] {
   const at = (node: ts.Node) =>
     `${node.getSourceFile().fileName.slice(CLIENT.length + 1)}:${node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
   const found: string[] = [];
-  const mains = new Map<ts.FunctionDeclaration, number>();
+  const isCard = isCardOf(checker);
   const elements = files.flatMap((file) =>
     jsxIn(file).map((e) => ({
       e,
       tag: tagOf(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName),
     })),
   );
+  const named = (fn: ts.FunctionDeclaration) => `${fn.getSourceFile().fileName.split("/").pop()}:${fn.name?.text}`;
+  /** Each card's main buttons: written in it, or drawn in it inside a function that holds one outside its own card. */
+  const mains = new Map<ts.Node | null, ts.Node[]>();
+  const count = (node: ts.Node) => {
+    const card = cardAround(node, isCard);
+    mains.set(card, [...(mains.get(card) ?? []), node]);
+    return card;
+  };
+  const holders = new Set<string>();
   for (const { e, tag } of elements) {
     if (tag === "visuals.tsx:Button") {
       if ([...e.attributes.keys()].some((k) => k.startsWith("..."))) found.push(`${at(e.node)}: a spread on a Button`);
@@ -512,39 +583,45 @@ function buttonFindings(program: ts.Program): string[] {
       if (kind !== undefined && !ts.isStringLiteral(kind)) found.push(`${at(e.node)}: kind={${printed(kind)}}`);
       if (kind !== undefined && ts.isStringLiteral(kind) && kind.text === "main") {
         if (repeated(e.node, e.node.getSourceFile())) found.push(`${at(e.node)}: a main button per item`);
-        const fn = topFunction(e.node);
-        if (fn !== null) mains.set(fn, (mains.get(fn) ?? 0) + 1);
+        const card = count(e.node);
+        if (card !== null && ts.isFunctionDeclaration(card)) holders.add(named(card));
       }
     }
     if (e.tag === "Text" && e.attributes.has("onPress")) found.push(`${at(e.node)}: a text link by hand`);
   }
-  for (const [fn, count] of mains) if (count > 1) found.push(`${at(fn)}: ${count} main buttons in ${fn.name?.text}`);
-  const holders = new Set(
-    [...mains.keys()].map((fn) => `${fn.getSourceFile().fileName.split("/").pop()}:${fn.name?.text}`),
-  );
-  const drawn = new Map<string, number>();
+  // A holder drawn outside a card of the drawing function makes that function a holder too.
+  for (let seen = -1; seen !== holders.size;) {
+    seen = holders.size;
+    for (const { e, tag } of elements) {
+      if (tag === null || !holders.has(tag)) continue;
+      const card = cardAround(e.node, isCard);
+      if (card !== null && ts.isFunctionDeclaration(card)) holders.add(named(card));
+    }
+  }
   for (const { e, tag } of elements) {
     if (tag === null || !holders.has(tag)) continue;
     if (repeated(e.node, e.node.getSourceFile()))
       found.push(`${at(e.node)}: ${tag}, which holds a main button, per item`);
-    const fn = topFunction(e.node);
-    const key = `${fn === null ? "(top)" : at(fn)} ${tag}`;
-    drawn.set(key, (drawn.get(key) ?? 0) + 1);
-    if (drawn.get(key) === 2) found.push(`${at(e.node)}: ${tag}, which holds a main button, twice in one function`);
+    count(e.node);
   }
+  for (const [card, nodes] of mains)
+    if (card !== null && !ts.isFunctionDeclaration(card) && nodes.length > 1)
+      found.push(`${at(card)}: ${nodes.length} main buttons in one card`);
+    else if (card !== null && ts.isFunctionDeclaration(card) && nodes.length > 1)
+      found.push(`${at(card)}: ${nodes.length} main buttons in ${card.name?.text}, outside a card of its own`);
   return found;
 }
 
 /** The button findings in the client with each source held as a file of its own beside it. */
 function buttonsIn(bodies: readonly string[]): string[][] {
   const imports =
-    'import { Button, OutsideLink } from "./visuals";\nimport * as v from "./visuals";\nimport { Text } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const items: string[];\n';
+    'import { AttentionCard, Button, OutsideLink } from "./visuals";\nimport * as v from "./visuals";\nimport { Text } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const items: string[];\n';
   const files = bodies.map((body, i) => [join(CLIENT, `l13-case-${i}.tsx`), imports + body] as const);
   const all = buttonFindings(clientProgram(new Map(files)));
   return files.map((_, i) => all.filter((f) => f.startsWith(`l13-case-${i}.tsx:`)));
 }
 
-test("L13: the button check finds a kind it cannot count, a spread, a main button per item or twice in a card, and a text link by hand, however the button is named", () => {
+test("L13: the button check finds a kind it cannot count, a spread, a main button per item or twice in a card (and lets one in each of two cards of a function pass), and a text link by hand, however the button is named", () => {
   const cases: [string, number][] = [
     [
       'export function A() { return <><Button kind="main" label="Go" onPress={() => {}} theme={theme} /><Button label="Back" onPress={() => {}} theme={theme} /><Button kind="delete" label="Delete" onPress={() => {}} theme={theme} /><OutsideLink label="Preview" onPress={() => {}} theme={theme} /></>; }',
@@ -579,6 +656,22 @@ test("L13: the button check finds a kind it cannot count, a spread, a main butto
       1,
     ],
     ["export function A() { return <Text onPress={() => {}}>Open</Text>; }", 1],
+    [
+      'export function A() { return <><AttentionCard theme={theme} lines="strong"><Button kind="main" label="Go" onPress={() => {}} theme={theme} /></AttentionCard><AttentionCard theme={theme} lines="strong"><Button kind="main" label="Run" onPress={() => {}} theme={theme} /></AttentionCard></>; }',
+      0,
+    ],
+    [
+      'export function A() { return <AttentionCard theme={theme} lines="strong"><Button kind="main" label="Go" onPress={() => {}} theme={theme} /><Button kind="main" label="Run" onPress={() => {}} theme={theme} /></AttentionCard>; }',
+      1,
+    ],
+    [
+      'function Go() { return <Button kind="main" label="Go" onPress={() => {}} theme={theme} />; }\nexport function A() { return <AttentionCard theme={theme} lines="strong"><Go /><Button kind="main" label="Run" onPress={() => {}} theme={theme} /></AttentionCard>; }',
+      1,
+    ],
+    [
+      'function Go() { return <AttentionCard theme={theme} lines="strong"><Button kind="main" label="Go" onPress={() => {}} theme={theme} /></AttentionCard>; }\nexport function A() { return <><Go /><Go /></>; }',
+      0,
+    ],
   ];
   assert.deepEqual(
     buttonsIn(cases.map(([body]) => body)).map((f) => f.length),
@@ -694,6 +787,84 @@ test("L14: the fill check finds a pressable filled by hand with the theme's text
 
 test("L14: no pressable of the client is filled by hand with the theme's text colour or accent: a choice is SelectTile or Segments, a filled button is Button", () => {
   assert.deepEqual(handFills(clientProgram()), []);
+});
+
+/**
+ * The pressables of the client that are a whole row or a chip, not a button: a press opens what they name, so they take
+ * the button role for a screen reader but no look of Button. Each with the function it stands in.
+ */
+const PRESS_ROWS = new Map([
+  ["connections-screen.tsx:PickLine", "a project's row in the lists by account and by service, opening the project"],
+  ["connections-screen.tsx:MapCardView", "a project's chip on a map card, opening the project"],
+  ["sb-threads-screen.tsx:ThreadItem", "a thread's row, opening its agent"],
+]);
+const PRESS_ROLES = /^(?:button|switch)$/;
+
+/**
+ * Where a client file builds a button or a switch by hand (L13): a `Pressable` (under any name) whose
+ * `accessibilityRole` or `role` is "button" or "switch", or not written as a literal, outside `client/visuals.tsx`,
+ * where `Button`, `OutsideLink` and `Toggle` draw them. The rows of `PRESS_ROWS` are named and left out.
+ */
+function handButtons(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/") || file.fileName === join(CLIENT, "visuals.tsx")) continue;
+    for (const e of jsxIn(file)) {
+      if (!isPressable(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName)) continue;
+      const fn = topFunction(e.node);
+      const where = `${file.fileName.slice(CLIENT.length + 1)}:${fn?.name?.text ?? "(top)"}`;
+      for (const key of ["accessibilityRole", "role"]) {
+        const role = e.values.get(key);
+        if (role === undefined) continue;
+        const literal = ts.isStringLiteral(role) ? role.text : null;
+        if ((literal === null || PRESS_ROLES.test(literal)) && !PRESS_ROWS.has(where))
+          found.push(`${where}: ${key}=${literal ?? `{${printed(role)}}`}`);
+      }
+    }
+  }
+  return found;
+}
+
+test("L13: the hand-made button check finds a pressable with the button or switch role outside visuals.tsx, under any name or with a role it cannot read, and lets other roles pass", () => {
+  const head =
+    'import { Pressable, Pressable as Press } from "react-native";\nimport * as RN from "react-native";\ndeclare const role: "button" | "link";\n';
+  const cases: [string, number][] = [
+    ['export function A() { return <Pressable accessibilityRole="link" onPress={() => {}} />; }', 0],
+    ["export function A() { return <Pressable onPress={() => {}} />; }", 0],
+    ['export function A() { return <Pressable accessibilityRole="button" onPress={() => {}} />; }', 1],
+    ['export function A() { return <Press role="switch" onPress={() => {}} />; }', 1],
+    ['export function A() { return <RN.Pressable accessibilityRole="switch" onPress={() => {}} />; }', 1],
+    ["export function A() { return <Pressable accessibilityRole={role} onPress={() => {}} />; }", 1],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l13-press-${i}.tsx`), head + body] as const);
+  const all = handButtons(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l13-press-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L13: no button or switch of the client is a pressable built by hand: Button, OutsideLink and Toggle draw them, and only the named rows and chips take the button role", () => {
+  assert.deepEqual(handButtons(clientProgram()), []);
+  // Each named row still stands where it is named, so the list cannot keep a name that lets a new one through.
+  const program = clientProgram();
+  const checker = program.getTypeChecker();
+  const pressing = new Set(
+    program
+      .getSourceFiles()
+      .filter((f) => f.fileName.startsWith(CLIENT + "/"))
+      .flatMap((f) =>
+        jsxIn(f)
+          .filter((e) => isPressable(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName))
+          .filter((e) => e.values.has("accessibilityRole"))
+          .map((e) => `${f.fileName.slice(CLIENT.length + 1)}:${topFunction(e.node)?.name?.text}`),
+      ),
+  );
+  assert.deepEqual(
+    [...PRESS_ROWS.keys()].filter((k) => !pressing.has(k)),
+    [],
+  );
 });
 
 /** The shared folder: its files the client reaches are read by the time check too. */
@@ -1795,18 +1966,9 @@ test("L18: no tab draws a page title: no text of the client outside visuals.tsx 
  * the code, not the text: up its JSX parents; through a const that holds it (`const toggle = <Button …/>`) to each
  * place the const is read; through the function it stands in to each place that function is drawn or called. One
  * place no card holds (a function nobody draws, such as a tab's root) is a finding. The blocks that are a line of their
- * own above the cards (`SummaryLine`) and a dialog (Paseo's `Modal`), a card of its own, end the walk too. Handed to a
+ * own above the cards (`SummaryLine`) and a `Dialog`, a card of its own, end the walk too (`isCardOf`). Handed to a
  * component as a prop (or as its children), the action's place is where that component draws the prop.
  */
-const CARDS = new Set([
-  "visuals.tsx:AttentionCard",
-  "visuals.tsx:Facts",
-  "visuals.tsx:Tile",
-  "visuals.tsx:SummaryLine",
-]);
-const PASEO_CARDS = new Set(["SettingsCard", "Modal"]);
-const FRAMES = new Set(["edges.ts:cardEdge", "edges.ts:openEdge"]);
-
 function looseActions(program: ts.Program): string[] {
   const checker = program.getTypeChecker();
   const files = program
@@ -1822,33 +1984,7 @@ function looseActions(program: ts.Program): string[] {
       if (symbol === undefined || symbol.declarations?.some((d) => (d as ts.NamedDeclaration).name === node)) continue;
       references.set(symbol, [...(references.get(symbol) ?? []), node]);
     }
-  const isCard = (tag: ts.JsxTagNameExpression) => {
-    // A card drawn by hand takes the card's frame (`cardEdge` or `openEdge` of client/edges.ts) in its style.
-    const style = (tag.parent as ts.JsxOpeningLikeElement).attributes.properties.find(
-      (a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === "style",
-    );
-    const framed = (node: ts.Node, depth: number): boolean =>
-      nodesIn(node).some((n) => {
-        const d = resolved(checker, checker.getSymbolAtLocation(ts.isCallExpression(n) ? n.expression : n))
-          ?.declarations?.[0];
-        if (d === undefined) return false;
-        if (ts.isCallExpression(n)) return FRAMES.has(declaredAt(d) ?? "");
-        // A const the style reads (`style={frame}`), with its frame in its value.
-        return (
-          ts.isIdentifier(n) &&
-          depth < 3 &&
-          ts.isVariableDeclaration(d) &&
-          d.initializer !== undefined &&
-          framed(d.initializer, depth + 1)
-        );
-      });
-    if (style !== undefined && framed(style, 0)) return true;
-    const name = tagOf(checker, tag);
-    if (name !== null && CARDS.has(name)) return true;
-    const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
-    const declared = symbol?.declarations?.[0]?.getSourceFile();
-    return declared !== undefined && declared.isDeclarationFile && PASEO_CARDS.has(symbol!.name);
-  };
+  const isCard = isCardOf(checker);
   type Place = "card" | "loose" | "edge";
   /** All places as one: loose if one is, a card if all are (and there is one), else at the edge. */
   const all = (places: Place[]): Place =>

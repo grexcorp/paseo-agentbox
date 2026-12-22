@@ -221,7 +221,7 @@ export interface BoxesView {
   /**
    * The line about the box starter (the plugin's own, at the Stage 1 boundary); null before the first answer.
    */
-  starter: { text: string; hint: string; tone: "neutral" | "danger" } | null;
+  starter: { text: string; hint: string } | null;
   /** "3 running · 2 stopped"; null without box data. */
   counts: string | null;
   /** When the list was read, in the reader's time. */
@@ -498,7 +498,7 @@ export function boxesView(
   const starter = answer.state === "read" ? answer.value.starter : null;
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice" | "starter">): BoxesView => ({
     ...view,
-    starter: starter === null ? null : { ...BOX_TEXTS.starter[starter], tone: "neutral" },
+    starter: starter === null ? null : BOX_TEXTS.starter[starter],
     sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
     groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
     groupsNotice:

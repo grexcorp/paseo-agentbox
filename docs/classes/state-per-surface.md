@@ -7,7 +7,7 @@ that no message reaches, a button offered that its write refuses)
 **How it is handled:**
 
 One table keyed by the job's phase (`fresh`, `starting`, `keys-refused`, `done`) plus `reading` and `failed`, read through `phaseView` in
-`client/sb-phase.ts`: other tabs' sentence and jump, the Overview's tiles, the Messages tab's switch hint, Advanced's
+`client/sb-phase.ts`: other tabs' sentence and jump, the Overview's rows, the Messages tab's switch hint, Advanced's
 notice and token form, Scheduled runs' notice and lock, and Connections (every route's pill, the one sentence above
 its list and map, its sheet's notice) each take their piece of the one record; `jobHere` is not exported.
 A route's state has one module, the route module (`routes` in `client/sb-routes.ts`): it takes every input of a route
@@ -41,7 +41,7 @@ the row's Update pill and More's Version fact both take; the switch Messages bet
 the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the
 card never says on beside the pill Off; the Agent Vault connection's state is `connectionState` in
 `client/connection-state.ts`, from the service list and the last connection test, which the page's status pill and the
-Overview's tile take beside the test's rows (`testView`), so a failed test turns the pill to Test failed, the step in its hint; and while
+Overview's row take beside the test's rows (`testView`), so a failed test turns the pill to Test failed, the step in its hint; and while
 the box list has no overview (`noBoxOverview` in `client/box-state.ts`, the box card's rule), `setupView` says the setup
 lines Podman and Box image red with the card's sentence (`noBoxOverview` in the setup's sentences), never OK from
 the daemon's earlier read. The daemon's own reads of Podman stay apart: they judge starts, not the tab.
@@ -50,14 +50,14 @@ The document itself names no plugin for a job that is not here: `activeIn` is `a
 What a surface shows about code that runs comes from that code: a message's target is decided by one rule,
 `messageTargets` in `server/switchboard/targets.ts` (the name Paseo lists for that project alone, and a root path),
 which the request path, the agent instructions and the notes on pair rules take, so every surface that says Working
-(each route's pill, the checklist, the Overview's tile, Connections) goes by it through the notes; *Add the Service*
+(each route's pill, the checklist, the Overview's row, Connections) goes by it through the notes; *Add the Service*
 says why it can't before it is pressed by trying its write (`addSingleService`) on the document as read, which refuses
 by a code the sheet words once for the button and its toast (`addServiceWorded`).
 A property test fails where the request path refuses a route's target but the route has no note, or the instructions
 name it; another where the write refuses but the button says nothing.
 A Claude account's standing (Not checked, Problem, At limit, Running low, Has room) comes from one module,
 `accountJudge` in `client/claude-account.ts`, by `stateFor` and `hasRoom` of the shared model, the rules the
-recommendation and the switch judge by: the accounts tab's card, the overview's tile and Boxes show its pill and its
+recommendation and the switch judge by: the accounts tab's card, the overview's row and Boxes show its pill and its
 reason (the card's notice), none decides on its own.
 A property test over random checks fails where a surface shows an account otherwise, or an account is recommended
 whose pill says At limit or Problem, or one Running low while another says Has room.
