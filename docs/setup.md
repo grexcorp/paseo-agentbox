@@ -795,8 +795,9 @@ aside.
    other), so Paseo never asks it; a `--provider` other than `claude` and `codex` stops the setup before it changes
    anything. For `claude` and `codex` (both unless `--provider` names one) `agents.providers.<id>.command` gets box
    mode's guard `~/.local/lib/paseo-box/box-mode/no-host-start` (links resolved) before the command the provider runs
-   (its own, else Paseo's default as `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs` names it; one that is no list of
-   words stops the setup before it changes anything). Paseo runs that command without any plugin hook to list a draft agent's slash
+   (its own, else Paseo's default as `DEFAULT_COMMANDS` in `box-mode/setup-config.mjs` names it, also for Paseo's old
+   forms `{ "mode": "default" }` and `{ "mode": "append" }`; a command that is no list of words, in the old form
+   `{ "mode": "replace", "argv": [...] }` too, and any other form stop the setup before it changes anything). Paseo runs that command without any plugin hook to list a draft agent's slash
    commands or controls, its models and version, a Codex thread to archive or import, and the provider's update; the
    guard then runs it in the neutral box `none` (which the plugin creates at its start in box mode) and nothing on
    the host, and behind the plugin's hook the own starter takes it off (invariant BM12,
