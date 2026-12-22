@@ -447,6 +447,11 @@ for (const [what, at] of [
   ["the server's node_modules folder", "node_modules"],
   ["a file of @getpaseo/plugin", "node_modules/@getpaseo/plugin/dist/server/index.js"],
   ["the folder of @getpaseo/plugin", "node_modules/@getpaseo/plugin"],
+  ["a file of @getpaseo/protocol", "../protocol/dist/terminal-input-mode.js"],
+  ["a file of a package in @getpaseo/protocol's node_modules", "../protocol/node_modules/semver/index.js"],
+  ["the folder of a package in @getpaseo/protocol's node_modules", "../protocol/node_modules/semver"],
+  ["a chunk of the CLI", "../cli/dist/chunks/index.js"],
+  ["the CLI's package.json", "../cli/package.json"],
 ] as const) {
   test(`starter: a patched Paseo where others may change ${what} refuses the start, as Paseo's update would undo the patch, nothing started`, () => {
     const r = start(GOOD, A_SOCKET, (dir) => {
@@ -478,6 +483,20 @@ test("starter: a sticky folder in Paseo's server or plugin package others may wr
     );
     assert.equal(r.podmanCalled, false);
   }
+});
+
+test("starter: a sticky node_modules folder above Paseo's packages others may write refuses the start, as others could add a package node loads there, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    chmodSync(join(dir, "lib", "node_modules"), 0o1777);
+    return paseo;
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: \S+\/lib\/node_modules of the Paseo at \S+ is not root's or the host user's alone to change; nothing was started\.$/m,
+  );
+  assert.equal(r.podmanCalled, false);
 });
 
 test("starter: a link in Paseo's server or plugin package refuses the start, wherever it leads, nothing started", () => {

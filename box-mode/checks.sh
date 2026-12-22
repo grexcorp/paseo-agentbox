@@ -42,53 +42,84 @@ STAT
     { [ $((alone_mode & 022)) -eq 0 ] || { [ -d "$1" ] && [ ! -L "$1" ] && [ $((alone_mode & 01000)) -ne 0 ]; }; }
 }
 
-# Whether only root and the host user can change Paseo's packages @getpaseo/server and @getpaseo/plugin, as node loads
-# them for the CLI (paseo-daemon.sh, setup.sh): $1 is the node to run, $2 the server's package folder (resolved from
-# the CLI's code), the plugin is resolved from the server, as its import does. The set comes from the packages
-# themselves: every file and folder in them (a package one holds in a node_modules folder is not walked, each counts as
-# its own; the node_modules folder itself is), each root's or the host user's and closed to group and others (no sticky
-# exception inside: others could add a module there), and every folder above each package up to / as alone_to_change
-# wants it. Nothing but files and folders: a link is refused wherever it leads. Returns 0 when so; else 1, with
-# paseo_held the first path found and paseo_held_why one of `open` (someone else may change it), `kind` (no file or
-# folder), `unread` (find could not read all of the package paseo_held), `plugin` (no @getpaseo/plugin found from the
-# server).
+# Whether only root and the host user can change what node loads for Paseo's CLI and server (paseo-daemon.sh,
+# setup.sh): $1 is the folder of box mode's files, $2 the node to run, $3 the CLI's package folder, $4 the server's
+# (resolved from the CLI's code); @getpaseo/plugin is resolved from the server, as its import does. The set comes from
+# the packages themselves (paseo-packages.mjs): these three and every package they name in package.json, and so on, each
+# where node finds it, with no list by hand. Every file and folder in each package (a package one holds in a
+# node_modules folder is not walked, each counts as its own; the node_modules folder itself is) is root's or the host
+# user's and closed to group and others (no sticky exception inside: others could add a module there), and so is each
+# node_modules folder node looks in for a name; every folder above them up to / is as alone_to_change wants it. Nothing
+# in a package but files and folders: a link is refused wherever it leads. Returns 0 when so; else 1, with paseo_held
+# the first path found and paseo_held_why one of `open` (someone else may change it), `kind` (no file or folder),
+# `unread` (find could not read all of the package paseo_held, or paseo-packages.mjs could not list the packages from
+# it), `plugin` (no @getpaseo/plugin found from the server).
 paseo_packages_held() {
   paseo_held=
   paseo_held_why=plugin
-  held_plugin=$(cd "$2/dist/server/server" 2>/dev/null &&
-    "$1" --input-type=module -e 'import { fileURLToPath } from "node:url"; console.log(fileURLToPath(import.meta.resolve("@getpaseo/plugin/server")))' 2>/dev/null) ||
+  held_plugin=$(cd "$4/dist/server/server" 2>/dev/null &&
+    "$2" --input-type=module -e 'import { fileURLToPath } from "node:url"; console.log(fileURLToPath(import.meta.resolve("@getpaseo/plugin/server")))' 2>/dev/null) ||
     held_plugin=
   case "$held_plugin" in
     /*/dist/server/index.js) held_plugin=${held_plugin%/dist/server/index.js} ;;
     *) return 1 ;;
   esac
+  held_list=$("$2" "$1/paseo-packages.mjs" "$3" "$4" "$held_plugin" 2>/dev/null) || {
+    paseo_held=$3
+    paseo_held_why=unread
+    return 1
+  }
   held_uid=$(id -u)
-  for held_package in "$2" "$held_plugin"; do
-    # The first entry that is no file or folder, not root's or the host user's, or open to group or others (a sticky
-    # folder too); node_modules folders below are checked, their content is not walked.
-    paseo_held=$(find "$held_package" \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$held_uid" \) -o -perm /022 \) \
-      -print -quit -o -name node_modules -type d -prune 2>/dev/null) || {
-      paseo_held=$held_package
-      paseo_held_why=unread
-      return 1
-    }
-    if [ -n "$paseo_held" ]; then
-      if [ -L "$paseo_held" ] || { [ ! -f "$paseo_held" ] && [ ! -d "$paseo_held" ]; }; then
-        paseo_held_why=kind
-      else
-        paseo_held_why=open
-      fi
-      return 1
-    fi
-    paseo_held=$held_package
-    while [ "$paseo_held" != / ]; do
-      paseo_held=$(dirname -- "$paseo_held")
-      alone_to_change "$paseo_held" || {
-        paseo_held_why=open
-        return 1
-      }
+  # The packages in one find (one per package takes seconds for Paseo's hundreds): the first entry that is no file or
+  # folder, not root's or the host user's, or open to group or others (a sticky folder too); node_modules folders in a
+  # package are checked, their content is not walked.
+  set --
+  while IFS= read -r held_line; do
+    case $held_line in "package "*) set -- "$@" "${held_line#package }" ;; esac
+  done <<EOF
+$held_list
+EOF
+  paseo_held=$(find "$@" \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$held_uid" \) -o -perm /022 \) \
+    -print -quit -o -name node_modules -type d -prune 2>/dev/null) || {
+    # The package find could not read whole, named.
+    for paseo_held; do
+      find "$paseo_held" -name node_modules -type d -prune -o -false >/dev/null 2>&1 || break
     done
-  done
+    paseo_held_why=unread
+    return 1
+  }
+  if [ -n "$paseo_held" ]; then
+    if [ -L "$paseo_held" ] || { [ ! -f "$paseo_held" ] && [ ! -d "$paseo_held" ]; }; then
+      paseo_held_why=kind
+    else
+      paseo_held_why=open
+    fi
+    return 1
+  fi
+  while IFS= read -r held_line; do
+    paseo_held=${held_line#* }
+    case $held_line in
+      "modules "*)
+        # A folder node looks in for a package: no link, and no one else may add a package there, sticky or not.
+        { [ -d "$paseo_held" ] && [ ! -L "$paseo_held" ]; } || {
+          paseo_held_why=kind
+          return 1
+        }
+        [ -z "$(find "$paseo_held" -maxdepth 0 \( \( ! -user 0 ! -user "$held_uid" \) -o -perm /022 \) -print)" ] || {
+          paseo_held_why=open
+          return 1
+        }
+        ;;
+      "above "*)
+        alone_to_change "$paseo_held" || {
+          paseo_held_why=open
+          return 1
+        }
+        ;;
+    esac
+  done <<EOF
+$held_list
+EOF
   paseo_held=
   paseo_held_why=
 }

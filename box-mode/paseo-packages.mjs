@@ -1,0 +1,120 @@
+// The packages node loads for Paseo's CLI and server, for box mode's owner check (checks.sh, paseo_packages_held):
+// the packages given and every package they name in package.json (dependencies, optionalDependencies,
+// peerDependencies), and so on, each found where node finds it (the node_modules folders from the package up to /),
+// without a list of names by hand.
+// Usage: node paseo-packages.mjs <package folder>... Prints one line per path, its kind first:
+//   package <folder>  a package, its real folder: every file and folder in it but its node_modules folders' content
+//   modules <folder>  a node_modules folder (or a scope folder in one) node looks in for a name, before or where it
+//                     finds it: no one but root or the host user may add a package there
+//   above <folder>    a folder above a package or above a node_modules folder named here, up to /
+// A folder the walk through a package checks already (the package's own, not below its node_modules folders) is not
+// named as modules or above, nor is a node_modules folder named as above.
+// Exits 1 with one line on stderr when a path holds a line break or a package folder cannot be read.
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+
+const fail = (message) => {
+  console.error(message);
+  process.exit(1);
+};
+
+const roots = process.argv.slice(2);
+if (roots.length === 0) fail("usage: paseo-packages.mjs <package folder>...");
+
+const packages = new Set();
+const modules = new Set();
+const above = new Set();
+
+/** Adds every folder above `path` up to / to `above`. */
+function addAbove(path) {
+  for (let at = dirname(path); !above.has(at); at = dirname(at)) {
+    above.add(at);
+    if (at === dirname(at)) break;
+  }
+}
+
+/**
+ * The node_modules folders node looks in for a package name imported from `folder`, nearest first: one in `folder` and
+ * in each folder above it up to /, none in a folder named node_modules (node's own order, without the global folders
+ * only require() looks in).
+ */
+function modulesFolders(folder) {
+  const folders = [];
+  for (let at = folder; ; at = dirname(at)) {
+    if (basename(at) !== "node_modules") folders.push(join(at, "node_modules"));
+    if (at === dirname(at)) return folders;
+  }
+}
+
+/** The names `folder`'s package.json names as packages it loads; none without a package.json. */
+function namesOf(folder) {
+  const file = join(folder, "package.json");
+  if (!existsSync(file)) return [];
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    fail(`paseo-packages.mjs: cannot read ${file}`);
+  }
+  return [
+    ...new Set(
+      ["dependencies", "optionalDependencies", "peerDependencies"].flatMap((field) =>
+        manifest[field] && typeof manifest[field] === "object" ? Object.keys(manifest[field]) : [],
+      ),
+    ),
+  ];
+}
+
+const queue = roots.map((root) => {
+  try {
+    return realpathSync(root);
+  } catch {
+    return fail(`paseo-packages.mjs: cannot read ${root}`);
+  }
+});
+while (queue.length > 0) {
+  const folder = queue.shift();
+  if (packages.has(folder)) continue;
+  packages.add(folder);
+  addAbove(folder);
+  for (const name of namesOf(folder)) {
+    // The node_modules folders node looks in for `name`, nearest first, as it does: up to the first that holds it.
+    for (const folderOfModules of modulesFolders(folder)) {
+      if (!existsSync(folderOfModules)) continue;
+      modules.add(folderOfModules);
+      addAbove(folderOfModules);
+      if (name.startsWith("@")) {
+        const scope = join(folderOfModules, name.split("/")[0]);
+        if (existsSync(scope)) modules.add(scope);
+      }
+      const at = join(folderOfModules, name);
+      if (existsSync(at)) {
+        queue.push(realpathSync(at));
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * Whether the walk through a package checks `path` already, and more strictly: the package's folder or in it, not
+ * below one of its node_modules folders (the walk checks that folder, not what lies in it).
+ */
+const inPackage = (path) =>
+  [...packages].some(
+    (folder) =>
+      path === folder ||
+      (path.startsWith(`${folder}/`) &&
+        !path
+          .slice(folder.length + 1)
+          .split("/")
+          .slice(0, -1)
+          .includes("node_modules")),
+  );
+const lines = [
+  ...[...packages].map((path) => `package ${path}`),
+  ...[...modules].filter((path) => !inPackage(path)).map((path) => `modules ${path}`),
+  ...[...above].filter((path) => !inPackage(path) && !modules.has(path)).map((path) => `above ${path}`),
+];
+if (lines.some((line) => line.includes("\n"))) fail("paseo-packages.mjs: a path holds a line break");
+process.stdout.write(lines.map((line) => `${line}\n`).join(""));
