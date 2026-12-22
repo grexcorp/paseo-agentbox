@@ -321,7 +321,7 @@ another program. Each call runs:
 | Variable | Why |
 |---|---|
 | `PATH` | To find `paseo`, and the `node` it runs with. |
-| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. |
+| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. Not in box mode (also one the plugin refuses): the daemon's `HOME` there is `PASEO_HOME`, and node would search modules in its `.node_modules`. |
 | `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there and signs in with the local credential the daemon writes there at each start. |
 
 **What rights it needs.** The daemon looks `paseo` up on its `PATH` itself, takes the first file of that name it

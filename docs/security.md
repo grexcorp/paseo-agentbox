@@ -379,8 +379,8 @@ not have (`ws` tries `bufferutil`, and `utf-8-validate` on a Node without `buffe
 gives the daemon `NODE_OPTIONS` naming `box-mode/node-paths.cjs`, which every Node process of the daemon loads first
 (Paseo hands its environment on to its supervisor, worker and terminal worker): it builds the search again without
 `HOME` and `NODE_PATH` and stops the process if either still shows in it. `HOME` itself stays `PASEO_HOME` for
-everything else (invariant BM37). Two gaps remain open: Paseo's CLI as the plugin starts it gets only `PATH`, `HOME`
-and `PASEO_HOME`, not `NODE_OPTIONS`, so its search still holds `PASEO_HOME/.node_modules`. Paseo also copies its
+everything else (invariant BM37). Paseo's CLI as the plugin starts it gets no `NODE_OPTIONS`, and in box mode no
+`HOME` either, so its search holds nothing of `PASEO_HOME` (invariant PC2). One gap remains open: Paseo copies its
 terminal worker into `PASEO_HOME/terminal-worker/` and runs it from there, where the boxes' user can change the
 worker's files and the `node_modules` folders above them.
 
