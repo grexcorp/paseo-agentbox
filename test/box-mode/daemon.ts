@@ -86,6 +86,8 @@ export interface BoxDaemon {
   port: number;
   /** The box's container name. */
   box: string;
+  /** With `Setup.noPasswdEntry`, the folder of the stand-in podman, first on the starter's and the CLI's PATH. */
+  podmanFolder?: string;
   client: Client;
   /** Connects again (after the daemon restarted its worker), replacing `client`. */
   reconnect(): Promise<Client>;
@@ -147,6 +149,33 @@ export function sh(cmd: string, args: string[]): string {
   return r.stdout;
 }
 
+/**
+ * A folder with a `podman` whose `unshare` runs its program where /etc/passwd has no entry for the box's uid, as on a
+ * host without a user of that number; GitHub's runner has one, its own user. Only that program sees the changed file (a
+ * mount namespace of its own); every other call is the real podman's.
+ */
+function podmanWithoutPasswdEntry(base: string): string {
+  const folder = join(base, "podman-no-passwd");
+  mkdirSync(folder, { mode: 0o755 });
+  const passwd = join(folder, "passwd");
+  const entries = readFileSync("/etc/passwd", "utf8").split("\n");
+  writeFileSync(passwd, entries.filter((line) => line.split(":")[2] !== NS_UID_OF_BOX_USER).join("\n"), {
+    mode: 0o644,
+  });
+  const podman = sh("/bin/sh", ["-c", "command -v podman"]).trim();
+  writeFileSync(
+    join(folder, "podman"),
+    `#!/bin/sh
+[ "$1" = unshare ] || exec '${podman}' "$@"
+shift
+exec '${podman}' unshare unshare --mount --propagation private /bin/sh -c \
+  'mount --bind "$1" /etc/passwd && shift && exec "$@"' sh '${passwd}' "$@"
+`,
+    { mode: 0o755 },
+  );
+  return folder;
+}
+
 /** Runs `paseo` as the host user through box-mode/paseo-cli.sh against `daemon`, as a user's terminal would. */
 export function hostPaseo(
   daemon: BoxDaemon,
@@ -158,7 +187,7 @@ export function hostPaseo(
     timeout: 60_000,
     env: {
       ...process.env,
-      PATH: `${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PATH: `${daemon.podmanFolder ? `${daemon.podmanFolder}:` : ""}${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
       PASEO_HOME: daemon.home,
     },
   });
@@ -296,6 +325,8 @@ export interface Setup {
    * LAN sets it. The client connects to 127.0.0.1 either way.
    */
   listenHost?: string;
+  /** The daemon and `hostPaseo` run where the box's uid has no entry in /etc/passwd (`podmanWithoutPasswdEntry`). */
+  noPasswdEntry?: boolean;
   /** A PASEO_HOME too long for the terminal worker's socket, as `~/.paseo` of a longer user name is on a real host. */
   longHome?: boolean;
 }
@@ -431,6 +462,9 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   let serviceOutput = "";
   service?.stderr?.on("data", (chunk: Buffer) => (serviceOutput += chunk.toString()));
 
+  const podmanFolder = setup.noPasswdEntry ? podmanWithoutPasswdEntry(base) : undefined;
+  const starterEnv: NodeJS.ProcessEnv = { ...process.env, ...setup.env };
+  if (podmanFolder !== undefined) starterEnv.PATH = `${podmanFolder}:${starterEnv.PATH ?? ""}`;
   let output = "";
   let daemon: ChildProcess | undefined;
   let client: Client | undefined;
@@ -473,7 +507,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
         ...((setup.starterArgs ?? []).includes("--worker-copies") ? [] : ["--worker-copies", workerCopies(base)]),
         ...(setup.starterArgs ?? []),
       ],
-      { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...setup.env } },
+      { stdio: ["ignore", "pipe", "pipe"], env: starterEnv },
     );
     daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     daemon.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -493,6 +527,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     socket,
     port,
     box,
+    podmanFolder,
     client,
     reconnect: async () => {
       await started.client.close().catch(() => {});
