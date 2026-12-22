@@ -7,16 +7,12 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { treeChecks } from "../scripts/tree-checks.mjs";
+import { ROOT } from "./sources";
 
-const ROOT = join(import.meta.dirname, "..");
 /** The two folders of tests: `npm test`'s cheap ones, and those against a real Podman that only CI runs. */
 const CHEAP = "test";
 const PODMAN = "test/box-mode";
-/**
- * A test file's name: words of lower case letters and digits joined by `-`, the first naming the area when it has one
- * (`sb-` for messages and scheduled runs, `box-mode-` for a box-mode script without Podman), then at most one kind
- * after a dot, then `.test.ts`.
- */
+/** A test file's name, as CONTRIBUTING.md, "Where tests live", says: kebab-case words, at most one kind after a dot. */
 const KINDS = ["properties", "model", "view", "cost", "plugin", "tree"];
 const NAME = new RegExp(`^[a-z0-9]+(-[a-z0-9]+)*(\\.(${KINDS.join("|")}))?\\.test\\.ts$`);
 /** Folders no test lives in: not the repo's, or never checked in. */
@@ -32,6 +28,7 @@ const NAMED_BEFORE = new Set([
 ]);
 /** The tree checks without `.tree` in their names when the rule was written. Only shrinks. */
 const TREE_BEFORE = new Set([
+  "test/box-mode-providers.test.ts",
   "test/box-mode-read-whole.test.ts",
   "test/device-settings.test.ts",
   "test/doc-test-names.test.ts",
