@@ -29,10 +29,10 @@ main() {
   umask 022
 
   here=$(dirname "$(readlink -f "$0")")
-  # setup.sh runs as the host user and reads checks.sh and setup-config.mjs beside it: they and their folder must be no
-  # one's but root's or the host user's to change. After `on` the plugin's own folder lies in PASEO_HOME, which the boxes'
-  # user owns: `off` runs from the copy in LIB.
-  for file in "$here" "$here/checks.sh" "$here/setup-config.mjs" "$0"; do
+  # setup.sh runs as the host user and reads checks.sh, setup-config.mjs and neutral-start.mjs beside it: they and their
+  # folder must be no one's but root's or the host user's to change. After `on` the plugin's own folder lies in
+  # PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
+  for file in "$here" "$here/checks.sh" "$here/setup-config.mjs" "$here/neutral-start.mjs" "$0"; do
     read -r self_uid self_mode <<STAT
 $(stat -L -c '%u %a' -- "$file")
 STAT
@@ -430,6 +430,14 @@ EOF
   for path in "$here" "$plugin/server/program-check.ts" "$plugin/shared/preview-base.ts"; do
     [ -e "$path" ] || no "$path of the plugin is missing"
   done
+  # neutral-start.mjs builds the plugin's server/own-starter.ts with what it imports from server/ and shared/, and runs it
+  # as you: the plugin's folder, those two and everything in them must be root's or yours alone to change, no link.
+  for path in "$plugin" "$plugin/server" "$plugin/shared"; do
+    alone_to_change "$path" || no "the folder $path of the plugin is not root's or yours alone to change"
+  done
+  unsafe=$(find "$plugin/server" "$plugin/shared" \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit) ||
+    no "cannot read all of the plugin's server/ and shared/"
+  [ -z "$unsafe" ] || no "$unsafe of the plugin is a link or not root's or yours alone to change"
   # The base of the built-in boxes' preview addresses goes into the unit's ExecStart as it is: only one the plugin's own
   # rule takes, which the starter checks again at each start. The sentence leaves the value out: it may hold a line break.
   if [ -n "$preview_base" ]; then
@@ -529,6 +537,10 @@ EOF
   done
   # Paseo's config and the plugin's settings as `on` will read them, and the folder Paseo makes worktrees in.
   # shellcheck disable=SC2086
+  # The own starter and the neutral start file `on` writes, built as `on` builds them, with the podman the program check
+  # starts (links resolved).
+  neutral_podman=$(readlink -f -- "$daemon_podman")
+  "$node" "$here/neutral-start.mjs" check --home "$home" --node "$node" --podman "$neutral_podman" --server "$server"
   worktrees=$("$node" "$here/setup-config.mjs" check --home "$home" \
     $(for id in $providers; do printf ' --provider %s' "$id"; done))
   # Without worktrees.root Paseo makes worktrees in PASEO_HOME, which `off` moves aside: the worktrees, also those made
@@ -666,6 +678,11 @@ EOF
   "$node" "$here/setup-config.mjs" on --home "$home" --state "$state/config.json" \
     --creds "$home/box-mode-credentials" --guard "$guard" \
     $(for id in $providers; do printf ' --provider %s' "$id"; done)
+
+  step="write the plugin's own starter and neutral start file"
+  # Before the daemon's first start: box mode's guard runs every start without the plugin's hook through the neutral
+  # start file (no-host-start), and Paseo reads its first model list before the plugin writes the file itself.
+  "$node" "$here/neutral-start.mjs" on --home "$home" --node "$node" --podman "$neutral_podman" --server "$server"
 
   step="hand PASEO_HOME to the boxes' user"
   podman unshare chown -R -h "$box_uid:$box_gid" "$home"

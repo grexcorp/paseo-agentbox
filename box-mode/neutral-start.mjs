@@ -43,9 +43,12 @@ function parse(argv) {
 
 /** The files as server/own-starter.ts makes them, built with the esbuild of Paseo's server. */
 async function files(given) {
+  // Paseo's server finds esbuild and the modules it hands the plugin at run time (@getpaseo/plugin, zod), which the
+  // plugin's folder need not hold: they are looked up in the server's node_modules folders, as Node looks them up there.
+  const server = createRequire(join(given.server, "package.json"));
   let esbuild;
   try {
-    esbuild = createRequire(join(given.server, "package.json"))("esbuild");
+    esbuild = server("esbuild");
   } catch {
     refuse(`found no esbuild of Paseo's server in ${given.server} to build the plugin's neutral start file`);
   }
@@ -58,6 +61,7 @@ async function files(given) {
       format: "esm",
       platform: "node",
       target: "node20",
+      nodePaths: server.resolve.paths("esbuild") ?? [],
       write: false,
       logLevel: "silent",
     });

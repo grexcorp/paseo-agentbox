@@ -3,10 +3,23 @@
 // from the devDependency.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
+/**
+ * The packages setup's neutral-start.mjs looks up from Paseo's server: its esbuild and the modules Paseo hands the
+ * plugin at run time, as the devDependency's @getpaseo/server finds them.
+ */
+const serverRequire = createRequire(join(ROOT, "node_modules", "@getpaseo", "server", "package.json"));
+const SERVER_PACKAGES = ["esbuild", "zod", "@getpaseo/plugin"].map((name) => {
+  const folder = (serverRequire.resolve.paths(name) ?? [])
+    .map((modules) => join(modules, name))
+    .find((at) => existsSync(join(at, "package.json")));
+  assert.ok(folder !== undefined, `the devDependency's @getpaseo/server finds no ${name}`);
+  return { name, at: realpathSync(folder) };
+});
 export const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
 /** The files of @getpaseo/server the box-mode patch changes, below dist/server, the allocator first, as it names them. */
 export const PATCHED_FILES = spawnSync(process.execPath, [APPLY_PATCH, "--files"], { encoding: "utf8" })
@@ -21,13 +34,20 @@ export const READ_FILES = [
   "utils/launch-wrap.js",
 ];
 
-/** The server package's files the starter and node read: its package.json (exports) and the module it names. */
+/**
+ * The server package's files the starter and node read: its package.json (exports) and the module it names, and its
+ * packages setup's neutral-start.mjs builds the plugin's neutral start file with (links to the devDependency's).
+ */
 export function serverPackage(server: string): void {
   writeFileSync(
     join(server, "package.json"),
     JSON.stringify({ name: "@getpaseo/server", type: "module", exports: { ".": "./dist/server/server/exports.js" } }),
   );
   writeFileSync(join(server, "dist", "server", "server", "exports.js"), "export {};\n");
+  for (const { name, at } of SERVER_PACKAGES) {
+    mkdirSync(dirname(join(server, "node_modules", name)), { recursive: true });
+    symlinkSync(at, join(server, "node_modules", name));
+  }
 }
 
 /** Copies of the files the patch changes into `server`, patched with apply-patch.mjs unless `patched` is false. */

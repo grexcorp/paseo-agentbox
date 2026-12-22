@@ -25,6 +25,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { defaultDataDir } from "../server/data-dir";
+import { NEUTRAL_START_FILE, neutralStartFiles, OWN_STARTER_FILE } from "../server/own-starter";
 import { PATCHED_FILES, paseoInstall } from "./box-mode-install";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -165,16 +167,18 @@ function setup(m: Machine, args: string[], env: NodeJS.ProcessEnv = {}) {
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
-/** A copy of the plugin (box-mode/, the program check and the preview base's rule) in `m`'s folder, to run setup.sh from. */
-function pluginCopy(m: Machine): string {
-  const copy = join(m.dir, "plugin");
-  mkdirSync(join(copy, "server"), { recursive: true });
-  cpSync(join(ROOT, "box-mode"), join(copy, "box-mode"), { recursive: true });
-  cpSync(join(ROOT, "server", "program-check.ts"), join(copy, "server", "program-check.ts"));
-  mkdirSync(join(copy, "shared"), { recursive: true });
-  cpSync(join(ROOT, "shared", "preview-base.ts"), join(copy, "shared", "preview-base.ts"));
-  return copy;
+/**
+ * A copy of the plugin's files setup.sh reads at `to`: box-mode/, and server/ and shared/ (the program check and the
+ * preview base's rule it copies into LIB, the own starter's module neutral-start.mjs builds with what it imports).
+ */
+function copyPlugin(to: string): string {
+  for (const folder of ["box-mode", "server", "shared"])
+    cpSync(join(ROOT, folder), join(to, folder), { recursive: true });
+  return to;
 }
+
+/** A copy of the plugin in `m`'s folder, to run setup.sh from. */
+const pluginCopy = (m: Machine): string => copyPlugin(join(m.dir, "plugin"));
 
 const unitsDir = (m: Machine) => join(m.user, ".config", "systemd", "user");
 const allocator = (m: Machine) => readFileSync(join(m.server, "dist", "server", PATCHED_FILES[0]!), "utf8");
@@ -200,6 +204,10 @@ test("B105: setup on ends with the one root step left, the network guard, while 
 
 test("setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode, in that order", () => {
   const m = machine();
+  // What lies in the plugin's data folder when PASEO_HOME is handed to the boxes' user, before the daemon starts.
+  const atChown = join(m.dir, "data-at-chown");
+  const data = defaultDataDir({ PASEO_HOME: m.paseoHome });
+  writeFileSync(join(m.dir, "on-chown"), `ls -A '${data}' > '${atChown}'\n`);
   const r = setup(m, onArgs(m));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^Box mode is on: the daemon runs as paseo-box-daemon\.service; /m);
@@ -254,6 +262,18 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
     // The guard from the copy in LIB before Paseo's default command: a start without the plugin's hook runs nothing.
     assert.deepEqual(providers[id].command, [join(lib, "box-mode", "no-host-start"), id], id);
     assert.equal(providers[id].paseoTools.enabled, false, id);
+  }
+  // The own starter and the neutral start file, as the plugin writes them in box mode, with the daemon's node and the
+  // podman its PATH finds (here the stand-ins): box mode's guard finds the file at the daemon's first start (B107).
+  assert.equal(readFileSync(atChown, "utf8"), `${NEUTRAL_START_FILE}\n${OWN_STARTER_FILE}\n`);
+  const standIns = join(m.dir, "stand-ins");
+  for (const file of neutralStartFiles({
+    home: m.paseoHome,
+    node: join(standIns, "node"),
+    podman: join(standIns, "podman"),
+  })) {
+    assert.equal(readFileSync(file.path, "utf8"), file.content, file.path);
+    assert.equal(statSync(file.path).mode & 0o777, 0o600, file.path);
   }
   // The order of what changes the running host.
   const calls = m.calls().filter((call) => /systemctl --user (stop|disable|enable)|podman unshare chown/.test(call));
@@ -533,6 +553,39 @@ test("setup: a plugin folder others may change, with no copy in LIB yet, is refu
     /^Box mode setup: \S+\/plugin\/box-mode is not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
   );
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
+});
+
+test("setup: a file or folder in the plugin's server/ or shared/ others may change, or a link there, is refused, as neutral-start.mjs builds and runs them as you", () => {
+  const cases: Array<[string, (copy: string) => string]> = [
+    [
+      "a file open to others",
+      (copy) => (chmodSync(join(copy, "server", "own-starter.ts"), 0o666), "server/own-starter.ts"),
+    ],
+    ["a folder open to the group", (copy) => (chmodSync(join(copy, "shared"), 0o775), "shared")],
+    [
+      "a link",
+      (copy) => (symlinkSync(join(copy, "server", "boxes.ts"), join(copy, "server", "linked.ts")), "server/linked.ts"),
+    ],
+  ];
+  for (const [label, change] of cases) {
+    const m = machine();
+    const copy = pluginCopy(m);
+    const what = change(copy);
+    const before = config(m);
+    const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), {
+      encoding: "utf8",
+      env: m.env,
+      timeout: 60_000,
+    });
+    assert.equal(r.status, REFUSED, `${label}: ${r.stderr}`);
+    assert.match(
+      r.stderr,
+      new RegExp(`^Box mode setup: .*${what.replace(".", "\\.")}.*; nothing was changed\\.$`, "m"),
+      label,
+    );
+    assert.equal(config(m), before, label);
+    assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false, label);
+  }
 });
 
 test("setup: putting back after a failed start runs nothing from the plugin's folder, only the copy in LIB", () => {
@@ -865,12 +918,7 @@ refuses("a terminal worker's record, but a command line that runs a file outside
 
 /** The plugin installed in `m`'s PASEO_HOME as Paseo places it: a folder of its own per install (`<uuid>`). */
 function pluginInHome(m: Machine, install: string): string {
-  const plugin = join(m.paseoHome, "plugins", "agentbox", install, "node_modules", "paseo-agentbox");
-  mkdirSync(join(plugin, "server"), { recursive: true });
-  cpSync(join(ROOT, "box-mode"), join(plugin, "box-mode"), { recursive: true });
-  cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
-  mkdirSync(join(plugin, "shared"), { recursive: true });
-  cpSync(join(ROOT, "shared", "preview-base.ts"), join(plugin, "shared", "preview-base.ts"));
+  const plugin = copyPlugin(join(m.paseoHome, "plugins", "agentbox", install, "node_modules", "paseo-agentbox"));
   cpSync(join(ROOT, "package.json"), join(plugin, "package.json"));
   return plugin;
 }
