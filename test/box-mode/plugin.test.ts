@@ -98,7 +98,7 @@ test("box mode with the plugin: the Switchboard part reads Paseo's schedules thr
   assert.equal(result.listed, true, `${JSON.stringify(result)}\n${pluginLog()}`);
 });
 
-test("B105 box mode with the plugin: the setup checklist's box mode line is green with the network guard on, read by the real daemon from systemd and the guard's rules", async () => {
+test("B105 box mode with the plugin: the setup checklist's box mode line is green with the network guard on, read by the real daemon from the guard's folder and rules", async () => {
   // CI's job box-mode-tests loads the guard for the runner's user before the tests (box-mode/net-guard.sh).
   const { lines } = (await c().invokePluginRpc("agentbox", "agentbox.setup", {})) as {
     lines: { check: string; light: string; reason: string }[];

@@ -1,5 +1,5 @@
-// Box mode's network guard (box-mode/net-guard.sh, docs/setup.md "Box mode: the network guard"): the script names the
-// unit the setup checklist asks systemd about, and refuses without root before it changes anything. Loading the rule
+// Box mode's network guard (box-mode/net-guard.sh, docs/setup.md "Box mode: the network guard"): the script keeps its
+// unit's runtime folder and its rules where the setup checklist reads them, and refuses without root before it changes anything. Loading the rule
 // needs root and nftables: CI's job `box-mode-tests` runs `on`, `check` and `off` with sudo, and
 // test/box-mode/network.test.ts shows a box reaching no address of the host under it.
 import { test } from "node:test";
@@ -8,15 +8,17 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NET_GUARD_RULES } from "../server/box-mode-setup";
-import { NET_GUARD_UNIT } from "../shared/setup-checklist";
+import { NET_GUARD_PATHS } from "../server/box-mode-setup";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "net-guard.sh");
 
-test("B105: net-guard.sh names the unit the setup checklist asks systemd about, and the rules file it reads", () => {
+test("B105: net-guard.sh keeps its unit's runtime folder and its rules where the setup checklist reads them", () => {
   const text = readFileSync(SCRIPT, "utf8");
-  assert.equal(`${/^ {2}name=([a-z-]+)$/m.exec(text)?.[1]}.service`, NET_GUARD_UNIT);
-  assert.equal(/^ {2}rules=(\S+)$/m.exec(text)?.[1], NET_GUARD_RULES);
+  const name = /^ {2}name=([a-z-]+)$/m.exec(text)?.[1];
+  assert.equal(`/run/${name}`, NET_GUARD_PATHS.running);
+  assert.match(text, /^RuntimeDirectory=\$name$/m);
+  assert.match(text, /^RuntimeDirectoryMode=0755$/m);
+  assert.equal(/^ {2}rules=(\S+)$/m.exec(text)?.[1], NET_GUARD_PATHS.rules);
 });
 
 test("B105: net-guard.sh on and off refuse without root, with one sentence and 78, and a wrong call says how to call it", (t) => {

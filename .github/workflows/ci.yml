@@ -160,6 +160,7 @@ jobs:
           sudo sh box-mode/net-guard.sh on --user "$USER"
           sudo sh box-mode/net-guard.sh check
           sh box-mode/net-guard.sh check
+          test -d /run/paseo-box-net-guard
           sudo nft list table inet paseo_box_net_guard
       - run: npm run "$SCRIPT" 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
         shell: bash -o pipefail {0}
@@ -189,6 +190,7 @@ jobs:
           if sudo sh box-mode/net-guard.sh check; then exit 1; fi
           if sudo nft list table inet paseo_box_net_guard 2> /dev/null; then exit 1; fi
           if systemctl cat paseo-box-net-guard.service 2> /dev/null; then exit 1; fi
+          if test -e /run/paseo-box-net-guard; then exit 1; fi
 
   # Box mode's patch (box-mode/apply-patch.mjs) against Paseo's newest stable release and newest nightly, every night
   # only: an early warning that an update would be refused, since the starter starts only a Paseo whose patched

@@ -278,8 +278,8 @@ pi as enabled until told otherwise, installed or not; one it reports `unavailabl
 daemon starts, Paseo still looks for its providers' programs: while a provider that would get the agent tools is still
 loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode the line "Paseo can wrap
 starts" is red too while a provider other than Claude and Codex counts as on ([Box mode: set up and back](#box-mode-set-up-and-back)). In box
-mode the line *Box mode* is red while its [network guard](#box-mode-the-network-guard) is off, or while systemd does not
-say whether it runs.
+mode the line *Box mode* is red while its [network guard](#box-mode-the-network-guard) is off, or while its state
+cannot be read.
 
 A red line closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts; Podman and the image (missing and not buildable); Paseo's agent tools,
@@ -886,5 +886,6 @@ host's loopback (older Podman releases, or `--map-gw` in `containers.conf`), suc
 `127.0.0.1`. Delete those boxes on the *Boxes* tab; the next start makes them anew.
 
 It needs `nft` (the package `nftables`) and systemd. The daemon cannot read nftables rules (that takes
-`CAP_NET_ADMIN`), so the checklist trusts the unit's state and the uid in the rule's file: after `nft flush ruleset`
-by hand, run `sudo systemctl restart paseo-box-net-guard.service`.
+`CAP_NET_ADMIN`) nor ask systemd over the system bus from its user namespace, so the checklist trusts the unit's
+runtime folder `/run/paseo-box-net-guard` (there exactly while the unit is active) and the uid in the rule's file:
+after `nft flush ruleset` by hand, run `sudo systemctl restart paseo-box-net-guard.service`.

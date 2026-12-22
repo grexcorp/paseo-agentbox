@@ -8,7 +8,7 @@ import { paseoHomeOf } from "./paseo-worktrees";
 import { mountable } from "./podman-boxes";
 import { checkProgram } from "./program-check";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
-import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, NET_GUARD_UNIT, SERVICE_NAME } from "../shared/setup-checklist";
+import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SERVICE_NAME } from "../shared/setup-checklist";
 import type { BoxModeFacts, BoxModeMissing, KernelFacts, SetupUnitState } from "./setup-checklist";
 import type { PaseoCalls } from "./stop";
 
@@ -148,11 +148,19 @@ export function setupUnitState(activeState: string): SetupUnitState {
   return ["active", "activating", "deactivating", "reloading", "refreshing"].includes(state) ? "running" : null;
 }
 
-/** Where box mode's network guard keeps its rules (`box-mode/net-guard.sh`), readable by every user. */
-export const NET_GUARD_RULES = "/etc/paseo-box/net-guard.nft";
+/**
+ * What box mode's network guard (`box-mode/net-guard.sh`) leaves on the host, each readable by every user: its unit's
+ * runtime folder, which systemd keeps exactly while the unit is active (the daemon cannot ask systemd over the system
+ * bus from its user namespace), and its rules; and the daemon's own uid map, naming the host user.
+ */
+export const NET_GUARD_PATHS = Object.freeze({
+  running: "/run/paseo-box-net-guard",
+  rules: "/etc/paseo-box/net-guard.nft",
+  uidMap: "/proc/self/uid_map",
+});
 
 /**
- * Whether the guard's rules (`NET_GUARD_RULES`' text) match the host user, who runs box mode's Podman and so pasta:
+ * Whether the guard's rules (the text of `NET_GUARD_PATHS.rules`) match the host user, who runs box mode's Podman and so pasta:
  * the uid the daemon's user namespace maps its 0 to (`/proc/self/uid_map`'s text). Every `meta skuid` must name it,
  * and there must be one; outside a user namespace (0 mapped to 0) no host user is known. Pure.
  */
@@ -179,8 +187,8 @@ export interface BoxModeSetupOptions {
   kernel?: () => Promise<KernelFacts>;
   /** `/proc/self/cgroup`'s text; read by default. */
   cgroup?: () => Promise<string>;
-  /** The network guard's rules (`NET_GUARD_RULES`) and `/proc/self/uid_map`'s text; read by default. */
-  netGuardFiles?: () => Promise<{ rules: string; uidMap: string }>;
+  /** Where the network guard's folder, its rules and the uid map lie; `NET_GUARD_PATHS` by default. */
+  netGuardPaths?: Readonly<Record<keyof typeof NET_GUARD_PATHS, string>>;
 }
 
 /** The line's facts and the button's one action; never throws. */
@@ -279,24 +287,21 @@ export class BoxModeSetup {
   }
 
   /**
-   * Whether box mode's network guard runs for the host user (`box-mode/net-guard.sh`): its system unit active, from
-   * systemd, which any user may ask, and its rules for the uid the daemon's namespace maps its 0 to (`netGuardCovers`);
-   * null when systemctl failed. The daemon cannot read the loaded nftables rules (that takes CAP_NET_ADMIN), so the
-   * unit and its file stand for them; the unit loads them again whenever nftables.service loads its own.
+   * Whether box mode's network guard runs for the host user (`box-mode/net-guard.sh`): its unit's runtime folder there
+   * and its rules naming the uid the daemon's namespace maps its 0 to (`netGuardCovers`); null when a file could not be
+   * read for another reason than missing. The daemon cannot read the loaded nftables rules (that takes CAP_NET_ADMIN),
+   * so the unit and its file stand for them; the unit loads them again whenever nftables.service loads its own.
    */
   private async netGuard(): Promise<boolean | null> {
-    const argv = ["show", NET_GUARD_UNIT, "--property=ActiveState", "--value"];
-    const run = await this.options.command.runHost("systemctl", argv, SYSTEMD_ENV, SHORT_RUN);
-    if (!run.ok || run.code !== 0) return null;
-    if (run.stdout.trim() !== "active") return false;
-    const read =
-      this.options.netGuardFiles ??
-      (async () => ({
-        rules: await readFile(NET_GUARD_RULES, "utf8"),
-        uidMap: await readFile("/proc/self/uid_map", "utf8"),
-      }));
-    const files = await read().catch(() => null);
-    return files !== null && netGuardCovers(files.rules, files.uidMap);
+    const paths = this.options.netGuardPaths ?? NET_GUARD_PATHS;
+    const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(String((error as { code?: unknown }).code));
+    try {
+      if (!(await stat(paths.running)).isDirectory()) return false;
+      const [rules, uidMap] = await Promise.all([readFile(paths.rules, "utf8"), readFile(paths.uidMap, "utf8")]);
+      return netGuardCovers(rules, uidMap);
+    } catch (error) {
+      return missing(error) ? false : null;
+    }
   }
 
   private async unitState(): Promise<SetupUnitState> {

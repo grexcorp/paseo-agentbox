@@ -138,8 +138,8 @@ export interface PluginDeps {
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
-  /** Replaces the read of box mode's network guard's rules and `/proc/self/uid_map`, for tests. */
-  netGuardFiles?: () => Promise<{ rules: string; uidMap: string }>;
+  /** Replaces where box mode's network guard's folder, rules and the uid map are read (`NET_GUARD_PATHS`), for tests. */
+  netGuardPaths?: Readonly<Record<"running" | "rules" | "uidMap", string>>;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -345,7 +345,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     log,
     ...(deps.boxModeKernel ? { kernel: deps.boxModeKernel } : {}),
     ...(deps.daemonCgroup ? { cgroup: deps.daemonCgroup } : {}),
-    ...(deps.netGuardFiles ? { netGuardFiles: deps.netGuardFiles } : {}),
+    ...(deps.netGuardPaths ? { netGuardPaths: deps.netGuardPaths } : {}),
   });
   // The setup checklist's facts; each start of the launch hooks asks the lines that close starts (`setupGate`).
   const setup = new SetupReader({
