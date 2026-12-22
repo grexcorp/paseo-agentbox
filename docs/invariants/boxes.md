@@ -373,7 +373,9 @@ entry with an executable regular file of that name). A stat call that fails is a
 that is not there is no refusal but ends as one that cannot start (`ENOENT`). A refused program never starts; a
 cancel or the plugin's stop while the check runs ends the run with nothing started. The box list then
 gives no list and one log line `box list: <path> <reason>`; an action fails as *could not start* with the one
-log line `box action: <path> <reason>`. The reasons are fixed words: "belongs to another user", "is writable by
+log line `box action: <path> <reason>`. A reader of Git or of box mode's host programs gets
+the refusal as a case of its own (`ProgramAnswer` in `server/box-command.ts`), so the setup checklist's line says it
+and the log names the program, the path and why. The reasons are fixed words: "belongs to another user", "is writable by
 group or others", "is not a regular file", "is not an absolute PATH entry", `cannot be checked (<code>)`, "owner
 cannot be checked on this system". No path and no reason reaches an answer. The started program gets the path as
 written, or for a bare name as found on the `PATH`, as its argv[0], so a program behind a link sees the name it was
@@ -418,6 +420,15 @@ that cannot be read or makes no sense refuses every program with the reason for 
 - "B26: a stop that begins while the program check runs starts nothing: Podman", "B26: a stop that begins
   while the program check runs starts nothing: Paseo's CLI", "B26: a cancel while the program check runs ends the run
   with nothing started" (`test/child-run.test.ts`)
+- "B153: whichever of box mode's runs the program check refuses, the line says the refusal and offers nothing, and the
+  log names the program, the path and why once", "B153: a program box mode needs refused beside a kernel feature missing
+  or a failed setup is still said as refused", "B153: a program's answer read without the case of a refusal, or beside
+  `read`, does not pass the typecheck" (`test/setup-checklist.test.ts`)
+- "B153: paseo, systemd-run or systemctl refused alone: the line is red with the refusal's sentence, closes no start and
+  offers nothing; the log names program, path and why, the line and the report no path"
+  (`test/box-mode-from-app.test.ts`)
+- "B153: a Git the program check refuses is said as refused with its path and why at Create Box and at Set Up Again,
+  never as not set or not readable" (`test/built-in-boxes.test.ts`)
 - "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
   PATH, as its argv[0]: an absolute path and a name on the PATH" (`test/child-run.test.ts`)
 

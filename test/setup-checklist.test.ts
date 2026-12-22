@@ -40,7 +40,9 @@ import type { PaseoCalls } from "../server/stop";
 import { manualClock } from "./manual-clock";
 import { until } from "./harness";
 import { tempDir } from "./temp-dir";
-import { BoxCommand } from "../server/box-command";
+import { BoxCommand, ProgramAnswer, type ProgramExit } from "../server/box-command";
+import { BoxModeSetup } from "../server/box-mode-setup";
+import { logLine, outside } from "../server/log-text";
 import { hostProfile } from "../server/host-profile";
 
 /** A host where every check is green. */
@@ -862,4 +864,75 @@ test("B149: with a group-writable folder on the daemon's PATH the readers report
     logs.some((line) => line.includes(bin) && line.includes("is writable by group or others")),
     logs.join(" | "),
   );
+});
+
+/** Every run box mode's line asks of a host program, each told by one of its arguments. */
+const BOX_MODE_RUNS = [
+  ["setpriv", "--version"],
+  ["setpriv", "--landlock-access"],
+  ["systemctl", "--property=MainPID"],
+  ["systemctl", "--property=ActiveState"],
+] as const;
+
+test("B153: whichever of box mode's runs the program check refuses, the line says the refusal and offers nothing, and the log names the program, the path and why once", async () => {
+  const exit = (stdout: string) => new ProgramAnswer<ProgramExit>({ kind: "answer", answer: { code: 0, stdout } });
+  for (const [program, told] of BOX_MODE_RUNS) {
+    const asked: string[] = [];
+    const logs: string[] = [];
+    const daemonEnv = {};
+    const setup = new BoxModeSetup({
+      daemonEnv,
+      profile: hostProfile(daemonEnv),
+      log: (line) => logs.push(line),
+      cgroup: async () => "0::/user.slice/user-1000.slice/user@1000.service/app.slice/paseo.service\n",
+      command: {
+        runHost: async (name, argv) => {
+          const run = BOX_MODE_RUNS.find(([, arg]) => argv.includes(arg));
+          assert.ok(run && run[0] === name, `${name} ${argv.join(" ")} is among the runs`);
+          asked.push(run[1]);
+          if (run[1] === told)
+            return new ProgramAnswer<ProgramExit>({
+              kind: "refused",
+              reason: logLine`${outside("/opt/x")} is writable by group or others`,
+            });
+          return exit(told === "--version" ? "" : "setpriv from util-linux 2.40.2\n");
+        },
+      },
+    });
+    const facts = await setup.facts(PASEO);
+    assert.deepEqual(asked.sort(), BOX_MODE_RUNS.map(([, arg]) => arg).sort());
+    assert.deepEqual(await boxModeLine(facts), { light: "red", reason: "programRefused" }, `${program} ${told}`);
+    assert.ok(!(await boxModeOffered(facts)));
+    assert.deepEqual(logs, [`box mode setup: ${program}: /opt/x is writable by group or others`]);
+  }
+});
+
+test("B153: a program box mode needs refused beside a kernel feature missing or a failed setup is still said as refused", async () => {
+  for (const over of [
+    { missing: "refused" as const, kernel: { ...KERNEL_READY, landlock: false } },
+    { missing: "refused" as const, unit: "failed" as const },
+    { kernel: { ...KERNEL_READY, setpriv: null, landlockRefer: "refused" as const } },
+    { missing: "paseo" as const, unit: "refused" as const },
+  ]) {
+    assert.deepEqual(await boxModeLine(off(over)), { light: "red", reason: "programRefused" }, JSON.stringify(over));
+    assert.ok(!(await boxModeOffered(off(over))));
+  }
+});
+
+test("B153: a program's answer read without the case of a refusal, or beside `read`, does not pass the typecheck", () => {
+  const answer = new ProgramAnswer<ProgramExit>({ kind: "answer", answer: { code: 0, stdout: "out" } });
+  // What the type checker refuses (`npm run typecheck` reads this file); never run.
+  const refusedByTypecheck = () => {
+    // @ts-expect-error No case for a refusal.
+    answer.read({ failed: () => null, answer: ({ stdout }) => stdout });
+    // @ts-expect-error No way to the exit code beside `read`.
+    return answer.code === 0;
+  };
+  assert.equal(typeof refusedByTypecheck, "function");
+  const read = (from: ProgramAnswer<ProgramExit>) =>
+    from.read({ refused: () => "refused", failed: () => "failed", answer: ({ stdout }) => stdout });
+  assert.equal(read(answer), "out");
+  const reason = logLine`why`;
+  assert.equal(read(ProgramAnswer.ofRun({ ok: false, kind: "refused", reason })), "refused");
+  assert.equal(read(ProgramAnswer.ofRun({ ok: false, kind: "timeout", reason })), "failed");
 });

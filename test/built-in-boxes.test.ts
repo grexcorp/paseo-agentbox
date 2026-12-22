@@ -846,6 +846,33 @@ test("B29: a missing Git value gets no entry and a log line; a value is quoted a
   assert.ok(none.logs.includes("box new: the daemon user's Git user.email is not set, the box gets none"));
 });
 
+test("B153: a Git the program check refuses is said as refused with its path and why at Create Box and at Set Up Again, never as not set or not readable", async () => {
+  const w = world();
+  w.project("web");
+  // Git alone: a link in a safe folder first on the PATH, to a folder the group can write.
+  const bin = join(w.root, "git-bin");
+  const lib = join(w.root, "git-lib");
+  mkdirSync(bin);
+  mkdirSync(lib);
+  writeFileSync(join(lib, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  chmodSync(lib, 0o775);
+  symlinkSync(join(lib, "git"), join(bin, "git"));
+  w.daemonEnv.PATH = `${bin}:${PATH}`;
+  const said = (action: string, key: string, keeps: string) =>
+    `box ${action}: the daemon user's Git user.${key} was not read, as Git was refused (${lib} is writable by group or others), the box ${keeps}`;
+
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.ok(!existsSync(join(w.boxHome("web"), ".gitconfig")));
+  const git = () => w.logs.filter((line) => line.includes("daemon user's Git"));
+  assert.deepEqual(git(), [said("new", "name", "gets none"), said("new", "email", "gets none")]);
+
+  w.logs.length = 0;
+  w.podmanRuns();
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assert.deepEqual(git(), [said("renew", "name", "keeps its own"), said("renew", "email", "keeps its own")]);
+  assert.ok(!w.podmanRuns().some((argv) => argv[0] === "exec"));
+});
+
 test("B29 B150: a Podman step that fails ends the job refused with the step as its reason and its exit code in the log line, never with Podman's output", async () => {
   const w = world();
   w.project("web");

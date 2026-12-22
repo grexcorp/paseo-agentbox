@@ -6,6 +6,7 @@ import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import { type HostProfile, podmanVariablesOf } from "./host-profile";
 import { PODMAN, podmanOnPath, type PodmanArgv } from "./podman-boxes";
+import type { ProgramCheck } from "./program-check";
 
 /**
  * The variables Podman gets, when the daemon has them, also from the own starter (`server/own-starter.ts`). Rootless
@@ -75,6 +76,59 @@ export type RunFailure =
 export type RunResult =
   { ok: true; code: number; stdout: string; stderr: string } | { ok: false; kind: RunFailure; reason: LogText };
 
+/** What a program that ended by itself gave: its exit code, also one other than 0, and its standard output. */
+export type ProgramExit = Pick<Extract<RunResult, { ok: true }>, "code" | "stdout">;
+
+/** The three ways a program answers, each with its own case. */
+type Answered<T> =
+  { kind: "refused"; reason: LogText } | { kind: "failed"; reason: LogText } | { kind: "answer"; answer: T };
+
+/**
+ * What asking one of the host's programs gave, readable only through `read`, which takes the program check's refusal
+ * (B26) as a case of its own: a reader that leaves it out does not compile, so none can take a refusal for no answer
+ * (docs/classes/refused-without-reason.md).
+ */
+export class ProgramAnswer<T> {
+  readonly #answered: Answered<T>;
+
+  constructor(answered: Answered<T>) {
+    this.#answered = answered;
+  }
+
+  /** The answer of a run, for its reader: any exit code is an answer. */
+  static ofRun(run: RunResult): ProgramAnswer<ProgramExit> {
+    if (run.ok) return new ProgramAnswer({ kind: "answer", answer: { code: run.code, stdout: run.stdout } });
+    return new ProgramAnswer(unanswered(run));
+  }
+
+  /** The program check's own answer, for a program looked up and not run: the path as found. */
+  static ofCheck(check: ProgramCheck): ProgramAnswer<string> {
+    if (check.ok) return new ProgramAnswer({ kind: "answer", answer: check.found });
+    if (check.kind === "refused") return new ProgramAnswer({ kind: "refused", reason: refusalReason(check) });
+    return new ProgramAnswer({ kind: "failed", reason: cannotStartReason(check.code) });
+  }
+
+  /**
+   * The one way to the answer: `refused` when the program check refused the program (`reason`: the path and why, for
+   * the log only), `failed` when it gave none otherwise (not there, a time limit, a signal), else `answer`.
+   */
+  read<R, F, A>(cases: {
+    refused: (reason: LogText) => R;
+    failed: (reason: LogText) => F;
+    answer: (answer: T) => A;
+  }): R | F | A {
+    const answered = this.#answered;
+    switch (answered.kind) {
+      case "refused":
+        return cases.refused(answered.reason);
+      case "failed":
+        return cases.failed(answered.reason);
+      case "answer":
+        return cases.answer(answered.answer);
+    }
+  }
+}
+
 export interface BoxCommandOptions {
   /** The daemon's environment, of which a run gets only its allowed variables. */
   daemonEnv: NodeJS.ProcessEnv;
@@ -133,7 +187,7 @@ export class BoxCommand {
    * is `unavailable`. Its output as read, for the caller only.
    */
   async podman(argv: PodmanArgv, limits: RunLimits): Promise<RunResult> {
-    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+    if (this.stopped) return STOPPED;
     const notOnPath: RunResult = {
       ok: false,
       kind: "unavailable",
@@ -142,7 +196,7 @@ export class BoxCommand {
     // No Podman at all is a host without built-in boxes, before the program check could refuse a folder of the PATH.
     if (!(await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH))) return notOnPath;
     // The stop may have begun while the PATH was looked at: nothing starts then.
-    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
+    if (this.stopped) return STOPPED;
     // In box mode Podman reaches the host user's service only over the socket.
     const allowed = [...ALLOWED_ENV, ...podmanVariablesOf(this.options.profile)];
     const end = await this.start(PODMAN, argv, allowed, limits);
@@ -152,13 +206,12 @@ export class BoxCommand {
 
   /**
    * One value of the daemon user's own Git configuration, as `git config --global --get KEY` gives it (built-in way,
-   * the Git identity a box gets): `value` without its line end, or null when it is not set (Git's exit 1); null for
-   * no answer at all, when Git fails otherwise or does not start; `refused` with the log's reason when the program
-   * check refused Git. Git from the daemon's PATH through the program check, no shell, with only `GIT_ENV`. Never
-   * throws.
+   * the Git identity a box gets): the answer is the value without its line end, or null when it is not set (Git's
+   * exit 1); any other exit code is `failed`. Git from the daemon's PATH through the program check, no shell, with
+   * only `GIT_ENV`. Never throws.
    */
-  async gitGlobal(key: "user.name" | "user.email"): Promise<{ value: string | null } | { refused: LogText } | null> {
-    if (this.stopped) return null;
+  async gitGlobal(key: "user.name" | "user.email"): Promise<ProgramAnswer<string | null>> {
+    if (this.stopped) return new ProgramAnswer(unanswered(STOPPED));
     const limits: RunLimits = {
       timeoutMs: GIT_TIMEOUT_MS,
       maxBytes: GIT_OUTPUT_BYTES,
@@ -166,9 +219,13 @@ export class BoxCommand {
       stderr: false,
     };
     const result = runResult(await this.start("git", ["config", "--global", "--get", key], GIT_ENV, limits), limits);
-    if (!result.ok && result.kind === "refused") return { refused: result.reason };
-    if (!result.ok || (result.code !== 0 && result.code !== 1)) return null;
-    return { value: result.code === 1 ? null : result.stdout.replace(/\r?\n$/, "") };
+    if (!result.ok) return new ProgramAnswer(unanswered(result));
+    if (result.code !== 0 && result.code !== 1)
+      return new ProgramAnswer({ kind: "failed", reason: logLine`exit ${outside(result.code)}` });
+    return new ProgramAnswer({
+      kind: "answer",
+      answer: result.code === 1 ? null : result.stdout.replace(/\r?\n$/, ""),
+    });
   }
 
   /**
@@ -181,9 +238,9 @@ export class BoxCommand {
     argv: readonly string[],
     allowedEnv: readonly string[],
     limits: RunLimits,
-  ): Promise<RunResult> {
-    if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
-    return runResult(await this.start(program, argv, allowedEnv, limits), limits);
+  ): Promise<ProgramAnswer<ProgramExit>> {
+    if (this.stopped) return ProgramAnswer.ofRun(STOPPED);
+    return ProgramAnswer.ofRun(runResult(await this.start(program, argv, allowedEnv, limits), limits));
   }
 
   /** Starts `program` with `argv` under the run's deadline, kept among the runs a stop kills; its end. */
@@ -215,6 +272,25 @@ export class BoxCommand {
   }
 }
 
+/** A run that gave no exit code. */
+type FailedRun = Extract<RunResult, { ok: false }>;
+
+/** A run the stop kept from starting. */
+const STOPPED: FailedRun = Object.freeze({ ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) });
+
+/** A run without an exit code as its reader gets it: refused, or failed. */
+const unanswered = (run: FailedRun): Answered<never> => ({
+  kind: run.kind === "refused" ? "refused" : "failed",
+  reason: run.reason,
+});
+
+/** A refusal's reason, `<path> <reason>`: the path from outside, the reason in the check's fixed words. */
+const refusalReason = (refusal: { path: string; reason: string }): LogText =>
+  logLine`${outside(refusal.path)} ${outside(refusal.reason)}`;
+
+const cannotStartReason = (code: string | null | undefined): LogText =>
+  logLine`cannot start (${outside(code ?? "error")})`;
+
 /** A run's outcome from how it ended; a failure's reason names no part of the output. */
 function runResult(end: GroupRunEnd, limits: RunLimits): RunResult {
   switch (end.kind) {
@@ -222,10 +298,9 @@ function runResult(end: GroupRunEnd, limits: RunLimits): RunResult {
       if (end.signal) return { ok: false, kind: "signal", reason: logLine`ended by ${outside(end.signal)}` };
       return { ok: true, code: end.code ?? -1, stdout: end.stdout, stderr: end.stderr };
     case "cannotStart":
-      return { ok: false, kind: "cannotStart", reason: logLine`cannot start (${outside(end.code ?? "error")})` };
+      return { ok: false, kind: "cannotStart", reason: cannotStartReason(end.code) };
     case "refused":
-      // The path from outside, the reason in the check's fixed words: `<path> <reason>`.
-      return { ok: false, kind: "refused", reason: logLine`${outside(end.path)} ${outside(end.reason)}` };
+      return { ok: false, kind: "refused", reason: refusalReason(end) };
     case "timeout":
       return { ok: false, kind: "timeout", reason: logLine`timeout after ${outside(limits.timeoutMs)} ms` };
     case "tooMuchOutput":
