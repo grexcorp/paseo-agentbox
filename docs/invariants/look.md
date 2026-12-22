@@ -68,28 +68,28 @@ Its words live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
 
 ### L3
 
-Every rectangular card, tile, notice and the map card has the radius `CARD_RADIUS` (8 px); a project's own card keeps
-`PROJECT_CARD_RADIUS` (22 px wide, 20 px compact), a pill is fully round (9999), a map node keeps `MAP_NODE_RADIUS`.
+Every rectangular card, tile, notice, the map card and each section's card in Connections' list has the radius
+`CARD_RADIUS` (8 px); no project has a card of its own (N8), a pill is fully round (9999), a map node keeps
+`MAP_NODE_RADIUS`.
 The raw radii live in `client/shapes.ts`, which only the building blocks reach (L12): a card, a tile, a notice, the map
-card, a project's card and a map node take their edge from the edges block (`cardEdge`, `openEdge` in
+card and a map node take their edge from the edges block (`cardEdge`, `openEdge` in
 `client/edges.ts`), and a small shape a screen draws (a chip, a tick's box, a field's corners) its corners from its
 `CORNERS`.
 No radius in `client/` is written by hand: a small shape (a dot, a mark, a radio, a meter's track, a chip, a text field)
 takes its radius by name from `SMALL_RADIUS`, a map line its own; a shape that grows with the text (an account's mark, a
 radio's ring, a map node) takes the type scale's `px` of its named radius.
 The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`,
-`PROJECT_CARD_RADIUS.*`, `MAP_NODE_RADIUS`, `SMALL_RADIUS.*`, a map line's `MAP.line.strong` and corner `Piece.size`,
+`MAP_NODE_RADIUS`, `SMALL_RADIUS.*`, a map line's `MAP.line.strong` and corner `Piece.size`,
 9999, and `TypeScale.px` of one of them), through import names, consts, shorthands and props, never by its text. It
 stays beside the allowlist: an import list cannot refuse a radius written as a number.
 
 **Test:**
 
 - "L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written"
-- "L3: every card, tile, notice and the map card has the one radius of 8; a project card, a pill and a map node keep
-  their own, small shapes are named"
+- "L3: every card, tile, notice, the map card and each section's card by projects has the one radius of 8; a pill and a
+  map node keep their own, small shapes are named"
 - In `test/visuals.test.ts`: "L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme
-  and Interface size: 8 in the tab's line or an opened card's edge, a project card's 22 and 20, a map node's 18 grown
-  with the text"
+  and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the text"
 - In `test/import-allowlist.test.ts`: "L12: a screen reaches no radius and no card line: the raw radii and the line
   colours are refused in every form, the edges block passes"
 
@@ -182,8 +182,9 @@ in the theme's border by hand, found with the type checker through any name that
   cards in every other tab", "the card line check finds the theme's border however it is written, and only the theme's",
   "the strong tabs draw no card edge in the theme's border by hand, in any client file they import: it is left to
   controls and to rows inside Paseo's own cards", "L3, L7: the edges block gives each card the radius and line it had,
-  in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a project card's 22 and 20, a
-  map node's 18 grown with the text"
+  in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the
+  text", "an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme
+  clearly stronger than a card's border"
 - In `test/import-allowlist.test.ts`: "L12: a screen reaches no radius and no card line: the raw radii and the line
   colours are refused in every form, the edges block passes"
 
@@ -330,7 +331,7 @@ counted at the file that imports it. No group may use `react-native-svg` or an i
 `<path>`): the client draws with plain views. A name can have one home inside its group: `Animated` only in
 `client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
-no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `PROJECT_CARD_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`,
+no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`,
 `openCardEdge` or `strongerColors`, only the edges block and `quietTextColor`. A button's, a choice's, a pill's and the
 switch's colours and sizes (`buttonColors`, `selectionColors`, `segmentTrack`, `pillColors`, `switchColors`, `BUTTON`,
 `BUTTON_HEIGHT`, `SWITCH`, `controlSizing`) are the building blocks' alone (L13, L14, L16, L17), and React Native's
@@ -525,7 +526,7 @@ texts modules and the view models.
 
 Every action of the client (a `Button` or `OutsideLink`) stands in a card: an `AttentionCard`, a More panel's
 `Facts`, a `Tile`, the `SummaryLine` (a line of its own above the cards), a `Dialog`, Paseo's `SettingsCard`, or a view
-framed by `cardEdge` or `openEdge` (`client/edges.ts`, such as a project's own card). The check follows an action's
+framed by `cardEdge` or `openEdge` (`client/edges.ts`, such as the map's card). The check follows an action's
 place through the code: up its JSX parents, through a const that holds it, through the function it stands in to each
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
 draws it. A notice above a list is a card too (`NoticeCard`), and a toggle such as Messages' *Advanced* is a line of a

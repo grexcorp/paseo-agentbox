@@ -9,7 +9,7 @@ import ts from "typescript";
 import type { PluginFontSizes } from "@getpaseo/plugin";
 import { connectionsView } from "../client/connections-list";
 import { START } from "../client/connections-state";
-import { MAP, mapColumnMin, mapGaps, mapWidth, PROJECT_CARD, projectNodeHeight } from "../client/connections-layout";
+import { MAP, mapColumnMin, mapGaps, mapWidth, projectNodeHeight } from "../client/connections-layout";
 import {
   crossings,
   mapLeast,
@@ -29,7 +29,7 @@ import {
   type Selection,
 } from "../client/connections-map";
 import { connectionsModel, projectIndex, type ConnectionsModel, type Inputs } from "../client/connections-model";
-import { MAP_NODE_RADIUS, PROJECT_CARD_RADIUS } from "../client/shapes";
+import { LIST_ROW, MAP_NODE_RADIUS } from "../client/shapes";
 import { typeScale } from "../client/type-scale";
 import { claudeSettingsSchema, MAX_ACCOUNTS } from "../shared/claude-settings";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
@@ -862,7 +862,8 @@ test("the gaps: at least their least width, wider by a lane's spacing for each a
   assert.equal(mapGaps(20, 0).projects, 2 * MAP.lanes.margin + 20 * MAP.lanes.spacing);
   assert.equal(mapGaps(0, 40).services, 2 * MAP.lanes.margin + MAP.lanes.lead + 40 * MAP.lanes.spacing);
   // The map's width: the card's padding and edge, three columns of their least width (which grows with the text) and the gaps.
-  const card = 2 * (PROJECT_CARD.wide.paddingX + 1);
+  const card = 2 * (MAP.card.paddingX + 1);
+  assert.deepEqual(MAP.card, { paddingX: LIST_ROW.paddingX });
   for (const scale of [
     typeScale(undefined),
     typeScale({ base: 15 } as PluginFontSizes),
@@ -884,11 +885,10 @@ test("lines leave and reach a node on rows at least a strong line apart", () => 
   assert.ok(MAP.ports.step <= MAP.node.minHeight / 4);
 });
 
-test("the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes, dimmed nodes still readable", () => {
+test("the map's shapes: pill nodes, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes, dimmed nodes still readable", () => {
   assert.deepEqual(MAP.line, { faint: 1.5, strong: 2.5 });
-  // A pill: the radius is half the height, as round as a project card.
+  // A pill: the radius is half the height.
   assert.equal(MAP_NODE_RADIUS * 2, MAP.node.minHeight);
-  assert.ok(MAP_NODE_RADIUS <= PROJECT_CARD_RADIUS.wide);
   assert.ok(MAP.dimmed >= 0.3 && MAP.dimmed <= 0.5, String(MAP.dimmed));
   // A corner is rounded, but never wider than the margin a lane keeps from the nodes; lanes stand at least a
   // corner and a stroke apart, with room to spare.

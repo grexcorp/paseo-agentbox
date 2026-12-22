@@ -1046,7 +1046,7 @@ test("L7: the strong card line only in Boxes, Connections, Scheduled runs, Messa
   assert.deepEqual(findings, []);
 });
 
-test("L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a project card's 22 and 20, a map node's 18 grown with the text", () => {
+test("L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the text", () => {
   for (const colors of PASEO_THEMES)
     for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
       const theme = { colors, fontSize: { base } } as PluginTheme;
@@ -1054,15 +1054,11 @@ test("L3, L7: the edges block gives each card the radius and line it had, in eve
       for (const lines of ["strong", "paseo"] as const) {
         const line = cardLineColor(colors, lines);
         assert.deepEqual(cardEdge(theme, lines), { borderWidth: 1, borderRadius: 8, borderColor: line });
-        assert.deepEqual(cardEdge(theme, lines, "wide"), { borderWidth: 1, borderRadius: 22, borderColor: line });
-        assert.deepEqual(cardEdge(theme, lines, "compact"), { borderWidth: 1, borderRadius: 20, borderColor: line });
         assert.deepEqual(cardEdge(theme, lines, "node"), { borderWidth: 1, borderRadius: node, borderColor: line });
         assert.deepEqual(cardDivider(theme, lines), { borderTopWidth: 1, borderTopColor: line });
       }
       const open = openCardEdge(colors);
       assert.deepEqual(openEdge(theme), { borderWidth: 1, borderRadius: 8, borderColor: open });
-      assert.deepEqual(openEdge(theme, "wide"), { borderWidth: 1, borderRadius: 22, borderColor: open });
-      assert.deepEqual(openEdge(theme, "compact"), { borderWidth: 1, borderRadius: 20, borderColor: open });
       assert.deepEqual(openEdge(theme, "node"), { borderWidth: 1, borderRadius: node, borderColor: open });
       assert.equal(quietTextColor(colors), strongerColors(colors).quietText);
     }
