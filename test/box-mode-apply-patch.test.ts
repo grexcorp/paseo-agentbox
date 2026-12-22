@@ -15,16 +15,15 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PATCHED_FILES, READ_FILES } from "./box-mode-install";
+import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
@@ -39,7 +38,7 @@ after(() => {
 
 /** A copy of the files the patch changes and reads under a fresh @getpaseo/server folder; `extra` adds files below dist. */
 function server(extra: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "apply-patch-"));
+  const dir = tempDir("apply-patch-");
   dirs.push(dir);
   for (const file of [...PATCHED_FILES, ...READ_FILES]) {
     const to = join(dir, "dist", "server", file);
@@ -348,7 +347,7 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
 test("apply-patch: --backup keeps each file as it was, so copying them back undoes the patch", () => {
   const dir = server();
   const before = texts(dir);
-  const backup = join(mkdtempSync(join(tmpdir(), "apply-patch-backup-")), "files");
+  const backup = join(tempDir("apply-patch-backup-"), "files");
   dirs.push(dirname(backup));
   const r = spawnSync(process.execPath, [APPLY_PATCH, "--backup", backup, dir], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -383,7 +382,7 @@ test("apply-patch: a write that fails leaves the allocator unpatched, so the sta
 let patchedPackage: string | undefined;
 function patchedServer(): string {
   if (patchedPackage !== undefined) return patchedPackage;
-  const holder = mkdtempSync(join(ROOT, "node_modules", ".apply-patch-test-"));
+  const holder = tempDir(".apply-patch-test-", join(ROOT, "node_modules"));
   dirs.push(holder);
   const dir = join(holder, "server");
   cpSync(DEV_SERVER, dir, { recursive: true, verbatimSymlinks: true });
@@ -424,7 +423,7 @@ test("apply-patch: patched, a terminal no plugin gave a wrap for is refused, and
 
 test("apply-patch: patched, worktree setup and teardown run no paseo.json command without a plugin's wrap, with one they do", async () => {
   const { runWorktreeSetupCommands, runWorktreeTeardownCommands } = await patchedModule("utils/worktree.js");
-  const wt = mkdtempSync(join(tmpdir(), "apply-patch-worktree-"));
+  const wt = tempDir("apply-patch-worktree-");
   dirs.push(wt);
   // Paseo reads the worktree's metadata from its git folder.
   assert.equal(spawnSync("git", ["init", "-q", wt]).status, 0);
@@ -461,7 +460,7 @@ test("apply-patch: patched, worktree setup and teardown run no paseo.json comman
 
 test("apply-patch: patched, the port script runs only behind a plugin's wrap, never without one, and its port comes back", async () => {
   const { allocateWorkspaceServicePort } = await patchedModule("server/workspace-service-port-allocator.js");
-  const cwd = mkdtempSync(join(tmpdir(), "apply-patch-port-"));
+  const cwd = tempDir("apply-patch-port-");
   dirs.push(cwd);
   const script = join(cwd, "port.sh");
   writeFileSync(script, "#!/bin/sh\ntouch ran-port\necho 4321\n");

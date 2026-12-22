@@ -6,10 +6,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PATCHED_FILES, READ_FILES } from "./box-mode-install";
+import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const CHECK = join(ROOT, "scripts", "paseo-patch-check.mjs");
@@ -18,7 +18,7 @@ const ALLOCATOR = PATCHED_FILES[0]!;
 
 /** A made-up @getpaseo/server 9.9.9 of the pinned version's files the patch changes and reads; `change` edits a file's text (by its path below dist/server), `extra` adds files below dist. */
 function server(change: Record<string, (text: string) => string> = {}, extra: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(tmpdir(), "paseo-patch-check-"));
+  const dir = tempDir("paseo-patch-check-");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@getpaseo/server", version: "9.9.9" }));
   for (const file of [...PATCHED_FILES, ...READ_FILES]) {
     const to = join(dir, "dist", "server", file);

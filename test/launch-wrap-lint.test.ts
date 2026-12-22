@@ -7,13 +7,13 @@
 // server/plugin.ts as it is (clean: it imports none of them).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ESLint } from "eslint";
 import { builtinRules } from "eslint/use-at-your-own-risk";
 import tseslint from "typescript-eslint";
 import type { Linter } from "eslint";
+import { tempDir } from "./temp-dir";
 
 /** A rule file of lint-rules/: the files it holds for, and the options of core no-restricted-syntax. */
 interface InvariantRule {
@@ -31,7 +31,7 @@ const RULES: Record<string, InvariantRule> = {
 
 /** What each rule reports for `files` (path to code) laid out in a temporary folder, as `<path>: <rule>`. */
 async function reported(files: Record<string, string>): Promise<string[]> {
-  const dir = mkdtempSync(join(tmpdir(), "av-lw6-"));
+  const dir = tempDir("av-lw6-");
   try {
     for (const [path, code] of Object.entries(files)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });

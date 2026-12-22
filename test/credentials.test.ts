@@ -1,18 +1,8 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import fsp from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CredentialStore } from "../server/credential-store";
 import { DataFolder } from "../server/data-dir";
@@ -23,6 +13,7 @@ import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, boundChecked, mockClient, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
 import { messageOf } from "../shared/one-line";
+import { tempDir } from "./temp-dir";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
@@ -379,7 +370,7 @@ test("a login never sends a client ID and secret that were not stored together, 
   // login's file reads until a save is done, as a busy thread pool may; the login then sends the
   // old pair, the new one, or nothing, never one of each.
   const original = fsp.readFile;
-  const dir = mkdtempSync(join(tmpdir(), "agentbox-login-"));
+  const dir = tempDir("agentbox-login-");
   let reads = 0;
   let held = new Set<number>();
   let saved: Promise<void> = Promise.resolve();

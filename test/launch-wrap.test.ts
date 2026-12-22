@@ -6,15 +6,13 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import fc from "fast-check";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
@@ -68,6 +66,7 @@ import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
 import { SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
+import { tempDir } from "./temp-dir";
 
 /*
  * Invariants LW2 to LW5: the start preparation (server/launches.ts), in built-in mode with the stand-in for Podman
@@ -592,7 +591,7 @@ test("LW3: in box mode a command whose purpose the plugin does not know starts n
   // Paseo can add purposes ("Later releases can add values"): in box mode one the plugin has not checked is refused,
   // never let through; outside box mode it is started as the plugin starts every command.
   const request = command({ purpose: "later" });
-  const root = mkdtempSync(join(tmpdir(), "av-lw-purpose-"));
+  const root = tempDir("av-lw-purpose-");
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
@@ -624,7 +623,7 @@ test("LW3: in box mode a start in a workspace without a project starts nothing a
     workspaceId: "ws-loose",
   });
   const starts = STARTS.filter(([, r]) => inProject(r)).map(([hook, request]) => [hook, loose(request)] as const);
-  const root = mkdtempSync(join(tmpdir(), "av-lw-loose-"));
+  const root = tempDir("av-lw-loose-");
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
@@ -725,7 +724,7 @@ test("LW3: in built-in mode a start without a project goes into the neutral box,
 
 test("LW3: in box mode the plugin at its start writes the neutral start file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode neither", async (t) => {
   // Through the plugin: the file and the box come at the plugin's start and its upkeep ticks, before any start.
-  const root = mkdtempSync(join(tmpdir(), "av-lw-neutral-"));
+  const root = tempDir("av-lw-neutral-");
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
@@ -820,7 +819,7 @@ test("LW3: in built-in mode a project whose box name another project folder's bo
 test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file, starts nothing in a box and shows its line red", async (t) => {
   // Through the plugin: it logs the refusal once at its start and writes no neutral start file; the starts and the
   // tab's line then say the same.
-  const paseo = join(mkdtempSync(join(tmpdir(), "av-lw-refused-")), "paseo");
+  const paseo = join(tempDir("av-lw-refused-"), "paseo");
   mkdirSync(paseo, { recursive: true });
   const env = { [DATA_ROOTS_VAR]: "/projects\n", PASEO_HOME: paseo, HOME: paseo };
   const { h, data, logs } = builtIn(t, { env });
@@ -845,7 +844,7 @@ test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence
 });
 
 test("B105: in box mode without its network guard every start is refused as setup not complete, and the box mode line says it closes starts; with the guard the same start goes on", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "av-lw-guard-"));
+  const root = tempDir("av-lw-guard-");
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
@@ -939,7 +938,7 @@ test("LW3: in built-in mode a start in a worktree runs in the box only in the wo
 
 test("LW3: in built-in mode a start in a worktree links the history of its working folder into the box's home and opens that transcripts folder for reading", async (t) => {
   const worktrees = "/paseo/worktrees/abcd1234";
-  const home = mkdtempSync(join(tmpdir(), "av-lw-home-"));
+  const home = tempDir("av-lw-home-");
   const { run, data } = launchesIn(t, { env: { HOME: home } });
   writeFileSync(join(data, "boxes", "a", "box.json"), JSON.stringify({ port: 47100, project: PROJECT, worktrees }));
   for (const [hook, request] of [
@@ -966,7 +965,7 @@ test("LW3: in built-in mode a start in a worktree links the history of its worki
 });
 
 test("LW3: in built-in mode a worktree start while its box is missing takes the worktrees folder its creation mounts, and no other", async (t) => {
-  const paseoHome = mkdtempSync(join(tmpdir(), "av-lw-paseo-"));
+  const paseoHome = tempDir("av-lw-paseo-");
   const { run } = launchesIn(t, { box: false, env: { PASEO_HOME: paseoHome } });
   const worktrees = join(paseoHome, "worktrees", worktreesHash(PROJECT));
   const out = await run("terminal.create.before", terminal({ cwd: `${worktrees}/feature` }));
@@ -981,7 +980,7 @@ test(
   "LW3: in built-in mode a worktree start while its box is missing starts nothing when the worktrees folder cannot be made",
   { skip: process.getuid?.() === 0 },
   async (t) => {
-    const paseoHome = mkdtempSync(join(tmpdir(), "av-lw-paseo-"));
+    const paseoHome = tempDir("av-lw-paseo-");
     const closed = join(paseoHome, "closed");
     mkdirSync(closed, { mode: 0o500 });
     t.after(() => chmodSync(closed, 0o700));
@@ -996,7 +995,7 @@ test(
 );
 
 test("LW3: in box mode every start in a built-in box sets Paseo's attachment folders back to mode 0300 first, and the tab names a box that does not mount them as they are", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "av-lw-attach-"));
+  const root = tempDir("av-lw-attach-");
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   const runtime = join(root, "run");
@@ -1027,7 +1026,7 @@ test("LW3: in box mode every start in a built-in box sets Paseo's attachment fol
 });
 
 test("LW3: in box mode a start while its box is being created does not check the attachment folders, which the creation sets up itself", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "av-lw-attach-new-"));
+  const root = tempDir("av-lw-attach-new-");
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [join(paseo, "uploads"), homes]) mkdirSync(folder, { recursive: true });
@@ -1041,7 +1040,7 @@ test("LW3: in box mode a start while its box is being created does not check the
 });
 
 test("LW3: outside box mode the tab names no box to set up again for attachments", async (t) => {
-  const run = mkdtempSync(join(tmpdir(), "av-lw-attach-run-"));
+  const run = tempDir("av-lw-attach-run-");
   writeFileSync(
     join(run, "podman-ps.json"),
     JSON.stringify([{ Names: [containerName("a")], Labels: { [BOX_LABEL]: "a" }, State: "running", Image: BOX_IMAGE }]),
@@ -1058,7 +1057,7 @@ test("LW4: in built-in mode the tab shows the Stage 1 boundary", async (t) => {
 
 test("LW4: in built-in mode with a Podman the check refuses, the tab shows no starter line, as the setup checklist refuses starts", async (t) => {
   // Podman in a folder others may write: the check refuses it, so the box list is not there and nothing starts.
-  const open = mkdtempSync(join(tmpdir(), "av-lw-open-"));
+  const open = tempDir("av-lw-open-");
   chmodSync(open, 0o777);
   copyFileSync(join(podmanFolder(), "podman"), join(open, "podman"));
   chmodSync(join(open, "podman"), 0o755);
@@ -1084,7 +1083,7 @@ test("LW3: in built-in mode Git's entries are numbered from 0, as the box does n
 
 test("LW3: without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts; without Podman the tab shows no starter line", async (t) => {
   const info = (rootless: boolean, version: string) => {
-    const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
+    const run = tempDir("av-lw-run-");
     writeFileSync(
       join(run, "podman-info.json"),
       JSON.stringify({ host: { security: { rootless } }, version: { Version: version } }),
@@ -1120,7 +1119,7 @@ async function setupAnswer(h: ReturnType<typeof createHarness>) {
 }
 
 test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads Podman, and its report names no path or host", async (t) => {
-  const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
+  const run = tempDir("av-lw-run-");
   const { h } = builtIn(t, { env: { XDG_RUNTIME_DIR: run } });
   const lines = await setupAnswer(h);
   assert.deepEqual(
@@ -1149,7 +1148,8 @@ test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines,
     },
   );
   const report = setupReport(refused, PLUGIN_VERSION);
-  for (const secret of [tmpdir(), without.dir, "testhost", mock.url]) assert.ok(!report.includes(secret), secret);
+  for (const secret of [dirname(tempDir("av-lw-secret-")), without.dir, "testhost", mock.url])
+    assert.ok(!report.includes(secret), secret);
 });
 
 test("LW2: with block on failure the setup tab says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses", async (t) => {
@@ -1168,7 +1168,7 @@ test("LW2: with block on failure the setup tab says Infisical closes starts only
 });
 
 test("LW3: in built-in mode the setup tab reads Podman and the image anew at each read, so a build that ended shows at once", async (t) => {
-  const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
+  const run = tempDir("av-lw-run-");
   const { h } = builtIn(t, { env: { XDG_RUNTIME_DIR: run } });
   const image = async () => (await setupAnswer(h)).find((l) => l.check === "image")?.reason;
   assert.equal(await image(), "imageMissing");

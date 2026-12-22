@@ -4,9 +4,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const BOX_MODE = join(import.meta.dirname, "..", "box-mode");
 const CHECKS = join(BOX_MODE, "checks.sh");
@@ -17,7 +17,7 @@ after(() => {
 });
 
 function folder(): string {
-  const dir = mkdtempSync(join(tmpdir(), "box-mode-checks-"));
+  const dir = tempDir("box-mode-checks-");
   dirs.push(dir);
   return dir;
 }

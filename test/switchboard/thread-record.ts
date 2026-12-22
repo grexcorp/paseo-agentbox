@@ -1,8 +1,6 @@
 // The tests' one way to a thread record in an agent's metadata: the key, a sealed record and the part's state, all from
 // `server/switchboard/thread-state.ts`. No other test file names the key or imports the record's seal or check
 // (`test/thread-record-owner.test.ts`).
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DataFolder } from "../../server/data-dir";
 import {
@@ -12,6 +10,7 @@ import {
   type ThreadFields,
   type ThreadRecord,
 } from "../../server/switchboard/thread-state";
+import { tempDir } from "../temp-dir";
 
 /** The record `holder` holds with `fields`, sealed with `secret` as the part seals it. */
 export function sealedRecord(secret: Buffer, holder: string, fields: ThreadFields): ThreadRecord {
@@ -54,7 +53,7 @@ export const RECORD_PATCH_KEYS: readonly string[] = [THREAD_KEY];
 
 /** The part's records and counts with `secret`, opened in a data folder of its own with nothing counted yet. */
 export function emptyThreadState(secret: Buffer): Promise<ThreadState> {
-  const data = new DataFolder(join(mkdtempSync(join(tmpdir(), "av-sb-threads-")), "data"), {
+  const data = new DataFolder(join(tempDir("av-sb-threads-"), "data"), {
     land: (write) => write(),
   });
   return ThreadState.open(data, { secret });

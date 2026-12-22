@@ -5,14 +5,12 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BoxActions } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
@@ -35,6 +33,7 @@ import {
 import { projectRulesFolder, ProjectRules } from "../server/project-rules";
 import { OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, OWN_RULES_INVALID } from "../shared/box-actions";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
+import { tempDir } from "./temp-dir";
 
 /*
  * B76: the host's own Containerfile and agent rules for every built-in box (`server/own-files.ts`, invariants B28 and
@@ -52,7 +51,7 @@ const CODEX = 'approval_policy = "on-request"\n';
 
 /** A host with one project folder, the plugin's parts, and the own files in a folder of their own (`etc`). */
 function world(own: { containerfile?: string; claude?: string; codex?: string; rules?: true } = {}, boxMode = false) {
-  const root = mkdtempSync(join(tmpdir(), "av-own-"));
+  const root = tempDir("av-own-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
   const dataDir = join(root, "data");

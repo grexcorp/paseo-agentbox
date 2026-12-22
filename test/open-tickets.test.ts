@@ -2,10 +2,10 @@
 // stand-in for GitHub's pull requests.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { report, type PullRequest, type Pulls } from "../scripts/open-tickets";
+import { tempDir } from "./temp-dir";
 
 const PREFIXES = [
   "| Prefix | Folder | Also written |",
@@ -74,7 +74,7 @@ const GITHUB = pulls([
 ]);
 
 function withScratch(check: (scratch: string) => void): void {
-  const root = mkdtempSync(join(tmpdir(), "open-tickets-"));
+  const root = tempDir("open-tickets-");
   try {
     for (const [path, text] of Object.entries(TICKETS)) {
       const file = join(root, path);

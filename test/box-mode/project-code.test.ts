@@ -26,13 +26,14 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { defaultDataDir } from "../../server/data-dir";
 import { NEUTRAL_START_FILE } from "../../server/own-starter";
 import { until } from "../harness";
 import { setUpConfig, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
+import { tempDir } from "../temp-dir";
 
 const IDENTITY = ["-c", "user.name=Box", "-c", "user.email=box@example.com"];
 /** How long Paseo may take to start Claude Code's version check through the guard, its first check included. */
@@ -100,7 +101,7 @@ function commitAll(path: string): void {
  * program would read the project's settings, hooks and MCP servers.
  */
 function makeHostBin(): string {
-  const dir = mkdtempSync(join(homedir(), "box-mode-host-bin-"));
+  const dir = tempDir("box-mode-host-bin-", homedir());
   chmodSync(dir, 0o755);
   copyFileSync(process.execPath, join(dir, "node"));
   chmodSync(join(dir, "node"), 0o755);

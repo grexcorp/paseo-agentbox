@@ -3,16 +3,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PASEO_PROVIDERS } from "../box-mode/providers.mjs";
+import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "paseo-tools.mjs");
 const WRAP = ["/usr/local/bin/box-enter", "--wrap", "--", "claude"];
 
 function check(config: string | null, at: (dir: string) => string = (dir) => join(dir, "config.json"), guard?: string) {
-  const dir = mkdtempSync(join(tmpdir(), "b80-paseo-tools-"));
+  const dir = tempDir("b80-paseo-tools-");
   const path = at(dir);
   if (config !== null) writeFileSync(path, config);
   const args = guard === undefined ? [SCRIPT, path] : [SCRIPT, path, guard];

@@ -9,17 +9,16 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { paseoInstall, serverFiles } from "./box-mode-install";
 import { installDir } from "./install-dir";
+import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
@@ -704,7 +703,7 @@ test("starter B91: a --preview-base the plugin's rule does not take refuses the 
 });
 
 test("starter B91: the base is checked also where the plugin lies in a node_modules folder, and a check that cannot run refuses", () => {
-  const dir = mkdtempSync(join(tmpdir(), "b91-installed-"));
+  const dir = tempDir("b91-installed-");
   const pkg = join(dir, "node_modules", "paseo-agentbox");
   cpSync(join(ROOT, "box-mode"), join(pkg, "box-mode"), { recursive: true });
   cpSync(join(ROOT, "shared"), join(pkg, "shared"), { recursive: true });
@@ -826,7 +825,7 @@ for (const [what, args] of [
 
 /** An own file (B76) in a fresh folder of the test user's: a file `own` with `mode`, its folder with `folderMode`. */
 function ownFile(mode = 0o644, folderMode = 0o755): string {
-  const dir = mkdtempSync(join(tmpdir(), "b76-own-file-"));
+  const dir = tempDir("b76-own-file-");
   chmodSync(dir, folderMode);
   const file = join(dir, "own");
   writeFileSync(file, "{}\n");
@@ -921,7 +920,7 @@ for (const option of OWN_OPTIONS) {
 
 /** The admin's folder of rules per box (B95) in a fresh folder of the test user's, with a subfolder `web`. */
 function rulesFolder(mode = 0o755, folderMode = 0o755): string {
-  const dir = mkdtempSync(join(tmpdir(), "b95-rules-"));
+  const dir = tempDir("b95-rules-");
   chmodSync(dir, folderMode);
   const rules = join(dir, "rules");
   mkdirSync(join(rules, "web", "hooks"), { recursive: true });

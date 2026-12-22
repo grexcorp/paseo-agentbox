@@ -5,10 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NET_GUARD_PATHS } from "../server/net-guard-reader.mjs";
+import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "net-guard.sh");
 
@@ -23,7 +23,7 @@ test("B105: net-guard.sh keeps its unit's runtime folder and its rules where the
 
 test("B105: net-guard.sh on and off refuse without root, with one sentence and 78, and a wrong call says how to call it", (t) => {
   // A stand-in `id` says uid 1000 whoever runs the test, so a run as root never changes the host.
-  const bin = mkdtempSync(join(tmpdir(), "av-net-guard-"));
+  const bin = tempDir("av-net-guard-");
   t.after(() => rmSync(bin, { recursive: true, force: true }));
   writeFileSync(join(bin, "id"), '#!/bin/sh\n[ "$1" = -u ] && [ $# -eq 1 ] && { echo 1000; exit 0; }\nexit 1\n');
   chmodSync(join(bin, "id"), 0o755);

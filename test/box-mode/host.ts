@@ -8,8 +8,8 @@
 // (755): the boxes' user may pass it and may not rename it, as setup checks.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { defaultDataDir } from "../../server/data-dir";
@@ -18,6 +18,7 @@ import { until } from "../harness";
 import { installsFolder } from "../install-dir";
 import { AGENT_PROVIDER } from "./boxwrap";
 import { nodeFolder, NS_UID_OF_BOX_USER, sh } from "./daemon";
+import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** The plugin's own setup.sh, which `on` runs from; `off` may run from the copy in LIB (`libSetup`). */
@@ -215,7 +216,7 @@ export function prepareHost(name: string): Host {
     0,
     `This test needs a systemd user manager (systemctl --user) to run box mode's units; it found none: ${manager.stderr}`,
   );
-  const base = mkdtempSync(join(installsFolder(), `${name}-`));
+  const base = tempDir(`${name}-`, installsFolder());
   chmodSync(base, 0o755);
   const user = join(base, "user");
   mkdirSync(user, { mode: 0o755 });
@@ -298,7 +299,7 @@ export function prepareHost(name: string): Host {
   // PASEO_HOME here is too long for the worker's socket, so the worker makes its folder in TMPDIR, a fresh folder short
   // enough, never in a `/tmp/paseo-<uid>` that another run or test may hold.
   const oldUnit = `${name}-old-${process.pid}.service`;
-  const workerTmp = mkdtempSync(join(tmpdir(), "t"));
+  const workerTmp = tempDir("t");
   assert.ok(
     Buffer.byteLength(join(workerTmp, `paseo-${process.getuid?.()}`)) + TERMINAL_SOCKET_FILE_BYTES <= 107,
     `TMPDIR ${workerTmp} of the old unit leaves Paseo's terminal worker no room for its socket: set TMPDIR to a shorter folder`,

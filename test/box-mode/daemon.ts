@@ -13,17 +13,8 @@
 //                 starter hands it to the box's uid
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { randomInt } from "node:crypto";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
@@ -37,6 +28,7 @@ import { BOX_HOME, containerName, podmanChownArgv, podmanRunArgv } from "../../s
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 import { until } from "../harness";
+import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /**
@@ -119,7 +111,7 @@ let copiedNode: string | undefined;
  */
 export function nodeFolder(): string {
   if (copiedNode !== undefined) return copiedNode;
-  const dir = mkdtempSync(join(homedir(), "box-mode-node-"));
+  const dir = tempDir("box-mode-node-", homedir());
   chmodSync(dir, 0o755);
   copyFileSync(process.execPath, join(dir, "node"));
   chmodSync(join(dir, "node"), 0o755);
@@ -316,12 +308,12 @@ const TERMINAL_SOCKET_BYTES = "/terminal-worker/sock/tw-".length + 16 + 1 + 7 + 
 /** A PASEO_HOME short enough for the terminal worker's socket, whatever the test's `name`, or one too long for it. */
 function homeFolder(long = false): string {
   if (long) {
-    const home = mkdtempSync(join(tmpdir(), `h${"l".repeat(60)}`));
+    const home = tempDir(`h${"l".repeat(60)}`);
     // Too long even with a pid of one digit, 6 bytes shorter than the 7 counted.
     assert.ok(Buffer.byteLength(home) + TERMINAL_SOCKET_BYTES - 6 > 107, `PASEO_HOME ${home} is not long enough`);
     return home;
   }
-  const home = mkdtempSync(join(tmpdir(), "h"));
+  const home = tempDir("h");
   assert.ok(
     Buffer.byteLength(home) + TERMINAL_SOCKET_BYTES <= 107,
     `PASEO_HOME ${home} leaves Paseo's terminal worker no room for its socket: set TMPDIR to a shorter folder`,
@@ -337,7 +329,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   assert.ok(existsSync(paseo), `the daemon ${paseo} is missing (devDependency @getpaseo/cli)`);
   sh("podman", ["--version"]);
 
-  const base = mkdtempSync(join(tmpdir(), `${name}-`));
+  const base = tempDir(`${name}-`);
   chmodSync(base, 0o755); // the box's uid must pass through it
   const projects = join(base, "projects");
   const project = join(projects, "p1");

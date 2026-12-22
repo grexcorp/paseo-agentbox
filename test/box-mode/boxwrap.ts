@@ -3,12 +3,12 @@
 // exec), and a stand-in agent (fake-codex.mjs) that Paseo runs as the provider codex without any account: box mode runs
 // only Claude and Codex (BM33).
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultDataDir } from "../../server/data-dir";
 import { HOST_GUARD_FILE, NEUTRAL_START_FILE } from "../../server/own-starter";
 import { BOX_MODE, BOX_USER, NS_UID_OF_BOX_USER, sh, type BoxDaemon, type Layout } from "./daemon";
+import { tempDir } from "../temp-dir";
 
 /** The provider the stand-in agent runs as. */
 export const AGENT_PROVIDER = "codex";
@@ -21,7 +21,7 @@ export const PASS_THROUGH = ["/usr/bin/env"];
  * the folder's `box-run` (writeBoxRun).
  */
 export function makePluginDir(wrap?: string[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "boxwrap-"));
+  const dir = tempDir("boxwrap-");
   chmodSync(dir, 0o755);
   writeFileSync(
     join(dir, "paseo-plugin.json"),

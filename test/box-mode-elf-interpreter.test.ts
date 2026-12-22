@@ -4,15 +4,15 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "elf-interpreter.mjs");
 const PT_LOAD = 1;
 const PT_INTERP = 3;
 
-const dir = mkdtempSync(join(tmpdir(), "box-mode-elf-"));
+const dir = tempDir("box-mode-elf-");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 function interpreterOf(path: string) {

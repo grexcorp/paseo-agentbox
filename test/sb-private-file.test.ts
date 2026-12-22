@@ -2,16 +2,16 @@
 // not only by the size the file had when it was checked (K1, bound before work).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readPrivateFile } from "../server/switchboard/private-file";
+import { tempDir } from "./temp-dir";
 
 const MAX = 64;
 
 function scratch(t: { after(fn: () => void): void }): string {
-  const dir = mkdtempSync(join(tmpdir(), "sb-private-file-"));
+  const dir = tempDir("sb-private-file-");
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

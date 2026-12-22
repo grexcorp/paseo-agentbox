@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { inTime } from "../shared/claude-texts";
@@ -46,6 +45,7 @@ import { ClaudeStore } from "../server/claude-store";
 import { DataFolder } from "../server/data-dir";
 import { ROOT } from "./sources";
 import { propertyOptions } from "./property";
+import { tempDir } from "./temp-dir";
 
 /*
  * The Claude account model: what a check's answer means (C1), the pace and the limit, the token's
@@ -1180,7 +1180,7 @@ test("C12: a decision about an agent made outside decidedNow, by spreading an ol
 });
 
 test("C12: the store replaces an agent's wait only while the record there is the one expected, and keeps what it wrote", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "av-claude-store-"));
+  const dir = tempDir("av-claude-store-");
   const store = new ClaudeStore(new DataFolder(dir, { land: (write) => write() }), () => undefined);
   const first = { projectId: null, projectName: null, from: "a", since: 1 };
   const second = { ...first, since: 2 };
