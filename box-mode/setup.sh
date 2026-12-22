@@ -51,6 +51,9 @@ STAT
   lib=${HOME:?}/.local/lib/paseo-box
   # What `off` keeps for good: every folder of the PASEO_HOME it moved aside, which the boxes' user had (handed).
   handed=$lib/handed
+  # The folder of the copies of Paseo's terminal worker the starter and the updater make (worker-copy.mjs), both named
+  # it in their units.
+  copies=$lib/terminal-worker
 
   # A folder the boxes' user had may hold anything it wrote, also after `off` moved it aside: setup never runs from
   # one. PASEO_HOME after `off` is the copy `on` made, and a plugin installed anew lies in a folder no one handed over.
@@ -172,7 +175,7 @@ STAT
     [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
       printf '%s\n' "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
-    rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode" "$lib/terminal-worker"
+    rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode" "$copies"
   }
 
   if [ "$how" = off ]; then
@@ -621,6 +624,8 @@ STAT
   rm -rf -- "$lib/box-mode"
   mv -- "$lib/box-mode.new" "$lib/box-mode"
   chmod -R go-w,a+rX -- "$lib/box-mode" "$lib/server" "$lib/shared"
+  mkdir -p -- "$copies"
+  chmod 755 -- "$copies"
 
   step="link the CLI wrapper as $bin/paseo"
   mkdir -p -- "$bin"
@@ -639,7 +644,7 @@ STAT
   step="write the units"
   mkdir -p -- "$units" "$sockets"
   chmod 755 -- "$sockets"
-  sed -e "s|@NODE@|$node|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@PREFIX@|$prefix|g" \
+  sed -e "s|@NODE@|$node|g" -e "s|@LIB@|$lib/box-mode|g" -e "s|@PREFIX@|$prefix|g" -e "s|@COPIES@|$copies|g" \
     "$here/paseo-box-updater.service" >"$units/paseo-box-updater.service"
   sed -e "s|@SOCKET@|$sockets/update.sock|g" "$here/paseo-box-updater.socket" >"$units/paseo-box-updater.socket"
   sed -e "s|@SOCKET@|$sockets/podman.sock|g" "$here/paseo-box-podman.socket" >"$units/paseo-box-podman.socket"
@@ -647,6 +652,7 @@ STAT
   args="--home $home"
   for root in $roots; do args="$args --root $root"; done
   args="$args --box-homes $box_homes --paseo $paseo --podman-socket $sockets/podman.sock --update-socket $sockets/update.sock"
+  args="$args --worker-copies $copies"
   [ -z "$preview_base" ] || args="$args --preview-base $preview_base"
   # The starter checks the own Containerfile and agent rules at each start (paseo-daemon.sh).
   args="$args$own_args"

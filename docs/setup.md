@@ -467,8 +467,9 @@ the patch as `box-mode/apply-patch.mjs`:
 
 The patch changes the allocator and the files that hand it the hook, Paseo's terminal hook, its worktree commands'
 file and where it starts its terminal worker from (`node apply-patch.mjs --files` names them): only from the copy the
-starter makes as you in `terminal-worker` beside box mode's folder (`~/.local/lib/paseo-box/terminal-worker`), never
-from Paseo's own copy in `PASEO_HOME` ([Security](security.md#box-mode-the-daemons-module-search)). It writes nothing unless every anchor fits exactly and each place
+starter makes as you in the folder its `--worker-copies` names (setup: `~/.local/lib/paseo-box/terminal-worker`),
+never from Paseo's own copy in `PASEO_HOME` ([Security](security.md#box-mode-the-daemons-module-search)). It writes
+nothing unless every anchor fits exactly and each place
 it closes is the only one of its kind in the package's code (the allocator names `portScript`, one terminal manager,
 two runs of a worktree command). It writes the allocator last, and the allocator's patched text carries a digest of
 the patch, so its sha256 stands for the whole patch. It
@@ -500,14 +501,14 @@ daemon cannot change Paseo's install. The plugin ships an updater that runs as y
 [Box mode's setup](#box-mode-set-up-and-back) takes these steps for you; by hand they are:
 
 1. Copy `paseo-updater.mjs`, `apply-patch.mjs`, `allocator-sha256.txt` and `worker-copy.mjs` from the plugin's
-   `box-mode/` folder into the folder of the starter, as for the CLI wrapper above (`podman unshare cp <the four files>
-   ~/.local/lib/paseo-box/box-mode/`): the updater makes the copy of the new Paseo's terminal worker in
-   `terminal-worker` beside that folder, where the starter makes it: never use them where the plugin is installed, in `PASEO_HOME`, which the boxes' user may
-   write, while the updater runs as you. Copy them again after each update of the plugin.
+   `box-mode/` folder into one folder of your own, as for the CLI wrapper above (`podman unshare cp <the four files>
+   ~/.local/lib/paseo-box/box-mode/`): never use them where the plugin is installed, in `PASEO_HOME`, which the
+   boxes' user may write, while the updater runs as you. Copy them again after each update of the plugin.
 2. Copy the two unit files into `~/.config/systemd/user/` and fill in the paths: `@NODE@` your `node` (absolute; the
    updater runs the `npm` beside it), `@LIB@` the folder of step 1, `@PREFIX@` the npm prefix of Paseo's install
-   (`npm prefix -g`), `@SOCKET@` the socket, in a folder of yours that the boxes' user may pass and no one else may
-   write, as for the Podman socket (for example `~/.local/share/paseo-box/update.sock`).
+   (`npm prefix -g`), `@COPIES@` the folder of the terminal worker's copies the starter gets as `--worker-copies`
+   (the updater makes the copy of a new Paseo there), `@SOCKET@` the socket, in a folder of yours that the
+   boxes' user may pass and no one else may write, as for the Podman socket (for example `~/.local/share/paseo-box/update.sock`).
 3. `systemctl --user daemon-reload && systemctl --user enable --now paseo-box-updater.socket`.
 4. Start box mode's starter with `--update-socket <socket>` as well.
 

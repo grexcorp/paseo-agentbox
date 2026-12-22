@@ -102,6 +102,14 @@ export interface BoxDaemon {
   stop(): Promise<void>;
 }
 
+/** `<base>/terminal-worker`, the host user's and 755, made if missing: the starter's `--worker-copies` in a test. */
+export function workerCopies(base: string): string {
+  const copies = join(base, "terminal-worker");
+  mkdirSync(copies, { recursive: true });
+  chmodSync(copies, 0o755);
+  return copies;
+}
+
 let copiedNode: string | undefined;
 /**
  * A folder with a copy of this node, in the host user's home, 755: for a test whose daemon runs the plugin, whose
@@ -453,6 +461,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
         paseo,
         "--podman-socket",
         socket,
+        // The folder of the terminal worker's copies, as box mode's setup makes it, unless the test names its own.
+        ...((setup.starterArgs ?? []).includes("--worker-copies") ? [] : ["--worker-copies", workerCopies(base)]),
         ...(setup.starterArgs ?? []),
       ],
       { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...setup.env } },

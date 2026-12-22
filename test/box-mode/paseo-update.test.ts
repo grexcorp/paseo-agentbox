@@ -46,6 +46,7 @@ const RESTART_MS = 90_000;
 let prefix = "";
 let lib = "";
 let sockDir = "";
+let copies = "";
 let registry: Server | undefined;
 let registryUrl = "";
 let daemon: BoxDaemon | undefined;
@@ -133,6 +134,7 @@ function startUnit(): void {
       .replaceAll("@SOCKET@", sock())
       .replaceAll("@NODE@", process.execPath)
       .replaceAll("@LIB@", lib)
+      .replaceAll("@COPIES@", copies)
       // The stand-in registry that names TO as latest; the shipped unit uses the real one.
       .replaceAll("@PREFIX@", `${prefix} --registry ${registryUrl}`);
   for (const kind of ["socket", "service"]) {
@@ -157,7 +159,7 @@ function stopUnit(): void {
 async function startDaemon(): Promise<void> {
   daemon = await startBoxDaemon(NAME, {
     paseo: join(prefix, "bin", "paseo"),
-    starterArgs: ["--update-socket", sock()],
+    starterArgs: ["--update-socket", sock(), "--worker-copies", copies],
   });
 }
 
@@ -196,9 +198,12 @@ before(async () => {
   // The updater's copy, in a folder of the host user's, as setup makes it.
   lib = tempDir("pn09-lib-");
   chmodSync(lib, 0o755);
-  for (const file of ["paseo-updater.mjs", "apply-patch.mjs", "allocator-sha256.txt"]) {
+  for (const file of ["paseo-updater.mjs", "apply-patch.mjs", "allocator-sha256.txt", "worker-copy.mjs"]) {
     copyFileSync(join(ROOT, "box-mode", file), join(lib, file));
   }
+  // The folder of the terminal worker's copies the starter and the updater share, as setup makes it.
+  copies = tempDir("pn09-copies-");
+  chmodSync(copies, 0o755);
   sockDir = tempDir("pn09-sock-");
   chmodSync(sockDir, 0o755);
   await startRegistry();
@@ -210,7 +215,7 @@ after(async () => {
   await daemon?.stop();
   stopUnit();
   registry?.close();
-  for (const dir of [prefix, lib, sockDir]) if (dir) rmSync(dir, { recursive: true, force: true });
+  for (const dir of [prefix, lib, sockDir, copies]) if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 test("box mode update: the updater runs as a unit with memory and task limits, its socket only the boxes' uid reaches", async () => {

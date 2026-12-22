@@ -9,6 +9,7 @@
 #          --podman-socket <socket of the host user's `podman system service`>
 #          [--update-socket <socket of the host user's updater, paseo-box-updater.socket>]
 #          --box-homes <the data root the plugin makes its built-in boxes' homes in>
+#          --worker-copies <the folder of the copies of Paseo's terminal worker the daemon runs, box mode's setup's>
 #          [--preview-base <the base of the built-in boxes' preview addresses, AGENTBOX_PREVIEW_BASE of the daemon>]
 #          [--box-containerfile <file>] [--box-claude-settings <file>] [--box-codex-requirements <file>]
 #            (the host's own Containerfile and agent rules for every built-in box, AGENTBOX_BOX_CONTAINERFILE,
@@ -28,13 +29,14 @@ set -eu
 here=$(dirname "$(readlink -f "$0")")
 . "$here/checks.sh"
 
-# The arguments: only these eleven, each with a value. They are passed on unchanged once known.
+# The arguments: only these twelve, each with a value. They are passed on unchanged once known.
 home=
 paseo=
 socket=
 update_socket=
 box_homes=
 box_homes_given=0
+copies=
 preview_base=
 preview_base_given=0
 own_files=
@@ -43,7 +45,7 @@ root_list=
 n=$#
 while [ "$n" -gt 0 ]; do
   case "$1" in
-    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --preview-base) ;;
+    --home | --root | --paseo | --podman-socket | --update-socket | --box-homes | --preview-base | --worker-copies) ;;
     --box-containerfile | --box-claude-settings | --box-codex-requirements | --box-project-rules) ;;
     *) refuse "Box mode: unknown argument $1; nothing was started." ;;
   esac
@@ -53,6 +55,10 @@ while [ "$n" -gt 0 ]; do
     --paseo) paseo=$2 ;;
     --podman-socket) socket=$2 ;;
     --update-socket) update_socket=$2 ;;
+    --worker-copies)
+      [ -z "$copies" ] || refuse "Box mode: --worker-copies is given more than once; nothing was started."
+      copies=$2
+      ;;
     --box-homes)
       box_homes=$2
       box_homes_given=$((box_homes_given + 1))
@@ -84,8 +90,8 @@ $1 "*) refuse "Box mode: $1 is given more than once; nothing was started." ;;
   shift 2
   n=$((n - 2))
 done
-if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ "$roots" -eq 0 ]; then
-  refuse "Box mode needs --home, --paseo, --podman-socket and at least one --root; nothing was started."
+if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ -z "$copies" ] || [ "$roots" -eq 0 ]; then
+  refuse "Box mode needs --home, --paseo, --podman-socket, --worker-copies and at least one --root; nothing was started."
 fi
 
 # The box homes' folder (docs/setup.md, "Box mode: built-in boxes"): the plugin makes each built-in box's home there,
@@ -277,18 +283,40 @@ done
 # The PATH the daemon and everything it starts get (checks.sh).
 daemon_path=$(box_daemon_path "$here" "$node" "$paseo")
 
-# Paseo's terminal worker runs from a copy paseo-daemon-ns.sh makes as the host user (worker-copy.mjs) in this
-# folder beside box mode's own, never from Paseo's own copy in PASEO_HOME, which the boxes' user can change
-# (docs/security.md, "Box mode: the daemon's module search"). The folder is the host user's and closed to group and
-# others (no sticky exception: others could put a copy there); the folders above it are those above box mode's own,
-# whose node-paths.cjs and git wrapper the daemon runs too, and which box mode's setup checks (LIB).
-copies=$(dirname -- "$here")/terminal-worker
-[ -e "$copies" ] || [ -L "$copies" ] || mkdir -m 755 -- "$copies" 2>/dev/null || true
-if [ ! -d "$copies" ] || [ -L "$copies" ] || [ "$(stat -c %u -- "$copies")" != "$(id -u)" ] ||
-  [ $((0$(stat -c %a -- "$copies") & 022)) -ne 0 ]; then
-  refuse "Box mode: the folder $copies for Paseo's terminal worker is not the host user's alone to change; nothing was started."
+# Paseo's terminal worker runs from a copy paseo-daemon-ns.sh makes as the host user (worker-copy.mjs) in this folder,
+# never from Paseo's own copy in PASEO_HOME, which the boxes' user can change (docs/security.md, "Box mode: the
+# daemon's module search"). It is an absolute path to a folder reached without links, the host user's and closed to
+# group and others (no sticky exception: others could put a copy there), in neither PASEO_HOME nor a data root, and
+# every folder above it is as alone_to_change wants it.
+copies_refused="Box mode: --worker-copies $copies is no folder of the host user's alone to change, outside PASEO_HOME and the data roots; nothing was started."
+case "$copies" in
+  /*) ;;
+  *) refuse "$copies_refused" ;;
+esac
+case "$copies" in
+  *'
+'*) refuse "Box mode: --worker-copies has a line break in its path; nothing was started." ;;
+esac
+if [ ! -d "$copies" ] || [ -L "$copies" ] || [ "$(realpath -e -- "$copies")" != "$copies" ] ||
+  [ "$(stat -c %u -- "$copies")" != "$(id -u)" ] || [ $((0$(stat -c %a -- "$copies") & 022)) -ne 0 ]; then
+  refuse "$copies_refused"
 fi
+while IFS= read -r closed; do
+  [ -n "$closed" ] || continue
+  closed=$(realpath -m -- "$closed")
+  case "$copies/" in
+    "${closed%/}"/*) refuse "$copies_refused" ;;
+  esac
+done <<CLOSED
+$home
+$root_list
+CLOSED
+path=$copies
+while [ "$path" != / ]; do
+  path=$(dirname -- "$path")
+  alone_to_change "$path" || refuse "$copies_refused"
+done
 
 # `podman unshare` runs only locally: a CONTAINER_HOST from the unit would send it to the service, which refuses it.
 exec env -u CONTAINER_HOST podman unshare unshare --mount --propagation private "$here/paseo-daemon-ns.sh" "$@" \
-  --node "$node" --path "$daemon_path" --server "$server" --worker-copies "$copies"
+  --node "$node" --path "$daemon_path" --server "$server"

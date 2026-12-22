@@ -384,9 +384,11 @@ everything else (invariant BM37). Paseo's CLI as the plugin starts it gets no `N
 node-pty into `PASEO_HOME/terminal-worker/` and runs it from there, so that a worker outlives an update of the install;
 there the boxes' user could change the worker's files and the `node_modules` folders above them. In box mode the
 starter makes that copy as you, with Paseo's own copy function (`box-mode/worker-copy.mjs`), in
-`~/.local/lib/paseo-box/terminal-worker/`, yours and closed to group and others, and the patched Paseo starts the
-worker only from there and copies nothing into `PASEO_HOME` (invariant BM37). Box mode's updater makes the copy of a
-new Paseo before it swaps it in, since Paseo starts the new worker without a new start of the daemon.
+`~/.local/lib/paseo-box/terminal-worker/` (its `--worker-copies`), yours and closed to group and others, and the
+patched Paseo starts the worker only from there and copies nothing into `PASEO_HOME` (invariant BM37). Box mode's
+updater makes the copy of a new Paseo right after it swaps it in, since Paseo starts the new worker without a new
+start of the daemon. The worker records in `PASEO_HOME`, which name the copies still in use, the starter reads as the
+boxes' uid, with a time limit.
 
 ## Box mode: Paseo's update button
 

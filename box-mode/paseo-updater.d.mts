@@ -21,7 +21,7 @@ export interface UpdaterOptions {
   patch?: string;
   allowlist?: string;
   workerCopy?: string;
-  copies?: string;
+  copies: string;
   limits?: Partial<Limits>;
   log?: (text: string) => void;
 }

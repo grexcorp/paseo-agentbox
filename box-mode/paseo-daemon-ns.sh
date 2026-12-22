@@ -244,7 +244,17 @@ setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" &&
 
 # Paseo's terminal worker, as the host user (0 here): its copy in the folder paseo-daemon.sh checked, never one in
 # PASEO_HOME (worker-copy.mjs; the patched Paseo starts the worker only from BOX_MODE_TERMINAL_WORKER_COPIES).
-worker=$("$node" "$here/worker-copy.mjs" "$server" "$worker_copies" "$home") ||
+# The copies the worker records in PASEO_HOME name are kept: read as the box's uid, the daemon's, with its rights and a
+# time limit, so a link or a pipe the boxes' user put there holds or shows the host user nothing. A record that cannot
+# be read, or a read that fails, keeps every copy. One run at a time, also against the updater's (flock).
+prune=
+in_use=$(timeout 30 setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs /usr/bin/env -i \
+  "$node" "$here/worker-copy.mjs" records "$server" "$home" 2>/dev/null) && prune=--prune
+# shellcheck disable=SC2086 # the names, one per line, are the arguments after --prune (no blanks in Paseo's names)
+worker=$(IFS='
+'
+  set -f
+  flock "$worker_copies" "$node" "$here/worker-copy.mjs" copy "$server" "$worker_copies" $prune ${prune:+$in_use}) ||
   refuse "Box mode could not copy Paseo's terminal worker into $worker_copies; nothing was started."
 # A copy the box's uid cannot read would fail at the first terminal: refused now.
 setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1"' sh "$worker" ||
