@@ -903,8 +903,9 @@ to the folders `require()` searches last. The starter puts `box-mode/node-paths.
 which Paseo hands on to its supervisor, worker and terminal worker: it builds each process's search again with neither
 variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
 a folder from either variable, ends the process before its program runs. A launch into a box never gets
-`NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Not covered: Paseo's CLI as the
-plugin starts it (only `PATH`, `HOME` and `PASEO_HOME`, PC2), and the terminal worker, which Paseo copies into
+`NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Paseo's CLI as the plugin starts it
+gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. Not
+covered: the terminal worker, which Paseo copies into
 `PASEO_HOME/terminal-worker/` and runs from there, so its own files and the `node_modules` folders above it lie in
 `PASEO_HOME`.
 
