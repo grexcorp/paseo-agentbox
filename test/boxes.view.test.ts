@@ -57,6 +57,7 @@ import {
   BOX_JOB_STATES,
   boxActionPlan,
   NO_BOX,
+  OTHER_PROJECTS_DATA,
   type BoxJob,
 } from "../shared/box-actions";
 import { boxNameOf, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
@@ -517,6 +518,17 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
         "danger",
         "Couldn't delete “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
         "timed out",
+      ],
+    ],
+  );
+  // A kept home of another project's box: says why and what to do, no Details.
+  assert.deepEqual(
+    outcome({ action: "new", state: "failed", reason: OTHER_PROJECTS_DATA }).map((n) => [n.tone, n.text, n.details]),
+    [
+      [
+        "danger",
+        "Couldn't create “research-notes”: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.",
+        null,
       ],
     ],
   );

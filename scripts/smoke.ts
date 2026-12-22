@@ -102,6 +102,15 @@ function flushPrinted(): void {
   }
 }
 
+/**
+ * What the stand-in's Paseo answers for its providers and its daemon config: Paseo's agent tools off for every provider,
+ * as the setup checklist wants them behind the box; a run may change them.
+ */
+const paseoAnswers: { providers: unknown[]; config: Record<string, unknown> } = {
+  providers: [],
+  config: { tools: { enabled: false } },
+};
+
 /** A stand-in for Paseo's host: settings documents parsed with the plugin's own schemas, hooks, RPCs. */
 function createHost(documents: Record<string, Record<string, unknown>>) {
   const hooks = new Map<string, Handler[]>();
@@ -140,9 +149,8 @@ function createHost(documents: Record<string, Record<string, unknown>>) {
         projects: [{ projectId: "prj-a", projectDisplayName: "Alpha", projectRootPath: "/projects/a" }],
       }),
     },
-    providers: { snapshot: async () => ({ requestId: "r", entries: [] }) },
-    // Paseo's agent tools off for every provider, as the setup checklist wants them behind the box.
-    config: { get: async () => ({ requestId: "r", config: { tools: { enabled: false } } }) },
+    providers: { snapshot: async () => ({ requestId: "r", entries: paseoAnswers.providers }) },
+    config: { get: async () => ({ requestId: "r", config: paseoAnswers.config }) },
     agents: {
       list: async () => ({
         requestId: "r",
@@ -370,6 +378,30 @@ try {
     const status = await host!.rpc("agentbox.status", { projectId: "prj-a" });
     check(status !== null && typeof status === "object", "the status RPC gave no answer");
   });
+
+  await run(
+    "the setup checklist reads Paseo's agent tools with the bundle's copy of Paseo's config reader",
+    async () => {
+      check(host !== null, "the plugin did not start");
+      // A provider on behind the wrap, the global switch on: only codex's own `paseoTools.enabled` false, read by
+      // shared/paseo-config.mjs in the bundle, turns the line green.
+      const before = { ...paseoAnswers };
+      paseoAnswers.providers = [{ provider: "codex", enabled: true, launchWrap: true, status: "ready" }];
+      const light = async (config: Record<string, unknown>) => {
+        paseoAnswers.config = config;
+        const answer = (await host!.rpc("agentbox.setup", {})) as { lines: Array<{ check: string; light: string }> };
+        return answer.lines.find((line) => line.check === "agentTools")?.light;
+      };
+      try {
+        const off = await light({ tools: { enabled: true }, providers: { codex: { paseoTools: { enabled: false } } } });
+        check(off === "green", `with codex's agent tools off the line is ${off}, not green`);
+        const on = await light({ tools: { enabled: true }, providers: { codex: { paseoTools: { enabled: true } } } });
+        check(on === "red", `with codex's agent tools on the line is ${on}, not red`);
+      } finally {
+        Object.assign(paseoAnswers, before);
+      }
+    },
+  );
 
   await run("expected failure: Infisical answers an error", async () => {
     check(host !== null, "the plugin did not start");

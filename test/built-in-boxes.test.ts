@@ -15,7 +15,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
 import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
@@ -36,7 +36,7 @@ import {
 } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
-import { NO_BOX, PASTA_TOO_OLD } from "../shared/box-actions";
+import { NO_BOX, OTHER_PROJECTS_DATA, PASTA_TOO_OLD } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
@@ -633,6 +633,77 @@ test("B29: Delete Box without data removes only the container; Create Box again 
   assert.ok(runs.find((argv) => argv[0] === "run")?.includes("--publish=127.0.0.1:47100:47100"));
 });
 
+test("B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as another project's box data with nothing run or changed, also in box mode", async () => {
+  for (const boxMode of [false, true]) {
+    const label = `box mode ${boxMode}`;
+    const w = world(undefined, undefined, boxMode);
+    nestedProject(w, "a/web", "a");
+    assert.equal((await w.act({ action: "new", name: "web", project: "prj_a" })).state, "done", label);
+    const secret = join(w.boxHome("web"), ".claude", ".credentials.json");
+    mkdirSync(dirname(secret), { recursive: true });
+    writeFileSync(secret, "project a's login\n");
+    assert.equal((await w.act({ action: "rm", name: "web" })).state, "done", label);
+    const kept = readFileSync(w.record("web"), "utf8");
+    nestedProject(w, "b/web", "b");
+    w.podmanRuns();
+
+    const job = await w.act({ action: "new", name: "web", project: "prj_b" });
+    assert.deepEqual([job.state, job.reason], ["failed", OTHER_PROJECTS_DATA], label);
+    assert.deepEqual(w.podmanRuns(), [], label);
+    // Nothing removed in silence, and the record still names project a.
+    assert.equal(readFileSync(secret, "utf8"), "project a's login\n", label);
+    assert.equal(readFileSync(w.record("web"), "utf8"), kept, label);
+    assert.ok(
+      w.logs.includes("box action: new web: failed (the box's kept home and record belong to another project folder)"),
+      `${label}: ${w.logs.join(" | ")}`,
+    );
+  }
+});
+
+test("B29: a kept home whose record is unreadable or gone is never handed to a project either: Create Box fails as another project's box data, also in box mode", async () => {
+  for (const boxMode of [false, true]) {
+    for (const damage of ["unreadable", "gone"] as const) {
+      const label = `box mode ${boxMode}, record ${damage}`;
+      const w = world(undefined, undefined, boxMode);
+      w.project("web");
+      assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done", label);
+      const secret = join(w.boxHome("web"), ".claude", ".credentials.json");
+      mkdirSync(dirname(secret), { recursive: true });
+      writeFileSync(secret, "a login\n");
+      assert.equal((await w.act({ action: "rm", name: "web" })).state, "done", label);
+      if (damage === "unreadable") writeFileSync(w.record("web"), "{not json");
+      else rmSync(w.record("web"));
+      w.podmanRuns();
+
+      const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+      assert.deepEqual([job.state, job.reason], ["failed", OTHER_PROJECTS_DATA], label);
+      assert.deepEqual(w.podmanRuns(), [], label);
+      assert.equal(readFileSync(secret, "utf8"), "a login\n", label);
+    }
+  }
+});
+
+test("B29: the kept home comes back to its own project also when its record names the folder through a link", async () => {
+  const w = world();
+  const web = w.project("web");
+  symlinkSync(join(w.root, "code"), join(w.root, "link-code"));
+  // A record as written before the check, naming the same folder through a link.
+  mkdirSync(join(w.dataDir, "boxes", "web"), { recursive: true });
+  writeFileSync(
+    w.record("web"),
+    JSON.stringify({ port: 47150, project: join(w.root, "link-code", "web"), worktrees: null }),
+  );
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).project, web);
+  assert.ok(
+    w
+      .podmanRuns()
+      .find((argv) => argv[0] === "run")
+      ?.includes("--publish=127.0.0.1:47150:47150"),
+  );
+});
+
 test("B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a folder of the user's own stays in place of the history link", async () => {
   const w = world();
   const web = w.project("web");
@@ -899,6 +970,201 @@ test("B29: in the daemon user's home a project folder may lie anywhere but in a 
     assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], project);
   }
   assert.deepEqual(w.podmanRuns(), []);
+});
+
+/** The folder `rel` under the world's `code`, made, as Paseo's project `prj_<id>`. */
+function nestedProject(w: ReturnType<typeof world>, rel: string, id: string): string {
+  const folder = join(w.root, "code", rel);
+  mkdirSync(folder, { recursive: true });
+  w.projects.push({ id: `prj_${id}`, rootPath: folder });
+  return folder;
+}
+
+test("B29: a project folder that holds or lies in another box's project folder fails as no project folder with nothing run, whichever box came first, also in box mode", async () => {
+  for (const boxMode of [false, true]) {
+    for (const outerFirst of [false, true]) {
+      const label = `box mode ${boxMode}, outer first ${outerFirst}`;
+      const w = world(undefined, undefined, boxMode);
+      nestedProject(w, "a", "a");
+      nestedProject(w, "a/b", "b");
+      const [first, second] = outerFirst ? ["a", "b"] : ["b", "a"];
+      assert.deepEqual((await w.act({ action: "new", name: first, project: `prj_${first}` })).state, "done", label);
+      w.podmanRuns();
+      const job = await w.act({ action: "new", name: second, project: `prj_${second}` });
+      assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], label);
+      assert.deepEqual(w.podmanRuns(), [], label);
+      assert.ok(!existsSync(w.record(second)), label);
+      assert.ok(
+        w.logs.includes(`box action: new ${second}: failed (the project folder holds or lies in another box's folder)`),
+        `${label}: ${w.logs.join(" | ")}`,
+      );
+    }
+  }
+});
+
+test("B29: another box's project folder counts as it really is: one reached through a link in its record still holds the new box's", async () => {
+  const w = world();
+  const outer = nestedProject(w, "a", "a");
+  nestedProject(w, "a/b", "b");
+  symlinkSync(outer, join(w.root, "link-a"));
+  // A record as written before this check, naming the folder through a link.
+  mkdirSync(join(w.dataDir, "boxes", "a"), { recursive: true });
+  writeFileSync(w.record("a"), JSON.stringify({ port: 47150, project: join(w.root, "link-a"), worktrees: null }));
+  const job = await w.act({ action: "new", name: "b", project: "prj_b" });
+  assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
+test("B29: two boxes of nested project folders created at once: at most one is made", async () => {
+  const w = world();
+  nestedProject(w, "a", "a");
+  nestedProject(w, "a/b", "b");
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  assert.deepEqual(w.actions.start({ action: "new", name: "a", project: "prj_a" }, list), { ok: true });
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_b" }, list), { ok: true });
+  await w.actions.settled();
+  const states = ["a", "b"].map((name) => w.actions.list().find((j) => j.name === name)?.state);
+  assert.equal(states.filter((s) => s === "done").length, 1, JSON.stringify(states));
+  const runs = w.podmanRuns().filter((argv) => argv[0] === "run");
+  assert.equal(runs.length, 1, JSON.stringify(runs));
+});
+
+/** The folders each box of `names` mounts writable, from its record. */
+function recordedFolders(w: ReturnType<typeof world>, names: readonly string[]): string[][] {
+  return names.map((name) => {
+    const record = JSON.parse(readFileSync(w.record(name), "utf8")) as { project: string; worktrees: string | null };
+    return [record.project, ...(record.worktrees === null ? [] : [record.worktrees])];
+  });
+}
+
+/** Whether a folder of one box is one of another box's, or lies in or above one. */
+function nested(boxes: readonly string[][]): boolean {
+  return boxes.some((own, i) =>
+    boxes.some(
+      (other, j) =>
+        i !== j && own.some((a) => other.some((b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`))),
+    ),
+  );
+}
+
+test("B29: a box whose worktrees folder lies in another box's project folder, both created at once: the folders the made boxes mount never nest, and a worktrees folder dropped says so", async () => {
+  const w = world();
+  const b = nestedProject(w, "b", "b");
+  nestedProject(w, "a", "a");
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  assert.deepEqual(w.actions.start({ action: "new", name: "a", project: "prj_a" }, list), { ok: true });
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_b" }, list), { ok: true });
+  await w.actions.settled();
+  const made = ["a", "b"].filter((name) => w.actions.list().find((j) => j.name === name)?.state === "done");
+  assert.ok(made.length > 0);
+  const mounted = recordedFolders(w, made);
+  assert.ok(!nested(mounted), JSON.stringify(mounted));
+  if (made.length === 2)
+    assert.ok(
+      w.logs.includes("box: no worktrees folder to mount, it holds or lies in another box's folder"),
+      w.logs.join(" | "),
+    );
+});
+
+test("B30: Set Up Again that moves the box's worktrees folder into a folder a box made meanwhile takes: never both, the folders the boxes mount never nest", async () => {
+  const w = world();
+  // Box `slow`: each of its Podman steps takes half a second (test/fixtures/podman.mjs).
+  nestedProject(w, "slow", "slow");
+  const b = nestedProject(w, "b", "b");
+  assert.equal((await w.act({ action: "new", name: "slow", project: "prj_slow" })).state, "done");
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  w.podmanRuns();
+  assert.deepEqual(w.actions.start({ action: "renew", name: "slow" }, list), { ok: true });
+  // Set Up Again has checked its folders and removes the old box: box b is created now.
+  const runs = join(w.run, "podman-runs");
+  await until(
+    () => readFileSync(runs, "utf8").includes(`"rm","--force","--ignore","${containerName("slow")}"`),
+    "the old box goes",
+  );
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_b" }, list), { ok: true });
+  await w.actions.settled();
+  const made = ["slow", "b"].filter((name) => w.actions.list().find((j) => j.name === name)?.state === "done");
+  const mounted = recordedFolders(w, made);
+  assert.ok(!nested(mounted), `${made.join(" ")}: ${JSON.stringify(mounted)}`);
+});
+
+test("B30: Set Up Again names its new worktrees folder in the record before the old box goes: one whose run fails still holds it, so a box whose project folder holds it is refused; a removal that fails keeps the record as it was", async () => {
+  const w = world();
+  const a = nestedProject(w, "a", "a");
+  const b = nestedProject(w, "b", "b");
+  assert.equal((await w.act({ action: "new", name: "a", project: "prj_a" })).state, "done");
+  const before = join(w.paseoHome, "worktrees", worktreesHash(a));
+  const after = join(b, "trees", worktreesHash(a));
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+  // The old box stays when its removal fails: the record keeps the folder it mounts.
+  writeFileSync(join(w.run, "podman-fail"), "rm\n");
+  const kept = await w.act({ action: "renew", name: "a" });
+  assert.deepEqual([kept.state, kept.reason], ["refused", null]);
+  assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, before);
+  // The old box is gone, the new one does not run: the record names the folder the run took.
+  writeFileSync(join(w.run, "podman-fail"), "run\n");
+  const refused = await w.act({ action: "renew", name: "a" });
+  assert.deepEqual([refused.state, refused.reason], ["refused", null]);
+  assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, after);
+  rmSync(join(w.run, "podman-fail"));
+  w.podmanRuns();
+  const job = await w.act({ action: "new", name: "b", project: "prj_b" });
+  assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
+test("B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in another's fails as no project folder with nothing run", async () => {
+  const w = world();
+  const outer = nestedProject(w, "a", "a");
+  const inner = nestedProject(w, "a/b", "b");
+  assert.equal((await w.act({ action: "new", name: "a", project: "prj_a" })).state, "done");
+  // Box b's record as a creation before this check left it.
+  mkdirSync(join(w.dataDir, "boxes", "b"), { recursive: true });
+  writeFileSync(w.record("b"), JSON.stringify({ port: 47150, project: inner, worktrees: null }));
+  w.podmanRuns();
+  for (const name of ["a", "b"]) {
+    const job = await w.act({ action: "renew", name });
+    assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], name);
+  }
+  assert.deepEqual(w.podmanRuns(), []);
+  assert.ok(existsSync(outer));
+});
+
+test("B29: a worktrees folder in another box's project folder is not mounted, and a project folder that holds another box's worktrees folder fails as no project folder", async () => {
+  // Box b first: box a's worktrees folder, configured into b's project folder, is not mounted.
+  {
+    const w = world();
+    const b = nestedProject(w, "b", "b");
+    nestedProject(w, "a", "a");
+    writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+    assert.equal((await w.act({ action: "new", name: "b", project: "prj_b" })).state, "done");
+    w.podmanRuns();
+    const job = await w.act({ action: "new", name: "a", project: "prj_a" });
+    assert.deepEqual([job.state, job.reason], ["done", null]);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.ok(run);
+    assert.ok(!volumesOf(run).some((source) => source.startsWith(`${b}/`)), run.join(" "));
+    assert.ok(
+      w.logs.includes("box: no worktrees folder to mount, it holds or lies in another box's folder"),
+      w.logs.join(" | "),
+    );
+    assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, null);
+  }
+  // Box a first, its worktrees folder where box b's project folder will be: box b is refused.
+  {
+    const w = world();
+    const b = nestedProject(w, "b", "b");
+    nestedProject(w, "a", "a");
+    writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+    assert.equal((await w.act({ action: "new", name: "a", project: "prj_a" })).state, "done");
+    assert.ok(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees.startsWith(`${b}/`));
+    w.podmanRuns();
+    const job = await w.act({ action: "new", name: "b", project: "prj_b" });
+    assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
+    assert.deepEqual(w.podmanRuns(), []);
+  }
 });
 
 /**
@@ -1555,11 +1821,11 @@ test("B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the re
   w.podmanRuns();
   const moved = join(w.root, "trees");
   writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: moved } }));
-  // A box that does not run again keeps the record of the box it was.
+  // The record names the new folder before the old box goes, also when the new box then does not run.
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const refused = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([refused.state, refused.reason], ["refused", null]);
-  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, before);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, join(moved, worktreesHash(web)));
   rmSync(join(w.run, "podman-fail"));
   w.podmanRuns();
   const job = await w.act({ action: "renew", name: "web" });
@@ -1621,9 +1887,17 @@ test("B30: a build under way is joined, never a second one started, and Set Up A
   await w.act({ action: "new", name: "web", project: "prj_web" });
   w.podmanRuns();
   writeFileSync(join(w.run, "podman-build"), "gate\n");
+  // Set Up Again asks for the image only after its own steps before it; the build may end only once it has asked.
+  let asked = false;
+  const fresh = w.image.fresh.bind(w.image);
+  w.image.fresh = (timeoutMs) => {
+    asked = true;
+    return fresh(timeoutMs);
+  };
   assert.deepEqual(w.image.build(), { ok: true });
   assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
   await until(() => existsSync(join(w.run, "podman-runs")) && w.podmanRuns().length === 1, "the build started");
+  await until(() => asked, "Set Up Again asked for the image");
   assert.deepEqual(w.image.build(), { ok: false, reason: "busy" });
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();

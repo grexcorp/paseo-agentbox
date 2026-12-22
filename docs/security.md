@@ -67,7 +67,18 @@ own mount point, and every other path and option is the plugin's, but for the tw
 Containerfile, which the admin of the host names through the daemon's environment ([above](#own-files); invariant
 B29). A project folder that is the daemon
 user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home or the data folder,
-or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. Owners change once, when the box
+or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. So is one
+that is, holds or lies in a folder another box mounts writable (its project folder or Paseo's worktrees folder of it,
+from that box's record, links resolved), and a worktrees folder that meets another box's is not mounted, so a box made
+or set up again never writes into another box's project, whose `.git/config` and hooks that box and its Git run
+(invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is deleted or
+set up again. The home and port a *Delete Box* without data keeps come back only to the project they were made for
+(its folder from the kept record, links resolved; a kept home without a readable record goes to none): *Create Box*
+for another project whose folder ends in the same
+name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant B29).
+*Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's record
+names; a box whose worktrees folder alone lies in the other box's project folder is set up again without mounting it,
+and after that the other box can be set up again too. Owners change once, when the box
 is made and only once its image is there: the box's home and the project folder, each while it is still the daemon
 user's, go to the box's user, recursively but without following a link (`chown -R -P -h`). After that the plugin changes no owner and no rights in a box's
 folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the
@@ -388,7 +399,7 @@ starter makes that copy as you, with Paseo's own copy function (`box-mode/worker
 patched Paseo starts the worker only from there and copies nothing into `PASEO_HOME` (invariant BM37). Box mode's
 updater makes the copy of a new Paseo right after it swaps it in, since Paseo starts the new worker without a new
 start of the daemon. The worker records in `PASEO_HOME`, which name the copies still in use, the starter reads as the
-boxes' uid, with a time limit.
+boxes' uid, with a time limit; a record it cannot trust keeps every copy and does not stop the start (BM37).
 
 ## Box mode: Paseo's update button
 
@@ -554,8 +565,9 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
 - **Paseo's agent tools:** Paseo hands its tools to an agent unless its provider's `paseoTools.enabled` is false,
   and `list_agents`, `get_agent_activity` and `send_agent_prompt` reach every agent on the host, so a box would read
   other projects' chats with their upload paths and prompt their agents. Box mode's setup turns them off for each
-  provider it puts behind the wrap, and the starter refuses to start while a provider behind the wrap
-  (`<program> --wrap ...`, also through `extends`) has them on (invariant BM26). Paseo turns them off only per
+  provider it puts behind its guard, and the starter refuses to start while a provider behind the guard (its command
+  starts with `no-host-start`, also through `extends`, read by the plugin's one reader of Paseo's config) has them on
+  (invariant BM26). Paseo turns them off only per
   provider, not per agent, and the starter checks only at the start: tools turned on again while the daemon runs
   reach new agents until the next start ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 - **What runs as the host user** (the starter, the setup, the updater, the CLI wrapper's second half) lies in folders

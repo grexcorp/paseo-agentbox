@@ -232,6 +232,19 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
     readFileSync(join(lib, "shared", "preview-base.ts"), "utf8"),
     readFileSync(join(ROOT, "shared", "preview-base.ts"), "utf8"),
   );
+  // Paseo's config reader (B108), which the starter's check runs from LIB's copy: there beside box-mode/, and the check
+  // answers from it.
+  assert.equal(
+    readFileSync(join(lib, "shared", "paseo-config.mjs"), "utf8"),
+    readFileSync(join(ROOT, "shared", "paseo-config.mjs"), "utf8"),
+  );
+  const guard = join(lib, "box-mode", "no-host-start");
+  const tools = spawnSync(
+    process.execPath,
+    [join(lib, "box-mode", "paseo-tools.mjs"), join(m.paseoHome, "config.json"), guard],
+    { encoding: "utf8", timeout: 30_000 },
+  );
+  assert.equal(tools.status, 0, tools.stderr);
   assert.equal(readlinkSync(join(m.user, ".local", "bin", "paseo")), join(lib, "box-mode", "paseo-cli.sh"));
   assert.match(allocator(m), /BOX-MODE PATCH/);
   // The daemon's unit names the starter's arguments, and no other way into the box: the plugin's own starter wraps
@@ -623,6 +636,10 @@ test("setup: any file or folder it copies into LIB or runs that others may chang
     [
       "shared/preview-base.ts",
       (copy) => (chmodSync(join(copy, "shared", "preview-base.ts"), 0o666), "shared/preview-base.ts"),
+    ],
+    [
+      "shared/paseo-config.mjs",
+      (copy) => (chmodSync(join(copy, "shared", "paseo-config.mjs"), 0o666), "shared/paseo-config.mjs"),
     ],
     [
       "paseo-packages.mjs",
@@ -1173,6 +1190,7 @@ test("setup: the PASEO_HOME off moved aside is closed to everyone but you, and o
   cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
   mkdirSync(join(plugin, "shared"), { recursive: true });
   cpSync(join(ROOT, "shared", "preview-base.ts"), join(plugin, "shared", "preview-base.ts"));
+  cpSync(join(ROOT, "shared", "paseo-config.mjs"), join(plugin, "shared", "paseo-config.mjs"));
   const r = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
   assert.equal(r.status, REFUSED, r.stdout + r.stderr);
   assert.match(

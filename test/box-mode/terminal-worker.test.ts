@@ -8,7 +8,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { until } from "../harness";
 import { makePluginDir, PASS_THROUGH, pluginConfig } from "./boxwrap";
@@ -91,4 +91,36 @@ test("box mode: the terminal worker runs from a folder of the host user outside 
     );
   }
   await d.client.killTerminal(created.terminal.id);
+});
+
+test("box mode B143: worker records in PASEO_HOME that name copies by names of 100 KB do not keep the daemon from starting", async () => {
+  // Together longer than the arguments of one exec may be: the starter used to hand each name to `copy --prune`.
+  const started = await startBoxDaemon("b143", {
+    config: pluginConfig(pluginDir),
+    files: ({ home }) => {
+      mkdirSync(join(home, "terminal-worker"));
+      for (let i = 0; i < 40; i++) {
+        const pid = 4_000_000 + i;
+        const record = {
+          recordId: `b143-${i}`,
+          pid,
+          bootId: null,
+          createdAt: "2026-12-22T00:00:00.000Z",
+          protocolVersion: 1,
+          paseoVersion: "0.0.0",
+          socketPath: join(home, `tw-${i}.sock`),
+          secret: "s",
+          runtime: `${i}-${"x".repeat(100_000)}`,
+          terminals: [],
+        };
+        writeFileSync(join(home, "terminal-worker", `${pid}.json`), JSON.stringify(record));
+      }
+    },
+  });
+  try {
+    const opened = await started.client.openProject(started.project);
+    assert.ok(opened.workspace, `${JSON.stringify(opened)}\nthe daemon wrote:\n${started.output()}`);
+  } finally {
+    await started.stop();
+  }
 });

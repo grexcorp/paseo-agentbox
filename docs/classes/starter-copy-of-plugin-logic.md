@@ -18,8 +18,13 @@ checked in, so a user runs no build step.
 and helpers the plugin does not set; a string reaches the bundle unchanged.
 Running the text in the plugin (`new Function`) is no way either: the shipped code runs no code made from a text
 (invariant LG3).
+The same holds for box mode's scripts, which run beside the plugin and read what it reads: how Paseo's `config.json`
+is read (a provider's command, `extends`, the old form, box mode's guard, the agent tools, `worktrees.root`) stands
+once in `shared/paseo-config.mjs`; the plugin's server imports it, and box mode's scripts import LIB's copy, which
+`box-mode/setup.sh` copies there with the files the starter runs.
 Its first two instances: the pid check of the lock files (`alive`) and later the check by pid and start time, each
-once in `server/box-lock.ts` and once in the starter text.
+once in `server/box-lock.ts` and once in the starter text. A third: the starter's agent tools check looked for
+`<program> --wrap` long after the setup stopped writing it, so it passed every config the setup wrote (B108).
 
 **Covered by:**
 
@@ -29,3 +34,6 @@ once in `server/box-lock.ts` and once in the starter text.
   plugin and starter" (`test/own-starter.test.ts`)
 - "B129: the own starter holds server/net-guard-reader.mjs as it is: NET_GUARD_READER_SOURCE is that file's text, the
   starter text holds it once and defines none of its names again" (`test/own-starter.test.ts`)
+- "B108: no file of the plugin or of box mode reads a field of Paseo's config but its one reader", "B108: only the
+  named users import Paseo's config reader" (`test/paseo-config-one-home.tree.test.ts`), with the reader's table against
+  Paseo's own reading (`test/paseo-config.test.ts`)

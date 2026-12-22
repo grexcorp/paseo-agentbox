@@ -208,8 +208,16 @@ const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
 };
 
 export class BuiltInBoxes {
-  /** One port choice at a time, so two new boxes never take the same port. */
-  private ports: Promise<unknown> = Promise.resolve();
+  /**
+   * One record write at a time (`claim`), so two new boxes never take the same port, and no two boxes, made or set up
+   * again at once, take folders one inside the other.
+   */
+  private records: Promise<unknown> = Promise.resolve();
+  /**
+   * The worktrees folder the old box of each *Set Up Again* under way mounts while its record names the new one
+   * already (`remake`), until the old box is gone; `othersFolders` counts it as the record's.
+   */
+  private readonly renewing = new Map<string, string>();
 
   private readonly own: Pick<OwnFiles, "read">;
   private readonly projectRules: Pick<ProjectRules, "read" | "prune">;
@@ -301,9 +309,9 @@ export class BuiltInBoxes {
    * why not: a folder reached without links where it is there; never the project folder or above it; never the daemon
    * user's home, Paseo's home or the plugin's data folder, nor above one, nor in the data folder. In box mode the rules
    * of the data roots: in one (mounted `nosymfollow`), not in Paseo's home, nor in, at or above the box homes' folder.
-   * Makes nothing. Never throws.
+   * Never a folder of another box than `name`, nor in or above one (`othersFolders`). Makes nothing. Never throws.
    */
-  private async worktreesCheck(project: string): Promise<{ folder: string } | { why: string }> {
+  private async worktreesCheck(name: string, project: string): Promise<{ folder: string } | { why: string }> {
     const folder = await projectWorktrees(this.options.daemonEnv, project);
     if (folder === null) return { why: "Paseo's config.json could not be read" };
     if (!mountable(folder)) return { why: "its path is not one a box mounts" };
@@ -326,17 +334,18 @@ export class BuiltInBoxes {
       if (folder === homes || inside(folder, homes) || inside(homes, folder))
         return { why: "it lies in or above the box homes' folder" };
     }
+    if (meets(folder, await this.othersFolders(name))) return { why: `it ${OTHER_BOX}` };
     return { folder };
   }
 
   /**
-   * The worktrees folder a box of the project folder `project` mounts: checked (`worktreesCheck`), made when it is not
+   * The worktrees folder the box `name` of the project folder `project` mounts: checked (`worktreesCheck`), made when it is not
    * there (and the folders above it), then checked again to be a folder reached without links. Null with a log line
    * when there is none to mount. The own starter takes it for a start while the box is being created, so it takes
    * only a folder the creation can mount. Never throws.
    */
-  async worktreesFolder(project: string): Promise<string | null> {
-    const checked = await this.worktreesCheck(project);
+  async worktreesFolder(name: string, project: string): Promise<string | null> {
+    const checked = await this.worktreesCheck(name, project);
     let why = "why" in checked ? checked.why : null;
     if ("folder" in checked) {
       const { folder } = checked;
@@ -369,6 +378,23 @@ export class BuiltInBoxes {
     for (const own of [home, ...closed]) if (own === project || inside(own, project)) return false;
     if (closed.some((own) => inside(project, own))) return false;
     return !(inside(project, home) && project.slice(home.length + 1).startsWith("."));
+  }
+
+  /**
+   * The folders every box but `name` mounts writable, from their records (`box.json`): its project folder and its
+   * worktrees folder, each with its links resolved, and the worktrees folder a *Set Up Again* under way has claimed
+   * (`renewing`). A box whose record is not one has none. Never throws.
+   */
+  private async othersFolders(name: string): Promise<string[]> {
+    const folders: string[] = [];
+    for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
+      if (other === name) continue;
+      const record = await this.record(other);
+      if (record === null) continue;
+      for (const folder of [record.project, record.worktrees]) if (folder !== null) folders.push(await real(folder));
+    }
+    for (const [other, folder] of this.renewing) if (other !== name) folders.push(folder);
+    return folders;
   }
 
   /** The daemon user's history link for a project folder, and where it points; null when Claude's name is too long. */
@@ -495,6 +521,24 @@ export class BuiltInBoxes {
       if ("kind" in checked) return checked;
       ownedByDaemon = checked.ownedByDaemon;
     }
+    // A home and record a deleted box kept come back only to their own project folder (B29): never to another's, and
+    // a kept home without a record that names this folder to none.
+    if (project !== null) {
+      const kept = await this.record(name);
+      const owner = kept?.project ?? null;
+      if (owner !== null && (await real(owner)) !== project)
+        return {
+          kind: "failed",
+          failure: "otherProjectData",
+          reason: outside("the box's kept home and record belong to another project folder"),
+        };
+      if (owner === null && (await exists(this.homePath(name))))
+        return {
+          kind: "failed",
+          failure: "otherProjectData",
+          reason: outside("the box's kept home has no record that names its project folder"),
+        };
+    }
     // The profile first: without it nothing is run, no box made (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
@@ -514,9 +558,10 @@ export class BuiltInBoxes {
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
 
-    const worktrees = project === null ? null : await this.worktreesFolder(project);
-    const port = await this.port(name, project, worktrees);
-    if (port === null) return { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };
+    const found = project === null ? null : await this.worktreesFolder(name, project);
+    const chosen = await this.port(name, project, found);
+    if ("kind" in chosen) return chosen;
+    const { port, worktrees } = chosen;
 
     const home = this.homePath(name);
     let fresh: boolean;
@@ -593,8 +638,8 @@ export class BuiltInBoxes {
 
   /**
    * Whether `project` is a folder the box `name` may take: its last part the box name, mountable, a folder reached
-   * without links (it is the box's mount point), and none of the daemon's own (`mayHold`); then whether it is still
-   * the daemon user's. Never throws.
+   * without links (it is the box's mount point), none of the daemon's own (`mayHold`), and none of another box's
+   * folders, nor in or above one (`othersFolders`); then whether it is still the daemon user's. Never throws.
    */
   private async projectFolder(name: string, project: string): Promise<{ ok: true; ownedByDaemon: boolean } | Failed> {
     if (!mountable(project) || basename(project) !== name) return noFolder("the project folder is not the box's");
@@ -608,6 +653,7 @@ export class BuiltInBoxes {
       return noFolder("the project folder is not there");
     }
     if (!(await this.mayHold(project))) return noFolder("the project folder holds or lies in the daemon's own");
+    if (meets(project, await this.othersFolders(name))) return noFolder(`the project folder ${OTHER_BOX}`);
     return { ok: true, ownedByDaemon };
   }
 
@@ -629,6 +675,8 @@ export class BuiltInBoxes {
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
     } finally {
+      // The old box is gone, or the record names its folder again.
+      this.renewing.delete(name);
       deadline.release();
     }
   }
@@ -669,10 +717,29 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
-    // Paseo's worktrees folder as it is now; the record names it once the box mounts it.
-    const worktrees = project === null ? null : await this.worktreesFolder(project);
+    // Paseo's worktrees folder as it is now, checked and written into the record before the old box goes (`claim`), so
+    // a box made after this never takes a folder that holds it, also when the new box does not run. The old box's
+    // folder counts on until it is gone; a removal that fails leaves the record as it was.
+    const found = project === null ? null : await this.worktreesFolder(name, project);
+    const claimed = await this.claim(name, project, found, async (mounted) => {
+      if (mounted !== record.worktrees) {
+        if (record.worktrees !== null) this.renewing.set(name, record.worktrees);
+        await this.writeRecord(name, { port, project, worktrees: mounted });
+      }
+      return { worktrees: mounted };
+    }).catch((error: unknown): Failed => ({
+      kind: "failed",
+      failure: "cannotStart",
+      reason: logLine`the box's record: ${outside(errorCode(error))}`,
+    }));
+    if ("kind" in claimed) return claimed;
+    const { worktrees } = claimed;
     const rm = await this.step(podmanRmArgv(name), left);
-    if (rm !== null) return rm;
+    if (rm !== null) {
+      if (worktrees !== record.worktrees) await this.writeRecord(name, record);
+      return rm;
+    }
+    this.renewing.delete(name);
     const paseo = await this.paseoMounts();
     const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
     const run = await this.runStep(
@@ -699,17 +766,6 @@ export class BuiltInBoxes {
     }
     await this.pruneRules(name, rules.copy, left);
     await this.writeAttachments(name, paseo.ids);
-    if (worktrees !== record.worktrees) {
-      try {
-        await this.writeRecord(name, { port, project, worktrees });
-      } catch (error) {
-        return {
-          kind: "failed",
-          failure: "cannotStart",
-          reason: logLine`the box's record: ${outside(errorCode(error))}`,
-        };
-      }
-    }
     // The box runs again: one deleted without its data is no longer missing.
     await boxRuns(boxStateFolder(this.options.data, name));
 
@@ -874,11 +930,43 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
-   * into its record with the project folder; null when all are taken or the record cannot be written.
+   * `write` of the box `name`'s record, one at a time (`records`), after its folders are checked against the other
+   * boxes' once more there: a project folder that meets another box's fails as no project folder, a worktrees folder
+   * that does is dropped with a log line, as `worktreesCheck` drops it. `write` gets the worktrees folder the box
+   * mounts. Never runs two writes at once, also when one throws.
    */
-  private port(name: string, project: string | null, worktrees: string | null): Promise<number | null> {
-    const choice = this.ports.then(async () => {
+  private claim<T>(
+    name: string,
+    project: string | null,
+    found: string | null,
+    write: (worktrees: string | null) => Promise<T>,
+  ): Promise<T | Failed> {
+    const claimed = this.records.then(async (): Promise<T | Failed> => {
+      const others = await this.othersFolders(name);
+      if (project !== null && meets(project, others)) return noFolder(`the project folder ${OTHER_BOX}`);
+      let worktrees = found;
+      if (worktrees !== null && meets(worktrees, others)) {
+        this.options.log(logLine`box: no worktrees folder to mount, ${outside(`it ${OTHER_BOX}`)}`);
+        worktrees = null;
+      }
+      return write(worktrees);
+    });
+    this.records = claimed.catch(() => undefined);
+    return claimed;
+  }
+
+  /**
+   * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
+   * into its record with the project folder and the worktrees folder it mounts (`claim`). Fails when the project
+   * folder meets another box's, when all ports are taken or the record cannot be written.
+   */
+  private async port(
+    name: string,
+    project: string | null,
+    found: string | null,
+  ): Promise<{ port: number; worktrees: string | null } | Failed> {
+    const full: Failed = { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };
+    const chosen = this.claim(name, project, found, async (worktrees) => {
       const own = await this.record(name);
       const used = new Set<number>();
       for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
@@ -888,16 +976,15 @@ export class BuiltInBoxes {
       }
       let port: number | null = own !== null && !used.has(own.port) ? own.port : null;
       for (let p = PREVIEW_PORTS.first; port === null && p <= PREVIEW_PORTS.last; p++) if (!used.has(p)) port = p;
-      if (port === null) return null;
+      if (port === null) return full;
       try {
         await this.writeRecord(name, { port, project, worktrees });
       } catch {
-        return null;
+        return full;
       }
-      return port;
+      return { port, worktrees };
     });
-    this.ports = choice.catch(() => undefined);
-    return choice.catch(() => null);
+    return chosen.catch(() => full);
   }
 
   private writeRecord(name: string, record: BoxRecord): Promise<void> {
@@ -1145,6 +1232,17 @@ async function linkFree(path: string): Promise<boolean> {
 /** `folder` with its links resolved; as written, normalized, when it is not there. */
 function real(folder: string): Promise<string> {
   return realpath(folder).catch(() => resolve(folder));
+}
+
+/** Why a folder of one box is refused when it is, holds or lies in a folder of another box (`meets`). */
+const OTHER_BOX = "holds or lies in another box's folder";
+
+/**
+ * Whether `folder` is one of `others`, or lies in or above one: two boxes never mount writable folders one inside the
+ * other, so neither box writes into what the other runs (its `.git/config`, its hooks).
+ */
+function meets(folder: string, others: readonly string[]): boolean {
+  return others.some((other) => other === folder || inside(folder, other) || inside(other, folder));
 }
 
 /** Whether `folder` lies inside `outer`. */

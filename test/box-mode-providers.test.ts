@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS, fitsOverride, unguardedProvider } from "../box-mode/providers.mjs";
+import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS, unguardedProvider } from "../box-mode/providers.mjs";
 import { BOX_MODE_PROVIDERS as PLUGIN_BOX_MODE_PROVIDERS } from "../shared/setup-checklist";
 
 /** The installed Paseo: the devDependency @getpaseo/cli's server. */
@@ -85,37 +85,7 @@ test("BM33: any other provider in config.json that is on is refused, its guard o
   );
 });
 
-test("BM33: an entry turned off counts only when Paseo takes it as it stands, so keeps its enabled: never looser than Paseo's schema", async () => {
-  const { ProviderOverrideSchema } = (await import(
-    pathToFileURL(join(SERVER, "..", "protocol", "dist", "provider-config.js")).href
-  )) as { ProviderOverrideSchema: { safeParse: (v: unknown) => { success: boolean } } };
-  const model = { id: "m", label: "M" };
-  const samples: unknown[] = [
-    { enabled: false },
-    { enabled: false, command: ["/opt/x", "--acp"], env: { A: "1" }, label: "x", extends: "acp", order: 2 },
-    { enabled: false, models: [{ ...model, thinkingOptions: [{ id: "", label: "" }] }], additionalModels: [model] },
-    { enabled: false, paseoTools: { enabled: false, disabledTools: ["a"] }, shownModels: ["m"], disallowedTools: [] },
-    { enabled: false, options: { a: 1 }, params: {}, description: "d", unknownKey: [1] },
-    { enabled: false, command: { mode: "replace", argv: ["/opt/x"] } },
-    { enabled: false, command: [] },
-    { enabled: false, command: [""] },
-    { enabled: false, label: 5 },
-    { enabled: false, env: { A: 1 } },
-    { enabled: false, models: [{ id: "", label: "M" }] },
-    { enabled: false, models: [{ ...model, isDefault: "yes" }] },
-    { enabled: false, paseoTools: { enabled: "false" } },
-    { enabled: false, options: [] },
-    { enabled: false, order: "1" },
-    { enabled: "false" },
-    null,
-    [],
-    "off",
-  ];
-  for (const sample of samples) {
-    const paseo = ProviderOverrideSchema.safeParse(sample).success;
-    if (fitsOverride(sample)) assert.ok(paseo, `looser than Paseo: ${JSON.stringify(sample)}`);
-    else assert.ok(!paseo, `stricter than Paseo, refused though Paseo takes it: ${JSON.stringify(sample)}`);
-  }
+test("BM33: an entry Paseo does not take as it stands keeps no enabled, so it is refused (Paseo's schema: test/paseo-config.test.ts)", () => {
   const off = Object.fromEntries(PASEO_PROVIDERS.map((id) => [id, { enabled: false }]));
   assert.equal(unguardedProvider({ ...off, copilot: { enabled: false, label: 5 } }, GUARD), "copilot");
 });

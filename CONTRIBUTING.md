@@ -134,7 +134,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 2. After the merge, tag the merge commit `v<x.y.z>` and create a GitHub release from it.
 3. The tag runs `.github/workflows/publish.yml`: `npm run check`, then `npm stage publish` through npm's trusted
    publishing (no token). A maintainer approves the staged version on npmjs.com (*Staged Packages*, 2FA); only
-   then is it live.
+   then is it live. The npm tag comes from `scripts/npm-tag.mjs`: a prerelease (`1.0.0-rc.1`) is staged under
+   `next`, and `latest` moves only with a version without a prerelease part (`1.0.0`).
 
 ## UI design
 

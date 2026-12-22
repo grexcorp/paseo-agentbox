@@ -6,7 +6,10 @@
 set -u
 # The file moved-on.ts writes what setup installed to (BOX_MODE_MOVE_STATE), which the tests then read
 # (BOX_MODE_MOVED): only the tests get BOX_MODE_MOVED, which test/box-mode/daemon.ts reads as it loads.
+# Removed before and after the run: moved-on.ts writes it only once prepareHost came back, so a file an earlier run
+# left would hand moved-off.ts that run's host.
 state=${BOX_MODE_MOVE_STATE:-${TMPDIR:-/tmp}/box-mode-moved.json}
+rm -f "$state"
 reporters="--test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs --test-reporter-destination=stdout --test-reporter=./scripts/gh-durations.mjs --test-reporter-destination=stdout"
 status=0
 # shellcheck disable=SC2086
@@ -21,4 +24,5 @@ fi
 # Off in any case: it also takes back a host `on` left halfway.
 # shellcheck disable=SC2086
 BOX_MODE_MOVE_STATE=$state node --import tsx --test $reporters test/box-mode/moved-off.ts || status=1
+rm -f "$state"
 exit "$status"

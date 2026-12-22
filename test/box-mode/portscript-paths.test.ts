@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { until } from "../harness";
 import { sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
 import {
+  agentToolsOn,
   makePluginDir,
   neutralPassThrough,
   pluginConfig,
@@ -137,6 +138,9 @@ before(async () => {
     },
   });
   results = resultsDir(daemon.base);
+  // The agent reaches the port script through Paseo's agent tools: on again while the daemon runs, which the starter
+  // does not see (docs/limits.md); the patch must hold then too.
+  await agentToolsOn(c());
   const opened = await c().openProject(daemon.project);
   wsId = findWs(opened)!;
   assert.ok(wsId, `no workspace id in ${JSON.stringify(opened).slice(0, 300)}`);

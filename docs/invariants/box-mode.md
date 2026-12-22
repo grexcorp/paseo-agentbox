@@ -3,7 +3,7 @@
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/paseo-packages.mjs`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
-`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`,
+`box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`, `shared/paseo-config.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
 `server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`
 
@@ -518,7 +518,7 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
 
 Box mode's setup puts its guard (`no-host-start` in LIB, BM12) before the command of claude and codex (both, or those
 `--provider` names; BM33 turns every other provider off): its own, else Paseo's default as `DEFAULT_COMMANDS` in
-`box-mode/setup-config.mjs` names it (a command that is no list of words stops the setup before anything changes,
+`shared/paseo-config.mjs` names it, read and written by Paseo's config reader there (a command that is no list of words stops the setup before anything changes,
 `check` too), never a second time. The plugin's
 own starter wraps every start (the plugin's setup checklist, not the starter, closes every start while a provider has
 Paseo's agent tools on). It turns off Paseo's agent tools for its agents (`paseoTools.enabled` false) and among them
@@ -532,8 +532,7 @@ file it cannot read stops it before anything changes, and setup's checks read th
 
 - "setup config: on turns Paseo's agent tools off for each provider behind the wrap", "setup config: on puts the guard
   before each provider's command, Paseo's default where it names none, and turns off the tools", "setup config: a
-  command that starts with the guard already gets no second one", "setup config: claude and codex in Paseo's old
-  command forms default and append get the guard before Paseo's default, as Paseo runs it", "setup config: a command of claude or codex that is
+  command that starts with the guard already gets no second one", "setup config: a command of claude or codex that is
   no list of words stops it with its sentence, in check too, before anything changes", "setup config: on without
   --guard is refused,
   nothing changed", "setup config: on twice changes nothing more", "setup config: the credential files
@@ -542,6 +541,9 @@ file it cannot read stops it before anything changes, and setup's checks read th
   that is no JSON object stops it with its sentence, nothing changed", "setup config: a provider named twice counts once", "setup config: a credential file in PASEO_HOME already is named as it is, not copied", "setup
   config: check reads what on reads and changes nothing", "setup config: the config keeps its mode" in
   `test/box-mode-setup-config.test.ts`
+- "B108: a built-in provider's own command and its old form as Paseo reads them, and whether its agent tools stay
+  off" (the old forms default and append run Paseo's default), "B108: a provider's entry as box mode's setup writes
+  it: the guard, the tools off, the rest kept; and turned off" in `test/paseo-config.test.ts`
 - "box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data" in
   `test/box-mode/setup.test.ts`
 
@@ -562,10 +564,14 @@ terminals and port scripts in the project's box: BM27.
 A host box mode's setup moved into box mode (`setup.sh on`) runs the box mode tests of PN01 to PN05 green with what
 setup installed: the starter and the CLI wrapper from its copy in LIB, the Paseo it patched (an npm -g install) and the
 Podman socket of its unit. `setup.sh off` from the copy in LIB then starts the old daemon as it was, as the host user,
-with no file of Paseo holding the patch.
+with no file of Paseo holding the patch. `setup.sh off` takes back only the host this run's `on` set up, never one an
+earlier run left in the state file (`BOX_MODE_MOVE_STATE`), and no run leaves that file behind, green or red.
 
 **Test:**
 
+- "box mode moved: a run whose moved-on fails before writing takes back no host an earlier run left in the state file"
+  and "box mode moved: a green run hands moved-off the state file moved-on wrote and leaves none behind" in
+  `test/box-mode-moved-script.test.ts`
 - "box mode moved: setup.sh on moves the host's daemon into box mode" in `test/box-mode/moved-on.ts`, then the files
   `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
   `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts` and
@@ -587,25 +593,34 @@ first step runs: its body stands in functions and its last line is `main "$@"; e
 
 ### BM26
 
-In box mode the starter starts the daemon only while every provider behind the wrap (its command `<program> --wrap
-...` in `PASEO_HOME/config.json`, or without a command of its own that of the configured provider it extends) has
-Paseo's agent tools off (`paseoTools.enabled` false); a provider behind the wrap in Paseo's old command form
+In box mode the starter starts the daemon only while every provider behind the guard (the command it runs, read from
+`PASEO_HOME/config.json` by Paseo's config reader `shared/paseo-config.mjs` as Paseo resolves it: its own, else
+Paseo's default or that of the provider it extends, starts with box mode's guard `no-host-start`, as the setup writes
+it) has Paseo's agent tools off (`paseoTools.enabled` false); a provider behind the guard in Paseo's old command form
 (`{ mode: "replace", argv }`) refuses always, as Paseo drops its `paseoTools`, and a config.json it cannot read as a
-JSON object, a link or no plain file, refuses too. Otherwise it prints one sentence, exits 78 and starts
-nothing. A provider turned off (`enabled` false in an entry Paseo takes as it stands) does not count. No config.json
-passes this check (BM33 refuses it).
+JSON object, a link or no plain file, refuses too. Otherwise it prints one sentence, exits 78 and starts nothing. A
+provider turned off (`enabled` false in an entry Paseo takes as it stands) does not count. No config.json passes this
+check (BM33 refuses it). No other file of the plugin or of box mode reads a field of Paseo's config itself, and only
+the named users import the reader.
 
 **Test:**
 
-- "paseo tools: a provider behind the wrap with Paseo's agent tools on is named, the check fails", "paseo tools:
-  every provider behind the wrap with Paseo's agent tools off passes", "paseo tools: a provider not behind the wrap,
-  a config without providers and no config.json pass", "paseo tools: a config.json that is no JSON object cannot be
-  checked and fails apart", "paseo tools: a config.json that is a link or a pipe is not read, and fails apart", "paseo
-  tools: a provider id of other characters is named in JSON quotes", "paseo tools: a provider that extends one behind
-  the wrap, without a command of its own, is behind the wrap too", "paseo tools: a provider behind the wrap in Paseo's
-  old command form is named even with the tools off, as Paseo drops them" in `test/box-mode-paseo-tools.test.ts`
-- "box mode: a provider behind the wrap with Paseo's agent tools on starts nothing", "box mode: claude with box mode's
-  guard before its command and Paseo's agent tools off starts the daemon" in `test/box-mode/paseo-tools.test.ts`
+- "B108: paseo tools: a config as setup writes it passes", "B108: paseo tools: a provider setup put the guard before,
+  with Paseo's agent tools on again, is named, the check fails", "paseo tools: a provider behind the guard with
+  Paseo's agent tools on is named, the check fails", "paseo tools: a config.json that is no JSON object, or no guard
+  given, cannot be checked and fails apart", "paseo tools: a config.json that is a link or a pipe is not read, and
+  fails apart", "paseo tools: a provider id of other characters is named in JSON quotes" in
+  `test/box-mode-paseo-tools.test.ts`
+- "B108: a built-in provider's own command and its old form as Paseo reads them, and whether its agent tools stay
+  off", "B108: a provider that extends another runs its own command, else the command of the one it extends,
+  configured or built in (Paseo's mergeRuntimeSettings)", "B108: box mode's guard is put before a command once, and
+  only a command starting with it has it" in `test/paseo-config.test.ts`
+- "B108: no file of the plugin or of box mode reads a field of Paseo's config but its one reader", "B108: only the
+  named users import Paseo's config reader", "B108: the check finds a copy of Paseo's config reading in each form,
+  and lets look-alikes pass" in `test/paseo-config-one-home.tree.test.ts`
+- "B108: box mode: claude as setup leaves it, with Paseo's agent tools on again, starts nothing", "box mode: claude
+  with box mode's guard before its command and Paseo's agent tools off starts the daemon" in
+  `test/box-mode/paseo-tools.test.ts`
 
 Invariant BM28 holds only with it: with Paseo's agent tools on, a box would read the upload paths of other projects'
 chats.
@@ -800,15 +815,16 @@ keeps its `enabled` (never looser than Paseo's schema).
 - "BM33: the providers box mode knows are Paseo's: its manifest's and those its built-in plugins register", "BM33: a
   provider Paseo brings is on without an entry, and refused; one turned off passes", "BM33: claude and codex pass on
   only with the guard as their command's first word", "BM33: any other provider in config.json that is on is refused,
-  its guard or not; one turned off passes", "BM33: an entry turned off counts only when Paseo takes it as it stands,
-  so keeps its enabled: never looser than Paseo's schema" in `test/box-mode-providers.test.ts`
+  its guard or not; one turned off passes", "BM33: an entry Paseo does not take as it stands keeps no enabled, so it is
+  refused (Paseo's schema: test/paseo-config.test.ts)" in `test/box-mode-providers.test.ts`
+- "BM33: an entry turned off counts only when Paseo takes it as it stands, so keeps its enabled: never looser than
+  Paseo's schema" in `test/paseo-config.test.ts`
 - "setup config: on turns off every provider but claude and codex: Paseo's own, its built-in plugins' and each in
   config.json", "setup config: --provider names which of claude and codex stay on; the other is turned off too",
   "setup config: --provider other than claude or codex is refused with its sentence, in check too, before anything
   changes" in `test/box-mode-setup-config.test.ts`
-- "BM33: paseo tools with the guard: a config as box mode's setup leaves it passes", "BM33: paseo tools with the
-  guard: a provider on that box mode does not run is named, also one config.json does not name" in
-  `test/box-mode-paseo-tools.test.ts`
+- "BM33: paseo tools: a config as box mode's setup leaves it passes", "BM33: paseo tools: a provider on that box mode
+  does not run is named, also one config.json does not name" in `test/box-mode-paseo-tools.test.ts`
 - "BM33: box mode: a provider on without box mode's guard starts nothing, named with how to turn it off" in
   `test/box-mode/paseo-tools.test.ts`
 - "the setup's argv: --provider claude and --provider codex, the providers box mode runs, whatever else Paseo has",
@@ -925,7 +941,10 @@ folder the boxes' user can change: the starter makes the copy as the host user w
 (`box-mode/worker-copy.mjs`) in the folder `--worker-copies` names, which it refuses unless it is the host user's and
 closed to group and others, every folder above it too, outside PASEO_HOME and the data roots, and the patched Paseo
 starts the worker only from there (`BOX_MODE_TERMINAL_WORKER_COPIES`), takes no entry handed to its launch and copies
-nothing into `PASEO_HOME`. Box mode's updater makes the copy of a new Paseo right after it swaps it in.
+nothing into `PASEO_HOME`. The starter removes old copies only when the worker records in PASEO_HOME, read as the
+boxes' uid, all read, each name its copy as Paseo names one (`^[A-Za-z0-9._-]{1,64}$`, not `.` or `..`) and together
+name at most 64 copies; otherwise it keeps every copy and starts the daemon all the same. Box mode's updater makes
+the copy of a new Paseo right after it swaps it in.
 
 **Test:**
 
@@ -938,6 +957,12 @@ nothing into `PASEO_HOME`. Box mode's updater makes the copy of a new Paseo righ
   change" in `test/box-mode/terminal-worker.test.ts`
 - "starter B140: --worker-copies, a folder only the host user can change outside PASEO_HOME and the data roots,
   reaches the daemon's half" in `test/box-mode-starter.test.ts`
+- "box mode B143: worker records in PASEO_HOME that name copies by names of 100 KB do not keep the daemon from
+  starting" in `test/box-mode/terminal-worker.test.ts`
+- "worker copy B143: records prints each name of a copy Paseo gives once, and none for a worker run from source (no
+  name or an empty one, as Paseo reads it)", "worker copy B143: a record that names a copy unlike Paseo's names (too
+  long, a blank, a slash, . or ..) keeps every copy: exit 3, no name", "worker copy B143: up to 64 names of copies
+  come out; one more keeps every copy: exit 3, no name" in `test/box-mode-worker-copy.test.ts`
 - "updater: right after the swap the new install's terminal worker is copied into the folder of copies, under flock",
   "updater: a terminal worker that cannot be copied after the swap says so in one sentence, the install swapped in, no
   stage left" in `test/box-mode-updater.test.ts`

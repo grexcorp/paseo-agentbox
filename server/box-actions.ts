@@ -3,6 +3,7 @@ import {
   BUILD_FAILED,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
+  OTHER_PROJECTS_DATA,
   OWN_RULES_INVALID,
   PASTA_TOO_OLD,
   boxActionPlan,
@@ -249,6 +250,7 @@ const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
 const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
   noProjectFolder: "no project folder",
+  otherProjectData: OTHER_PROJECTS_DATA,
   imageBuildFailed: BUILD_FAILED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
   ownBuildFailed: OWN_BUILD_FAILED,
