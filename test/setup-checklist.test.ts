@@ -2,7 +2,7 @@
 // and the report; plus the test that each check names an anchor the page "Recommended hardening" has.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import {
@@ -39,6 +39,9 @@ import type { Deadline } from "../server/deadline";
 import type { PaseoCalls } from "../server/stop";
 import { manualClock } from "./manual-clock";
 import { until } from "./harness";
+import { tempDir } from "./temp-dir";
+import { BoxCommand } from "../server/box-command";
+import { hostProfile } from "../server/host-profile";
 
 /** A host where every check is green. */
 function readyHost(): SetupFacts {
@@ -781,6 +784,79 @@ test("LW2: a start another line closes is refused at once, without waiting for a
   await assert.rejects(run, (error: Error) => error.message === SETUP_NOT_COMPLETE);
   assert.ok(
     logs.some((line) => line.includes("wrap (wrapMissing)")),
+    logs.join(" | "),
+  );
+});
+
+/*
+ * B149: the program check (B26) refuses every program while a folder of the PATH can be written by group or others
+ * (umask 002). A line whose program it refused says so with the fix, never another reason, and names no path.
+ */
+test("B149: a refused program gives Podman, the image, the Git identity and setpriv the refusal's sentence, not another reason", async () => {
+  assert.deepEqual(await podmanLine({ onPath: true, info: "refused" }), { light: "red", reason: "programRefused" });
+  const refusedPodman = { ...readyHost(), podman: { onPath: true, info: "refused" as const } };
+  for (const image of [
+    { present: null, building: false, buildable: true },
+    { present: false, building: false, buildable: false },
+  ]) {
+    assert.deepEqual(light(await setupLines({ ...refusedPodman, image }), "image"), {
+      check: "image",
+      light: "red",
+      reason: "programRefused",
+      closes: true,
+    });
+  }
+  assert.deepEqual(await gitIdentityLine({ name: "refused", email: "refused" }), {
+    light: "yellow",
+    reason: "programRefused",
+  });
+  assert.deepEqual(await gitIdentityLine({ name: true, email: "refused" }), {
+    light: "yellow",
+    reason: "programRefused",
+  });
+  const setpriv = off({ kernel: { ...KERNEL_READY, setpriv: "refused" } });
+  assert.deepEqual(await boxModeLine(setpriv), { light: "red", reason: "programRefused" });
+  assert.ok(!(await boxModeOffered(setpriv)));
+  assert.match(SETUP_SENTENCES.programRefused, /chmod go-w/);
+  assert.match(SETUP_SENTENCES.programRefused, /daemon log/);
+});
+
+test("B149: with a group-writable folder on the daemon's PATH the readers report the refusal, and no line or report names the folder", async () => {
+  const bin = tempDir("av-b149-bin-");
+  for (const program of ["podman", "git", "setpriv", "systemctl", "systemd-run"]) {
+    writeFileSync(join(bin, program), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  }
+  chmodSync(bin, 0o775);
+  const daemonEnv = { PATH: bin, HOME: bin };
+  const lifetime = new Lifetime();
+  const logs: string[] = [];
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime });
+  const checklist = SetupChecklist.onHost({
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    command,
+    image: { read: async () => null, target: async () => ({ ok: true }) } as never,
+    connection: () => ({
+      infisical: { configured: true, failed: false, answered: true },
+      proxy: { configured: true, failed: false, caReady: true },
+      blockOnFailure: false,
+    }),
+    now: Date.now,
+    log: (line) => logs.push(line),
+    lifetime,
+    groups: async () => ["agent"],
+  });
+  const paseo = { config: { get: async () => ({ config: {} }) } } as unknown as PaseoCalls;
+  const lines = await checklist.lines(paseo);
+  for (const check of ["podman", "image", "gitIdentity", "boxMode"] as const) {
+    assert.equal(light(lines, check)?.reason, "programRefused", check);
+  }
+  const report = setupReport(lines, "0.0.0");
+  assert.ok(!report.includes(bin), report);
+  assert.ok(!JSON.stringify(lines).includes(bin));
+  // The daemon log names the folder and why, as the sentence says.
+  assert.ok(
+    logs.some((line) => line.includes(bin) && line.includes("is writable by group or others")),
     logs.join(" | "),
   );
 });

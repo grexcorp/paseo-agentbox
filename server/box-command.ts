@@ -153,10 +153,11 @@ export class BoxCommand {
   /**
    * One value of the daemon user's own Git configuration, as `git config --global --get KEY` gives it (built-in way,
    * the Git identity a box gets): `value` without its line end, or null when it is not set (Git's exit 1); null for
-   * no answer at all, when Git fails otherwise or does not start. Git from the daemon's PATH through the program
-   * check, no shell, with only `GIT_ENV`. Never throws.
+   * no answer at all, when Git fails otherwise or does not start; `refused` with the log's reason when the program
+   * check refused Git. Git from the daemon's PATH through the program check, no shell, with only `GIT_ENV`. Never
+   * throws.
    */
-  async gitGlobal(key: "user.name" | "user.email"): Promise<{ value: string | null } | null> {
+  async gitGlobal(key: "user.name" | "user.email"): Promise<{ value: string | null } | { refused: LogText } | null> {
     if (this.stopped) return null;
     const limits: RunLimits = {
       timeoutMs: GIT_TIMEOUT_MS,
@@ -165,6 +166,7 @@ export class BoxCommand {
       stderr: false,
     };
     const result = runResult(await this.start("git", ["config", "--global", "--get", key], GIT_ENV, limits), limits);
+    if (!result.ok && result.kind === "refused") return { refused: result.reason };
     if (!result.ok || (result.code !== 0 && result.code !== 1)) return null;
     return { value: result.code === 1 ? null : result.stdout.replace(/\r?\n$/, "") };
   }

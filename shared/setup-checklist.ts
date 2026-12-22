@@ -104,6 +104,12 @@ export const SETUP_SENTENCES = Object.freeze({
   podmanUnreadable: "Podman did not say how it runs (podman info).",
   podmanNotRootless: "Podman runs as root: boxes need rootless Podman.",
   podmanOld: `Podman is older than ${LEAST_PODMAN.join(".")}, which the image build needs.`,
+  /**
+   * The program check (B26) refused the line's program: most often a folder of the daemon's PATH that group or others
+   * can write (umask 002, docs/setup.md). The daemon log names the folder; the line never does.
+   */
+  programRefused:
+    "The plugin refused to start a program of this check, most often because a folder on the daemon's PATH can be written by group or others: run chmod go-w on that folder; the daemon log names it and why.",
   imageReady: "The box image of this plugin version is there.",
   imageBuilding: "The box image is being built.",
   imageMissing: "The box image is not built yet: build it here, or the first box builds it.",

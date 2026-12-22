@@ -28,7 +28,8 @@ import type { PillWord } from "./ui-texts";
  * there: `imageLine`; else while the image is missing), and the box mode line with *Set Up Box Mode…* while the
  * daemon offers it (`BOX_MODE_OFFERED`). While the box list has no overview (`noBoxOverview`, the box card's rule) the
  * Podman and image lines turn red (*Problem*, or *Not ready* where they close starts) with the card's sentence, whatever
- * the daemon judged before. Only a line that closes starts says *Not ready*, so the card's sentence points at it alone. Every word is one
+ * the daemon judged before, unless the daemon found the program check refused Podman (`programRefused`, the more exact
+ * reason, which the box list cannot tell). Only a line that closes starts says *Not ready*, so the card's sentence points at it alone. Every word is one
  * of the fixed texts; nothing read on the host is shown, so the copyable report holds no token, path or host name.
  */
 
@@ -67,11 +68,16 @@ const TONES: Readonly<Record<SetupLight, Tone>> = Object.freeze({ green: "succes
 /** The checks the box list decides too: while it has no overview, neither may say OK. */
 const LISTED_CHECKS: ReadonlySet<SetupLine["check"]> = new Set(["podman", "image"]);
 
-/** The lines as the tab shows them: the Podman and image lines red while the box list has no overview. */
+/**
+ * The lines as the tab shows them: the Podman and image lines red while the box list has no overview, those that say
+ * the program check refused Podman as they are.
+ */
 function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>): SetupLine[] {
   if (!noBoxOverview(list)) return [...lines];
   return lines.map((line) =>
-    LISTED_CHECKS.has(line.check) ? { ...line, light: "red", reason: "noBoxOverview", closes: line.closes } : line,
+    LISTED_CHECKS.has(line.check) && line.reason !== "programRefused"
+      ? { ...line, light: "red", reason: "noBoxOverview", closes: line.closes }
+      : line,
   );
 }
 
@@ -136,7 +142,10 @@ function imageFromList(list: Known<BoxesResult>, building: boolean): SetupLine |
 function setupRow(line: SetupLine, building: boolean, settingUp: boolean, image: ImageExtra | null): SetupRowView {
   const words = BOX_TEXTS.setup;
   // The box image's part from the box list: its build button, also once built, and its sentence (F13).
-  const ofImage = line.check === "image" && image !== null && line.reason !== "imageNotBuildable" ? image : null;
+  const ofImage =
+    line.check === "image" && image !== null && line.reason !== "imageNotBuildable" && line.reason !== "programRefused"
+      ? image
+      : null;
   return {
     key: line.check,
     title: SETUP_TITLES[line.check],

@@ -59,6 +59,12 @@ export interface ProviderFact {
   loading: boolean;
 }
 
+/**
+ * A fact read by a program the program check (B26) refused to start, so the line says that rather than "no answer"
+ * (server/child-run.ts, `refused`).
+ */
+export type Refused = "refused";
+
 /** `podman info --format json` as far as the checklist reads it: null when Podman gave no such answer. */
 export interface PodmanInfo {
   rootless: boolean;
@@ -70,8 +76,8 @@ export type { AgentToolsConfig };
 
 /** The kernel and util-linux as box mode needs them (box-mode/checks.sh, `kernel_ready`). */
 export interface KernelFacts {
-  /** `setpriv`'s util-linux version, or null when it gave none. */
-  setpriv: string | null;
+  /** `setpriv`'s util-linux version, null when it gave none, `refused` when the program check refused it. */
+  setpriv: string | Refused | null;
   /** Landlock among the kernel's security modules (`/sys/kernel/security/lsm`). */
   landlock: boolean;
   /** `setpriv --landlock-access fs:refer` works: Landlock ABI 2 or later. */
@@ -118,7 +124,8 @@ export interface SetupFacts {
   providers: readonly ProviderFact[] | null;
   /** Whether Paseo runs in box mode (`BoxModeSetup.on`): then only Claude and Codex may be on (BM33). */
   inBoxMode: boolean;
-  podman: { onPath: boolean; info: PodmanInfo | null };
+  /** `info` is `refused` when the program check refused Podman. */
+  podman: { onPath: boolean; info: PodmanInfo | Refused | null };
   /** The image line of the boxes answer: present (null unknown), a build under way, and whether one could run. */
   image: { present: boolean | null; building: boolean; buildable: boolean };
   infisical: { configured: boolean; failed: boolean; answered: boolean };
@@ -126,8 +133,11 @@ export interface SetupFacts {
   agentTools: AgentToolsConfig | null;
   /** The daemon user's group names, or null when they could not be read. */
   groups: readonly string[] | null;
-  /** Whether `user.name` and `user.email` of the daemon user are set; null when Git could not say. */
-  git: { name: boolean | null; email: boolean | null };
+  /**
+   * Whether `user.name` and `user.email` of the daemon user are set; null when Git could not say, `refused` when the
+   * program check refused Git.
+   */
+  git: { name: boolean | Refused | null; email: boolean | Refused | null };
   /** The existing setting "block on failure". */
   blockOnFailure: boolean;
   boxMode: BoxModeFacts;
@@ -170,6 +180,7 @@ function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: boolean
 /** Podman on the daemon's PATH, rootless, and at least 4.2.0. */
 function judgePodman(podman: SetupFacts["podman"]): Judged {
   if (!podman.onPath) return red("podmanMissing");
+  if (podman.info === "refused") return red("programRefused");
   if (podman.info === null) return red("podmanUnreadable");
   if (!podman.info.rootless) return red("podmanNotRootless");
   if (!versionAtLeast(podman.info.version, LEAST_PODMAN)) return red("podmanOld");
@@ -222,6 +233,7 @@ function judgeAdminGroup(groups: readonly string[] | null): Judged {
 
 /** The Git identity a built-in box gets: yellow at most. */
 function judgeGitIdentity(git: SetupFacts["git"]): Judged {
+  if (git.name === "refused" || git.email === "refused") return yellow("programRefused");
   return git.name === true && git.email === true ? green("gitIdentityReady") : yellow("gitIdentityMissing");
 }
 
@@ -256,6 +268,7 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   }
   if (boxMode.unit === "running") return yellow("boxModeSettingUp");
   const { kernel } = boxMode;
+  if (kernel.setpriv === "refused") return red("programRefused");
   if (kernel.setpriv === null || !versionAtLeast(kernel.setpriv, LEAST_SETPRIV)) return red("boxModeSetpriv");
   if (!kernel.landlock) return red("boxModeLandlock");
   if (!kernel.landlockRefer) return red("boxModeLandlockAbi");
@@ -285,10 +298,16 @@ function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean)
   return { check, light: judged.light, reason: judged.reason, closes: mayClose && judged.light === "red" };
 }
 
-/** The host's Podman and image lines; the image counts as buildable only while Podman is green. */
+/**
+ * The host's Podman and image lines; the image counts as buildable only while Podman is green. While the program check
+ * refuses Podman, an image not known to be there says the same refusal, as nothing can read or build it.
+ */
 function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
   const podman = judgePodman(facts.podman);
-  const image = judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
+  const image =
+    podman.reason === "programRefused" && facts.image.present !== true
+      ? podman
+      : judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
   return [setupLine("podman", podman, true), setupLine("image", image, true)];
 }
 
