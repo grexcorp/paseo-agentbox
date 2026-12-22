@@ -4,11 +4,11 @@ import { NO_BOX } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import {
-  BOX_ACTION_TIMEOUT_MS,
   BOX_COMMAND_ENV,
   BOX_HOME,
   BOX_USER,
   boxStateFolder,
+  BUILT_IN_NEW_TIMEOUT_MS,
   containerName,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
@@ -242,9 +242,9 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
 
 /**
  * How long a start waits for its box's creation, from its own start and from the creation's: longer than a creation
- * job may run (`BOX_ACTION_TIMEOUT_MS.new`), whose own limit ends it first.
+ * job may run, its image build included (`BUILT_IN_NEW_TIMEOUT_MS`, B150), whose own limit ends it first.
  */
-export const CREATE_WAIT_MS = BOX_ACTION_TIMEOUT_MS.new + 60_000;
+export const CREATE_WAIT_MS = BUILT_IN_NEW_TIMEOUT_MS + 60_000;
 
 /** Where the shell in the box notes its pid, before the session id. */
 export const SESSION_PID_PREFIX = "/tmp/agentbox-session-";

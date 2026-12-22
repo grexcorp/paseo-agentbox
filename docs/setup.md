@@ -116,11 +116,12 @@ box is listed under *Other boxes*, as are the boxes that no project's folder nam
 **Jobs.** Each action runs as a job, since Paseo gives up on a plugin call after 30 seconds: the button gets its
 answer at once, and the tab follows the job in the box list. A box has at most one job at a time, and at most 4 run at
 once. A finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are kept, the
-oldest go first. *Create Box* and *Set Up Again* may take up to 15 minutes (*Set Up Again* also the image build's 30
-before), *Stop*, *Start* and *Delete Box* 2 minutes; then Podman's process group is killed. After a normal end
-nothing is killed, so the containers Podman started keep running. Of each output the plugin reads at most 64 KiB and
-drops the rest; nothing of it is shown or logged. The daemon log gets one line per finished job, with the action, the
-box and how it went. The plugin never deletes the shared box `none`: it serves other projects.
+oldest go first. *Create Box* and *Set Up Again* may take up to 15 minutes, each also the image build's 30 before
+(*Create Box* only when the image is not built yet), *Stop*, *Start* and *Delete Box* 2 minutes; then Podman's process
+group is killed. After a normal end nothing is killed, so the containers Podman started keep running. Of each output
+the plugin reads at most 64 KiB and drops the rest; nothing of it is shown or logged. The daemon log gets one line
+per finished job, with the action, the box and how it went; a job Podman refused names the step and its exit code
+there, and the step in the tab. The plugin never deletes the shared box `none`: it serves other projects.
 
 ### Built-in boxes
 
@@ -133,7 +134,8 @@ starts in the project's box, behind the plugin's own starter: a small program th
 the command there as the box's user in the start's folder, passes the session's variables, the host's time zone
 (`TZ`, the daemon's or else `/etc/localtime`'s) and the Switchboard badge (none while the daemon's own environment
 holds one) by name only, and ends the session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
-does, and waits for it (a few minutes); a terminal shows that the box is being created. A start without
+does (the box image too, when it is not built yet), and waits for it (a few minutes, up to the build's limit and a
+creation's when it builds the image); a terminal shows that the box is being created. A start without
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
 working folder is the box's home. A start from a folder outside the project's folder starts nothing and says why in
 one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
@@ -183,7 +185,9 @@ sentence; the setup checklist does not check pasta.
   data* and hands none of them over (invariant B29). A project folder Claude names like another box's project folder
   (`/code/a-b` and `/code/a/b`: Claude keeps both folders' chats under `-code-a-b`) fails as *chat history name of
   another box's project*; rename one of the folders. What it sets up, once, as agentbox does:
-  - **Folders.** The box image has to be built first; without it nothing changes and the job ends refused. The
+  - **Folders.** When the box image is not built yet (with an own Containerfile, the own image of its text now),
+    *Create Box* builds it first, as *Set Up Again* does (a build under way is joined); a build that fails ends the
+    job with its reason, and nothing of the box is made. The
     project folder may not be your home, Paseo's home or the plugin's data folder, nor lie above one, nor inside
     Paseo's home, the data folder or a hidden folder of your home (`~/.config`, `~/.claude`, …), links resolved;
     `~/code/shop` is fine. The box's

@@ -14,7 +14,14 @@ import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
 import { BOX_LABEL, containerName, PODMAN_LIST_ARGV, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
-import { BOX_ACTIONS, boxActionPlan, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
+import {
+  BOX_ACTIONS,
+  boxActionPlan,
+  NO_BOX,
+  PODMAN_STEP_REFUSED,
+  type BoxAction,
+  type BoxJob,
+} from "../shared/box-actions";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
@@ -391,7 +398,12 @@ test("B14: each outcome gives its kind; neither log nor answer nor job holds Pod
   const dir = runDir();
   const cases: Array<[string, BoxJob["state"], BoxJob["reason"], string]> = [
     ["web-shop", "done", null, "box action: stop web-shop: done"],
-    ["refuse", "refused", null, "box action: stop refuse: refused"],
+    [
+      "refuse",
+      "refused",
+      PODMAN_STEP_REFUSED.stop,
+      `box action: stop refuse: refused (${PODMAN_STEP_REFUSED.stop}, exit 125)`,
+    ],
     ["signal", "failed", "ended by a signal", "box action: stop signal: failed (ended by SIGTERM)"],
     ["hang", "failed", "timed out", "box action: start hang: failed (timeout after 700 ms)"],
   ];
@@ -832,7 +844,7 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
   const jobs = (await boxes.answer()).jobs;
   assert.deepEqual(jobs.map((j) => [j.action, j.name, j.state, j.reason]).sort(), [
     ["start", "db", "done", null],
-    ["stop", "refuse-web", "refused", null],
+    ["stop", "refuse-web", "refused", PODMAN_STEP_REFUSED.stop],
     ["stop", "web", "done", null],
   ]);
   assert.deepEqual(
@@ -852,7 +864,7 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
   }
   assert.deepEqual(logged.sort(), [
     "box action: start db: done",
-    "box action: stop refuse-web: refused",
+    `box action: stop refuse-web: refused (${PODMAN_STEP_REFUSED.stop}, exit 125)`,
     "box action: stop web: done",
   ]);
   assert.ok(!JSON.stringify(jobs).includes(MARKER));

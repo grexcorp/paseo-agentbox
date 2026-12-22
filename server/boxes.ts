@@ -25,7 +25,7 @@ import { checkProgram } from "./program-check";
  */
 
 export { BOX_COMMAND_ENV, boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
-export { BOX_ACTION_TIMEOUT_MS } from "./box-actions";
+export { BUILT_IN_NEW_TIMEOUT_MS } from "./box-actions";
 export { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
 export { boxStateFolder, transcriptsInBox, type ProjectFolder } from "./built-in-boxes";
 export type { BoxImage } from "./box-image";

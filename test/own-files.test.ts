@@ -240,19 +240,20 @@ test("B28 B76: an own build that fails ends with its own fixed reason, never Pod
 test("B29 B76: Create Box and Set Up Again start from the own image; a changed own Containerfile makes every box Update available", async () => {
   const w = world({ containerfile: OWN });
   const web = w.project("web");
-  // Without the own image built, no box is made.
-  w.podmanRuns();
-  const missing = await w.act({ action: "new", name: "web", project: "prj_web" });
-  assert.equal(missing.state, "refused");
-  assert.deepEqual(w.podmanRuns(), [
-    ["image", "exists", BOX_IMAGE],
-    ["image", "exists", ownImageName(OWN)],
-  ]);
-  await w.build();
+  // Without the own image built, Create Box builds it first, as Set Up Again does (B150).
   w.podmanRuns();
   const made = await w.act({ action: "new", name: "web", project: "prj_web" });
   assert.deepEqual([made.state, made.reason], ["done", null]);
-  const run = boxRuns(w.podmanRuns())[0]!;
+  const first = w.podmanRuns();
+  assert.deepEqual(first.slice(0, 2), [
+    ["image", "exists", BOX_IMAGE],
+    ["image", "exists", ownImageName(OWN)],
+  ]);
+  assert.deepEqual(
+    first.filter((r) => r[0] === "build").map((r) => r.find((a) => a.startsWith("--tag="))),
+    [`--tag=${BOX_IMAGE}`, `--tag=${ownImageName(OWN)}`],
+  );
+  const run = boxRuns(first)[0]!;
   assert.equal(run.at(-1), ownImageName(OWN));
   assert.ok(run.includes(`--volume=${web}:${web}`));
 

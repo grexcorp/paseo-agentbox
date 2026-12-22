@@ -286,7 +286,7 @@ starter holds the box shared, says once on its error output that the box is bein
 (`OWN_STARTER_SENTENCES.creating`), runs no Podman and waits; once the mark is gone it goes in as usual. A mark of
 `missing` (the creation failed), of a process that is gone, of a pid another process has now, one without a start time,
 or one it cannot read, refuses the start with one sentence and runs nothing in the box; the plugin reads each such mark
-as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit and one minute), from its own start
+as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit, its image build included, and one minute), from its own start
 and from the mark's: past it the start is refused. A signal or a lost parent while it waits ends it without a session.
 
 **Test:**

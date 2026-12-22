@@ -7,6 +7,7 @@ import {
   SHARED_HISTORY_NAME,
   OWN_RULES_INVALID,
   PASTA_TOO_OLD,
+  PODMAN_STEP_REFUSED,
   boxActionPlan,
   STOPPED_WITH_PLUGIN,
   type BoxAction,
@@ -33,6 +34,11 @@ export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
  * replaces it.
  */
 export const BUILT_IN_RENEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew;
+/**
+ * How long *Create Box* (and a start's creation) may take (B150): the image build's limit, for a box made before the
+ * image is there, then a creation's. A test's own `timeoutMs.new` replaces it.
+ */
+export const BUILT_IN_NEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.new;
 /** The most actions under way at once, over all boxes. */
 export const BOX_JOB_LIMIT = 4;
 /** How long a finished job stays in the boxes answer, unless the box's next job replaces it. */
@@ -153,7 +159,11 @@ export class BoxActions {
     };
     const timeoutMs =
       this.options.timeoutMs?.[plan.action] ??
-      (plan.action === "renew" ? BUILT_IN_RENEW_TIMEOUT_MS : BOX_ACTION_TIMEOUT_MS[plan.action]);
+      (plan.action === "renew"
+        ? BUILT_IN_RENEW_TIMEOUT_MS
+        : plan.action === "new"
+          ? BUILT_IN_NEW_TIMEOUT_MS
+          : BOX_ACTION_TIMEOUT_MS[plan.action]);
     const act = () =>
       plan.action === "new"
         ? builtIn.create(plan.name, plan.project, projects, timeoutMs)
@@ -266,8 +276,15 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   stopped: STOPPED_WITH_PLUGIN,
 };
 
-/** How an action ended, as a job state, a fixed reason and a detail for the log made from the failure's reason. */
+/**
+ * How an action ended, as a job state, a fixed reason and a detail for the log: a failure's reason, or a refused step
+ * with its exit code (B150).
+ */
 function jobEnd(result: BoxOutcome): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: LogText | null } {
   if (result.kind === "failed") return { state: "failed", reason: FAILURES[result.failure], detail: result.reason };
+  if (result.kind === "refused") {
+    const reason = PODMAN_STEP_REFUSED[result.step];
+    return { state: "refused", reason, detail: logLine`${outside(reason)}, exit ${outside(result.code)}` };
+  }
   return { state: result.kind, reason: null, detail: null };
 }

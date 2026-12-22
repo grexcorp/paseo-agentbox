@@ -433,7 +433,9 @@ state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as prev
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. *New Box* and *Delete Box* run
+name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. A job that ends `refused`
+for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
+its log line ends with it and the exit code: `box action: <action> <name>: refused (<step>, exit <code>)` (B150). *New Box* and *Delete Box* run
 as B29's steps, *Set Up Again* as B30's. Without an executable `podman` on the `PATH` (looked
 for before the check, so a `PATH` folder the check would refuse adds no log line then) the list is "not available"
 without a log line and an action fails as *could not start*.
@@ -538,8 +540,12 @@ ends the job `failed` as `chat history name of another box's project` with nothi
 again on the chain that writes records, so two creations at once never both take the name); no history
 link is made where another box's project has its name, at *Set Up Again* either (a log line); a start in a worktree
 whose working folder has such a name starts nothing (LW3).
-Then, in this order: exactly `image exists <image>` (a missing image ends the
-job `refused` before any owner changes), a preview port of 47100 to 47199 (the
+Then, in this order: exactly `image exists <image>` and, with an own Containerfile, when that ends 0, exactly
+`image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, as the image line's
+job (a build under way is joined), and the box start from the image it made; a build that does not end done ends the
+job `failed` with its fixed reason (B30's) before anything of the box is made, and an image that is there is never
+built again (B150). The job's limit is the image build's and then a creation's (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
+preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
@@ -620,8 +626,8 @@ variable, the path and why, never the text. The box mounts each read-only, Claud
 `/etc/claude-code/managed-settings.json` and Codex's at `/etc/codex/requirements.toml`, after the CA: outside box mode
 the file itself, in box mode its copy (`claude-managed-settings.json`, `codex-requirements.toml`) in the CA's copy
 folder, which the CA's helper writes with the copy's name as its third argument; no copy folder is a failure too. With
-an own Containerfile, *Create Box* also needs exactly `image exists <own image>` and runs the box from it; *Set Up
-Again* runs it from the own image its build made.
+an own Containerfile, *Create Box* runs the box from the own image (built first when it or the plugin's is not
+there, as above); *Set Up Again* runs it from the own image its build made.
 
 **Test:**
 
@@ -677,12 +683,19 @@ Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
   (`test/built-in-boxes.test.ts`)
-- "B29: a Podman step that fails ends the job refused, never with Podman's output" (`test/built-in-boxes.test.ts`)
+- "B29 B150: a Podman step that fails ends the job refused with the step as its reason and its exit code in the log
+  line, never with Podman's output" (`test/built-in-boxes.test.ts`)
 - "B29: through the plugin, Create Box makes the box for the project Paseo lists under that id"
   (`test/built-in-boxes.test.ts`)
 - "B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it"
   (`test/built-in-boxes.test.ts`)
-- "B29: without the image nothing is given to the box's user and nothing runs but the image check"
+- "B150: Create Box without the image builds it first, as Set Up Again does, then makes the box; with the image there
+  no build runs" (`test/built-in-boxes.test.ts`)
+- "B150: a build that fails ends Create Box failed with the build's reason, and nothing of the box is made"
+  (`test/built-in-boxes.test.ts`)
+- "B150: a build that outlasts Create Box's limit ends it as timed out, and no step starts after it"
+  (`test/built-in-boxes.test.ts`)
+- "B150: Create Box in built-in mode may take the image build's limit and then a creation's"
   (`test/built-in-boxes.test.ts`)
 - "B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then"
   (`test/built-in-boxes.test.ts`)

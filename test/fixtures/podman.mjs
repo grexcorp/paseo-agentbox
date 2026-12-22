@@ -7,7 +7,7 @@
 // `fail` exit 125, `signal` ends by SIGTERM, `hang` never ends, `slow` answers after 300 ms, `big` prints 2 MiB and
 // never ends, `grandchild` starts a program of its own that keeps the output open (its pid in grandchild-ps.pid) and
 // ends, `background` starts one that holds no output (`<its pid> <this pid>` in background-ps.pid) and ends. `image exists TAG` ends 0 when TAG is a line of
-// $XDG_RUNTIME_DIR/podman-images, else 1. `build` prints a marker on both outputs and behaves by the file
+// $XDG_RUNTIME_DIR/podman-images, else 1 (125 when `image` is a line of podman-fail). `build` prints a marker on both outputs and behaves by the file
 // $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `fail-own` so only for a
 // build with a `--build-arg=` (the own image's), `hang` never ends, `gate`
 // waits for the file $XDG_RUNTIME_DIR/podman-build-go and then builds, else it copies the Containerfile its `--file=` names
@@ -67,7 +67,8 @@ if (args[0] === "ps") {
     process.stdout.write("[]");
   } else process.stdout.write(read("podman-ps.json") ?? "[]");
 } else if (args[0] === "image" && args[1] === "exists") {
-  process.exitCode = (read("podman-images") ?? "").split("\n").includes(args[2]) ? 0 : 1;
+  const fails = (read("podman-fail") ?? "").split("\n").includes("image");
+  process.exitCode = fails ? 125 : (read("podman-images") ?? "").split("\n").includes(args[2]) ? 0 : 1;
 } else if (args[0] === "build") {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);

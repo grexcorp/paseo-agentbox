@@ -58,6 +58,7 @@ import {
   boxActionPlan,
   NO_BOX,
   OTHER_PROJECTS_DATA,
+  PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
   type BoxJob,
 } from "../shared/box-actions";
@@ -509,6 +510,21 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
         "danger",
         "Couldn't set up “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
         null,
+      ],
+    ],
+  );
+  // B150: a refused job names the step of Podman, as a failed one names its reason.
+  assert.deepEqual(
+    outcome({ action: "new", state: "refused", reason: PODMAN_STEP_REFUSED.run }).map((n) => [
+      n.tone,
+      n.text,
+      n.details,
+    ]),
+    [
+      [
+        "danger",
+        "Couldn't create “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
+        PODMAN_STEP_REFUSED.run,
       ],
     ],
   );
