@@ -187,6 +187,7 @@ export const MESSAGES_TEXTS = {
   more: "More",
   less: "Less",
   advancedLocked: "Save or discard your changes before you hide them.",
+  readAgain: "Read the state again",
   checkAgain: "Check Again",
   listenerTitle: "Listener",
   listenerStatus: "State",

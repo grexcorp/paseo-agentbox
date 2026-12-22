@@ -2048,27 +2048,24 @@ test("MT2: Check Again reads everything again: refresh invalidates the key of ev
   );
 });
 
-test("MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and the jump's slot is as wide as the widest of CHECK_JUMPS", () => {
+test("MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and no slot keeps room for a jump an item lacks (F11)", () => {
   const line = functionIn("client/sb-messages-screen.tsx", "CheckLine");
   const openIn = nodesIn(line)
     .filter(
       (n): n is ts.CallExpression => ts.isCallExpression(n) && printed(n.expression) === "CONNECTION_TEXTS.openIn",
     )
     .map((call) => call.arguments.map(printed).join(", "));
-  assert.deepEqual(openIn.sort(), ["tab", "target"]);
+  assert.deepEqual(openIn, ["target"]);
   assert.deepEqual(initializers(line, "target").map(printed), ["item.jump"]);
   assert.ok(
     nodesIn(line).some((n) => ts.isCallExpression(n) && printed(n) === "onJump(target)"),
     "the press goes to the item's tab",
   );
-  // The slot's sizers are one per jump of CHECK_JUMPS, all of them, handed to the slot as they are.
+  // The jump is the row's end as it is: the pill stands at the right edge when an item has no jump.
+  assert.deepEqual(jsxIn(line, "WordSlot"), []);
   assert.deepEqual(
-    initializers(line, "sizers").map((e) => (ts.isCallExpression(e) ? printed(e.expression) : printed(e))),
-    ["CHECK_JUMPS.map"],
-  );
-  assert.deepEqual(
-    jsxIn(line, "WordSlot").map((e) => e.attributes.get("sizers")),
-    ["sizers"],
+    jsxIn(line, "LineRow").map((e) => e.attributes.get("end")),
+    ["jump"],
   );
   // No tab is named in the line or where the screen hands it its press: the item says where.
   assert.deepEqual(

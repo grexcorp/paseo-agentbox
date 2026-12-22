@@ -269,8 +269,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
           header={section.key === "projects" && !compact ? <ColumnHeader columns={view.columns} look={look} /> : null}
           look={look}
           onJump={jump}
-        >
-          {section.rows.map((row) =>
+          cards={section.rows.map((row) =>
             row.kind === "project" ? (
               <ProjectLine
                 key={row.id}
@@ -283,7 +282,11 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 onToggle={() => setState((s) => toggleProject(s, row.id))}
                 onJump={jump}
               />
-            ) : row.kind === "pick" ? (
+            ) : null,
+          )}
+        >
+          {section.rows.map((row) =>
+            row.kind === "pick" ? (
               <PickLine
                 key={row.id}
                 row={row}
@@ -291,9 +294,9 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 look={look}
                 onPress={() => setState((s) => showProject(s, row.id))}
               />
-            ) : (
+            ) : row.kind === "route" ? (
               <RouteLine key={row.id} row={row} refs={refs} look={look} onChange={change} />
-            ),
+            ) : null,
           )}
         </ListSection>
       ))}
@@ -363,7 +366,7 @@ function RemovedCard({
   );
 }
 
-/** "Change…", read with the project it changes. */
+/** "Change…", read with the project it changes: the last line of a project's More, and a route's or removed project's row. */
 function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginTheme; onPress(): void }) {
   return (
     <Button
@@ -372,17 +375,6 @@ function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginT
       onPress={onPress}
       theme={theme}
     />
-  );
-}
-
-/** "Change…" below a project's More panel, at its right end. */
-function ChangeLine({ title, card, look, onPress }: { title: string; card: CardShape; look: Look; onPress(): void }) {
-  return (
-    <View
-      style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: card.paddingX, paddingVertical: 6 }}
-    >
-      <ChangeButton title={title} theme={look.theme} onPress={onPress} />
-    </View>
   );
 }
 
@@ -520,18 +512,25 @@ function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
   );
 }
 
-/** A section: its head (an account's mark, the title, the count pill and what follows it), then its rows in one card. */
+/**
+ * A section: its head (an account's mark, the title, the count pill and what follows it), its notice as a card with its
+ * jump, then its rows: by projects each its own card (`cards`), else lines in one card (`children`).
+ */
 function ListSection({
   section,
   header,
   look,
   onJump,
+  cards,
   children,
 }: {
   section: Section;
   header: ReactNode;
   look: Look;
   onJump(jump: Jump): void;
+  /** The projects' own cards, drawn by projects. */
+  cards: ReactNode;
+  /** The lines of the other sections, drawn in one card. */
   children: ReactNode;
 }) {
   const { theme, quiet } = look;
@@ -563,29 +562,17 @@ function ListSection({
         ) : null}
       </View>
       {section.notice !== null ? (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            columnGap: 12,
-            rowGap: 6,
-            paddingHorizontal: 4,
-          }}
-        >
-          <Words theme={theme} size="smallPlus" line="small" style={{ color: quiet, flexShrink: 1 }}>
-            {section.notice.text}
-          </Words>
-          <View style={{ marginLeft: "auto" }}>
+        <AttentionCard theme={theme} lines="strong" tone="neutral">
+          <SettingsRow label={section.notice.text}>
             <JumpButton jump={section.notice.jump} theme={theme} onJump={onJump} />
-          </View>
-        </View>
+          </SettingsRow>
+        </AttentionCard>
       ) : null}
       {section.rows.length > 0 ? (
         <>
           {header}
           {section.key === "projects" ? (
-            <View style={{ gap: PROJECT_CARD.gap }}>{children}</View>
+            <View style={{ gap: PROJECT_CARD.gap }}>{cards}</View>
           ) : (
             <AttentionCard theme={theme} lines="strong" tone="neutral">
               {children}
@@ -757,10 +744,9 @@ function ProjectLine({
           refs={refs}
           look={look}
           onJump={onJump}
+          onChange={onChange === undefined ? undefined : () => onChange(row.id)}
+          title={row.title}
         />
-      ) : null}
-      {more !== null && onChange !== undefined ? (
-        <ChangeLine title={row.title} card={card} look={look} onPress={() => onChange(row.id)} />
       ) : null}
     </View>
   );
@@ -783,6 +769,8 @@ function MoreDetails({
   refs,
   look,
   onJump,
+  onChange,
+  title,
 }: {
   more: MoreView;
   card: CardShape;
@@ -792,6 +780,10 @@ function MoreDetails({
   refs: ProjectRefs;
   look: Look;
   onJump(jump: Jump): void;
+  /** Opens the project's sheet: then the panel's last line is Change…, a line of the card like every other (F12). */
+  onChange?: () => void;
+  /** The project's name, which Change… is read with. */
+  title: string;
 }) {
   const { theme, quiet, scale } = look;
   const open = (target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) });
@@ -856,6 +848,16 @@ function MoreDetails({
               <RoutePill pill={line.pill} align={compact ? "flex-start" : "flex-end"} theme={theme} />
             ),
         })),
+        ...(onChange !== undefined
+          ? [
+              {
+                id: "change",
+                label: CONNECTION_TEXTS.changeFact,
+                value: CONNECTION_TEXTS.sheet.sub,
+                action: <ChangeButton title={title} theme={theme} onPress={onChange} />,
+              },
+            ]
+          : []),
       ]}
     />
   );
@@ -1541,10 +1543,9 @@ function MapCardView({
           refs={refs}
           look={look}
           onJump={onJump}
+          onChange={onChange === undefined ? undefined : () => onChange(card.id)}
+          title={card.title}
         />
-        {onChange !== undefined ? (
-          <ChangeLine title={card.title} card={shape} look={look} onPress={() => onChange(card.id)} />
-        ) : null}
       </View>
     );
   }

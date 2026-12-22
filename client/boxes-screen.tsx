@@ -425,7 +425,7 @@ function ImageLine({ line, theme, onBuild }: { line: ImageLineView; theme: Plugi
   );
 }
 
-/** Saved groups that cannot be read: one quiet sentence, and the one way out: Clear Groups when they are invalid, Reload when their read failed. */
+/** Saved groups that cannot be read: a card with one sentence and the one way out: Clear Groups when they are invalid, Reload when their read failed. */
 function GroupsNotice({
   notice,
   theme,
@@ -438,25 +438,16 @@ function GroupsNotice({
   onReload(): void;
 }) {
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        columnGap: 12,
-        rowGap: 6,
-        paddingHorizontal: 4,
-        marginBottom: 10,
-      }}
-    >
-      <Words theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors), flexShrink: 1 }}>
-        {notice.text}
-      </Words>
-      {"clear" in notice ? (
-        <Button label={notice.clear} onPress={onClear} theme={theme} />
-      ) : (
-        <Button label={notice.reload} onPress={onReload} theme={theme} />
-      )}
+    <View style={{ marginBottom: 10 }}>
+      <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <SettingsRow label={notice.text}>
+          {"clear" in notice ? (
+            <Button label={notice.clear} onPress={onClear} theme={theme} />
+          ) : (
+            <Button label={notice.reload} onPress={onReload} theme={theme} />
+          )}
+        </SettingsRow>
+      </AttentionCard>
     </View>
   );
 }

@@ -122,8 +122,10 @@ export const CONNECTION_TEXTS = {
   route: "Route",
   notWorking: "Not working",
 
-  /** Opens a project's sheet in place (no chevron: it does not leave the tab), below its More panel and on a route's row. */
+  /** Opens a project's sheet in place (no chevron: it does not leave the tab), the last line of its More panel and on a route's row. */
   change: titleCase("Change…"),
+  /** The label of More's last line, whose action is Change…. */
+  changeFact: "Settings",
   changeLabel: (title: string) => `Change ${title}…`,
   /** Projects Paseo no longer lists that still have settings for messages here. */
   removedTitle: "Removed projects",

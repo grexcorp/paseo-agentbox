@@ -904,7 +904,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/sb-messages-reads.ts": ["useMessagesReads"],
     "client/sb-messages-view.ts": [
-      "CHECK_JUMPS",
       "CHECK_PILLS",
       "CHECK_WORDS",
       "CheckItem",

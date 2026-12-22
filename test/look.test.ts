@@ -1711,3 +1711,192 @@ test("L18: no tab draws a page title: no text of the client outside visuals.tsx 
     .map(([file]) => file);
   assert.deepEqual(users, ["client/sb-threads-screen.tsx"]);
 });
+
+/**
+ * Where an action of the client stands outside a card (L22): a `Button` or `OutsideLink` none of whose places is inside
+ * a card (`AttentionCard`, Paseo's `SettingsCard`, a More panel's `Facts`, a `Tile`, or a view framed by
+ * client/edges.ts's `cardEdge` or `openEdge`, such as a project's own card). Its place is followed through
+ * the code, not the text: up its JSX parents; through a const that holds it (`const toggle = <Button …/>`) to each
+ * place the const is read; through the function it stands in to each place that function is drawn or called. One
+ * place no card holds (a function nobody draws, such as a tab's root) is a finding. The blocks that are a line of their
+ * own above the cards (`SummaryLine`) and a dialog (Paseo's `Modal`), a card of its own, end the walk too. Handed to a
+ * component as a prop (or as its children), the action's place is where that component draws the prop.
+ */
+const CARDS = new Set([
+  "visuals.tsx:AttentionCard",
+  "visuals.tsx:Facts",
+  "visuals.tsx:Tile",
+  "visuals.tsx:SummaryLine",
+]);
+const PASEO_CARDS = new Set(["SettingsCard", "Modal"]);
+const FRAMES = new Set(["edges.ts:cardEdge", "edges.ts:openEdge"]);
+
+function looseActions(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const files = program
+    .getSourceFiles()
+    .filter((f) => f.fileName.startsWith(CLIENT + "/") && f.fileName.endsWith(".tsx"));
+  const at = (node: ts.Node) =>
+    `${node.getSourceFile().fileName.slice(CLIENT.length + 1)}:${node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+  const references = new Map<ts.Symbol, ts.Identifier[]>();
+  for (const file of program.getSourceFiles().filter((f) => !f.isDeclarationFile))
+    for (const node of nodesIn(file)) {
+      if (!ts.isIdentifier(node)) continue;
+      const symbol = resolved(checker, checker.getSymbolAtLocation(node));
+      if (symbol === undefined || symbol.declarations?.some((d) => (d as ts.NamedDeclaration).name === node)) continue;
+      references.set(symbol, [...(references.get(symbol) ?? []), node]);
+    }
+  const isCard = (tag: ts.JsxTagNameExpression) => {
+    // A card drawn by hand takes the card's frame (`cardEdge` or `openEdge` of client/edges.ts) in its style.
+    const style = (tag.parent as ts.JsxOpeningLikeElement).attributes.properties.find(
+      (a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === "style",
+    );
+    const framed = (node: ts.Node, depth: number): boolean =>
+      nodesIn(node).some((n) => {
+        const d = resolved(checker, checker.getSymbolAtLocation(ts.isCallExpression(n) ? n.expression : n))
+          ?.declarations?.[0];
+        if (d === undefined) return false;
+        if (ts.isCallExpression(n)) return FRAMES.has(declaredAt(d) ?? "");
+        // A const the style reads (`style={frame}`), with its frame in its value.
+        return (
+          ts.isIdentifier(n) &&
+          depth < 3 &&
+          ts.isVariableDeclaration(d) &&
+          d.initializer !== undefined &&
+          framed(d.initializer, depth + 1)
+        );
+      });
+    if (style !== undefined && framed(style, 0)) return true;
+    const name = tagOf(checker, tag);
+    if (name !== null && CARDS.has(name)) return true;
+    const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
+    const declared = symbol?.declarations?.[0]?.getSourceFile();
+    return declared !== undefined && declared.isDeclarationFile && PASEO_CARDS.has(symbol!.name);
+  };
+  type Place = "card" | "loose" | "edge";
+  /** All places as one: loose if one is, a card if all are (and there is one), else at the edge. */
+  const all = (places: Place[]): Place =>
+    places.length === 0 || places.includes("loose") ? "loose" : places.every((p) => p === "card") ? "card" : "edge";
+  const held = new Map<ts.Node, Map<ts.Node | null, Place>>();
+  /** Every place `name` (a declaration's name) is read, climbed up to `edge`; one read nowhere is loose. */
+  const everyRead = (declaration: ts.Node, name: ts.Identifier, edge: ts.Node | null): Place => {
+    const memo = held.get(declaration) ?? new Map<ts.Node | null, Place>();
+    held.set(declaration, memo);
+    const known = memo.get(edge);
+    if (known !== undefined) return known;
+    memo.set(edge, "card"); // a place that leads back to itself adds nothing
+    const symbol = checker.getSymbolAtLocation(name);
+    const answer = all((symbol === undefined ? [] : (references.get(symbol) ?? [])).map((r) => climb(r, edge)));
+    memo.set(edge, answer);
+    return answer;
+  };
+  /** The prop `prop` as the component drawn by `tag` takes it apart from its first parameter, with that component. */
+  const propOf = (tag: ts.JsxTagNameExpression, prop: string): { binding: ts.BindingElement; fn: ts.Node } | null => {
+    const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
+    const d = symbol?.declarations?.[0];
+    const fn =
+      d !== undefined && ts.isFunctionDeclaration(d)
+        ? d
+        : d !== undefined &&
+            ts.isVariableDeclaration(d) &&
+            d.initializer !== undefined &&
+            ts.isArrowFunction(d.initializer)
+          ? d.initializer
+          : null;
+    const first = fn?.parameters[0]?.name;
+    if (fn === null || first === undefined || !ts.isObjectBindingPattern(first)) return null;
+    const binding = first.elements.find(
+      (b) => ((b.propertyName ?? b.name) as ts.Identifier).text === prop && ts.isIdentifier(b.name),
+    );
+    return binding === undefined ? null : { binding, fn };
+  };
+  /**
+   * Where `node` stands, climbed up to `edge` (a component whose prop it is read as, or null for the whole client):
+   * in a card, loose, or at the edge, where the component's place decides.
+   */
+  const climb = (node: ts.Node, edge: ts.Node | null): Place => {
+    let prop: string | null = null;
+    for (let prev = node, up = node.parent; up !== undefined; prev = up, up = up.parent) {
+      if (up === edge) return "edge";
+      if (ts.isJsxAttribute(up)) prop = up.name.getText();
+      if (ts.isJsxElement(up) && prev !== up.openingElement) prop = "children";
+      if (ts.isJsxElement(up) || ts.isJsxSelfClosingElement(up)) {
+        const tag = ts.isJsxElement(up) ? up.openingElement.tagName : up.tagName;
+        if (isCard(tag)) return "card";
+        // Handed to a component as a prop: where that component draws it, and where this element stands if it
+        // draws it outside a card of its own.
+        const taken = prop === null ? null : propOf(tag, prop);
+        if (taken !== null) {
+          const inside = everyRead(taken.binding, taken.binding.name as ts.Identifier, taken.fn);
+          if (inside !== "edge") return inside;
+        }
+        prop = null;
+      }
+      if (
+        (ts.isVariableDeclaration(up) || ts.isFunctionDeclaration(up)) &&
+        up.name !== undefined &&
+        ts.isIdentifier(up.name)
+      )
+        return everyRead(up, up.name, edge);
+    }
+    return "loose";
+  };
+  const found: string[] = [];
+  for (const file of files)
+    for (const e of jsxIn(file)) {
+      const tag = tagOf(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName);
+      if (
+        (tag === "visuals.tsx:Button" || tag === "visuals.tsx:OutsideLink") &&
+        !file.fileName.endsWith("/visuals.tsx")
+      )
+        if (climb(e.node, null) !== "card") found.push(`${at(e.node)}: ${e.attributes.get("label") ?? "?"}`);
+    }
+  return found;
+}
+
+test("L22: the card check finds an action no card holds, however it reaches its place, and lets one in a card pass", () => {
+  const head =
+    'import { View } from "react-native";\nimport { AttentionCard, Button } from "./visuals";\nimport { cardEdge } from "./edges";\ndeclare const t: any;\n';
+  const go = '<Button label="Go" onPress={() => {}} theme={t} />';
+  const cases: [string, number][] = [
+    [`export const A = () => <AttentionCard theme={t} lines="strong" tone="neutral">${go}</AttentionCard>;`, 0],
+    [`export const A = () => <View>${go}</View>;`, 1],
+    [`export function A() { const b = ${go}; return <View>{b}</View>; }`, 1],
+    [
+      `export function A() { const b = ${go}; return <AttentionCard theme={t} lines="strong" tone="neutral">{b}</AttentionCard>; }`,
+      0,
+    ],
+    [
+      `function Row({ end }: { end: any }) { return <View>{end}</View>; }\nexport const A = () => <AttentionCard theme={t} lines="strong" tone="neutral"><Row end={${go}} /></AttentionCard>;`,
+      0,
+    ],
+    [
+      `function Row({ end }: { end: any }) { return <View>{end}</View>; }\nexport const A = () => <Row end={${go}} />;`,
+      1,
+    ],
+    [
+      `function Card({ children }: { children: any }) { return <AttentionCard theme={t} lines="strong" tone="neutral">{children}</AttentionCard>; }\nexport const A = () => <View><Card>${go}</Card></View>;`,
+      0,
+    ],
+    [
+      `function Soft({ children }: { children: any }) { return <View>{children}</View>; }\nexport const A = () => <AttentionCard theme={t} lines="strong" tone="neutral"><Soft>${go}</Soft></AttentionCard>;\nexport const B = () => <Soft>${go}</Soft>;`,
+      1,
+    ],
+    [`export const A = () => <View style={{ ...cardEdge(t, "strong") }}>${go}</View>;`, 0],
+    [`const frame = { ...cardEdge(t, "strong") };\nexport const A = () => <View style={frame}>${go}</View>;`, 0],
+    [
+      `function Lost() { return ${go}; }\nexport const A = () => <AttentionCard theme={t} lines="strong" tone="neutral"><View /></AttentionCard>;`,
+      1,
+    ],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l22-case-${i}.tsx`), head + body] as const);
+  const all = looseActions(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l22-case-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L22: every action of the client stands in a card", () => {
+  assert.deepEqual(looseActions(clientProgram()), []);
+});

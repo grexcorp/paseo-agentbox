@@ -46,7 +46,6 @@ import {
   type Draft,
 } from "./sb-messages-edits";
 import {
-  CHECK_JUMPS,
   CHECK_PILLS,
   CHECK_WORDS,
   checklist,
@@ -185,10 +184,14 @@ function Messages({ theme }: PluginSurfaceProps) {
           {items.map((item) => (
             <CheckLine key={item.step} item={item} theme={theme} onJump={nav.openTab} />
           ))}
+          <LineRow
+            key="again"
+            label={MESSAGES_TEXTS.readAgain}
+            hint={null}
+            theme={theme}
+            end={<Button label={MESSAGES_TEXTS.checkAgain} onPress={refresh} theme={theme} />}
+          />
         </AttentionCard>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 4 }}>
-          <Button label={MESSAGES_TEXTS.checkAgain} onPress={refresh} theme={theme} />
-        </View>
       </SettingsSection>
       <AttentionCard theme={theme} lines="strong" tone="neutral">
         <LineRow
@@ -391,18 +394,8 @@ function JobCard({
   );
 }
 
-/** One item of the checklist: its label and what to do; at the right its pill and, in a slot every row keeps, its jump. */
+/** One item of the checklist: its label and what to do; at the right its pill and its jump, if it has one, at the edge. */
 function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginTheme; onJump(tab: CheckJump): void }) {
-  const sizers = CHECK_JUMPS.map((tab) => (
-    <Button
-      key={tab}
-      disabled
-      label={CONNECTION_TEXTS.openIn(tab)}
-      icon="ChevronRight"
-      onPress={() => undefined}
-      theme={theme}
-    />
-  ));
   const target = item.jump;
   const jump =
     target === null ? null : (
@@ -419,7 +412,7 @@ function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginThem
       hint={item.hint}
       pill={CHECK_PILLS[item.state]}
       words={CHECK_WORDS}
-      end={<WordSlot sizers={sizers} shown={jump} align="flex-end" />}
+      end={jump}
       theme={theme}
     />
   );
@@ -489,21 +482,23 @@ function Advanced({
   };
   return (
     <View style={{ gap: 14 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <Button
-          label={open ? MESSAGES_TEXTS.less : MESSAGES_TEXTS.advanced}
-          icon={open ? "ChevronUp" : "ChevronDown"}
-          expanded={open}
-          disabled={!view.canClose}
-          onPress={() => setOpen(!open)}
+      <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <LineRow
+          label={MESSAGES_TEXTS.advanced}
+          hint={view.hint}
           theme={theme}
+          end={
+            <Button
+              label={open ? MESSAGES_TEXTS.less : MESSAGES_TEXTS.more}
+              icon={open ? "ChevronUp" : "ChevronDown"}
+              expanded={open}
+              disabled={!view.canClose}
+              onPress={() => setOpen(!open)}
+              theme={theme}
+            />
+          }
         />
-        {view.hint !== null ? (
-          <Words theme={theme} size="small" style={{ color: quietTextColor(theme.colors) }}>
-            {view.hint}
-          </Words>
-        ) : null}
-      </View>
+      </AttentionCard>
       {open ? (
         <>
           {phase.locked !== null ? (
