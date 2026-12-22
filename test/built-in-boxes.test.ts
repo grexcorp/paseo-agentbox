@@ -699,8 +699,14 @@ test("B29: Create Box refuses a project folder Claude names as another box's (`a
       const nested = nestedProject(w, "a/b", "nested");
       assert.equal(transcriptsSlug(dash), transcriptsSlug(nested));
       const [first, second] = dashFirst
-        ? [{ name: "a-b", project: "prj_dash" }, { name: "b", project: "prj_nested" }]
-        : [{ name: "b", project: "prj_nested" }, { name: "a-b", project: "prj_dash" }];
+        ? [
+            { name: "a-b", project: "prj_dash" },
+            { name: "b", project: "prj_nested" },
+          ]
+        : [
+            { name: "b", project: "prj_nested" },
+            { name: "a-b", project: "prj_dash" },
+          ];
       assert.equal((await w.act({ action: "new", ...first })).state, "done", label);
       const link = w.historyLink(dash);
       const target = readlinkSync(link);
@@ -1066,6 +1072,24 @@ test("B29: two boxes of nested project folders created at once: at most one is m
   assert.equal(states.filter((s) => s === "done").length, 1, JSON.stringify(states));
   const runs = w.podmanRuns().filter((argv) => argv[0] === "run");
   assert.equal(runs.length, 1, JSON.stringify(runs));
+});
+
+test("B29: two boxes of project folders Claude names alike, created at once: at most one is made, and it alone has the history link", async () => {
+  const w = world();
+  const dash = nestedProject(w, "a-b", "dash");
+  nestedProject(w, "a/b", "nested");
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  assert.deepEqual(w.actions.start({ action: "new", name: "a-b", project: "prj_dash" }, list), { ok: true });
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_nested" }, list), { ok: true });
+  await w.actions.settled();
+  const jobs = ["a-b", "b"].map((name) => w.actions.list().find((j) => j.name === name));
+  const made = jobs.filter((j) => j?.state === "done").map((j) => j?.name ?? "");
+  assert.equal(made.length, 1, `${JSON.stringify(jobs)} ${w.logs.join(" | ")}`);
+  assert.deepEqual(
+    jobs.filter((j) => j?.state !== "done").map((j) => [j?.state, j?.reason]),
+    [["failed", SHARED_HISTORY_NAME]],
+  );
+  assert.ok(readlinkSync(w.historyLink(dash)).startsWith(`${w.boxHome(made[0] ?? "")}/`));
 });
 
 /** The folders each box of `names` mounts writable, from its record. */

@@ -18,4 +18,5 @@ into another box's home; *Create Box* refuses such a folder.
 
 - B29 (`test/box-ownership.test.ts`): random orders of *Create Box*, *Delete Box* with and without data and starts,
   for project folders of one name or one chat history name; no project gets another's home, history link or port.
-- B29 and LW3 (`test/built-in-boxes.test.ts`, `test/launch-wrap.test.ts`): the instances.
+- B29 and LW3 (`test/built-in-boxes.test.ts`, `test/launch-wrap.test.ts`): the instances. They stay, as they check
+  what the class test does not: the job's fixed reason, that Podman ran nothing, box mode, and two creations at once.

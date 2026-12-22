@@ -534,7 +534,8 @@ the kept home and port come back only to their own project, never to another pro
 name. The start makes the same comparison (`BuiltInBoxes.ofProject`, the one module that hands out a box's kept
 state, as a type only it makes; LW3). A project folder Claude gives the chat history name of a folder another box's
 record names (`/code/a-b` and `/code/a/b`, both `-code-a-b`), or whose history link points into another box's home,
-ends the job `failed` as `chat history name of another box's project` with nothing run, made or changed; no history
+ends the job `failed` as `chat history name of another box's project` with nothing run, made or changed (checked
+again on the chain that writes records, so two creations at once never both take the name); no history
 link is made where another box's project has its name, at *Set Up Again* and for a worktree either (a log line).
 Then, in this order: exactly `image exists <image>` (a missing image ends the
 job `refused` before any owner changes), a preview port of 47100 to 47199 (the
@@ -654,7 +655,8 @@ Again* runs it from the own image its build made.
   mode", "B29: the kept home comes back to its own
   project also when its record names the folder through a link", "B29: Create Box refuses a project folder Claude
   names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was
-  deleted without data, and also in box mode" (`test/built-in-boxes.test.ts`)
+  deleted without data, and also in box mode", "B29: two boxes of project folders Claude names alike, created at
+  once: at most one is made, and it alone has the history link" (`test/built-in-boxes.test.ts`)
 - "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
   folder of the same name has", and over the class: "B29: in any order of Create Box, Delete Box with or without data
   and starts, for project folders of one name or one chat history name, no project gets another's home, history link

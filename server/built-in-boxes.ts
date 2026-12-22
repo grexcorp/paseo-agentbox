@@ -222,6 +222,12 @@ export const failedRun = (run: RunResult & { ok: false }): Failed => ({
   failure: run.kind,
   reason: run.reason,
 });
+/** *Create Box* for a project folder whose chat history name another box's project has (`historyFree`). */
+const historyTaken: Failed = {
+  kind: "failed",
+  failure: "sharedHistoryName",
+  reason: outside("another box's project folder has the project folder's chat history name"),
+};
 const noFolder = (why: string): Failed => ({ kind: "failed", failure: "noProjectFolder", reason: outside(why) });
 
 /** How an image build that did not end done ends *Set Up Again*: its fixed reason as the job's. */
@@ -599,12 +605,7 @@ export class BuiltInBoxes {
     const own = await this.ofProject(name, project);
     if ("notThis" in own) return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
     // Nor does one project's chat history become another box's: Claude names some folders alike (B29).
-    if (project !== null && !(await this.historyFree(name, project)))
-      return {
-        kind: "failed",
-        failure: "sharedHistoryName",
-        reason: outside("another box's project folder has the project folder's chat history name"),
-      };
+    if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
     // The profile first: without it nothing is run, no box made (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
@@ -1024,7 +1025,8 @@ export class BuiltInBoxes {
   /**
    * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
    * into its record with the project folder and the worktrees folder it mounts (`claim`). Fails when the project
-   * folder meets another box's, when all ports are taken or the record cannot be written.
+   * folder meets another box's or another box's project has its chat history name (`historyFree`), when all ports are
+   * taken or the record cannot be written.
    */
   private async port(
     box: ProjectBox,
@@ -1034,6 +1036,8 @@ export class BuiltInBoxes {
     const own = box.record;
     const full: Failed = { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };
     const chosen = this.claim(name, project, found, async (worktrees) => {
+      // Checked once more on the one chain that writes records: two creations at once never both take the name.
+      if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
       const used = new Set<number>();
       for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
         if (other === name) continue;
