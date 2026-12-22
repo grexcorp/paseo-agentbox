@@ -240,12 +240,13 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
 The plugin's text is drawn in Paseo's own sizes and follows Paseo's Interface size (Settings > Appearance), as Paseo's
 own does: one type scale (`typeScale` in `client/type-scale.ts`) reads Paseo's sizes from the theme (`theme.fontSize`,
 which Paseo before 0.21 does not give): small text is Paseo's `sm` (12 at 14), a row's text `base` (14), a tab's title
-and a tile's number `4xl` (26, Paseo's own titles), a command to copy `code` (12, which follows Paseo's Code size).
+and a tile's number `4xl` (26, Paseo's own titles), a command to copy `code` (12, which follows Paseo's Code size
+alone, 9 to 22, not the Interface size, with a line height of 1.5 times it, Paseo's own factor).
 Its base, kept within Paseo's range (10 to 21), scales the rest by it over 14, each rounded as Paseo rounds its own
 (`Math.round(X * base / 14)`): the line heights (small 18, base 20, title and number 32), which Paseo hands plugins
 not, the letter of an account's mark (10, sized to its mark as Paseo sizes a project icon's letter), and `px` of any
 other size. A size Paseo does not give, or gives as no positive number, is Paseo's default at that base; a size
-beyond Paseo's range of it is kept at its end. Without sizes every size is the one at 14.
+beyond Paseo's range of it is kept at its end. Without sizes every size is the one at 14 (the code's 12/18).
 Every `fontSize` and `lineHeight` in `client/` comes from the scale, never a number or one of the old fixed sizes
 (`SMALL`, `BASE`, `TITLE`, `NUMBER` and their line heights, gone from `client/visuals.tsx`); a number stands only as the
 one argument of the scale's `px`, and a `fontSize` never holds `px`: a text size is one of Paseo's, named by the scale.
@@ -272,8 +273,9 @@ hairlines and card radii stay.
 - In `test/type-scale.test.ts`: "L10: without Paseo's sizes, or with sizes it cannot read, every size is Paseo's default
   on the web", "L10: at Paseo's default Interface size on the web (base 14) every text size is Paseo's own: sm, base,
   4xl, code", "L10: for every Interface size Paseo offers (base 10 to 21), every text size is Paseo's own and every other
-  size Paseo's rounding of its default", "L10: the scale reads each of Paseo's sizes: a Code size of its own is taken,
-  one size it cannot read is its default at the base", "L10: an Interface size outside Paseo's range clamps to its end,
+  size Paseo's rounding of its default", "L10: the scale reads each of Paseo's sizes: one it cannot read is its default
+  at the base, the code's Paseo's default", "L10: code follows Paseo's Code size (9 to 22) apart from the Interface
+  size, its line height grown with it, never below its size", "L10: an Interface size outside Paseo's range clamps to its end,
   and so does each of Paseo's sizes", "L10: at every Interface size Paseo offers, a text's named size and line are the
   scale's, a text without a line has no line height, and code is in the code font", "L10: at every Interface size Paseo offers, a text field's height and the
   search field's grow with its text, at the scale's base size", "L10: a text field's style keeps the scale's text size

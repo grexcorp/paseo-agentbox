@@ -15,9 +15,16 @@ export const UI_BASE = { min: 10, max: 21 } as const;
 /**
  * The sizes of Paseo's theme (`theme.fontSize`) the plugin draws its text in, at `TYPE_BASE`, as Paseo's own theme
  * gives them there: `sm` for small text, `base` for a row's text, `4xl` for a tab's title and a tile's number (Paseo's
- * own titles), `code` for a command to copy. No other text size stands in `client/` but `markLetter`.
+ * own titles). No other text size stands in `client/` but `code` and `markLetter`.
  */
-const PASEO_SIZES = { sm: 12, base: 14, "4xl": 26, code: 12 } as const;
+const PASEO_SIZES = { sm: 12, base: 14, "4xl": 26 } as const;
+
+/**
+ * Paseo's code size (`theme.fontSize.code`), for a command to copy: it follows Paseo's Code size (Settings >
+ * Appearance) alone, not its Interface size: 12 by default, 9 to 22 (Paseo's `MIN_CODE_FONT_SIZE` and
+ * `MAX_CODE_FONT_SIZE`). Its line height is Paseo's line height factor (1.5) of it.
+ */
+const CODE = { size: 12, min: 9, max: 22, line: 1.5 } as const;
 
 /**
  * The plugin's own sizes, where Paseo hands plugins none: the line heights (Paseo's theme gives plugins none), and the
@@ -42,27 +49,27 @@ export interface TypeScale {
   /** A big number that leads a tile: Paseo's `4xl`. */
   readonly number: number;
   readonly numberLine: number;
-  /** A command to copy: Paseo's `code`, which follows its Code size (Settings > Appearance). */
+  /** A command to copy: Paseo's `code`, which follows its Code size alone (`CODE`), and its line height. */
   readonly code: number;
+  readonly codeLine: number;
   /** The letter in an account's mark, sized to the mark. */
   readonly markLetter: number;
   /** A size written for `TYPE_BASE` (a pixel size that holds text, a line height), at this Interface size. */
   readonly px: (n: number) => number;
 }
 
-/** A size of Paseo's theme as given, when it is a positive number, kept within what `UI_BASE` makes of its default. */
-function given(fontSize: PluginFontSizes | undefined, key: keyof typeof PASEO_SIZES, fallback: number): number {
-  const value: unknown = fontSize?.[key];
+/** A size of Paseo's theme as given, when it is a positive number, kept within `min` to `max`; else `fallback`. */
+function given(value: unknown, fallback: number, min: number, max: number): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
-  const at = (base: number) => Math.round((PASEO_SIZES[key] * base) / TYPE_BASE);
-  return Math.min(Math.max(value, at(UI_BASE.min)), at(UI_BASE.max));
+  return Math.min(Math.max(value, min), max);
 }
 
 /**
  * The sizes at Paseo's Interface size (`theme.fontSize`, which Paseo before 0.21 does not give): each text size is
  * Paseo's own (`sm`, `base`, `4xl`, `code`); the base over `TYPE_BASE`, kept within `UI_BASE`, scales the rest, each
  * rounded as Paseo rounds its own (`Math.round(X * uiBase / 14)`). A size Paseo does not give, or gives as no positive
- * number, is Paseo's default at that base; a size beyond Paseo's range is kept at its end.
+ * number, is Paseo's default at that base (the code's at any base, `CODE`); a size beyond Paseo's range is kept at its
+ * end.
  */
 export function typeScale(fontSize: PluginFontSizes | undefined): TypeScale {
   const read = fontSize?.base;
@@ -71,7 +78,12 @@ export function typeScale(fontSize: PluginFontSizes | undefined): TypeScale {
       ? Math.min(Math.max(read, UI_BASE.min), UI_BASE.max)
       : TYPE_BASE;
   const px = (n: number) => Math.round((n * base) / TYPE_BASE);
-  const paseo = (key: keyof typeof PASEO_SIZES) => given(fontSize, key, px(PASEO_SIZES[key]));
+  const at = (n: number, uiBase: number) => Math.round((n * uiBase) / TYPE_BASE);
+  const paseo = (key: keyof typeof PASEO_SIZES) => {
+    const size = PASEO_SIZES[key];
+    return given(fontSize?.[key], px(size), at(size, UI_BASE.min), at(size, UI_BASE.max));
+  };
+  const code = given(fontSize?.code, CODE.size, CODE.min, CODE.max);
   const big = paseo("4xl");
   return {
     factor: base / TYPE_BASE,
@@ -83,7 +95,8 @@ export function typeScale(fontSize: PluginFontSizes | undefined): TypeScale {
     titleLine: px(OWN.bigLine),
     number: big,
     numberLine: px(OWN.bigLine),
-    code: paseo("code"),
+    code,
+    codeLine: Math.round(code * CODE.line),
     markLetter: px(OWN.markLetter),
     px,
   };
@@ -93,13 +106,14 @@ export function typeScale(fontSize: PluginFontSizes | undefined): TypeScale {
 export type TextSize = "small" | "base" | "title" | "number" | "code";
 
 /** The scale's line heights a text names. */
-export type TextLine = "small" | "base" | "title" | "number";
+export type TextLine = "small" | "base" | "title" | "number" | "code";
 
 const LINES: Readonly<Record<TextLine, (scale: TypeScale) => number>> = {
   small: (scale) => scale.smallLine,
   base: (scale) => scale.baseLine,
   title: (scale) => scale.titleLine,
   number: (scale) => scale.numberLine,
+  code: (scale) => scale.codeLine,
 };
 
 /**

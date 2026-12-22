@@ -77,7 +77,7 @@ black and white keeps the theme's fill, so a danger button stays red.
 
 ### T4
 
-Every colour of the plugin comes from Paseo's theme (`theme.colors`), mixed in `client/colors.ts`, but three of its own,
+Every colour of the plugin comes from Paseo's theme (`theme.colors`), mixed in `client/colors.ts`, but these of its own,
 each written there once with its reason, because Paseo hands plugins no such colour: the six colours of the Claude
 accounts' marks for a light and a dark theme with their letters (`MARKS`, `MARK_LETTERS`: Paseo's theme has one accent
 and three status colours, and a status colour on a mark would say a state it does not have), and the white thumb of a

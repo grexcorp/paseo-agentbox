@@ -522,7 +522,7 @@ function Sentence({ theme }: { theme: PluginTheme }) {
         paddingVertical: 8,
       }}
     >
-      <Words theme={theme} size="code" line="small" selectable style={{ color: theme.colors.foreground }}>
+      <Words theme={theme} size="code" line="code" selectable style={{ color: theme.colors.foreground }}>
         {RUNS_TEXTS.sentence}
       </Words>
     </View>

@@ -29,6 +29,7 @@ const AT_DEFAULT = {
   number: 26,
   numberLine: 32,
   code: 12,
+  codeLine: 18,
   markLetter: 10,
 } as const;
 type Named = keyof typeof AT_DEFAULT;
@@ -38,11 +39,14 @@ const NAMES = Object.keys(AT_DEFAULT) as Named[];
 const FROM_PASEO = { small: "sm", base: "base", title: "4xl", number: "4xl", code: "code" } as const;
 const OWN: readonly Named[] = ["smallLine", "baseLine", "titleLine", "numberLine", "markLetter"];
 
-/** Paseo's sizes at an Interface size: each of its defaults scaled by `Math.round(X * uiBase / 14)`. */
-function paseoSizes(uiBase: number): PluginFontSizes {
+/**
+ * Paseo's sizes at an Interface size: each of its defaults scaled by `Math.round(X * uiBase / 14)`, but the code's,
+ * which follows Paseo's Code size alone (9 to 22, 12 by default).
+ */
+function paseoSizes(uiBase: number, code = PASEO_DEFAULT.code): PluginFontSizes {
   const at = (x: number) => Math.round((x * uiBase) / 14);
   return Object.fromEntries(
-    Object.entries(PASEO_DEFAULT).map(([key, size]) => [key, at(size)]),
+    Object.entries(PASEO_DEFAULT).map(([key, size]) => [key, key === "code" ? code : at(size)]),
   ) as unknown as PluginFontSizes;
 }
 
@@ -83,6 +87,7 @@ test("L10: for every Interface size Paseo offers (base 10 to 21), every text siz
     assert.equal(scale.factor, base / 14, String(base));
     for (const [name, key] of Object.entries(FROM_PASEO))
       assert.equal(scale[name as Named], sizes[key], `${base} ${name}`);
+    assert.equal(scale.codeLine, 18, String(base));
     for (const name of OWN) assert.equal(scale[name], Math.round((AT_DEFAULT[name] * base) / 14), `${base} ${name}`);
     for (let n = 0; n <= 400; n++) assert.equal(scale.px(n), Math.round((n * base) / 14), `${base} px(${n})`);
   }
@@ -96,20 +101,39 @@ test("L10: for every Interface size Paseo offers (base 10 to 21), every text siz
     titleLine: 34,
     number: 28,
     numberLine: 34,
-    code: 13,
+    code: 12,
+    codeLine: 18,
     markLetter: 11,
   });
 });
 
-test("L10: the scale reads each of Paseo's sizes: a Code size of its own is taken, one size it cannot read is its default at the base", () => {
-  // Paseo scales its code by the Code size, apart from the Interface size.
-  assert.equal(typeScale({ ...paseoSizes(14), code: 15 }).code, 15);
+test("L10: the scale reads each of Paseo's sizes: one it cannot read is its default at the base, the code's Paseo's default", () => {
   assert.equal(typeScale({ ...paseoSizes(14), "4xl": 28 }).title, 28);
   for (const bad of [Number.NaN, 0, -1, "12", null]) {
     const at18 = paseoSizes(18);
     const scale = typeScale({ ...at18, sm: bad as unknown as number, code: bad as unknown as number });
-    assert.deepEqual([scale.small, scale.code, scale.base], [at18.sm, at18.code, 18], String(bad));
+    // The code follows the Code size alone, so without one it is Paseo's default, not grown with the Interface size.
+    assert.deepEqual([scale.small, scale.code, scale.codeLine, scale.base], [at18.sm, 12, 18, 18], String(bad));
   }
+});
+
+test("L10: code follows Paseo's Code size (9 to 22) apart from the Interface size, its line height grown with it, never below its size", () => {
+  for (let base = UI_BASE.min; base <= UI_BASE.max; base++)
+    for (let code = 9; code <= 22; code++) {
+      const scale = typeScale(paseoSizes(base, code));
+      const text = textOf("code", "code", scale, "web");
+      assert.deepEqual(
+        text,
+        { fontSize: code, lineHeight: Math.round(code * 1.5), fontFamily: codeFont("web") },
+        `${base} ${code}`,
+      );
+      assert.ok(text.lineHeight! >= text.fontSize, `${base} ${code}`);
+    }
+  // A Code size beyond Paseo's range is kept at its end.
+  assert.deepEqual(
+    [0.5, 8, 23, 1e6].map((code) => typeScale(paseoSizes(14, code)).code),
+    [9, 9, 22, 22],
+  );
 });
 
 test("L10: an Interface size outside Paseo's range clamps to its end, and so does each of Paseo's sizes", () => {
@@ -119,8 +143,8 @@ test("L10: an Interface size outside Paseo's range clamps to its end, and so doe
   for (const base of [22, 40, 1e6])
     assert.deepEqual([at(base).factor, named(at(base))], [21 / 14, named(at(21))], String(base));
   // One size beyond what Paseo's range makes of it is kept at that end, at any base.
-  const big = typeScale({ ...paseoSizes(14), sm: 1e6, "4xl": 1, code: 0.5 });
-  assert.deepEqual([big.small, big.title, big.code], [18, 19, 9]);
+  const big = typeScale({ ...paseoSizes(14), sm: 1e6, "4xl": 1 });
+  assert.deepEqual([big.small, big.title], [18, 19]);
 });
 
 test("L10: at every Interface size Paseo offers, a text's named size and line are the scale's, a text without a line has no line height, and code is in the code font", () => {
@@ -141,8 +165,8 @@ test("L10: at every Interface size Paseo offers, a text's named size and line ar
     }
     for (const os of ["web", "ios", "android"])
       assert.deepEqual(
-        textOf("code", "small", scale, os),
-        { fontSize: scale.code, lineHeight: scale.smallLine, fontFamily: codeFont(os) },
+        textOf("code", "code", scale, os),
+        { fontSize: scale.code, lineHeight: scale.codeLine, fontFamily: codeFont(os) },
         `${base} code ${os}`,
       );
   }
