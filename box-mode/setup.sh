@@ -30,13 +30,13 @@ main() {
 
   here=$(dirname "$(readlink -f "$0")")
   plugin=$(dirname "$here")
-  # What goes into LIB: box-mode/ whole and these two files of the plugin's (paths in it). setup runs and reads from
+  # What goes into LIB: box-mode/ whole and these files of the plugin's (paths in it). setup runs and reads from
   # there too (checks.sh, setup-config.mjs, apply-patch.mjs, the unit templates and every other file), as the host user,
-  # and the starter trusts the copies later: every file and folder of them, the plugin's folder and the folders the two
+  # and the starter trusts the copies later: every file and folder of them, the plugin's folder and the folders the
   # files lie in must be no one's but root's or the host user's to change, and none a link (a copy would lead out of
   # LIB), before setup reads one. The copy step below copies this same set, so nothing is checked by a list by hand.
   # After `on` the plugin's own folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
-  lib_files="server/program-check.ts shared/preview-base.ts"
+  lib_files="server/program-check.ts shared/preview-base.ts shared/paseo-config.mjs"
   open=$(find "$here" \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit 2>/dev/null) || open=
   [ -n "$open" ] || find "$here" >/dev/null 2>&1 || {
     printf '%s\n' "Box mode setup: cannot read all of $here; nothing was changed." >&2

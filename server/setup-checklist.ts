@@ -21,6 +21,7 @@ import { failure, logLine, outside, type LogText } from "./log-text";
 import { SetupReader, type SetupReaderOptions } from "./setup-facts";
 import { VaultUnavailableError } from "./sessions";
 import { RpcError, type PaseoCalls } from "./stop";
+import type { AgentToolsConfig } from "../shared/paseo-config.mjs";
 
 /*
  * The setup checklist (S5, "Setup checklist"): the one module that reads, judges and caches the host's setup, with
@@ -65,10 +66,7 @@ export interface PodmanInfo {
 }
 
 /** Paseo's agent tools as its settings have them: the global switch off, and the providers with their own off. */
-export interface AgentToolsConfig {
-  globalOff: boolean;
-  providersOff: readonly string[];
-}
+export type { AgentToolsConfig };
 
 /** The kernel and util-linux as box mode needs them (box-mode/checks.sh, `kernel_ready`). */
 export interface KernelFacts {

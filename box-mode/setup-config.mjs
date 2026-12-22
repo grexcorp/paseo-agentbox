@@ -11,7 +11,7 @@
 //
 // on: box mode runs only Claude and Codex (BOX_MODE_PROVIDERS in providers.mjs): claude and codex, or those of them
 // --provider names, get the guard <file> (no-host-start, its copy in LIB) before the command they run: their own, else
-// Paseo's default (`DEFAULT_COMMANDS`). Every other provider is turned off (`enabled: false`, the rest of its entry
+// Paseo's default (`DEFAULT_COMMANDS` of shared/paseo-config.mjs, which reads Paseo's config for this file). Every other provider is turned off (`enabled: false`, the rest of its entry
 // kept): each Paseo brings itself (`PASEO_PROVIDERS`), each config.json names (its own, one that extends another) and
 // one of claude and codex --provider leaves out. Paseo runs a provider's command without any plugin hook to list a
 // draft agent's slash commands or controls, to read its models and to check its version, and the guard then runs it in
@@ -30,15 +30,20 @@
 // changes nothing.
 // Every refusal prints one sentence on stderr and exits 78, before anything changed.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
-import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS, fitsOverride } from "./providers.mjs";
+import { basename, join, resolve } from "node:path";
+import {
+  fitsOverride,
+  guardedEntry,
+  offEntry,
+  parseConfig,
+  providerCommand,
+  providerEntries,
+  providersToChange,
+  worktreesRoot,
+} from "../shared/paseo-config.mjs";
+import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "./providers.mjs";
 
 const TOOLS = ["start_workspace_script", "create_workspace"];
-/**
- * The command Paseo 0.21.6 runs for claude and codex when the config names none (`defaultBinary` of its provider in
- * `@getpaseo/server`); setup puts the guard before it.
- */
-const DEFAULT_COMMANDS = { claude: ["claude"], codex: ["codex"] };
 const CREDENTIAL_KEYS = ["clientIdFile", "clientSecretFile", "caFile"];
 /** The plugin's settings document (Paseo's PluginSettingsStore: plugin-settings/<plugin id>/<settings id>.json). */
 const SETTINGS = join("plugin-settings", "agentbox", "vault.json");
@@ -72,15 +77,16 @@ function parse(argv) {
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** A JSON object's file, read as Paseo reads its config (`parseConfig`); `missing` when there is none. */
 function readObject(path, missing) {
   if (!existsSync(path)) return missing;
-  let value;
+  let value = null;
   try {
-    value = JSON.parse(readFileSync(path, "utf8"));
+    value = parseConfig(readFileSync(path, "utf8"));
   } catch {
-    refuse(`${path} is no JSON object`);
+    // Refused below.
   }
-  if (!isObject(value)) refuse(`${path} is no JSON object`);
+  if (value === null) refuse(`${path} is no JSON object`);
   return value;
 }
 
@@ -94,23 +100,6 @@ function writeJson(path, value) {
 }
 
 /**
- * The command claude or codex runs as Paseo reads the config (`agents.providers`): its own (an argv array, or the old
- * form `{ mode: "replace", argv }`, which setup writes as an array), else Paseo's default, without a command and for
- * the old forms `{ mode: "default" }` and `{ mode: "append" }` (Paseo's `migrateProviderSettings` keeps no command of
- * either). Undefined for any other form, which `read` refuses: put before Paseo's default, the command would be lost.
- */
-function commandOf(providers, id) {
-  const provider = isObject(providers[id]) ? providers[id] : undefined;
-  if (provider === undefined || !Object.hasOwn(provider, "command")) return DEFAULT_COMMANDS[id];
-  const { command } = provider;
-  if (Array.isArray(command)) return command;
-  if (!isObject(command)) return undefined;
-  if (command.mode === "replace") return Array.isArray(command.argv) ? command.argv : undefined;
-  if (command.mode === "default" || command.mode === "append") return DEFAULT_COMMANDS[id];
-  return undefined;
-}
-
-/**
  * What `on` reads: the config, the settings, each credential file outside PASEO_HOME and each provider's command,
  * refused before any change.
  */
@@ -118,10 +107,12 @@ function read(given) {
   const configPath = join(given.home, "config.json");
   const settingsPath = join(given.home, SETTINGS);
   const config = readObject(configPath, {});
-  const providers = isObject(config.agents) && isObject(config.agents.providers) ? config.agents.providers : {};
+  const providers = providerEntries(config);
   const commands = {};
   for (const id of given.providers) {
-    const command = commandOf(providers, id);
+    // Paseo's own command of claude or codex, or its default (`providerCommand`); an entry of a form Paseo does not
+    // read is refused: put before Paseo's default, its command would be lost.
+    const command = providerCommand(providers, id)?.argv;
     if (command === undefined || command.length === 0 || command.some((word) => typeof word !== "string"))
       refuse(
         `the provider ${id} names a command setup cannot read; set agents.providers.${id}.command in Paseo's config to a list of words`,
@@ -157,25 +148,14 @@ function on(given) {
 
   // What it copied: the mark that `on` ran.
   const state = { credentials: [] };
-  if (!isObject(config.agents)) config.agents = {};
-  if (!isObject(config.agents.providers)) config.agents.providers = {};
-  for (const id of given.providers) {
-    const provider = isObject(config.agents.providers[id]) ? config.agents.providers[id] : {};
-    const tools = isObject(provider.paseoTools) ? { ...provider.paseoTools } : {};
-    const disabled = Array.isArray(tools.disabledTools) ? tools.disabledTools : [];
-    tools.disabledTools = [...disabled, ...TOOLS.filter((tool) => !disabled.includes(tool))];
-    tools.enabled = false;
-    const command = commands[id][0] === given.guard ? commands[id] : [given.guard, ...commands[id]];
-    config.agents.providers[id] = { ...provider, command, paseoTools: tools };
-  }
+  const providers = providersToChange(config);
+  for (const id of given.providers) providers[id] = guardedEntry(providers[id], commands[id], given.guard, TOOLS);
   // Every other provider off: those Paseo brings, those config.json names, and one of claude and codex not named.
-  for (const id of new Set([...PASEO_PROVIDERS, ...Object.keys(config.agents.providers)])) {
+  for (const id of new Set([...PASEO_PROVIDERS, ...Object.keys(providers)])) {
     if (given.providers.includes(id)) continue;
-    const provider = Object.hasOwn(config.agents.providers, id) ? config.agents.providers[id] : undefined;
-    // Paseo keeps `enabled` only of an entry of the form it takes (providers.mjs, `fitsOverride`); one of another form
-    // keeps only that switch (`off` puts back the whole PASEO_HOME).
-    const off = { ...(isObject(provider) ? provider : {}), enabled: false };
-    config.agents.providers[id] = fitsOverride(off) ? off : { enabled: false };
+    // Paseo keeps `enabled` only of an entry of the form it takes (`fitsOverride`); one of another form keeps only that
+    // switch (`off` puts back the whole PASEO_HOME).
+    providers[id] = offEntry(Object.hasOwn(providers, id) ? providers[id] : undefined);
   }
 
   if (copies.length > 0) {
@@ -193,20 +173,9 @@ function on(given) {
   if (copies.length > 0) writeJson(settingsPath, settings);
 }
 
-/**
- * `worktrees.root` as Paseo resolves it (resolveWorktreesRoot in its config.js): trimmed, `~` the daemon's HOME, which
- * is PASEO_HOME in box mode (paseo-daemon.sh), a relative path below PASEO_HOME. Undefined when the config sets none.
- */
-function worktreesRoot(config, home) {
-  const root =
-    isObject(config.worktrees) && typeof config.worktrees.root === "string" ? config.worktrees.root.trim() : "";
-  if (root === "") return undefined;
-  const expanded = root === "~" ? home : root.startsWith("~/") ? home + root.slice(1) : root;
-  return isAbsolute(expanded) ? resolve(expanded) : resolve(home, expanded);
-}
-
 const given = parse(process.argv.slice(2));
 if (given.how === "check") {
-  const root = worktreesRoot(read(given).config, given.home);
+  // `~` is the daemon's HOME, which is PASEO_HOME in box mode (paseo-daemon.sh).
+  const root = worktreesRoot(read(given).config, { paseoHome: given.home, home: given.home, resolve });
   if (root !== undefined) process.stdout.write(`${root}\n`);
 } else on(given);

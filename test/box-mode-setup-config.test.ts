@@ -143,29 +143,10 @@ test("setup config: a command that starts with the guard already gets no second 
   assert.deepEqual(json(p.config).agents.providers.claude.command, [GUARD, "/opt/claude"]);
 });
 
-test("setup config: claude and codex in Paseo's old command forms default and append get the guard before Paseo's default, as Paseo runs it", () => {
-  const p = place({
-    version: 1,
-    agents: {
-      providers: {
-        claude: { command: { mode: "append", args: ["--verbose"] } },
-        codex: { command: { mode: "default" }, enabled: false },
-      },
-    },
-  });
-  const r = run(p);
-  assert.equal(r.status, 0, r.stderr);
-  const providers = json(p.config).agents.providers;
-  assert.deepEqual(providers.claude.command, [GUARD, "claude"]);
-  assert.deepEqual(providers.codex.command, [GUARD, "codex"]);
-  assert.equal(providers.codex.enabled, false);
-});
-
 test("setup config: a command of claude or codex that is no list of words stops it with its sentence, in check too, before anything changes", () => {
-  // Only a list, `{ mode: "replace", argv: [...] }`, `{ mode: "default" }`, `{ mode: "append" }` and no command are
-  // forms setup reads; any other would be lost without a word (B104's review).
-  const others = ["/opt/claude", { mode: "bogus" }, { mode: "replace", argv: "x" }, { mode: "replace" }, null, 5];
-  for (const command of [[], [1], { mode: "replace", argv: [] }, ...others]) {
+  // A form Paseo's config reader does not read (shared/paseo-config.mjs, `providerCommand`; its forms in
+  // test/paseo-config.test.ts) or a list that is no list of words: either would be lost without a word (B104's review).
+  for (const command of [[], [1], { mode: "replace", argv: [] }, { mode: "bogus" }]) {
     const p = place({ version: 1, agents: { providers: { claude: { command } } } });
     const before = readFileSync(p.config, "utf8");
     const r = run(p);
