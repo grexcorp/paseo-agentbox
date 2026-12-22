@@ -567,10 +567,9 @@ version and the cause in an annotation; a run of this skill on that version then
 - a second file naming `portScript`, a second terminal manager or another run of a worktree command (a misfit of
   `ONLY`): a new place that starts one is a finding (see "Surface and premises"); the patch must close it too before
   box mode runs that version;
-- a misfit of the terminal hook's anchor (its whole file: the imports, its `applyLaunchWrap` from
-  `../utils/launch-wrap.js` among them, one doc comment or none, the whole `withTerminalCreateHook`, where only names
-  may be appended to the hook's call, and the source map line), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function): read the change;
-  only when it starts nothing without the wrap, adapt the anchor;
+- a misfit of the terminal hook's anchor (its whole file, `TERMINAL_HOOK` and `TERMINAL_HOOK_FILE` in
+  `box-mode/apply-patch.mjs`), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function):
+  read the change; only when it starts nothing without the wrap, adapt the anchor;
 - a new hash: diff the patched allocator against the one allowed (`node box-mode/apply-patch.mjs` on a copy of each
   version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line
   to `box-mode/allocator-sha256.txt` by hand. Never add a hash without that diff.

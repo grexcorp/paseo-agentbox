@@ -710,8 +710,9 @@ start.
   "apply-patch: patched, worktree setup and teardown run no paseo.json command without a plugin's wrap, with one they
   do", "apply-patch: a second worker terminal manager or another run of a lifecycle command refuses the patch, nothing
   written", "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written",
-  "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo"
-  in `test/box-mode-apply-patch.test.ts`
+  "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo",
+  "apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing
+  written" in `test/box-mode-apply-patch.test.ts`
 - "starter: a patched Paseo where others may change the patched terminal hook refuses the start, as Paseo's update
   would undo the patch, nothing started" (also the patched worktree commands' folder) in
   `test/box-mode-starter.test.ts`
