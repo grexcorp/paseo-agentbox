@@ -29,10 +29,11 @@ main() {
   umask 022
 
   here=$(dirname "$(readlink -f "$0")")
-  # setup.sh runs as the host user and reads checks.sh, setup-config.mjs and neutral-start.mjs beside it: they and their
-  # folder must be no one's but root's or the host user's to change. After `on` the plugin's own folder lies in
-  # PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
-  for file in "$here" "$here/checks.sh" "$here/setup-config.mjs" "$here/neutral-start.mjs" "$0"; do
+  # setup.sh runs as the host user and reads checks.sh, setup-config.mjs, neutral-start.sh and neutral-start.mjs beside
+  # it: they and their folder must be no one's but root's or the host user's to change. After `on` the plugin's own
+  # folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
+  for file in "$here" "$here/checks.sh" "$here/setup-config.mjs" "$here/neutral-start.sh" "$here/neutral-start.mjs" \
+    "$0"; do
     read -r self_uid self_mode <<STAT
 $(stat -L -c '%u %a' -- "$file")
 STAT
@@ -430,8 +431,8 @@ EOF
   for path in "$here" "$plugin/server/program-check.ts" "$plugin/shared/preview-base.ts"; do
     [ -e "$path" ] || no "$path of the plugin is missing"
   done
-  # neutral-start.mjs builds the plugin's server/own-starter.ts with what it imports from server/ and shared/, and runs it
-  # as you: the plugin's folder, those two and everything in them must be root's or yours alone to change, no link.
+  # neutral-start.sh builds the plugin's server/own-starter.ts with what it imports from server/ and shared/, and runs
+  # it as you: the plugin's folder, those two and everything in them must be root's or yours alone to change, no link.
   for path in "$plugin" "$plugin/server" "$plugin/shared"; do
     alone_to_change "$path" || no "the folder $path of the plugin is not root's or yours alone to change"
   done
@@ -540,7 +541,7 @@ EOF
   # The own starter and the neutral start file `on` writes, built as `on` builds them, with the podman the program check
   # starts (links resolved).
   neutral_podman=$(readlink -f -- "$daemon_podman")
-  "$node" "$here/neutral-start.mjs" check --home "$home" --node "$node" --podman "$neutral_podman" --server "$server"
+  sh "$here/neutral-start.sh" "$node" "$server" check --home "$home" --node "$node" --podman "$neutral_podman"
   worktrees=$("$node" "$here/setup-config.mjs" check --home "$home" \
     $(for id in $providers; do printf ' --provider %s' "$id"; done))
   # Without worktrees.root Paseo makes worktrees in PASEO_HOME, which `off` moves aside: the worktrees, also those made
@@ -682,7 +683,7 @@ EOF
   step="write the plugin's own starter and neutral start file"
   # Before the daemon's first start: box mode's guard runs every start without the plugin's hook through the neutral
   # start file (no-host-start), and Paseo reads its first model list before the plugin writes the file itself.
-  "$node" "$here/neutral-start.mjs" on --home "$home" --node "$node" --podman "$neutral_podman" --server "$server"
+  sh "$here/neutral-start.sh" "$node" "$server" on --home "$home" --node "$node" --podman "$neutral_podman"
 
   step="hand PASEO_HOME to the boxes' user"
   podman unshare chown -R -h "$box_uid:$box_gid" "$home"

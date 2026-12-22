@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 /**
- * The packages setup's neutral-start.mjs looks up from Paseo's server: its esbuild and the modules Paseo hands the
+ * The packages setup's neutral-start.sh looks up from Paseo's server: its esbuild and the modules Paseo hands the
  * plugin at run time, as the devDependency's @getpaseo/server finds them.
  */
 const serverRequire = createRequire(join(ROOT, "node_modules", "@getpaseo", "server", "package.json"));
@@ -36,7 +36,7 @@ export const READ_FILES = [
 
 /**
  * The server package's files the starter and node read: its package.json (exports) and the module it names, and its
- * packages setup's neutral-start.mjs builds the plugin's neutral start file with (links to the devDependency's).
+ * packages setup's neutral-start.sh builds the plugin's neutral start file with (links to the devDependency's).
  */
 export function serverPackage(server: string): void {
   writeFileSync(

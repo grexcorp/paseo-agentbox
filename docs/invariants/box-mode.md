@@ -226,7 +226,7 @@ server of the project's `.claude/settings.json` or `.mcp.json` runs there. The g
 ACP probes) in the neutral box `none`, which holds no project folder, through the neutral start file the plugin writes
 in box mode (`NEUTRAL_START_FILE`); without that file it starts nothing. Box mode's setup writes the file and the own
 starter first, before the daemon's first start, with the plugin's own text (`neutralStartFiles`, built by
-`box-mode/neutral-start.mjs`), so Paseo's first model list finds it; until `none` exists, a start through it waits for
+`box-mode/neutral-start.sh`), so Paseo's first model list finds it; until `none` exists, a start through it waits for
 the plugin's creation of `none` or ends with the own starter's sentence, and never runs on the host. The plugin writes
 the file again and creates `none` at its start in box mode. Behind the hook the own starter takes the guard off, so the
 provider runs in the project's box.

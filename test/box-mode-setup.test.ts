@@ -169,7 +169,7 @@ function setup(m: Machine, args: string[], env: NodeJS.ProcessEnv = {}) {
 
 /**
  * A copy of the plugin's files setup.sh reads at `to`: box-mode/, and server/ and shared/ (the program check and the
- * preview base's rule it copies into LIB, the own starter's module neutral-start.mjs builds with what it imports).
+ * preview base's rule it copies into LIB, the own starter's module neutral-start.sh builds with what it imports).
  */
 function copyPlugin(to: string): string {
   for (const folder of ["box-mode", "server", "shared"])

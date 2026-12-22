@@ -68,7 +68,7 @@ export const HOST_GUARD_FILE = "no-host-start";
 
 /**
  * The neutral start file in the plugin's data folder, written first by box mode's setup before the daemon's first start
- * (`neutralStartFiles`, box-mode/neutral-start.mjs), then by the plugin at its start in box mode
+ * (`neutralStartFiles`, box-mode/neutral-start.sh), then by the plugin at its start in box mode
  * (`OwnStarter.writeNeutralStart`): a shell script that runs the own starter with its arguments for the neutral box
  * (`NO_BOX`), then the command it is given.
  * Box mode's guard runs it for every start Paseo makes without the hook (box-mode/no-host-start, which names the file
@@ -88,9 +88,10 @@ const STARTER_MODE = 0o600;
 
 /**
  * The own starter and the neutral start file as box mode's setup writes them into the plugin's data folder in
- * `home` (PASEO_HOME), before the daemon's first start in box mode: box-mode/neutral-start.mjs builds this module with
- * the esbuild of Paseo's server and writes what this returns, so there is no second copy of either text. The same as
- * `OwnStarter.writeNeutralStart` writes in box mode: the neutral box's wrap with the daemon's Node (`node`), the
+ * `home` (PASEO_HOME), before the daemon's first start in box mode: box-mode/neutral-start.sh builds
+ * box-mode/neutral-start.mjs, which writes what this returns, with this module, with the esbuild of Paseo's server, so
+ * there is no second copy of either text. The same as `OwnStarter.writeNeutralStart` writes in box mode: the neutral
+ * box's wrap with the daemon's Node (`node`), the
  * Podman the daemon's PATH finds (`podman`, links resolved, as the program check starts it), the variables a start
  * without the hook may name (`wrapEnvNames` of none, the daemon's environment holding no badge) and Podman on the host
  * user's service (`--container-host`). The plugin writes both again at its start. Pure.

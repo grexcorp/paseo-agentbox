@@ -1,8 +1,8 @@
-// box-mode/neutral-start.mjs, the step of box mode's setup (box-mode/setup.sh) that writes the plugin's own starter and
+// box-mode/neutral-start.sh, the step of box mode's setup (box-mode/setup.sh) that writes the plugin's own starter and
 // its neutral start file into the plugin's data folder in PASEO_HOME before the daemon's first start in box mode: box
 // mode's guard (box-mode/no-host-start) runs every start without the plugin's hook through that file, and without it
-// ends with 78. The text comes from server/own-starter.ts itself, built with the esbuild of Paseo's server, so setup and
-// plugin write the same.
+// ends with 78. The text comes from server/own-starter.ts itself (neutral-start.mjs, built with the esbuild of Paseo's
+// server), so setup and plugin write the same.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -32,7 +32,7 @@ import {
 import { nodeFolder } from "./box-fixtures";
 
 const ROOT = join(import.meta.dirname, "..");
-const SCRIPT = join(ROOT, "box-mode", "neutral-start.mjs");
+const SCRIPT = join(ROOT, "box-mode", "neutral-start.sh");
 const GUARD = join(ROOT, "box-mode", HOST_GUARD_FILE);
 /** Paseo's server as setup.sh finds it beside Paseo's CLI; here the one the repo installs. */
 const SERVER = join(ROOT, "node_modules", "@getpaseo", "server");
@@ -57,8 +57,10 @@ function place(): Place {
 
 function run(p: Place, how: "on" | "check", over: { server?: string; node?: string } = {}) {
   const args = [how, "--home", p.home, "--node", over.node ?? process.execPath, "--podman", p.podman];
-  args.push("--server", over.server ?? SERVER);
-  return spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", timeout: 60_000 });
+  return spawnSync("sh", [SCRIPT, process.execPath, over.server ?? SERVER, ...args], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
 }
 
 const mode = (path: string) => statSync(path).mode & 0o777;

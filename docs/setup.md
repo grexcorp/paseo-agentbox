@@ -814,12 +814,13 @@ aside.
    `PASEO_HOME` already stays where it is);
 8. writes the plugin's own starter (`own-starter.mjs`) and its neutral start file (`neutral-start.sh`) into the
    plugin's data folder `PASEO_HOME/plugin-data/agentbox` (mode 0600, the folder 0700), with the daemon's `node` and
-   the `podman` its `PATH` finds (`box-mode/neutral-start.mjs`; the text is the plugin's own, `server/own-starter.ts`
-   built with the esbuild of Paseo's server). Box mode's guard runs every start without the plugin's hook through that
-   file and starts nothing without it, and Paseo reads its first model list before the plugin is up; the plugin writes
-   both again at its start. Until the plugin has created the neutral box `none` (at its start), a start through the
-   file waits while the plugin's creation of `none` runs, and otherwise ends with the own starter's sentence that the
-   box could not start; it never starts anything on the host. Then Paseo's next look at the providers finds them;
+   the `podman` its `PATH` finds (`box-mode/neutral-start.sh`; the text is the plugin's own: it builds
+   `box-mode/neutral-start.mjs` with `server/own-starter.ts` with the esbuild of Paseo's server and runs that). Box
+   mode's guard runs every start without the plugin's hook through that file and starts nothing without it, and Paseo
+   reads its first model list before the plugin is up; the plugin writes both again at its start. Until the plugin has
+   created the neutral box `none` (at its start), a start through the file waits while the plugin's creation of `none`
+   runs, and otherwise ends with the own starter's sentence that the box could not start; it never starts anything on
+   the host. Then Paseo's next look at the providers finds them;
 9. hands `PASEO_HOME` to the boxes' user (`podman unshare chown -R`), these two files with it, as the plugin's own;
    `PASEO_HOME` is also the daemon's `HOME` in box mode, its own;
 10. enables and starts the sockets and the daemon's unit, and waits ten seconds for it to stay up.
