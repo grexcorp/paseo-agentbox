@@ -55,16 +55,16 @@ of which draws one `Facts`.
 
 A tab's summary line is one piece (`SummaryLine`, `client/visuals.tsx`), drawn once by each tab that has one (Boxes,
 Scheduled runs, the threads screen), which says *Refresh* nowhere else: the counts, *Updated …*, then *Refresh* right
-after it as the quiet plain button (14 px, 32 px high at scale 1, no underline), never a text link; the tab's own
-buttons at the line's end (Boxes' groups button and *New Box…*).
+after it as a side button (L13: framed, 14 px, as high as Paseo's `SettingsAction`, no underline), never a text link;
+the tab's own buttons at the line's end (Boxes' groups button and *New Box…*).
 Its words live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
 
 **Test:**
 
 - "L2's check reads code, not text: a rule kept only in a comment and replaced fails it, and so does a summary line
   drawn by hand"
-- "L2: the summary line of Boxes, Scheduled runs and the threads screen: the counts, Updated, then Refresh as the quiet
-  plain button, never a text link; the tab's own buttons at the end"
+- "L2: the summary line of Boxes, Scheduled runs and the threads screen: the counts, Updated, then Refresh as a side
+  button, never a text link; the tab's own buttons at the end"
 
 ### L3
 

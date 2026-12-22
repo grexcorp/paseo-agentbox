@@ -380,7 +380,6 @@ function RemovedCard({
 function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginTheme; onPress(): void }) {
   return (
     <Button
-      kind="plain"
       label={CONNECTION_TEXTS.change}
       accessibilityLabel={CONNECTION_TEXTS.changeLabel(title)}
       onPress={onPress}
@@ -625,7 +624,7 @@ function ListSection({
 }
 
 function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; onJump(jump: Jump): void }) {
-  return <Button kind="plain" label={jump.label} icon="ChevronRight" onPress={() => onJump(jump)} theme={theme} />;
+  return <Button label={jump.label} icon="ChevronRight" onPress={() => onJump(jump)} theme={theme} />;
 }
 
 /**
@@ -711,7 +710,6 @@ function ProjectLine({
   const toggle = (
     <View style={{ width: cols.toggle, alignItems: "flex-end" }}>
       <Button
-        kind="plain"
         label={row.toggle.label}
         icon={row.open ? "ChevronUp" : "ChevronDown"}
         expanded={row.open}
@@ -1217,7 +1215,7 @@ function MapPanel({
         <LegendLine color={routeLineColor("warning", false, theme.colors)} label={map.legend.notWorking} look={look} />
         <View style={{ marginLeft: "auto" }}>
           {map.clear !== null ? (
-            <Button kind="plain" label={map.clear} onPress={onClear} theme={theme} />
+            <Button label={map.clear} onPress={onClear} theme={theme} />
           ) : (
             <Words theme={theme} size="smallPlus" line="small" style={{ color: quiet }}>
               {map.hint}

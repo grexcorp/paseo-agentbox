@@ -57,7 +57,7 @@ further toward the text colour until it reaches its floor; in the themes of 0.20
 
 ### T3
 
-A filled button's label (primary, danger) reads at 4.5:1 or more on its fill in every built-in theme.
+A filled button's label (main, delete) reads at 4.5:1 or more on its fill in every built-in theme.
 The label is the theme's; where it does not read on the theme's fill (white on the orange accent of Paseo's Claude
 theme, 3.12:1), the fill moves toward black or white, whichever the label stands out from more, only as far as it takes
 (`filled` in `client/colors.ts`); a fill on which the label already reads stays the theme's colour as it is.
@@ -69,7 +69,7 @@ black and white keeps the theme's fill, so a danger button stays red.
 - "T3: in every Paseo theme every button's label is readable on what is behind it (4.5:1 or more)"
 - "T3: a button's fill keeps the theme's colour where its label already reads, and is moved away from the label only
   where it does not"
-- "T3: a primary button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept
+- "T3: a main button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept
   where the label already reads, else moved toward black under a light label and toward white under a dark one"
 - "T3: a label with alpha that cannot read at 4.5:1 on any fill keeps the theme's fill, so a danger button stays red"
 - "T3: for any label with alpha, the fill is moved only when that makes the label read at 4.5:1, else it stays the

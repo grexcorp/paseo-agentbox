@@ -168,11 +168,12 @@ export function meterColor(tone: "ok" | "warning" | "danger" | "default", colors
 }
 
 /**
- * How a button reads: `primary` for the one thing to do next, `default` for other actions, `plain`
- * for quiet links (Preview, More), `redText` for the quietest destructive entry and `danger` for the
- * button that confirms a deletion.
+ * How a button reads, of two kinds and one exception: `main` filled in Paseo's accent for the one thing to do next (at
+ * most one in a card), `side` framed for every other action (Refresh, More, Stop, a delete entry too: the confirmation
+ * says the danger), and `delete` filled red only for the button that confirms a deletion. A text link is no button: it
+ * is `OutsideLink` (`client/visuals.tsx`), only for what opens outside Paseo.
  */
-export type ButtonKind = "primary" | "default" | "plain" | "redText" | "danger";
+export type ButtonKind = "main" | "side" | "delete";
 
 /**
  * A button's colours of `kind`, from the theme only; `disabled`, every kind the same: the quiet text on the raised
@@ -184,16 +185,13 @@ export function buttonColors(
   colors: Colors,
   disabled = false,
 ): { text: string; fill: string; border: string } {
-  const none = "transparent";
   if (disabled) {
     const fill = colors.surface2;
     return { text: legible(strongerColors(colors).quietText, fill, colors), fill, border: fill };
   }
-  if (kind === "primary") return filled(colors.accentForeground, colors.accent, colors);
-  if (kind === "default")
+  if (kind === "main") return filled(colors.accentForeground, colors.accent, colors);
+  if (kind === "side")
     return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
-  if (kind === "plain") return { text: strongerColors(colors).quietText, fill: none, border: none };
-  if (kind === "redText") return { text: colors.statusDanger, fill: none, border: none };
   // The danger colour is light in a dark theme, so the label takes the base surface there.
   return filled(darkTheme(colors) ? colors.surface0 : colors.accentForeground, colors.statusDanger, colors);
 }

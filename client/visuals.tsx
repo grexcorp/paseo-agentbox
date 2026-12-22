@@ -1,5 +1,5 @@
 import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
@@ -20,6 +20,8 @@ import {
 import {
   ACCOUNT_MARK,
   BUTTON,
+  BUTTON_HEIGHT,
+  controlSizing,
   MORE_BLEED,
   MORE_CHEVRON,
   MORE_GAP,
@@ -106,20 +108,30 @@ export function ToneIcon({ tone, name, size, theme }: { tone: Tone; name?: strin
 }
 
 /**
- * A small round button with a verb on it, in the colours of its kind (`buttonColors`), with an
- * optional icon after the label. Disabled, it takes the disabled colours (`buttonColors`) and does nothing.
+ * Whether touch is the device's primary input, read once as Paseo reads it (`hasTouchPrimaryPointer` in Paseo's
+ * `pointer-capabilities.ts`): always in a native build, on the web where the primary pointer is coarse.
  */
-/** The padding at either side of a quiet button (no fill, such as "plain"). */
-const QUIET_PADDING = BUTTON.quietPadding;
-/**
- * From a quiet button's edge to its text: its padding and its 1 px border. A quiet button pulled in
- * by this lines its text up with the edge of what is above or below it.
- */
-export const QUIET_INSET = QUIET_PADDING + 1;
+const TOUCH_PRIMARY = Platform.OS !== "web" || touchPrimaryOnWeb();
 
+function touchPrimaryOnWeb(): boolean {
+  const { matchMedia } = globalThis as { matchMedia?: (query: string) => { matches: boolean } };
+  return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+}
+
+/** The least height of a button here: Paseo's `SettingsAction`'s on this device and window (`BUTTON_HEIGHT`). */
+function useButtonHeight(): number {
+  const { width } = useWindowDimensions();
+  return BUTTON_HEIGHT[controlSizing(width, TOUCH_PRIMARY)];
+}
+
+/**
+ * A round button with a verb on it, of one of two kinds and the delete confirmation (`ButtonKind`), in the colours of
+ * its kind (`buttonColors`), with an optional icon after the label, as high as Paseo's `SettingsAction`
+ * (`BUTTON_HEIGHT`). Disabled, it takes the disabled colours (`buttonColors`) and does nothing.
+ */
 export function Button({
   label,
-  kind = "default",
+  kind = "side",
   icon,
   disabled = false,
   expanded,
@@ -138,8 +150,8 @@ export function Button({
   theme: PluginTheme;
 }) {
   const colors = buttonColors(kind, theme.colors, disabled);
-  const quiet = colors.fill === "transparent";
   const scale = typeScale(theme.fontSize);
+  const height = useButtonHeight();
   return (
     <Pressable
       accessibilityRole="button"
@@ -151,13 +163,13 @@ export function Button({
         flexDirection: "row",
         alignItems: "center",
         gap: BUTTON.gap,
-        height: scale.px(32),
-        paddingHorizontal: quiet ? QUIET_PADDING : 14,
+        minHeight: height,
+        paddingHorizontal: BUTTON.padding,
         borderRadius: 9999,
         borderWidth: 1,
         borderColor: colors.border,
-        backgroundColor: pressed && !disabled ? (quiet ? theme.colors.surface2 : colors.fill) : colors.fill,
-        opacity: pressed && !quiet && !disabled ? 0.85 : 1,
+        backgroundColor: colors.fill,
+        opacity: pressed && !disabled ? 0.85 : 1,
       })}
     >
       <Text numberOfLines={1} style={{ color: colors.text, fontSize: scale.base, lineHeight: scale.baseLine }}>
@@ -169,8 +181,47 @@ export function Button({
 }
 
 /**
+ * The one text link, only for what opens outside Paseo (a box's preview in the browser): the label in the quiet text
+ * colour with Paseo's outside arrow after it, as high as a button (`BUTTON_HEIGHT`), with no frame and no fill.
+ */
+export function OutsideLink({
+  label,
+  accessibilityLabel,
+  onPress,
+  theme,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  onPress(): void;
+  theme: PluginTheme;
+}) {
+  const scale = typeScale(theme.fontSize);
+  const height = useButtonHeight();
+  const color = strongerColors(theme.colors).quietText;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={accessibilityLabel ?? label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: BUTTON.gap,
+        minHeight: height,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Text numberOfLines={1} style={{ color, fontSize: scale.base, lineHeight: scale.baseLine }}>
+        {label}
+      </Text>
+      <Icon name="ExternalLink" size={scale.px(BUTTON.icon)} color={color} />
+    </Pressable>
+  );
+}
+
+/**
  * A tab's summary line, the same in every tab: its counts, when what they count was read ("Updated …"), then Refresh
- * right after it as the quiet plain button, never a text link, saying so while it reads again; the tab's own buttons
+ * right after it as a side button (`Button`, framed), never a text link, saying so while it reads again; the tab's own buttons
  * (`children`) at the line's end. Without `counts` (a tab with nothing to count, such as Boxes without a box
  * overview) only the tab's own buttons stand.
  */
@@ -207,7 +258,6 @@ export function SummaryLine({
           <Text style={{ ...quiet, color: theme.colors.foreground }}>{counts}</Text>
           {updated !== null ? <Text style={quiet}>{updated}</Text> : null}
           <Button
-            kind="plain"
             label={refreshing ? SUMMARY_TEXTS.refreshing : SUMMARY_TEXTS.refresh}
             disabled={refreshing}
             onPress={onRefresh}

@@ -45,7 +45,6 @@ import {
   Notice,
   ProjectName,
   Prose,
-  QUIET_INSET,
   StatusPill,
   SummaryLine,
   usePhone,
@@ -176,7 +175,6 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
           <SettingsRow label={view.phase}>
             {/* The Messages tab is the way on in every phase (`phaseView`). */}
             <Button
-              kind="plain"
               label={CONNECTION_TEXTS.openIn("messages")}
               icon="ChevronRight"
               onPress={() => nav.openTab("messages")}
@@ -290,7 +288,6 @@ function MoreToggle({
 }) {
   return (
     <Button
-      kind="plain"
       label={open ? RUNS_TEXTS.less : RUNS_TEXTS.more}
       icon={open ? "ChevronUp" : "ChevronDown"}
       expanded={open}
@@ -506,9 +503,8 @@ function LookLine({
             </View>
           ) : null}
           {look.kind === "gone" ? (
-            <View style={{ flexDirection: "row", marginTop: 8, marginLeft: -QUIET_INSET }}>
+            <View style={{ flexDirection: "row", marginTop: 8 }}>
               <Button
-                kind="redText"
                 label={RUNS_TEXTS.look.remove}
                 disabled={locked}
                 onPress={() => write((doc) => removeSchedule(doc, scheduleId))}

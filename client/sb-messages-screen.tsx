@@ -206,7 +206,7 @@ function Messages({ theme }: PluginSurfaceProps) {
           ))}
         </AttentionCard>
         <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 4 }}>
-          <Button kind="plain" label={MESSAGES_TEXTS.checkAgain} onPress={refresh} theme={theme} />
+          <Button label={MESSAGES_TEXTS.checkAgain} onPress={refresh} theme={theme} />
         </View>
       </SettingsSection>
       <AttentionCard theme={theme} lines="strong" tone="neutral">
@@ -214,15 +214,7 @@ function Messages({ theme }: PluginSurfaceProps) {
           label={THREADS_TEXTS.card.title}
           hint={threadsCard(reads.threads)}
           theme={theme}
-          end={
-            <Button
-              kind="plain"
-              label={THREADS_TEXTS.card.open}
-              icon="ChevronRight"
-              onPress={nav.openThreads}
-              theme={theme}
-            />
-          }
+          end={<Button label={THREADS_TEXTS.card.open} icon="ChevronRight" onPress={nav.openThreads} theme={theme} />}
         />
       </AttentionCard>
       <Advanced
@@ -341,21 +333,34 @@ function JobCard({
   theme: PluginTheme;
 }) {
   const [open, setOpen] = useState(false);
-  const actions = view.actions.map((action, index) => (
-    <Button
-      key={action}
-      kind={index === view.actions.length - 1 ? "primary" : "default"}
-      label={MESSAGES_TEXTS.job.actions[action]}
-      disabled={busy}
-      onPress={() => onAction(action)}
-      theme={theme}
-    />
-  ));
+  const last = view.actions.at(-1);
+  const actions = [
+    ...view.actions
+      .slice(0, -1)
+      .map((action) => (
+        <Button
+          key={action}
+          label={MESSAGES_TEXTS.job.actions[action]}
+          disabled={busy}
+          onPress={() => onAction(action)}
+          theme={theme}
+        />
+      )),
+    last === undefined ? null : (
+      <Button
+        key={last}
+        kind="main"
+        label={MESSAGES_TEXTS.job.actions[last]}
+        disabled={busy}
+        onPress={() => onAction(last)}
+        theme={theme}
+      />
+    ),
+  ];
   const more = view.more;
   const toggle =
     more === null ? null : (
       <Button
-        kind="plain"
         label={open ? MESSAGES_TEXTS.less : MESSAGES_TEXTS.more}
         icon={open ? "ChevronUp" : "ChevronDown"}
         expanded={open}
@@ -408,7 +413,6 @@ function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginThem
   const sizers = CHECK_JUMPS.map((tab) => (
     <Button
       key={tab}
-      kind="plain"
       disabled
       label={CONNECTION_TEXTS.openIn(tab)}
       icon="ChevronRight"
@@ -420,7 +424,6 @@ function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginThem
   const jump =
     target === null ? null : (
       <Button
-        kind="plain"
         label={CONNECTION_TEXTS.openIn(target)}
         icon="ChevronRight"
         onPress={() => onJump(target)}
@@ -505,7 +508,6 @@ function Advanced({
     <View style={{ gap: 14 }}>
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         <Button
-          kind="plain"
           label={open ? MESSAGES_TEXTS.less : MESSAGES_TEXTS.advanced}
           icon={open ? "ChevronUp" : "ChevronDown"}
           expanded={open}
@@ -731,7 +733,7 @@ function TokenCard({
             }}
           >
             <Button label={K.cancel} disabled={dialog.busy} onPress={close} theme={theme} />
-            <Button kind="primary" label={K.send} disabled={dialog.busy || locked} onPress={store} theme={theme} />
+            <Button kind="main" label={K.send} disabled={dialog.busy || locked} onPress={store} theme={theme} />
           </View>
         </View>
       ) : null}

@@ -372,18 +372,16 @@ test("in every dark Paseo theme a meter's fill stands out from its track at 3:1 
   }
 });
 
-test("buttons take their colours from the theme only: primary in the accent, red text and red fill in the danger colour", () => {
-  assert.deepEqual(buttonColors("primary", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
-  assert.deepEqual(buttonColors("default", LIGHT), { text: "#111111", fill: "#ffffff", border: "#aaaaaa" });
-  assert.deepEqual(buttonColors("plain", LIGHT), { text: "#4d4d4d", fill: "transparent", border: "transparent" });
-  assert.deepEqual(buttonColors("redText", LIGHT), { text: "#9d433b", fill: "transparent", border: "transparent" });
-  assert.deepEqual(buttonColors("danger", LIGHT), { text: "#ffffff", fill: "#9d433b", border: "#9d433b" });
+test("buttons take their colours from the theme only: main in the accent, side framed, delete in the danger colour", () => {
+  assert.deepEqual(buttonColors("main", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
+  assert.deepEqual(buttonColors("side", LIGHT), { text: "#111111", fill: "#ffffff", border: "#aaaaaa" });
+  assert.deepEqual(buttonColors("delete", LIGHT), { text: "#ffffff", fill: "#9d433b", border: "#9d433b" });
   // In a dark theme the danger color is light, so the label takes the dark base surface.
-  assert.deepEqual(buttonColors("danger", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
+  assert.deepEqual(buttonColors("delete", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
 });
 
 test("T3: in every Paseo theme every button's label is readable on what is behind it (4.5:1 or more)", () => {
-  const kinds: ButtonKind[] = ["primary", "default", "plain", "redText", "danger"];
+  const kinds: ButtonKind[] = ["main", "side", "delete"];
   for (const colors of PASEO_THEMES) {
     for (const kind of kinds) {
       const { text, fill } = buttonColors(kind, colors);
@@ -409,7 +407,7 @@ test("F7: in every Paseo theme, light and dark, a pill of every tone reads at 4.
 });
 
 test("F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or more on its fill, and it is drawn without fading", () => {
-  const kinds: ButtonKind[] = ["primary", "default", "plain", "redText", "danger"];
+  const kinds: ButtonKind[] = ["main", "side", "delete"];
   const low: string[] = [];
   for (const colors of PASEO_THEMES) {
     for (const kind of kinds) {
@@ -426,9 +424,9 @@ test("F7: in every Paseo theme, light and dark, a disabled button's label reads 
 
 test("T3: a button's fill keeps the theme's colour where its label already reads, and is moved away from the label only where it does not", () => {
   for (const colors of PASEO_THEMES) {
-    for (const kind of ["primary", "danger"] as const) {
+    for (const kind of ["main", "delete"] as const) {
       const { text, fill, border } = buttonColors(kind, colors);
-      const theirs = kind === "primary" ? colors.accent : colors.statusDanger;
+      const theirs = kind === "main" ? colors.accent : colors.statusDanger;
       assert.equal(border, fill);
       if (ratio(text, opaque(theirs, colors.surface0)) >= 4.5)
         assert.equal(fill, theirs, `${kind} on ${colors.surface0}`);
@@ -441,7 +439,7 @@ test("T3: a button's fill keeps the theme's colour where its label already reads
   }
   // Paseo's Claude theme: white on its orange accent reads 3.12:1, so the orange is darkened, as little as it takes.
   const claude = PASEO_THEMES_0_21[4]!;
-  const { fill } = buttonColors("primary", claude);
+  const { fill } = buttonColors("main", claude);
   assert.notEqual(fill, claude.accent);
   assert.ok(ratio("#ffffff", fill) >= 4.5 && ratio("#ffffff", mix(claude.accent, fill, 0.9)) < 4.5, fill);
 });
@@ -1320,7 +1318,7 @@ test("T1: a theme value that is not a string (a host breaking its type) counts a
     assert.equal(strongerColors(broken).line, value);
     assert.equal(mapLineColors(broken).faint, value);
     assert.equal(pillColors("success", broken).text, value);
-    assert.equal(buttonColors("default", broken).border, value);
+    assert.equal(buttonColors("side", broken).border, value);
     assert.equal(stateWordColor("on", broken), broken.statusSuccess);
     assert.deepEqual(markColors(0, broken), markColors(0, PASEO_LIGHT));
     assert.equal(opaque(value as unknown as string, "#ffffff"), value);
@@ -1446,7 +1444,7 @@ test("T1: any text given as a colour comes back unchanged or as a six-digit hex 
   );
 });
 
-test("T3: a primary button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept where the label already reads, else moved toward black under a light label and toward white under a dark one", () => {
+test("T3: a main button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept where the label already reads, else moved toward black under a light label and toward white under a dark one", () => {
   // The accent with or without alpha, as a contributed theme may give it; the label opaque.
   const accent = fc.oneof(
     surface.map(hexOf),
@@ -1455,7 +1453,7 @@ test("T3: a primary button's label reads at 4.5:1 or more on its fill for any ac
   fc.assert(
     fc.property(accent, surface.map(hexOf), surface, (accent, label, under) => {
       const colors = { ...PASEO_DARK, surface0: hexOf(under), accent, accentForeground: label };
-      const { text, fill } = buttonColors("primary", colors);
+      const { text, fill } = buttonColors("main", colors);
       assert.equal(text, label);
       const before = ratio(label, opaque(accent, colors.surface0));
       const after = ratio(label, opaque(fill, colors.surface0));
@@ -1484,8 +1482,8 @@ test("T3: a label with alpha that cannot read at 4.5:1 on any fill keeps the the
       statusDanger: "#d8847b",
     };
     assert.ok(Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) < 4.5, label);
-    assert.deepEqual(buttonColors("primary", colors), { text: label, fill: colors.accent, border: colors.accent });
-    assert.deepEqual(buttonColors("danger", colors), {
+    assert.deepEqual(buttonColors("main", colors), { text: label, fill: colors.accent, border: colors.accent });
+    assert.deepEqual(buttonColors("delete", colors), {
       text: label,
       fill: colors.statusDanger,
       border: colors.statusDanger,
@@ -1498,7 +1496,7 @@ test("T3: for any label with alpha, the fill is moved only when that makes the l
   fc.assert(
     fc.property(surface.map(hexOf), label, surface.map(hexOf), (accent, label, under) => {
       const colors = { ...PASEO_DARK, surface0: under, accent, accentForeground: label };
-      const { text, fill } = buttonColors("primary", colors);
+      const { text, fill } = buttonColors("main", colors);
       assert.equal(text, label);
       const reachable = Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) >= 4.5;
       if (ratio(label, accent) >= 4.5 || !reachable) assert.equal(fill, accent, `${label} on ${accent}: ${fill}`);
@@ -1534,7 +1532,7 @@ test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline an
       `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`,
     );
     assert.equal(cardLineColor(colors, "strong"), line);
-    assert.equal(buttonColors("default", colors).border, outline);
+    assert.equal(buttonColors("side", colors).border, outline);
   }
 });
 

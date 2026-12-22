@@ -18,7 +18,6 @@ import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
 import { count } from "./count";
-import type { ButtonKind } from "./colors";
 import { SUMMARY_TEXTS, titleCase, type PillWord } from "./ui-texts";
 import type { Known } from "./known";
 import {
@@ -146,7 +145,6 @@ export interface RowNotice {
 
 export interface MainButton {
   label: string;
-  kind: ButtonKind;
   /** Null while a job runs: then the button is disabled and says what the job does. */
   request: TabRequest | null;
 }
@@ -361,12 +359,7 @@ function boxRow(
     const running = boxRuns(box);
     if (busy === null && running && safe !== null) preview = { address: safe, base: previewBase };
     const next = request({ action: running ? "stop" : "start", name });
-    if (next !== null)
-      main = {
-        label: running ? BOX_TEXTS.stop : BOX_TEXTS.start,
-        kind: running ? "default" : "primary",
-        request: next,
-      };
+    if (next !== null) main = { label: running ? BOX_TEXTS.stop : BOX_TEXTS.start, request: next };
     if (actionable) {
       const disabled = busy !== null;
       more = {
@@ -380,10 +373,10 @@ function boxRow(
   } else if (base.projectId !== null) {
     // The project by its id: the plugin makes the box for exactly this project's folder.
     const create = request({ action: "new", name, project: base.projectId });
-    if (create !== null) main = { label: BOX_TEXTS.create, kind: "primary", request: create };
+    if (create !== null) main = { label: BOX_TEXTS.create, request: create };
   }
   if (busy !== null) {
-    main = { label: titleCase(BOX_TEXTS.underWay[busy]), kind: "default", request: null };
+    main = { label: titleCase(BOX_TEXTS.underWay[busy]), request: null };
     preview = null;
   }
   return {

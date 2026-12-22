@@ -229,17 +229,13 @@ test("one main button: Start when stopped, Stop when running, Create Box for a p
   );
   const main = (title: string) => {
     const m = row(view, title).main;
-    return m && [m.label, m.kind, m.request];
+    return m && [m.label, m.request];
   };
-  assert.deepEqual(main("Web shop"), ["Stop", "default", { action: "stop", name: "web-shop" }]);
-  assert.deepEqual(main("Research notes"), ["Start", "primary", { action: "start", name: "research-notes" }]);
+  assert.deepEqual(main("Web shop"), ["Stop", { action: "stop", name: "web-shop" }]);
+  assert.deepEqual(main("Research notes"), ["Start", { action: "start", name: "research-notes" }]);
   // The project by its id: the built-in way makes the box for exactly this project's folder (B29).
-  assert.deepEqual(main("Docs site"), [
-    "Create Box",
-    "primary",
-    { action: "new", name: "docs-site", project: "p-docs" },
-  ]);
-  assert.deepEqual(main("old-prototype"), ["Start", "primary", { action: "start", name: "old-prototype" }]);
+  assert.deepEqual(main("Docs site"), ["Create Box", { action: "new", name: "docs-site", project: "p-docs" }]);
+  assert.deepEqual(main("old-prototype"), ["Start", { action: "start", name: "old-prototype" }]);
   const docs = row(view, "Docs site");
   assert.deepEqual([docs.name, docs.state, docs.hint], ["docs-site", null, "No box yet"]);
 });
@@ -425,7 +421,7 @@ test("B19: while a job runs its row shows the job's word with a spinner, and not
     });
     const shop = row(boxesView(PROJECTS, list, NOW), "Web shop");
     assert.deepEqual(shop.state, { word, dot: "busy" }, action);
-    assert.deepEqual(shop.main, { label, kind: "default", request: null }, action);
+    assert.deepEqual(shop.main, { label, request: null }, action);
     assert.deepEqual([shop.more.setUp?.disabled, shop.more.remove?.disabled], [true, true], action);
     assert.deepEqual(shop.notices, [], action);
   }
