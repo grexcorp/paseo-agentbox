@@ -334,6 +334,42 @@ test("OS3: a command that starts with box mode's guard runs in the box without i
   assert.deepEqual(alone.runs(), []);
 });
 
+test("OS3: a command whose absolute path is no program in the box runs the program of that name on the box's PATH, also behind box mode's guard; one that is there runs as it is", () => {
+  const guard = join(ROOT, "box-mode", HOST_GUARD_FILE);
+  for (const before of [[], [guard]]) {
+    const b = box();
+    const marker = join(b.dir, "ran");
+    // Every argument arrives as given: also an empty one, one with spaces and a path the box does not have.
+    const args = ["-c", `printf '[%s]' "$0" "$@" > ${marker}`, "a b", "", "/home/someone/.local/bin/sh"];
+    const seen = "[a b][][/home/someone/.local/bin/sh]";
+    const ran = (command: string[]) => {
+      rmSync(marker, { force: true });
+      const out = run(b, argv(b, [...before, ...command]));
+      return { ...out, marker: existsSync(marker) ? readFileSync(marker, "utf8") : null };
+    };
+    // The path Paseo found on the host is missing in the box, or is a folder or a file nobody may run there.
+    const folder = join(b.dir, "folder", "sh");
+    mkdirSync(folder, { recursive: true });
+    const plain = join(b.dir, "plain", "sh");
+    mkdirSync(join(b.dir, "plain"));
+    writeFileSync(plain, "", { mode: 0o644 });
+    for (const program of [join(b.dir, "missing", "sh"), folder, plain])
+      assert.deepEqual(ran([program, ...args]), { status: 0, stderr: "", marker: seen }, program);
+    // A program at that path in the box is the one that runs, not the one of its name on the PATH.
+    const own = join(b.dir, "own", "sh");
+    mkdirSync(join(b.dir, "own"));
+    writeFileSync(own, `#!/bin/sh\nprintf 'own %s' "$#" > ${marker}\n`, { mode: 0o755 });
+    assert.deepEqual(ran([own, ...args]), { status: 0, stderr: "", marker: "own 5" });
+    // A word that is no absolute path stays as it is: a name, or a path from the working folder.
+    assert.deepEqual(ran(["sh", ...args]), { status: 0, stderr: "", marker: seen });
+    assert.equal(ran(["./missing/sh", ...args]).status, 127);
+    // A program the box has nowhere ends as the shell says it.
+    const nowhere = ran([join(b.dir, "missing", "no-such-program"), ...args]);
+    assert.equal(nowhere.status, 127);
+    assert.match(nowhere.stderr, /no-such-program: not found/);
+  }
+});
+
 test("OS3: the neutral start file runs the own starter with the plugin's arguments and the command as given, each word as it is", () => {
   const dir = tempDir("av-neutral-start-");
   const printer = join(dir, "printer");

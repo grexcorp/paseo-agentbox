@@ -90,6 +90,9 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   `get_agent_activity` and `send_agent_prompt` reached every agent on the host from inside a box. A host set up
   before refuses to start until `off`, a new install of the plugin and `on` again (Setup, "Box mode: set up and
   back"; Security, "Box mode: the boundary between daemon and boxes"; invariants BM22 and BM26).
+- Built-in boxes: an agent starts in a box also when Claude Code or Codex lies in another folder on the host than in
+  the box's image. Paseo hands over the program's path on the host, and before, the agent then ended at once with
+  `not found` (exit code 127); now the box runs its own program of that name (invariant OS3).
 - Built-in mode (Podman on the daemon's PATH): every agent, terminal and worktree command
   of a project runs in the project's built-in box, behind the plugin's own starter. It passes the session's variables
   by name only, starts a stopped box, ends the session in the box when it ends itself, and opens new transcripts for
