@@ -767,7 +767,9 @@ that `PATH` and where your `podman` lies, such as `/usr/local/bin` (the plugin w
 checklist would refuse every start until `off`: so `on` refuses rather than warns);
 when the plugin's folder, its `server/` or `shared/`, or a file or folder in them is not root's or yours alone to
 change, or a link there (`on` builds the own starter's module `server/own-starter.ts` from them and runs it as you,
-step 8), or the plugin's own starter and neutral start file cannot be built with the esbuild of Paseo's server;
+step 8), or the plugin's own starter and neutral start file cannot be built with the esbuild of Paseo's server, or the
+build reads a file (also a module beside or above the plugin's folder) that, or whose folder, is not root's or yours
+alone to change;
 when `--preview-base` is a base the plugin does not take (the starter's own check, run beforehand; `on` writes it
 into the starter's arguments); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your

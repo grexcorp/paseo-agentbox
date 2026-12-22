@@ -536,12 +536,12 @@ EOF
       path=$(dirname -- "$path")
     done
   done
-  # Paseo's config and the plugin's settings as `on` will read them, and the folder Paseo makes worktrees in.
-  # shellcheck disable=SC2086
   # The own starter and the neutral start file `on` writes, built as `on` builds them, with the podman the program check
   # starts (links resolved).
   neutral_podman=$(readlink -f -- "$daemon_podman")
   sh "$here/neutral-start.sh" "$node" "$server" check --home "$home" --node "$node" --podman "$neutral_podman"
+  # Paseo's config and the plugin's settings as `on` will read them, and the folder Paseo makes worktrees in.
+  # shellcheck disable=SC2086
   worktrees=$("$node" "$here/setup-config.mjs" check --home "$home" \
     $(for id in $providers; do printf ' --provider %s' "$id"; done))
   # Without worktrees.root Paseo makes worktrees in PASEO_HOME, which `off` moves aside: the worktrees, also those made

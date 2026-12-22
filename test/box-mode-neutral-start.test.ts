@@ -9,11 +9,13 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -143,4 +145,26 @@ test("neutral start: with the files setup wrote, the guard no longer ends 78; be
     [["start", "paseo-agentbox-none"]],
   );
   assert.equal(existsSync(onHost), false, "the provider never ran on the host");
+});
+
+test("neutral start: a module the build reads that others may change (here a zod beside the plugin, found before the server's) is refused with its sentence, nothing written", () => {
+  const p = place();
+  const plugin = join(p.dir, "plugin");
+  for (const folder of ["box-mode", "server", "shared"])
+    cpSync(join(ROOT, folder), join(plugin, folder), { recursive: true });
+  const zod = join(plugin, "node_modules", "zod");
+  cpSync(realpathSync(join(ROOT, "node_modules", "zod")), zod, { recursive: true });
+  // A folder of zod's files open to others, as a zod another user put there would be that user's.
+  chmodSync(join(zod, "v4", "core"), 0o777);
+  const args = ["on", "--home", p.home, "--node", process.execPath, "--podman", p.podman];
+  const r = spawnSync("sh", [join(plugin, "box-mode", "neutral-start.sh"), process.execPath, SERVER, ...args], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.equal(r.status, 78, r.stderr);
+  assert.match(
+    r.stderr,
+    /^Box mode setup: the build of the plugin's neutral start file reads \S+\/plugin\/node_modules\/zod\/\S+, which is not root's or yours alone to change; nothing was changed\.\n$/,
+  );
+  assert.equal(existsSync(join(p.home, "plugin-data")), false);
 });

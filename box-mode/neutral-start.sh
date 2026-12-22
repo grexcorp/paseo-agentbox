@@ -21,20 +21,50 @@ refuse() {
 dir=$(mktemp -d) || refuse "no temporary folder to build the plugin's neutral start file in"
 trap 'rm -rf -- "$dir"' EXIT
 trap 'exit 1' HUP INT TERM
+# Every file the build read (the metafile's inputs) and its folder, also with links resolved, must be root's or yours
+# alone to change (a sticky folder may be open to others), as setup holds the files it reads itself: what esbuild finds
+# beside or above the plugin's folder before the server's node_modules runs as you too. It prints the first other one
+# and ends 2.
 # shellcheck disable=SC2016
-"$node" -e 'const [server, entry, out] = process.argv.slice(1);
+bad=$("$node" -e 'const [server, entry, out] = process.argv.slice(1);
+const { realpathSync, statSync } = require("node:fs");
+const { dirname } = require("node:path");
 const found = require("node:module").createRequire(`${server}/package.json`);
+const uid = process.getuid();
+const alone = (path) =>
+  [path, dirname(path)].every((at) => {
+    const s = statSync(at);
+    const open = (s.mode & 0o022) !== 0 && !(s.isDirectory() && (s.mode & 0o1000) !== 0);
+    return (s.uid === 0 || s.uid === uid) && !open;
+  });
 found("esbuild")
   .build({
     entryPoints: [entry],
+    absWorkingDir: "/",
     bundle: true,
     format: "esm",
     platform: "node",
     target: "node20",
     nodePaths: found.resolve.paths("esbuild") ?? [],
     outfile: out,
+    metafile: true,
     logLevel: "silent",
   })
-  .catch(() => process.exit(1));' "$server" "$here/neutral-start.mjs" "$dir/neutral-start.mjs" 2>/dev/null ||
-  refuse "the plugin's neutral start file could not be built with the esbuild of Paseo's server $server"
+  .then(
+    (built) => {
+      for (const input of Object.keys(built.metafile.inputs)) {
+        const path = `/${input}`;
+        if (!alone(path) || !alone(realpathSync(path))) {
+          process.stdout.write(path);
+          process.exit(2);
+        }
+      }
+    },
+    () => process.exit(1),
+  );' "$server" "$here/neutral-start.mjs" "$dir/neutral-start.mjs" 2>/dev/null)
+case $? in
+  0) ;;
+  2) refuse "the build of the plugin's neutral start file reads $bad, which is not root's or yours alone to change" ;;
+  *) refuse "the plugin's neutral start file could not be built with the esbuild of Paseo's server $server" ;;
+esac
 "$node" "$dir/neutral-start.mjs" "$@"
