@@ -216,7 +216,7 @@ Paseo gives plugins no API for its schedules, so the parts of the plugin that li
 Paseo's CLI. One runner starts it (`server/paseo-cli.ts`), built like Podman's for the boxes: the program is `paseo` as
 the daemon's `PATH` finds it, never named by a setting, so whoever changes settings from a connected app cannot
 make the daemon run another program. It runs as the daemon user, without a shell, in the folder `/`, in a process
-group of its own, with only `PATH`, `HOME` and `PASEO_HOME` of the daemon's environment
+group of its own, with only `PATH`, `HOME` (in box mode `/` instead) and `PASEO_HOME` of the daemon's environment
 ([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
 or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
 plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While the job is
