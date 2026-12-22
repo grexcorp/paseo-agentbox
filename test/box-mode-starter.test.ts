@@ -719,32 +719,28 @@ test("starter B91: the base is checked also where the plugin lies in a node_modu
 });
 
 test("starter B140: the folder for the terminal worker's copy beside box mode's own reaches the daemon's half, refused when others may change it", () => {
-  const dir = mkdtempSync(join(tmpdir(), "b140-starter-"));
-  try {
-    chmodSync(dir, 0o755);
-    cpSync(join(ROOT, "box-mode"), join(dir, "box-mode"), { recursive: true });
-    const copies = join(dir, "terminal-worker");
-    const ok = startWithEnv({}, join(dir, "box-mode"));
-    assert.equal(ok.status, 0, ok.stderr);
-    assert.equal(after(ok.podmanArgs ?? [], "--worker-copies"), copies);
-    assert.match(after(ok.podmanArgs ?? [], "--server") ?? "", /\/@getpaseo\/server$/);
-    assert.equal(statSync(copies).mode & 0o7777, 0o755);
-    const refused = `Box mode: the folder ${copies} for Paseo's terminal worker is not the host user's alone to change; nothing was started.\n`;
-    chmodSync(copies, 0o1777);
-    const open = startWithEnv({}, join(dir, "box-mode"));
-    assert.equal(open.status, REFUSED);
-    assert.equal(open.stderr, refused);
-    assert.equal(open.podmanArgs, null);
-    rmSync(copies, { recursive: true });
-    mkdirSync(join(dir, "elsewhere"));
-    symlinkSync(join(dir, "elsewhere"), copies);
-    const linked = startWithEnv({}, join(dir, "box-mode"));
-    assert.equal(linked.status, REFUSED);
-    assert.equal(linked.stderr, refused);
-    assert.equal(linked.podmanArgs, null);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = tempDir("b140-starter-");
+  chmodSync(dir, 0o755);
+  cpSync(join(ROOT, "box-mode"), join(dir, "box-mode"), { recursive: true });
+  const copies = join(dir, "terminal-worker");
+  const ok = startWithEnv({}, join(dir, "box-mode"));
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(after(ok.podmanArgs ?? [], "--worker-copies"), copies);
+  assert.match(after(ok.podmanArgs ?? [], "--server") ?? "", /\/@getpaseo\/server$/);
+  assert.equal(statSync(copies).mode & 0o7777, 0o755);
+  const refused = `Box mode: the folder ${copies} for Paseo's terminal worker is not the host user's alone to change; nothing was started.\n`;
+  chmodSync(copies, 0o1777);
+  const open = startWithEnv({}, join(dir, "box-mode"));
+  assert.equal(open.status, REFUSED);
+  assert.equal(open.stderr, refused);
+  assert.equal(open.podmanArgs, null);
+  rmSync(copies, { recursive: true });
+  mkdirSync(join(dir, "elsewhere"));
+  symlinkSync(join(dir, "elsewhere"), copies);
+  const linked = startWithEnv({}, join(dir, "box-mode"));
+  assert.equal(linked.status, REFUSED);
+  assert.equal(linked.stderr, refused);
+  assert.equal(linked.podmanArgs, null);
 });
 
 test("starter: --box-homes, one of its data roots, reaches the daemon's half in the namespace", () => {
