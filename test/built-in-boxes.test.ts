@@ -1621,9 +1621,17 @@ test("B30: a build under way is joined, never a second one started, and Set Up A
   await w.act({ action: "new", name: "web", project: "prj_web" });
   w.podmanRuns();
   writeFileSync(join(w.run, "podman-build"), "gate\n");
+  // Set Up Again asks for the image only after its own steps before it; the build may end only once it has asked.
+  let asked = false;
+  const fresh = w.image.fresh.bind(w.image);
+  w.image.fresh = (timeoutMs) => {
+    asked = true;
+    return fresh(timeoutMs);
+  };
   assert.deepEqual(w.image.build(), { ok: true });
   assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
   await until(() => existsSync(join(w.run, "podman-runs")) && w.podmanRuns().length === 1, "the build started");
+  await until(() => asked, "Set Up Again asked for the image");
   assert.deepEqual(w.image.build(), { ok: false, reason: "busy" });
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
