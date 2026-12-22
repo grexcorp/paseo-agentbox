@@ -48,6 +48,9 @@ Paseo plugin "Agentbox".
   paragraph after the commands, says which checks are required and when a branch gets `origin/main` merged in (only on
   a conflict).
 - Notes, handovers and review briefs go to `tmp/<ticket>/` in the project folder.
+- Once your pull request is merged, remove its worktree from the project folder with `git worktree remove
+  tmp/wt-<branch>` (then `git worktree prune`), and empty `tmp/<ticket>/` down to its notes, handovers and logs:
+  package copies, clones and installs go.
 
 ## Ticket chats and subagents
 
