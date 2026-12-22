@@ -108,7 +108,21 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
   assert.ok(daemon);
   const r = spawnSync(
     STARTER,
-    ["--home", inside, "--root", projects, "--paseo", PASEO, "--podman-socket", daemon.socket],
+    // With its box homes' folder, as box mode always starts (BM34): the check of PASEO_HOME is what refuses.
+    [
+      "--home",
+      inside,
+      "--root",
+      projects,
+      "--root",
+      daemon.boxHomes,
+      "--box-homes",
+      daemon.boxHomes,
+      "--paseo",
+      PASEO,
+      "--podman-socket",
+      daemon.socket,
+    ],
     {
       encoding: "utf8",
       timeout: 60_000,
