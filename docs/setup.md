@@ -789,9 +789,10 @@ folder reached without links, is yours or belongs to no user of your namespace, 
 owners; when the boxes' user may rename a data root or a folder on the way to it (in a sticky folder such as `/tmp`
 only its own entries); when `PASEO_HOME` is not yours, not reached without links, or lies in a data root, also
 through a second path such as a bind mount (it compares device and inode), or a data root lies in `PASEO_HOME`; when
-`PASEO_HOME` is a mount point or you cannot write the folder above it (`off` moves it aside there); when a file or
-folder in `PASEO_HOME` is not yours to read (or a folder to pass), naming it (`on` copies it whole only after the
-old unit stopped); when the file
+`PASEO_HOME` is a mount point or you cannot write the folder above it (`off` moves it aside there); when root of your
+user namespace (`podman unshare`) cannot read a file or folder in `PASEO_HOME` (or pass a folder), or the namespace
+does not know its owner or group, naming it (`on` copies it whole, with every owner, only after the old unit stopped;
+the home of a built-in box, which is the box's user's, is no obstacle); when the file
 system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME`; when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
 which others may write); when the boxes' user cannot read `paseo`,
@@ -828,7 +829,9 @@ aside.
    ([update button](#box-mode-paseos-update-button), on `update.sock` there);
 5. stops the old unit, and disables it if it was enabled; this ends every process in it, Paseo's terminal worker
    too, so the terminals of the old daemon end with it (box mode's daemon starts no old terminal again);
-6. copies the whole `PASEO_HOME` as it is into `~/.local/lib/paseo-box/state/home`, for `off`;
+6. stops the running built-in boxes, then copies the whole `PASEO_HOME` as it is into
+   `~/.local/lib/paseo-box/state/home`, for `off`, through `podman unshare`, so each file keeps its owner, the homes of
+   boxes made outside box mode too;
 7. changes Paseo's `config.json`. Box mode runs only Claude and Codex (invariant BM33): every other provider gets
    `agents.providers.<id>.enabled` `false` (each Paseo brings itself: copilot, opencode, pi, omp and those of its
    built-in plugins; each the config names, its own ones too; and `claude` or `codex` when `--provider` names only the
@@ -880,7 +883,14 @@ mode is set up already and changes nothing; after an update of the plugin, run `
 unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, never the plugin's folder, which the
 boxes' user may have changed by then.
 
-**`off`** stops, disables and removes the new units, hands `PASEO_HOME` back to you (with what the daemon made there),
+**Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Box mode does not
+use their homes (its own lie in the `--box-homes` folder): delete such a box once on the *Boxes* tab after the move,
+and the next *Create Box* makes it anew with box mode's network. After `off` its old home is back as it was, the box's
+user's. A box that still exists starts with it again; for one deleted or made anew in box mode, delete the box that is
+there without its chats and press *Create Box*, which takes the old home.
+
+**`off`** stops, disables and removes the new units and stops the running built-in boxes (each starts again at its
+next use), hands `PASEO_HOME` back to you (with what the daemon made there),
 puts Paseo's patched files back as they were before the patch, removes the CLI link and the copies (the terminal
 worker's too), and starts the old
 unit (enabled again if it was). The files go back only while all of them are as `on` patched them: after an update

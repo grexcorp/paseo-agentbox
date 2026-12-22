@@ -78,6 +78,9 @@ esac
 case "$1 $2 $3" in
   'stat -c %u:%g') echo 1001:1001; exit 0 ;;
 esac
+case "$1" in
+  chown) [ ! -e '${join(dir, "on-chown")}' ] || sh '${join(dir, "on-chown")}'; exit 0 ;;
+esac
 # A file of a user the namespace does not know: the test user's own count as such while the test says so.
 [ "$*" != 'cat /proc/sys/kernel/overflowuid' ] || [ ! -e '${join(dir, "owner-unknown")}' ] || { id -u; exit 0; }
 # The homes of boxes (closedBoxHome) are open to the namespace's root only: open while its program runs.
@@ -89,9 +92,6 @@ if [ -e '${join(dir, "closed-homes")}' ]; then
   homes 000
   exit "$code"
 fi
-case "$1" in
-  chown) [ ! -e '${join(dir, "on-chown")}' ] || sh '${join(dir, "on-chown")}'; exit 0 ;;
-esac
 exec "$@"
 `,
   );
@@ -464,7 +464,8 @@ test("setup B157: on that fails before it copied PASEO_HOME changes no owner in 
   const m = machine();
   const home = closedBoxHome(m);
   const bin = join(m.dir, "stand-ins", "cp");
-  executable(bin, `#!/bin/sh\n[ "$1" != -a ] || exit 1\nexec /bin/cp "$@"\n`);
+  // A copy that stops halfway, as on a full disk.
+  executable(bin, `#!/bin/sh\n/bin/cp "$@"\n[ "$1" != -a ]\n`);
   const r = setup(m, onArgs(m));
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /^Box mode setup failed at: copy PASEO_HOME into /m);
@@ -474,6 +475,7 @@ test("setup B157: on that fails before it copied PASEO_HOME changes no owner in 
     [],
   );
   assert.equal(loginIn(home), "the box's login\n");
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state")), false);
 });
 
 test("setup B157: on and off stop the running boxes before PASEO_HOME is copied or moved, as each holds the folder it started with", () => {

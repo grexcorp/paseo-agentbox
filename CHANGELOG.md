@@ -9,6 +9,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: `setup.sh on` also moves a host whose built-in boxes were made outside box mode. It refused such a host
+  ("cannot read ... in PASEO_HOME"), as a box's home belongs to the box's user, and the only way on was to delete each
+  box with its logins and chats. `on` now copies `PASEO_HOME` with every owner, `off` puts the homes back as they were,
+  and both stop the running boxes first (each starts again at its next use).
 - Box mode: Paseo's terminal worker no longer runs from a folder the boxes' user can change. Paseo copied it with
   node-pty into `PASEO_HOME/terminal-worker/` and started it from there, where that user could swap its files and the
   next worker would run them as the daemon. Box mode's starter now makes the copy as you in

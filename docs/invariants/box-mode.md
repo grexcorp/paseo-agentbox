@@ -437,7 +437,8 @@ folders and the plugin's folder) and none is a link, checked before it reads one
 step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
-user's to write, or a file or folder in it is not the host user's to read, naming it), refuses when Paseo's config
+user's to write, or root of the host user's namespace cannot read a file or folder in it or does not know its owner or
+group, naming it), refuses when Paseo's config
 sets no `worktrees.root` or it lies in `PASEO_HOME` (also through a link on the way or a second path: device and
 inode), and `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, with the date in its name and
 closed to everyone but the host user, puts the copy in its place and names the folder aside (and says when it holds
@@ -447,7 +448,11 @@ there as handed (none outside it), and drops the notes of folders in `PASEO_HOME
 from a handed plugin folder, or below a handed folder open to others, before it reads anything beside it. On a real
 host, the daemon after `on`
 runs as the boxes' user, reads a 0600 file a box wrote and the credential copy, and the old daemon after `off` runs
-as the host user with its data. `on` refuses an old unit that runs more than the daemon: each process in its cgroup
+as the host user with its data. The copy is made and put back through `podman unshare`, so it keeps every owner: `on` takes a
+`PASEO_HOME` with the homes of built-in boxes made outside box mode, which are the box's user's, and after `off` they
+are that user's again, unchanged (on a real host too). No owner in `PASEO_HOME` changes while there is no copy of it, so a step that fails
+before leaves them too. `on` stops the running built-in boxes before it copies, and `off` before it moves
+`PASEO_HOME`; one that does not stop is named as left to do by `off` and ends `on`. `on` refuses an old unit that runs more than the daemon: each process in its cgroup
 must be the supervisor `PASEO_HOME/paseo.pid` names, run a file of Paseo's CLI or server, or be a terminal worker whose
 record `PASEO_HOME/terminal-worker/<pid>.json` names it, the record id on its command line and the copy in
 `PASEO_HOME` it runs, or lie below one of these in the cgroup; Paseo's terminal worker of the old daemon, which runs
@@ -505,7 +510,12 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   worktrees.root of ~, the box mode daemon's HOME, which is PASEO_HOME refuses with its sentence, nothing changed",
   "setup: a worktrees.root reaching PASEO_HOME through a second path refuses with its sentence, nothing changed",
   "setup: a worktrees.root below a link to a folder in PASEO_HOME refuses with its sentence, nothing changed",
-  "setup: a file in PASEO_HOME it cannot read refuses with its sentence, nothing changed", "setup: off says the
+  "setup: a file in PASEO_HOME it cannot read refuses with its sentence, nothing changed", "setup: a file in PASEO_HOME
+  of a user the namespace does not know refuses with its sentence, nothing changed", "setup B157: on takes a PASEO_HOME
+  with the home of a box made outside box mode, also with a rest of an earlier copy, and off puts it back", "setup B157:
+  on that fails before it copied PASEO_HOME changes no owner in it, so the boxes keep their homes", "setup B157: on and
+  off stop the running boxes before PASEO_HOME is copied or moved, as each holds the folder it started with", "setup:
+  off says the
   folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed" in
   `test/box-mode-setup.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
