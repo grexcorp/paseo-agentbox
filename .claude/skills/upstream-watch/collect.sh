@@ -7,7 +7,8 @@
 # (install-specs.mjs; install, typecheck, check:rules when present, tests, build check,
 # `npm audit --omit=dev`), each step `GREEN <step>` or `RED <step>`. An upstream that cannot be read
 # prints `<UPSTREAM> ERROR` (PASEO, INFISICAL, INFISICAL-CLI); a failure of the copy itself prints
-# `BUILD ERROR`.
+# `BUILD ERROR`. Before the build, the state of the listed chance items (chances.mjs): a line
+# `CHANCE <item> ...` for each that moved since the last run, a `WARN` for one not read.
 #
 # Usage: collect.sh [update]. Monthly runs start each upstream at its tag in state.json; `update` (before
 # raising the Paseo version) starts Paseo at the @getpaseo/plugin version in package.json instead.
@@ -16,7 +17,8 @@
 # and the matching @getpaseo/server compiler from npm, installed with --ignore-scripts into the throwaway
 # copy and tmp/upstream-watch/compiler, which the plugin's own tests and build check load, as a user's
 # Paseo would. Writes only to tmp/upstream-watch/ of the main checkout (git-ignored): the
-# bare clones, copy/, compiler/ and run/. It never writes state.json; the skill does that at the end of a run.
+# bare clones, copy/, compiler/ and run/ (run/chances.json among them). It never writes state.json; the skill does
+# that at the end of a run.
 #
 # Network: github.com, api.github.com (unauthenticated) and registry.npmjs.org, directly, not through
 # the Agent Vault proxy (its GitHub service allows only repositories of mygrexit and grexcorp).
@@ -110,6 +112,12 @@ notes() {
 PASEO_ANY='eligibleUnixSocketPaths|SOCKET_PATH_BYTE_BUDGET|spawnProcess|execCommand|runAcpProvider|terminateProcess|child_process|from "\.\.?/server/|"\.(/[A-Za-z0-9_/-]*)?": \{|"(types|source|default)": "\./|addHook|agent\.open\.before|terminal\.create\.before|command\.run\.before|workspace\.create\.after|agent\.close\.after|agent\.archive\.after|registerSettings|PluginSettings|defineSettings|defineRpc|setMetadata|reload\(|archive\(|timeline|refetch|agents\.(list|create)|projects\.list|providers\.snapshot|pageInfo|nextCursor|includeArchived|includeBackground|wholeTurns|hasOlder|projectKey|untrusted|purpose|appendSystemPrompt|capabilities|PASEO_HOME|plugin-?data|dataDir|SIGTERM|shutdown|useRpc|useSettings|SettingsState|saveError|useProjects?([^A-Za-z0-9_]|$)|useWorkspace|useToast|Settings(Action|Card|Row|Switch|Input|Section)|WorkspaceRowBadge|PluginTheme|PluginSurfaceProps|PluginScreenProps|PluginSidebarItemProps|SidebarRow|addScreen|addSidebarFooterItem|addCommandCenterItem|openScreen|openAgent|PluginHostProps|compact([^A-Za-z0-9_]|$)|PluginWorkspace|PluginServerContext|PluginHookContext|PluginHook(s|Payload|Result|Events)|PluginLaunchWrap|launchWrap|LaunchWrapUnsupported|earlier hook selected|PluginNotificationSend|PluginHandlerContext|PluginRpcContract|PluginWireInput|PluginClientContext|agent\.turn\.after|agent\.turn\.before|outcome|runtimeInfo|registerUsageSource|Usage(Report|Window|Detail|Account|Scope|Source)|runsOutAt|cacheTtlMs|notifications|suppressed|RequiredPlugin|[Rr]equired(Restart|Failure)|addSettingsScreen|openSettings|onNotificationOpen|Switch([^A-Za-z0-9_]|$)|SettingsSelect|secureTextEntry|copyText|ExternalLink|(^|[^A-Za-z0-9_])(Icon|Loading|ScrollView)([^A-Za-z0-9_]|$)|scope: "device"|openExternalUrl|groupBy|rootPath|displayName|Modal|TextInput|REQUEST_TIMEOUT|requestTimeout|throwIfAborted|hook\.cancel|ProjectRef|prj_|projectId|hostId|host\.id|reset\(|onLayout|PixelRatio|aria-|role=|react-native(-web)?"|external|toPluginTheme|deriveBorder|translucentStep|paintHexOver|surface[0-9]|foregroundMuted|status(Success|Warning|Danger)|border:|HexColorSchema|appearance|rgba?\(|hsla?\(|oklch|#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]|--cwd|--cron|--timezone|--provider|--mode|--expires-in|archive-on-finish|--name|PASEO_HOST|PASEO_PASSWORD|PASEO_AGENT_ID|PASEO_WORKSPACE_ID|[Ll]ocal-?[Cc]redential|TARGET_AMBIGUOUS|paseo\.schedule-(id|run)|paseo\.parent-agent-id|parentAgentId|pendingPermissions|activeTurnBehavior|assistant_message|rate_limited|deduplicated|longOffset|cron-expression|CronOffset|expiresAt|trimOptionalName|normalizePrompt|callerAgentId|RESERVED_AGENT_LABEL|isReservedAgentLabel|OWNER_POLICY|assertMutableLabels|ProjectIcon|project-icon|fontSize|PluginFontSizes|FONT_SIZE|UI_BASE_FONT_SIZE|lastRunAt|finishRun|agentId: null|ScheduleTargetGoneError|targetGone|assertNewAgentCwdDirectory|createScheduleRunWorkspace|recordRunWorkspace|schedule\.runs|handleDeleteAgentRequest|agentStorage\.remove|emitClosedAgent|archiveAgentUnlocked|persistArchivedRecord|reopenAgentSession|runLifecycleMutation|refreshAgentFromPersistence|unarchiveAgentState|resolveDaemonTools|tools-config|createAgentSession|registerSession|buildLaunchContext|publishAcceptedForegroundStart|settleForegroundStart|resolveRequiredProviderModel|formatProviderModel|slashIndex|ScheduleRow|formatCadence|formatDurationMs|timezoneSuffix|`cron:|`every:|parts\.push|everyMs|nextRunAt|ScheduleStatusSchema|schedule\.(id|name|status)|realpath|assertWithinWorkspace|resolveScopedPath|temporaryPath|getPaseoWorktreesRoot|resolvePaseoWorktreesBaseRoot|deriveWorktreeProjectHash|deriveShortAlphanumericHash|resolveWorktreesRoot|expandTilde|eagerLaunch|lazyTerminalWorker|TERMINAL_WORKER_BUNDLE_NAME|TERMINAL_WORKER_MARKER_ARG|writeTerminalWorkerRecord|terminalWorkerRecordPath|process\.title'
 PASEO_REMOVED='export |handle|workspaces|agents|env|stop'
 
+# Chances (SKILL.md, "Chances"): upstream signals with which own code could go. CHANCE_ITEMS are the listed issues,
+# pull requests and discussions (chances.mjs reads each once and prints only movement since the last run);
+# CHANCE_ANY the search words, taken in the added lines of the Paseo diffs (paseo-chances.txt). Read like PASEO_ANY.
+CHANCE_ITEMS='getpaseo/paseo#14382 getpaseo/paseo#14381 getpaseo/paseo/discussions#14377 getpaseo/paseo#11290 getpaseo/paseo#10925 getpaseo/paseo#14216'
+CHANCE_ANY='prepareLifecycleCommand|requirePlugin|"git\.[a-z.]+\.(before|after)"|"(provider|process)\.[a-z.]+\.before"|PluginAgentHelper|PluginAccount([^A-Za-z0-9_]|$)|access\.invitation\.before'
+
 # --- Paseo ---------------------------------------------------------------------------------------
 paseo_side() {
   last=$(state paseo); from=${last:-v$paseo_baseline}
@@ -173,6 +181,9 @@ paseo_side() {
     plugins/opencode-go-usage-source plugins/omp-usage-source || return 1
   hits "$PASEO_ANY" "$PASEO_REMOVED" "$run"/paseo-*.diff > "$run/paseo-hits.txt"
   printf '  %-24s %6s lines\n' paseo-hits.txt "$(wc -l < "$run/paseo-hits.txt")"
+  # Chances: only added lines, each once (a file can be in two diffs); printed only when there is one.
+  hits "^[+].*($CHANCE_ANY)" 'a^' "$run"/paseo-*.diff | sort -u > "$run/paseo-chances.txt"
+  [ -s "$run/paseo-chances.txt" ] && echo "CHANCE PASEO $(wc -l < "$run/paseo-chances.txt") added lines name a signal (paseo-chances.txt)"
   notes getpaseo/paseo "$run/paseo-new.txt" paseo-notes
 }
 
@@ -271,5 +282,10 @@ cli_side() {
 paseo_side || echo "PASEO ERROR: check not possible (see the lines above)"
 infisical_side || echo "INFISICAL ERROR: check not possible (see the lines above)"
 cli_side || echo "INFISICAL-CLI ERROR: check not possible (see the lines above)"
+chances() {
+  node "$skill/chances.mjs" "$work/state.json" "$run/chances.json" $CHANCE_ITEMS
+}
+
+chances || echo "WARN: chances not checked (see the lines above)"
 build || echo "BUILD ERROR: check not possible (see the lines above)"
 echo "files in $run"

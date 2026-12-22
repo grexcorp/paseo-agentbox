@@ -511,3 +511,49 @@ test("chances: without a state.json every item is recorded and nothing is printe
   assert.deepEqual(out, ["WARN: chance getpaseo/paseo#14381 not read (unexpected answer)"]);
   assert.deepEqual(after, { "getpaseo/paseo#14382": { state: "open", comments: 1 } });
 });
+
+/** The "Chances" section of SKILL.md: its candidate lines, each with the items and the search words it names. */
+function chanceList(skill: string): Array<{ items: string[]; words: string[] }> {
+  const section = /^## Chances\n([\s\S]*?)(?=^## )/m.exec(skill)?.[1] ?? "";
+  return section
+    .split(/\n(?=- )/)
+    .filter((entry) => entry.startsWith("- "))
+    .map((entry) => {
+      const text = entry.replace(/\s+/g, " ");
+      const items = [...text.matchAll(/`([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/discussions)?#[0-9]+)`/g)].map(
+        (m) => m[1]!,
+      );
+      const search = /\bsearch ((?:`[^`]+`(?:, | or )?)+)/.exec(text)?.[1] ?? "";
+      const words = [...search.matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
+      return { items, words };
+    });
+}
+
+const CHANCE_ITEMS = (/^CHANCE_ITEMS='([^']*)'$/m.exec(COLLECT)?.[1] ?? "").split(/\s+/).filter(Boolean);
+const CHANCE_ANY = /^CHANCE_ANY='(.*)'$/m.exec(COLLECT)?.[1] ?? "";
+
+test("chances: SKILL.md's list and collect.sh name the same items, and each candidate has a signal", () => {
+  const list = chanceList(SKILL);
+  assert.ok(list.length >= 6, JSON.stringify(list));
+  assert.deepEqual(
+    list.filter((c) => c.items.length + c.words.length === 0),
+    [],
+    "each candidate names an item or a search word",
+  );
+  assert.deepEqual([...new Set(list.flatMap((c) => c.items))].sort(), [...CHANCE_ITEMS].sort());
+});
+
+test("chances: each search word in SKILL.md is a hit of collect.sh as an added line only, and each choice of its pattern is listed", () => {
+  assert.ok(COLLECT.includes(`hits "^[+].*($CHANCE_ANY)" 'a^'`), "collect.sh takes added lines with CHANCE_ANY");
+  const added = `^[+].*(${CHANCE_ANY})`;
+  const words = chanceList(SKILL).flatMap((c) => c.words);
+  assert.ok(words.includes("requirePlugin"), words.join(" "));
+  assert.deepEqual(
+    words.filter((word) => !watched(added, `+  readonly x: ${word};`) || watched(added, `-  readonly x: ${word};`)),
+    [],
+  );
+  assert.deepEqual(
+    alternatives(CHANCE_ANY).filter((choice) => !words.some((word) => watched(choice, `+${word}`))),
+    [],
+  );
+});
