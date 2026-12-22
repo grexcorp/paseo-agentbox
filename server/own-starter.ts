@@ -4,12 +4,13 @@ import { NO_BOX } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
 import {
-  BOX_ACTION_TIMEOUT_MS,
   BOX_COMMAND_ENV,
   BOX_HOME,
   BOX_USER,
   boxStateFolder,
+  BUILT_IN_NEW_TIMEOUT_MS,
   containerName,
+  CREATE_IMAGE_FAILED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
   CREATING_FILE,
@@ -242,9 +243,9 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
 
 /**
  * How long a start waits for its box's creation, from its own start and from the creation's: longer than a creation
- * job may run (`BOX_ACTION_TIMEOUT_MS.new`), whose own limit ends it first.
+ * job may run, its image build included (`BUILT_IN_NEW_TIMEOUT_MS`, B150), whose own limit ends it first.
  */
-export const CREATE_WAIT_MS = BOX_ACTION_TIMEOUT_MS.new + 60_000;
+export const CREATE_WAIT_MS = BUILT_IN_NEW_TIMEOUT_MS + 60_000;
 
 /** Where the shell in the box notes its pid, before the session id. */
 export const SESSION_PID_PREFIX = "/tmp/agentbox-session-";
@@ -260,6 +261,8 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   created: "the box could not be created, so nothing starts. The Boxes tab says why.",
   pasta:
     "the box could not be created: its network needs pasta (the package passt) of a release after 9 April 2025, so nothing starts.",
+  imageFailed:
+    "the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.",
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   netGuard:
     "box mode's network guard is off, set up for another user, or could not be read, so nothing starts without the plugin's hook. Turn it on with sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you> (docs/setup.md, \"Box mode: the network guard\").",
@@ -285,6 +288,7 @@ const JOB_FILE = ${JSON.stringify(JOB_FILE)};
 const CREATING_FILE = ${JSON.stringify(CREATING_FILE)};
 const CREATE_MISSING = ${JSON.stringify(CREATE_MISSING)};
 const CREATE_PASTA_TOO_OLD = ${JSON.stringify(CREATE_PASTA_TOO_OLD)};
+const CREATE_IMAGE_FAILED = ${JSON.stringify(CREATE_IMAGE_FAILED)};
 const CREATE_WAIT_MS = ${JSON.stringify(CREATE_WAIT_MS)};
 const CREATE_POLL_MS = 250;
 const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
@@ -433,6 +437,7 @@ const parentGone = () => {
       fail("lock");
     }
     if (content === CREATE_PASTA_TOO_OLD) fail("pasta");
+    if (content === CREATE_IMAGE_FAILED) fail("imageFailed");
     if (content === CREATE_MISSING || !holds(content)) fail("created");
     if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
     if (!told) {
@@ -555,6 +560,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   sharedHistory: logLine`Agentbox: Claude names this worktree's folder like another box's project folder, so their chats would mix and nothing starts.`,
   busy: logLine`Agentbox: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
   notCreated: logLine`Agentbox: the box could not be created, so nothing starts. The daemon log says why.`,
+  imageFailed: logLine`Agentbox: the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.`,
   outside: logLine`Agentbox: this start's folder lies outside its project and its worktrees, so it can't run in the project's box.`,
   podman: logLine`Agentbox: Podman did not pass the check, so nothing starts. The daemon log says why.`,
   account: logLine`Agentbox: the Claude account name is not one the plugin takes, so nothing starts.`,
@@ -585,7 +591,7 @@ export interface OwnStarterOptions {
   /** The host profile: box mode, also one the plugin refuses, and what Podman gets there. */
   profile: HostProfile;
   /** The built-in boxes: whether a box is missing, and a start's preparation, which creates a missing box. */
-  boxes: Pick<Boxes, "missing" | "prepareStart">;
+  boxes: Pick<Boxes, "missing" | "neutralHeld" | "prepareStart">;
   log: (line: LogText) => void;
   /** The daemon's Node; `process.execPath` by default. */
   node?: string;
@@ -605,13 +611,14 @@ export class OwnStarter {
   /**
    * In box mode, at the plugin's start and at each upkeep tick: `writeNeutralStart` again when the last one did not
    * end written, or the neutral box is missing now (no record, or its creation marked missing: deleted in the Boxes
-   * tab, or a creation that failed), so the starts without a hook find it again; otherwise nothing. One at a time: a
-   * call while one runs joins it. Throws as `writeNeutralStart` does.
+   * tab, or a creation that failed), so the starts without a hook find it again; otherwise nothing, also while the box
+   * is missing because the image build failed (`Boxes.neutralHeld`, B150). One at a time: a call while one runs joins it. Throws as `writeNeutralStart` does.
    */
   keepNeutral(): Promise<void> {
     this.neutral ??= (async () => {
       if (this.neutralWritten) {
-        if (!(await this.options.boxes.missing(NO_BOX))) return;
+        const { boxes } = this.options;
+        if (!(await boxes.missing(NO_BOX)) || (await boxes.neutralHeld())) return;
       }
       this.neutralWritten = false;
       await this.writeNeutralStart();
@@ -692,6 +699,7 @@ export class OwnStarter {
       cwd: start.cwd,
       workdir,
       projects: start.projects,
+      forFile: netGuard !== undefined,
     });
     if (!prepared.ok)
       return refuse(

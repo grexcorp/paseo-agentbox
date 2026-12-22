@@ -8,8 +8,9 @@ import {
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   STOPPED_WITH_PLUGIN,
+  type PodmanStep,
 } from "../shared/box-actions";
-import type { ImageJobFailure } from "../shared/box-image";
+import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
@@ -21,7 +22,7 @@ import {
   sameAttachments,
   type AttachmentIds,
 } from "./attachment-folders";
-import { boxRuns, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
+import { boxRuns, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
@@ -124,8 +125,11 @@ export interface BuiltInBoxesOptions {
   /** The one runner of Podman; it holds the stop check. */
   command: BoxCommand;
   data: DataFolder;
-  /** The image line's build, which *Set Up Again* runs first or joins, and the image a new box starts from. */
-  image: Pick<BoxImage, "fresh" | "target">;
+  /**
+   * The image line's build, which *Set Up Again* runs first or joins, and *Create Box* when the image is not there yet;
+   * and the image a new box starts from.
+   */
+  image: Pick<BoxImage, "fresh" | "job" | "target">;
   /** The daemon's environment, for its user's home and Paseo's. */
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile: box mode with its folders, and the boxes' settings. */
@@ -207,14 +211,18 @@ type HistoryMissing = "too long" | "taken" | "another box's";
 
 /**
  * How a box action ended (`server/box-actions.ts`): done, refused because a session holds the box (`inUse`), refused
- * otherwise (a step of Podman ended with another exit code), or failed with a fixed kind and a reason for the log.
+ * otherwise (the step of Podman that ended with another exit code, and that code), or failed with a fixed kind and a
+ * reason for the log (`build`: its image build failed, whatever the kind).
  */
 export type BoxOutcome =
-  { kind: "done" } | { kind: "inUse" } | { kind: "refused" } | { kind: "failed"; failure: RunFailure; reason: LogText };
+  | { kind: "done" }
+  | { kind: "inUse" }
+  | { kind: "refused"; step: PodmanStep; code: number }
+  | { kind: "failed"; failure: RunFailure; reason: LogText; build?: true };
 /** A failed action's outcome. */
 export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
 
-const refused = (): BoxOutcome => ({ kind: "refused" });
+const refused = (step: PodmanStep, code: number): BoxOutcome => ({ kind: "refused", step, code });
 const done = (): BoxOutcome => ({ kind: "done" });
 /** A run that gave no exit code, as an action's outcome. */
 export const failedRun = (run: RunResult & { ok: false }): Failed => ({
@@ -230,7 +238,7 @@ const historyTaken: Failed = {
 };
 const noFolder = (why: string): Failed => ({ kind: "failed", failure: "noProjectFolder", reason: outside(why) });
 
-/** How an image build that did not end done ends *Set Up Again*: its fixed reason as the job's. */
+/** How an image build that did not end done ends *Set Up Again* and *Create Box*: its fixed reason as the job's. */
 const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
   [BUILD_FAILED]: "imageBuildFailed",
   "timed out": "timeout",
@@ -240,6 +248,14 @@ const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
   [OWN_CONTAINERFILE_INVALID]: "ownContainerfile",
   [OWN_BUILD_FAILED]: "ownBuildFailed",
 };
+
+/** An image build that did not end done, as an action's outcome. */
+const buildFailed = (failure: ImageJobFailure): Failed => ({
+  kind: "failed",
+  failure: BUILD_FAILURES[failure],
+  reason: logLine`image build: ${outside(failure)}`,
+  build: true,
+});
 
 export class BuiltInBoxes {
   /**
@@ -587,7 +603,6 @@ export class BuiltInBoxes {
     projects: () => Promise<readonly ProjectFolder[]>,
     left: Deadline,
   ): Promise<BoxOutcome> {
-    const { data, log } = this.options;
     const homesProblem = await this.boxHomesProblem();
     if (homesProblem !== null) return homesProblem;
     let project: string | null = null;
@@ -618,17 +633,34 @@ export class BuiltInBoxes {
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
 
-    // Without the image no box can run: nothing is given to the box's user then. With an own Containerfile, the own
-    // image of its text now is the one a new box starts from, and has to be there too.
-    const plugin = await this.step(podmanImageExistsArgv(), left);
-    if (plugin !== null) return plugin;
-    const target = await this.options.image.target(false, left);
-    if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
-    const image = target.image;
-    if (target.own !== null) {
-      const own = await this.step(podmanImageExistsArgv(image), left);
-      if (own !== null) return own;
+    // The image before anything of the box is made, built when it is not there (B150): a build that fails leaves
+    // nothing of the box. The build has a limit of its own: the creation's steps after it get what was left of the
+    // job's time when it began.
+    const chosen = await this.newImage(name, left);
+    if ("kind" in chosen) return chosen;
+    if (chosen.left === null) return this.makeBox(name, project, ownedByDaemon, own, seccomp, chosen.image, left);
+    const rest = this.options.command.deadline(chosen.left);
+    try {
+      return await this.makeBox(name, project, ownedByDaemon, own, seccomp, chosen.image, rest);
+    } finally {
+      rest.release();
     }
+  }
+
+  /**
+   * The creation's steps once its checks passed and its image is there (`make`): the agent rules, the port, the home,
+   * the owners, the CA, the box's run, the rights step and the history link, all within `left`.
+   */
+  private async makeBox(
+    name: string,
+    project: string | null,
+    ownedByDaemon: boolean,
+    own: ProjectBox,
+    seccomp: SeccompProfilePath,
+    image: string,
+    left: Deadline,
+  ): Promise<BoxOutcome> {
+    const { data } = this.options;
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
@@ -653,7 +685,7 @@ export class BuiltInBoxes {
     if (!this.boxMode && (await lstat(home)).uid === process.getuid?.()) give.push(home);
     if (!this.boxMode && ownedByDaemon && project !== null) give.push(project);
     if (give.length > 0) {
-      const chown = await this.step(podmanChownArgv(give), left);
+      const chown = await this.step("chown", podmanChownArgv(give), left);
       if (chown !== null) return chown;
     }
 
@@ -705,7 +737,11 @@ export class BuiltInBoxes {
     const mark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (this.boxMode || !(await exists(mark))) return null;
     const history = this.historyLink(name, project);
-    const rights = await this.step(podmanRightsArgv(name, history?.inBox ?? `${BOX_HOME}/.claude/projects`), left);
+    const rights = await this.step(
+      "rights",
+      podmanRightsArgv(name, history?.inBox ?? `${BOX_HOME}/.claude/projects`),
+      left,
+    );
     if (rights !== null) return rights;
     await data.remove(mark);
     return null;
@@ -778,14 +814,8 @@ export class BuiltInBoxes {
     if (typeof seccomp !== "string") return seccomp;
 
     // The new image first: a build that fails leaves the box as it was. A build under way is joined.
-    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
-      resolve: { ok: false, failure: "timed out" } as const,
-    });
-    if (!built.ok) {
-      const reason = logLine`image build: ${outside(built.failure)}`;
-      return { kind: "failed", failure: BUILD_FAILURES[built.failure], reason };
-    }
-    const image = built.image;
+    const image = await this.build(left);
+    if (typeof image !== "string") return image;
 
     // The copies of the CA and of the agent rules before the box goes: one that fails leaves the box as it was.
     const ca = await this.ca(left);
@@ -809,7 +839,7 @@ export class BuiltInBoxes {
     }));
     if ("kind" in claimed) return claimed;
     const { worktrees } = claimed;
-    const rm = await this.step(podmanRmArgv(name), left);
+    const rm = await this.step("rm", podmanRmArgv(name), left);
     if (rm !== null) {
       if (worktrees !== record.worktrees) await this.writeRecord(name, record);
       return rm;
@@ -836,7 +866,7 @@ export class BuiltInBoxes {
     if (run !== null) {
       // The old box went before the run: pasta too old for the new one leaves it missing, and its starts say why.
       if (run.kind === "failed" && run.failure === "pastaTooOld")
-        await markMissing(boxStateFolder(this.options.data, name), true);
+        await markMissing(boxStateFolder(this.options.data, name), CREATE_PASTA_TOO_OLD);
       return run;
     }
     await this.pruneRules(name, rules.copy, left);
@@ -853,7 +883,7 @@ export class BuiltInBoxes {
 
     const changes = await this.gitIdentity();
     if (changes.length === 0) return done();
-    const git = await this.step(podmanGitIdentityArgv(name, changes), left);
+    const git = await this.step("gitIdentity", podmanGitIdentityArgv(name, changes), left);
     // The box runs set up again; an identity it could not take is a log line, as at creation.
     if (git?.kind === "failed") return git;
     if (git !== null) this.options.log(logLine`box renew: the box's Git identity could not be written`);
@@ -906,7 +936,7 @@ export class BuiltInBoxes {
     // The home to remove is `<box homes>/<name>`: only under a folder that may hold homes, never under another.
     const homesProblem = withData ? await this.boxHomesProblem() : null;
     if (homesProblem !== null) return homesProblem;
-    const rm = await this.step(podmanRmArgv(name), left);
+    const rm = await this.step("rm", podmanRmArgv(name), left);
     if (rm !== null) return rm;
     // The box is gone: the next start in it creates it again (server/box-lock.ts).
     if (!withData) {
@@ -924,7 +954,7 @@ export class BuiltInBoxes {
         return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
       }
     } else if (await exists(home)) {
-      const gone = await this.step(podmanRemoveHomeArgv(home), left);
+      const gone = await this.step("removeHome", podmanRemoveHomeArgv(home), left);
       if (gone !== null) return gone;
     }
     try {
@@ -946,19 +976,79 @@ export class BuiltInBoxes {
     return done();
   }
 
+  /**
+   * The image a new box starts from: this plugin version's, or with an own Containerfile the own image of its text now
+   * (`BoxImage.target`). When it is not there yet it is built first, as *Set Up Again* builds it (`BoxImage.fresh`, a
+   * build under way joined, B150): with an own Containerfile both images, also when only the own one is missing. When
+   * it is there, nothing is built. The neutral box joins a build but starts none after a failed one (`Boxes.neutralHeld`
+   * says when one does); decided here, right before the build would start, as one under way may fail meanwhile. The
+   * build runs within its own limit, not the job's. Ends with the image and, after a build, the ms that were left of the
+   * job's time when it began (else null); or how the job ends.
+   */
+  private async newImage(name: string, left: Deadline): Promise<{ image: string; left: number | null } | BoxOutcome> {
+    // The plugin's image first: in box mode the own Containerfile is read in a container of it.
+    const plugin = await this.imageThere(podmanImageExistsArgv(), left);
+    if (typeof plugin !== "boolean") return plugin;
+    if (plugin) {
+      const target = await this.options.image.target(false, left);
+      if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
+      if (target.own === null) return { image: target.image, left: null };
+      const own = await this.imageThere(podmanImageExistsArgv(target.image), left);
+      if (typeof own !== "boolean") return own;
+      if (own) return { image: target.image, left: null };
+    }
+    const last = this.options.image.job();
+    if (name === NO_BOX && last?.state === "failed" && last.reason !== null) return buildFailed(last.reason);
+    const ms = left.left();
+    const during = this.options.command.deadline(IMAGE_BUILD_TIMEOUT_MS);
+    try {
+      const image = await this.build(during);
+      return typeof image === "string" ? { image, left: ms } : image;
+    } finally {
+      during.release();
+    }
+  }
+
+  /** Whether `podman image exists` finds the image: true for exit 0, false for 1; else how the job ends. */
+  private async imageThere(argv: PodmanArgv, left: Deadline): Promise<boolean | BoxOutcome> {
+    const code = await this.exit(argv, left);
+    if (typeof code !== "number") return code;
+    return code === 0 ? true : code === 1 ? false : refused("imageCheck", code);
+  }
+
+  /**
+   * The image line's build (`BoxImage.fresh`) within `left`: a build under way is joined. Ends with the image it made,
+   * or how the job ends, the build's fixed reason as the job's.
+   */
+  private async build(left: Deadline): Promise<string | BoxOutcome> {
+    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
+      resolve: { ok: false, failure: "timed out" } as const,
+    });
+    return built.ok ? built.image : buildFailed(built.failure);
+  }
+
   /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */
   private async seccomp(): Promise<SeccompProfilePath | Failed> {
     const path = await writeSeccompProfile(this.options.data);
     return path ?? { kind: "failed", failure: "cannotStart", reason: outside(SECCOMP_MISSING) };
   }
 
-  /** Runs one Podman step: null when it ended 0, else how the job ends (refused for any other exit). */
-  private async step(argv: PodmanArgv, left: Deadline): Promise<BoxOutcome | null> {
+  /**
+   * Runs the Podman step `what`: null when it ended 0, else how the job ends (refused with the step and its exit code
+   * for any other exit).
+   */
+  private async step(what: PodmanStep, argv: PodmanArgv, left: Deadline): Promise<BoxOutcome | null> {
+    const code = await this.exit(argv, left);
+    if (typeof code !== "number") return code;
+    return code === 0 ? null : refused(what, code);
+  }
+
+  /** Runs one Podman step within what is left of the job's time: its exit code, or how the job ends without one. */
+  private async exit(argv: PodmanArgv, left: Deadline): Promise<number | Failed> {
     if (left.passed)
       return { kind: "failed", failure: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
     const result = await this.options.command.podman(argv, { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) });
-    if (!result.ok) return failedRun(result);
-    return result.code === 0 ? null : refused();
+    return result.ok ? result.code : failedRun(result);
   }
 
   /**
@@ -973,8 +1063,8 @@ export class BuiltInBoxes {
     const result = await this.options.command.podman(argv, limits);
     if (!result.ok) return failedRun(result);
     if (result.code === 0) return null;
-    if (!pastaTooOld(result.stderr)) return refused();
-    await this.step(podmanRmArgv(name), left);
+    if (!pastaTooOld(result.stderr)) return refused("run", result.code);
+    await this.step("rm", podmanRmArgv(name), left);
     return { kind: "failed", failure: "pastaTooOld", reason: logLine`pasta is too old for the box's network` };
   }
 
@@ -982,7 +1072,7 @@ export class BuiltInBoxes {
   async setState(action: "stop" | "start", name: string, timeoutMs: number): Promise<BoxOutcome> {
     const left = this.options.command.deadline(timeoutMs);
     try {
-      return (await this.step(podmanStateArgv(action, name), left)) ?? done();
+      return (await this.step(action, podmanStateArgv(action, name), left)) ?? done();
     } finally {
       left.release();
     }
@@ -1193,7 +1283,7 @@ export class BuiltInBoxes {
       log(logLine`box new: no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
       return [];
     }
-    const copy = await this.step(podmanCaCopyArgv(folder, text), left);
+    const copy = await this.step("caCopy", podmanCaCopyArgv(folder, text), left);
     if (copy !== null) return copy;
     return [{ source: join(folder, CA_COPY_FILE), target: file }];
   }
@@ -1256,7 +1346,7 @@ export class BuiltInBoxes {
           reason: logLine`${outside(variable)} has no folder for its copy`,
         };
       }
-      const copy = await this.step(podmanCopyArgv(folder, RULES_COPY_FILES[file], read.text), left);
+      const copy = await this.step("rulesCopy", podmanCopyArgv(folder, RULES_COPY_FILES[file], read.text), left);
       if (copy !== null) return copy;
       mounts.push({ source: join(folder, RULES_COPY_FILES[file]), target });
     }

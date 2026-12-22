@@ -75,7 +75,7 @@ async function daemonGroups(): Promise<readonly string[] | null> {
 export interface SetupReaderOptions {
   daemonEnv: NodeJS.ProcessEnv;
   command: Pick<BoxCommand, "podman" | "gitGlobal">;
-  image: Pick<BoxImage, "read" | "target">;
+  image: Pick<BoxImage, "read" | "buildable">;
   /** Infisical, the proxy and "block on failure" as the plugin has them now. */
   connection: () => Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure">;
   now: () => number;
@@ -142,15 +142,15 @@ export class SetupReader {
   private async readHost(): Promise<HostFacts> {
     const at = this.options.now();
     const onPath = await podmanOnPath(boxCommandEnv(this.options.daemonEnv).PATH).catch(() => false);
-    const [info, line, target] = await Promise.all([
+    const [info, line, buildable] = await Promise.all([
       onPath ? this.podmanInfo() : Promise.resolve(null),
       this.options.image.read().catch(() => null),
       // The list's read of an own Containerfile (cached), never the full read a build makes.
-      this.options.image.target(true).catch(() => ({ ok: false as const })),
+      this.options.image.buildable().catch(() => false),
     ]);
     const facts: HostFacts = {
       podman: { onPath, info },
-      image: { present: line?.present ?? null, building: line?.job?.state === "running", buildable: target.ok },
+      image: { present: line?.present ?? null, building: line?.job?.state === "running", buildable },
     };
     this.open = this.options.hostCloses(facts) ? null : { facts, at };
     return facts;

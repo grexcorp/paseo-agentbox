@@ -307,7 +307,7 @@ function activityOf(
     const ended = jobEnded(job);
     if (ended === "inUse") notices.push({ key, tone: "warning", text: BOX_TEXTS.inUse(called(name)), details: null });
     if (ended === "refused")
-      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: null });
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
     if (ended === "failed" && job.reason === OTHER_PROJECTS_DATA)
       notices.push({ key, tone: "danger", text: BOX_TEXTS.otherProjectsData(called(name)), details: null });
     else if (ended === "failed" && job.reason === SHARED_HISTORY_NAME)

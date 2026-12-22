@@ -198,7 +198,8 @@ No setting reaches the program or its arguments.
 ### B14
 
 An action's outcome is a kind, for every action alike: exit 0 `done`; a box in use (B32) `inUse`; any other exit
-`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 2 for the others) or a program that cannot start
+`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 2 for the others; in built-in mode *Set Up Again*
+has B30's limit, and the image build *Create Box* may run first one of its own, B29) or a program that cannot start
 `failed` with that fixed reason.
 Output past 64 KiB is dropped, not a failure.
 One log line per finished job; neither it, nor the call's answer, nor the job holds any of Podman's output.
@@ -268,7 +269,8 @@ has no select that could send one.
 
 A row reads as under way (the job's word, a spinner, no button to press, Set Up Again and Delete
 disabled, no preview) from the moment its action is sent until a list read that began after the job ended; only then its
-outcome shows, as one fixed sentence (a failure's fixed reason only behind *Details*, nothing the program printed), and
+outcome shows, as one fixed sentence (a failure's fixed reason, and a refused job's step of Podman, only behind
+*Details*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
 While a job runs, has ended after the list was read, or was just sent, the list is read every 2 seconds, else every
 minute.
@@ -433,7 +435,9 @@ state, `imageCurrent` when its image is the plugin's (`BOX_IMAGE`, B28), as prev
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted, and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. *New Box* and *Delete Box* run
+name; Podman's exit 0 is `done`, any other `refused`, and nothing it printed is kept. A job that ends `refused`
+for a step of Podman (here and in B29 and B30) has that step's fixed text (`PODMAN_STEP_REFUSED`) as its reason, and
+its log line ends with it and the exit code: `box action: <action> <name>: refused (<step>, exit <code>)` (B150). *New Box* and *Delete Box* run
 as B29's steps, *Set Up Again* as B30's. Without an executable `podman` on the `PATH` (looked
 for before the check, so a `PATH` folder the check would refuse adds no log line then) the list is "not available"
 without a log line and an action fails as *could not start*.
@@ -538,8 +542,14 @@ ends the job `failed` as `chat history name of another box's project` with nothi
 again on the chain that writes records, so two creations at once never both take the name); no history
 link is made where another box's project has its name, at *Set Up Again* either (a log line); a start in a worktree
 whose working folder has such a name starts nothing (LW3).
-Then, in this order: exactly `image exists <image>` (a missing image ends the
-job `refused` before any owner changes), a preview port of 47100 to 47199 (the
+Then, in this order: exactly `image exists <image>` and, with an own Containerfile, when that ends 0, exactly
+`image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, as the image line's
+job (a build under way is joined; with an own Containerfile both of B28's builds, also when only the own image is
+missing), and the box start from the image it made; a build that does not end done ends the job
+`failed` with its fixed reason (B30's) before anything of the box is made (B150). The build has the image build's
+limit of its own; the steps after it get what was left of the creation's limit when it began, so a creation takes at
+most both (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
+preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
@@ -620,8 +630,8 @@ variable, the path and why, never the text. The box mounts each read-only, Claud
 `/etc/claude-code/managed-settings.json` and Codex's at `/etc/codex/requirements.toml`, after the CA: outside box mode
 the file itself, in box mode its copy (`claude-managed-settings.json`, `codex-requirements.toml`) in the CA's copy
 folder, which the CA's helper writes with the copy's name as its third argument; no copy folder is a failure too. With
-an own Containerfile, *Create Box* also needs exactly `image exists <own image>` and runs the box from it; *Set Up
-Again* runs it from the own image its build made.
+an own Containerfile, *Create Box* runs the box from the own image (built first when it or the plugin's is not
+there, as above); *Set Up Again* runs it from the own image its build made.
 
 **Test:**
 
@@ -677,13 +687,24 @@ Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
   (`test/built-in-boxes.test.ts`)
-- "B29: a Podman step that fails ends the job refused, never with Podman's output" (`test/built-in-boxes.test.ts`)
+- "B29 B150: a Podman step that fails ends the job refused with the step as its reason and its exit code in the log
+  line, never with Podman's output" (`test/built-in-boxes.test.ts`)
 - "B29: through the plugin, Create Box makes the box for the project Paseo lists under that id"
   (`test/built-in-boxes.test.ts`)
 - "B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it"
   (`test/built-in-boxes.test.ts`)
-- "B29: without the image nothing is given to the box's user and nothing runs but the image check"
+- "B150: Create Box without the image builds it first, as Set Up Again does, then makes the box; with the image there
+  no build runs" (`test/built-in-boxes.test.ts`)
+- "B150 B76 box mode: on a host without the plugin's image, which reads the own Containerfile, the image counts as
+  buildable and Create Box builds both images, then makes the box from the own one" (`test/own-files.test.ts`)
+- "B150 B33: the neutral box's creation never starts a build after a failed one, also when that fails while the creation
+  is under way; a project's box does" (`test/built-in-boxes.test.ts`)
+- "B150: a build that fails ends Create Box failed with the build's reason, and nothing of the box is made"
   (`test/built-in-boxes.test.ts`)
+- "B150: a build that outlasts its own limit ends Create Box as timed out, and no step starts after it"
+  (`test/built-in-boxes.test.ts`)
+- "B150: Create Box keeps a creation's limit; a build it runs first has its own, and the creation's steps get what was
+  left when it began" (`test/built-in-boxes.test.ts`)
 - "B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then"
   (`test/built-in-boxes.test.ts`)
 - "B29: a project folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one,
@@ -864,7 +885,7 @@ In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) fi
 creation under way only while that process runs, read as B32 reads it; any other mark (`missing`, a pid alone, one
 whose process is gone or whose pid another process has now) counts as `missing`, never as a box made, as such a
 creation never got to `podman run`. Once the box is made the mark goes, a creation that ends
-otherwise leaves `missing` in it, unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
+otherwise leaves `missing` in it (after a failed image build `missing: image build failed`, B150), unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
 fails leaves a box to start, never one to create again; its rights step and history link B30's *Set Up Again*
 makes up for. *Delete Box* without data marks the box `missing` too (the
 next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's

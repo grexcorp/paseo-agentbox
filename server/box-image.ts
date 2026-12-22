@@ -9,7 +9,7 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine, type ImageJob, type ImageJobFailure } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
-import type { BoxCommand, RunFailure } from "./box-command";
+import type { BoxCommand, RunFailure, RunLimits } from "./box-command";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
@@ -95,7 +95,7 @@ export interface BoxImageOptions {
   /** The plugin's data folder: the build's folder lives in it. */
   data: DataFolder;
   /** The host's own files; without, no own Containerfile is built. */
-  own?: Pick<OwnFiles, "read" | "listContainerfile" | "named">;
+  own?: Pick<OwnFiles, "read" | "listContainerfile" | "named" | "forgetList" | "readInImage">;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replaces `IMAGE_BUILD_TIMEOUT_MS`, for tests. */
@@ -166,6 +166,24 @@ export class BoxImage {
     return target.ok ? target.image : null;
   }
 
+  /**
+   * Whether a build could make the image boxes start from: no own Containerfile, or one that is usable; also one that
+   * only the plugin's image can read (box mode) while that is not built yet, as the build makes that image first and
+   * then reads it (B150). Never throws.
+   */
+  async buildable(): Promise<boolean> {
+    if ((await this.target(true)).ok) return true;
+    if (this.options.own?.readInImage !== true) return false;
+    const limits: RunLimits = {
+      timeoutMs: IMAGE_CHECK_TIMEOUT_MS,
+      maxBytes: BUILD_OUTPUT_BYTES,
+      whenOver: "cut",
+      stderr: false,
+    };
+    const plugin = await this.options.command.podman(podmanImageExistsArgv(), limits);
+    return plugin.ok && plugin.code === 1;
+  }
+
   /** The latest build as a copy, or null before the first. */
   job(): ImageJob | null {
     return this.latest === null ? null : { ...this.latest.job };
@@ -203,6 +221,7 @@ export class BoxImage {
     };
     const done = this.run(timeoutMs).then(({ failure, detail, image }) => {
       latest.image = image;
+      this.options.own?.forgetList();
       Object.assign(job, {
         state: failure === null ? "done" : "failed",
         reason: failure,

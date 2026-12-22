@@ -10,6 +10,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -59,6 +60,7 @@ import { transcriptsSlug } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { DATA_ROOTS_VAR, NO_BOX_HOMES } from "../server/host-profile";
 import { BOX_IMAGE } from "../server/box-image";
+import { CREATE_IMAGE_FAILED } from "../server/box-lock";
 import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
@@ -544,7 +546,7 @@ function launchesIn(
     );
   /** The setup tab's lines, as the checklist answers them. */
   const setup = () => checklist.lines(host.paseo as unknown as PaseoCalls);
-  return { host, run, setup, boxes, data, logs, sessions, problems, netGuardPaths };
+  return { host, launches, run, setup, boxes, data, logs, sessions, problems, netGuardPaths };
 }
 
 test("LW3: in built-in mode every start with a project runs behind the own starter in the project's box, the variables by name only", async (t) => {
@@ -652,7 +654,11 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
-  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo };
+  // The stand-in Podman refuses the image check, so the creation fails before anything of the box is made.
+  const run = join(root, "run");
+  mkdirSync(run);
+  writeFileSync(join(run, "podman-fail"), "image\n");
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: run };
   const { data, logs, advance, netGuardPaths } = builtIn(t, { env });
   const file = join(data, NEUTRAL_START_FILE);
   await until(() => existsSync(file), "the neutral start file is written");
@@ -682,8 +688,8 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
   const created = () => logs.filter((l) => l.startsWith("box action: new none")).length;
   await until(() => created() === 1, "the neutral box's creation ends");
-  // The creation here fails (the stand-in Podman has no box image): the box stays missing, so the next upkeep tick
-  // creates it again, as it would after a *Delete* in the Boxes tab.
+  // The creation here fails: the box stays missing, so the next upkeep tick creates it again, as it would after a
+  // *Delete* in the Boxes tab.
   assert.ok(!existsSync(join(data, "boxes", "none", "box.json")), logs.join(" | "));
   advance(60_000);
   await until(() => created() === 2, `the neutral box is created again: ${logs.join(" | ")}`);
@@ -693,6 +699,78 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   boxesRpc.output.parse(await outside.h.rpc("agentbox.boxes", {}));
   assert.equal(existsSync(join(outside.data, NEUTRAL_START_FILE)), false);
   assert.ok(!outside.logs.some((l) => l.startsWith("box action: new none")), outside.logs.join("\n"));
+});
+
+/** How often the stand-in Podman of the runtime folder `run` was started with `first` as its first argument. */
+const podmanStarts = (run: string, first: string): number =>
+  existsSync(join(run, "podman-runs"))
+    ? readFileSync(join(run, "podman-runs"), "utf8")
+        .split("\n")
+        .filter((line) => line !== "" && (JSON.parse(line) as { argv: string[] }).argv[0] === first).length
+    : 0;
+
+test("LW3 B150: in box mode a failed image build is not tried again by the upkeep ticks; the neutral start file says why, and once the image is built from the tab the next tick creates the neutral box", async (t) => {
+  const root = tempDir("av-lw-build-");
+  const [paseo, homes, runtime] = ["paseo", "box-homes", "run"].map((name) => join(root, name)) as [
+    string,
+    string,
+    string,
+  ];
+  for (const folder of [paseo, homes, runtime]) mkdirSync(folder);
+  writeFileSync(join(runtime, "podman-build"), "fail\n");
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: runtime };
+  const { launches, boxes, data, logs } = launchesIn(t, { box: false, env });
+  // What the plugin does at its start and at each upkeep tick, and whatever it set going.
+  const tick = async () => {
+    await launches.keepNeutral();
+    await boxes.settled();
+  };
+  const ended = () => logs.filter((l) => l.startsWith("box action: new none"));
+  const mark = join(data, "boxes", "none", "creating");
+  await tick();
+  assert.deepEqual(ended(), ["box action: new none: failed (image build: build failed)"]);
+  assert.equal(podmanStarts(runtime, "build"), 1);
+  assert.equal(readFileSync(mark, "utf8"), CREATE_IMAGE_FAILED, "the starter of the neutral start file says why");
+  assert.ok(existsSync(join(data, NEUTRAL_START_FILE)));
+
+  for (let n = 0; n < 3; n++) await tick();
+  assert.equal(podmanStarts(runtime, "build"), 1, "no tick builds");
+  assert.equal(ended().length, 1, logs.join(" | "));
+  assert.equal(readFileSync(mark, "utf8"), CREATE_IMAGE_FAILED);
+
+  // Built with the image line's button: the next tick creates the box, without a build of its own.
+  rmSync(join(runtime, "podman-build"));
+  assert.deepEqual(boxes.buildImage(), { ok: true });
+  await boxes.settled();
+  await tick();
+  assert.equal(ended()[1], "box action: new none: done", logs.join(" | "));
+  assert.equal(podmanStarts(runtime, "build"), 2);
+  assert.equal(existsSync(mark), false);
+});
+
+test("LW3 B150: after a failed image build a start without a project is refused, saying so and what to do, and builds nothing; a project's start builds again", async (t) => {
+  const runtime = tempDir("av-lw-build-run-");
+  writeFileSync(join(runtime, "podman-build"), "fail\n");
+  const { host, run, boxes, data } = launchesIn(t, { box: false, env: { XDG_RUNTIME_DIR: runtime } });
+  // The project's folder is there, so its creation gets as far as the image.
+  const folder = join(tempDir("av-lw-build-project-"), "a");
+  mkdirSync(folder);
+  host.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: folder }));
+  const neutral = () => run("agent.open.before", openRequest({ workspaceId: null }));
+  // The first one builds; its starter waits for the creation and says why it failed.
+  assert.ok((await neutral()).wrap);
+  await boxes.settled();
+  assert.equal(readFileSync(join(data, "boxes", "none", "creating"), "utf8"), CREATE_IMAGE_FAILED);
+  assert.equal(podmanStarts(runtime, "build"), 1);
+  await assert.rejects(neutral(), (error: Error) => error.message === BUILT_IN_REFUSED.imageFailed);
+  await boxes.settled();
+  assert.equal(podmanStarts(runtime, "build"), 1);
+
+  assert.ok((await run("agent.open.before", openRequest({ cwd: folder }))).wrap);
+  await boxes.settled();
+  const project = (await boxes.answer()).jobs.find((j) => j.name === "a");
+  assert.equal(project?.reason, "build failed");
+  assert.equal(podmanStarts(runtime, "build"), 2);
 });
 
 test("LW3: in built-in mode the first starts of a project without its box start one creation job and wait for it; a creation that failed is tried again at the next start", async (t) => {

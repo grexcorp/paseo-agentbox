@@ -14,8 +14,14 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { containerName } from "../server/podman-boxes";
-import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
-import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, creationMark } from "../server/box-lock";
+import { BUILT_IN_NEW_TIMEOUT_MS } from "../server/box-actions";
+import {
+  CREATE_IMAGE_FAILED,
+  CREATE_MISSING,
+  CREATE_PASTA_TOO_OLD,
+  CREATING_FILE,
+  creationMark,
+} from "../server/box-lock";
 import { holderOf, holds } from "../server/lock-reader.mjs";
 import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
 import { NET_GUARD_READER_SOURCE } from "../server/net-guard-reader-source";
@@ -741,6 +747,17 @@ test("OS7: a creation that fails while starters wait refuses both: the one sente
   assert.deepEqual(sessions(b), []);
 });
 
+test("B150: a creation whose image build failed refuses the start with the sentence that says so and where to build it", async () => {
+  const b = box();
+  creating(b, CREATE_IMAGE_FAILED);
+  const out = run(b, argv(b, ["true"]));
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.imageFailed}\n`);
+  assert.match(OWN_STARTER_SENTENCES.imageFailed, /could not be built.*press Build Image/);
+  assert.equal(await creationMark(b.state), "missing", "the box still counts as missing");
+  assert.deepEqual(b.runs(), []);
+});
+
 test("B105: a creation that pasta refused as too old refuses the start with the sentence naming pasta and its least release", async () => {
   const b = box();
   creating(b, CREATE_PASTA_TOO_OLD);
@@ -775,8 +792,9 @@ test("OS7: the wait has a fixed limit: a job that runs past it refuses the start
   assert.equal(out.status, 1);
   assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.waited}\n`);
   assert.deepEqual(b.runs(), []);
-  assert.ok(CREATE_WAIT_MS > BOX_ACTION_TIMEOUT_MS.new, "longer than the job may run");
-  assert.ok(CREATE_WAIT_MS <= BOX_ACTION_TIMEOUT_MS.new + 5 * 60_000, "and not much longer");
+  // The job ends first, also when it builds the image (B150).
+  assert.ok(CREATE_WAIT_MS > BUILT_IN_NEW_TIMEOUT_MS, "longer than the job may run, its image build included");
+  assert.ok(CREATE_WAIT_MS <= BUILT_IN_NEW_TIMEOUT_MS + 5 * 60_000, "and not much longer");
 });
 
 test("OS7: a starter that waits for the box and loses its parent, or gets a signal, ends without a session", async () => {

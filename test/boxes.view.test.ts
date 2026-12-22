@@ -58,6 +58,7 @@ import {
   boxActionPlan,
   NO_BOX,
   OTHER_PROJECTS_DATA,
+  PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
   type BoxJob,
 } from "../shared/box-actions";
@@ -509,6 +510,21 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
         "danger",
         "Couldn't set up “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
         null,
+      ],
+    ],
+  );
+  // B150: a refused job names the step of Podman, as a failed one names its reason.
+  assert.deepEqual(
+    outcome({ action: "new", state: "refused", reason: PODMAN_STEP_REFUSED.run }).map((n) => [
+      n.tone,
+      n.text,
+      n.details,
+    ]),
+    [
+      [
+        "danger",
+        "Couldn't create “research-notes”. Try again; if it keeps failing, ask whoever set up this computer.",
+        PODMAN_STEP_REFUSED.run,
       ],
     ],
   );
@@ -2388,16 +2404,13 @@ test("the setup checklist: the image line has the build button while the image i
   assert.equal(row("imageReady", "green", built)?.sentence, SETUP_SENTENCES.imageReady);
   assert.deepEqual(row("imageReady", "green", built, true)?.build, { label: I.buildingButton, disabled: true });
   assert.equal(row("imageReady", "green", built, true)?.sentence, `${SETUP_SENTENCES.imageReady} ${I.building}`);
-  const failed = {
-    state: "failed" as const,
-    reason: IMAGE_JOB_FAILURES[0]!,
-    startedAt: iso(CHECKED),
-    endedAt: iso(CHECKED),
-  };
-  assert.equal(
-    row("imageMissing", "yellow", listed({ present: false, own: false, job: failed }))?.sentence,
-    `${SETUP_SENTENCES.imageMissing} ${I.failed[IMAGE_JOB_FAILURES[0]!]}`,
-  );
+  // B150: whatever failed the build, the line says so with its reason and has the button that builds it.
+  for (const reason of IMAGE_JOB_FAILURES) {
+    const job = { state: "failed" as const, reason, startedAt: iso(CHECKED), endedAt: iso(CHECKED) };
+    const failed = row("imageMissing", "yellow", listed({ present: false, own: false, job }));
+    assert.equal(failed?.sentence, `${SETUP_SENTENCES.imageMissing} ${I.failed[reason]}`);
+    assert.deepEqual(failed?.build, { label: I.build, disabled: false });
+  }
   assert.equal(row("imageNotBuildable", "red", built)?.build, null);
   const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), LISTED, true);
   assert.equal(others.rows[0]?.build, null, "a build under way gives no other line a button");
