@@ -1014,7 +1014,7 @@ test("B29 box mode: of PASEO_HOME a box mounts only Paseo's two attachment folde
     log: (m) => logs.push(m),
   });
   const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-  assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" });
+  assert.deepEqual(result, { kind: "done" });
   const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
   assert.ok(run);
   const sources = volumeSources(run);
@@ -1146,7 +1146,7 @@ test("B29: outside box mode a CA file of any size and bytes is mounted on its ow
   writeFileSync(bundle, Buffer.concat([Buffer.from(CA_PEM), Buffer.alloc(70 * 1024, 0xe9)]));
   const { builtIn } = builtInWith(w, bundle);
   const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-  assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" });
+  assert.deepEqual(result, { kind: "done" });
   const run = w.podmanRuns().find((argv) => argv[0] === "run");
   assert.ok(run?.includes(`--volume=${bundle}:${bundle}:ro`), JSON.stringify(run));
 });
@@ -1164,7 +1164,7 @@ test("B29 box mode: a CA file larger than 64 KiB, with other than printable ASCI
     make(file);
     const { builtIn, logs } = builtInWith(w, file);
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, label);
+    assert.deepEqual(result, { kind: "done" }, label);
     const runs = w.podmanRuns();
     assert.deepEqual(
       runs.map((argv) => argv[0]),
@@ -1190,7 +1190,7 @@ test("B29 box mode: a socket reached through a link into Paseo's home or a data 
     w.daemonEnv.CONTAINER_HOST = `unix://${join(link, "podman.sock")}`;
     const { builtIn, logs } = builtInWith(w, w.ca);
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, into);
+    assert.deepEqual(result, { kind: "done" }, into);
     assert.deepEqual(
       w.podmanRuns().map((argv) => argv[0]),
       ["image", "run"],
@@ -1242,7 +1242,7 @@ test("B29 box mode: without a folder for the CA's copy outside Paseo's home and 
       log: (m) => logs.push(m),
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, socket);
+    assert.deepEqual(result, { kind: "done" }, socket);
     const runs = w.podmanRuns();
     assert.deepEqual(
       runs.map((argv) => argv[0]),
@@ -1419,7 +1419,7 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
       log: (m) => logs.push(m),
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, where);
+    assert.deepEqual(result, { kind: "done" }, where);
     // Neither mounted nor copied: a box could have changed it before the copy.
     const runs = w.podmanRuns();
     assert.deepEqual(
@@ -1707,7 +1707,7 @@ test("B33: a creation marks the box with the daemon's pid and start time while i
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")), "the state folder goes, the mark with it");
 });
 
-test("B33: while another job runs on the box, a start's creation is refused as busy; one by jobs without a state folder is unavailable", async () => {
+test("B33: while another job runs on the box, a start's creation is refused as busy", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -1716,10 +1716,6 @@ test("B33: while another job runs on the box, a start's creation is refused as b
   assert.deepEqual(await w.actions.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "busy" });
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
-  // Jobs without a state folder hold no lock a start could wait for: they make no box for a start.
-  const command = new BoxCommand({ daemonEnv: w.daemonEnv, profile: profileOf(w.daemonEnv), lifetime: new Lifetime() });
-  const other = new BoxActions({ command, builtIn: w.builtIn, log: () => undefined });
-  assert.deepEqual(await other.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "unavailable" });
 });
 
 test("B33: a start never joins a creation of its box name for another project folder; the tab never makes `none` for a project", async () => {

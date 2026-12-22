@@ -1,0 +1,208 @@
+import type { BoxActionAnswer } from "../shared/box-actions";
+import type { BoxesResult } from "../shared/rpc";
+import { BoxActions } from "./box-actions";
+import { BoxCommand } from "./box-command";
+import { BoxImage } from "./box-image";
+import { creationMark } from "./box-lock";
+import { BoxSource } from "./box-source";
+import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
+import type { DataFolder } from "./data-dir";
+import type { HostProfile } from "./host-profile";
+import type { Registrar } from "./lifetime";
+import { logLine, outside, type LogText } from "./log-text";
+import { OwnFiles } from "./own-files";
+import { PODMAN, podmanOnPath } from "./podman-boxes";
+import { checkProgram } from "./program-check";
+
+/*
+ * The built-in boxes behind one interface: what callers do with them. Read the Boxes tab's answer, start an action,
+ * build the image, and prepare a start in a box (which creates a missing box). Inside: the one Podman runner
+ * (`server/box-command.ts`) that takes only Podman's own argvs (`server/podman-boxes.ts`), and the internal seams of
+ * the list (`server/box-source.ts`), the jobs (`server/box-actions.ts`), the steps of a box (`server/built-in-boxes.ts`),
+ * its lock (`server/box-lock.ts`), the image (`server/box-image.ts`) and the host's own files (`server/own-files.ts`).
+ * Every file outside these imports only this one (`test/boxes-interface.tree.test.ts`); the code that runs the host's
+ * own programs (`server/setup-facts.ts`, `server/box-mode-setup.ts`) gets the runner as `Boxes.command`.
+ */
+
+export { BOX_COMMAND_ENV, boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
+export { BOX_ACTION_TIMEOUT_MS } from "./box-actions";
+export { CREATE_MISSING, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
+export { boxStateFolder, transcriptsInBox, type ProjectFolder } from "./built-in-boxes";
+export type { BoxImage } from "./box-image";
+export { BOX_HOME, BOX_USER, containerName, mountable, PODMAN, podmanOnPath, podmanOnPathNow } from "./podman-boxes";
+
+export interface BoxesOptions {
+  data: DataFolder;
+  daemonEnv: NodeJS.ProcessEnv;
+  /** The host profile: box mode, also one the plugin refuses, and what Podman gets there. */
+  profile: HostProfile;
+  /** The runs' deadlines; its stop kills the runs under way and keeps new ones from starting. */
+  lifetime: Registrar;
+  /** The CA file a new box gets: the one launches get now. */
+  caFile: () => Promise<string>;
+  log: (line: LogText) => void;
+  now?: () => number;
+}
+
+/**
+ * A start the boxes let go on, with the Podman the program check took and whether its working folder lies in the
+ * project's worktrees folder; or why not (`why` is the log's reason).
+ */
+export type StartPrepared =
+  { ok: true; podman: string; inWorktree: boolean } | { ok: false; refusal: StartRefusal; why: LogText };
+
+/** Why a start in a box cannot go on: the program check refused Podman (`programRefused`), or as the own starter says. */
+export type StartRefusal = "outside" | "programRefused" | "otherBox" | "busy" | "notCreated";
+
+/** One start in a box, as `Boxes.prepareStart` checks it. */
+export interface StartInBox {
+  /** The box the start goes into. */
+  box: string;
+  /** The start's project folder, or null for a start without one (the neutral box). */
+  folder: string | null;
+  /** The Paseo project id, or null. */
+  projectId: string | null;
+  /** The start's working folder as it came, for the log. */
+  cwd: string;
+  /** The start's working folder, resolved against `folder`. */
+  workdir: string;
+  /** Paseo's projects, for a creation. */
+  projects: () => Promise<readonly ProjectFolder[]>;
+}
+
+/** The built-in boxes: one object, made once by the plugin. */
+export class Boxes {
+  /** The one runner of Podman; only the setup's host programs get it from here. */
+  readonly command: BoxCommand;
+  /** The box image's line and build; the setup checklist reads it. */
+  readonly image: BoxImage;
+  private readonly source: BoxSource;
+  private readonly builtIn: BuiltInBoxes;
+  private readonly actions: BoxActions;
+
+  constructor(private readonly options: BoxesOptions) {
+    const { data, daemonEnv, profile, lifetime, caFile, log, now } = options;
+    const timing = now === undefined ? {} : { now };
+    this.command = new BoxCommand({ daemonEnv, profile, lifetime });
+    const command = this.command;
+    // The host's own Containerfile and agent rules, from the daemon's environment only (server/own-files.ts).
+    const own = new OwnFiles({ command, daemonEnv, profile, dataDir: data.dir, ...timing });
+    this.image = new BoxImage({ command, data, log, own, ...timing });
+    // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
+    this.source = new BoxSource({ command, currentImage: () => this.image.listImage(), log, ...timing });
+    // Set Up Again builds the image through the image line's build.
+    this.builtIn = new BuiltInBoxes({ command, data, image: this.image, daemonEnv, profile, caFile, log, own });
+    this.actions = new BoxActions({
+      command,
+      builtIn: this.builtIn,
+      stateFolder: (name) => boxStateFolder(data, name),
+      log,
+      ...timing,
+    });
+  }
+
+  /**
+   * The Boxes tab's answer. Never an error: without a box list the answer says it is not available, and the log says
+   * why. The jobs are read after the list, so an action that ended shows with the list it left.
+   */
+  async answer(): Promise<BoxesResult> {
+    const [list, builtIn, image] = await Promise.all([
+      this.source.read(),
+      podmanOnPath(this.options.daemonEnv.PATH).catch(() => false),
+      this.image.read(),
+    ]);
+    // In built-in mode the Stage 1 line shows only with the box list, which runs the same Podman check as each start:
+    // with a Podman the check refuses nothing starts, and the tab says there is no box overview instead.
+    const starter = builtIn && list.available;
+    // In box mode, the built-in boxes that mount Paseo's attachment folders as they no longer are.
+    const attachmentsOld = starter ? await this.builtIn.attachmentsOld(list.boxes.map((b) => b.name)) : [];
+    return { ...list, jobs: this.actions.list(), starter, image, attachmentsOld };
+  }
+
+  /**
+   * Starts the action `input` asks for, or says why not; the input goes to the plan builder as it came. `projects`
+   * lists Paseo's projects, for a new box. Answers at once; the job's progress comes with the answer.
+   */
+  act(input: unknown, projects: () => Promise<readonly ProjectFolder[]>): BoxActionAnswer {
+    return this.actions.start(input, projects);
+  }
+
+  /** Resolves once every action and image build under way has ended (the tests wait on it). */
+  async settled(): Promise<void> {
+    await Promise.all([this.actions.settled(), this.image.settled()]);
+  }
+
+  /** Builds the box image; answers at once, the build's progress comes with the answer's image line. */
+  buildImage(): BoxActionAnswer {
+    return this.image.build();
+  }
+
+  /** Whether box `name` is missing: no record, or its creation marked missing (deleted, or a creation that failed). */
+  async missing(name: string): Promise<boolean> {
+    const record = await this.builtIn.recordOf(name);
+    return record === null || (await creationMark(boxStateFolder(this.options.data, name))) === "missing";
+  }
+
+  /**
+   * Everything of a start in a box the boxes check, in this order: a working folder outside the project folder lies in
+   * the worktrees folder the box mounts (its record's; while the box is being created, the one its creation mounts),
+   * Podman passes the program check, the box was made for this project, a missing box gets the creation job of *Create
+   * Box* (joined when under way; resolves once its mark is written), a worktree's transcripts are linked, and in box
+   * mode Paseo's attachment folders are as the box mounts them. `hook`
+   * names the start in the log.
+   */
+  async prepareStart(hook: string, start: StartInBox): Promise<StartPrepared> {
+    const { data, daemonEnv, log } = this.options;
+    const { box, folder, workdir } = start;
+    const record = await this.builtIn.recordOf(box);
+    const mark = await creationMark(boxStateFolder(data, box));
+    const missing = record === null || mark === "missing";
+    const inWorktree = folder !== null && workdir !== folder && !inside(workdir, folder);
+    if (inWorktree) {
+      // A worktree of the project: only in the one folder the box mounts, never another one or above it.
+      const worktrees = missing ? await this.builtIn.worktreesFolder(folder) : record.worktrees;
+      if (worktrees === null || (workdir !== worktrees && !inside(workdir, worktrees)))
+        return {
+          ok: false,
+          refusal: "outside",
+          why: logLine`${outside(start.cwd)} lies outside ${outside(folder)} and its worktrees folder`,
+        };
+    }
+    const pathValue = daemonEnv.PATH;
+    const podman = await checkProgram({
+      program: PODMAN,
+      uid: process.getuid?.(),
+      ...(pathValue === undefined ? {} : { pathValue }),
+    });
+    if (!podman.ok)
+      return {
+        ok: false,
+        refusal: "programRefused",
+        why:
+          podman.kind === "refused"
+            ? logLine`${outside(podman.path)} ${outside(podman.reason)}`
+            : logLine`podman cannot start (${outside(podman.code)})`,
+      };
+    if (record !== null && record.project !== folder)
+      return {
+        ok: false,
+        refusal: "otherBox",
+        why: logLine`the box ${outside(box)} was made for ${outside(record.project ?? "no project")}`,
+      };
+    if (missing) {
+      const made = await this.actions.ensure(box, start.projectId, start.projects);
+      if (!made.ok)
+        return {
+          ok: false,
+          refusal: made.reason === "busy" ? "busy" : made.reason === "otherProject" ? "otherBox" : "notCreated",
+          why: logLine`the box ${outside(box)} could not be created: ${outside(made.reason)}`,
+        };
+      log(logLine`${outside(hook)}: the box ${outside(box)} is being created, the start waits for it`);
+    }
+    // Claude keeps a worktree's transcripts under its working folder's name: Paseo finds them through this link.
+    if (inWorktree) await this.builtIn.linkHistory(box, workdir);
+    // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
+    if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
+    return { ok: true, podman: podman.path, inWorktree };
+  }
+}

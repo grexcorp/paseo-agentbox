@@ -3,9 +3,9 @@ import { BOX_NAME_PATTERN } from "./boxes";
 
 /*
  * The box actions: what the app may ask the daemon to do with one built-in box. One home for the
- * arguments: `boxActionArgv` is the only code that builds them, and its answer is the only argv the
- * daemon turns into an action (`server/box-actions.ts`). Nothing else from the request reaches a
- * program: no setting, no path, no further argument.
+ * request's check: `boxActionPlan` is the only code that reads a request, and its plan is the only one the daemon
+ * turns into an action (`server/box-actions.ts`). Nothing else from the request reaches a program: no setting, no path,
+ * no further argument.
  */
 
 /** The actions behind the app's buttons; each takes a box name (`rm` also whether the data goes too). */
@@ -57,31 +57,24 @@ const INPUT_KEYS: ReadonlySet<string> = new Set(
   boxActionInputSchema.options.flatMap((option) => Object.keys(option.shape)),
 );
 
-declare const builtHere: unique symbol;
-/** Arguments only `boxActionArgv` makes; the type keeps any other code from passing its own. */
-export type BoxActionArgv = (readonly [BoxAction, string] | readonly ["rm", string, "--data"]) & {
-  readonly [builtHere]: true;
-};
-
 export type BoxActionPlan =
   | {
       ok: true;
       action: BoxAction;
       name: string;
       data: boolean;
-      /** The Paseo project id a `new` names, else null; never part of the argv. */
+      /** The Paseo project id a `new` names, else null; never passed to a program. */
       project: string | null;
-      argv: BoxActionArgv;
     }
   | { ok: false };
 
 /**
- * The arguments for a request, or a refusal. Accepts only a plain object of one of the shapes of
+ * The plan for a request, or a refusal. Accepts only a plain object of one of the shapes of
  * `boxActionInputSchema` (no other key), with a name of the box name pattern; never `rm` of `none`. Only the object's own properties count, each read once: an object with another prototype
- * is refused, so nothing inherited (a `data` on the prototype) is read. The argv is always `[action, name]` or
- * `["rm", name, "--data"]`, frozen. Pure; never throws.
+ * is refused, so nothing inherited (a `data` on the prototype) is read. `data` is true only for `rm`. Pure; never
+ * throws.
  */
-export function boxActionArgv(input: unknown): BoxActionPlan {
+export function boxActionPlan(input: unknown): BoxActionPlan {
   if (typeof input !== "object" || input === null) return { ok: false };
   let fields: Record<string, unknown>;
   // A proxy can throw at any of these steps (revoked, or a trap that throws): that is a refusal.
@@ -101,15 +94,13 @@ export function boxActionArgv(input: unknown): BoxActionPlan {
   const { action, name } = request;
   if (name === NO_BOX && action === "rm") return { ok: false };
   const data = request.action === "rm" && request.data === true;
-  const args = data ? ["rm", name, "--data"] : [action, name];
-  const argv = Object.freeze(args) as unknown as BoxActionArgv;
   const project = request.action === "new" ? (request.project ?? null) : null;
-  return { ok: true, action, name, data, project, argv };
+  return { ok: true, action, name, data, project };
 }
 
 /** Why an action was not started; the call answers at once either way. */
 export const BOX_ACTION_REFUSALS = [
-  /** The request is not one `boxActionArgv` accepts. */
+  /** The request is not one `boxActionPlan` accepts. */
   "invalid",
   /** A box is made only for a Paseo project: a `new` without `project`. */
   "noProject",

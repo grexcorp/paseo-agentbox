@@ -11,7 +11,6 @@ import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-imag
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX } from "../shared/boxes";
 import { SETUP_SENTENCES } from "../shared/setup-checklist";
-import type { StarterLine } from "../shared/rpc";
 import { asWritten } from "./ui-texts";
 
 /*
@@ -50,15 +49,13 @@ export const BOX_TEXTS = {
   /** The card's sentence, which the setup lines Podman and Box image say too while there is no overview. */
   noOverviewHint: SETUP_SENTENCES.noBoxOverview,
   /**
-   * The line about the box starter (the plugin's own), by `BoxesResult.starter`: what the boxes protect on this
+   * The line about the box starter (the plugin's own), shown when `BoxesResult.starter` is true: what the boxes protect on this
    * computer in plain words first, the reason behind it as the hint.
    */
   starter: {
-    boundary: {
-      text: "Stage 1: agents start in boxes, but this computer is not hardened",
-      hint: `The box starter, this plugin and Paseo belong to the same user, so a program running as that user could change them. Keys stay in the Agent Vault proxy either way. ${OTHER_WRAPPER}`,
-    },
-  } satisfies Record<StarterLine, { text: string; hint: string }>,
+    text: "Stage 1: agents start in boxes, but this computer is not hardened",
+    hint: `The box starter, this plugin and Paseo belong to the same user, so a program running as that user could change them. Keys stay in the Agent Vault proxy either way. ${OTHER_WRAPPER}`,
+  },
   otherWrapper: OTHER_WRAPPER,
   /** The box image line of the built-in Podman way (`BoxesResult.image`) and its build dialog. */
   image: {

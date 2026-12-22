@@ -56,8 +56,8 @@ over, requests to Infisical) is under "Not covered" there, with no change planne
   `test/plugin.test.ts`
 - "ci: launches get the CA path only once its record is written, so a restart finds it" and "ci: a stop waits for a CA
   write under way" in `test/proxy-ca.test.ts`
-- B8 (`test/box-source.test.ts`)
-- B16 (`test/box-actions.test.ts`)
+- B8 (`test/boxes-interface.test.ts`)
+- B16 (`test/boxes-interface.test.ts`)
 - PC3, PC5 (`test/sb-paseo-cli.test.ts`)
 - SR11 (`test/sb-stage1-stop.test.ts`, the stop's begin walked over every step of stage 1, and the source check in
   `test/sb-rules.test.ts` with its self-test)

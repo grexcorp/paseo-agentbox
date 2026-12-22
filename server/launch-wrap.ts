@@ -1,8 +1,7 @@
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
-import type { StarterLine } from "../shared/rpc";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BUILT_IN_REFUSED, type BuiltInStart, type FinishWrap, type OwnStarter } from "./own-starter";
-import { podmanOnPath, podmanOnPathNow } from "./podman-boxes";
+import { podmanOnPath, podmanOnPathNow } from "./boxes";
 import { RpcError } from "./stop";
 
 /*
@@ -32,17 +31,6 @@ export class WrapConflictError extends RpcError {
   }
 }
 
-/** The host's mode as far as the wrap goes: built-in (Podman on the PATH, the own starter there), or nothing wrapped. */
-export type StarterMode = { kind: "none" } | { kind: "builtIn" };
-
-/**
- * The line the Boxes tab shows for a mode: null when nothing is wrapped. Built-in mode shows the Stage 1 boundary: its
- * own starter is the plugin's, the daemon user's, never hardened.
- */
-export function starterLine(mode: StarterMode): StarterLine | null {
-  return mode.kind === "builtIn" ? "boundary" : null;
-}
-
 export interface LaunchWrapOptions {
   daemonEnv: NodeJS.ProcessEnv;
   log: (line: LogText) => void;
@@ -54,10 +42,9 @@ export interface LaunchWrapOptions {
 export class LaunchWrap {
   constructor(private readonly options: LaunchWrapOptions) {}
 
-  /** The mode now: built-in when the own starter is there and Podman is on the daemon's PATH, read anew each time. */
-  async mode(): Promise<StarterMode> {
-    if (this.options.ownStarter === undefined) return { kind: "none" };
-    return (await podmanOnPath(this.options.daemonEnv.PATH)) ? { kind: "builtIn" } : { kind: "none" };
+  /** Whether built-in mode holds now: the own starter is there and Podman is on the daemon's PATH, read anew each time. */
+  private async builtIn(): Promise<boolean> {
+    return this.options.ownStarter !== undefined && (await podmanOnPath(this.options.daemonEnv.PATH));
   }
 
   /**
@@ -89,14 +76,14 @@ export class LaunchWrap {
     };
     const own = this.options.ownStarter;
     if (own === undefined) return undefined;
-    let mode: StarterMode;
+    let builtIn: boolean;
     try {
-      mode = await bound(this.mode());
+      builtIn = await bound(this.builtIn());
     } catch {
       this.options.log(logLine`${outside(hook)}: nothing starts in a built-in box: the check could not run`);
       throw new RpcError(BUILT_IN_FAILED);
     }
-    if (mode.kind === "none") return undefined;
+    if (!builtIn) return undefined;
     if (given !== undefined) throw conflict();
     const prepared = own.prepare(
       hook,

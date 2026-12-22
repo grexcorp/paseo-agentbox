@@ -53,13 +53,8 @@ import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type VaultApi } from "./sessions";
 import { UntrustedStore } from "./untrusted-store";
 import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
-import { BoxActions } from "./box-actions";
-import { boxStateFolder, BuiltInBoxes, type ProjectFolder } from "./built-in-boxes";
-import { BoxCommand } from "./box-command";
-import { BoxImage } from "./box-image";
-import { OwnFiles } from "./own-files";
-import { BoxSource } from "./box-source";
-import { LaunchWrap, starterLine, WRAP_CONFLICT_REASON, WrapConflictError, type StarterMode } from "./launch-wrap";
+import { Boxes, type ProjectFolder } from "./boxes";
+import { LaunchWrap, WRAP_CONFLICT_REASON, WrapConflictError } from "./launch-wrap";
 import { SETUP_NOT_COMPLETE, setupCloses } from "../shared/setup-checklist";
 import { boxModeOffered, setupLines, startLines, type KernelFacts, type SetupFacts } from "./setup-checklist";
 import { BoxModeSetup } from "./box-mode-setup";
@@ -265,16 +260,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const credentials = new CredentialStore(data, now);
   let credentialGeneration = 0;
   const untrusted = new UntrustedStore(data, stop);
-  // The one runner of the built-in boxes' programs. Its runs' deadlines are the lifetime's; the stop kills its runs
-  // under way and keeps new ones from starting.
-  // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
-  const boxCommand: BoxCommand = new BoxCommand({
+  // The built-in boxes, behind their one interface (server/boxes.ts). Its runs' deadlines are the lifetime's; the stop
+  // kills its runs under way and keeps new ones from starting. A new box gets the CA file launches get now.
+  const boxes = new Boxes({
+    data,
     daemonEnv,
     profile,
     lifetime: stop,
-    currentImage: (): Promise<string | null> => boxImage.listImage(),
+    caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
+    log,
+    now,
   });
-  const boxes = new BoxSource({ command: boxCommand, log, now });
   // The base of built-in boxes' previews: one the plugin does not take is named once, and the default stands.
   if (profile.settings.preview.refused) {
     log(
@@ -283,36 +279,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
   // Box mode the plugin refuses (no box homes' folder): said once here; every box start and creation refuses with it.
   if (profile.kind === "refused") log(logLine`box mode: ${outside(profile.reason)}`);
-  // The host's own Containerfile and agent rules, from the daemon's environment only (server/own-files.ts).
-  const ownFiles = new OwnFiles({ command: boxCommand, daemonEnv, profile, dataDir: data.dir, now });
-  const boxImage: BoxImage = new BoxImage({ command: boxCommand, data, log, now, own: ownFiles });
-  // Creating, setting up again and deleting a built-in box: the CA file is the one launches get now; Set Up Again
-  // builds the image through the image line's build.
-  const builtInBoxes = new BuiltInBoxes({
-    command: boxCommand,
-    data,
-    image: boxImage,
-    daemonEnv,
-    profile,
-    caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
-    log,
-    own: ownFiles,
-  });
-  const boxActions = new BoxActions({
-    command: boxCommand,
-    builtIn: builtInBoxes,
-    stateFolder: (name) => boxStateFolder(data, name),
-    log,
-    now,
-  });
   // The own starter of the built-in boxes, while Podman is on the daemon's PATH; decides the wrap of every start of the
   // launch hooks.
   const ownStarter = new OwnStarter({
     data,
     daemonEnv,
     profile,
-    boxes: builtInBoxes,
-    create: (name, projectId, projects) => boxActions.ensure(name, projectId, projects),
+    boxes,
     log,
   });
   const launchWrap = new LaunchWrap({ daemonEnv, log, ownStarter });
@@ -339,7 +312,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const boxMode = new BoxModeSetup({
     daemonEnv,
     profile,
-    command: boxCommand,
+    command: boxes.command,
     log,
     ...(deps.boxModeKernel ? { kernel: deps.boxModeKernel } : {}),
     ...(deps.daemonCgroup ? { cgroup: deps.daemonCgroup } : {}),
@@ -347,8 +320,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // The setup checklist's facts; each start of the launch hooks asks the lines that close starts (`setupGate`).
   const setup = new SetupReader({
     daemonEnv,
-    command: boxCommand,
-    image: boxImage,
+    command: boxes.command,
+    image: boxes.image,
     connection: () => setupConnection(connection),
     now,
     inBoxMode: () => boxMode.on,
@@ -1149,28 +1122,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
 
   // Never an error: without a box list the answer says it is not available, and the log says why.
-  // The jobs are read after the list, so an action that ended shows with the list it left.
-  host.handle(boxesRpc, async () => {
-    const [list, mode, image] = await Promise.all([
-      boxes.read(),
-      launchWrap.mode().catch((): StarterMode => ({ kind: "none" })),
-      boxImage.read(),
-    ]);
-    // In built-in mode the Stage 1 line shows only with the box list, which runs the same Podman check as each start:
-    // with a Podman the check refuses nothing starts, and the tab says there is no box overview instead.
-    const starter = mode.kind === "builtIn" && !list.available ? null : starterLine(mode);
-    // In box mode, the built-in boxes that mount Paseo's attachment folders as they no longer are.
-    const attachmentsOld =
-      mode.kind === "builtIn" && list.available ? await builtInBoxes.attachmentsOld(list.boxes.map((b) => b.name)) : [];
-    return { ...list, jobs: boxActions.list(), starter, image, attachmentsOld };
-  });
+  host.handle(boxesRpc, () => boxes.answer());
 
-  // Answers at once; the job's progress comes with the boxes answer. The input goes to the argv
-  // builder as it came, so the builder's check holds whether Paseo checked it or not.
-  host.handle(boxActionRpc, (input, { paseo }) => boxActions.start(input, () => projectFolders(paseo)));
+  // Answers at once; the job's progress comes with the boxes answer. The input goes to the plan builder as it came,
+  // so the builder's check holds whether Paseo checked it or not.
+  host.handle(boxActionRpc, (input, { paseo }) => boxes.act(input, () => projectFolders(paseo)));
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
-  host.handle(boxImageBuildRpc, () => boxImage.build());
+  host.handle(boxImageBuildRpc, () => boxes.buildImage());
 
   // The setup checklist: only reads, bounded below Paseo's 30 s for a plugin call (the Podman read alone may take 10 s).
   // Infisical's line as the status tab has it: the catalog read as of the last minute, so a tab opened first is not

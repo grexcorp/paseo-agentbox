@@ -47,9 +47,9 @@ Read first: README.md and docs/ (setup, security, reference, limits, claude-acco
 The session core (server/sessions.ts, server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
-The box overview and actions (server/box-command.ts, server/box-source.ts, server/box-actions.ts,
-server/podman-boxes.ts, server/built-in-boxes.ts, shared/boxes.ts, shared/box-actions.ts,
-client/boxes-view.ts) run rootless Podman from the daemon's PATH, show the boxes it lists and create,
+The box overview and actions (behind one interface, server/boxes.ts: server/box-command.ts,
+server/box-source.ts, server/box-actions.ts, server/podman-boxes.ts, server/built-in-boxes.ts; with
+shared/boxes.ts, shared/box-actions.ts and client/boxes-view.ts) run rootless Podman from the daemon's PATH, show the boxes it lists and create,
 rebuild, stop, start and delete boxes with it. The Boxes
 tab's own groups (shared/box-groups.ts, client/box-groups-dialogs.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
@@ -105,8 +105,8 @@ Severity:
   connection change/credential change without the log saying so, a token or secret leaves the
   process (logs, errors, RPC answers, settings), or the plugin hangs or crashes. For the box
   overview and actions: the daemon runs a program other than the `podman` on its PATH, or with
-  arguments other than its fixed ones (invariants B27 to B30) built from what the argv builder
-  (shared/box-actions.ts) gives (`[action, name]`, `rm NAME --data`), with a box name outside the box
+  arguments other than its fixed ones (invariants B27 to B30) built from what the plan builder
+  (shared/box-actions.ts) gives (action, name, data only for `rm`), with a box name outside the box
   name pattern, or `rm` of `none`; Podman gets environment variables beyond the allowlist in
   docs/setup.md; its output reaches a log, an error, an RPC answer or a job (other than the checked
   fields of the box list), or is shown as anything but plain text; or a preview link that is not https
