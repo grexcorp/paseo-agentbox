@@ -240,7 +240,7 @@ test("B28 B76: an own build that fails ends with its own fixed reason, never Pod
 test("B29 B76: Create Box and Set Up Again start from the own image; a changed own Containerfile makes every box Update available", async () => {
   const w = world({ containerfile: OWN });
   const web = w.project("web");
-  // Without the own image built, Create Box builds it first, as Set Up Again does (B150).
+  // Without the own image built, Create Box builds it first, on the plugin's image that is there (B150).
   w.podmanRuns();
   const made = await w.act({ action: "new", name: "web", project: "prj_web" });
   assert.deepEqual([made.state, made.reason], ["done", null]);
@@ -251,7 +251,7 @@ test("B29 B76: Create Box and Set Up Again start from the own image; a changed o
   ]);
   assert.deepEqual(
     first.filter((r) => r[0] === "build").map((r) => r.find((a) => a.startsWith("--tag="))),
-    [`--tag=${BOX_IMAGE}`, `--tag=${ownImageName(OWN)}`],
+    [`--tag=${ownImageName(OWN)}`],
   );
   const run = boxRuns(first)[0]!;
   assert.equal(run.at(-1), ownImageName(OWN));

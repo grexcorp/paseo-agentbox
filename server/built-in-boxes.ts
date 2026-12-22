@@ -10,7 +10,7 @@ import {
   STOPPED_WITH_PLUGIN,
   type PodmanStep,
 } from "../shared/box-actions";
-import type { ImageJobFailure } from "../shared/box-image";
+import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
@@ -595,7 +595,6 @@ export class BuiltInBoxes {
     projects: () => Promise<readonly ProjectFolder[]>,
     left: Deadline,
   ): Promise<BoxOutcome> {
-    const { data, log } = this.options;
     const homesProblem = await this.boxHomesProblem();
     if (homesProblem !== null) return homesProblem;
     let project: string | null = null;
@@ -627,9 +626,33 @@ export class BuiltInBoxes {
     if (typeof seccomp !== "string") return seccomp;
 
     // The image before anything of the box is made, built when it is not there (B150): a build that fails leaves
-    // nothing of the box.
-    const image = await this.newImage(left);
-    if (typeof image !== "string") return image;
+    // nothing of the box. The build has a limit of its own: the creation's steps after it get what was left of the
+    // job's time when it began.
+    const chosen = await this.newImage(left);
+    if ("kind" in chosen) return chosen;
+    if (chosen.left === null) return this.makeBox(name, project, ownedByDaemon, own, seccomp, chosen.image, left);
+    const rest = this.options.command.deadline(chosen.left);
+    try {
+      return await this.makeBox(name, project, ownedByDaemon, own, seccomp, chosen.image, rest);
+    } finally {
+      rest.release();
+    }
+  }
+
+  /**
+   * The creation's steps once its checks passed and its image is there (`make`): the agent rules, the port, the home,
+   * the owners, the CA, the box's run, the rights step and the history link, all within `left`.
+   */
+  private async makeBox(
+    name: string,
+    project: string | null,
+    ownedByDaemon: boolean,
+    own: ProjectBox,
+    seccomp: SeccompProfilePath,
+    image: string,
+    left: Deadline,
+  ): Promise<BoxOutcome> {
+    const { data } = this.options;
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
@@ -947,17 +970,30 @@ export class BuiltInBoxes {
 
   /**
    * The image a new box starts from: this plugin version's, or with an own Containerfile the own image of its text now
-   * (`BoxImage.target`). When it, or the plugin's image it is built on, is not there yet, it is built first as *Set Up
-   * Again* builds it (`build`, B150); one that is there is never built again. Ends with the image, or how the job ends.
+   * (`BoxImage.target`). When it is not there yet it is built first, as the image line's job (`BoxImage.fresh`, a
+   * build under way joined, B150): the plugin's image only when that is missing too, so one that is there is never
+   * built again. The build runs within its own limit, not the job's. Ends with the image and, after a build, the ms
+   * that were left of the job's time when it began (else null); or how the job ends.
    */
-  private async newImage(left: Deadline): Promise<string | BoxOutcome> {
+  private async newImage(left: Deadline): Promise<{ image: string; left: number | null } | BoxOutcome> {
     const target = await this.options.image.target(false, left);
     if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
     const plugin = await this.imageThere(podmanImageExistsArgv(), left);
     if (typeof plugin !== "boolean") return plugin;
-    const own = plugin && target.own !== null ? await this.imageThere(podmanImageExistsArgv(target.image), left) : true;
-    if (typeof own !== "boolean") return own;
-    return plugin && own ? target.image : this.build(left);
+    if (plugin && target.own === null) return { image: target.image, left: null };
+    if (plugin) {
+      const own = await this.imageThere(podmanImageExistsArgv(target.image), left);
+      if (typeof own !== "boolean") return own;
+      if (own) return { image: target.image, left: null };
+    }
+    const ms = left.left();
+    const during = this.options.command.deadline(IMAGE_BUILD_TIMEOUT_MS);
+    try {
+      const image = await this.build(during, !plugin);
+      return typeof image === "string" ? { image, left: ms } : image;
+    } finally {
+      during.release();
+    }
   }
 
   /** Whether `podman image exists` finds the image: true for exit 0, false for 1; else how the job ends. */
@@ -968,11 +1004,11 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The image line's build (`BoxImage.fresh`) within what is left of the job's time: a build under way is joined. Ends
-   * with the image it made, or how the job ends, the build's fixed reason as the job's.
+   * The image line's build (`BoxImage.fresh`) within `left`, the plugin's image too unless `plugin` is false: a build
+   * under way is joined. Ends with the image it made, or how the job ends, the build's fixed reason as the job's.
    */
-  private async build(left: Deadline): Promise<string | BoxOutcome> {
-    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
+  private async build(left: Deadline, plugin = true): Promise<string | BoxOutcome> {
+    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms), plugin), {
       resolve: { ok: false, failure: "timed out" } as const,
     });
     if (built.ok) return built.image;

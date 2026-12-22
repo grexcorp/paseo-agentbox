@@ -198,7 +198,8 @@ No setting reaches the program or its arguments.
 ### B14
 
 An action's outcome is a kind, for every action alike: exit 0 `done`; a box in use (B32) `inUse`; any other exit
-`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 2 for the others) or a program that cannot start
+`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 2 for the others; in built-in mode *Set Up Again*
+has B30's limit, and the image build *Create Box* may run first one of its own, B29) or a program that cannot start
 `failed` with that fixed reason.
 Output past 64 KiB is dropped, not a failure.
 One log line per finished job; neither it, nor the call's answer, nor the job holds any of Podman's output.
@@ -268,7 +269,8 @@ has no select that could send one.
 
 A row reads as under way (the job's word, a spinner, no button to press, Set Up Again and Delete
 disabled, no preview) from the moment its action is sent until a list read that began after the job ended; only then its
-outcome shows, as one fixed sentence (a failure's fixed reason only behind *Details*, nothing the program printed), and
+outcome shows, as one fixed sentence (a failure's fixed reason, and a refused job's step of Podman, only behind
+*Details*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
 While a job runs, has ended after the list was read, or was just sent, the list is read every 2 seconds, else every
 minute.
@@ -542,9 +544,11 @@ link is made where another box's project has its name, at *Set Up Again* either 
 whose working folder has such a name starts nothing (LW3).
 Then, in this order: exactly `image exists <image>` and, with an own Containerfile, when that ends 0, exactly
 `image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, as the image line's
-job (a build under way is joined), and the box start from the image it made; a build that does not end done ends the
-job `failed` with its fixed reason (B30's) before anything of the box is made, and an image that is there is never
-built again (B150). The job's limit is the image build's and then a creation's (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
+job (a build under way is joined; only the own image on the plugin's when the plugin's is there, so an image that is
+there is never built again), and the box start from the image it made; a build that does not end done ends the job
+`failed` with its fixed reason (B30's) before anything of the box is made (B150). The build has the image build's
+limit of its own; the steps after it get what was left of the creation's limit when it began, so a creation takes at
+most both (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
 preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
@@ -693,10 +697,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   no build runs" (`test/built-in-boxes.test.ts`)
 - "B150: a build that fails ends Create Box failed with the build's reason, and nothing of the box is made"
   (`test/built-in-boxes.test.ts`)
-- "B150: a build that outlasts Create Box's limit ends it as timed out, and no step starts after it"
+- "B150: a build that outlasts its own limit ends Create Box as timed out, and no step starts after it"
   (`test/built-in-boxes.test.ts`)
-- "B150: Create Box in built-in mode may take the image build's limit and then a creation's"
-  (`test/built-in-boxes.test.ts`)
+- "B150: Create Box keeps a creation's limit; a build it runs first has its own, and the creation's steps get what was
+  left when it began" (`test/built-in-boxes.test.ts`)
 - "B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then"
   (`test/built-in-boxes.test.ts`)
 - "B29: a project folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one,

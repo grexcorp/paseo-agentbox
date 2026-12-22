@@ -54,6 +54,7 @@ import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
+import type { Clock } from "../server/time";
 import { tempDir } from "./temp-dir";
 
 /*
@@ -80,7 +81,9 @@ function world(
   identity: { name?: string; email?: string } = { name: "Ada Example", email: "ada@example.com" },
   timeoutMs?: number,
   boxMode = false,
+  more: { buildMs?: number; clock?: Clock } = {},
 ) {
+  const { buildMs, clock } = more;
   const root = tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -119,9 +122,18 @@ function world(
       : {}),
   };
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
+  const command = new BoxCommand({
+    daemonEnv,
+    profile: profileOf(daemonEnv),
+    lifetime: new Lifetime(clock === undefined ? {} : { clock }),
+  });
   const data = new DataFolder(dataDir, { land: (write) => write() });
-  const image = new BoxImage({ command, data, log: (m) => logs.push(m) });
+  const image = new BoxImage({
+    command,
+    data,
+    log: (m) => logs.push(m),
+    ...(buildMs === undefined ? {} : { timeoutMs: buildMs }),
+  });
   const builtIn = new BuiltInBoxes({
     command,
     data,
@@ -976,8 +988,8 @@ test("B150: a build that fails ends Create Box failed with the build's reason, a
   assert.ok(existsSync(join(web, "README.md")));
 });
 
-test("B150: a build that outlasts Create Box's limit ends it as timed out, and no step starts after it", async () => {
-  const w = world(undefined, 1_500);
+test("B150: a build that outlasts its own limit ends Create Box as timed out, and no step starts after it", async () => {
+  const w = world(undefined, undefined, false, { buildMs: 1_500 });
   w.project("web");
   rmSync(join(w.run, "podman-images"));
   writeFileSync(join(w.run, "podman-build"), "hang\n");
@@ -2047,18 +2059,38 @@ test("B30: a build that outlasts Set Up Again's limit ends it as timed out, and 
   );
 });
 
-test("B150: Create Box in built-in mode may take the image build's limit and then a creation's", async () => {
+test("B150: Create Box keeps a creation's limit; a build it runs first has its own, and the creation's steps get what was left when it began", async () => {
   assert.equal(BUILT_IN_NEW_TIMEOUT_MS, IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.new);
-  const w = world();
-  w.project("web");
+  const plain = world();
   const limits: number[] = [];
-  const create = w.builtIn.create.bind(w.builtIn);
-  w.builtIn.create = (name, projectId, projects, timeoutMs) => {
+  const create = plain.builtIn.create.bind(plain.builtIn);
+  plain.builtIn.create = (name, projectId, projects, timeoutMs) => {
     limits.push(timeoutMs);
     return create(name, projectId, projects, timeoutMs);
   };
-  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
-  assert.deepEqual(limits, [BUILT_IN_NEW_TIMEOUT_MS]);
+  plain.project("web");
+  assert.equal((await plain.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  assert.deepEqual(limits, [BOX_ACTION_TIMEOUT_MS.new]);
+
+  // A build longer than the creation's whole limit: the box is still made after it.
+  const time = manualClock();
+  const w = world(undefined, 1_500, false, { clock: time.clock });
+  w.project("web");
+  rmSync(join(w.run, "podman-images"));
+  writeFileSync(join(w.run, "podman-build"), "gate\n");
+  assert.deepEqual(
+    w.actions.start({ action: "new", name: "web", project: "prj_web" }, async () => w.projects),
+    {
+      ok: true,
+    },
+  );
+  await until(() => w.podmanRuns().some((argv) => argv[0] === "build"), "the build started");
+  time.advance(60_000);
+  writeFileSync(join(w.run, "podman-build-go"), "");
+  await w.actions.settled();
+  const job = w.actions.list().find((j) => j.name === "web");
+  assert.deepEqual([job?.state, job?.reason], ["done", null]);
+  assert.ok(w.podmanRuns().some((argv) => argv[0] === "run"));
 });
 
 test("B30: Set Up Again in built-in mode may take the image build's limit and then a set up's", () => {

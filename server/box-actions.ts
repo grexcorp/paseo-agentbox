@@ -35,8 +35,8 @@ export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
  */
 export const BUILT_IN_RENEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew;
 /**
- * How long *Create Box* (and a start's creation) may take (B150): the image build's limit, for a box made before the
- * image is there, then a creation's. A test's own `timeoutMs.new` replaces it.
+ * The most *Create Box* (and a start's creation) takes (B150): a creation's limit (`BOX_ACTION_TIMEOUT_MS.new`), and
+ * when the image is not there yet the build's before it, which has a limit of its own (`BuiltInBoxes.create`).
  */
 export const BUILT_IN_NEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.new;
 /** The most actions under way at once, over all boxes. */
@@ -159,11 +159,7 @@ export class BoxActions {
     };
     const timeoutMs =
       this.options.timeoutMs?.[plan.action] ??
-      (plan.action === "renew"
-        ? BUILT_IN_RENEW_TIMEOUT_MS
-        : plan.action === "new"
-          ? BUILT_IN_NEW_TIMEOUT_MS
-          : BOX_ACTION_TIMEOUT_MS[plan.action]);
+      (plan.action === "renew" ? BUILT_IN_RENEW_TIMEOUT_MS : BOX_ACTION_TIMEOUT_MS[plan.action]);
     const act = () =>
       plan.action === "new"
         ? builtIn.create(plan.name, plan.project, projects, timeoutMs)
