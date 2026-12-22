@@ -187,10 +187,6 @@ export const deleteCredentialsRpc = defineRpc({
   output: z.object({ removed: z.boolean(), unrevoked: z.number().int().nonnegative().default(0) }),
 });
 
-/** The tab's line about the box starter (invariant LW4): the plugin's own, at the Stage 1 boundary. */
-export const STARTER_LINES = ["boundary"] as const;
-export type StarterLine = (typeof STARTER_LINES)[number];
-
 /** A preview base as `previewBase` takes it (`shared/preview-base.ts`). */
 const previewBaseSchema = z.custom<PreviewBase>((value) => previewBase(value) !== null);
 
@@ -199,8 +195,8 @@ const previewBaseSchema = z.custom<PreviewBase>((value) => previewBase(value) !=
  * that began after they asked). `available` is false when there is no list: no Podman on the PATH, or
  * it failed; the daemon log says why. `jobs`
  * are the box actions under way and those that ended in the last 10 minutes (one per box, the
- * latest), read after the list. `starter` is the tab's line for the box starter (server/launch-wrap.ts), null
- * outside built-in mode. `image` is the box image's line (`shared/box-image.ts`), only with Podman there.
+ * latest), read after the list. `starter` says whether the tab shows its line about the box starter (invariant LW4):
+ * in built-in mode with a box list (server/boxes.ts). `image` is the box image's line (`shared/box-image.ts`), only with Podman there.
  * `attachmentsOld` names, in box mode in built-in mode, the listed boxes that mount other attachment folders of Paseo
  * than those there now (server/attachment-folders.ts): attachments from the app reach them once they are set up again.
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
@@ -217,7 +213,7 @@ export const boxesRpc = defineRpc({
       skipped: z.number().int().nonnegative(),
       checkedAt: z.string(),
       jobs: z.array(boxJobSchema),
-      starter: z.enum(STARTER_LINES).nullable(),
+      starter: z.boolean(),
       image: boxImageSchema.nullable(),
       attachmentsOld: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
       previewBase: previewBaseSchema,

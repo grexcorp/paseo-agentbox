@@ -1,9 +1,10 @@
 # Boxes
 
-Code: `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/program-check.ts`
 
-The box overview and the box actions run Podman, the built-in way (B27), through one runner, `BoxCommand` in
-`server/box-command.ts`. Property tests of the box list and the
+The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
+image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
+(B27), through one runner, `BoxCommand` in `server/box-command.ts`. Property tests of the box list and the
 join in `test/boxes.test.ts`; the list and the `agentbox.boxes` RPC in `test/box-source.test.ts`, against the
 Podman stand-in `test/fixtures/podman.mjs`; the plan builder, the actions, their jobs and the
 `agentbox.boxes.action` RPC in `test/box-actions.test.ts`, against the same stand-in, which
@@ -183,8 +184,8 @@ Only `server/box-command.ts` starts Podman for the box list and the actions (a p
 check of the shipped code, the one home of that rule), and only with a Podman argv (`PodmanArgv`), which is made only in
 `server/podman-boxes.ts` (its type cannot be made elsewhere without a cast, and there is none); the list runs the fixed
 `PODMAN_LIST_ARGV`; an action's plan is made only by `boxActionPlan`; the tab (`client/boxes-view.ts`) calls the
-builder only to check its requests, and no client file touches an argv. No setting reaches the program or its
-arguments.
+builder only to check its requests, and no client file touches an argv. The runner is made once, in `server/boxes.ts`.
+No setting reaches the program or its arguments.
 
 **Test:**
 
@@ -909,3 +910,24 @@ own.
   AGENTBOX_BOX_PROJECT_RULES when the boxes' uid owns a file in a box's subfolder"
   (`test/box-mode/own-files-owner.test.ts`), "B95 box mode: a helper lists and copies a box's project rules as the host
   user; the box reads them and cannot write its 50-<name>.json" (`test/box-mode/own-files.test.ts`)
+
+### B36
+
+The built-in boxes have one interface (`server/boxes.ts`) and no second copy of the old box command's text protocol.
+Only the box module's own files (a fixed list in the test: the interface, the runner `server/box-command.ts`, Podman's
+translation `server/podman-boxes.ts`, and the seams of the list, the jobs, the steps of a box, its lock, the image, the
+host's own files, the agent rules, the attachment folders and the seccomp profile) import the runner and the seams;
+every other shipped file imports only the interface. Fixed exceptions, each with its reason in the test, keep the
+runner for the host's own programs: `server/setup-facts.ts` (`podman info`, with its argv and reader from Podman's
+translation) and `server/box-mode-setup.ts` (the setup's host programs). Outside the translation no shipped code names
+the program `podman` (a type's or the setup line's `"podman"` is no program), makes an argv that begins with `ps`,
+`ls`, `stop`, `start`, `rm` or `build`, or, in the module and its exceptions, parses a program's output as JSON. The
+struck words of the old protocol (`BoxCommandArgv`, `BOX_LIST_ARGV`, `readNamedList`, `NamedList`, `parseBoxList`,
+`IN_USE`, `is in use`, `StarterMode`, `STARTER_LINES`, `starterLine`) stand in no shipped file, comments too;
+`notOffered` stands in no file of the module (box mode's setup keeps its own refusal of that name).
+
+**Test:**
+
+- "B36: only the box module imports its internal files; every other shipped file imports only server/boxes.ts", "B36:
+  the check finds each breach: an import of an internal file, the program's name, a Podman argv, Podman's output as
+  JSON, a struck word" (`test/boxes-interface.tree.test.ts`)

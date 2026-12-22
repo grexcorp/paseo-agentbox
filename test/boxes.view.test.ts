@@ -100,7 +100,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     skipped: 0,
     checkedAt: iso(CHECKED),
     jobs: [],
-    starter: null,
+    starter: false,
     image: null,
     attachmentsOld: [],
     previewBase: DEFAULT_PREVIEW_BASE,
@@ -139,15 +139,15 @@ test("LW4: the tab's starter line: the Stage 1 boundary calm while agents start 
   for (const available of [true, false]) {
     const line = (starter: BoxesResult["starter"]) =>
       boxesView(PROJECTS, answer([box("web-shop")], { available, starter }), NOW).starter;
-    assert.deepEqual(line("boundary"), { ...BOX_TEXTS.starter.boundary, tone: "neutral" });
-    assert.equal(line(null), null);
+    assert.deepEqual(line(true), { ...BOX_TEXTS.starter, tone: "neutral" });
+    assert.equal(line(false), null);
   }
   assert.equal(boxesView(PROJECTS, READING, NOW).starter, null);
   assert.equal(boxesView(PROJECTS, FAILED, NOW).starter, null);
 });
 
 test("LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every open", () => {
-  const line = boxesView(PROJECTS, answer([box("web-shop")], { starter: "boundary" }), NOW).starter;
+  const line = boxesView(PROJECTS, answer([box("web-shop")], { starter: true }), NOW).starter;
   assert.ok(line?.hint.endsWith(BOX_TEXTS.otherWrapper));
   assert.match(BOX_TEXTS.otherWrapper, /another plugin .* its own wrapper/);
 });

@@ -277,7 +277,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       skipped: 0,
       checkedAt: "",
       jobs: [],
-      starter: null,
+      starter: false,
       image: null,
       attachmentsOld: [],
       previewBase: DEFAULT_PREVIEW_BASE,

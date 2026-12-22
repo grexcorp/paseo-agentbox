@@ -48,7 +48,7 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     skipped: 0,
     checkedAt: iso(CHECKED),
     jobs: [],
-    starter: null,
+    starter: false,
     image: null,
     attachmentsOld: [],
     previewBase: DEFAULT_PREVIEW_BASE,

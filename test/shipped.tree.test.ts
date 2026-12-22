@@ -836,7 +836,7 @@ test("B13: one module starts Podman for the box list and the actions, with Podma
   );
   // The list asks the runner with the fixed list argv.
   assert.deepEqual(where(/\.podman\(\s*PODMAN_LIST_ARGV/), ["server/box-source.ts"]);
-  assert.deepEqual(where(/\bnew BoxCommand\(/), ["server/plugin.ts"]);
+  assert.deepEqual(where(/\bnew BoxCommand\(/), ["server/boxes.ts"]);
 });
 
 test("the fixed reasons also used as log text are each written once in the sources", () => {

@@ -515,10 +515,10 @@ export function boxesView(
     return nth === 1 ? boxKey(name)! : `${boxKey(name)!}/${nth}`;
   };
   /** The sections of the rows, and what the groups offer. */
-  const starter = answer.state === "read" ? answer.value.starter : null;
+  const starter = answer.state === "read" && answer.value.starter;
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice" | "starter">): BoxesView => ({
     ...view,
-    starter: starter === null ? null : { ...BOX_TEXTS.starter[starter], tone: "neutral" },
+    starter: starter ? { ...BOX_TEXTS.starter, tone: "neutral" } : null,
     sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
     groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
     groupsNotice:
