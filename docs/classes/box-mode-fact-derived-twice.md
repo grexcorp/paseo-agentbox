@@ -18,5 +18,5 @@ is a field of the profile, read there once.
 **Covered by:**
 
 - BM34 (`test/host-profile.test.ts`, `test/box-mode-starter.test.ts`, `test/launch-wrap.test.ts`)
-- BM35 (`test/host-profile-source.test.ts`): no file of `server/` but the profile names one of the variables, the
+- BM35 (`test/host-profile-source.tree.test.ts`): no file of `server/` but the profile names one of the variables, the
   constant of one, or calls a reader of them.

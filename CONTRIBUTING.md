@@ -303,4 +303,4 @@ one class meet in a line only when they change the same sentence.
   wrapper and `nosymfollow` (BM13).
 - [box-mode-fact-derived-twice](docs/classes/box-mode-fact-derived-twice.md): a fact of box mode derived from the
   daemon's environment in several places, with different definitions; enforced by the one reader `hostProfile` in
-  `server/host-profile.ts` (BM34), with BM35's source check (`test/host-profile-source.test.ts`).
+  `server/host-profile.ts` (BM34), with BM35's source check (`test/host-profile-source.tree.test.ts`).

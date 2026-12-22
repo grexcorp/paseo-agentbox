@@ -7,9 +7,9 @@ import { mountable } from "./podman-boxes";
  * The host profile: what the daemon's environment says about box mode and the built-in boxes' settings, read once at
  * the plugin's start (`hostProfile`) into one typed value every module takes (docs/setup.md, "Box mode: built-in
  * boxes"). The one reader of box mode's variables and of the boxes' settings in the daemon's environment: no other
- * file of `server/` names them or decides "box mode on" (test/host-profile-source.test.ts). The daemon's environment
- * stays elsewhere only for what a child process gets (`server/env.ts`, `server/child-run.ts`, ...) and the daemon's
- * own facts (`PATH`, `HOME`, `PASEO_HOME`).
+ * file of `server/` names them or decides "box mode on" (test/host-profile-source.tree.test.ts). The daemon's
+ * environment stays elsewhere only for what a child process gets (`server/env.ts`, `server/child-run.ts`, ...) and the
+ * daemon's own facts (`PATH`, `HOME`, `PASEO_HOME`).
  */
 
 /** The daemon variable box mode's starter names the box homes' folder in. */
@@ -24,7 +24,7 @@ export const DATA_ROOTS_VAR = "BOX_MODE_GIT_ROOTS";
  * starter sets it from `--preview-base`, another daemon from its own environment; never a setting of the app.
  */
 export const PREVIEW_BASE_VAR = "AGENTBOX_PREVIEW_BASE";
-/** The daemon variables of the host's own Containerfile and agent rules for every built-in box (`server/own-files.ts`). */
+/** The daemon variables of the host's own Containerfile and agent rules for every box (`server/own-files.ts`). */
 export const OWN_FILE_VARIABLES = Object.freeze({
   containerfile: "AGENTBOX_BOX_CONTAINERFILE",
   claudeSettings: "AGENTBOX_BOX_CLAUDE_SETTINGS",
@@ -68,8 +68,8 @@ export interface BoxSettings {
   /** The admin's folder of rules per box. */
   readonly projectRules: NamedPath;
   /**
-   * Outside box mode, what box mode's setup from the app takes (`server/box-mode-setup.ts`): the data roots as the admin
-   * wrote them (`:`-separated) and the box homes' folder, each null when not set.
+   * Outside box mode, what box mode's setup from the app takes (`server/box-mode-setup.ts`): the data roots as the
+   * admin wrote them (`:`-separated) and the box homes' folder, each null when not set.
    */
   readonly setup: { readonly roots: string | null; readonly boxHomes: string | null };
 }
@@ -116,7 +116,7 @@ export const NO_BOX_HOMES = `Box mode runs without a box homes' folder (${BOX_HO
 /** The sentence of a box homes' folder the plugin cannot take. */
 export const BAD_BOX_HOMES = `Box mode's box homes' folder (${BOX_HOMES_VAR}) is no absolute path of its own beside the data roots, so nothing starts in a built-in box (docs/setup.md, "Box mode: built-in boxes").`;
 
-/** Why the box homes' folder of box mode holds no homes now, as the creation of a box finds it (`server/built-in-boxes.ts`). */
+/** Why box mode's box homes' folder holds no homes now, as a box's creation finds it (`server/built-in-boxes.ts`). */
 export const BOX_HOMES_NOT_USABLE = `${BOX_HOMES_VAR} names no folder for the box homes: see docs/setup.md, "Box mode: built-in boxes"`;
 
 /** `value` when set and not empty, else null. */
