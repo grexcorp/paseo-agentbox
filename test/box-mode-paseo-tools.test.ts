@@ -3,12 +3,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PASEO_PROVIDERS } from "../box-mode/providers.mjs";
 import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "paseo-tools.mjs");
+const SETUP_CONFIG = join(import.meta.dirname, "..", "box-mode", "setup-config.mjs");
 const WRAP = ["/usr/local/bin/box-enter", "--wrap", "--", "claude"];
 
 function check(config: string | null, at: (dir: string) => string = (dir) => join(dir, "config.json"), guard?: string) {
@@ -157,4 +158,55 @@ test("BM33: paseo tools with the guard: a provider on that box mode does not run
   const missing = check(null, undefined, GUARD);
   assert.equal(missing.status, 3, "no config.json: every provider Paseo brings is on");
   assert.equal(missing.stdout, `${PASEO_PROVIDERS[0]}\n`);
+});
+
+/**
+ * config.json's text as box mode's setup writes it (`setup-config.mjs on`, run here, not copied), from `before`, then
+ * changed by `after`.
+ */
+function setUp(before: Record<string, unknown>, after: (config: Record<string, any>) => void = () => {}): string {
+  const dir = tempDir("b108-set-up-");
+  const home = join(dir, "home");
+  mkdirSync(home);
+  writeFileSync(join(home, "config.json"), JSON.stringify(before));
+  const r = spawnSync(
+    process.execPath,
+    [
+      SETUP_CONFIG,
+      "on",
+      "--home",
+      home,
+      "--state",
+      join(dir, "state.json"),
+      "--creds",
+      join(home, "creds"),
+      "--guard",
+      GUARD,
+    ],
+    { encoding: "utf8", timeout: 30_000 },
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const config = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as Record<string, any>;
+  after(config);
+  return JSON.stringify(config);
+}
+
+test("B108: paseo tools: a config as setup writes it passes", () => {
+  const config = setUp({ version: 1, agents: { providers: { codex: { command: ["/opt/codex"] } } } });
+  const r = check(config, undefined, GUARD);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("B108: paseo tools: a provider setup put the guard before, with Paseo's agent tools on again, is named, the check fails", () => {
+  for (const id of ["claude", "codex"]) {
+    for (const on of [
+      (tools: Record<string, unknown>) => (tools.enabled = true),
+      (tools: Record<string, unknown>) => delete tools.enabled,
+    ]) {
+      const config = setUp({ version: 1 }, (c) => on(c.agents.providers[id].paseoTools));
+      const r = check(config, undefined, GUARD);
+      assert.equal(r.status, 1, `${id}: ${r.stderr}`);
+      assert.equal(r.stdout, `${id}\n`);
+    }
+  }
 });

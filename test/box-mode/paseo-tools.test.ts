@@ -4,18 +4,22 @@
 // test/box-mode/daemon.ts). Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOST_GUARD_FILE } from "../../server/own-starter";
-import { BOX_MODE, startBoxDaemon } from "./daemon";
+import { BOX_MODE, setUpConfig, startBoxDaemon } from "./daemon";
 
-const WRAP = ["/usr/local/bin/box-enter", "--wrap", "--", "claude"];
 const GUARD = join(BOX_MODE, HOST_GUARD_FILE);
 
-test("box mode: a provider behind the wrap with Paseo's agent tools on starts nothing", async () => {
+test("B108: box mode: claude as setup leaves it, with Paseo's agent tools on again, starts nothing", async () => {
   await assert.rejects(
-    startBoxDaemon("b80-paseo-tools-on", {
-      config: {
-        agents: { providers: { claude: { command: WRAP, paseoTools: { disabledTools: ["create_workspace"] } } } },
+    startBoxDaemon("b108-paseo-tools-on", {
+      files: (layout) => {
+        setUpConfig(layout);
+        const path = join(layout.home, "config.json");
+        const config = JSON.parse(readFileSync(path, "utf8")) as Record<string, any>;
+        config.agents.providers.claude.paseoTools.enabled = true;
+        writeFileSync(path, JSON.stringify(config));
       },
     }),
     /the starter exited 78 before the daemon answered:\nBox mode: the provider claude runs behind the wrap with Paseo's agent tools on \(set agents\.providers\.claude\.paseoTools\.enabled to false in \S+\/config\.json\); nothing was started\./,
@@ -24,7 +28,7 @@ test("box mode: a provider behind the wrap with Paseo's agent tools on starts no
 
 test("box mode: claude with box mode's guard before its command and Paseo's agent tools off starts the daemon", async () => {
   const daemon = await startBoxDaemon("b80-paseo-tools-off", {
-    config: { agents: { providers: { claude: { command: [GUARD, ...WRAP], paseoTools: { enabled: false } } } } },
+    config: { agents: { providers: { claude: { command: [GUARD, "claude"], paseoTools: { enabled: false } } } } },
   });
   await daemon.stop();
 });
