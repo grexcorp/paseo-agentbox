@@ -768,6 +768,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       services: snap?.services ?? [],
       fetchedAt: snap?.fetchedAt ? new Date(snap.fetchedAt).toISOString() : null,
       error: snap?.error ?? null,
+      failure: snap?.failure ?? null,
       configProblems: problems,
       hostId: manager.hostId,
     };

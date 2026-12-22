@@ -552,7 +552,7 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     "client/connections-sheet.tsx": ["Less", "Less"],
     "client/sb-messages-screen.tsx": ["Less", "Less"],
     "client/sb-runs-screen.tsx": ["Less"],
-    "client/settings-screen.tsx": ["Less"],
+    "client/settings-screen.tsx": ["Less", "Less"],
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.
   const closed = new Set(found.filter((f) => f.toggle === "closed").map((f) => f.text));

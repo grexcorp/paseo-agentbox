@@ -11,6 +11,7 @@ import { CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, nth, settle, boundChecked, builtInEnv } from "./harness";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
+import { testedSettings } from "../shared/settings";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
@@ -70,7 +71,7 @@ function failed(result: any): any {
 }
 
 test("connection test: all steps pass, one login, the test session is revoked", async () => {
-  const { stop, test } = start();
+  const { h, stop, test } = start();
   await startedUp();
   mock.loginAttempts = 0;
   mock.calls = [];
@@ -85,6 +86,8 @@ test("connection test: all steps pass, one login, the test session is revoked", 
   assert.ok(Date.parse(probe!.expiresAt!) - Date.parse(probe!.createdAt) <= 60_000);
   assert.ok(probe!.revokedAt, "the probe session is revoked");
   assert.equal(mock.activeSessions().length, 0);
+  // The answer names the settings it read, so its result holds only while they are saved (B112).
+  assert.deepEqual(result.ranWith, testedSettings(h.settings()));
   await stop();
 });
 

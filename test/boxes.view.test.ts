@@ -2436,3 +2436,41 @@ test("the box mode dialog names the systemd user service the setup stops and tur
   const B = BOX_TEXTS.setup.boxMode;
   assert.deepEqual(boxModeDialog(null).paragraphs, [B.what, B.providers, B.restart, B.back]);
 });
+
+test("B115: with the setup not readable, the Box image line stays, judged from the box list as the daemon judges it: there OK, being built (also while the build call is under way) Check with its sentence, else Check with Build Image…", () => {
+  const T = BOX_TEXTS.image;
+  const running = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
+  const rowOf = (image: BoxesResult["image"], building = false) => {
+    const list = answer([], { image });
+    return setupView({ state: "failed" }, list, building, false, imageLine(list, building)).rows.map((row) => [
+      row.key,
+      row.pill.label,
+      row.sentence.split(" ").slice(0, 6).join(" "),
+      row.build,
+    ]);
+  };
+  const first = (reason: SetupReason) => SETUP_SENTENCES[reason].split(" ").slice(0, 6).join(" ");
+  assert.deepEqual(rowOf({ present: true, own: false, job: null }), [
+    ["image", "OK", first("imageReady"), { label: T.build, disabled: false }],
+  ]);
+  assert.deepEqual(rowOf({ present: false, own: false, job: running }), [
+    ["image", "Check", first("imageBuilding"), { label: T.buildingButton, disabled: true }],
+  ]);
+  assert.deepEqual(rowOf({ present: false, own: false, job: null }, true), [
+    ["image", "Check", first("imageBuilding"), { label: T.buildingButton, disabled: true }],
+  ]);
+  assert.deepEqual(rowOf({ present: false, own: false, job: null }), [
+    ["image", "Check", first("imageMissing"), { label: T.build, disabled: false }],
+  ]);
+  assert.deepEqual(rowOf({ present: null, own: false, job: null }), [
+    ["image", "Check", first("imageMissing"), { label: T.build, disabled: false }],
+  ]);
+  // Without an image line in the box list (or no box list) there is nothing to judge from.
+  assert.deepEqual(rowOf(null), []);
+  assert.deepEqual(setupView({ state: "failed" }, FAILED, false).rows, []);
+  // While the setup is still being read, it shows no lines yet.
+  assert.deepEqual(
+    setupView({ state: "reading" }, answer([], { image: { present: true, own: false, job: null } }), false).rows,
+    [],
+  );
+});

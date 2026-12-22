@@ -99,7 +99,10 @@ export function setupView(
   const words = BOX_TEXTS.setup;
   if (answer.state !== "read") {
     const summary = answer.state === "reading" ? words.reading : words.failed;
-    return { summary, pill: null, folded: false, rows: [], report: null, boxModeUnit: null };
+    // Not readable, the image line still stands, from the box list, with its build button.
+    const listed = answer.state === "failed" ? imageFromList(list, building) : null;
+    const rows = listed === null ? [] : [setupRow(listed, building, settingUp, image)];
+    return { summary, pill: null, folded: false, rows, report: null, boxModeUnit: null };
   }
   const lines = linesShown(answer.value.lines, list);
   const closed = setupCloses(lines);
@@ -113,6 +116,20 @@ export function setupView(
     report: setupReport(lines, PLUGIN_VERSION),
     boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
   };
+}
+
+/**
+ * The image line from the box list's image line, judged as the daemon judges it (`judgeImage` in
+ * server/setup-checklist.ts): there, being built (or its call under way, `building`), else missing; null without an
+ * image line in a box list read. For when the setup cannot be read.
+ */
+function imageFromList(list: Known<BoxesResult>, building: boolean): SetupLine | null {
+  if (list.state !== "read" || list.value.image === null) return null;
+  const { present, job } = list.value.image;
+  const line = { check: "image", closes: false } as const;
+  if (present === true) return { ...line, light: "green", reason: "imageReady" };
+  if (building || job?.state === "running") return { ...line, light: "yellow", reason: "imageBuilding" };
+  return { ...line, light: "yellow", reason: "imageMissing" };
 }
 
 /** One line of the checklist as the tab shows it. */

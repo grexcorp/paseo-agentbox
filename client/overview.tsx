@@ -85,7 +85,12 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
   const setup = useSetup();
   const boxes = useBoxList(host.id);
   const { projects } = useTabProjects(host.id);
-  const head = connectionState(catalog.data, catalog.isError ? messageOf(catalog.error) : null, connectionTest.result);
+  const head = connectionState(
+    catalog.data,
+    catalog.isError ? messageOf(catalog.error) : null,
+    connectionTest.result,
+    connectionTest.settings,
+  );
   const settings = claude.status === "ready" && claude.values ? claude.values : DEFAULT_CLAUDE_SETTINGS;
   const sb = useSbTiles();
   const [runs, messages] = sb.tiles;

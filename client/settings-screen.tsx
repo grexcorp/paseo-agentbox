@@ -13,7 +13,7 @@ import {
   SettingsSwitch,
   useToast,
 } from "@getpaseo/plugin/client/ui";
-import { catalogRpc, type CatalogResult } from "../shared/rpc";
+import { catalogRpc } from "../shared/rpc";
 import { entryLabel } from "../shared/assignment";
 import {
   gitUrlProblem,
@@ -46,7 +46,7 @@ import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
-import { SaveLine, StatusPill } from "./visuals";
+import { LearnMore, Prose, SaveLine, StatusPill } from "./visuals";
 import { SAVE_TEXTS } from "./ui-texts";
 import { SoftPart } from "./soft";
 import { messageOf } from "../shared/one-line";
@@ -143,8 +143,10 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   // Refreshes under way on this page.
   const [refreshing, setRefreshing] = useState(0);
   const [removing, setRemoving] = useState<string | null>(null);
-  // Once connected, the setup sections fold away behind one row; they stay open while not ready.
+  // Once set up, the setup sections fold away behind one row; they stay open while not set up.
   const [showSetup, setShowSetup] = useState(false);
+  // While not set up, Behavior and Advanced fold away behind a row of their own.
+  const [showExtras, setShowExtras] = useState(false);
   // Inputs keep their own text; a new key resets them after save or discard.
   const [formKey, setFormKey] = useState(0);
 
@@ -175,7 +177,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   useEffect(() => {
     if (restored.current) keepDraft(host.id, edits);
   }, [edits, host.id]);
-  const caRows = useProxyCaRows(values?.proxyUrl ?? "", values?.caFile ?? "", saving);
+  const caRows = useProxyCaRows(values?.proxyUrl ?? "", values?.caFile ?? "", theme, saving);
   const credentials = useCredentialStatus(values ?? EMPTY_PATHS);
   const current = edits?.draft ?? (values ? toDraft(values) : null);
   const changed = changedFields(edits);
@@ -311,15 +313,25 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const knownProjects = new Set(projectRefs.map((r) => r.id));
   const stale = projectRefs.length > 0 ? Object.keys(values.assignments).filter((id) => !knownProjects.has(id)) : [];
   const cat = catalog.data;
-  const head = connectionState(cat, catalog.isError ? messageOf(catalog.error) : null, connectionTest.result);
+  const head = connectionState(
+    cat,
+    catalog.isError ? messageOf(catalog.error) : null,
+    connectionTest.result,
+    connectionTest.settings,
+  );
   // Projects can be listed while the service list fails or is not read yet; the dialog then says why.
   const ready = !!cat && cat.configProblems.length === 0;
   const catalogProblem = cat
     ? (cat.error ?? (cat.fetchedAt ? null : "The service list has not been read yet; refresh it under Status"))
     : null;
   const proxyIsPlain = current.proxyUrl.startsWith("http://");
-  const connected = head.tone === "success";
-  const setupOpen = !connected || showSetup || unsaved;
+  // Not set up: only the steps are open, in their order (Infisical, Machine identity, Proxy); Projects is not shown,
+  // Behavior and Advanced fold behind their own row. Set up, a failure to read the services keeps them folded too.
+  const notSetUp = head.steps;
+  const setupOpen = notSetUp || showSetup || unsaved;
+  const extrasUnsaved = changed.some((k) => SECTION_FIELDS.advanced.includes(k));
+  const extrasOpen = !notSetUp || showExtras || extrasUnsaved;
+  const readFailed = head.retry;
   const formPaths = credentials.data?.inUse === true && !credentials.data.setByHand;
 
   return (
@@ -329,43 +341,54 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
           <SettingsRow label={head.label} hint={head.hint}>
             <StatusPill tone={head.tone} label={head.pill} theme={theme} />
           </SettingsRow>
-          {connectionTestRows(connectionTest, unsaved)}
+          {head.detail === null ? null : (
+            <LearnMore theme={theme}>
+              <Prose lines={[head.detail]} theme={theme} />
+            </LearnMore>
+          )}
           <SettingsAction
             label="Service list"
-            hint="Read again after you granted or changed bundles in Infisical"
-            actionLabel={refreshing > 0 ? "Refreshing…" : "Refresh"}
+            hint={
+              readFailed
+                ? "Read it again once Infisical answers"
+                : "Read again after you granted or changed bundles in Infisical"
+            }
+            actionLabel={refreshing > 0 ? "Refreshing…" : readFailed ? "Try Again" : "Refresh"}
             disabled={refreshing > 0}
             onPress={() => void refreshCatalog()}
           />
+          {connectionTestRows(connectionTest, theme, unsaved)}
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Projects" info={PROJECTS_INFO}>
-        {ready ? (
-          // Cached data stays while a refetch fails, so an open dialog is not torn down.
-          <ProjectsSection
-            hostId={host.id}
-            values={values}
-            update={update}
-            services={cat.services}
-            catalogError={catalogProblem}
-            theme={theme}
-          />
-        ) : (
-          <SettingsCard>
-            {cat ? (
-              <SettingsRow
-                label="Set up the connection first"
-                hint="Projects get their bundles here once Status says Connected"
-              />
-            ) : catalog.isError ? (
-              <SettingsRow label="Cannot ask the plugin" error={messageOf(catalog.error)} />
-            ) : (
-              <SettingsRow label="Loading…" />
-            )}
-          </SettingsCard>
-        )}
-      </SettingsSection>
+      {notSetUp ? null : (
+        <SettingsSection title="Projects" info={PROJECTS_INFO}>
+          {ready ? (
+            // Cached data stays while a refetch fails, so an open dialog is not torn down.
+            <ProjectsSection
+              hostId={host.id}
+              values={values}
+              update={update}
+              services={cat.services}
+              catalogError={catalogProblem}
+              theme={theme}
+            />
+          ) : (
+            <SettingsCard>
+              {cat ? (
+                <SettingsRow
+                  label="Set up the connection first"
+                  hint="Projects get their bundles here once Status says Connected"
+                />
+              ) : catalog.isError ? (
+                <SettingsRow label="Cannot ask the plugin" error={messageOf(catalog.error)} />
+              ) : (
+                <SettingsRow label="Loading…" />
+              )}
+            </SettingsCard>
+          )}
+        </SettingsSection>
+      )}
 
       {stale.length > 0 ? (
         <SettingsSection
@@ -393,9 +416,12 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
         </SettingsSection>
       ) : null}
 
-      {connected ? (
-        <SettingsSection title="Setup">
-          <SettingsCard>
+      <SettingsSection title="Setup">
+        <SettingsCard>
+          <SettingsRow label="Setup guide" hint="Where to click in Infisical, step by step">
+            <ExternalLink href={SETUP_GUIDE_URL}>Setup</ExternalLink>
+          </SettingsRow>
+          {notSetUp ? null : (
             <SettingsAction
               label="Connection settings"
               hint={
@@ -407,9 +433,9 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               disabled={setupOpen && unsaved}
               onPress={() => setShowSetup(!setupOpen)}
             />
-          </SettingsCard>
-        </SettingsSection>
-      ) : null}
+          )}
+        </SettingsCard>
+      </SettingsSection>
 
       <SoftPart open={setupOpen}>
         <SettingsSection title="Infisical" info="Where the Agent Vault project lives">
@@ -448,11 +474,6 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               void connectionTest.run();
             }}
           />
-          <SettingsCard>
-            <SettingsRow label="Setup guide" hint="Where to click in Infisical, step by step">
-              <ExternalLink href={SETUP_GUIDE_URL}>Setup</ExternalLink>
-            </SettingsRow>
-          </SettingsCard>
         </SettingsSection>
 
         <SettingsSection title="Proxy">
@@ -491,80 +512,100 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
           </SettingsCard>
         </SettingsSection>
 
-        <SettingsSection title="Behavior">
-          <SettingsCard>
-            <SettingsSelect
-              label="When no session can be fetched"
-              value={values.onFailure}
-              options={[
-                { label: "Start without services", value: "start-without" },
-                { label: "Refuse the start", value: "block" },
-              ]}
-              onValueChange={(onFailure) => set({ onFailure })}
-              disabled={saving}
-              hint="Starting without services is the safe default: no access, and the panel shows the error"
-            />
-            <SettingsSwitch
-              label="Also set as general proxy"
-              hint="Adds HTTPS_PROXY, HTTP_PROXY and CA variables. If the proxy only lets service hosts through, agents can no longer reach their own model."
-              value={values.generalProxy}
-              onValueChange={(generalProxy) => set({ generalProxy })}
-              disabled={saving}
-            />
-            <SettingsSwitch
-              label="Project name in Infisical"
-              hint="Writes the Paseo project name into the session label and metadata, which stay in Infisical's logs"
-              value={values.includeProjectName}
-              onValueChange={(includeProjectName) => set({ includeProjectName })}
-              disabled={saving}
-            />
-          </SettingsCard>
-        </SettingsSection>
+        {notSetUp ? (
+          <SettingsSection title="More settings">
+            <SettingsCard>
+              <SettingsAction
+                label="Behavior and advanced"
+                hint={
+                  extrasOpen && extrasUnsaved
+                    ? "Save or discard your changes before you hide them"
+                    : "What happens when no session can be fetched, the credential files and the proxy CA's path"
+                }
+                actionLabel={extrasOpen ? "Less" : "More"}
+                disabled={extrasOpen && extrasUnsaved}
+                onPress={() => setShowExtras(!extrasOpen)}
+              />
+            </SettingsCard>
+          </SettingsSection>
+        ) : null}
 
-        <SettingsSection
-          title="Advanced"
-          info="Only needed when you manage the credential files yourself, or agents see the CA at another path"
-        >
-          <SettingsCard key={`advanced-${formKey}`}>
-            <SettingsInput
-              label="Client ID file"
-              hint={
-                formPaths
-                  ? "Written by the Machine identity form; delete the credentials there to set your own file"
-                  : "A file you manage, such as one from systemd LoadCredential ($CREDENTIALS_DIRECTORY works). With paths here, the identity form stores nothing."
-              }
-              initialValue={current.clientIdFile}
-              placeholder="e.g. /run/secrets/client-id"
-              onChangeText={edit("clientIdFile")}
-              disabled={saving}
-            />
-            <SettingsInput
-              label="Client secret file"
-              hint={
-                formPaths
-                  ? "Written by the Machine identity form. The settings hold the path only, never the secret."
-                  : "The settings hold the path only, never the secret"
-              }
-              initialValue={current.clientSecretFile}
-              placeholder="e.g. /run/secrets/secret"
-              onChangeText={edit("clientSecretFile")}
-              disabled={saving}
-            />
-            <SettingsInput
-              label="Proxy CA file, as agents see it"
-              hint="Empty: fetched from the proxy. Set a path when agents see the CA elsewhere, such as inside a container; the plugin does not check it."
-              initialValue={current.caFile}
-              placeholder="e.g. /etc/ssl/proxy-ca.pem"
-              onChangeText={edit("caFile")}
-              disabled={saving}
-            />
-            <SettingsRow
-              label="Host ID"
-              hint={`${cat?.hostId ?? "…"}. Stored in each session's metadata, to find this host's leftover sessions after a crash.`}
-            />
-            {sectionSave("advanced")}
-          </SettingsCard>
-        </SettingsSection>
+        <SoftPart open={extrasOpen}>
+          <SettingsSection title="Behavior">
+            <SettingsCard>
+              <SettingsSelect
+                label="When no session can be fetched"
+                value={values.onFailure}
+                options={[
+                  { label: "Start without services", value: "start-without" },
+                  { label: "Refuse the start", value: "block" },
+                ]}
+                onValueChange={(onFailure) => set({ onFailure })}
+                disabled={saving}
+                hint="Starting without services is the safe default: no access, and the panel shows the error"
+              />
+              <SettingsSwitch
+                label="Also set as general proxy"
+                hint="Adds HTTPS_PROXY, HTTP_PROXY and CA variables. If the proxy only lets service hosts through, agents can no longer reach their own model."
+                value={values.generalProxy}
+                onValueChange={(generalProxy) => set({ generalProxy })}
+                disabled={saving}
+              />
+              <SettingsSwitch
+                label="Project name in Infisical"
+                hint="Writes the Paseo project name into the session label and metadata, which stay in Infisical's logs"
+                value={values.includeProjectName}
+                onValueChange={(includeProjectName) => set({ includeProjectName })}
+                disabled={saving}
+              />
+            </SettingsCard>
+          </SettingsSection>
+
+          <SettingsSection
+            title="Advanced"
+            info="Only needed when you manage the credential files yourself, or agents see the CA at another path"
+          >
+            <SettingsCard key={`advanced-${formKey}`}>
+              <SettingsInput
+                label="Client ID file"
+                hint={
+                  formPaths
+                    ? "Written by the Machine identity form; delete the credentials there to set your own file"
+                    : "A file you manage, such as one from systemd LoadCredential ($CREDENTIALS_DIRECTORY works). With paths here, the identity form stores nothing."
+                }
+                initialValue={current.clientIdFile}
+                placeholder="e.g. /run/secrets/client-id"
+                onChangeText={edit("clientIdFile")}
+                disabled={saving}
+              />
+              <SettingsInput
+                label="Client secret file"
+                hint={
+                  formPaths
+                    ? "Written by the Machine identity form. The settings hold the path only, never the secret."
+                    : "The settings hold the path only, never the secret"
+                }
+                initialValue={current.clientSecretFile}
+                placeholder="e.g. /run/secrets/secret"
+                onChangeText={edit("clientSecretFile")}
+                disabled={saving}
+              />
+              <SettingsInput
+                label="Proxy CA file, as agents see it"
+                hint="Empty: fetched from the proxy. Set a path when agents see the CA elsewhere, such as inside a container; the plugin does not check it."
+                initialValue={current.caFile}
+                placeholder="e.g. /etc/ssl/proxy-ca.pem"
+                onChangeText={edit("caFile")}
+                disabled={saving}
+              />
+              <SettingsRow
+                label="Host ID"
+                hint={`${cat?.hostId ?? "…"}. Stored in each session's metadata, to find this host's leftover sessions after a crash.`}
+              />
+              {sectionSave("advanced")}
+            </SettingsCard>
+          </SettingsSection>
+        </SoftPart>
       </SoftPart>
     </>
   );

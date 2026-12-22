@@ -1848,10 +1848,52 @@ test("L11: an own group of the Boxes tab opens and closes softly, the folding se
   assert.deepEqual(softOf("client/sb-threads-screen.tsx"), ["none"]);
 });
 
-test("L11: the Agent Vault tab's Connection settings open and close as a SoftPart, not at once", () => {
+test("L11: the Agent Vault tab's Connection settings, and Behavior and Advanced while not set up, open and close as a SoftPart, not at once", () => {
   const source = parseSource("client/settings-screen.tsx", readClient("client/settings-screen.tsx"));
-  assert.deepEqual(softParts(source), ["setupOpen"]);
+  assert.deepEqual(softParts(source), ["setupOpen", "extrasOpen"]);
   assert.deepEqual(shownOnlyWhen(source, "setupOpen"), []);
+  assert.deepEqual(shownOnlyWhen(source, "extrasOpen"), []);
+});
+
+/** What shows `node`: each conditional it stands in (`flag` or `!flag` by its branch) and each SoftPart's `open`, outermost first. */
+function shownUnder(node: ts.Node): string[] {
+  const under: string[] = [];
+  for (let child = node, at = node.parent; at !== undefined; child = at, at = at.parent) {
+    if (ts.isConditionalExpression(at) && child !== at.condition)
+      under.unshift(child === at.whenTrue ? printed(at.condition) : `!${printed(at.condition)}`);
+    if (ts.isJsxElement(at) && jsx(at).tag === "SoftPart") under.unshift(`SoftPart ${jsx(at).attributes.get("open")}`);
+  }
+  return under;
+}
+
+test("F20: the Agent Vault tab's sections stand in the order of the steps, the setup guide first; while not set up only the steps are open: Projects is not shown, Behavior and Advanced fold behind their own row", () => {
+  const source = parseSource("client/settings-screen.tsx", readClient("client/settings-screen.tsx"));
+  const sections = jsxIn(functionIn("client/settings-screen.tsx", "HostSettings"), "SettingsSection").map((s) => [
+    s.attributes.get("title"),
+    shownUnder(s.node),
+  ]);
+  assert.deepEqual(sections, [
+    // The page when the settings cannot be read.
+    ['"Status"', []],
+    ['"Status"', []],
+    ['"Projects"', ["!notSetUp"]],
+    ['"Removed projects"', ["stale.length > 0"]],
+    ['"Setup"', []],
+    ['"Infisical"', ["SoftPart setupOpen"]],
+    ['"Machine identity"', ["SoftPart setupOpen"]],
+    ['"Proxy"', ["SoftPart setupOpen"]],
+    ['"More settings"', ["SoftPart setupOpen", "notSetUp"]],
+    ['"Behavior"', ["SoftPart setupOpen", "SoftPart extrasOpen"]],
+    ['"Advanced"', ["SoftPart setupOpen", "SoftPart extrasOpen"]],
+  ]);
+  // Not set up: the steps open, Behavior and Advanced closed until asked for (or holding unsaved edits).
+  assert.deepEqual(initializers(source, "notSetUp").map(printed), ["head.steps"]);
+  assert.deepEqual(initializers(source, "setupOpen").map(printed), ["notSetUp || showSetup || unsaved"]);
+  assert.deepEqual(initializers(source, "extrasOpen").map(printed), ["!notSetUp || showExtras || extrasUnsaved"]);
+  // The setup guide is the first row of Setup, before the first step.
+  const setup = jsxIn(source, "SettingsSection").find((s) => s.attributes.get("title") === '"Setup"')!;
+  assert.equal(jsxIn(setup.node, "SettingsRow")[0]?.attributes.get("label"), '"Setup guide"');
+  assert.equal(jsxIn(source, "SettingsRow").filter((r) => r.attributes.get("label") === '"Setup guide"').length, 1);
 });
 
 test("L11: on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", () => {

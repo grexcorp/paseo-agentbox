@@ -1,10 +1,12 @@
 import { useCallback, useState, type ReactElement } from "react";
+import type { PluginTheme } from "@getpaseo/plugin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import { proxyCaRpc, type ProxyCaStatus } from "../shared/rpc";
 import { messageOf } from "../shared/one-line";
 import { date as dateOf } from "./clock";
+import { LearnMore, Prose, StatusPill } from "./visuals";
 
 const caKey = (proxyUrl: string, caFile: string) => ["agentbox", "proxy-ca", proxyUrl, caFile];
 
@@ -15,9 +17,10 @@ function date(iso: string | null): string {
 /**
  * Rows for the proxy CA: where launches get it from, its fingerprint and expiry, and changes.
  * Returned as a list for the caller's card, so the card draws its dividers between them.
- * `locked` holds the actions back, such as while the settings are saved.
+ * `locked` holds the actions back, such as while the settings are saved. A failed fetch is a sentence with a pill, its
+ * raw message behind Details, as the page's other failures are.
  */
-export function useProxyCaRows(proxyUrl: string, caFile: string, locked = false): ReactElement[] {
+export function useProxyCaRows(proxyUrl: string, caFile: string, theme: PluginTheme, locked = false): ReactElement[] {
   const invoke = useRpc(proxyCaRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -61,7 +64,6 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, locked = false)
         key="ca"
         label="Proxy CA"
         hint={`Fetched from the proxy, valid until ${date(s.validTo)}, checked ${date(s.fetchedAt)}.${plain}\n${s.fingerprint}\n${s.path}`}
-        error={s.error ? `The last check failed: ${s.error}` : null}
         actionLabel={busy ? "Fetching…" : "Fetch Again"}
         disabled={busy || locked}
         onPress={() => void call({ refresh: true })}
@@ -71,12 +73,29 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, locked = false)
         key="ca"
         label="Proxy CA"
         hint={`Not fetched yet. Launches get no CA file until it is.${plain}`}
-        error={s.error}
         actionLabel={busy ? "Fetching…" : "Fetch"}
         disabled={busy || locked}
         onPress={() => void call({ refresh: true })}
       />
     ),
+    ...(s.error
+      ? [
+          <SettingsRow
+            key="ca-failed"
+            label="The proxy gave no CA"
+            hint={
+              s.mode === "fetched"
+                ? "The last check failed. Launches keep the CA fetched before; check the proxy URL."
+                : "Check the proxy URL, then fetch it again."
+            }
+          >
+            <StatusPill tone="danger" label="Failed" theme={theme} />
+          </SettingsRow>,
+          <LearnMore key="ca-failed-details" theme={theme}>
+            <Prose lines={[s.error]} theme={theme} />
+          </LearnMore>,
+        ]
+      : []),
     ...(s.changed
       ? [
           <SettingsAction

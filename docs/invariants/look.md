@@ -284,8 +284,9 @@ hairlines and card radii stay.
 
 ### L11
 
-Four places move softly, nothing else: a Boxes row's More, an own group of the Boxes tab,
-More at Connection settings in the Agent Vault tab, and on the Connections map a node's highlight, the dimming of the
+Five places move softly, nothing else: a Boxes row's More, an own group of the Boxes tab,
+More at Connection settings in the Agent Vault tab, More at Behavior and advanced there while it is not set up, and on
+the Connections map a node's highlight, the dimming of the
 others and each line's strength. Dialogs, the sheet, the folding sections of Scheduled runs and the threads screen
 change at once.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
@@ -309,8 +310,8 @@ closing ends without a jump and nothing above the part moves.
 - in `test/look.test.ts`: "L11: client/soft.tsx moves a value by one Animated.timing, with client/motion.ts's length
   and curve, and Reduce Motion turns it off", "L11: a Boxes row's More opens and closes as a SoftPart, not at once", "L11: an
   own group of the Boxes tab opens and closes softly, the folding
-  sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings open and
-  close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
+  sections of Scheduled runs and the threads screen at once", "L11: the Agent Vault tab's Connection settings, and
+  Behavior and Advanced while not set up, open and close as a SoftPart, not at once", "L11: on the Connections map a node's highlight and dimming and each line's
   strength fade with the shared move", "L11: the gap check finds a SoftPart in a container that spaces its children
   with a gap", "L11: no SoftPart stands in a container with a gap, so closing ends without a jump: the spacing is inside
   the part"
