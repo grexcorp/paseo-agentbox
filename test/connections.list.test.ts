@@ -1238,6 +1238,14 @@ function headerCheck(screen: string): void {
       (v) => v.values.has("style") && objectOf(v.values.get("style")).get("width") === "ROUTE_MARK",
     );
   assert.equal(markSlots(line).length, 1);
+  // Compact, on a line of their own, the routes keep no empty slot: without a mark the count starts at the text's left
+  // edge, as the other lines do (F11).
+  let held: ts.Node = markSlots(line)[0]!.node.parent;
+  while (ts.isParenthesizedExpression(held)) held = held.parent;
+  assert.equal(
+    ts.isConditionalExpression(held) ? printed(held.condition) : "",
+    "compact && !row.routes.attention",
+  );
   assert.deepEqual(
     holding(header, "Cell", ["<View>", "{label(columns.routes)}"]).map((c) => [
       c.attributes.get("width"),

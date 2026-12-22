@@ -1258,6 +1258,14 @@ test("L5: on a phone a More line, a tile, the Claude account head and a line of 
       .map((v) => objectOf(v.values.get("style")).get("flexBasis")),
     ['phone ? "100%" : scale.px(200)'],
   );
+  // Wide, a line's action stands before its pill, so every pill of the list ends at the same edge, before Learn More;
+  // on a phone the pill comes first, at the left, and the action after it.
+  assert.deepEqual(
+    jsxIn(setup, "View")
+      .filter((v) => v.children.includes("<LearnMore>"))
+      .map((v) => v.children),
+    [["{phone ? null : actions}", "<View>", "{phone ? actions : null}", "<LearnMore>"]],
+  );
   assert.deepEqual(jsxIn(setup, "SettingsRow"), [], "Paseo's row puts its children at the right half on a phone");
   const facts = component("Facts", "visuals.tsx");
   const stacked = facts.slice(facts.indexOf("if (stacked)"), facts.search(/\n {8}return \(/));

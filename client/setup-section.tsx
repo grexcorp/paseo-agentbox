@@ -97,6 +97,23 @@ function SetupRow({
 }) {
   const phone = usePhone();
   const scale = grow(theme);
+  // Wide, the action stands before the pill, so the pills of every line end at one edge, before Learn More; on a
+  // phone the pill comes first, at the left under the text (L5), and the action after it.
+  const actions = (
+    <>
+      {row.build !== null ? (
+        <Button label={row.build.label} disabled={row.build.disabled} onPress={onBuild} theme={theme} />
+      ) : null}
+      {row.setUpBoxMode !== null ? (
+        <Button
+          label={row.setUpBoxMode.label}
+          disabled={row.setUpBoxMode.disabled}
+          onPress={onSetUpBoxMode}
+          theme={theme}
+        />
+      ) : null}
+    </>
+  );
   return (
     <View
       style={{
@@ -127,20 +144,11 @@ function SetupRow({
           ...(phone ? { width: "100%" } : { marginLeft: "auto" }),
         }}
       >
+        {phone ? null : actions}
         <View style={phone ? { marginRight: "auto" } : {}}>
           <StatusPill tone={row.pill.tone} label={row.pill.label} theme={theme} />
         </View>
-        {row.build !== null ? (
-          <Button label={row.build.label} disabled={row.build.disabled} onPress={onBuild} theme={theme} />
-        ) : null}
-        {row.setUpBoxMode !== null ? (
-          <Button
-            label={row.setUpBoxMode.label}
-            disabled={row.setUpBoxMode.disabled}
-            onPress={onSetUpBoxMode}
-            theme={theme}
-          />
-        ) : null}
+        {phone ? actions : null}
         <LearnMore href={row.link} about={row.title} theme={theme} />
       </View>
     </View>

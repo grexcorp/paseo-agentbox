@@ -654,11 +654,16 @@ function ProjectLine({
         </Words>
       </Cell>
     ) : null;
-  // The routes' count after the slot of the mark of a route that needs a look, kept empty without one.
+  // The routes' count after the slot of the mark of a route that needs a look, kept empty without one in the wide
+  // columns; compact, on a line of their own, the count starts at the text's edge without a mark (F11).
   const routesCell =
     row.routes !== null ? (
       <Cell width={cols.routes} grow={compact}>
-        <View style={{ width: ROUTE_MARK }}>{row.routes.attention ? <LookMark size={12} theme={theme} /> : null}</View>
+        {compact && !row.routes.attention ? null : (
+          <View style={{ width: ROUTE_MARK }}>
+            {row.routes.attention ? <LookMark size={12} theme={theme} /> : null}
+          </View>
+        )}
         <Words theme={theme} size="smallPlus" line="small" numberOfLines={1} style={{ flexShrink: 1, color: quiet }}>
           {row.routes.word}
         </Words>
