@@ -249,24 +249,25 @@ if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
   refuse "Box mode: the Paseo at $paseo is not patched for box mode (its port allocator $sum is not in allocator-sha256.txt); nothing was started."
 fi
 # The check holds only while the daemon cannot change that install: Paseo's own update button runs npm as the daemon
-# and would put the unpatched files back for the next worker. So every file the patch changes (apply-patch.mjs --files
-# names them), the CLI's program, and every folder from them up to / are root's or the host user's, and closed to group
-# and others unless sticky, as for the Podman socket's folders.
-patched=$("$node" "$here/apply-patch.mjs" --files) ||
-  refuse "Box mode could not list the files of its patch; nothing was started."
-while IFS= read -r path; do
-  # The patch names its files below dist/server; the CLI's program comes as it is.
-  case $path in /*) ;; *) path=$server/dist/server/$path ;; esac
-  while :; do
-    alone_to_change "$path" ||
-      refuse "Box mode: $path of the Paseo at $paseo is not root's or the host user's alone to change; nothing was started."
-    [ "$path" != / ] || break
-    path=$(dirname -- "$path")
-  done
-done <<EOF
-$entry
-$patched
-EOF
+# and would put the unpatched files back for the next worker, and a file the patch does not change could undo what it
+# closes (the patched code imports it). So every file and folder of the packages @getpaseo/server and @getpaseo/plugin
+# (checks.sh, paseo_packages_held), the CLI's program, and every folder from them up to / are root's or the host user's,
+# and closed to group and others unless sticky, as for the Podman socket's folders.
+if ! paseo_packages_held "$node" "$server"; then
+  case $paseo_held_why in
+    plugin) refuse "Box mode found no @getpaseo/plugin for $paseo; nothing was started." ;;
+    unread) refuse "Box mode: the Paseo at $paseo cannot be read whole by the host user ($paseo_held); nothing was started." ;;
+    kind) refuse "Box mode: $paseo_held of the Paseo at $paseo is no file or folder (a link or another kind); nothing was started." ;;
+    *) refuse "Box mode: $paseo_held of the Paseo at $paseo is not root's or the host user's alone to change; nothing was started." ;;
+  esac
+fi
+path=$entry
+while :; do
+  alone_to_change "$path" ||
+    refuse "Box mode: $path of the Paseo at $paseo is not root's or the host user's alone to change; nothing was started."
+  [ "$path" != / ] || break
+  path=$(dirname -- "$path")
+done
 # paseo's folder goes on the daemon's PATH: no one but root or the host user may add a program there (no sticky bit
 # helps), nor change a folder above it.
 path=$(dirname -- "$paseo")

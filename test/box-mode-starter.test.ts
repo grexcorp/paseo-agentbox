@@ -442,6 +442,11 @@ for (const [what, at] of [
   ["the folder of the package", "."],
   ["the folder the packages lie in", ".."],
   ["the CLI's program", "../cli/bin/paseo"],
+  ["a file of the server the patch neither changes nor reads", "dist/server/server/command-run-hook.js"],
+  ["a folder of the server the patch never names", "dist"],
+  ["the server's node_modules folder", "node_modules"],
+  ["a file of @getpaseo/plugin", "node_modules/@getpaseo/plugin/dist/server/index.js"],
+  ["the folder of @getpaseo/plugin", "node_modules/@getpaseo/plugin"],
 ] as const) {
   test(`starter: a patched Paseo where others may change ${what} refuses the start, as Paseo's update would undo the patch, nothing started`, () => {
     const r = start(GOOD, A_SOCKET, (dir) => {
@@ -458,6 +463,54 @@ for (const [what, at] of [
     assert.equal(r.podmanCalled, false);
   });
 }
+
+test("starter: a link in Paseo's server or plugin package refuses the start, wherever it leads, nothing started", () => {
+  for (const at of ["server/dist/server/utils/extra.js", "server/node_modules/@getpaseo/plugin/dist/extra.js"]) {
+    const r = start(GOOD, A_SOCKET, (dir) => {
+      const paseo = paseoInstall(dir);
+      const scope = join(dir, "lib", "node_modules", "@getpaseo");
+      symlinkSync(join(scope, "server", "package.json"), join(scope, at));
+      return paseo;
+    });
+    assert.equal(r.status, REFUSED, at);
+    assert.match(
+      r.stderr,
+      /^Box mode: \S+\/extra\.js of the Paseo at \S+ is no file or folder \(a link or another kind\); nothing was started\.$/m,
+    );
+    assert.equal(r.podmanCalled, false);
+  }
+});
+
+test("starter: a folder of Paseo's server the host user cannot read refuses the start, nothing started", () => {
+  let hidden = "";
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    hidden = join(dir, "lib", "node_modules", "@getpaseo", "server", "dist", "hidden");
+    mkdirSync(hidden);
+    chmodSync(hidden, 0o311);
+    return paseo;
+  });
+  chmodSync(hidden, 0o755);
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: the Paseo at \S+ cannot be read whole by the host user \(\S+\/server\); nothing was started\.$/m,
+  );
+  assert.equal(r.podmanCalled, false);
+});
+
+test("starter: a Paseo whose server finds no @getpaseo/plugin refuses the start, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    rmSync(join(dir, "lib", "node_modules", "@getpaseo", "server", "node_modules", "@getpaseo", "plugin"), {
+      recursive: true,
+    });
+    return paseo;
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(r.stderr, /^Box mode found no @getpaseo\/plugin for \S+; nothing was started\.$/m);
+  assert.equal(r.podmanCalled, false);
+});
 
 test("starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH, nothing started", () => {
   const r = start(GOOD, A_SOCKET, (dir) => {

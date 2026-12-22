@@ -42,6 +42,55 @@ STAT
     { [ $((alone_mode & 022)) -eq 0 ] || { [ -d "$1" ] && [ ! -L "$1" ] && [ $((alone_mode & 01000)) -ne 0 ]; }; }
 }
 
+# Whether only root and the host user can change Paseo's packages @getpaseo/server and @getpaseo/plugin, as node loads
+# them for the CLI (paseo-daemon.sh, setup.sh): $1 is the node to run, $2 the server's package folder (resolved from
+# the CLI's code), the plugin is resolved from the server, as its import does. The set comes from the packages
+# themselves: every file and folder in them (a package one holds in a node_modules folder is not walked, each counts as
+# its own; the node_modules folder itself is), each as alone_to_change wants it, and every folder above each package up
+# to /. Nothing but files and folders: a link is refused wherever it leads. Returns 0 when so; else 1, with paseo_held
+# the first path found and paseo_held_why one of `open` (someone else may change it), `kind` (no file or folder),
+# `unread` (find could not read all of the package paseo_held), `plugin` (no @getpaseo/plugin found from the server).
+paseo_packages_held() {
+  paseo_held=
+  paseo_held_why=plugin
+  held_plugin=$(cd "$2/dist/server/server" 2>/dev/null &&
+    "$1" --input-type=module -e 'import { fileURLToPath } from "node:url"; console.log(fileURLToPath(import.meta.resolve("@getpaseo/plugin/server")))' 2>/dev/null) ||
+    held_plugin=
+  case "$held_plugin" in
+    /*/dist/server/index.js) held_plugin=${held_plugin%/dist/server/index.js} ;;
+    *) return 1 ;;
+  esac
+  held_uid=$(id -u)
+  for held_package in "$2" "$held_plugin"; do
+    # The first entry that is no file or folder, not root's or the host user's, or open to group or others without
+    # being a sticky folder; node_modules folders below are checked, their content is not walked.
+    paseo_held=$(find "$held_package" \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$held_uid" \) -o \
+      \( -perm /022 ! \( -type d -perm -1000 \) \) \) -print -quit -o -name node_modules -type d -prune 2>/dev/null) || {
+      paseo_held=$held_package
+      paseo_held_why=unread
+      return 1
+    }
+    if [ -n "$paseo_held" ]; then
+      if [ -L "$paseo_held" ] || { [ ! -f "$paseo_held" ] && [ ! -d "$paseo_held" ]; }; then
+        paseo_held_why=kind
+      else
+        paseo_held_why=open
+      fi
+      return 1
+    fi
+    paseo_held=$held_package
+    while [ "$paseo_held" != / ]; do
+      paseo_held=$(dirname -- "$paseo_held")
+      alone_to_change "$paseo_held" || {
+        paseo_held_why=open
+        return 1
+      }
+    done
+  done
+  paseo_held=
+  paseo_held_why=
+}
+
 # Refuses unless the kernel and util-linux offer what box mode needs (docs/limits.md, "Box mode: what the kernel must
 # offer"); each sentence ends with $1, what was (not) done. BOX_MODE_SYS_ROOT is set only by the tests
 # (test/box-mode-starter.test.ts, test/box-mode-setup.test.ts): it is put in front of /sys and /proc for these reads.
