@@ -244,8 +244,8 @@ gap of its own.
 Wide, the column names are the first line of the card by projects, at the rows' padding, so each stands over its column:
 Boxes has no columns to follow, and a cell that shows only the dash needs its column's name.
 A section folds away by its heading, as a folding section of the Boxes tab (`FoldingSection`): the heading holds an
-account's mark, the title, the count pill and what follows it, and is read as the title and the count ("Work, 2
-projects"); a folded section keeps its rows and count, and a pick shows its project in the list by projects unfolded.
+account's mark, the title, the count pill and what follows it, and is read as the title, the count and what follows it ("Work, 2 projects, the
+active account"); a folded section keeps its rows and count, and a pick shows its project in the list by projects unfolded.
 A cell without a box, services or routes shows the dash (`CONNECTION_TEXTS.blank`) and is read as its word ("No box
 yet", "No services", "No routes"); More shows the same dash for a box or services of none and reads the same word.
 
