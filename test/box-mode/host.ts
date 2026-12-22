@@ -149,7 +149,11 @@ export function setupEnv(host: Host): NodeJS.ProcessEnv {
 }
 
 /** The copy of setup.sh `on` makes in LIB, which `off` runs from. */
-export const libSetup = (host: Host) => join(host.user, ".local", "lib", "paseo-box", "box-mode", "setup.sh");
+/** The folder setup.sh installs box mode into on `host`. */
+const lib = (host: Host) => join(host.user, ".local", "lib", "paseo-box");
+export const libSetup = (host: Host) => join(lib(host), "box-mode", "setup.sh");
+/** The folder setup.sh keeps its state in on `host` while box mode is on. */
+export const stateDir = (host: Host) => join(lib(host), "state");
 
 /** Runs setup.sh (`script`, the plugin's by default) with `args` on `host`: its exit status and all it printed. */
 export function runSetup(host: Host, args: string[], script = SETUP) {
@@ -339,7 +343,7 @@ export function prepareHost(name: string): Host {
 
 /** Takes `host` back (off, if box mode is still on) and removes it with its old unit. */
 export function removeHost(host: Host): void {
-  if (existsSync(join(host.user, ".local", "lib", "paseo-box", "state"))) runSetup(host, ["off"], libSetup(host));
+  if (existsSync(stateDir(host))) runSetup(host, ["off"], libSetup(host));
   systemctl("disable", "--now", host.oldUnit);
   rmSync(join(unitDir, host.oldUnit), { force: true });
   systemctl("daemon-reload");

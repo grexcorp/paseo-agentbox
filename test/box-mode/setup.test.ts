@@ -27,6 +27,7 @@ import {
   neutralStandIn,
   resultLog,
   runSetup,
+  stateDir,
   systemctl,
   unguardLogs,
 } from "./host";
@@ -94,7 +95,7 @@ function oldUnitDiagnosis(): string {
       encoding: "utf8",
     },
   );
-  const log = join(user, ".local", "lib", "paseo-box", "state", "home", "daemon.log");
+  const log = join(stateDir(host), "home", "daemon.log");
   const tail = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(-25) : ["no daemon.log"];
   const line = (lines: string[]) => lines.map((l) => l.slice(0, 300)).join(" | ");
   return `old unit: ${show.replace(/\n/g, " ")} || journal: ${line(`${journal.stdout}${journal.stderr}`.split("\n"))} || daemon.log: ${line(tail)}`;
