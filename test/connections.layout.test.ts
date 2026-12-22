@@ -68,7 +68,7 @@ test("N8: at scale 1 every width is today's", () => {
   assert.deepEqual(columns(at(14), null, EVERY), columns(ONE, null, EVERY));
   assert.deepEqual(
     [wideMin(ONE), moreLabel(ONE), mapWidth(3, 7, ONE), glyph(ONE), accountLeast(ONE)],
-    [682, 150, 710, 7, 80],
+    [682, 150, 702, 7, 80],
   );
 });
 

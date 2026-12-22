@@ -1798,7 +1798,7 @@ test("each section folds away by its heading, as a folding section of the Boxes 
 });
 
 test("a cell without a box, services or routes shows the dash and is read as its word; More shows and reads the same", () => {
-  assert.equal(CONNECTION_TEXTS.blank, "\u2013");
+  assert.equal(CONNECTION_TEXTS.blank, "\u2014");
   const found = { box: 0, services: 0, routes: 0, words: 0 };
   // The fixtures with and without routes: between them a project without a box, without services, without routes.
   const rows = [INPUTS, inputs(ROUTES)].flatMap((given) => {
@@ -1836,7 +1836,7 @@ test("a cell without a box, services or routes shows the dash and is read as its
   for (const cell of ["box", "services", "routes"])
     assert.match(line, new RegExp(`said=\\{row\\.said\\.${cell} \\?\\? undefined\\}`));
   assert.match(component("Cell"), /accessibilityLabel=\{said\}/);
-  assert.doesNotMatch(readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"), /\u2013/);
+  assert.doesNotMatch(readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"), /[\u2013\u2014]/);
 });
 
 // ---- Routes ------------------------------------------------------------------------------------

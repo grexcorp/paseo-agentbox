@@ -206,6 +206,8 @@ a compact width), the More / Less slot too.
 The routes column (a route count after the slot of the mark of a route needing a look, `ROUTE_MARK`) follows the
 services: on the row's one line wide, on a line of its own compact; `wideMin` counts it where the rows show it, and
 `mapWidth` a lane for each route the map draws, from the counts alone.
+The map's card has a list row's padding (`MAP.card.paddingX` is `LIST_ROW.paddingX`, 16 px), like the cards below it
+(`MapCardView`), so the map's column names, its card and the cards under it line up.
 Every width that holds text is a function of the scale and grows with Paseo's Interface size (L10): the columns, the
 title's least width, More / Less, the narrowest wide page (`wideMin`), More's label column (`moreLabel`) and the map's least width (`mapWidth`, from the counts alone, never names, its columns never
 narrower than at scale 1); paddings, gaps and the phone's budget stay.

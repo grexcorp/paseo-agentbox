@@ -54,8 +54,12 @@ export const CONNECTION_TEXTS = {
   services: SERVICES,
   serviceCount: (n: number) => (n === 0 ? BOX_TEXTS.noServices : count(n, "service")),
   projectCount: (n: number) => count(n, "project"),
-  /** A cell of a row, or a value under More, that has nothing to show; it is read as what it means ("No services"). */
-  blank: "\u2013",
+  /**
+   * A cell of a row, or a value under More, that has nothing to show; it is read as what it means ("No services").
+   * Paseo's own sign for a value of none (its Settings rows: `formatVersionWithPrefix` in the app's
+   * `desktop/updates/desktop-updates.ts`, the daemon's PID in `desktop-updates-section.tsx`).
+   */
+  blank: "\u2014",
   /** A section's heading as it is read out, which also folds it: its title and its count. */
   sectionLabel: (title: string, count: string, extra: string | null) =>
     `${title}, ${count}${extra === null ? "" : `, ${extra.toLowerCase()}`}`,

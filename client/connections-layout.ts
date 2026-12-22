@@ -192,8 +192,8 @@ export function wideMin(s: Grow, routes = false): number {
  * width is shared by the three columns and the least width of each.
  */
 export const MAP = {
-  /** The padding of the map's card, at each side; the card under it (`MapCardView`) takes a list row's (`LIST_ROW`). */
-  card: { paddingX: 20 },
+  /** The padding of the map's card, at each side: a list row's (`LIST_ROW`), so the map, its column names and the card under it (`MapCardView`) line up. */
+  card: { paddingX: LIST_ROW.paddingX },
   /** A pill; `gap` between its pieces (a mark, a box dot, the name, a count); its height at scale 1 (`px`), its radius `MAP_NODE_RADIUS`. */
   node: { minHeight: 36, paddingX: 14, gap: 8 },
   /** Between the nodes of a column. */
