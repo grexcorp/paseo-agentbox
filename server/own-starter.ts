@@ -54,7 +54,8 @@ import { BADGE_VARIABLE } from "./switchboard/keys";
  *    before it, `HOST_GUARD_FILE`) in the box as its user, in the request's working folder, with only the named
  *    variables its environment holds (a named `TZ` it lacks: the host's zone), each taken by Podman from the
  *    starter's environment (the value never stands in an argument). `-t` only when its own input is a terminal. The
- *    shell in the box notes its pid in `/tmp/agentbox-session-<id>` and then becomes the command.
+ *    shell in the box notes its pid in `/tmp/agentbox-session-<id>` and then becomes the command; a program given as
+ *    an absolute path the box cannot run (Paseo found it on the host) is taken by its name from the box's `PATH`.
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, or once its parent is gone, it ends the session in the box
  *    (TERM to its process group, KILL after a grace) and exits with the session's code. Its session file goes on
  *    every exit. A watcher of its own (a shell in a session of its own, reading a pipe only the starter holds) ends the
@@ -455,7 +456,13 @@ const started = spawnSync(podman, ["start", container], { env: podmanEnv, stdio:
 if (started.error !== undefined && started.error.code === "ENOENT") fail("podman");
 if (started.status !== 0) fail("start");
 
-// 3. The session in the box.
+// 3. The session in the box. Paseo looks the provider's program up on the host and hands over that absolute path; only
+// the box knows what lies there, so its shell runs the program of that name on the box's PATH when it is no program.
+const SESSION_SCRIPT = [
+  'echo $$ > "$1"; shift',
+  'case "$1" in /*) if ! { [ -f "$1" ] && [ -x "$1" ]; }; then name=\${1##*/}; shift; set -- "$name" "$@"; fi ;; esac',
+  'exec "$@"',
+].join("\\n");
 const pidFile = SESSION_PID_PREFIX + randomBytes(8).toString("hex");
 const child = spawn(
   podman,
@@ -469,7 +476,7 @@ const child = spawn(
     container,
     "sh",
     "-c",
-    'echo $$ > "$1"; shift; exec "$@"',
+    SESSION_SCRIPT,
     "sh",
     pidFile,
     ...command,
