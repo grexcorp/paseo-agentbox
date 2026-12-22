@@ -259,3 +259,12 @@ export function claudeTiles(settings: ClaudeSettings, status: ClaudeStatus | nul
 export function accountOptions(accounts: readonly ClaudeAccount[]): { label: string; value: string }[] {
   return accounts.map((a) => ({ label: a.label.trim() ? `${a.label.trim()} (${a.name})` : a.name, value: a.name }));
 }
+
+/**
+ * The switch "Check the usage every …" (F25): without an account there is nothing to check, so it is locked and shows
+ * off, whatever is stored; the stored value comes back with the first account.
+ */
+export function usageSwitch(settings: ClaudeSettings): { on: boolean; locked: boolean } {
+  const locked = settings.accounts.length === 0;
+  return { on: !locked && settings.probe, locked };
+}

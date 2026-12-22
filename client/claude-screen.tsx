@@ -41,6 +41,7 @@ import {
   accountViews,
   recommendationView,
   switchLine,
+  usageSwitch,
   waitingLine,
   type AccountView,
 } from "./claude-view";
@@ -48,9 +49,12 @@ import { useDialogWrite } from "./dialog-write";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
+import { quietTextColor } from "./colors";
+import { Field, Words } from "./words";
 import {
   AccountPiece,
   AttentionCard,
+  Button,
   LearnMore,
   Meter,
   Notice,
@@ -427,41 +431,56 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
   );
 }
 
-function AddAccount({ values, saveChanged }: Shared) {
+/** Adding an account: its name in a field with Add beside it in one row (F25); on a phone Add goes under the field. */
+function AddAccount({ values, saveChanged, theme }: Shared) {
   const [name, setName] = useState("");
-  const [formKey, setFormKey] = useState(0);
   // A form, not a dialog: it never closes. Its write goes through the dialogs' hook (D4): one at a time, the field
   // and Add disabled meanwhile, and the field emptied only once the account was added.
   const { busy, send } = useDialogWrite(() => undefined);
   const trimmed = name.trim();
   const problem = trimmed === "" ? canAddAccount(values) : addAccountProblem(values, trimmed);
+  const quiet = quietTextColor(theme.colors);
+  const add = () => send(() => saveChanged((v) => addAccount(v, trimmed)), { stay: true, then: () => setName("") });
   return (
-    <SettingsCard key={formKey}>
-      <SettingsInput
-        label={ADD_ACCOUNT}
-        hint="Its name as the gateway knows it. Add the display name and token date after with Edit."
-        placeholder="e.g. work"
-        initialValue=""
-        onChangeText={setName}
-        disabled={busy}
-        error={problem}
-      />
-      <SettingsAction
-        label={
-          values.accounts.length === 0 ? "The first account becomes the active one" : "Added to the end of the list"
-        }
-        actionLabel="Add"
-        disabled={busy || trimmed === "" || problem !== null}
-        onPress={() =>
-          send(() => saveChanged((v) => addAccount(v, trimmed)), {
-            stay: true,
-            then: () => {
-              setName("");
-              setFormKey((k) => k + 1);
-            },
-          })
-        }
-      />
+    <SettingsCard>
+      <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+        <View style={{ gap: 3 }}>
+          <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
+            {ADD_ACCOUNT}
+          </Words>
+          <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+            {`Its name as the gateway knows it. ${values.accounts.length === 0 ? "The first account becomes the active one." : "It is added to the end of the list."} Add the display name and token date after with Edit.`}
+          </Words>
+        </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <Field
+            theme={theme}
+            error={problem !== null && trimmed !== ""}
+            accessibilityLabel={ADD_ACCOUNT}
+            placeholder="e.g. work"
+            placeholderTextColor={quiet}
+            value={name}
+            editable={!busy}
+            onChangeText={setName}
+            onSubmitEditing={() => {
+              if (!busy && trimmed !== "" && problem === null) add();
+            }}
+            style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 }}
+          />
+          <Button
+            kind="main"
+            label="Add"
+            disabled={busy || trimmed === "" || problem !== null}
+            onPress={add}
+            theme={theme}
+          />
+        </View>
+        {problem !== null ? (
+          <Words theme={theme} size="small" line="small" style={{ color: theme.colors.statusDanger }}>
+            {problem}
+          </Words>
+        ) : null}
+      </View>
     </SettingsCard>
   );
 }
@@ -563,6 +582,7 @@ function Advanced({ values, save, checking, checkNow, theme }: Shared) {
     ...(providerList.join(",") !== values.providers.join(",") ? [PROVIDERS_LABEL] : []),
   ];
   const [saving, setSaving] = useState(false);
+  const usage = usageSwitch(values);
   return (
     <SettingsSection title="Advanced" info="Where the plugin checks the usage, and which agents get an account">
       <SettingsCard>
@@ -596,7 +616,8 @@ function Advanced({ values, save, checking, checkNow, theme }: Shared) {
         <SettingsSwitch
           label={`Check the usage every ${CHECK_EVERY}`}
           hint="Each check is one tiny question per account, which also starts an idle account's 5-hour window"
-          value={values.probe}
+          value={usage.on}
+          disabled={usage.locked}
           onValueChange={(probe) => void save((v) => ({ ...v, probe }))}
         />
         <SettingsAction

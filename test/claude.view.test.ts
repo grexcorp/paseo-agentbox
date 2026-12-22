@@ -9,6 +9,7 @@ import {
   claudeTiles,
   recommendationView,
   switchLine,
+  usageSwitch,
   waitingLine,
 } from "../client/claude-view";
 import { DAY, HOUR, MINUTE, SWITCH_COOLDOWN_MS, type Reading } from "../shared/claude-model";
@@ -515,4 +516,13 @@ test("F5: the clock writes 12 or 24 hours as the device's language does, and the
     if (before === undefined) delete process.env.TZ;
     else process.env.TZ = before;
   }
+});
+
+test("F25: without an account the usage switch is locked and shows off, whatever is stored; with one it shows the stored value", () => {
+  assert.deepEqual(usageSwitch(settings({ accounts: [], activeAccount: "", probe: true })), {
+    on: false,
+    locked: true,
+  });
+  assert.deepEqual(usageSwitch(settings({ probe: true })), { on: true, locked: false });
+  assert.deepEqual(usageSwitch(settings({ probe: false })), { on: false, locked: false });
 });

@@ -114,7 +114,7 @@ test("one home per text: Add an account, the Claude accounts title and Services 
     [],
   );
   assert.equal(literals("client/connections-texts.ts").filter((t) => t === '"Services"').length, 1);
-  assert.match(readFileSync(join(ROOT, "client/claude-screen.tsx"), "utf8"), /label=\{ADD_ACCOUNT\}/);
+  assert.match(readFileSync(join(ROOT, "client/claude-screen.tsx"), "utf8"), /[lL]abel=\{ADD_ACCOUNT\}/);
 });
 
 /**

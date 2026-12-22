@@ -762,6 +762,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "claudeTiles",
       "recommendationView",
       "switchLine",
+      "usageSwitch",
       "waitingLine",
     ],
     "client/clock.ts": ["clock", "date", "dayClock", "deviceZone", "timeOfDay", "utcDay", "yearClock"],
