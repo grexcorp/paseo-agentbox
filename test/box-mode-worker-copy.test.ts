@@ -56,7 +56,8 @@ test("worker copy B143: a record that names a copy unlike Paseo's names (too lon
 });
 
 test("worker copy B143: up to 64 names of copies come out; one more keeps every copy: exit 3, no name", () => {
-  const names = (count: number) => Array.from({ length: count }, (_, i) => `0.21.6-${i.toString(16).padStart(12, "0")}`);
+  const names = (count: number) =>
+    Array.from({ length: count }, (_, i) => `0.21.6-${i.toString(16).padStart(12, "0")}`);
   const most = records(names(64));
   assert.equal(most.status, 0, most.stderr);
   assert.deepEqual(most.names.toSorted(), names(64));
