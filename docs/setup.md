@@ -886,9 +886,8 @@ back. Box mode's setup names the command at its end while the guard is off, and 
 [setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user
 than the one whose namespace the daemon runs in. What Paseo starts without its launch hooks (its model and command
 lists, version checks, an ACP probe), which runs in the neutral box `none` behind box mode's guard before Claude's and
-Codex's command, is closed too until then: the plugin's starter asks the same check first and ends with "Agentbox: box
-mode's network guard is off, set up for another user, or could not be read, so nothing starts without the plugin's
-hook.", naming the command above.
+Codex's command, is closed too until then: the plugin's starter asks the same check before every start in box mode
+and ends with one sentence that names the guard and the command above.
 
 **What it costs**: [Limits](limits.md#box-mode-what-the-network-guard-costs). In short, the rule matches your user's
 processes, so your own programs reach this host only over loopback, and boxes reach no service on this host's own LAN

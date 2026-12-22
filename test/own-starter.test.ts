@@ -21,6 +21,7 @@ import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, creationMark } fro
 import { holderOf, holds } from "../server/lock-reader.mjs";
 import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
 import { NET_GUARD_READER_SOURCE } from "../server/net-guard-reader-source";
+import { NET_GUARD_PATHS, netGuardRuns } from "../server/net-guard-reader.mjs";
 import {
   CREATE_WAIT_MS,
   HOST_GUARD_FILE,
@@ -103,7 +104,12 @@ function box(): Box {
 function argv(
   b: Box,
   command: string[],
-  over: { env?: string[]; transcripts?: string | null; containerHost?: boolean } = {},
+  over: {
+    env?: string[];
+    transcripts?: string | null;
+    containerHost?: boolean;
+    netGuard?: { running: string; rules: string; uidMap: string };
+  } = {},
 ): string[] {
   const wrap = ownStarterWrap({
     node: process.execPath,
@@ -115,6 +121,7 @@ function argv(
     env: over.env ?? ["AGENT_VAULT_PROXY"],
     transcripts: over.transcripts ?? null,
     containerHost: over.containerHost ?? false,
+    ...(over.netGuard ? { netGuard: over.netGuard } : {}),
   });
   return [...wrap.slice(1), ...command];
 }
@@ -164,7 +171,7 @@ test("OS1: the session runs in the box with Podman's fixed options, in the worki
 test("OS1: in box mode Podman gets the socket and the daemon's HOME, where rootless Podman finds its configuration, and no other of the daemon's own", () => {
   const b = box();
   const socket = `unix://${join(b.dir, "podman.sock")}`;
-  const out = spawnSync(process.execPath, argv(b, ["true"], { containerHost: true }), {
+  const out = spawnSync(process.execPath, argv(b, ["true"], { containerHost: true, netGuard: netGuardFixture(true) }), {
     env: { ...b.env, CONTAINER_HOST: socket },
     encoding: "utf8",
     timeout: 20_000,
@@ -419,6 +426,18 @@ test("B129: a start without the hook in box mode runs only while the network gua
     assert.deepEqual(out.runs, [], `${what}: Podman never started`);
   }
 });
+
+test(
+  "B129: in box mode a wrap without the guard's paths (a neutral start file written before them) still checks the guard where it lies, and without it starts nothing",
+  { skip: netGuardRuns(NET_GUARD_PATHS) === true ? "this host runs the network guard" : false },
+  () => {
+    const b = box();
+    const out = run(b, argv(b, ["sh", "-c", "echo ran"], { containerHost: true }));
+    assert.equal(out.status, 78, out.stderr);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.netGuard}\n`);
+    assert.deepEqual(b.runs(), []);
+  },
+);
 
 /** Whether the process `pid` still runs. */
 function alive(pid: number): boolean {

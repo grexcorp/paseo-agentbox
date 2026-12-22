@@ -35,9 +35,10 @@ import { BADGE_VARIABLE } from "./switchboard/keys";
  * (`server/box-seccomp.ts`). It reads no setting: everything comes as arguments the plugin made (`ownStarterWrap`).
  *
  * What it does, in this order:
- * 0. A start without the plugin's hook in box mode (the neutral start file's, `--net-guard-*`) asks first whether box
- *    mode's network guard covers the host user (`netGuardRuns` of server/net-guard-reader.mjs, the one source of the
- *    setup checklist and the starter, whose text holds it as it is); no, or no answer, starts nothing.
+ * 0. In box mode (`--container-host`) it asks first whether box mode's network guard covers the host user
+ *    (`netGuardRuns` of server/net-guard-reader.mjs, the one source of the setup checklist and the starter, whose text
+ *    holds it as it is), where `--net-guard-*` say (the neutral start file's) or else at `NET_GUARD_PATHS`; no, or no
+ *    answer, starts nothing. The setup checklist closes the starts through the hook before; this closes those without.
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
  *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Stop* or *Delete* under way,
  *    `server/box-lock.ts`) refuses the start. Each side writes before it reads, so one of the two always sees the
@@ -202,7 +203,7 @@ export interface OwnStarterStart {
   /**
    * In box mode, for a start without the plugin's hook (the neutral start file): where the starter reads whether box
    * mode's network guard covers the host user (`netGuardRuns`), before anything else; nothing starts unless it does.
-   * Absent for a start through the hook, which the setup checklist's line *Box mode* already closed.
+   * Absent for a start through the hook: in box mode the starter then reads `NET_GUARD_PATHS`.
    */
   netGuard?: NetGuardPaths;
 }
@@ -346,8 +347,10 @@ function parse(argv) {
 
 const options = parse(process.argv.slice(2));
 if (options === null) fail("usage", 2);
-// A start without the hook in box mode: nothing unless the network guard covers the host user (step 0).
-if (options.netGuard !== null && netGuardRuns(options.netGuard) !== true) fail("netGuard", 78);
+// In box mode nothing starts unless the network guard covers the host user (step 0): read where the wrap says, else
+// where it lies (a neutral start file written before the wrap named it).
+const guardAt = options.netGuard ?? (options.containerHost ? NET_GUARD_PATHS : null);
+if (guardAt !== null && netGuardRuns(guardAt) !== true) fail("netGuard", 78);
 const { podman, container, state, workdir, transcripts, command } = options;
 
 /** Podman's own environment: only the variables of BOX_COMMAND_ENV, and in box mode the socket and HOME. */
@@ -627,12 +630,21 @@ export class OwnStarter {
    * `OwnStarterStart`). Throws as `prepare` does; the file stays as it was then.
    */
   async writeNeutralStart(): Promise<void> {
+    const { data } = this.options;
+    // Today's starter first, before the neutral box is prepared: a neutral start file left from before (whose wrap
+    // names no guard's paths) then runs a starter that checks the guard; one that cannot be written takes that file
+    // with it, so box mode's guard starts nothing (B129).
+    try {
+      await data.write(join(data.dir, OWN_STARTER_FILE), OWN_STARTER_SOURCE, STARTER_MODE);
+    } catch (error) {
+      await data.remove(join(data.dir, NEUTRAL_START_FILE)).catch(() => undefined);
+      throw error;
+    }
     const finish = await this.prepareWith(
       "neutral start",
       { cwd: BOX_HOME, project: () => Promise.resolve(null), projects: () => Promise.resolve([]) },
       this.options.netGuardPaths ?? NET_GUARD_PATHS,
     );
-    const { data } = this.options;
     await data.write(join(data.dir, NEUTRAL_START_FILE), neutralStartScript(finish({})), STARTER_MODE);
   }
 
