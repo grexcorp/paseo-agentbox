@@ -9,6 +9,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
+import { defaultDataDir } from "../../server/data-dir";
+import { NEUTRAL_START_FILE, OWN_STARTER_FILE, OWN_STARTER_SOURCE } from "../../server/own-starter";
 import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
 import { daemonPids, NS_UID_OF_BOX_USER, removeNodeFolder, sh } from "./daemon";
@@ -159,8 +161,6 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
   // The old daemon's terminal worker runs in the old unit, detached from the daemon (B100): on takes it as the
   // daemon's, and it ends with the old unit, with every terminal of the old daemon.
   const workers = await oldUnitWorkers(host);
-  // Paseo's probe of the provider runs without a hook: through box mode's guard to the neutral start file.
-  neutralStandIn(host);
 
   const on = setup(onArgs());
   assert.equal(on.status, 0, on.out);
@@ -173,6 +173,27 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
   assert.equal(nsOwner(paseoHome), BOX);
   const inBoxMode = await answering();
   try {
+    // B107: setup wrote the plugin's own starter and its neutral start file before the daemon's first start, the boxes'
+    // user's as the rest of the plugin's data folder: the guard finds the file at once.
+    const data = defaultDataDir({ PASEO_HOME: paseoHome });
+    for (const file of [OWN_STARTER_FILE, NEUTRAL_START_FILE])
+      assert.equal(sh("podman", ["unshare", "stat", "-c", "%u:%g %a", join(data, file)]).trim(), `${BOX} 600`, file);
+    assert.equal(sh("podman", ["unshare", "cat", join(data, OWN_STARTER_FILE)]), OWN_STARTER_SOURCE);
+    assert.match(
+      sh("podman", ["unshare", "cat", join(data, NEUTRAL_START_FILE)]),
+      /^exec '[^']+' '[^']+\/own-starter\.mjs' '--podman' '[^']+' '--container' 'paseo-agentbox-none' .* '--container-host' '--' "\$@"$/m,
+    );
+    // Paseo's probe of the provider runs without a hook: through box mode's guard to the neutral start file, here a
+    // stand-in over setup's (no neutral box is set up here), asked again.
+    neutralStandIn(host);
+    await inBoxMode.refreshProvidersSnapshot({ cwd: project, providers: [AGENT_PROVIDER as never] });
+    await until(
+      () => /fake-codex\.mjs/.test(resultLog(host, "neutral-run.log")),
+      "Paseo's probe of the provider went through box mode's guard to the neutral start file",
+      { timeoutMs: 60_000, everyMs: 500 },
+    ).catch((error: unknown) => {
+      throw new Error(`${String(error)} || ${unguardLogs(host)}`);
+    });
     // The daemon runs as the boxes' user and reads a 0600 file the box wrote.
     const [pid] = daemonPids(paseoHome);
     assert.ok(pid !== undefined, "no daemon process");
@@ -204,8 +225,6 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
       [{ error: "Paseo handed this agent no MCP server" }],
       JSON.stringify(ran).slice(0, 600),
     );
-    // Paseo's probe of the provider, without a hook, went through box mode's guard to the neutral start file.
-    assert.match(resultLog(host, "neutral-run.log"), /fake-codex\.mjs/, unguardLogs(host));
 
     // BM33: box mode runs only Claude and Codex. Setup turned every other provider Paseo brings off (and claude, which
     // --provider left out), so Paseo asks none of them, also one installed after the setup into a folder of the
