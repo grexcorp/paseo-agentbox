@@ -2,7 +2,7 @@ import { Children, createContext, isValidElement, useContext, useState, type Rea
 import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
-import { ExternalLink, Icon, ProjectIcon, SettingsRow } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Icon, Modal, ProjectIcon, SettingsRow } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import {
   buttonColors,
@@ -936,6 +936,31 @@ export function SaveLine({
 }
 
 /**
+ * A dialog of the plugin (F24): Paseo's own dialog with its head (title, icon, close), the title in Title Case (L6
+ * checks it as a label), and the body below. `close` runs when Paseo closes it; a caller that must stay open (a write
+ * under way) ignores it there. The one place the client opens Paseo's `Modal` (L12).
+ */
+export function Dialog({
+  title,
+  icon,
+  open = true,
+  close,
+  children,
+}: {
+  title: string;
+  icon?: ReactNode;
+  open?: boolean;
+  close(): void;
+  children: ReactNode;
+}) {
+  return (
+    <Modal title={title} icon={icon} open={open} onOpenChange={(next) => (next ? undefined : close())}>
+      <Modal.Content>{children}</Modal.Content>
+    </Modal>
+  );
+}
+
+/**
  * The title of a screen of its own in Paseo's main window (the threads screen), with the sentence that says what it
  * shows under it: the only text at the title size (L18). A settings tab has none, since Paseo names the tab.
  */
@@ -1008,8 +1033,8 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
 }
 
 /**
- * One task on the overview as a card that can be pressed: its icon and title, one short line, a
- * status pill and a chevron, since pressing it opens the tab where it is set.
+ * One tab on the overview as a card that can be pressed: its icon at the title's line, title, one short line, a
+ * status pill where the tab has a state, and a chevron, since pressing it opens the tab.
  */
 export function Tile({
   theme,
@@ -1028,18 +1053,19 @@ export function Tile({
   title: string;
   line: string;
   tone: Tone;
-  pill: PillWord;
+  pill: PillWord | null;
   hint: string;
   onPress(): void;
 }) {
   // On a phone the pill goes under the line, so the line keeps the width whatever the pill says.
   const phone = usePhone();
   const scale = typeScale(theme.fontSize);
-  const pillShown = <StatusPill tone={tone} label={pill} theme={theme} />;
+  const iconSize = scale.px(20);
+  const pillShown = pill === null ? null : <StatusPill tone={tone} label={pill} theme={theme} />;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}: ${pill}. ${line}`}
+      accessibilityLabel={pill === null ? `${title}. ${line}` : `${title}: ${pill}. ${line}`}
       accessibilityHint={hint}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -1051,13 +1077,25 @@ export function Tile({
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
       })}
     >
-      <Icon name={icon} size={scale.px(20)} color={theme.colors.foreground} />
+      {/* At the title's line, not in the middle of the card (F11). */}
+      <View style={{ alignSelf: "flex-start", marginTop: Math.max(0, (scale.baseLine - iconSize) / 2) }}>
+        <Icon name={icon} size={iconSize} color={theme.colors.foreground} />
+      </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{title}</Text>
+        <Text
+          style={{
+            color: theme.colors.foreground,
+            fontSize: scale.base,
+            lineHeight: scale.baseLine,
+            fontWeight: "600",
+          }}
+        >
+          {title}
+        </Text>
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, lineHeight: scale.smallLine }}>
           {line}
         </Text>
-        {phone ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}
+        {phone && pillShown !== null ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}
       </View>
       {phone ? null : pillShown}
       <Icon name="ChevronRight" size={scale.base} color={theme.colors.foregroundMuted} />

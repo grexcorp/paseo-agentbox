@@ -20,7 +20,7 @@ import type { Tone } from "./colors";
 import { count } from "./count";
 import { PHASE_TEXTS, phaseView, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
 import type { Known, KnownState } from "./known";
-import { SETTINGS_TABS, type TabId } from "./nav";
+import { tabTitle, type TabId } from "./nav";
 import {
   doubtsFirst,
   RUNS_TEXTS,
@@ -55,8 +55,6 @@ import type { PillWord } from "./ui-texts";
 
 export type { ListenerStatus };
 export type TokenStatus = z.output<typeof tokenStatusRpc.output>;
-
-const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
 
 /** How soon the part takes the job once the listen port is free: as often as it tries the port. */
 const WITHIN_RETRY = `within ${PORT_RETRY_MS / 1000} seconds`;

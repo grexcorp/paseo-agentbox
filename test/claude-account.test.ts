@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { accountJudge, type Standing } from "../client/claude-account";
 import { claudeProjectView } from "../client/boxes-view";
-import { accountViews, claudeTiles, recommendationView } from "../client/claude-view";
+import { accountViews, claudeTile, recommendationView } from "../client/claude-view";
 import { CHECK_ERRORS, HOUR, MINUTE, recommend, type CheckError, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
@@ -172,14 +172,14 @@ test("one standing per Claude account on every tab: the accounts tab's card, the
             assert.deepEqual(box.notice, judged.reason, `Boxes, the project of ${card.name}`);
           }
         }
-        const [tile] = claudeTiles(s, st, NOW);
+        const tile = claudeTile(s, st, NOW);
         const standings = NAMES.map((name) => judge(name).standing);
         const room = standings.filter((x) => x === "room" || x === "low").length;
-        assert.match(tile!.line, new RegExp(`${room} of ${NAMES.length} accounts have room`), "the overview's count");
-        if (standings.includes("problem")) assert.equal(tile!.pill, "Problem", "the overview's pill");
-        else if (judge(active).standing === "limited") assert.equal(tile!.pill, "At limit", "the overview's pill");
-        else if (standings.every((x) => x === "unchecked")) assert.equal(tile!.pill, "Not checked");
-        else assert.equal(tile!.pill, "Working");
+        assert.match(tile.line, new RegExp(`${room} of ${NAMES.length} accounts have room`), "the overview's count");
+        if (standings.includes("problem")) assert.equal(tile.pill, "Problem", "the overview's pill");
+        else if (judge(active).standing === "limited") assert.equal(tile.pill, "At limit", "the overview's pill");
+        else if (standings.every((x) => x === "unchecked")) assert.equal(tile.pill, "Not checked");
+        else assert.equal(tile.pill, "Working");
         const shown = recommendationView(s, st, NOW);
         const pick = recommend(s.accounts, histories, NOW);
         for (const name of [shown.kind === "use" ? shown.name : null, pick.kind === "pick" ? pick.name : null]) {

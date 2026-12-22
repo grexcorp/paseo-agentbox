@@ -6,7 +6,7 @@ import { clock, clockFormat, dayClock, utcDay } from "../client/clock";
 import {
   accountOptions,
   accountViews,
-  claudeTiles,
+  claudeTile,
   recommendationView,
   switchLine,
   usageSwitch,
@@ -111,9 +111,9 @@ test("C8: an account at its limit whose newest check failed shows the problem, a
     /^Limit reached, free again at .+\. Claude no longer accepts this account's token\./,
   );
   assert.deepEqual(work!.meters, [], "no numbers from before the failed check");
-  const [tile] = claudeTiles(settings(), current, NOW);
-  assert.deepEqual([tile!.pill, tile!.tone], ["Problem", "danger"]);
-  assert.match(tile!.line, /^Work: token no longer works\./);
+  const tile = claudeTile(settings(), current, NOW);
+  assert.deepEqual([tile.pill, tile.tone], ["Problem", "danger"]);
+  assert.match(tile.line, /^Work: token no longer works\./);
 });
 
 test("C8: an account at its limit whose newest check failed long ago shows the limit alone, as without the limit", () => {
@@ -212,42 +212,34 @@ test("a switch line names the agent's project and the accounts, and says when th
   );
 });
 
-test("the overview: no accounts is one muted tile; a problem shows first; switching shows On or Off", () => {
-  assert.deepEqual(
-    claudeTiles(settings({ accounts: [], activeAccount: "" }), null, NOW).map((t) => [t.id, t.pill]),
-    [["claude", "Not set up"]],
-  );
+test("F23: the overview's one Claude row: no accounts is muted; a problem shows first, then agents that wait", () => {
+  assert.deepEqual(claudeTile(settings({ accounts: [], activeAccount: "" }), null, NOW).pill, "Not set up");
   const failed: Reading = { at: NOW - MINUTE, kind: "error", error: "token-rejected", status: 401, retryAt: null };
-  const tiles = claudeTiles(settings({ autoSwitch: true }), status({ work: [ok(0.1, 0.1)], private: [failed] }), NOW);
-  assert.deepEqual(
-    tiles.map((t) => [t.id, t.tone, t.pill]),
-    [
-      ["claude", "danger", "Problem"],
-      ["switching", "active", "On"],
-    ],
+  const waiting = [{ agentId: "agent-1234567890", projectName: "Demo", from: "work", since: NOW - HOUR }];
+  const problem = claudeTile(
+    settings({ autoSwitch: true }),
+    status({ work: [ok(0.1, 0.1)], private: [failed] }, { waiting }),
+    NOW,
   );
-  assert.match(tiles[0]!.line, /^private: token no longer works\. New agents get Work\. 1 of 2 accounts have room\.$/);
-  const calm = claudeTiles(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
-  assert.deepEqual(
-    calm.map((t) => t.pill),
-    ["Working", "Off"],
-  );
+  assert.deepEqual([problem.tone, problem.pill], ["danger", "Problem"]);
+  assert.match(problem.line, /^private: token no longer works\. New agents get Work\. 1 of 2 accounts have room\.$/);
+  const calm = claudeTile(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
+  assert.equal(calm.pill, "Working");
 });
 
-test("waiting agents: each one's line, and the overview says how many wait", () => {
+test("waiting agents: each one's line, and the overview's Claude row says how many wait", () => {
   const waiting = [{ agentId: "agent-1234567890", projectName: "Demo", from: "work", since: NOW - HOUR }];
   assert.match(
     waitingLine(settings(), waiting[0]!, NOW),
     /An agent in Demo has waited since .+, when Work was at its limit and every other account too\. It goes on by itself once an account has room\./,
   );
-  const tiles = claudeTiles(
+  const tile = claudeTile(
     settings({ autoSwitch: true }),
     status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }, { waiting }),
     NOW,
   );
-  const switching = tiles.find((t) => t.id === "switching")!;
-  assert.equal(switching.pill, "Waiting");
-  assert.match(switching.line, /^1 agent waits for an account with room\./);
+  assert.deepEqual([tile.tone, tile.pill], ["pending", "Waiting"]);
+  assert.match(tile.line, /^1 agent waits for an account with room\./);
 });
 
 test("C10: further windows show as meters, and a model at its own limit as a line of its own", () => {
@@ -400,10 +392,10 @@ test("C13: the Claude tab's cards, recommendation, account choices and overview 
     { at: TAB_SIZES, ceilingMs: 3000 },
     (n) => longStatus(names, n),
     (s) => {
-      // claudeTiles makes the tab's cards (accountViews) too.
+      // claudeTile makes the tab's cards (accountViews) too.
       recommendationView(values, s, NOW);
       accountOptions(values.accounts);
-      claudeTiles(values, s, NOW);
+      claudeTile(values, s, NOW);
     },
   );
 });

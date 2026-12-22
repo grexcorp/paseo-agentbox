@@ -65,6 +65,7 @@ import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 import { BOX_MODE_BACK_URL, boxModeDialog, SETUP_GUIDE_URL, setupView } from "../client/setup-view";
+import { boxesPart } from "../client/overview-view";
 import {
   BOX_MODE_OFFERED,
   HARDENING_PAGE_URL,
@@ -641,12 +642,12 @@ test("a job or a refusal for a name no row shows gets a row of its own among the
 
 test("the dialogs: Set Up Again and Delete, with the option as the only way to data", () => {
   assert.deepEqual(setUpDialog("web-shop"), {
-    title: "Set up “web-shop” again?",
+    title: "Set Up “web-shop” Again?",
     text: BOX_TEXTS.setUpWhat,
     confirm: "Set Up Again",
     request: { action: "renew", name: "web-shop" },
   });
-  assert.equal(setUpDialog(NO_BOX)?.title, "Set up “Shared box” again?");
+  assert.equal(setUpDialog(NO_BOX)?.title, "Set Up “Shared box” Again?");
   assert.deepEqual(deleteDialog("web-shop", false, ""), {
     title: "Delete “web-shop”?",
     text: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
@@ -1214,7 +1215,7 @@ test("G6: saved groups that cannot be read show as no groups with one plain noti
   );
   // Clearing asks first, in one sentence; the screen then resets the document, which reads as no groups.
   assert.deepEqual(clearGroupsDialog(), {
-    title: "Clear groups",
+    title: "Clear Groups",
     text: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
     confirm: "Clear Groups",
   });
@@ -1348,7 +1349,7 @@ test("Move to Group: a choice per group, No group, or a new group by name; the b
     { "box:web-shop": "g2" },
   );
   const dialog = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
-  assert.equal(dialog.title, "Move “Web shop” to");
+  assert.equal(dialog.title, "Group of “Web shop”");
   assert.deepEqual(dialog.choices, [
     { id: "g1", label: "Clients" },
     { id: "g2", label: "Personal" },
@@ -1398,11 +1399,37 @@ test("Move to Group: a choice per group, No group, or a new group by name; the b
   assert.equal(moveCheck(full, "box:b1", { kind: "group", id: "g1" }).error, null);
 });
 
+test("F24: no hint or intro of a groups dialog repeats its placeholder's example", () => {
+  const saved = groupDoc([["g1", "Clients"]]);
+  const example = (placeholder: string) => placeholder.replace(/^e\.g\. /, "");
+  const move = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
+  const dialogs: Array<[string, string[]]> = [
+    [move.newPlaceholder, [move.hint, move.newChoice]],
+    ...[EMPTY_GROUPS, saved].map((doc): [string, string[]] => {
+      const edit = editGroupsDialog(doc);
+      return [edit.addPlaceholder, [edit.intro, edit.deleteHint ?? ""]];
+    }),
+  ];
+  for (const [placeholder, texts] of dialogs) {
+    assert.match(placeholder, /^e\.g\. /);
+    for (const text of texts) assert.ok(!text.includes(example(placeholder)), `${text} repeats ${placeholder}`);
+  }
+});
+
 test("Edit Groups: names to change, Delete per group, a field to add one, Done checks every name", () => {
   const none = editGroupsDialog(EMPTY_GROUPS);
   assert.deepEqual(
     [none.title, none.groups, none.deleteHint, none.addPlaceholder],
-    ["New group", [], null, "e.g. Clients"],
+    ["New Group", [], null, "e.g. Clients"],
+  );
+  // F24: New Group has one field and one main action, Add, beside Cancel; Edit Groups adds beside the field and has Done.
+  assert.deepEqual([none.addBeside, none.cancel, none.confirm], [false, "Cancel", "Add"]);
+  assert.deepEqual(
+    [
+      editGroupsDialog(groupDoc([["g1", "Clients"]])).addBeside,
+      editGroupsDialog(groupDoc([["g1", "Clients"]])).confirm,
+    ],
+    [true, "Done"],
   );
   assert.equal(
     none.intro,
@@ -2050,7 +2077,7 @@ test("B28: the image line with an own Containerfile adds that this computer's ad
 
 test("B28: the build dialog says what the build does and about how long it takes before anything starts", () => {
   const dialog = imageBuildDialog();
-  assert.equal(dialog.title, "Build the box image?");
+  assert.equal(dialog.title, "Build the Box Image?");
   assert.equal(dialog.confirm, "Build Image");
   const minutes = IMAGE_BUILD_TIMEOUT_MS / 60_000;
   for (const part of ["Podman", "Claude Code", "Codex", "internet", "10 to 20 minutes", `at most ${minutes},`]) {
@@ -2066,7 +2093,7 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
   const own = setUpDialog("web-shop");
   assert.deepEqual(
     [own?.title, own?.confirm, own?.request],
-    ["Set up “web-shop” again?", "Set Up Again", { action: "renew", name: "web-shop" }],
+    ["Set Up “web-shop” Again?", "Set Up Again", { action: "renew", name: "web-shop" }],
   );
   for (const part of ["image", "10 to 20 minutes", `at most ${minutes}.`, "keeps running", "same preview address"]) {
     assert.ok(own?.text.includes(part), part);
@@ -2131,6 +2158,28 @@ const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", 
 /** A box list as read: Podman answered, so the setup lines show as the daemon judged them. */
 const LISTED = answer([]);
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
+
+test("F23: the overview's Boxes row says Not ready while the setup does, else the boxes' counts with the setup's word", () => {
+  const ready = [setupLine("wrap", "green", "wrapReady"), setupLine("podman", "green", "podmanReady")];
+  const notReady = [setupLine("wrap", "red", "wrapMissing", true), setupLine("podman", "green", "podmanReady")];
+  const list = answer([box("web-shop")]);
+  const part = (lines: SetupLine[], boxes = list) =>
+    boxesPart(setupView(setupRead(lines), boxes, false), "read", boxes);
+  assert.deepEqual(part(notReady), {
+    line: BOX_TEXTS.setup.closed,
+    tone: "danger",
+    pill: "Not ready",
+  });
+  assert.deepEqual(part(ready), {
+    line: `1 running · 0 stopped. ${BOX_TEXTS.setup.ready}`,
+    tone: "success",
+    pill: "Ready",
+  });
+  const unread = setupView({ state: "reading" }, list, false);
+  assert.equal(boxesPart(unread, "reading", list).pill, "Checking");
+  const failed = setupView({ state: "failed" }, list, false);
+  assert.deepEqual(boxesPart(failed, "failed", list).pill, "Problem");
+});
 
 test("while the box list has no overview (Podman did not answer), the setup lines Podman and Box image turn red with the card's sentence, never OK beside No box overview", () => {
   const lines = [

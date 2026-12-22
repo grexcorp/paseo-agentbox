@@ -186,7 +186,7 @@ from the sheet (another function, another project's route or entry, another `id`
 - "N7: the read-only check fails on a settings write anywhere in the tab's graph, not only in its own modules"
 - "N7, N12: the tab's one write is which view it shows, on this device: one hook reads the device settings and changes
   only that value"
-- "both tabs read the box list through one hook: one query, one key, one pace, one answer"
+- "the tabs and the overview read the box list through one hook: one query, one key, one pace, one answer"
   (`test/client.tree.test.ts`)
 - "the screen reads the messages document and a route's two reads with the Messages tab's keys, as often as it reads the
   box list"

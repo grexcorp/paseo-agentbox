@@ -21,6 +21,7 @@ import { count } from "./count";
 import { SUMMARY_TEXTS, titleCase, type PillWord } from "./ui-texts";
 import type { Known } from "./known";
 import {
+  boxCounts,
   boxLine,
   boxUpdate,
   noBoxOverview,
@@ -384,13 +385,6 @@ function boxRow(
   };
 }
 
-function countsOf(boxes: readonly Box[]): string {
-  if (boxes.length === 0) return BOX_TEXTS.noBoxes;
-  const running = boxes.filter(boxRuns).length;
-  const broken = boxes.filter((b) => boxLine(b, null)?.dot === "bad").length;
-  return BOX_TEXTS.counts(running, boxes.length - running - broken, broken);
-}
-
 function updatedOf(checkedAt: string, now: number): string | null {
   const at = Date.parse(checkedAt);
   return Number.isNaN(at) ? null : SUMMARY_TEXTS.updated(clock(at, now));
@@ -596,7 +590,7 @@ export function boxesView(
   }
   return finish({
     note: null,
-    counts: countsOf(list.boxes),
+    counts: boxCounts(list.boxes),
     updated: updatedOf(read.checkedAt, now),
     skipped: list.skipped === 0 ? null : BOX_TEXTS.skipped(list.skipped),
     canCreate: true,

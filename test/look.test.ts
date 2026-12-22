@@ -1039,7 +1039,7 @@ test("L5: on a phone a More line, a tile, the Claude account head and a line of 
   // Under the line, at the left, on a phone; at the right end only wide.
   assert.match(
     tile,
-    /\{line\}\s*<\/Text>\s*\{phone \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
+    /\{line\}\s*<\/Text>\s*\{phone && pillShown !== null \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
   );
   assert.equal(tile.match(/\{pillShown\}|\? null : pillShown/g)?.length, 2);
   // The Claude account card's head: the account piece across the width, then its pills at the left, under it.

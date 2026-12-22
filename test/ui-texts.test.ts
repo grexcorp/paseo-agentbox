@@ -15,6 +15,7 @@ const LABEL_PROPS: Record<string, readonly string[]> = {
   Button: ["label"],
   SettingsAction: ["actionLabel"],
   OutsideLink: ["label"],
+  Dialog: ["title"],
   RowNotice: ["labels.details", "labels.hide"],
 };
 

@@ -18,6 +18,9 @@ export const SETTINGS_TABS = [
 ] as const;
 export type TabId = (typeof SETTINGS_TABS)[number]["id"];
 
+/** A tab's title, as its tab says it: the one name each screen, line and hint uses for it. */
+export const tabTitle = (id: TabId): string => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
+
 /** The tab the push about a schedule an agent set up opens: the Messages tab, the home of messages and schedules set by agents. */
 export const SCHEDULE_PUSH_TAB: TabId = "messages";
 

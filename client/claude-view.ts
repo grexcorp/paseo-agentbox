@@ -6,6 +6,7 @@ import { accountJudge, recommendation, type Standing } from "./claude-account";
 import { clock, utcDay } from "./clock";
 import type { Tone } from "./colors";
 import type { PillWord } from "./ui-texts";
+import type { OverviewPart } from "./overview-view";
 
 /**
  * What the Claude accounts tab and the overview show, worked out from the settings and the
@@ -177,82 +178,41 @@ export function waitingLine(settings: ClaudeSettings, waiting: WaitingAgent, now
   return `${agent} has waited since ${clock(waiting.since, now)}, when ${accountLabel(settings, waiting.from)} was at its limit and every other account too. It ${GOES_ON_BY_ITSELF}`;
 }
 
-export interface OverviewTileView {
-  id: "vault" | "claude" | "switching";
-  title: string;
-  line: string;
-  tone: Tone;
-  pill: PillWord;
-}
-
-/** The overview's tiles for the Claude accounts: their state, and automatic switching. */
-export function claudeTiles(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): OverviewTileView[] {
+/**
+ * The overview's row for the Claude accounts: their state; agents that wait for an account with room come first unless
+ * an account has a problem (F23: one row per tab, so automatic switching speaks in this row).
+ */
+export function claudeTile(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): OverviewPart {
   const views = accountViews(settings, status, now);
-  const active = views.find((v) => v.active);
-  let claude: OverviewTileView;
-  if (views.length === 0) {
-    claude = {
-      id: "claude",
-      title: "Claude accounts",
+  if (views.length === 0)
+    return {
       line: "Add the accounts your gateway knows, then choose one for new agents.",
       tone: "muted",
       pill: "Not set up",
     };
-  } else {
-    const problems = views.filter((v) => v.standing === "problem");
-    const room = views.filter((v) => v.standing === "room" || v.standing === "low").length;
-    const head = active ? `New agents get ${active.title}` : "New agents get no account from the plugin";
-    const line = `${head}. ${room} of ${views.length} ${views.length === 1 ? "account has" : "accounts have"} room.`;
-    if (problems.length > 0) {
-      const error = accountJudge(settings, status, now)(problems[0]!.name).checkError;
-      const what = error !== null ? `: ${checkErrorShort(error)}` : "";
-      claude = {
-        id: "claude",
-        title: "Claude accounts",
-        line: `${problems[0]!.title}${what}. ${line}`,
-        tone: "danger",
-        pill: "Problem",
-      };
-    } else if (active && active.standing === "limited") {
-      claude = { id: "claude", title: "Claude accounts", line, tone: "warning", pill: "At limit" };
-    } else if (views.every((v) => v.standing === "unchecked")) {
-      claude = { id: "claude", title: "Claude accounts", line, tone: "muted", pill: "Not checked" };
-    } else {
-      claude = { id: "claude", title: "Claude accounts", line, tone: "success", pill: "Working" };
-    }
+  const active = views.find((v) => v.active);
+  const problems = views.filter((v) => v.standing === "problem");
+  const room = views.filter((v) => v.standing === "room" || v.standing === "low").length;
+  const head = active ? `New agents get ${active.title}` : "New agents get no account from the plugin";
+  const line = `${head}. ${room} of ${views.length} ${views.length === 1 ? "account has" : "accounts have"} room.`;
+  if (problems.length > 0) {
+    const error = accountJudge(settings, status, now)(problems[0]!.name).checkError;
+    const what = error !== null ? `: ${checkErrorShort(error)}` : "";
+    return { line: `${problems[0]!.title}${what}. ${line}`, tone: "danger", pill: "Problem" };
   }
-  const last = status?.switches.at(-1);
   const waiting = status?.waiting.length ?? 0;
-  const switching: OverviewTileView =
-    waiting > 0
-      ? {
-          id: "switching",
-          title: "Automatic switching",
-          line:
-            waiting === 1
-              ? `1 agent waits for an account with room. It ${GOES_ON_BY_ITSELF}`
-              : `${waiting} agents wait for an account with room. Each ${GOES_ON_BY_ITSELF}`,
-          tone: "pending",
-          pill: "Waiting",
-        }
-      : settings.autoSwitch
-        ? {
-            id: "switching",
-            title: "Automatic switching",
-            line: last
-              ? `Last: ${switchLine(settings, last, now)}`
-              : "Moves an agent to another account when its account is at the limit.",
-            tone: "active",
-            pill: "On",
-          }
-        : {
-            id: "switching",
-            title: "Automatic switching",
-            line: "Off: at the limit you get a notice and choose another account yourself.",
-            tone: "muted",
-            pill: "Off",
-          };
-  return views.length === 0 ? [claude] : [claude, switching];
+  if (waiting > 0)
+    return {
+      line:
+        waiting === 1
+          ? `1 agent waits for an account with room. It ${GOES_ON_BY_ITSELF}`
+          : `${waiting} agents wait for an account with room. Each ${GOES_ON_BY_ITSELF}`,
+      tone: "pending",
+      pill: "Waiting",
+    };
+  if (active && active.standing === "limited") return { line, tone: "warning", pill: "At limit" };
+  if (views.every((v) => v.standing === "unchecked")) return { line, tone: "muted", pill: "Not checked" };
+  return { line, tone: "success", pill: "Working" };
 }
 
 /** Account names for a list to choose from: the display name with the name after it. */

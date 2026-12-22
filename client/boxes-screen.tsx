@@ -5,7 +5,6 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import {
   ExternalLink,
-  Modal,
   SettingsCard,
   SettingsRow,
   SettingsSection,
@@ -75,6 +74,7 @@ import { PROJECT_MARK } from "./shapes";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { Field, grow, Words } from "./words";
 import {
+  Dialog,
   AccountPiece,
   AttentionCard,
   Button,
@@ -707,23 +707,21 @@ function SetUpModal({ name, ...props }: ModalProps & { name: string }) {
 /** Set Up Again: what happens, then Cancel or the verb; sends the request of the dialog shown. */
 function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: ConfirmDialog }) {
   return (
-    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        <Body text={dialog.text} theme={theme} />
-        <Actions>
-          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button
-            kind="main"
-            label={dialog.confirm}
-            onPress={() => {
-              close();
-              send(dialog.request);
-            }}
-            theme={theme}
-          />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+    <Dialog title={dialog.title} close={close}>
+      <Body text={dialog.text} theme={theme} />
+      <Actions>
+        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+        <Button
+          kind="main"
+          label={dialog.confirm}
+          onPress={() => {
+            close();
+            send(dialog.request);
+          }}
+          theme={theme}
+        />
+      </Actions>
+    </Dialog>
   );
 }
 
@@ -731,23 +729,21 @@ function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: Con
 function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boolean; close(): void; build(): void }) {
   const dialog = imageBuildDialog(own);
   return (
-    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        <Body text={dialog.text} theme={theme} />
-        <Actions>
-          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button
-            kind="main"
-            label={dialog.confirm}
-            onPress={() => {
-              close();
-              build();
-            }}
-            theme={theme}
-          />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+    <Dialog title={dialog.title} close={close}>
+      <Body text={dialog.text} theme={theme} />
+      <Actions>
+        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+        <Button
+          kind="main"
+          label={dialog.confirm}
+          onPress={() => {
+            close();
+            build();
+          }}
+          theme={theme}
+        />
+      </Actions>
+    </Dialog>
   );
 }
 
@@ -768,26 +764,24 @@ function BoxModeModal({
 }) {
   const dialog = boxModeDialog(unit);
   return (
-    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        {dialog.paragraphs.map((text) => (
-          <Body key={text} text={text} theme={theme} />
-        ))}
-        <ExternalLink href={dialog.back.href}>{dialog.back.label}</ExternalLink>
-        <Actions>
-          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button
-            kind="main"
-            label={dialog.confirm}
-            onPress={() => {
-              close();
-              setUp();
-            }}
-            theme={theme}
-          />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+    <Dialog title={dialog.title} close={close}>
+      {dialog.paragraphs.map((text) => (
+        <Body key={text} text={text} theme={theme} />
+      ))}
+      <ExternalLink href={dialog.back.href}>{dialog.back.label}</ExternalLink>
+      <Actions>
+        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+        <Button
+          kind="main"
+          label={dialog.confirm}
+          onPress={() => {
+            close();
+            setUp();
+          }}
+          theme={theme}
+        />
+      </Actions>
+    </Dialog>
   );
 }
 
@@ -807,48 +801,46 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
     send(dialog.request);
   };
   return (
-    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        <Body text={dialog.text} theme={theme} />
-        <SettingsCard>
-          <SettingsSwitch
-            label={dialog.option}
-            hint={dialog.optionHint}
-            value={withData}
-            onValueChange={(on) => {
-              setWithData(on);
-              setTyped("");
-            }}
-          />
-        </SettingsCard>
-        {dialog.typeName !== null ? (
-          <View style={{ gap: 6 }}>
-            <FieldLine text={dialog.typeName.hint} error={false} theme={theme} />
-            <Field
-              theme={theme}
-              value={typed}
-              onChangeText={setTyped}
-              onSubmitEditing={confirm}
-              accessibilityLabel={dialog.typeName.label}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoFocus
-              error={false}
-            />
-          </View>
-        ) : null}
-        <Actions>
-          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button
-            kind="delete"
-            label={dialog.confirm}
-            disabled={dialog.request === null}
-            onPress={confirm}
+    <Dialog title={dialog.title} close={close}>
+      <Body text={dialog.text} theme={theme} />
+      <SettingsCard>
+        <SettingsSwitch
+          label={dialog.option}
+          hint={dialog.optionHint}
+          value={withData}
+          onValueChange={(on) => {
+            setWithData(on);
+            setTyped("");
+          }}
+        />
+      </SettingsCard>
+      {dialog.typeName !== null ? (
+        <View style={{ gap: 6 }}>
+          <FieldLine text={dialog.typeName.hint} error={false} theme={theme} />
+          <Field
             theme={theme}
+            value={typed}
+            onChangeText={setTyped}
+            onSubmitEditing={confirm}
+            accessibilityLabel={dialog.typeName.label}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoFocus
+            error={false}
           />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+        </View>
+      ) : null}
+      <Actions>
+        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+        <Button
+          kind="delete"
+          label={dialog.confirm}
+          disabled={dialog.request === null}
+          onPress={confirm}
+          theme={theme}
+        />
+      </Actions>
+    </Dialog>
   );
 }
 
@@ -882,37 +874,29 @@ function NewBoxModal({
     send(check.request);
   };
   return (
-    <Modal title={BOX_TEXTS.newTitle} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        <Body text={BOX_TEXTS.newWhat} theme={theme} />
-        <View style={{ gap: 6 }}>
-          <Field
-            theme={theme}
-            value={value}
-            onChangeText={setValue}
-            onSubmitEditing={create}
-            placeholder={BOX_TEXTS.namePlaceholder}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            accessibilityLabel={BOX_TEXTS.nameLabel}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoFocus
-            error={check.error}
-          />
-          <FieldLine text={check.message} error={check.error} theme={theme} />
-        </View>
-        <Actions>
-          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button
-            kind="main"
-            label={BOX_TEXTS.create}
-            disabled={check.request === null}
-            onPress={create}
-            theme={theme}
-          />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+    <Dialog title={BOX_TEXTS.newTitle} close={close}>
+      <Body text={BOX_TEXTS.newWhat} theme={theme} />
+      <View style={{ gap: 6 }}>
+        <Field
+          theme={theme}
+          value={value}
+          onChangeText={setValue}
+          onSubmitEditing={create}
+          placeholder={BOX_TEXTS.namePlaceholder}
+          placeholderTextColor={theme.colors.foregroundMuted}
+          accessibilityLabel={BOX_TEXTS.nameLabel}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoFocus
+          error={check.error}
+        />
+        <FieldLine text={check.message} error={check.error} theme={theme} />
+      </View>
+      <Actions>
+        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+        <Button kind="main" label={BOX_TEXTS.create} disabled={check.request === null} onPress={create} theme={theme} />
+      </Actions>
+    </Dialog>
   );
 }
 
@@ -934,21 +918,19 @@ function ClearGroupsModal({
   const dialog = clearGroupsDialog();
   const { busy, send: submit } = useDialogWrite(close);
   return (
-    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        <Body text={dialog.text} theme={theme} />
-        <Actions>
-          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button
-            kind="delete"
-            label={dialog.confirm}
-            disabled={busy}
-            onPress={() => submit(() => clear(offer))}
-            theme={theme}
-          />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+    <Dialog title={dialog.title} close={close}>
+      <Body text={dialog.text} theme={theme} />
+      <Actions>
+        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+        <Button
+          kind="delete"
+          label={dialog.confirm}
+          disabled={busy}
+          onPress={() => submit(() => clear(offer))}
+          theme={theme}
+        />
+      </Actions>
+    </Dialog>
   );
 }
 
@@ -975,50 +957,48 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
     submit(() => apply(change));
   };
   return (
-    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        <View accessibilityRole="radiogroup" style={{ gap: 2 }}>
-          {dialog.choices.map((c) => (
-            <Choice
-              key={c.id ?? "none"}
-              label={c.label}
-              chosen={choice === c.id}
-              disabled={busy}
-              onChoose={() => (setChoice(c.id), setError(null))}
-              theme={theme}
-            />
-          ))}
+    <Dialog title={dialog.title} close={close}>
+      <View accessibilityRole="radiogroup" style={{ gap: 2 }}>
+        {dialog.choices.map((c) => (
           <Choice
-            label={dialog.newChoice}
-            chosen={choice === "new"}
+            key={c.id ?? "none"}
+            label={c.label}
+            chosen={choice === c.id}
             disabled={busy}
-            onChoose={() => (setChoice("new"), setError(null))}
+            onChoose={() => (setChoice(c.id), setError(null))}
             theme={theme}
-          >
-            <Field
-              theme={theme}
-              value={name}
-              editable={!busy}
-              onChangeText={(text) => (setName(text), setError(null))}
-              onFocus={() => setChoice("new")}
-              onSubmitEditing={move}
-              placeholder={dialog.newPlaceholder}
-              placeholderTextColor={theme.colors.foregroundMuted}
-              accessibilityLabel={BOX_TEXTS.groupName}
-              maxLength={GROUP_NAME_FIELD_MAX}
-              error={error !== null && choice === "new"}
-              style={{ flex: 1, minWidth: grow(theme).px(120) }}
-            />
-          </Choice>
-        </View>
-        {error !== null ? <FieldLine text={error} error theme={theme} /> : null}
-        <FieldLine text={dialog.hint} error={false} theme={theme} />
-        <Actions>
-          <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button kind="main" label={dialog.confirm} disabled={busy} onPress={move} theme={theme} />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+          />
+        ))}
+        <Choice
+          label={dialog.newChoice}
+          chosen={choice === "new"}
+          disabled={busy}
+          onChoose={() => (setChoice("new"), setError(null))}
+          theme={theme}
+        >
+          <Field
+            theme={theme}
+            value={name}
+            editable={!busy}
+            onChangeText={(text) => (setName(text), setError(null))}
+            onFocus={() => setChoice("new")}
+            onSubmitEditing={move}
+            placeholder={dialog.newPlaceholder}
+            placeholderTextColor={theme.colors.foregroundMuted}
+            accessibilityLabel={BOX_TEXTS.groupName}
+            maxLength={GROUP_NAME_FIELD_MAX}
+            error={error !== null && choice === "new"}
+            style={{ flex: 1, minWidth: grow(theme).px(120) }}
+          />
+        </Choice>
+      </View>
+      {error !== null ? <FieldLine text={error} error theme={theme} /> : null}
+      <FieldLine text={dialog.hint} error={false} theme={theme} />
+      <Actions>
+        <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
+        <Button kind="main" label={dialog.confirm} disabled={busy} onPress={move} theme={theme} />
+      </Actions>
+    </Dialog>
   );
 }
 
@@ -1047,58 +1027,56 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
     submit(() => apply(change));
   };
   return (
-    <Modal title={dialog.title} open onOpenChange={(open) => (open ? undefined : close())}>
-      <Modal.Content>
-        <Body text={dialog.intro} theme={theme} />
-        {dialog.groups.length > 0 ? (
-          <View style={{ gap: 8 }}>
-            {dialog.groups.map((g) => (
-              <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Field
-                  theme={theme}
-                  value={drafts.get(g.id) ?? g.name}
-                  editable={!busy}
-                  onChangeText={(text) => (setDrafts(new Map(drafts).set(g.id, text)), setError(null))}
-                  accessibilityLabel={BOX_TEXTS.groupName}
-                  maxLength={GROUP_NAME_FIELD_MAX}
-                  error={error?.field === g.id}
-                  style={{ flex: 1 }}
-                />
-                <Button
-                  label={BOX_TEXTS.deleteGroup}
-                  accessibilityLabel={BOX_TEXTS.deleteGroupLabel(g.name)}
-                  disabled={busy}
-                  onPress={() => submit(() => apply((latest) => deleteGroup(latest, g.id)), { stay: true })}
-                  theme={theme}
-                />
-              </View>
-            ))}
-          </View>
-        ) : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Field
-            theme={theme}
-            value={addText}
-            editable={!busy}
-            onChangeText={(text) => (setAddText(text), setError(null))}
-            onSubmitEditing={add}
-            placeholder={dialog.addPlaceholder}
-            placeholderTextColor={theme.colors.foregroundMuted}
-            accessibilityLabel={BOX_TEXTS.groupName}
-            maxLength={GROUP_NAME_FIELD_MAX}
-            autoFocus={dialog.groups.length === 0}
-            error={error?.field === "add"}
-            style={{ flex: 1 }}
-          />
-          <Button label={BOX_TEXTS.addGroup} disabled={busy} onPress={add} theme={theme} />
+    <Dialog title={dialog.title} close={close}>
+      <Body text={dialog.intro} theme={theme} />
+      {dialog.groups.length > 0 ? (
+        <View style={{ gap: 8 }}>
+          {dialog.groups.map((g) => (
+            <View key={g.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Field
+                theme={theme}
+                value={drafts.get(g.id) ?? g.name}
+                editable={!busy}
+                onChangeText={(text) => (setDrafts(new Map(drafts).set(g.id, text)), setError(null))}
+                accessibilityLabel={BOX_TEXTS.groupName}
+                maxLength={GROUP_NAME_FIELD_MAX}
+                error={error?.field === g.id}
+                style={{ flex: 1 }}
+              />
+              <Button
+                label={BOX_TEXTS.deleteGroup}
+                accessibilityLabel={BOX_TEXTS.deleteGroupLabel(g.name)}
+                disabled={busy}
+                onPress={() => submit(() => apply((latest) => deleteGroup(latest, g.id)), { stay: true })}
+                theme={theme}
+              />
+            </View>
+          ))}
         </View>
-        {error !== null ? <FieldLine text={error.text} error theme={theme} /> : null}
-        {dialog.deleteHint !== null ? <FieldLine text={dialog.deleteHint} error={false} theme={theme} /> : null}
-        <Actions>
-          <Button label={dialog.cancel} onPress={close} theme={theme} />
-          <Button kind="main" label={dialog.confirm} disabled={busy} onPress={done} theme={theme} />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+      ) : null}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Field
+          theme={theme}
+          value={addText}
+          editable={!busy}
+          onChangeText={(text) => (setAddText(text), setError(null))}
+          onSubmitEditing={dialog.addBeside ? add : done}
+          placeholder={dialog.addPlaceholder}
+          placeholderTextColor={theme.colors.foregroundMuted}
+          accessibilityLabel={BOX_TEXTS.groupName}
+          maxLength={GROUP_NAME_FIELD_MAX}
+          autoFocus={dialog.groups.length === 0}
+          error={error?.field === "add"}
+          style={{ flex: 1 }}
+        />
+        {dialog.addBeside ? <Button label={BOX_TEXTS.addGroup} disabled={busy} onPress={add} theme={theme} /> : null}
+      </View>
+      {error !== null ? <FieldLine text={error.text} error theme={theme} /> : null}
+      {dialog.deleteHint !== null ? <FieldLine text={dialog.deleteHint} error={false} theme={theme} /> : null}
+      <Actions>
+        <Button label={dialog.cancel} onPress={close} theme={theme} />
+        <Button kind="main" label={dialog.confirm} disabled={busy} onPress={done} theme={theme} />
+      </Actions>
+    </Dialog>
   );
 }

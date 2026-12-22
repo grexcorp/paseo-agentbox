@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { nodesIn, parseSource, printed } from "./source-code";
+import { nodesIn, parseSource, printed, propertyName } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
 test("B18: the screen sends an action only as a request the view model made, through one call", () => {
@@ -89,17 +89,33 @@ test("G7: nothing on the box action path reads the groups; the daemon only regis
   assert.doesNotMatch(sender, /group|saved|memberOf/i);
 });
 
-test("both tabs read the box list through one hook: one query, one key, one pace, one answer", () => {
-  const dir = join(import.meta.dirname, "..", "client");
-  const files = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
-  const where = (pattern: RegExp) =>
-    files
-      .filter(([, code]) => pattern.test(code))
-      .map(([f]) => f)
+test("the tabs and the overview read the box list through one hook: one query, one key, one pace, one answer", () => {
+  // By the parser: the files that call `callee` with a first argument `first` passes.
+  const calling = (callee: string, first: (arg: ts.Expression | undefined) => boolean = () => true) =>
+    sourcesIn(["client"])
+      .filter(([file, code]) =>
+        nodesIn(parseSource(file, code)).some(
+          (node) =>
+            ts.isCallExpression(node) &&
+            ts.isIdentifier(node.expression) &&
+            node.expression.text === callee &&
+            first(node.arguments[0]),
+        ),
+      )
+      .map(([file]) => file.slice("client/".length))
       .sort();
-  assert.deepEqual(where(/useRpc\(boxesRpc\)/), ["box-list.ts"]);
-  assert.deepEqual(where(/useQuery\(\{\s*queryKey: BOXES_KEY/), ["box-list.ts"]);
-  assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
+  const named = (name: string) => (arg: ts.Expression | undefined) =>
+    arg !== undefined && ts.isIdentifier(arg) && arg.text === name;
+  const keyed = (arg: ts.Expression | undefined) =>
+    arg !== undefined &&
+    ts.isObjectLiteralExpression(arg) &&
+    arg.properties.some(
+      (p) =>
+        ts.isPropertyAssignment(p) && propertyName(p.name) === "queryKey" && printed(p.initializer) === "BOXES_KEY",
+    );
+  assert.deepEqual(calling("useRpc", named("boxesRpc")), ["box-list.ts"]);
+  assert.deepEqual(calling("useQuery", keyed), ["box-list.ts"]);
+  assert.deepEqual(calling("useBoxList"), ["boxes-screen.tsx", "connections-screen.tsx", "overview.tsx"]);
 });
 
 test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {

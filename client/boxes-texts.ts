@@ -20,7 +20,8 @@ import { asWritten, DISCLOSURE_TEXTS } from "./ui-texts";
  * first level; a technical reason only behind "Details". A name is set in curly quotes.
  */
 
-const quoted = (name: string) => `“${name}”`;
+/** A name someone gave, in quotes, kept as written (L6 reads it as one word). */
+const quoted = (name: string) => `“${asWritten(name)}”`;
 
 /** The longest an image build may take, in minutes, from its constant. */
 const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
@@ -83,7 +84,7 @@ export const BOX_TEXTS = {
       "Then it builds this computer's own additions on top, from the Containerfile its daemon names (AGENTBOX_BOX_CONTAINERFILE). Boxes start from that image.",
     build: "Build Image…",
     buildingButton: "Building…",
-    title: "Build the box image?",
+    title: "Build the Box Image?",
     what:
       "Podman builds the image boxes start from, on this computer: it downloads a Node base system, Git, Claude Code and Codex from the internet and puts them together. " +
       `This takes ${BUILD_USUALLY}, at most ${BUILD_MINUTES}, and a few GB of disk space. Boxes and agents keep running meanwhile.`,
@@ -198,7 +199,7 @@ export const BOX_TEXTS = {
   dismiss: "Dismiss",
 
   cancel: "Cancel",
-  setUpTitle: (name: string) => `Set up ${quoted(name)} again?`,
+  setUpTitle: (name: string) => `Set Up ${quoted(name)} Again?`,
   setUpConfirm: "Set Up Again",
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
   removeWhat: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
@@ -239,7 +240,7 @@ export const BOX_TEXTS = {
   clearGroups: "Clear Groups…",
   groupsUnread: "The saved groups couldn't be read just now, so the list shows no groups.",
   readGroupsAgain: "Reload",
-  clearGroupsTitle: "Clear groups",
+  clearGroupsTitle: "Clear Groups",
   clearGroupsWhat: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
   clearGroupsConfirm: "Clear Groups",
   groupsNotSaved: "The groups weren't saved. Try again.",
@@ -247,14 +248,14 @@ export const BOX_TEXTS = {
   showGroup: (name: string, count: number) => `${name}, ${count}`,
   /** More's button: where the row is, or "Move to Group…" when it is in none. */
   inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${asWritten(name)}…`),
-  moveTitle: (title: string) => `Move ${quoted(title)} to`,
+  moveTitle: (title: string) => `Group of ${quoted(title)}`,
   noGroup: "No group",
   newGroupChoice: "New group:",
   newGroupName: "e.g. Clients",
   moveHint: "Groups only sort this list. The box itself doesn't change.",
   move: "Move",
   groupsTitle: "Groups",
-  firstGroupTitle: "New group",
+  firstGroupTitle: "New Group",
   groupsWhat: "Groups sort this list, like folders. A box is in one group at most; the boxes themselves don't change.",
   groupsDeleteHint: `Deleting a group moves its boxes to ${quoted("Other")}.`,
   groupName: "Group name",

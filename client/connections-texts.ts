@@ -9,9 +9,8 @@ import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 export const sentence = (text: string) => `${text}.`;
 import { count } from "./count";
 import { DISCLOSURE_TEXTS, titleCase } from "./ui-texts";
-import { SETTINGS_TABS, type TabId } from "./nav";
+import { tabTitle, type TabId } from "./nav";
 
-const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
 const SERVICES = "Services";
 const ROUTES = "Routes";
 const NEEDS_LOOK = "Needs a look";

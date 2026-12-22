@@ -1001,12 +1001,14 @@ test("L7: the strong tabs are the import graphs of the Boxes, Connections, Sched
     [],
   );
   const kinds = lineKinds();
-  assert.equal(kinds.get("client/boxes-view.ts"), "strong");
+  assert.equal(kinds.get("client/setup-section.tsx"), "strong");
   assert.equal(kinds.get("client/connections-list.ts"), "strong");
   assert.equal(kinds.get("client/sb-runs-screen.tsx"), "strong");
   assert.equal(kinds.get("client/sb-messages-screen.tsx"), "strong");
   assert.equal(kinds.get("client/sb-threads-screen.tsx"), "strong");
-  // The Overview's tiles read the view models of Scheduled runs, Messages and the threads, so they are shared.
+  // The Overview's rows read the view models of Scheduled runs, Messages and the threads, and the box list (whose hook
+  // reads the Boxes view model's pace), so they are shared.
+  assert.equal(kinds.get("client/boxes-view.ts"), "shared");
   assert.equal(kinds.get("client/sb-runs-view.ts"), "shared");
   assert.equal(kinds.get("client/sb-messages-view.ts"), "shared");
   assert.equal(kinds.get("client/sb-threads-view.ts"), "shared");

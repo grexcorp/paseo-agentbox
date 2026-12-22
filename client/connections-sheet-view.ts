@@ -31,7 +31,7 @@ import { firstBy } from "../shared/first-by";
 import { lacksService } from "./sb-routes";
 import { modelRef, paseoTime, splitModelRef } from "../shared/paseo-values";
 import { dayClock } from "./clock";
-import type { PillWord } from "./ui-texts";
+import { asWritten, type PillWord } from "./ui-texts";
 
 /*
  * What a project's sheet "Change" shows and allows (client/connections-sheet.tsx), worked out without React: the
@@ -487,7 +487,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
     });
 
   return {
-    title,
+    title: asWritten(title),
     notice,
     editable,
     removed: removedProjects(messages, inputs.listsLatest, projects).includes(id)
