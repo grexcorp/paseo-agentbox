@@ -11,7 +11,8 @@ the login of every account and that your agents already reach Claude through. Th
   account instead (*Projects* on the *Claude accounts* tab).
 - **The variable:** when an agent of a listed provider opens (`claude` by default), the plugin sets
   `CLAUDE_GATEWAY_ACCOUNT` to the account's name, also when Paseo opens it again: the environment variable the
-  plugin sets for the agent start. Your launcher maps it to a gateway route, at every start. A running agent keeps its account until it is
+  plugin sets for the agent start. Your launcher maps it to a gateway route, at every start; in a
+  [built-in box](#built-in-boxes) the plugin sets the route itself. A running agent keeps its account until it is
   opened again; the tab counts such agents per account and opens them again on request.
 - **Usage:** every 10 minutes the plugin checks each account with the smallest possible question through the
   gateway and keeps the share of the 5-hour and the weekly limit used and when each resets. The tab shows them as
@@ -51,12 +52,33 @@ The plugin assumes this of the gateway; nothing of it is configured in the plugi
   `x-agent-vault-error` header.
 - **A launcher** that reads `CLAUDE_GATEWAY_ACCOUNT` at every agent start, also when Paseo opens an agent again,
   and sends that agent's Claude requests through the account's route. Without the variable it does what it did
-  before.
+  before. Agents in the plugin's [built-in boxes](#built-in-boxes) need none.
 - **Account names** are lowercase letters and digits, at most 32 (`^[a-z0-9]{1,32}$`), as the gateway and the
   launcher take them. The plugin only ever sets names of its list, and its list only takes names of that form. A
   saved list with a name of another form (a hyphen, say) does not pass the settings check, and the plugin sets no
   account until it is fixed: restoring the defaults on the tab empties the list and the gateway address, which are
   then set again with the names the gateway knows.
+
+## Built-in boxes
+
+In a [built-in box](setup.md#built-in-boxes) no launcher is needed. For an agent that gets an account, the plugin sets
+beside `CLAUDE_GATEWAY_ACCOUNT` (invariant OS8):
+
+- `ANTHROPIC_BASE_URL`: the gateway address with the account's name in place, the address of the check without
+  `/v1/messages`;
+- `ANTHROPIC_AUTH_TOKEN`: the fixed text `placeholder`, as in the check. The gateway replaces it; no token goes into
+  the box.
+
+Without an account, or without a valid gateway address, neither is set, and Claude Code in the box uses its own login
+(`/login` there).
+
+- **No variables of the host.** `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` of the daemon or of
+  a provider's `env` in Paseo's `config.json` never reach the box. Nor does anything else of that `env`: the plugin
+  cannot tell it from the daemon's own variables and passes only its fixed list of names.
+- **A gateway on the same host:** a box never reaches one on the host's loopback, and in box mode with its network guard
+  none on the host at all ([Limits](limits.md#inside-a-built-in-box)). Run the gateway on another machine.
+- **With *Also set as general proxy* on**, Claude's requests to the gateway go through that proxy too, so it has to let
+  them through.
 
 ## The check
 

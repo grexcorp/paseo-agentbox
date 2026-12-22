@@ -97,6 +97,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 - Built-in boxes: an agent starts in a box also when Claude Code or Codex lies in another folder on the host than in
   the box's image. Paseo hands over the program's path on the host, and before, the agent then ended at once with
   `not found` (exit code 127); now the box runs its own program of that name (invariant OS3).
+- Built-in boxes: Claude accounts work there without a launcher. An agent with an account gets its account's gateway
+  route and a placeholder where the token goes (`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`); before, Claude in a box
+  only worked with `/login` there. No Claude token, key or address of the host goes into a box
+  ([Claude accounts](docs/claude-accounts.md#built-in-boxes), invariant OS8).
 - Built-in mode (Podman on the daemon's PATH): every agent, terminal and worktree command
   of a project runs in the project's built-in box, behind the plugin's own starter. It passes the session's variables
   by name only, starts a stopped box, ends the session in the box when it ends itself, and opens new transcripts for

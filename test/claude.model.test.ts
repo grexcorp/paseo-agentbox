@@ -37,6 +37,7 @@ import {
   chosenAccount,
   claudeSettingsSchema,
   gatewayUrlProblem,
+  gatewayRoute,
   probeUrl,
   type ClaudeAccount,
 } from "../shared/claude-settings";
@@ -288,6 +289,12 @@ test("the gateway address: {account} once in the path, nothing else is ever call
     probeUrl("https://gateway.example/account/{account}/", "a"),
     "https://gateway.example/account/a/v1/messages",
   );
+  assert.equal(
+    gatewayRoute("https://gateway.example/account/{account}/", "a"),
+    "https://gateway.example/account/a",
+    "the check's address without its path",
+  );
+  assert.equal(gatewayRoute("https://gateway.example/", "a"), null);
   assert.equal(probeUrl("https://gateway.example/account/{account}", "../x"), null, "a name outside the pattern");
   assert.equal(probeUrl("https://gateway.example/", "a"), null, "an address without {account}");
 });

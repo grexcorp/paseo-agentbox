@@ -32,6 +32,7 @@ import { logLine, outside } from "../server/log-text";
 import { VaultUnavailableError, type Granted, type LiveSession, type SessionManager } from "../server/sessions";
 import { SetupChecklist } from "../server/setup-checklist";
 import type { PaseoCalls } from "../server/stop";
+import type { ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema } from "../shared/settings";
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
@@ -108,8 +109,9 @@ function start(
   settings: Record<string, unknown> = {},
   other?: { order: "first" | "last"; wrap: readonly string[] | null },
   netGuard = true,
+  claude: Partial<ClaudeSettings> = {},
 ) {
-  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings }, claude);
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   if (other?.order === "first") otherPlugin(h, other.wrap);
   const logs: string[] = [];
@@ -387,6 +389,7 @@ function builtIn(
     settings = {},
     other,
     netGuard = true,
+    claude = {},
   }: {
     box?: boolean;
     env?: NodeJS.ProcessEnv;
@@ -394,9 +397,11 @@ function builtIn(
     other?: Parameters<typeof start>[3];
     /** Box mode's network guard on the host (`netGuardFixture`); on unless a test takes it away. */
     netGuard?: boolean;
+    /** The Claude accounts settings the plugin starts with. */
+    claude?: Partial<ClaudeSettings>;
   } = {},
 ) {
-  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other, netGuard);
+  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other, netGuard, claude);
   started.h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: PROJECT }));
   const data = join(started.h.dir, "data");
   if (box) {
@@ -603,6 +608,116 @@ test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part
   assert.ok(named("SWITCHBOARD_BADGE"), `the badge by name: ${out.wrap.join(" ")}`);
   assert.ok(named("TZ"), `TZ by name: ${out.wrap.join(" ")}`);
   assert.ok(!out.wrap.includes(out.env.SWITCHBOARD_BADGE), "never the badge's value");
+});
+
+/** The variables that say where Claude's requests go and with which token. */
+const CLAUDE_ROUTE = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"] as const;
+
+/** What a start's answer passes into the box: each name of its wrap with its value in the start's variables. */
+function boxed(out: { env?: Record<string, string>; wrap: string[] }): Record<string, string | undefined> {
+  return Object.fromEntries(
+    out.wrap.flatMap((arg, i) => (out.wrap[i - 1] === "--env" ? [[arg, out.env?.[arg]] as const] : [])),
+  );
+}
+
+/** Claude accounts whose active one is `work`, without timed checks; the gateway answers no check here. */
+const CLAUDE = {
+  gatewayUrl: "http://127.0.0.1:9/account/{account}/",
+  probe: false,
+  accounts: [{ name: "work", label: "", tokenCreated: "", autoSelect: true }],
+  activeAccount: "work",
+};
+
+/** A daemon's or provider's own way to Claude, which no box may get. */
+const HOST_CLAUDE = {
+  ANTHROPIC_BASE_URL: "https://host.example/anthropic",
+  ANTHROPIC_AUTH_TOKEN: "host-token",
+  ANTHROPIC_API_KEY: "host-key",
+};
+
+test("OS8: a Claude agent with an account in a built-in box gets its account's gateway route and the placeholder token", async (t) => {
+  const { h } = builtIn(t, { claude: CLAUDE });
+  const out = await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+  const inBox = boxed(out);
+  assert.equal(inBox.CLAUDE_GATEWAY_ACCOUNT, "work");
+  assert.equal(inBox.ANTHROPIC_BASE_URL, "http://127.0.0.1:9/account/work");
+  assert.equal(inBox.ANTHROPIC_AUTH_TOKEN, "placeholder");
+  assert.ok(!("ANTHROPIC_API_KEY" in inBox));
+});
+
+test("OS8: without an account or a valid gateway address a start in a built-in box gets no route and no token", async (t) => {
+  for (const settings of [
+    { ...CLAUDE, activeAccount: "" },
+    { ...CLAUDE, gatewayUrl: "" },
+    { ...CLAUDE, gatewayUrl: "https://gateway.example/no-account" },
+  ]) {
+    const { h } = builtIn(t, { claude: settings });
+    const out = await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
+    const inBox = boxed(out);
+    assert.equal(inBox.CLAUDE_GATEWAY_ACCOUNT, settings.activeAccount || undefined);
+    for (const name of CLAUDE_ROUTE) assert.ok(!(name in inBox), `${name}: ${JSON.stringify(settings)}`);
+  }
+});
+
+test("OS8: a route or token to Claude in the daemon's or the request's variables reaches no built-in box, with an account or without", async (t) => {
+  // The request's own even look like the plugin's: an account's name and the placeholder.
+  const given = { ...HOST_CLAUDE, ANTHROPIC_AUTH_TOKEN: "placeholder", CLAUDE_GATEWAY_ACCOUNT: "other" };
+  for (const activeAccount of ["work", ""]) {
+    const { h } = builtIn(t, { env: HOST_CLAUDE, claude: { ...CLAUDE, activeAccount } });
+    for (const env of [{}, HOST_CLAUDE, given])
+      for (const [hook, start] of STARTS) {
+        const request: Record<string, unknown> =
+          hook === "agent.open.before" ? { ...start, provider: "claude", env } : { ...start, env };
+        const inBox = boxed(await h.runHook(hook, { request }));
+        const where = `${label(hook, request)} account "${activeAccount}" ${JSON.stringify(env)}`;
+        // An agent without a workspace gets the active account too; one in a workspace Paseo does not know gets none.
+        const routed =
+          activeAccount !== "" && request.workspaceId !== "ws-unknown" && request.purpose === "interactive";
+        const expected = routed ? ["http://127.0.0.1:9/account/work", "placeholder", undefined] : [];
+        CLAUDE_ROUTE.forEach((name, i) => {
+          assert.equal(inBox[name], expected[i], `${name}: ${where}`);
+          // A name without a value of the start's own would take the daemon's in the starter.
+          assert.equal(name in inBox, expected[i] !== undefined, `${name} named: ${where}`);
+        });
+      }
+  }
+});
+
+test("OS8: outside the built-in boxes an agent with an account gets the account's name only, its other variables as they were", async () => {
+  // The start module alone, without Podman on the PATH: the checklist, which would close the start, lets it through.
+  const lifetime = new Lifetime();
+  const env = { PATH: "/nonexistent" };
+  const unreached = new Proxy({}, { get: () => assert.fail("not reached") }) as never;
+  const launches = new Launches({
+    data: unreached,
+    daemonEnv: env,
+    profile: hostProfile(env),
+    boxes: unreached,
+    log: () => undefined,
+    lifetime,
+    checklist: { gate: () => Promise.resolve() },
+    startLimit: () => lifetime.deadline(Infinity),
+    hookBudgetMs: 10_000,
+    vault: {
+      loaded: async () => undefined,
+      current: () => null,
+      manager: { trackAgent: () => undefined, untrackAgent: () => undefined },
+    } as never,
+    workspace: () => assert.fail("not reached"),
+    projects: () => assert.fail("not reached"),
+    claude: {
+      seen: () => undefined,
+      accountForOpen: async () => ({ account: "work", route: "https://gateway.example/account/work" }),
+    },
+  });
+  const request = openRequest({ provider: "claude", env: HOST_CLAUDE });
+  const out = await launches.prepare(
+    "agent.open.before",
+    request as never,
+    {} as never,
+    lifetime.deadline(HOOK_BOUND_MS),
+  );
+  assert.deepEqual(out, { ...request, env: { ...HOST_CLAUDE, CLAUDE_GATEWAY_ACCOUNT: "work" } });
 });
 
 test("LW3: in built-in mode a badge in the daemon's environment is named in no wrap, so it reaches no box", async (t) => {

@@ -12,7 +12,7 @@ import type { HostLock } from "./host-lock";
 import type { HostProfile } from "./host-profile";
 import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { BUILT_IN_REFUSED, OwnStarter, type FinishWrap } from "./own-starter";
+import { BUILT_IN_REFUSED, OwnStarter, withClaudeRoute, type FinishWrap } from "./own-starter";
 import type { SessionManager, LiveSession } from "./sessions";
 import { VaultUnavailableError } from "./sessions";
 import type { SetupChecklist } from "./setup-checklist";
@@ -88,6 +88,11 @@ interface Granted {
   projectId: string;
 }
 
+/** The variables a start builds on: in a built-in box without a way to Claude the request brought (invariant OS8). */
+function startEnv(env: Record<string, string>, wrap: FinishWrap | undefined): Record<string, string> {
+  return wrap?.inBox ? withClaudeRoute(env, null) : env;
+}
+
 /** Prepares every start of the three launch hooks. */
 export class Launches {
   private readonly starter: OwnStarter;
@@ -141,14 +146,15 @@ export class Launches {
     const wrap = await this.wrapOf("agent.open.before", deadline, limit, paseo, request);
     // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
     const wrapped = (env: Record<string, string>) => (wrap ? { wrap: wrap(env) } : {});
-    if (request.purpose === "history") return wrap ? { ...request, ...wrapped(request.env) } : undefined;
+    const given = startEnv(request.env, wrap);
+    if (request.purpose === "history") return wrap ? { ...request, env: given, ...wrapped(given) } : undefined;
     // The Claude account and the session are decided side by side; neither waits for the other.
-    const [account, granted] = await Promise.all([
+    const [opened, granted] = await Promise.all([
       claude.accountForOpen(paseo, request).catch((error: unknown) => {
         log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
         return null;
       }),
-      this.grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox),
+      this.grant(paseo, request.workspaceId, given, limit, wrap?.inBox),
     ]);
     if (granted) vault.manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
     else vault.manager.untrackAgent(request.agentId);
@@ -165,8 +171,10 @@ export class Launches {
             ],
           }
         : {};
-    if (!granted && !account) return wrap ? { ...request, ...wrapped(request.env), ...instructions } : undefined;
-    const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
+    if (!granted && !opened) return wrap ? { ...request, env: given, ...wrapped(given), ...instructions } : undefined;
+    const named = { ...(granted?.env ?? given), ...(opened ? { [ACCOUNT_ENV]: opened.account } : {}) };
+    // A built-in box has no launcher that maps the account's name: the plugin sets its gateway route there itself.
+    const env = wrap?.inBox && opened ? withClaudeRoute(named, opened.route) : named;
     try {
       return { ...request, env, ...wrapped(env), ...instructions };
     } catch (error) {
@@ -187,8 +195,9 @@ export class Launches {
     // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go on.
     this.options.claude.seen(paseo);
     const wrap = await this.wrapOf(hook, deadline, limit, paseo, request);
-    const granted = await this.grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox);
-    if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
+    const given = startEnv(request.env, wrap);
+    const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap?.inBox);
+    if (!granted) return wrap ? { ...request, env: given, wrap: wrap(given) } : undefined;
     const wrapped = wrap ? { wrap: wrap(granted.env) } : {};
     if (hook === "terminal.create.before")
       this.options.vault.manager.trackTerminal(granted.projectId, granted.session.id);

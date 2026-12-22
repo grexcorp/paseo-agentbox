@@ -29,6 +29,12 @@ account names and the switch log, never a question, an answer or a token. `CLAUD
 account, it grants nothing: whoever reaches the gateway reaches every account on it, and an agent can set the
 variable itself. Separate accounts at the gateway, not in the plugin.
 
+For an agent with an account in a built-in box the plugin also sets the account's gateway route
+(`ANTHROPIC_BASE_URL`) and the text `placeholder` as the token (`ANTHROPIC_AUTH_TOKEN`), so the gateway address in the
+settings decides where the Claude requests of those agents go, with all they hold of the project. Whoever can change
+the plugin's settings (every connected app) can change it, and so can another plugin whose hook runs after this one.
+No Claude token goes into the box; what is kept out stands at invariant OS8.
+
 ## Box overview and actions
 
 <a id="box-start"></a>
