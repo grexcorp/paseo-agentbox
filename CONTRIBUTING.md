@@ -146,8 +146,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    few elements, subtle motion.
 4. It always looks like Paseo itself: colours from `theme.colors`, text sizes from `theme.fontSize`, and the
    components of `@getpaseo/plugin/client/ui` wherever one fits. No colours, fonts or one-off styles of the plugin's
-   own beside them; what Paseo does not give is built once in the shared pieces of `client/` and checked by
-   [docs/invariants/look.md](docs/invariants/look.md) and [docs/invariants/theme-colours.md](docs/invariants/theme-colours.md).
+   own beside them; what Paseo does not give is built once in the shared pieces of `client/` and checked by the
+   Look (L1 onward) and Theme colours (T1 onward) invariants of [docs/invariants.md](docs/invariants.md).
 5. Before its pull request, a UI change is checked by screenshots at a phone's width and at a desktop's width, in
    the light and the dark theme. What the box cannot show (Paseo's native phone app) is named in the pull request.
 
