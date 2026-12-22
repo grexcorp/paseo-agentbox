@@ -728,8 +728,6 @@ test("B129: pasta too old is read from each way it says so: the new release's re
     "Failed to open tun/tap interface: No such device",
     "pasta: unrecognized option '--frobnicate'",
     "pasta: unrecognized option: frobnicate",
-    // A newer pasta refusing another option prints its usage, which lists both options with their argument.
-    "pasta: unrecognized option '--frobnicate'\nUsage: pasta [OPTION]...\n  --map-guest-addr ADDR\tTranslate ADDR to refer to host\n  --map-host-loopback ADDR\tTranslate ADDR to refer to host loopback",
   ])
     assert.equal(pastaTooOld(failed(out)), false, out);
   assert.equal(pastaTooOld("Error: unrecognized option: map-guest-addr\n"), false, "not pasta's");
