@@ -332,7 +332,11 @@ const validContainerArb = fc
     extra: fc.dictionary(fc.constantFrom("Id", "Ports", "Mounts", "Command"), fc.jsonValue()),
   })
   .map(({ name, state, current, port, extra }) => {
-    const box = container(name, port === null ? null : typeof port === "number" ? { [port]: true } : { label: port }, state);
+    const box = container(
+      name,
+      port === null ? null : typeof port === "number" ? { [port]: true } : { label: port },
+      state,
+    );
     return {
       value: { ...extra, ...box, Image: current ? IMAGE : "localhost/other:old" } as Entry,
       box: {
@@ -351,7 +355,9 @@ const breakers: Array<fc.Arbitrary<(e: Entry) => unknown>> = [
     .constantFrom("", "Upper", "-lead", "a_b", "a.b", "a".repeat(64), "a b")
     .map((name) => (e: Entry) => ({ ...relabel(e, { [BOX_LABEL]: name }), Names: [containerName(name)] })),
   fc.constantFrom(1, null, true).map((name) => (e: Entry) => relabel(e, { [BOX_LABEL]: name })),
-  fc.constantFrom("", "Running", "run-ning", "a".repeat(17), "r1", 1, null).map((State) => (e: Entry) => ({ ...e, State })),
+  fc
+    .constantFrom("", "Running", "run-ning", "a".repeat(17), "r1", 1, null)
+    .map((State) => (e: Entry) => ({ ...e, State })),
   // Not the label's container: another name, a second name, no list of names.
   fc
     .constantFrom<unknown>(["other"], ["paseo-agentbox-zz-other"], "paseo-agentbox-x", [], null)
@@ -446,11 +452,7 @@ test("B1: arbitrary output never throws; a list keeps only boxes and accounts fo
 });
 
 test("B1: at most 1000 boxes are kept, the first ones; the rest count as skipped", () => {
-  const list = [
-    container("BAD"),
-    ...Array.from({ length: MAX_BOXES + 5 }, (_, i) => container(`box-${i}`)),
-    "junk",
-  ];
+  const list = [container("BAD"), ...Array.from({ length: MAX_BOXES + 5 }, (_, i) => container(`box-${i}`)), "junk"];
   const result = boxListFromPodman(JSON.stringify(list), DEFAULT_PREVIEW_BASE, IMAGE);
   assert.ok(result.ok);
   assert.equal(MAX_BOXES, 1000);

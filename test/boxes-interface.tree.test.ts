@@ -49,7 +49,11 @@ const EXCEPTIONS: readonly { file: string; target: string; why: string }[] = [
 ];
 
 /** The files where the string "podman" is the setup checklist's line about Podman, not the program. */
-const PODMAN_LINE: readonly string[] = ["shared/setup-checklist.ts", "server/setup-checklist.ts", "client/setup-view.ts"];
+const PODMAN_LINE: readonly string[] = [
+  "shared/setup-checklist.ts",
+  "server/setup-checklist.ts",
+  "client/setup-view.ts",
+];
 
 /** Podman's subcommands for the boxes: an argv that begins with one is made only in `TRANSLATION`. */
 const SUBCOMMANDS: readonly string[] = ["ps", "ls", "stop", "start", "rm", "build"];

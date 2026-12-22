@@ -59,7 +59,8 @@ function podmanRuns(dir: string): Run[] {
 }
 
 /** The actions Podman was started for (stop and start); the list's `ps` and the image's check are not counted. */
-const actionRuns = (dir: string): Run[] => podmanRuns(dir).filter((run) => run.argv[0] === "stop" || run.argv[0] === "start");
+const actionRuns = (dir: string): Run[] =>
+  podmanRuns(dir).filter((run) => run.argv[0] === "stop" || run.argv[0] === "start");
 
 /** How many times the stand-in's `ps` started with `dir` as XDG_RUNTIME_DIR. */
 const starts = (dir: string): number => podmanRuns(dir).filter((run) => run.argv[0] === "ps").length;
@@ -184,7 +185,6 @@ async function untilIdle(h: ReturnType<typeof createHarness>) {
 }
 
 // The plan builder and the interface's input (B11, B12).
-
 
 const nameArb = fc.oneof(
   fc.stringMatching(BOX_NAME_PATTERN),
@@ -446,17 +446,12 @@ test("B15: a second action for a box with a job under way is busy and starts not
     await until(() => actionRuns(dir).length >= 4, "the four accepted programs have started");
     await waitAsLongAgain(Date.now() - started);
     assert.equal(actionRuns(dir).length, 4);
-    assert.deepEqual(
-      (await boxes.answer()).jobs
-        .map((j) => [j.name, j.state])
-        .sort(),
-      [
-        ["hang-a", "running"],
-        ["hang-b", "running"],
-        ["hang-c", "running"],
-        ["hang-web-shop", "running"],
-      ],
-    );
+    assert.deepEqual((await boxes.answer()).jobs.map((j) => [j.name, j.state]).sort(), [
+      ["hang-a", "running"],
+      ["hang-b", "running"],
+      ["hang-c", "running"],
+      ["hang-web-shop", "running"],
+    ]);
   } finally {
     boxes.command.stop();
     await boxes.settled();
@@ -835,16 +830,11 @@ test("B27: Stop and Start run Podman on the box's container as jobs; a refusal s
   // The log as the actions left it, before the answer's list and image line run.
   const logged = [...logs];
   const jobs = (await boxes.answer()).jobs;
-  assert.deepEqual(
-    jobs
-      .map((j) => [j.action, j.name, j.state, j.reason])
-      .sort(),
-    [
-      ["start", "db", "done", null],
-      ["stop", "refuse-web", "refused", null],
-      ["stop", "web", "done", null],
-    ],
-  );
+  assert.deepEqual(jobs.map((j) => [j.action, j.name, j.state, j.reason]).sort(), [
+    ["start", "db", "done", null],
+    ["stop", "refuse-web", "refused", null],
+    ["stop", "web", "done", null],
+  ]);
   assert.deepEqual(
     actionRuns(dir)
       .map((r) => r.argv)

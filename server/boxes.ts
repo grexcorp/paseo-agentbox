@@ -49,8 +49,7 @@ export interface BoxesOptions {
  * project's worktrees folder; or why not (`why` is the log's reason).
  */
 export type StartPrepared =
-  | { ok: true; podman: string; inWorktree: boolean }
-  | { ok: false; refusal: StartRefusal; why: LogText };
+  { ok: true; podman: string; inWorktree: boolean } | { ok: false; refusal: StartRefusal; why: LogText };
 
 /** Why a start in a box cannot go on: the program check refused Podman (`programRefused`), or as the own starter says. */
 export type StartRefusal = "outside" | "programRefused" | "otherBox" | "busy" | "notCreated";
@@ -163,7 +162,11 @@ export class Boxes {
       // A worktree of the project: only in the one folder the box mounts, never another one or above it.
       const worktrees = missing ? await this.builtIn.worktreesFolder(folder) : record.worktrees;
       if (worktrees === null || (workdir !== worktrees && !inside(workdir, worktrees)))
-        return { ok: false, refusal: "outside", why: logLine`${outside(start.cwd)} lies outside ${outside(folder)} and its worktrees folder` };
+        return {
+          ok: false,
+          refusal: "outside",
+          why: logLine`${outside(start.cwd)} lies outside ${outside(folder)} and its worktrees folder`,
+        };
     }
     const pathValue = daemonEnv.PATH;
     const podman = await checkProgram({
@@ -181,7 +184,11 @@ export class Boxes {
             : logLine`podman cannot start (${outside(podman.code)})`,
       };
     if (record !== null && record.project !== folder)
-      return { ok: false, refusal: "otherBox", why: logLine`the box ${outside(box)} was made for ${outside(record.project ?? "no project")}` };
+      return {
+        ok: false,
+        refusal: "otherBox",
+        why: logLine`the box ${outside(box)} was made for ${outside(record.project ?? "no project")}`,
+      };
     if (missing) {
       const made = await this.actions.ensure(box, start.projectId, start.projects);
       if (!made.ok)
