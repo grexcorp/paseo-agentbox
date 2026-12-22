@@ -51,6 +51,12 @@ export const PASEO =
   moved?.paseo ?? join(ROOT, "node_modules", ".box-mode-paseo", "node_modules", "@getpaseo", "cli", "bin", "paseo");
 // A small image, pinned by digest (busybox 1.37, its multi-platform index) so a new push under the tag changes nothing.
 const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
+/**
+ * The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest (node 22, bookworm-slim, its
+ * multi-platform index): for a test's own image or a box started from it, never the plugin's `BOX_IMAGE`.
+ */
+export const BOX_IMAGE_BASE =
+  "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
 /** node 22 on Alpine, its multi-platform index, pinned by digest: for a box the stand-in agent runs in, with the box's node. */
 export const NODE_IMAGE =
   "docker.io/library/node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400";
@@ -76,6 +82,8 @@ export interface BoxDaemon {
   home: string;
   /** The Podman socket the starter was given. */
   socket: string;
+  /** The port of the daemon's `daemon.listen`. */
+  port: number;
   /** The box's container name. */
   box: string;
   client: Client;
@@ -186,6 +194,11 @@ export interface Setup {
   image?: string;
   /** A box home's name: `box-homes/<name>` is made and mounted into the box at its home (BOX_HOME). */
   boxHome?: string;
+  /**
+   * The host part of the daemon's `daemon.listen`: unset, 127.0.0.1; `0.0.0.0` as an owner who uses the app in the
+   * LAN sets it. The client connects to 127.0.0.1 either way.
+   */
+  listenHost?: string;
   /** A PASEO_HOME too long for the terminal worker's socket, as `~/.paseo` of a longer user name is on a real host. */
   longHome?: boolean;
 }
@@ -254,7 +267,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     join(home, "config.json"),
     JSON.stringify({
       version: 1,
-      daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
+      daemon: { listen: `${setup.listenHost ?? "127.0.0.1"}:${port}`, relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
       worktrees: { root: worktrees },
       ...more,
@@ -379,6 +392,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     boxHomes,
     home,
     socket,
+    port,
     box,
     client,
     reconnect: async () => {

@@ -33,11 +33,9 @@ import {
 } from "../../server/podman-boxes";
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { until } from "../harness";
-import { NS_UID_OF_BOX_USER, sh } from "./daemon";
+import { BOX_IMAGE_BASE, NS_UID_OF_BOX_USER, sh } from "./daemon";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 
-/** The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest as in seccomp.test.ts. */
-const BASE = "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
 const NAME = `b76-${process.pid}`;
 const RULES_NAME = `b95-${process.pid}`;
 /** The stand-in for the image of this plugin version, a tag of this test's own. */
@@ -57,7 +55,7 @@ before(async () => {
   mkdirSync(build);
   writeFileSync(
     join(build, "Containerfile"),
-    `FROM ${BASE}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["sleep", "infinity"]\n`,
+    `FROM ${BOX_IMAGE_BASE}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["sleep", "infinity"]\n`,
   );
   sh("podman", ["build", "--quiet", `--tag=${IMAGE}`, build]);
   const sockets = join(base, "sockets");

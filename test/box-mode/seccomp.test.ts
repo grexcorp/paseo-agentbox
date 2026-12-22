@@ -18,14 +18,10 @@ import { DataFolder } from "../../server/data-dir";
 import { BOX_USER, containerName, podmanChownArgv, podmanRunArgv } from "../../server/podman-boxes";
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { until } from "../harness";
-import { NS_UID_OF_BOX_USER, sh } from "./daemon";
+import { BOX_IMAGE_BASE, NS_UID_OF_BOX_USER, sh } from "./daemon";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 
-/**
- * The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest (node 22, bookworm-slim, its
- * multi-platform index), with Python for the thread check; a tag of its own, never the plugin's `BOX_IMAGE`.
- */
-const BASE = "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
+/** The box image's base with Python for the thread check, under a tag of its own, never the plugin's `BOX_IMAGE`. */
 const IMAGE = `localhost/paseo-agentbox-seccomp-test:${process.pid}`;
 const NAME = `b54-${process.pid}`;
 const PLAIN = `b54-plain-${process.pid}`;
@@ -61,7 +57,7 @@ before(() => {
   mkdirSync(build);
   writeFileSync(
     join(build, "Containerfile"),
-    `FROM ${BASE}\nRUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*\nUSER 1000:1000\nCMD ["sleep", "infinity"]\n`,
+    `FROM ${BOX_IMAGE_BASE}\nRUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*\nUSER 1000:1000\nCMD ["sleep", "infinity"]\n`,
   );
   sh("podman", ["build", "--quiet", `--tag=${IMAGE}`, build]);
 });
