@@ -41,13 +41,17 @@ const GOOD: Machine = {
 };
 
 /**
- * `more` with a box homes' folder (`<dir>/box-homes`, a data root of its own) unless it names one: box mode refuses to
- * start without one.
+ * `more` with a box homes' folder (`<dir>/box-homes`, a data root of its own) and a folder of the terminal worker's
+ * copies (`<dir>/terminal-worker`, the host user's, 755) unless it names them: box mode refuses to start without them.
  */
 function withBoxHomes(dir: string, more: string[]): string[] {
-  return more.includes("--box-homes")
-    ? more
-    : [...more, "--root", join(dir, "box-homes"), "--box-homes", join(dir, "box-homes")];
+  const boxHomes = more.includes("--box-homes")
+    ? []
+    : ["--root", join(dir, "box-homes"), "--box-homes", join(dir, "box-homes")];
+  if (more.includes("--worker-copies")) return [...more, ...boxHomes];
+  mkdirSync(join(dir, "terminal-worker"), { recursive: true, mode: 0o755 });
+  chmodSync(join(dir, "terminal-worker"), 0o755);
+  return [...more, ...boxHomes, "--worker-copies", join(dir, "terminal-worker")];
 }
 
 /** A unix socket at `path`, left behind by a node that listened on it and exited. */
@@ -174,7 +178,7 @@ test("starter: without --podman-socket it refuses the start, nothing started", (
   assert.equal(r.status, REFUSED);
   assert.match(
     r.stderr,
-    /^Box mode needs --home, --paseo, --podman-socket and at least one --root; nothing was started\.$/m,
+    /^Box mode needs --home, --paseo, --podman-socket, --worker-copies and at least one --root; nothing was started\.$/m,
   );
   assert.equal(r.podmanCalled, false);
 });
@@ -718,6 +722,69 @@ test("starter B91: the base is checked also where the plugin lies in a node_modu
   assert.equal(broken.podmanArgs, null);
 });
 
+test("starter B140: --worker-copies, a folder only the host user can change outside PASEO_HOME and the data roots, reaches the daemon's half", () => {
+  const ok = startWithEnv({});
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(after(ok.podmanArgs ?? [], "--worker-copies") ?? "", /\/terminal-worker$/);
+  assert.match(after(ok.podmanArgs ?? [], "--server") ?? "", /\/@getpaseo\/server$/);
+  const cases: [string, (dir: string) => string][] = [
+    ["missing", (dir) => join(dir, "none")],
+    [
+      "open to others, sticky",
+      (dir) => {
+        mkdirSync(join(dir, "open"), { mode: 0o755 });
+        chmodSync(join(dir, "open"), 0o1777);
+        return join(dir, "open");
+      },
+    ],
+    [
+      "a link",
+      (dir) => {
+        mkdirSync(join(dir, "elsewhere"), { mode: 0o755 });
+        symlinkSync(join(dir, "elsewhere"), join(dir, "linked"));
+        return join(dir, "linked");
+      },
+    ],
+    [
+      "below an open folder",
+      (dir) => {
+        mkdirSync(join(dir, "loose"), { mode: 0o755 });
+        chmodSync(join(dir, "loose"), 0o777);
+        mkdirSync(join(dir, "loose", "copies"), { mode: 0o755 });
+        return join(dir, "loose", "copies");
+      },
+    ],
+    [
+      "in PASEO_HOME",
+      (dir) => {
+        mkdirSync(join(dir, "home", "copies"), { recursive: true, mode: 0o755 });
+        return join(dir, "home", "copies");
+      },
+    ],
+    [
+      "in a data root",
+      (dir) => {
+        mkdirSync(join(dir, "projects", "copies"), { recursive: true, mode: 0o755 });
+        return join(dir, "projects", "copies");
+      },
+    ],
+  ];
+  for (const [what, make] of cases) {
+    let copies = "";
+    const r = startWithEnv({}, undefined, (dir) => {
+      copies = make(dir);
+      return ["--worker-copies", copies];
+    });
+    assert.equal(r.status, REFUSED, what);
+    assert.equal(
+      r.stderr,
+      `Box mode: --worker-copies ${copies} is no folder of the host user's alone to change, outside PASEO_HOME and the data roots; nothing was started.\n`,
+      what,
+    );
+    assert.equal(r.podmanArgs, null, what);
+  }
+});
+
 test("starter: --box-homes, one of its data roots, reaches the daemon's half in the namespace", () => {
   const r = startWithEnv({}, undefined, (dir) => [
     "--root",
@@ -756,6 +823,8 @@ test("starter: without --box-homes it refuses the start with its sentence, nothi
       paseoInstall(dir),
       "--podman-socket",
       makeSocket(join(dir, "podman.sock")),
+      "--worker-copies",
+      join(dir, "terminal-worker"),
     ],
     { encoding: "utf8", env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys } },
   );

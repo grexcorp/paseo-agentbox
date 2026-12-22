@@ -243,7 +243,7 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
   assert.match(
     unit,
     new RegExp(
-      `^ExecStart=${lib}/box-mode/paseo-daemon\\.sh --home ${m.paseoHome} --root ${m.projects} --root ${m.boxHomes} --box-homes ${m.boxHomes} --paseo ${m.paseo} --podman-socket ${m.user}/\\.local/share/paseo-box/podman\\.sock --update-socket ${m.user}/\\.local/share/paseo-box/update\\.sock$`,
+      `^ExecStart=${lib}/box-mode/paseo-daemon\\.sh --home ${m.paseoHome} --root ${m.projects} --root ${m.boxHomes} --box-homes ${m.boxHomes} --paseo ${m.paseo} --podman-socket ${m.user}/\\.local/share/paseo-box/podman\\.sock --update-socket ${m.user}/\\.local/share/paseo-box/update\\.sock --worker-copies ${lib}/terminal-worker$`,
       "m",
     ),
   );

@@ -20,6 +20,7 @@ import {
   startBoxDaemon,
   type BoxDaemon,
   type Client,
+  workerCopies,
 } from "./daemon";
 
 const RACE_SAVES = 3000;
@@ -121,6 +122,8 @@ test("box mode: a PASEO_HOME inside a data root refuses the start, as the box co
       PASEO,
       "--podman-socket",
       daemon.socket,
+      "--worker-copies",
+      workerCopies(daemon.base),
     ],
     {
       encoding: "utf8",

@@ -19,6 +19,7 @@ import {
   startBoxDaemon,
   type BoxDaemon,
   type Client,
+  workerCopies,
 } from "./daemon";
 
 /** How long a terminal may take to show what the test waits for: podman's first call through the socket included. */
@@ -157,7 +158,19 @@ test("box mode podman: a socket in a folder others may write refuses the start, 
   const boxHomesArgs = ["--root", boxHomes, "--box-homes", boxHomes];
   const r = spawnSync(
     STARTER,
-    ["--home", home, "--root", projects, ...boxHomesArgs, "--paseo", PASEO, "--podman-socket", socket],
+    [
+      "--home",
+      home,
+      "--root",
+      projects,
+      ...boxHomesArgs,
+      "--paseo",
+      PASEO,
+      "--podman-socket",
+      socket,
+      "--worker-copies",
+      workerCopies(d().base),
+    ],
     {
       encoding: "utf8",
       timeout: 60_000,
@@ -183,7 +196,19 @@ test("box mode podman: a socket in a host user's folder inside a data root refus
   const boxHomesArgs = ["--root", boxHomes, "--box-homes", boxHomes];
   const r = spawnSync(
     STARTER,
-    ["--home", home, "--root", projects, ...boxHomesArgs, "--paseo", PASEO, "--podman-socket", socket],
+    [
+      "--home",
+      home,
+      "--root",
+      projects,
+      ...boxHomesArgs,
+      "--paseo",
+      PASEO,
+      "--podman-socket",
+      socket,
+      "--worker-copies",
+      workerCopies(d().base),
+    ],
     {
       encoding: "utf8",
       timeout: 60_000,

@@ -913,10 +913,13 @@ which Paseo hands on to its supervisor, worker and terminal worker: it builds ea
 variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
 a folder from either variable, ends the process before its program runs. A launch into a box never gets
 `NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Paseo's CLI as the plugin starts it
-gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. Not
-covered: the terminal worker, which Paseo copies into
-`PASEO_HOME/terminal-worker/` and runs from there, so its own files and the `node_modules` folders above it lie in
-`PASEO_HOME`.
+gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. The
+terminal worker, which Paseo copies with node-pty into `PASEO_HOME/terminal-worker/` and runs from there, runs from no
+folder the boxes' user can change: the starter makes the copy as the host user with Paseo's own copy function
+(`box-mode/worker-copy.mjs`) in the folder `--worker-copies` names, which it refuses unless it is the host user's and
+closed to group and others, every folder above it too, outside PASEO_HOME and the data roots, and the patched Paseo
+starts the worker only from there (`BOX_MODE_TERMINAL_WORKER_COPIES`), takes no entry handed to its launch and copies
+nothing into `PASEO_HOME`. Box mode's updater makes the copy of a new Paseo right after it swaps it in.
 
 **Test:**
 
@@ -925,3 +928,10 @@ covered: the terminal worker, which Paseo copies into
   `test/box-mode-node-paths.test.ts`
 - "box mode: the daemon loads no module the boxes' user put into PASEO_HOME's .node_modules or .node_libraries" in
   `test/box-mode/node-paths.test.ts`
+- "box mode: the terminal worker runs from a folder of the host user outside PASEO_HOME, which the boxes' user cannot
+  change" in `test/box-mode/terminal-worker.test.ts`
+- "starter B140: --worker-copies, a folder only the host user can change outside PASEO_HOME and the data roots,
+  reaches the daemon's half" in `test/box-mode-starter.test.ts`
+- "updater: right after the swap the new install's terminal worker is copied into the folder of copies, under flock",
+  "updater: a terminal worker that cannot be copied after the swap says so in one sentence, the install swapped in, no
+  stage left" in `test/box-mode-updater.test.ts`
