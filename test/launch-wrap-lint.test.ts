@@ -1,6 +1,8 @@
-// LW6: one start sequence and one setup checklist. The lint rules invariant/launch-steps and invariant/setup-readers
-// (lint-rules/launch-steps.mjs, lint-rules/setup-readers.mjs) report every server module but server/launches.ts that
-// uses a start's building blocks, and every one but server/setup-checklist.ts that imports the checklist's readers.
+// LW6: one start sequence and one setup checklist. The lint rules invariant/launch-steps, invariant/box-start and
+// invariant/setup-readers (lint-rules/launch-steps.mjs, lint-rules/box-start.mjs, lint-rules/setup-readers.mjs) report
+// every server module but server/launches.ts that uses a start's building blocks, every one but server/own-starter.ts
+// and server/boxes.ts that wraps or prepares a start in a built-in box, and every one but server/setup-checklist.ts
+// that imports the checklist's readers.
 // Here each rule lints planted files in a temporary folder (red where they break it, clean where they keep it), and
 // server/plugin.ts as it is (clean: it imports none of them).
 import { test } from "node:test";
@@ -23,6 +25,7 @@ const rule = async (slug: string): Promise<InvariantRule> =>
   ((await import(new URL(`../lint-rules/${slug}.mjs`, import.meta.url).href)) as { default: InvariantRule }).default;
 const RULES: Record<string, InvariantRule> = {
   "launch-steps": await rule("launch-steps"),
+  "box-start": await rule("box-start"),
   "setup-readers": await rule("setup-readers"),
 };
 
@@ -40,7 +43,11 @@ async function reported(files: Record<string, string>): Promise<string[]> {
       overrideConfigFile: true,
       overrideConfig: [
         { files: ["**/*.ts"], languageOptions: { parser: tseslint.parser } },
-        { plugins: { invariant: { rules: { "launch-steps": restricted, "setup-readers": restricted } } } },
+        {
+          plugins: {
+            invariant: { rules: { "launch-steps": restricted, "box-start": restricted, "setup-readers": restricted } },
+          },
+        },
         ...Object.entries(RULES).map(([slug, { files, ignores, selectors }]): Linter.Config => ({
           files,
           ...(ignores ? { ignores } : {}),
@@ -65,8 +72,14 @@ test("LW6: a server module other than the start module that uses a start's build
       "server/planted-export.ts": 'export { OwnStarter } from "./own-starter";\n',
       "server/planted-session.ts": "async function f(m: { acquire(): void }) { m.acquire(); }\nvoid f;\n",
       "server/planted-gate.ts": "async function f(c: { gate(): void }) { c.gate(); }\nvoid f;\n",
+      "server/planted-env-all.ts": 'import * as env from "./env";\nvoid env;\n',
+      "server/planted-computed.ts":
+        'async function f(m: { acquire(): void; gate(): void }) { m["acquire"](); m["gate"](); }\nvoid f;\n',
     }),
     [
+      "server/planted-computed.ts: invariant/launch-steps",
+      "server/planted-computed.ts: invariant/launch-steps",
+      "server/planted-env-all.ts: invariant/launch-steps",
       "server/planted-env.ts: invariant/launch-steps",
       "server/planted-export.ts: invariant/launch-steps",
       "server/planted-gate.ts: invariant/launch-steps",
@@ -79,6 +92,36 @@ test("LW6: a server module other than the start module that uses a start's build
     await reported({
       "server/launches.ts": 'import { OwnStarter } from "./own-starter";\nimport { buildEnv } from "./env";\n',
       "server/plugin.ts": 'import { HOST_GUARD_FILE } from "./own-starter";\nvoid HOST_GUARD_FILE;\n',
+    }),
+    [],
+  );
+});
+
+test("LW6: a server module other than the own starter and the built-in boxes that wraps or prepares a start in a box is reported", async () => {
+  assert.deepEqual(
+    await reported({
+      "server/planted-wrap.ts": 'import { ownStarterWrap } from "./own-starter";\nvoid ownStarterWrap;\n',
+      "server/planted-all.ts": 'import * as own from "./own-starter.js";\nvoid own;\n',
+      "server/planted-reexport.ts": 'export { ownStarterWrap as wrap } from "./own-starter";\n',
+      "server/planted-prepare.ts":
+        'async function f(b: { prepareStart(): void }) { b.prepareStart(); b["prepareStart"](); }\nvoid f;\n',
+    }),
+    [
+      "server/planted-all.ts: invariant/box-start",
+      "server/planted-all.ts: invariant/launch-steps",
+      "server/planted-prepare.ts: invariant/box-start",
+      "server/planted-prepare.ts: invariant/box-start",
+      "server/planted-reexport.ts: invariant/box-start",
+      "server/planted-wrap.ts: invariant/box-start",
+    ],
+  );
+  // The own starter and the built-in boxes themselves are not, and the start module asks only `OwnStarter`.
+  assert.deepEqual(
+    await reported({
+      "server/own-starter.ts":
+        "export function ownStarterWrap() {}\nasync function f(b: { prepareStart(): void }) { b.prepareStart(); }\nvoid f;\n",
+      "server/boxes.ts": "async function f(b: { prepareStart(): void }) { b.prepareStart(); }\nvoid f;\n",
+      "server/launches.ts": 'import { OwnStarter } from "./own-starter";\nvoid OwnStarter;\n',
     }),
     [],
   );

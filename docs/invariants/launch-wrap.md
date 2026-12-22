@@ -146,16 +146,22 @@ A plugin that sets no wrap changes nothing, before or after the vault.
 One start sequence and one setup checklist. Only `server/launches.ts` uses the building blocks of a start: the own
 starter (`OwnStarter`, whose `prepare` is the wrap of a start in a built-in box), a start's session variables
 (`buildEnv`), a session manager's `acquire` and the setup checklist's `gate`; the lint rule `invariant/launch-steps`
-(`lint-rules/launch-steps.mjs`) reports any other server module that imports or re-exports the first two or calls the
-others. Only `server/setup-checklist.ts` imports the checklist's readers (`server/setup-facts.ts`) and box mode's
-setup (`server/box-mode-setup.ts`); the lint rule `invariant/setup-readers` (`lint-rules/setup-readers.mjs`) reports
-any other, type imports too, and the judges are not exported. So a second start sequence or a second gate outside the
-two modules cannot be written without changing a rule. A dynamic `import()` is not checked; none is used.
+(`lint-rules/launch-steps.mjs`) reports any other server module that imports or re-exports the first two (by name or
+as a namespace) or calls the others (`x.gate()` or `x["gate"]()`). Only the own starter (`server/own-starter.ts`) makes
+the wrap of a start in a built-in box (`ownStarterWrap`), and only it and the built-in boxes (`server/boxes.ts`) prepare
+a start in a box (`prepareStart`); the lint rule `invariant/box-start` (`lint-rules/box-start.mjs`) reports any other
+server module that imports or re-exports `ownStarterWrap`, imports the own starter as a namespace, or calls
+`prepareStart`. Only `server/setup-checklist.ts` imports the checklist's readers (`server/setup-facts.ts`) and box
+mode's setup (`server/box-mode-setup.ts`); the lint rule `invariant/setup-readers` (`lint-rules/setup-readers.mjs`)
+reports any other, type imports too, and the judges are not exported. So a second start sequence or a second gate
+outside these modules cannot be written without changing a rule. Not checked: a dynamic `import()`, and a call through
+a variable or a computed key that is not a literal; none is used.
 
 **Test:**
 
 - "LW6: a server module other than the start module that uses a start's building blocks is reported", "LW6: a
-  server module other than the setup checklist that imports its readers is reported", "LW6: server/plugin.ts uses
+  server module other than the own starter and the built-in boxes that wraps or prepares a start in a box is
+  reported", "LW6: a server module other than the setup checklist that imports its readers is reported", "LW6: server/plugin.ts uses
   none of a start's building blocks and none of the checklist's readers" (`test/launch-wrap-lint.test.ts`)
 
 ### OS1
