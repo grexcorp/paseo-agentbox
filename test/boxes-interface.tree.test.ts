@@ -78,10 +78,13 @@ const STRUCK: readonly RegExp[] = [
  */
 const STRUCK_IN_MODULE: readonly RegExp[] = [/\bnotOffered\b/];
 
-/** The repo path a relative module specifier of `file` names, as `.ts`; null for a package. */
+/**
+ * The repo path a relative module specifier of `file` names, as `.ts`; null for a package. A `.js` ending names the
+ * `.ts` file, as TypeScript's module resolution takes it.
+ */
 function resolved(file: string, specifier: string): string | null {
   if (!specifier.startsWith(".")) return null;
-  const path = posix.normalize(posix.join(posix.dirname(file), specifier));
+  const path = posix.normalize(posix.join(posix.dirname(file), specifier)).replace(/\.([cm]?)js(x?)$/, ".$1ts$2");
   return /\.[cm]?[jt]sx?$/.test(path) ? path : `${path}.ts`;
 }
 
@@ -173,6 +176,7 @@ test("B36: the check finds each breach: an import of an internal file, the progr
     ["client/planted.ts", 'import { BoxSource } from "../server/box-source";', "imports server/box-source.ts"],
     ["shared/planted.ts", 'import { OwnFiles } from "../server/own-files.ts";', "imports server/own-files.ts"],
     ["server/sub/planted.ts", 'import { BoxImage } from "../box-image";', "imports server/box-image.ts"],
+    ["server/planted.ts", 'import { BoxCommand } from "./box-command.js";', "imports server/box-command.ts"],
     ["server/planted.ts", 'spawn("podman", args);', 'names the program "podman"'],
     ["server/box-actions.ts", 'run(["stop", name]);', 'makes a Podman argv "stop"'],
     ["server/plugin.ts", 'const argv = ["ls", "--json"];', 'makes a Podman argv "ls"'],
