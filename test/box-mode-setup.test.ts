@@ -27,7 +27,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { defaultDataDir } from "../server/data-dir";
 import { NEUTRAL_START_FILE, neutralStartFiles, OWN_STARTER_FILE } from "../server/own-starter";
-import { installDir, PATCHED_FILES, paseoInstall } from "./box-mode-install";
+import { PATCHED_FILES, paseoInstall } from "./box-mode-install";
+import { installDir } from "./install-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const SETUP = join(ROOT, "box-mode", "setup.sh");

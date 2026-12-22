@@ -9,15 +9,13 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { installDir } from "./install-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 /**
@@ -35,25 +33,6 @@ const SERVER_PACKAGES = ["esbuild", "zod", "@getpaseo/plugin"].map((name) => {
   assert.ok(folder !== undefined, `the devDependency's @getpaseo/server finds no ${name}`);
   return { name, at: realpathSync(folder) };
 });
-/**
- * The folder the installs of the tests lie in: no sticky folder (as the system's temp folder) above them, as box mode
- * refuses a Paseo where someone else could add a node_modules folder node looks in (BM14). In CI the runner's temp
- * folder, else one in the test user's ~/.cache.
- */
-const INSTALLS = process.env.RUNNER_TEMP || join(homedir(), ".cache", "paseo-agentbox-tests");
-/**
- * A new folder for a test's install, its name starting with `prefix`, in INSTALLS; removed when the test process ends,
- * also after a red test, with the rights of a folder in it the test closed given back first.
- */
-export function installDir(prefix: string): string {
-  mkdirSync(INSTALLS, { recursive: true, mode: 0o700 });
-  const dir = mkdtempSync(join(INSTALLS, prefix));
-  process.on("exit", () => {
-    spawnSync("chmod", ["-R", "u+rwx", dir]);
-    rmSync(dir, { recursive: true, force: true });
-  });
-  return dir;
-}
 let checkedCopies: string | undefined;
 /** The copy of the package at `at` the installs of this process link to, made at the first call. */
 function checkedCopy(name: string, at: string): string {

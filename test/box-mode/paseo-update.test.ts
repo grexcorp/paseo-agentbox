@@ -28,6 +28,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { NS_UID_OF_BOX_USER, sh, startBoxDaemon, type BoxDaemon } from "./daemon";
 import { until } from "../harness";
+import { installsFolder } from "../install-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** The Paseo installed first, and the one the stand-in registry names as `latest`; both patch to a listed allocator. */
@@ -177,7 +178,7 @@ before(async () => {
     `This test needs a systemd user manager (systemctl --user) to run the updater as a unit; it found none: ${manager.stderr}`,
   );
 
-  prefix = mkdtempSync(join(tmpdir(), "pn09-paseo-"));
+  prefix = mkdtempSync(join(installsFolder(), "pn09-paseo-"));
   chmodSync(prefix, 0o755);
   sh(npm, [
     "install",

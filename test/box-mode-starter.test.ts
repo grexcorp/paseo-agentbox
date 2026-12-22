@@ -18,7 +18,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { installDir, paseoInstall, serverFiles } from "./box-mode-install";
+import { paseoInstall, serverFiles } from "./box-mode-install";
+import { installDir } from "./install-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
