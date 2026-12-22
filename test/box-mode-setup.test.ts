@@ -475,6 +475,17 @@ refuses(
   /^Box mode setup: \S+\/plugin\/dist\/server\/index\.js of Paseo is not root's or yours alone to change; nothing was changed\.$/m,
   (m) => chmodSync(join(m.server, "node_modules", "@getpaseo", "plugin", "dist", "server", "index.js"), 0o666),
 );
+for (const [what, at, shown] of [
+  ["a file of @getpaseo/protocol", "protocol/dist/terminal-input-mode.js", "terminal-input-mode\\.js"],
+  ["a file of a package in @getpaseo/protocol's node_modules", "protocol/node_modules/semver/index.js", "semver\\/index\\.js"],
+  ["a chunk of the CLI", "cli/dist/chunks/index.js", "chunks\\/index\\.js"],
+] as const) {
+  refuses(
+    `${what} others may write`,
+    new RegExp(`^Box mode setup: \\S+\\/${shown} of Paseo is not root's or yours alone to change; nothing was changed\\.$`, "m"),
+    (m) => chmodSync(join(dirname(m.server), at), 0o666),
+  );
+}
 refuses(
   "a link in Paseo's server package",
   /^Box mode setup: \S+\/utils\/extra\.js of Paseo is no file or folder \(a link or another kind\); nothing was changed\.$/m,

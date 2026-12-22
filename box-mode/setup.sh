@@ -288,8 +288,8 @@ STAT
   for path in "$cli" "$server"; do
     [ "$(stat -c %u -- "$path")" = "$(id -u)" ] || no "Paseo at $path is not installed as you; install it as your own user"
   done
-  # Paseo's packages @getpaseo/server and @getpaseo/plugin whole and the CLI's program, as the starter checks them.
-  if ! paseo_packages_held "$node" "$server"; then
+  # Every package node loads for Paseo's CLI and server, whole, as the starter checks them.
+  if ! paseo_packages_held "$here" "$node" "$cli" "$server"; then
     case $paseo_held_why in
       plugin) no "found no @getpaseo/plugin for $paseo" ;;
       unread) no "Paseo at $paseo cannot be read whole by you ($paseo_held)" ;;
@@ -297,12 +297,6 @@ STAT
       *) no "$paseo_held of Paseo is not root's or yours alone to change" ;;
     esac
   fi
-  path=$entry
-  while :; do
-    alone_to_change "$path" || no "$path of Paseo is not root's or yours alone to change"
-    [ "$path" != / ] || break
-    path=$(dirname -- "$path")
-  done
 
   # The old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
   # runs other programs too (a process manager such as pm2 with apps of its own) is refused. A process in its cgroup

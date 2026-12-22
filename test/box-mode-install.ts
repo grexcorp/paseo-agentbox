@@ -9,18 +9,23 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 /**
  * The packages setup's neutral-start.sh looks up from Paseo's server: its esbuild and the modules Paseo hands the
  * plugin at run time, as the devDependency's @getpaseo/server finds them. @getpaseo/plugin is copied, not linked: the
- * starter and setup check who may change each of its files (box-mode/checks.sh, paseo_packages_held).
+ * starter and setup check who may change each of its files (box-mode/checks.sh, paseo_packages_held). zod, which the
+ * plugin names, is checked as well: it links to one copy per test process in a folder of its own (the checkout's folders
+ * may be open to the group), the others to the devDependency's.
  */
 const serverRequire = createRequire(join(ROOT, "node_modules", "@getpaseo", "server", "package.json"));
 const SERVER_PACKAGES = ["esbuild", "zod", "@getpaseo/plugin"].map((name) => {
@@ -30,6 +35,18 @@ const SERVER_PACKAGES = ["esbuild", "zod", "@getpaseo/plugin"].map((name) => {
   assert.ok(folder !== undefined, `the devDependency's @getpaseo/server finds no ${name}`);
   return { name, at: realpathSync(folder) };
 });
+let checkedCopies: string | undefined;
+/** The copy of the package at `at` the installs of this process link to, made at the first call. */
+function checkedCopy(name: string, at: string): string {
+  if (checkedCopies === undefined) {
+    const made = mkdtempSync(join(tmpdir(), "paseo-install-"));
+    process.on("exit", () => rmSync(made, { recursive: true, force: true }));
+    checkedCopies = made;
+  }
+  const copy = join(checkedCopies, name);
+  if (!existsSync(copy)) cpSync(at, copy, { recursive: true });
+  return copy;
+}
 export const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
 /** The files of @getpaseo/server the box-mode patch changes, below dist/server, the allocator first, as it names them. */
 export const PATCHED_FILES = spawnSync(process.execPath, [APPLY_PATCH, "--files"], { encoding: "utf8" })
@@ -54,13 +71,18 @@ export const OTHER_FILES = ["server/command-run-hook.js", "utils/spawn.js"];
 export function serverPackage(server: string): void {
   writeFileSync(
     join(server, "package.json"),
-    JSON.stringify({ name: "@getpaseo/server", type: "module", exports: { ".": "./dist/server/server/exports.js" } }),
+    JSON.stringify({
+      name: "@getpaseo/server",
+      type: "module",
+      exports: { ".": "./dist/server/server/exports.js" },
+      dependencies: { "@getpaseo/plugin": "*", "@getpaseo/protocol": "*" },
+    }),
   );
   writeFileSync(join(server, "dist", "server", "server", "exports.js"), "export {};\n");
   for (const { name, at } of SERVER_PACKAGES) {
     mkdirSync(dirname(join(server, "node_modules", name)), { recursive: true });
     if (name === "@getpaseo/plugin") cpSync(at, join(server, "node_modules", name), { recursive: true });
-    else symlinkSync(at, join(server, "node_modules", name));
+    else symlinkSync(name === "zod" ? checkedCopy(name, at) : at, join(server, "node_modules", name));
   }
 }
 
@@ -78,14 +100,26 @@ export function serverFiles(server: string, patched: boolean): void {
   }
 }
 
+/** A stand-in package `name` at `folder`: its package.json with `dependencies` and one module at `file`. */
+function standInPackage(folder: string, name: string, file: string, dependencies: Record<string, string> = {}): void {
+  mkdirSync(dirname(join(folder, file)), { recursive: true });
+  writeFileSync(join(folder, "package.json"), JSON.stringify({ name, type: "module", dependencies }));
+  writeFileSync(join(folder, file), "export {};\n");
+}
+
 /**
  * A Paseo install under `dir` as npm -g lays it out (lib/node_modules/@getpaseo/{cli,server}), its server holding the
- * files the patch changes, patched unless `patched` is false. Returns the `paseo` program.
+ * files the patch changes, patched unless `patched` is false. The CLI names the server as its dependency and holds a
+ * chunk; the server names @getpaseo/plugin and @getpaseo/protocol, a stand-in beside it that holds a package of its own
+ * in its node_modules folder (semver). Returns the `paseo` program.
  */
 export function paseoInstall(dir: string, patched = true): string {
   const scope = join(dir, "lib", "node_modules", "@getpaseo");
   serverFiles(join(scope, "server"), patched);
-  mkdirSync(join(scope, "cli", "dist", "chunks"), { recursive: true });
+  const protocol = join(scope, "protocol");
+  standInPackage(protocol, "@getpaseo/protocol", "dist/terminal-input-mode.js", { semver: "*" });
+  standInPackage(join(protocol, "node_modules", "semver"), "semver", "index.js");
+  standInPackage(join(scope, "cli"), "@getpaseo/cli", "dist/chunks/index.js", { "@getpaseo/server": "*" });
   const paseo = join(scope, "cli", "bin", "paseo");
   mkdirSync(dirname(paseo), { recursive: true });
   writeFileSync(paseo, "#!/bin/sh\nexit 1\n");

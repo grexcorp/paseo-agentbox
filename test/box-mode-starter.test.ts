@@ -447,6 +447,11 @@ for (const [what, at] of [
   ["the server's node_modules folder", "node_modules"],
   ["a file of @getpaseo/plugin", "node_modules/@getpaseo/plugin/dist/server/index.js"],
   ["the folder of @getpaseo/plugin", "node_modules/@getpaseo/plugin"],
+  ["a file of @getpaseo/protocol", "../protocol/dist/terminal-input-mode.js"],
+  ["a file of a package in @getpaseo/protocol's node_modules", "../protocol/node_modules/semver/index.js"],
+  ["the folder of a package in @getpaseo/protocol's node_modules", "../protocol/node_modules/semver"],
+  ["a chunk of the CLI", "../cli/dist/chunks/index.js"],
+  ["the CLI's package.json", "../cli/package.json"],
 ] as const) {
   test(`starter: a patched Paseo where others may change ${what} refuses the start, as Paseo's update would undo the patch, nothing started`, () => {
     const r = start(GOOD, A_SOCKET, (dir) => {
