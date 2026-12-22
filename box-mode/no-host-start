@@ -5,9 +5,10 @@
 # update the provider; Claude Code and Codex would then read the project's settings, hooks, MCP servers, configuration
 # and skills on the host, outside every box. The guard starts each such command in the neutral box `none` instead,
 # which holds no project folder: through the plugin's neutral start file in its data folder (NEUTRAL_START_FILE in
-# server/own-starter.ts, which the plugin writes in box mode), which runs the plugin's own starter with its arguments
-# for `none`. Behind the plugin's hook the own starter takes this file off the command (server/own-starter.ts), so the
-# project's box runs the provider itself.
+# server/own-starter.ts), which runs the plugin's own starter with its arguments for `none`. Box mode's setup writes the
+# file and the starter first, before the daemon's first start (box-mode/neutral-start.mjs), so Paseo's first model list
+# finds them; the plugin writes both again at its start in box mode. Behind the plugin's hook the own starter takes
+# this file off the command (server/own-starter.ts), so the project's box runs the provider itself.
 #
 # Usage: no-host-start <program> [args...]. Without PASEO_HOME, without a command or without the neutral start file it
 # prints one sentence on stderr, exits 78 and starts nothing.

@@ -224,9 +224,12 @@ draft agent's slash commands or controls starts neither Claude Code nor Codex in
 server of the project's `.claude/settings.json` or `.mcp.json` runs there. The guard before the provider's command
 (`box-mode/no-host-start`) runs every start without the plugin's hook (draft lists, model lists, the version check,
 ACP probes) in the neutral box `none`, which holds no project folder, through the neutral start file the plugin writes
-in box mode (`NEUTRAL_START_FILE`); without that file it starts nothing. The plugin writes the file and creates `none`
-at its start in box mode. Behind the hook the own starter takes the guard off, so the provider runs in the project's
-box.
+in box mode (`NEUTRAL_START_FILE`); without that file it starts nothing. Box mode's setup writes the file and the own
+starter first, before the daemon's first start, with the plugin's own text (`neutralStartFiles`, built by
+`box-mode/neutral-start.mjs`), so Paseo's first model list finds it; until `none` exists, a start through it waits for
+the plugin's creation of `none` or ends with the own starter's sentence, and never runs on the host. The plugin writes
+the file again and creates `none` at its start in box mode. Behind the hook the own starter takes the guard off, so the
+provider runs in the project's box.
 
 **Test:**
 
@@ -244,6 +247,13 @@ box.
   box, again at an upkeep tick while it is missing; outside box mode neither" in `test/launch-wrap.test.ts`
 - "built-in mode in box mode: with setup's guard before Codex's command, Codex's model list comes from the neutral box,
   and a Codex agent is created and starts in the project's box" in `test/box-mode/own-starter.test.ts`
+- "neutral start: setup's on writes the own starter and the neutral start file (0600, in a 0700 data folder) with the
+  text the plugin writes in box mode", "neutral start: with the files setup wrote, the guard no longer ends 78; before
+  the neutral box exists the start ends with the starter's sentence and nothing runs on the host" in
+  `test/box-mode-neutral-start.test.ts`
+- "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode,
+  in that order" in `test/box-mode-setup.test.ts`; "box mode setup: on moves the daemon into box mode, off brings the
+  old daemon back with its data" in `test/box-mode/setup.test.ts`
 
 ### BM13
 

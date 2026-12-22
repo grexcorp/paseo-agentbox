@@ -765,6 +765,9 @@ pass a folder on the way (in CI a home folder of mode 750 needed `chmod o+x`); w
 gets in box mode (box mode's `bin/`, the folders of `node` and `paseo`, `/usr/bin`, `/bin`) holds `podman`, naming
 that `PATH` and where your `podman` lies, such as `/usr/local/bin` (the plugin would wrap no start, and the setup
 checklist would refuse every start until `off`: so `on` refuses rather than warns);
+when the plugin's folder, its `server/` or `shared/`, or a file or folder in them is not root's or yours alone to
+change, or a link there (`on` builds the own starter's module `server/own-starter.ts` from them and runs it as you,
+step 8), or the plugin's own starter and neutral start file cannot be built with the esbuild of Paseo's server;
 when `--preview-base` is a base the plugin does not take (the starter's own check, run beforehand; `on` writes it
 into the starter's arguments); when a folder above `~/.local/share/paseo-box` or `~/.local/lib/paseo-box` is not root's or
 yours alone or the boxes' user cannot pass it; when `~/.local/bin` does not come before Paseo's `paseo` on your
@@ -809,9 +812,17 @@ aside.
    all of it still works); and copies the credential files the plugin's settings name (client ID, client secret, CA) into `PASEO_HOME/box-mode-credentials`
    (mode 0600) and names the copies there: the daemon, as the boxes' user, cannot read your files (a file in
    `PASEO_HOME` already stays where it is);
-8. hands `PASEO_HOME` to the boxes' user (`podman unshare chown -R`); `PASEO_HOME` is also the daemon's `HOME` in
-   box mode, its own;
-9. enables and starts the sockets and the daemon's unit, and waits ten seconds for it to stay up.
+8. writes the plugin's own starter (`own-starter.mjs`) and its neutral start file (`neutral-start.sh`) into the
+   plugin's data folder `PASEO_HOME/plugin-data/agentbox` (mode 0600, the folder 0700), with the daemon's `node` and
+   the `podman` its `PATH` finds (`box-mode/neutral-start.mjs`; the text is the plugin's own, `server/own-starter.ts`
+   built with the esbuild of Paseo's server). Box mode's guard runs every start without the plugin's hook through that
+   file and starts nothing without it, and Paseo reads its first model list before the plugin is up; the plugin writes
+   both again at its start. Until the plugin has created the neutral box `none` (at its start), a start through the
+   file waits while the plugin's creation of `none` runs, and otherwise ends with the own starter's sentence that the
+   box could not start; it never starts anything on the host. Then Paseo's next look at the providers finds them;
+9. hands `PASEO_HOME` to the boxes' user (`podman unshare chown -R`), these two files with it, as the plugin's own;
+   `PASEO_HOME` is also the daemon's `HOME` in box mode, its own;
+10. enables and starts the sockets and the daemon's unit, and waits ten seconds for it to stay up.
 
 At each start the starter refuses, with one sentence, while a provider behind the wrap has Paseo's agent tools on: one
 whose command is `<program> --wrap ...`, or that extends such a provider without a command of its own, and whose
@@ -841,7 +852,8 @@ anything there, a provider's command, a plugin's code, an agent's MCP servers, a
 run it as you. So right after handing it back, `off` moves `PASEO_HOME` as box mode left it aside whole, beside it, as
 `<PASEO_HOME>-box-mode-<date>-<random>` (closed to everyone but you; nothing loads or runs from it), and puts the copy
 `on` made in its place. `PASEO_HOME` is then as it was before `on`, plugins included; what changed in box mode is
-lost there, also what you changed. It names the folder aside: the chats of box mode, and worktrees Paseo made in
+lost there, also what you changed (the own starter and the neutral start file `on` wrote in step 8 go aside with the
+rest of the plugin's data folder). It names the folder aside: the chats of box mode, and worktrees Paseo made in
 `PASEO_HOME` (`on` refuses a `worktrees.root` there, but the boxes' user can change the config in box mode), are only
 there; copy nothing of it back unchecked. When the folder aside holds `box-mode-credentials`, the clear-text copies
 of the credential files `on` made, `off` says so too: delete the folder aside once nothing in it is needed. It notes
