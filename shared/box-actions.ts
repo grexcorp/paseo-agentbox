@@ -139,6 +139,13 @@ export const OWN_BUILD_FAILED = "own build failed";
 /** Built-in way: an agent rules file of the host (`AGENTBOX_BOX_CLAUDE_SETTINGS`, ..._CODEX_REQUIREMENTS) cannot be used. */
 export const OWN_RULES_INVALID = "agent rules not usable";
 
+/**
+ * Built-in way: Podman's pasta refused the box's network as too old (`--map-guest-addr none`, B105): the least release
+ * of pasta that takes it.
+ */
+export const PASTA_TOO_OLD =
+  "pasta too old: built-in boxes need pasta (the package passt) of a release after 9 April 2025";
+
 /** Why a job failed: a fixed text, never anything the program printed. */
 export const BOX_JOB_FAILURES = [
   "timed out",
@@ -154,6 +161,7 @@ export const BOX_JOB_FAILURES = [
   OWN_BUILD_FAILED,
   /** Built-in way: *Create Box* and *Set Up Again* start no box without the host's agent rules. */
   OWN_RULES_INVALID,
+  PASTA_TOO_OLD,
 ] as const;
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */

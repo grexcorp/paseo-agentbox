@@ -55,7 +55,7 @@ function readyHost(): SetupFacts {
     groups: ["agent"],
     git: { name: true, email: true },
     blockOnFailure: false,
-    boxMode: { on: true, refused: null },
+    boxMode: { on: true, refused: null, netGuard: true },
     inBoxMode: true,
   };
 }
@@ -70,13 +70,17 @@ const light = (lines: SetupLine[], check: SetupLine["check"]) => lines.find((l) 
 const PASEO = {} as PaseoCalls;
 
 /** The facts a start reads, of `facts`. */
-const startOf = ({ providers, inBoxMode, podman, image, agentTools }: SetupFacts): StartFacts => ({
+const startOf = ({ providers, inBoxMode, podman, image, agentTools, boxMode }: SetupFacts): StartFacts => ({
   providers,
   inBoxMode,
   podman,
   image,
   agentTools,
+  boxMode: boxMode.on ? boxMode : null,
 });
+
+/** Box mode on with its network guard, refused for nothing. */
+const ON = Object.freeze({ on: true as const, refused: null, netGuard: true });
 
 /** The checklist over readers that answer `facts` (a function: read anew at each read), logging into `logs`. */
 function checklistOf(
@@ -313,6 +317,7 @@ const factsArb = fc.record<SetupFacts>({
     fc.record({
       on: fc.constant(true as const),
       refused: fc.constantFrom(null, "noBoxHomes" as const, "badBoxHomes" as const),
+      netGuard: fc.constantFrom(true, false, null),
     }),
     fc.record({
       on: fc.constant(false as const),
@@ -342,13 +347,18 @@ const factsArb = fc.record<SetupFacts>({
   ),
 });
 
-test("only a red line closes; admin group, Git identity and box mode never; Infisical and proxy only with block on failure, where it refuses a start", async () => {
+test("only a red line closes; admin group and Git identity never, box mode only while on without its network guard (B105); Infisical and proxy only with block on failure, where it refuses a start", async () => {
   await fc.assert(
     fc.asyncProperty(factsArb, async (facts) => {
       for (const l of await setupLines(facts)) {
         if (l.closes) assert.equal(l.light, "red");
         if (l.check === "adminGroup" || l.check === "gitIdentity") assert.ok(l.light !== "red" && !l.closes);
-        if (l.check === "boxMode") assert.ok(!l.closes);
+        if (l.check === "boxMode")
+          assert.equal(
+            l.closes,
+            facts.boxMode.on && !facts.boxMode.refused && facts.boxMode.netGuard !== true,
+            JSON.stringify(facts.boxMode),
+          );
         if (l.check === "infisical")
           assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && facts.infisical.failed);
         if (l.check === "proxy")
@@ -510,26 +520,53 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
 });
 
 test("box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again", async () => {
-  assert.deepEqual(await boxModeLine({ on: true, refused: null }), { light: "green", reason: "boxModeOn" });
+  assert.deepEqual(await boxModeLine(ON), { light: "green", reason: "boxModeOn" });
   // Box mode the plugin refuses for its box homes' folder (BM34): red with the profile's reason, and the line still
   // offers no setup.
-  assert.deepEqual(await boxModeLine({ on: true, refused: "noBoxHomes" }), {
+  assert.deepEqual(await boxModeLine({ ...ON, refused: "noBoxHomes" }), {
     light: "red",
     reason: "boxModeRefusedNoBoxHomes",
   });
-  assert.deepEqual(await boxModeLine({ on: true, refused: "badBoxHomes" }), {
+  assert.deepEqual(await boxModeLine({ ...ON, refused: "badBoxHomes" }), {
     light: "red",
     reason: "boxModeRefusedBadBoxHomes",
   });
-  assert.ok(!(await boxModeOffered({ on: true, refused: "noBoxHomes" })));
-  assert.ok(!(await boxModeOffered({ on: true, refused: "badBoxHomes" })));
+  assert.ok(!(await boxModeOffered({ ...ON, refused: "noBoxHomes" })));
+  assert.ok(!(await boxModeOffered({ ...ON, refused: "badBoxHomes" })));
   assert.deepEqual(await boxModeLine(off()), { light: "yellow", reason: "boxModeOff" });
   assert.deepEqual(await boxModeLine(off({ unit: "failed" })), { light: "yellow", reason: "boxModeFailed" });
   assert.deepEqual(await boxModeLine(off({ unit: "running" })), { light: "yellow", reason: "boxModeSettingUp" });
   assert.ok(await boxModeOffered(off()));
   assert.ok(await boxModeOffered(off({ unit: "failed" })));
-  assert.ok(!(await boxModeOffered({ on: true, refused: null })));
+  assert.ok(!(await boxModeOffered(ON)));
   assert.ok(!(await boxModeOffered(off({ unit: "running" }))));
+});
+
+test("B105: in box mode the box mode line is among the start's lines and closes starts without the guard or when its state is unknown, never otherwise", async () => {
+  const gate = async (boxMode: BoxModeFacts) => (await gateOf({ ...readyHost(), boxMode })).open;
+  assert.equal(await gate({ ...ON, netGuard: false }), false);
+  assert.equal(await gate({ ...ON, netGuard: null }), false);
+  assert.equal(await gate(ON), true);
+  // Box mode the plugin refuses already refuses every start in a box by itself (BM34): its line does not close.
+  assert.equal(await gate({ ...ON, refused: "noBoxHomes", netGuard: false }), true);
+  assert.equal(await gate({ ...ON, refused: "badBoxHomes", netGuard: null }), true);
+  // Off, the start does not read box mode, and the line never closes.
+  assert.equal(await gate(off()), true);
+  assert.ok(!light(await setupLines({ ...readyHost(), boxMode: off() }), "boxMode")?.closes);
+  const all = await setupLines({ ...readyHost(), boxMode: { ...ON, netGuard: false } });
+  assert.equal(light(all, "boxMode")?.closes, true);
+  assert.equal(all.filter((l) => l.check === "boxMode").length, 1);
+  assert.ok(setupCloses(all));
+  // The gate names the line in its log.
+  const refused = await gateOf({ ...readyHost(), boxMode: { ...ON, netGuard: false } });
+  assert.ok(!refused.open && refused.closing.includes("boxMode (boxModeNoNetGuard)"), JSON.stringify(refused));
+});
+
+test("B105: box mode without its network guard is red, unknown is red too, and neither offers the button", async () => {
+  assert.deepEqual(await boxModeLine({ ...ON, netGuard: false }), { light: "red", reason: "boxModeNoNetGuard" });
+  assert.deepEqual(await boxModeLine({ ...ON, netGuard: null }), { light: "red", reason: "boxModeNetGuardUnknown" });
+  assert.ok(!(await boxModeOffered({ ...ON, netGuard: false })));
+  assert.ok(!(await boxModeOffered({ ...ON, netGuard: null })));
 });
 
 test("box mode: a kernel feature missing is red, names it, and offers no button", async () => {
@@ -614,8 +651,8 @@ test("box mode: a line that offers the setup names the unit it stops; no other l
     off({ daemonUnit: "pm2-u.service", unit: "running" }),
     off({ daemonUnit: "pm2-u.service", kernel: { ...KERNEL_READY, landlock: false } }),
     off({ missing: "unit" }),
-    { on: true as const, refused: null },
-    { on: true as const, refused: "noBoxHomes" as const },
+    { on: true as const, refused: null, netGuard: true },
+    { on: true as const, refused: "noBoxHomes" as const, netGuard: true },
   ]) {
     assert.equal((await lineFor(facts))?.daemonUnit, undefined, JSON.stringify(facts));
   }

@@ -12,20 +12,11 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BOX_IMAGE } from "../../server/box-image";
-import { writeSeccompProfile } from "../../server/box-seccomp";
-import { DataFolder } from "../../server/data-dir";
-import { BOX_USER, containerName, podmanChownArgv, podmanRunArgv } from "../../server/podman-boxes";
-import { PREVIEW_PORTS } from "../../shared/boxes";
+import { BOX_USER, containerName } from "../../server/podman-boxes";
 import { until } from "../harness";
-import { NS_UID_OF_BOX_USER, sh } from "./daemon";
-import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
+import { BOX_IMAGE_BASE, makeBuiltInBox, sh } from "./daemon";
 
-/**
- * The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest (node 22, bookworm-slim, its
- * multi-platform index), with Python for the thread check; a tag of its own, never the plugin's `BOX_IMAGE`.
- */
-const BASE = "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
+/** The box image's base with Python for the thread check, under a tag of its own, never the plugin's `BOX_IMAGE`. */
 const IMAGE = `localhost/paseo-agentbox-seccomp-test:${process.pid}`;
 const NAME = `b54-${process.pid}`;
 const PLAIN = `b54-plain-${process.pid}`;
@@ -61,7 +52,7 @@ before(() => {
   mkdirSync(build);
   writeFileSync(
     join(build, "Containerfile"),
-    `FROM ${BASE}\nRUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*\nUSER 1000:1000\nCMD ["sleep", "infinity"]\n`,
+    `FROM ${BOX_IMAGE_BASE}\nRUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*\nUSER 1000:1000\nCMD ["sleep", "infinity"]\n`,
   );
   sh("podman", ["build", "--quiet", `--tag=${IMAGE}`, build]);
 });
@@ -92,42 +83,16 @@ after(() => {
   if (base !== "") spawnSync("podman", ["unshare", "rm", "-rf", base]);
 });
 
-/**
- * Makes the box as `BuiltInBoxes` does in box mode: its folders the box user's, the profile written into a data folder
- * that only the boxes' user may read (as `PASEO_HOME` is in box mode), then the plugin's argv with the test image, over
- * the socket.
- */
+/** Makes the box as `BuiltInBoxes` does in box mode (`makeBuiltInBox`), with the test image. */
 async function makeBox(): Promise<string> {
-  const project = join(base, NAME);
-  const home = join(base, "home");
-  const data = join(base, "data");
-  for (const dir of [project, home]) mkdirSync(dir);
-  const seccomp = await writeSeccompProfile(new DataFolder(data, { land: (write) => write() }));
-  assert.ok(seccomp, "the profile could not be written");
-  sh("podman", [...podmanChownArgv([home, project])]);
-  sh("podman", ["unshare", "chown", "-R", `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`, data]);
-  sh("podman", ["unshare", "chmod", "700", data]);
-  const socket = await podmanService();
-  const argv = podmanRunArgv({
+  const { container, seccomp, argv } = await makeBuiltInBox({
+    base,
     name: NAME,
-    project,
-    worktrees: null,
-    home,
-    previewBase: DEFAULT_PREVIEW_BASE,
-    readOnly: [],
-    image: BOX_IMAGE,
-    port: PREVIEW_PORTS.first + (process.pid % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),
-    seccomp,
+    socket: await podmanService(),
+    image: IMAGE,
   });
-  assert.equal(argv.at(-1), BOX_IMAGE);
   assert.ok(argv.includes(`seccomp=${seccomp}`));
-  const run = spawnSync("podman", [...argv.slice(0, -1), IMAGE], {
-    encoding: "utf8",
-    env: { ...process.env, CONTAINER_HOST: `unix://${socket}` },
-    timeout: 120_000,
-  });
-  assert.equal(run.status, 0, `podman run over the socket: ${run.stderr}`);
-  return containerName(NAME);
+  return container;
 }
 
 /** A Python one-liner that calls `clone` with `CLONE_NEWUSER` directly and prints its errno, 0 when it succeeded. */

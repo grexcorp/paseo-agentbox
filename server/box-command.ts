@@ -50,6 +50,8 @@ export type RunFailure =
   | "ownBuildFailed"
   /** Built-in way: an agent rules file of the host cannot be used (`server/own-files.ts`): no box started. */
   | "ownRules"
+  /** Built-in way: Podman's pasta is too old for the box's network (`pastaTooOld` in `server/podman-boxes.ts`). */
+  | "pastaTooOld"
   | "cannotStart"
   /** `server/program-check.ts` refused the program (B26): nothing started. */
   | "refused"

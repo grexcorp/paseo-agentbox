@@ -118,9 +118,33 @@ export const BOX_HOME = "/home/node";
 /** The box user as the host user's rootless namespace has it (`--userns=nomap` leaves out the host user, uid 0 there). */
 export const BOX_USER_IN_NAMESPACE = "1001:1001";
 
+/**
+ * The built-in boxes' network: rootless Podman's pasta, which reaches the outside (Infisical, Git, the providers), with
+ * no address of the box mapped to the host. Podman otherwise has pasta map 169.254.1.2 (`host.containers.internal`)
+ * to the host's address, where a daemon listening on every address answers (docs/security.md, "Box mode: the boundary
+ * between daemon and boxes"); `--map-host-loopback none` also keeps the gateway from mapping to the host's loopback.
+ * pasta takes the last value of each, so `containers.conf`'s `pasta_options` does not undo these two (its other
+ * options, such as `-T`, still apply). pasta relays every connection from the host's own network, so the host's other
+ * addresses stay reachable through it: box mode's network guard on the host closes those (box-mode/net-guard.sh).
+ */
+export const BOX_NETWORK = "--network=pasta:--map-guest-addr,none,--map-host-loopback,none";
+
+/**
+ * Whether Podman's error output of a box's `run` says its pasta refused `BOX_NETWORK` as too old: pasta before the
+ * release after 9 April 2025 says "Invalid address to remap to host: none", an older one does not know the option at
+ * all. Only searched, never passed on. Pure.
+ */
+export function pastaTooOld(stderr: string): boolean {
+  return (
+    /\bpasta\b/.test(stderr) &&
+    /Invalid address to remap to host: none|unrecognized option '--map-(?:guest-addr|host-loopback)'/.test(stderr)
+  );
+}
+
 /** The fixed options of every built-in box; nothing from a setting or a name. */
 export const BOX_OPTIONS = Object.freeze([
   "--init",
+  BOX_NETWORK,
   "--pull=never",
   "--http-proxy=false",
   "--userns=nomap",

@@ -323,3 +323,5 @@ one class meet in a line only when they change the same sentence.
 - [box-mode-fact-derived-twice](docs/classes/box-mode-fact-derived-twice.md): a fact of box mode derived from the
   daemon's environment in several places, with different definitions; enforced by the one reader `hostProfile` in
   `server/host-profile.ts` (BM34), with BM35's source check (`test/host-profile-source.tree.test.ts`).
+- [box-boundary-only-in-docs](docs/classes/box-boundary-only-in-docs.md): a boundary of the box that stands only in
+  the docs; enforced by a test from inside a real built-in box for each (BM36, B31) and options the box sets itself.

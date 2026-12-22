@@ -22,7 +22,14 @@ import { Launches, WRAP_CONFLICT, WRAP_CONFLICT_REASON, type LaunchesOptions } f
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
 import { boxesRpc, setupRpc } from "../shared/rpc";
-import { createHarness, openRequest as harnessOpenRequest, boundChecked, builtInEnv, until } from "./harness";
+import {
+  createHarness,
+  openRequest as harnessOpenRequest,
+  boundChecked,
+  builtInEnv,
+  netGuardFixture,
+  until,
+} from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
 import { WRAP_HOOKS, workspace } from "./fake-host";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
@@ -82,6 +89,7 @@ function start(
   daemonEnv: NodeJS.ProcessEnv,
   settings: Record<string, unknown> = {},
   other?: { order: "first" | "last"; wrap: readonly string[] | null },
+  netGuard = true,
 ) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
@@ -97,6 +105,7 @@ function start(
     dataDir: join(h.dir, "data"),
     time: clock,
     claudeProbe: async () => ({ status: 200, headers: {} }),
+    netGuardPaths: netGuardFixture(netGuard),
   });
   t.after(() => stopOnManualClock(stop, advance));
   if (other?.order === "last") otherPlugin(h, other.wrap);
@@ -308,14 +317,17 @@ function builtIn(
     env = {},
     settings = {},
     other,
+    netGuard = true,
   }: {
     box?: boolean;
     env?: NodeJS.ProcessEnv;
     settings?: Record<string, unknown>;
     other?: Parameters<typeof start>[3];
+    /** Box mode's network guard on the host (`netGuardFixture`); on unless a test takes it away. */
+    netGuard?: boolean;
   } = {},
 ) {
-  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other);
+  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other, netGuard);
   started.h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: PROJECT }));
   const data = join(started.h.dir, "data");
   if (box) {
@@ -533,6 +545,33 @@ test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence
   assert.deepEqual(
     (await setupAnswer(h)).find((l) => l.check === "boxMode"),
     { check: "boxMode", light: "red", reason: "boxModeRefusedNoBoxHomes", closes: false },
+  );
+});
+
+test("B105: in box mode without its network guard every start is refused as setup not complete, and the box mode line says it closes starts; with the guard the same start goes on", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "av-lw-guard-"));
+  const paseo = join(root, "paseo");
+  const homes = join(root, "box-homes");
+  for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo };
+  const { h } = builtIn(t, { env, netGuard: false });
+  for (const [hook, request] of STARTS)
+    await assert.rejects(
+      h.runHook(hook, { request: structuredClone(request) }),
+      (error: Error) => error.message === SETUP_NOT_COMPLETE,
+      label(hook, request),
+    );
+  assert.deepEqual(
+    (await setupAnswer(h)).find((l) => l.check === "boxMode"),
+    { check: "boxMode", light: "red", reason: "boxModeNoNetGuard", closes: true },
+  );
+
+  const guarded = builtIn(t, { env });
+  const out = await guarded.h.runHook("terminal.create.before", { request: terminal() });
+  assert.ok(out?.wrap, "the start goes on with the guard");
+  assert.deepEqual(
+    (await setupAnswer(guarded.h)).find((l) => l.check === "boxMode"),
+    { check: "boxMode", light: "green", reason: "boxModeOn", closes: false },
   );
 });
 

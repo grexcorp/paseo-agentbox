@@ -136,6 +136,10 @@ export const SETUP_SENTENCES = Object.freeze({
     "Paseo runs in box mode without a box homes' folder, so nothing starts in a built-in box: start the daemon with --box-homes.",
   boxModeRefusedBadBoxHomes:
     "Paseo runs in box mode with a box homes' folder it can't use (no absolute path a box can mount, or a data root, inside one or above one), so nothing starts in a built-in box: start the daemon with another --box-homes.",
+  boxModeNoNetGuard:
+    "Paseo runs in box mode, but its network guard is off, so a box can reach the daemon over an address of the host: run net-guard.sh on with sudo, as Learn More says.",
+  boxModeNetGuardUnknown:
+    "Paseo runs in box mode, but whether its network guard is on could not be read, so a box may reach the daemon over an address of the host.",
   boxModeOff:
     "Paseo does not run in box mode. Set it up here: the daemon restarts once. Box mode runs only Claude and Codex: the setup turns every other provider off in Paseo's config.",
   boxModeSettingUp: "Box mode is being set up: the daemon restarts, then the app connects again.",

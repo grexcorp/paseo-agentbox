@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach } from "node:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
@@ -51,6 +51,22 @@ const pastBound: string[] = [];
  * test it shows in, so a bound only stated, never kept, fails whatever test meets it. A line that comes only after
  * its test has ended fails the next test of the file, or the file.
  */
+/**
+ * Box mode's network guard as the plugin reads it (`NET_GUARD_PATHS`, `server/box-mode-setup.ts`), in a folder of its
+ * own: with `on`, as `box-mode/net-guard.sh on` leaves it for the uid the namespace maps its 0 to (1000); without, no
+ * guard. For `createPlugin`'s `netGuardPaths`.
+ */
+export function netGuardFixture(on: boolean): { running: string; rules: string; uidMap: string } {
+  const dir = mkdtempSync(join(tmpdir(), "av-net-guard-"));
+  const paths = { running: join(dir, "run"), rules: join(dir, "net-guard.nft"), uidMap: join(dir, "uid_map") };
+  writeFileSync(paths.uidMap, "         0       1000          1\n         1     100000      65536\n");
+  if (on) {
+    mkdirSync(paths.running);
+    writeFileSync(paths.rules, "meta skuid 1000 ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject\n");
+  }
+  return paths;
+}
+
 export function boundChecked(write: (line: string) => void): (line: string) => void {
   return (line) => {
     if (line.includes(BOUND_PASSED)) pastBound.push(line);
