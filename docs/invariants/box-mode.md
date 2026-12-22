@@ -270,13 +270,16 @@ linked folder: no link on a data root is followed.
 ### BM14
 
 The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
-the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`, and the allocator, the CLI's program
-and every folder above them are root's or the host user's, closed to group and others unless sticky, and so are the
-folder of the `paseo` it is given (it goes on the daemon's `PATH`, closed to them even when sticky) and every folder
-above it. Otherwise, and
-when it finds no `@getpaseo/server` or no allocator for the `paseo` it is given, it prints one sentence, exits 78 and
-starts nothing (podman is not called). The patch writes nothing unless all its anchors fit and the allocator is the
-only file of the package's code (`dist`, without types and the app's web bundle) that names `portScript`.
+the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`; every file and folder of the packages
+`@getpaseo/server` and `@getpaseo/plugin` node loads for the CLI (taken from the packages themselves, the packages they
+hold in a `node_modules` folder aside; the plugin resolved from the server), the CLI's program and every folder above
+them are root's or the host user's, closed to group and others (unless a sticky folder above the packages), and nothing
+in the two packages is a link or other than a file or folder; and so are the folder of the `paseo` it is given (it goes
+on the daemon's `PATH`, closed to them even when sticky) and every folder above it. Otherwise, and when it finds no
+`@getpaseo/server`, no `@getpaseo/plugin` or no allocator for the `paseo` it is given, or cannot read the packages
+whole, it prints one sentence, exits 78 and starts nothing (podman is not called). `setup.sh on` checks the packages the
+same way. The patch writes nothing unless all its anchors fit and the allocator is the only file of the package's code
+(`dist`, without types and the app's web bundle) that names `portScript`.
 
 **Test:**
 
@@ -287,7 +290,16 @@ only file of the package's code (`dist`, without types and the app's web bundle)
   `test/box-mode-starter.test.ts`
 - "starter: a patched Paseo where others may change the port allocator refuses the start, as Paseo's update would undo
   the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in, the CLI's
-  program) in `test/box-mode-starter.test.ts`
+  program, a file of the server the patch neither changes nor reads, a folder of the server the patch never names, the
+  server's node_modules folder, a file of @getpaseo/plugin, the folder of @getpaseo/plugin), "starter: a link in Paseo's
+  server or plugin package refuses the start, wherever it leads, nothing started", "starter: a folder of Paseo's server
+  the host user cannot read refuses the start, nothing started", "starter: a sticky folder in Paseo's server or plugin
+  package others may write refuses the start, as others could add a module there, nothing started", "starter: a Paseo
+  whose server finds no @getpaseo/plugin refuses the start, nothing started" in `test/box-mode-starter.test.ts`
+- "setup: a file of Paseo's server the patch neither changes nor reads that others may write refuses with its
+  sentence, nothing changed", "setup: a file of @getpaseo/plugin others may write refuses with its sentence, nothing
+  changed", "setup: a link in Paseo's server package refuses with its sentence, nothing changed" in
+  `test/box-mode-setup.test.ts`
 - "starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH,
   nothing started" in `test/box-mode-starter.test.ts`
 - "apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows",
@@ -718,14 +730,15 @@ stderr.
 
 No terminal and no `worktree.setup` or `worktree.teardown` command from `paseo.json` starts in the daemon without a
 plugin's wrap: the patched Paseo refuses each (an empty wrap too), whatever the reason no plugin gave one (no plugin
-loaded, a hook that answers without a wrap). That holds for a terminal of the app, a script, `worktree.terminals` and
-a teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with
-the reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as
-before. The patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in
-the package's code. The starter and `setup.sh on` check who may change every file the patch changes, and their
-folders, as the allocator's (BM14). The patch writes the allocator last, and its patched text carries a digest of every
-edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the patch, does not
-start.
+loaded, a hook that answers without a wrap). That holds for a terminal of the app, a script, `worktree.terminals` and a
+teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with the
+reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as before. The
+patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in the package's
+code. The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
+`@getpaseo/plugin`, not only those the patch changes (an unpatched file the patched code imports could undo it), and the
+folders above them, as the allocator's (BM14). The patch writes the allocator last, and its patched text carries a
+digest of every edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the
+patch, does not start.
 
 **Test:**
 
