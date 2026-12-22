@@ -36,7 +36,7 @@ import {
 } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
-import { NO_BOX, OTHER_PROJECTS_DATA, PASTA_TOO_OLD } from "../shared/box-actions";
+import { NO_BOX, OTHER_PROJECTS_DATA, PASTA_TOO_OLD, SHARED_HISTORY_NAME } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
@@ -160,7 +160,14 @@ function world(
   const boxHome = (name: string) => (boxMode ? join(boxHomes, name) : join(dataDir, "boxes", name, "home"));
   const record = (name: string) => join(dataDir, "boxes", name, "box.json");
   const historyLink = (folder: string) => join(home, ".claude", "projects", transcriptsSlug(folder));
+  /** The kept state of the box `name` as its project `project` gets it. */
+  const ownBox = async (name: string, project: string) => {
+    const own = await builtIn.ofProject(name, project);
+    assert.ok(!("notThis" in own), `${name} is ${project}'s`);
+    return own;
+  };
   return {
+    ownBox,
     root,
     run,
     home,
@@ -463,7 +470,7 @@ test("B29: a start in a worktree links its history as the project folder's is li
   // Where the box's Claude writes the worktree's transcripts, as the daemon user's history link points there.
   const target = join(w.boxHome("web"), ".claude", "projects", slug);
   for (let i = 0; i < 2; i++) {
-    await w.builtIn.linkHistory("web", worktree);
+    await w.builtIn.linkHistory(await w.ownBox("web", web), worktree);
     assert.equal(readlinkSync(w.historyLink(worktree)), target);
   }
   // The project folder's link stays as it is.
@@ -474,7 +481,7 @@ test("B29: a start in a worktree links its history as the project folder's is li
   const other = join(w.paseoHome, "worktrees", worktreesHash(web), "other");
   mkdirSync(w.historyLink(other), { recursive: true });
   writeFileSync(join(w.historyLink(other), "chat.jsonl"), "mine\n");
-  await w.builtIn.linkHistory("web", other);
+  await w.builtIn.linkHistory(await w.ownBox("web", web), other);
   assert.ok(lstatSync(w.historyLink(other)).isDirectory());
   assert.equal(readFileSync(join(w.historyLink(other), "chat.jsonl"), "utf8"), "mine\n");
   assert.ok(
@@ -484,7 +491,7 @@ test("B29: a start in a worktree links its history as the project folder's is li
 
   // A path whose name Claude would shorten gets no link.
   const long = join(w.paseoHome, "worktrees", worktreesHash(web), "x".repeat(220));
-  await w.builtIn.linkHistory("web", long);
+  await w.builtIn.linkHistory(await w.ownBox("web", web), long);
   assert.ok(!existsSync(join(w.home, ".claude", "projects", transcriptsSlug(long))));
   assert.ok(w.logs.includes("box web: no history link for a worktree, its path is too long"), w.logs.join("\n"));
 });
@@ -497,9 +504,9 @@ test("B29: Delete Box with data removes every history link into the box's home, 
   await w.act({ action: "new", name: "api", project: "prj_api" });
   const trees = join(w.paseoHome, "worktrees", worktreesHash(web));
   const worktrees = [join(trees, "feature"), join(trees, "fix", "web")];
-  for (const worktree of worktrees) await w.builtIn.linkHistory("web", worktree);
+  for (const worktree of worktrees) await w.builtIn.linkHistory(await w.ownBox("web", web), worktree);
   const apiTree = join(w.paseoHome, "worktrees", worktreesHash(api), "feature");
-  await w.builtIn.linkHistory("api", apiTree);
+  await w.builtIn.linkHistory(await w.ownBox("api", api), apiTree);
   // A link of the user's own elsewhere and a folder of the user's own stay.
   const projects = join(w.home, ".claude", "projects");
   symlinkSync(join(w.root, "elsewhere"), join(projects, "-own-link"));
@@ -679,6 +686,38 @@ test("B29: a kept home whose record is unreadable or gone is never handed to a p
       assert.deepEqual([job.state, job.reason], ["failed", OTHER_PROJECTS_DATA], label);
       assert.deepEqual(w.podmanRuns(), [], label);
       assert.equal(readFileSync(secret, "utf8"), "a login\n", label);
+    }
+  }
+});
+
+test("B29: Create Box refuses a project folder Claude names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was deleted without data, and also in box mode", async () => {
+  for (const boxMode of [false, true]) {
+    for (const dashFirst of [false, true]) {
+      const label = `box mode ${boxMode}, a-b first ${dashFirst}`;
+      const w = world(undefined, undefined, boxMode);
+      const dash = nestedProject(w, "a-b", "dash");
+      const nested = nestedProject(w, "a/b", "nested");
+      assert.equal(transcriptsSlug(dash), transcriptsSlug(nested));
+      const [first, second] = dashFirst
+        ? [{ name: "a-b", project: "prj_dash" }, { name: "b", project: "prj_nested" }]
+        : [{ name: "b", project: "prj_nested" }, { name: "a-b", project: "prj_dash" }];
+      assert.equal((await w.act({ action: "new", ...first })).state, "done", label);
+      const link = w.historyLink(dash);
+      const target = readlinkSync(link);
+      assert.ok(target.startsWith(`${w.boxHome(first.name)}/`), label);
+      for (const kept of [false, true]) {
+        if (kept) assert.equal((await w.act({ action: "rm", name: first.name })).state, "done", label);
+        w.podmanRuns();
+        const job = await w.act({ action: "new", ...second });
+        assert.deepEqual([job.state, job.reason], ["failed", SHARED_HISTORY_NAME], `${label}, kept ${kept}`);
+        assert.deepEqual(w.podmanRuns(), [], `${label}, kept ${kept}`);
+        assert.equal(readlinkSync(link), target, `${label}, kept ${kept}`);
+        assert.equal(existsSync(w.record(second.name)), false, `${label}, kept ${kept}`);
+      }
+      // Once the other box is deleted with its data, the folder takes its own box and history link.
+      assert.equal((await w.act({ action: "rm", name: first.name, data: true })).state, "done", label);
+      assert.equal((await w.act({ action: "new", ...second })).state, "done", label);
+      assert.ok(readlinkSync(link).startsWith(`${w.boxHome(second.name)}/`), label);
     }
   }
 });

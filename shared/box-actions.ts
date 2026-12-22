@@ -146,6 +146,12 @@ export const OWN_RULES_INVALID = "agent rules not usable";
 export const OTHER_PROJECTS_DATA = "another project's box data";
 
 /**
+ * Built-in way: *Create Box* for a project folder Claude names as it names another box's (`/code/a-b` and `/code/a/b`,
+ * both `-code-a-b`): the two would share one chat history (B29); nothing is run or made.
+ */
+export const SHARED_HISTORY_NAME = "chat history name of another box's project";
+
+/**
  * Built-in way: Podman's pasta refused the box's network as too old (`--map-guest-addr none`, B105): the least release
  * of pasta that takes it.
  */
@@ -169,6 +175,7 @@ export const BOX_JOB_FAILURES = [
   OWN_RULES_INVALID,
   PASTA_TOO_OLD,
   OTHER_PROJECTS_DATA,
+  SHARED_HISTORY_NAME,
 ] as const;
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
