@@ -52,8 +52,8 @@ once Paseo finds it not installed; still loading then, it is refused and the log
 ### LW3
 
 With `podman` on the daemon's PATH (built-in mode), every start of `agent.open.before` (each reason and purpose, also
-to read the history), `terminal.create.before` (each source, also without a command) and `command.run.before` runs
-behind the own starter:
+to read the history), `terminal.create.before` (each source, also without a command) and `command.run.before` (a
+worktree's setup and teardown and a service's port script, purpose `port`) runs behind the own starter:
 `[node, <data folder>/own-starter.mjs, --podman <podman as the program check found it>, --container paseo-agentbox-<box>,
 --state <data folder>/boxes/<box>, --workdir <the request's folder>, --env NAME…, --transcripts <folder in the box>
 (outside box mode), --container-host (in box mode), --]`.
@@ -82,6 +82,9 @@ outside the project's folder and that worktrees folder (also with a box that mou
 is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
+A `command.run.before` whose purpose the plugin does not know (Paseo may add purposes) starts nothing, in built-in
+mode or outside it: the hook throws `UNKNOWN_PURPOSE` (`server/launches.ts`), logs
+`command.run.before: purpose "<purpose>" is not known, nothing starts`, and no session is made.
 Podman missing from the PATH, not rootless or older than 4.2.0 closes every start through the setup checklist (LW2).
 The tab's checklist (`agentbox.setup`) always has the Podman, image and Git lines, and its read of Podman only asks
 (`info`, `image exists`). The tab's starter line: invariant LW4.
@@ -104,7 +107,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   starter line", "LW3: in built-in mode Git's
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
-  at each read, so a build that ended shows at once", "LW3: in box mode the plugin at its start writes the neutral start
+  at each read, so a build that ended shows at once", "LW3: a command whose purpose the plugin does not know starts
+  nothing, in built-in mode or outside it, and holds no session", "LW3: in box mode the plugin at its start writes the neutral start
   file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode
   neither" (`test/launch-wrap.test.ts`)
 

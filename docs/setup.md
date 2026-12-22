@@ -464,12 +464,14 @@ the patch as `box-mode/apply-patch.mjs`:
    folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
 3. Restart the daemon through box mode's starter.
 
-The patch changes the allocator and the files that hand it the hook, Paseo's terminal hook and its worktree commands'
-file (`node apply-patch.mjs --files` names them). It writes nothing unless every anchor fits exactly and each place
-it closes is the only one of its kind in the package's code (the allocator names `portScript`, one terminal manager,
-two runs of a worktree command). It writes the allocator last, and the allocator's patched text carries a digest of
-the patch, so its sha256 stands for the whole patch. It
-fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
+The patch changes Paseo's terminal hook, its one step before a worktree command or a port script
+(`prepareLifecycleCommand`), and the allocator by one line (`node apply-patch.mjs --files` names them). It writes
+nothing unless every anchor fits exactly, the allocator runs the port script only through that step and behind the
+wrap (with purpose `port`, as Paseo does since getpaseo/paseo#14382), and each place it closes is the only one of its
+kind in the package's code (the allocator names `portScript`, one terminal manager, two runs of a worktree command).
+It writes the allocator last, and the allocator's line carries a digest of the patch, so its sha256 stands for the
+whole patch. It fits no Paseo up to 0.22.2 (they run the port script without the hook) and no nightly before
+getpaseo/paseo#14382 is merged. At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change it and the CLI's program; otherwise it prints one sentence, exits 78 and
 starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
 mode's updater it shows npm's error, and you update Paseo yourself (steps 2 and 3). With it, the button works

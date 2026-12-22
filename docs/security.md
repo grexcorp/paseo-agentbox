@@ -417,8 +417,10 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
 
 - **`portScript` runs only behind a plugin's wrap.** Box mode runs only a Paseo patched with
   `box-mode/apply-patch.mjs` ([Setup](setup.md#box-mode-a-paseo-patched-for-it)): its port allocator, the one place
-  that runs a `portScript`, asks the plugins' `command.run.before` for a wrap and runs the script behind it; with no
-  wrap it refuses, and the service shows that error in the app. So a `portScript` that names the shell, `perl`,
+  that runs a `portScript`, asks the plugins' `command.run.before` for a wrap (purpose `port`, Paseo's own since
+  getpaseo/paseo#14382) and runs the script behind it; with no wrap the patched step before it refuses, and the
+  service shows that error in the app. A Paseo that runs the port script without asking the hook does not fit the
+  patch, so box mode does not run it. So a `portScript` that names the shell, `perl`,
   `python3` or `node` with a file of the box as the service's name never runs that file in the daemon. The plugin's
   wrap is its own starter in built-in mode, the way into the box ([Setup](setup.md#box-mode-built-in-boxes),
   invariant BM27); without it every port script is refused in box mode. The patch also refuses a Paseo where another
