@@ -136,6 +136,21 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    publishing (no token). A maintainer approves the staged version on npmjs.com (*Staged Packages*, 2FA); only
    then is it live.
 
+## UI design
+
+1. The task comes first: a screen leads through it in few, clear steps, and the first view shows only what most
+   people need; details open behind a click.
+2. Every screen works on a phone and on a desktop: it fits a phone's width, every control is easy to hit by touch,
+   and a screen reader reads each control's purpose and state.
+3. The look is calm and modern in the sense of Apple's Human Interface Guidelines: much space, a clear hierarchy,
+   few elements, subtle motion.
+4. It always looks like Paseo itself: colours from `theme.colors`, text sizes from `theme.fontSize`, and the
+   components of `@getpaseo/plugin/client/ui` wherever one fits. No colours, fonts or one-off styles of the plugin's
+   own beside them; what Paseo does not give is built once in the shared pieces of `client/` and checked by the
+   Look (L1 onward) and Theme colours (T1 onward) invariants of [docs/invariants.md](docs/invariants.md).
+5. Before its pull request, a UI change is checked by screenshots at a phone's width and at a desktop's width, in
+   the light and the dark theme. What the box cannot show (Paseo's native phone app) is named in the pull request.
+
 ## UI texts
 
 - A button, a toggle and a jump say what they do in Title Case, as Apple writes it: every word capitalised, but

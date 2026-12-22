@@ -14,7 +14,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
   readlinkSync,
@@ -23,11 +22,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { defaultDataDir } from "../server/data-dir";
 import { NEUTRAL_START_FILE, neutralStartFiles, OWN_STARTER_FILE } from "../server/own-starter";
 import { PATCHED_FILES, paseoInstall } from "./box-mode-install";
+import { installDir } from "./install-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const SETUP = join(ROOT, "box-mode", "setup.sh");
@@ -54,7 +53,7 @@ function executable(path: string, text: string): void {
 
 /** A stand-in host with a Paseo install of the user's (not patched), its daemon run by OLD_UNIT. */
 function machine(): Machine {
-  const dir = mkdtempSync(join(tmpdir(), "pn06-setup-"));
+  const dir = installDir("pn06-setup-");
   const user = join(dir, "user");
   const standIns = join(dir, "stand-ins");
   const sys = join(dir, "sys");
@@ -475,6 +474,24 @@ refuses(
   /^Box mode setup: \S+\/plugin\/dist\/server\/index\.js of Paseo is not root's or yours alone to change; nothing was changed\.$/m,
   (m) => chmodSync(join(m.server, "node_modules", "@getpaseo", "plugin", "dist", "server", "index.js"), 0o666),
 );
+for (const [what, at, shown] of [
+  ["a file of @getpaseo/protocol", "protocol/dist/terminal-input-mode.js", "terminal-input-mode\\.js"],
+  [
+    "a file of a package in @getpaseo/protocol's node_modules",
+    "protocol/node_modules/semver/index.js",
+    "semver\\/index\\.js",
+  ],
+  ["a chunk of the CLI", "cli/dist/chunks/index.js", "chunks\\/index\\.js"],
+] as const) {
+  refuses(
+    `${what} others may write`,
+    new RegExp(
+      `^Box mode setup: \\S+\\/${shown} of Paseo is not root's or yours alone to change; nothing was changed\\.$`,
+      "m",
+    ),
+    (m) => chmodSync(join(dirname(m.server), at), 0o666),
+  );
+}
 refuses(
   "a link in Paseo's server package",
   /^Box mode setup: \S+\/utils\/extra\.js of Paseo is no file or folder \(a link or another kind\); nothing was changed\.$/m,
@@ -561,6 +578,19 @@ test("setup: a plugin folder others may change, with no copy in LIB yet, is refu
   const m = machine();
   const copy = pluginCopy(m);
   chmodSync(join(copy, "box-mode"), 0o775);
+  const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode setup: \S+\/plugin\/box-mode is not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
+  );
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
+});
+
+test("setup: a paseo-packages.mjs beside it others may change is refused before it runs, as setup runs it as you", () => {
+  const m = machine();
+  const copy = pluginCopy(m);
+  chmodSync(join(copy, "box-mode", "paseo-packages.mjs"), 0o666);
   const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
   assert.equal(r.status, REFUSED);
   assert.match(

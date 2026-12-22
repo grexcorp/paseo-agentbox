@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import Module from "node:module";
 
 const MARKER = "PASEO-OUTPUT-MARKER-7d2a";
 const home = process.env.PASEO_HOME;
@@ -21,10 +22,17 @@ const forever = () => setInterval(() => undefined, 60_000);
 
 switch (behavior) {
   case "echo":
-    // What it was started with (`program`: the file the system ran), and an answer as `schedule delete` gives it.
+    // What it was started with (`program`: the file the system ran; `moduleFolders`: the folders node searches for a
+    // module beside the program's own), and an answer as `schedule delete` gives it.
     writeFileSync(
       join(home, "seen.json"),
-      JSON.stringify({ program: process.argv[1], argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }),
+      JSON.stringify({
+        program: process.argv[1],
+        argv: process.argv.slice(2),
+        cwd: process.cwd(),
+        env: process.env,
+        moduleFolders: Module.globalPaths,
+      }),
     );
     process.stdout.write(JSON.stringify({ id: "a0000001", status: "deleted" }));
     break;

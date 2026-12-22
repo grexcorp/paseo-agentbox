@@ -321,7 +321,7 @@ another program. Each call runs:
 | Variable | Why |
 |---|---|
 | `PATH` | To find `paseo`, and the `node` it runs with. |
-| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. |
+| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. Not in box mode (also one the plugin refuses): the daemon's `HOME` there is `PASEO_HOME`, and node would search modules in its `.node_modules`. |
 | `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there and signs in with the local credential the daemon writes there at each start. |
 
 **What rights it needs.** The daemon looks `paseo` up on its `PATH` itself, takes the first file of that name it
@@ -459,7 +459,7 @@ wrap and refuses it without one ([Security](security.md#box-mode-what-a-project-
 the patch as `box-mode/apply-patch.mjs`:
 
 1. Install Paseo as your own user, so that only you (or root) can change it: the starter refuses a Paseo whose port
-   allocator or the CLI's program, or any folder above them, group or others may write.
+   allocator, any other file of a package node loads for it, or any folder above them, group or others may write.
 2. Patch it, after every install and every update of Paseo:
    `node <plugin>/box-mode/apply-patch.mjs <the folder of @getpaseo/server>`. That folder lies beside or inside the
    folder of `@getpaseo/cli`, for a global npm install `$(npm root -g)/@getpaseo/server`. `--check` only reports.
@@ -471,11 +471,11 @@ nothing unless every anchor fits exactly, the allocator runs the port script onl
 wrap (with purpose `port`, as Paseo does since getpaseo/paseo#14382), and each place it closes is the only one of its
 kind in the package's code (the allocator names `portScript`, one terminal manager, two runs of a worktree command).
 It writes the allocator last, and the allocator's line carries a digest of the patch, so its sha256 stands for the
-whole patch. It fits no Paseo without getpaseo/paseo#14382 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start
-the starter checks the allocator node loads for the CLI against `box-mode/allocator-sha256.txt`, and who may change
-the CLI's program and every file and folder of `@getpaseo/server` and `@getpaseo/plugin` (no links in them); otherwise
-it prints one sentence, exits 78 and
-starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
+whole patch. It fits no Paseo without getpaseo/paseo#14382 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start the starter checks the allocator node loads for the CLI against
+`box-mode/allocator-sha256.txt`, and who may change every file and folder of every package node loads for the CLI and
+the server (the CLI itself, the server, `@getpaseo/plugin` and every package they name; no links in them); otherwise it
+prints one sentence, exits 78 and starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the
+daemon cannot change: without box
 mode's updater it shows npm's error, and you update Paseo yourself (steps 2 and 3). With it, the button works
 ([Box mode: Paseo's update button](#box-mode-paseos-update-button)).
 

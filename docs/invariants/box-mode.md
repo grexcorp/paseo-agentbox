@@ -1,7 +1,7 @@
 # Box mode
 
-Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
-`box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
+Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
+`box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/paseo-packages.mjs`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
@@ -15,7 +15,8 @@ own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
 `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
 `test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`,
-`test/box-mode/paseo-update.test.ts`, `test/box-mode/terminal-socket.test.ts` and `test/box-mode/network.test.ts`
+`test/box-mode/paseo-update.test.ts`, `test/box-mode/terminal-socket.test.ts`, `test/box-mode/node-paths.test.ts`
+and `test/box-mode/network.test.ts`
 (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
 the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
@@ -271,18 +272,22 @@ linked folder: no link on a data root is followed.
 ### BM14
 
 The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
-the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`; every file and folder of the packages
-`@getpaseo/server` and `@getpaseo/plugin` node loads for the CLI (taken from the packages themselves, the packages they
-hold in a `node_modules` folder aside; the plugin resolved from the server), the CLI's program and every folder above
-them are root's or the host user's, closed to group and others (unless a sticky folder above the packages), and nothing
-in the two packages is a link or other than a file or folder; and so are the folder of the `paseo` it is given (it goes
-on the daemon's `PATH`, closed to them even when sticky) and every folder above it. Otherwise, and when it finds no
-`@getpaseo/server`, no `@getpaseo/plugin` or no allocator for the `paseo` it is given, or cannot read the packages
-whole, it prints one sentence, exits 78 and starts nothing (podman is not called). `setup.sh on` checks the packages the
-same way. The patch writes nothing unless all its anchors fit, the allocator runs the port script only through
-`prepareLifecycleCommand` and behind the wrap (`PORT_SCRIPT`, Paseo since getpaseo/paseo#14382; a Paseo that runs it
-without the hook is a misfit), Paseo asks the hook for it with purpose `port`, and the allocator is the only file of the
-package's code (`dist`, without types and the app's web bundle) that names `portScript`.
+the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`; every file and folder of every package
+node loads for the CLI and its server (`box-mode/paseo-packages.mjs`: `@getpaseo/cli`, `@getpaseo/server` resolved from
+the CLI's code, `@getpaseo/plugin` resolved from the server, and every package they name in `package.json`, and so on,
+each where node finds it, with no list by hand; the packages a package holds in a `node_modules` folder count each as
+its own) is root's or the host user's and closed to group and others, so is each `node_modules` folder node looks in for
+a name (also when sticky), and so is each folder where node looks for a `node_modules` folder that is missing (also when
+sticky: others could add one there; a link that leads nowhere there is refused), every folder above them is root's or
+the host user's and closed to group and others unless sticky, and nothing in the packages is a link or other than a file
+or folder; and so are the folder of the `paseo` it is given (it goes on the daemon's `PATH`, closed to them even when
+sticky) and every folder above it. Otherwise, and when it finds no `@getpaseo/server`, no `@getpaseo/plugin` or no
+allocator for the `paseo` it is given, or cannot read the packages whole, it prints one sentence, exits 78 and starts
+nothing (podman is not called). `setup.sh on` checks the packages the same way. The patch writes nothing unless all its
+anchors fit, the allocator runs the port script only through `prepareLifecycleCommand` and behind the wrap
+(`PORT_SCRIPT`, Paseo since getpaseo/paseo#14382; a Paseo that runs it without the hook is a misfit), Paseo asks the
+hook for it with purpose `port`, and the allocator is the only file of the package's code (`dist`, without types and
+the app's web bundle) that names `portScript`.
 
 **Test:**
 
@@ -294,14 +299,23 @@ package's code (`dist`, without types and the app's web bundle) that names `port
 - "starter: a patched Paseo where others may change the port allocator refuses the start, as Paseo's update would undo
   the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in, the CLI's
   program, a file of the server the patch neither changes nor reads, a folder of the server the patch never names, the
-  server's node_modules folder, a file of @getpaseo/plugin, the folder of @getpaseo/plugin), "starter: a link in Paseo's
-  server or plugin package refuses the start, wherever it leads, nothing started", "starter: a folder of Paseo's server
-  the host user cannot read refuses the start, nothing started", "starter: a sticky folder in Paseo's server or plugin
-  package others may write refuses the start, as others could add a module there, nothing started", "starter: a Paseo
-  whose server finds no @getpaseo/plugin refuses the start, nothing started" in `test/box-mode-starter.test.ts`
+  server's node_modules folder, a file of @getpaseo/plugin, the folder of @getpaseo/plugin, a file of
+  @getpaseo/protocol, a file of a package in @getpaseo/protocol's node_modules, the folder of a package in
+  @getpaseo/protocol's node_modules, a chunk of the CLI, the CLI's package.json), "starter: a sticky node_modules folder
+  above Paseo's packages others may write refuses the start, as others could add a package node loads there, nothing
+  started", "starter: a sticky folder others may write where node looks for a missing node_modules folder refuses the
+  start, as others could add one there, nothing started", "starter: a link that leads nowhere where node looks for a
+  node_modules folder or a package refuses the start, as others could make where it leads, nothing started", "starter: a
+  link in Paseo's server or plugin package refuses the start, wherever it leads, nothing started", "starter: a folder of
+  Paseo's server the host user cannot read refuses the start, nothing started", "starter: a sticky folder in Paseo's
+  server or plugin package others may write refuses the start, as others could add a module there, nothing started",
+  "starter: a Paseo whose server finds no @getpaseo/plugin refuses the start, nothing started" in
+  `test/box-mode-starter.test.ts`
 - "setup: a file of Paseo's server the patch neither changes nor reads that others may write refuses with its
   sentence, nothing changed", "setup: a file of @getpaseo/plugin others may write refuses with its sentence, nothing
-  changed", "setup: a link in Paseo's server package refuses with its sentence, nothing changed" in
+  changed", "setup: a link in Paseo's server package refuses with its sentence, nothing changed", "setup: a file of
+  @getpaseo/protocol others may write refuses with its sentence, nothing changed" (also a file of a package in
+  @getpaseo/protocol's node_modules, a chunk of the CLI) in
   `test/box-mode-setup.test.ts`
 - "starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH,
   nothing started" in `test/box-mode-starter.test.ts`
@@ -891,3 +905,25 @@ the fixed reason naming pasta and its least release, and the start waiting for t
   NET_GUARD_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again",
   "B129: in box mode a wrap without the guard's paths (a neutral start file written before them) still checks the
   guard where it lies, and without it starts nothing" in `test/own-starter.test.ts`
+
+### BM37
+
+No folder from `HOME` or `NODE_PATH` lies in Node's module search of the daemon's processes in box mode. The daemon's
+HOME is PASEO_HOME, which the boxes' user can write, and at its start Node adds `$HOME/.node_modules`, `$HOME/.node_libraries` and each folder of `NODE_PATH`
+to the folders `require()` searches last. The starter puts `box-mode/node-paths.cjs` into the daemon's `NODE_OPTIONS`,
+which Paseo hands on to its supervisor, worker and terminal worker: it builds each process's search again with neither
+variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
+a folder from either variable, ends the process before its program runs. A launch into a box never gets
+`NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Paseo's CLI as the plugin starts it
+gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. Not
+covered: the terminal worker, which Paseo copies into
+`PASEO_HOME/terminal-worker/` and runs from there, so its own files and the `node_modules` folders above it lie in
+`PASEO_HOME`.
+
+**Test:**
+
+- "node paths: with the preload no Node process of the daemon searches HOME or NODE_PATH, and HOME stays", "node
+  paths: without the preload node finds what lies in HOME and NODE_PATH (what the preload takes away)" in
+  `test/box-mode-node-paths.test.ts`
+- "box mode: the daemon loads no module the boxes' user put into PASEO_HOME's .node_modules or .node_libraries" in
+  `test/box-mode/node-paths.test.ts`

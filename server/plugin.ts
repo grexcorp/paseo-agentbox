@@ -743,7 +743,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const switchboard = (deps.switchboard ?? createSwitchboard)(host, {
     data,
     stop,
-    cli: new PaseoCli({ lifetime: stop, env: daemonEnv, log }),
+    cli: new PaseoCli({ lifetime: stop, env: daemonEnv, profile, log }),
     log,
   });
 

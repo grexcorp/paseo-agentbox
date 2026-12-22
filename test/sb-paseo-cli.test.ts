@@ -19,6 +19,7 @@ import {
 } from "../server/paseo-cli";
 import { type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
+import { hostProfile } from "../server/host-profile";
 import { paseoFixture, nodeFolder } from "./box-fixtures";
 import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
 import { propertyOptions } from "./property";
@@ -60,7 +61,7 @@ function runs(home: string): string[][] {
 
 function cli(env: NodeJS.ProcessEnv, runner?: GroupRunner) {
   const stop = new Lifetime();
-  return { stop, cli: new PaseoCli({ lifetime: stop, env, ...(runner ? { runner } : {}) }) };
+  return { stop, cli: new PaseoCli({ lifetime: stop, profile: hostProfile({}), env, ...(runner ? { runner } : {}) }) };
 }
 
 /** A run that has ended as `end` says, at once. */
@@ -288,27 +289,30 @@ test("PC1: examples: Switchboard's create, with and without a time zone; a promp
 
 test("PC2: the CLI's environment holds only the allowed variables, and only those set", () => {
   assert.deepEqual(
-    paseoCliEnv({
-      PATH: "/usr/bin:/bin",
-      HOME: "/home/user",
-      PASEO_HOME: "/home/user/.paseo",
-      PASEO_HOST: "192.0.2.10:6767",
-      PASEO_PASSWORD: "p",
-      PASEO_AGENT_ID: "agent-1",
-      PASEO_WORKSPACE_ID: "ws-1",
-      AV_TOKEN: "t",
-      AGENT_VAULT_PROXY: "https://proxy.example.com:17324",
-      AGENTBOX_BOX_COMMAND: "/usr/local/bin/box",
-      HTTPS_PROXY: "http://proxy.example.com:3128",
-      SWITCHBOARD_BADGE: "b",
-      LANG: "C.UTF-8",
-      NODE_OPTIONS: "--require /tmp/x.js",
-    }),
+    paseoCliEnv(
+      {
+        PATH: "/usr/bin:/bin",
+        HOME: "/home/user",
+        PASEO_HOME: "/home/user/.paseo",
+        PASEO_HOST: "192.0.2.10:6767",
+        PASEO_PASSWORD: "p",
+        PASEO_AGENT_ID: "agent-1",
+        PASEO_WORKSPACE_ID: "ws-1",
+        AV_TOKEN: "t",
+        AGENT_VAULT_PROXY: "https://proxy.example.com:17324",
+        AGENTBOX_BOX_COMMAND: "/usr/local/bin/box",
+        HTTPS_PROXY: "http://proxy.example.com:3128",
+        SWITCHBOARD_BADGE: "b",
+        LANG: "C.UTF-8",
+        NODE_OPTIONS: "--require /tmp/x.js",
+      },
+      hostProfile({}),
+    ),
     { PATH: "/usr/bin:/bin", HOME: "/home/user", PASEO_HOME: "/home/user/.paseo" },
   );
-  const partial = paseoCliEnv({ PATH: "/bin", HOME: undefined, PASEO_AGENT_ID: "agent-1" });
+  const partial = paseoCliEnv({ PATH: "/bin", HOME: undefined, PASEO_AGENT_ID: "agent-1" }, hostProfile({}));
   assert.deepEqual(Object.keys(partial), ["PATH"]);
-  assert.deepEqual(paseoCliEnv({}), {});
+  assert.deepEqual(paseoCliEnv({}, hostProfile({})), {});
 });
 
 test("PC2: a run starts paseo from the PATH with exactly the builder's argv, no shell, in /, with only the allowed variables", async () => {
@@ -331,13 +335,38 @@ test("PC2: a run starts paseo from the PATH with exactly the builder's argv, no 
   };
   assert.deepEqual(seen.argv, [...argv]);
   assert.equal(seen.cwd, "/");
-  assert.deepEqual(seen.env, paseoCliEnv(env));
+  assert.deepEqual(seen.env, paseoCliEnv(env, hostProfile({})));
   assert.ok(!existsSync(join(home, "pwned")), "no shell ran the prompt");
   assert.deepEqual(await runner.run(scheduleListArgv(), limits()), {
     ok: true,
     output: { id: "a0000001", status: "deleted" },
   });
   assert.deepEqual(runs(home).at(-1), ["schedule", "ls", "--json"]);
+});
+
+test("PC2: in box mode, also one the plugin refuses, the CLI gets no HOME, so its node searches no module folder in PASEO_HOME", async () => {
+  const boxMode = { BOX_MODE_GIT_ROOTS: "/srv/projects", AGENTBOX_BOX_HOMES: "/srv/box-homes" };
+  for (const profile of [hostProfile(boxMode), hostProfile({ BOX_MODE_GIT_ROOTS: "" })]) {
+    const { home, env } = host("echo");
+    // Box mode's daemon runs with PASEO_HOME as its HOME.
+    const daemonEnv = { ...env, HOME: home };
+    const runner = new PaseoCli({ lifetime: new Lifetime(), env: daemonEnv, profile });
+    assert.deepEqual(
+      await runner.run(scheduleListArgv(), limits()),
+      { ok: true, output: { id: "a0000001", status: "deleted" } },
+      profile.kind,
+    );
+    const seen = JSON.parse(readFileSync(join(home, "seen.json"), "utf8")) as {
+      env: Record<string, string>;
+      moduleFolders: string[];
+    };
+    assert.deepEqual(
+      seen.moduleFolders.filter((folder) => folder === home || folder.startsWith(`${home}/`)),
+      [],
+      profile.kind,
+    );
+    assert.deepEqual(seen.env, { PATH: env.PATH, PASEO_HOME: home }, profile.kind);
+  }
 });
 
 test("PC2: a process runner put in its place gets the program paseo, the argv, the allowed variables and the limits; its ends are read as the real runner's", async () => {
@@ -399,7 +428,12 @@ test("PC2: a program that cannot start fails with its error code only", async ()
 /** One `paseo schedule ls` through the real runner on `env`: its result, the lines the runner logged, the starts. */
 async function checkedRun(env: NodeJS.ProcessEnv, home: string) {
   const lines: string[] = [];
-  const runner = new PaseoCli({ lifetime: new Lifetime(), env, log: (line) => void lines.push(line) });
+  const runner = new PaseoCli({
+    lifetime: new Lifetime(),
+    profile: hostProfile({}),
+    env,
+    log: (line) => void lines.push(line),
+  });
   const before = runs(home).length;
   const result = await runner.run(scheduleListArgv(), limits());
   return { result, lines, started: runs(home).length - before };
@@ -598,7 +632,7 @@ test("PC5: a stop that begins kills the runs under way at once, with what they s
   await until(() => !alive(pid), `the program ${pid} is killed`);
   // Another runner's stop, with a program that left one of its own holding the output.
   const otherStop = new Lifetime();
-  const second = new PaseoCli({ lifetime: otherStop, env: left.env }).run(
+  const second = new PaseoCli({ lifetime: otherStop, profile: hostProfile({}), env: left.env }).run(
     scheduleListArgv(),
     limits({ cliMs: 60_000 }),
   );
@@ -621,7 +655,7 @@ test("PC5: once the stop has begun no run starts, also with a runner made after 
   for (const argv of [scheduleListArgv(), scheduleDeleteArgv("a1")!, scheduleCreateArgv(VALID)!]) {
     assert.deepEqual(await paseo.run(argv, limits()), { ok: false, why: { kind: "stopped" } });
   }
-  const late = new PaseoCli({ lifetime: stop, env: {}, runner });
+  const late = new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: {}, runner });
   assert.deepEqual(await late.run(scheduleListArgv(), limits()), { ok: false, why: { kind: "stopped" } });
   assert.equal(starts, 1, "nothing ran after the stop began");
 

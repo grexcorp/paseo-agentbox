@@ -15,6 +15,7 @@ import { createHostClient } from "@getpaseo/client/node";
 import { defaultDataDir } from "../../server/data-dir";
 import { NEUTRAL_START_FILE } from "../../server/own-starter";
 import { until } from "../harness";
+import { installsFolder } from "../install-dir";
 import { AGENT_PROVIDER } from "./boxwrap";
 import { nodeFolder, NS_UID_OF_BOX_USER, sh } from "./daemon";
 
@@ -214,7 +215,7 @@ export function prepareHost(name: string): Host {
     0,
     `This test needs a systemd user manager (systemctl --user) to run box mode's units; it found none: ${manager.stderr}`,
   );
-  const base = mkdtempSync(join(tmpdir(), `${name}-`));
+  const base = mkdtempSync(join(installsFolder(), `${name}-`));
   chmodSync(base, 0o755);
   const user = join(base, "user");
   mkdirSync(user, { mode: 0o755 });

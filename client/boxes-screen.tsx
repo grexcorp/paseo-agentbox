@@ -70,7 +70,7 @@ import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { useDialogWrite } from "./dialog-write";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
 import { loaded, type Known } from "./known";
-import { PROJECT_MARK } from "./shapes";
+import { LIST_ROW, PROJECT_MARK } from "./shapes";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { Field, grow, Words } from "./words";
 import {
@@ -511,9 +511,9 @@ function Row({
           alignItems: "center",
           columnGap: 12,
           rowGap: 10,
-          paddingHorizontal: 16,
-          paddingVertical: 12,
-          minHeight: 56,
+          paddingHorizontal: LIST_ROW.paddingX,
+          paddingVertical: LIST_ROW.paddingY,
+          minHeight: LIST_ROW.minHeight,
         }}
       >
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: scale.px(140), gap: 3 }}>
