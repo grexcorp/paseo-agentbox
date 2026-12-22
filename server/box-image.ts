@@ -181,34 +181,27 @@ export class BoxImage {
   }
 
   /**
-   * The image built anew for *Set Up Again* (B30), and for *Create Box* when it is missing (B150), as the image line's
-   * job: a build under way is joined, never a second one started beside it; else one starts with at most `timeoutMs`
-   * (and never more than a build's own limit), with `plugin` false only the own image on the plugin's that is there.
-   * The image once it is done, else its fixed reason. Never throws.
+   * The image built anew for *Set Up Again* (B30), as the image line's job: a build under way is joined, never a second
+   * one started beside it; else one starts with at most `timeoutMs` (and never more than a build's own limit). Null
+   * once it is done, else its fixed reason. Never throws.
    */
-  async fresh(
-    timeoutMs: number,
-    plugin = true,
-  ): Promise<{ ok: true; image: string } | { ok: false; failure: ImageJobFailure }> {
+  async fresh(timeoutMs: number): Promise<{ ok: true; image: string } | { ok: false; failure: ImageJobFailure }> {
     const running = this.latest?.job.state === "running" ? this.latest : null;
-    const latest = running ?? this.begin(Math.min(timeoutMs, this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS), plugin);
+    const latest = running ?? this.begin(Math.min(timeoutMs, this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS));
     await latest.done;
     if (latest.job.reason !== null) return { ok: false, failure: latest.job.reason };
     return latest.image === null ? { ok: false, failure: "could not start" } : { ok: true, image: latest.image };
   }
 
-  /**
-   * Starts a build of at most `timeoutMs` as the latest job, without the plugin's image for `plugin` false; the job and
-   * when it has ended.
-   */
-  private begin(timeoutMs: number, plugin = true): { job: ImageJob; done: Promise<void>; image: string | null } {
+  /** Starts a build of at most `timeoutMs` as the latest job; the job and when it has ended. */
+  private begin(timeoutMs: number): { job: ImageJob; done: Promise<void>; image: string | null } {
     const job: ImageJob = {
       state: "running",
       reason: null,
       startedAt: new Date(this.now()).toISOString(),
       endedAt: null,
     };
-    const done = this.run(timeoutMs, plugin).then(({ failure, detail, image }) => {
+    const done = this.run(timeoutMs).then(({ failure, detail, image }) => {
       latest.image = image;
       Object.assign(job, {
         state: failure === null ? "done" : "failed",
@@ -230,20 +223,16 @@ export class BoxImage {
   }
 
   /**
-   * Writes the Containerfile and runs the build (unless `plugin` is false: the plugin's image is there), then, with an
-   * own Containerfile, its build on the plugin's image, both within `timeoutMs`; how it ended, and the image boxes start
-   * from once it is done. Never throws.
+   * Writes the Containerfile and runs the build, then, with an own Containerfile, its build on the image just made,
+   * both within `timeoutMs`; how it ended, and the image boxes start from once it is done. Never throws.
    */
   private async run(
     timeoutMs: number,
-    plugin: boolean,
   ): Promise<{ failure: ImageJob["reason"]; detail: LogText; image: string | null }> {
     const left = this.options.command.deadline(timeoutMs);
     try {
-      if (plugin) {
-        const built = await this.build1(join(this.options.data.dir, IMAGE_FOLDER), CONTAINERFILE, left, null);
-        if (built.failure !== null) return { ...built, image: null };
-      }
+      const plugin = await this.build1(join(this.options.data.dir, IMAGE_FOLDER), CONTAINERFILE, left, null);
+      if (plugin.failure !== null) return { ...plugin, image: null };
       const target = await this.target(false, left);
       if (!target.ok) return { failure: target.failure, detail: target.detail, image: null };
       if (target.own === null) return { failure: null, detail: outside(""), image: target.image };

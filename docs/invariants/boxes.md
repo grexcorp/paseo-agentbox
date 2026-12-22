@@ -544,8 +544,8 @@ link is made where another box's project has its name, at *Set Up Again* either 
 whose working folder has such a name starts nothing (LW3).
 Then, in this order: exactly `image exists <image>` and, with an own Containerfile, when that ends 0, exactly
 `image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, as the image line's
-job (a build under way is joined; only the own image on the plugin's when the plugin's is there, so an image that is
-there is never built again), and the box start from the image it made; a build that does not end done ends the job
+job (a build under way is joined; with an own Containerfile both of B28's builds, also when only the own image is
+missing), and the box start from the image it made; a build that does not end done ends the job
 `failed` with its fixed reason (B30's) before anything of the box is made (B150). The build has the image build's
 limit of its own; the steps after it get what was left of the creation's limit when it began, so a creation takes at
 most both (`BUILT_IN_NEW_TIMEOUT_MS`). Then a

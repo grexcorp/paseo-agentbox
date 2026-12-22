@@ -970,9 +970,9 @@ export class BuiltInBoxes {
 
   /**
    * The image a new box starts from: this plugin version's, or with an own Containerfile the own image of its text now
-   * (`BoxImage.target`). When it is not there yet it is built first, as the image line's job (`BoxImage.fresh`, a
-   * build under way joined, B150): the plugin's image only when that is missing too, so one that is there is never
-   * built again. The build runs within its own limit, not the job's. Ends with the image and, after a build, the ms
+   * (`BoxImage.target`). When it is not there yet it is built first, as *Set Up Again* builds it (`BoxImage.fresh`, a
+   * build under way joined, B150): with an own Containerfile both images, also when only the own one is missing. When
+   * it is there, nothing is built. The build runs within its own limit, not the job's. Ends with the image and, after a build, the ms
    * that were left of the job's time when it began (else null); or how the job ends.
    */
   private async newImage(left: Deadline): Promise<{ image: string; left: number | null } | BoxOutcome> {
@@ -989,7 +989,7 @@ export class BuiltInBoxes {
     const ms = left.left();
     const during = this.options.command.deadline(IMAGE_BUILD_TIMEOUT_MS);
     try {
-      const image = await this.build(during, !plugin);
+      const image = await this.build(during);
       return typeof image === "string" ? { image, left: ms } : image;
     } finally {
       during.release();
@@ -1004,11 +1004,11 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The image line's build (`BoxImage.fresh`) within `left`, the plugin's image too unless `plugin` is false: a build
-   * under way is joined. Ends with the image it made, or how the job ends, the build's fixed reason as the job's.
+   * The image line's build (`BoxImage.fresh`) within `left`: a build under way is joined. Ends with the image it made,
+   * or how the job ends, the build's fixed reason as the job's.
    */
-  private async build(left: Deadline, plugin = true): Promise<string | BoxOutcome> {
-    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms), plugin), {
+  private async build(left: Deadline): Promise<string | BoxOutcome> {
+    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
       resolve: { ok: false, failure: "timed out" } as const,
     });
     if (built.ok) return built.image;
