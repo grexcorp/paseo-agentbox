@@ -18,7 +18,22 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
-import { Launches, WRAP_CONFLICT, WRAP_CONFLICT_REASON, type LaunchesOptions } from "../server/launches";
+import {
+  Launches,
+  WRAP_CONFLICT,
+  WRAP_CONFLICT_REASON,
+  type LaunchesOptions,
+  type LaunchHook,
+} from "../server/launches";
+import { Boxes } from "../server/boxes";
+import { makeConnection, type Vault } from "../server/connection";
+import { DataFolder } from "../server/data-dir";
+import { HostLock } from "../server/host-lock";
+import { logLine, outside } from "../server/log-text";
+import { VaultUnavailableError, type Granted, type LiveSession, type SessionManager } from "../server/sessions";
+import { SetupChecklist } from "../server/setup-checklist";
+import type { PaseoCalls } from "../server/stop";
+import { settingsSchema } from "../shared/settings";
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
 import { boxesRpc, setupRpc } from "../shared/rpc";
@@ -31,7 +46,7 @@ import {
   until,
 } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
-import { WRAP_HOOKS, workspace } from "./fake-host";
+import { createHost, WRAP_HOOKS, workspace } from "./fake-host";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
 import {
   BUILT_IN_REFUSED,
@@ -54,8 +69,10 @@ import { SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 
 /*
- * Invariants LW2 to LW5: the start preparation (server/launches.ts) through the plugin and the fake Paseo host, in
- * built-in mode with the stand-in for Podman (test/fixtures/podman.mjs) on the PATH, and without Podman.
+ * Invariants LW2 to LW5: the start preparation (server/launches.ts), in built-in mode with the stand-in for Podman
+ * (test/fixtures/podman.mjs) on the PATH, and without Podman. The starts go to the start module alone (`launchesIn`)
+ * with the fake Paseo host's `PaseoCalls`; only a test that shows the plugin's own part in a start goes through the
+ * plugin (`start`, `builtIn`), and says why in its first lines. The tab's own tests read it through the plugin too.
  */
 
 let mock: MockInfisical;
@@ -172,30 +189,30 @@ const label = (hook: string, request: Record<string, unknown>) =>
   `${hook} ${JSON.stringify({ ...request, capabilities: undefined })}`;
 
 test("LW2: while a provider of Paseo cannot start behind a wrap, the setup checklist refuses every start", async (t) => {
-  const { h, logs } = builtIn(t);
-  h.providers.push({ provider: "codex", launchWrap: false });
+  const { host, run, logs, sessions } = launchesIn(t);
+  host.providers.push({ provider: "codex", launchWrap: false });
   for (const [hook, request] of STARTS) {
     await assert.rejects(
-      h.runHook(hook, { request: structuredClone(request) }),
+      run(hook, request),
       (error: Error) => error.message === SETUP_NOT_COMPLETE,
       label(hook, request),
     );
     // The log names the line that closes, so a failure says which without the tab.
     assert.ok(logs.includes(`${hook}: setup is not complete, nothing starts: wrap (wrapMissing)`), logs.join(" | "));
   }
-  assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
+  assert.deepEqual(sessions, [], "no session for a start that never comes");
 });
 
 test("LW2: the setup checklist refuses every start while a provider behind the wrap gets Paseo's agent tools", async (t) => {
-  const { h, data } = builtIn(t);
-  h.providers.push({ provider: "claude", launchWrap: true });
-  h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: true } } } };
+  const { host, run, data } = launchesIn(t);
+  host.providers.push({ provider: "claude", launchWrap: true });
+  host.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: true } } } };
   await assert.rejects(
-    h.runHook("terminal.create.before", { request: terminal() }),
+    run("terminal.create.before", terminal()),
     (error: Error) => error.message === SETUP_NOT_COMPLETE,
   );
-  h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: false } } } };
-  const out = await h.runHook("terminal.create.before", { request: terminal() });
+  host.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: false } } } };
+  const out = await run("terminal.create.before", terminal());
   assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), "the provider's own switch is enough");
 });
 
@@ -262,6 +279,8 @@ test("LW2: outside built-in mode a start whose hook's bound has passed by the wr
 });
 
 test("LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {
+  // Through the plugin: its stop takes the hooks away and closes the handlers Paseo still holds, which the start
+  // module alone does not do.
   for (const [env, closed] of [
     [BUILT_IN_ENV, true],
     [{ PATH }, true],
@@ -292,21 +311,23 @@ test("LW2: in built-in mode (with Podman or without), a start that comes once th
 });
 
 test("LW5: a start that comes with another plugin's wrap starts nothing in any hook: the one sentence to Paseo, the problem under the project, no session", async (t) => {
-  const { h, logs } = builtIn(t, {
-    settings: { onFailure: "start-without" },
-    other: { order: "first", wrap: OTHER_WRAP },
-  });
+  // Each start as another plugin before the vault hands it on: its variable added, and its own wrap set.
+  const { run, logs, sessions, problems } = launchesIn(t, { settings: { onFailure: "start-without" } });
   for (const [hook, request] of STARTS) {
+    const env = { ...(request.env as Record<string, string>), OTHER_PLUGIN: "1" };
     await assert.rejects(
-      h.runHook(hook, { request: structuredClone(request) }),
+      run(hook, { ...request, env, wrap: [...OTHER_WRAP] }),
       (error: Error) => error.message === WRAP_CONFLICT,
       label(hook, request),
     );
     assert.ok(logs.includes(`${hook}: another plugin set a wrap, nothing starts`), `${hook}: ${logs.join(" | ")}`);
   }
-  assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
-  const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
-  assert.equal(status.lastError?.message, WRAP_CONFLICT_REASON);
+  assert.deepEqual(sessions, [], "no session for a start that never comes");
+  // Noted under the project of each start that has one, nothing else.
+  assert.deepEqual(
+    problems,
+    STARTS.filter(([, r]) => inProject(r)).map(() => ["prj-a", WRAP_CONFLICT_REASON]),
+  );
   assert.match(
     WRAP_CONFLICT,
     /^Agentbox: another plugin starts agents in its own wrapper, so the box can't be used\. Turn that plugin off or ask whoever set up this computer\.$/,
@@ -314,6 +335,7 @@ test("LW5: a start that comes with another plugin's wrap starts nothing in any h
 });
 
 test("LW5: another plugin that sets its wrap after the vault fails the start in Paseo (checked on the fake host; the vault does not see it)", async (t) => {
+  // Through the plugin on the fake host: Paseo runs the plugins in order and fails the later wrap itself.
   const { h } = builtIn(t, { other: { order: "last", wrap: OTHER_WRAP } });
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
     await assert.rejects(
@@ -324,6 +346,7 @@ test("LW5: another plugin that sets its wrap after the vault fails the start in 
 });
 
 test("LW5: another plugin that sets no wrap changes nothing, before or after the vault", async (t) => {
+  // Through the plugin on the fake host: the order of the vault's hooks and another plugin's is Paseo's.
   for (const order of ["first", "last"] as const) {
     const { h, data } = builtIn(t, { other: { order, wrap: null } });
     for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
@@ -373,10 +396,150 @@ function builtIn(
 
 const inProject = (request: Record<string, unknown>) => request.workspaceId === "ws-a";
 
+/** The hook's own bound for a start of the module alone: long enough that no start here meets it. */
+const HOOK_BOUND_MS = 60_000;
+
+/**
+ * The start module alone (`Launches`, server/launches.ts) in built-in mode, as `builtIn` has the plugin: the fake Paseo
+ * host's `PaseoCalls` with workspace ws-a in the project at `PROJECT` (with `box`, its box `a`), the real setup
+ * checklist and built-in boxes on the daemon's environment, and a stand-in for the vault's side of a session: a
+ * connection with the harness's settings and `settings`, and a session manager that mints a project's session at its
+ * first start and notes its project in `sessions` (and each problem under a project in `problems`). Infisical and the proxy are set up
+ * and answered for the checklist. `run` prepares one start as a launch hook does, within the hook's own bound.
+ */
+function launchesIn(
+  t: TestContext,
+  {
+    box = true,
+    env = {},
+    settings = {},
+    netGuard = true,
+  }: {
+    box?: boolean;
+    env?: NodeJS.ProcessEnv;
+    settings?: Record<string, unknown>;
+    /** Box mode's network guard on the host (`netGuardFixture`); on unless a test takes it away. */
+    netGuard?: boolean;
+  } = {},
+) {
+  const host = createHost();
+  host.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: PROJECT }));
+  // Paseo's agent tools off, as the hardening page has them, so a start behind a wrap passes the setup checklist.
+  host.daemonConfig.value = { tools: { enabled: false } };
+  const daemonEnv = { ...BUILT_IN_ENV, ...env };
+  const profile = hostProfile(daemonEnv);
+  const logs: string[] = [];
+  const log = (line: string) => logs.push(line);
+  const lifetime = new Lifetime();
+  const data = join(host.dir, "data");
+  const folder = new DataFolder(data, lifetime);
+  const boxes = new Boxes({ data: folder, daemonEnv, profile, lifetime, caFile: async () => "", log });
+  t.after(() => boxes.settled());
+  const netGuardPaths = netGuardFixture(netGuard);
+  const checklist = SetupChecklist.onHost({
+    daemonEnv,
+    profile,
+    command: boxes.command,
+    image: boxes.image,
+    connection: () => ({
+      infisical: { configured: true, failed: false, answered: true },
+      proxy: { configured: true, failed: false, caReady: true },
+      blockOnFailure: false,
+    }),
+    now: Date.now,
+    log,
+    lifetime,
+    netGuardPaths,
+  });
+  const connection = makeConnection(
+    settingsSchema.parse({
+      infisicalUrl: "https://infisical.example.com",
+      projectId: "vault-project",
+      clientIdFile: "/etc/agent-vault/client-id",
+      clientSecretFile: "/etc/agent-vault/client-secret",
+      proxyUrl: "http://vault.internal:17323",
+      caFile: "/etc/agent-vault/ca.pem",
+      defaultServices: ["test-b"],
+      ...settings,
+    }),
+    {} as Vault,
+    "connection",
+  );
+  const sessions: string[] = [];
+  const held = new Map<string, LiveSession>();
+  const problems: Array<[projectId: string, problem: string]> = [];
+  const manager = {
+    // As the real manager: one session per project, minted at its first grant and shared by its later starts.
+    acquire: async (projectId: string): Promise<Granted> => {
+      let session = held.get(projectId);
+      if (!session) {
+        sessions.push(projectId);
+        session = {
+          id: `session-${sessions.length}`,
+          token: `token-${sessions.length}`,
+          projectId,
+          services: ["test-b"],
+          hostKeys: ["postman-echo.com:443"],
+        } as LiveSession;
+        held.set(projectId, session);
+      }
+      return { session, connection };
+    },
+    recordError: (projectId: string, problem: string) => void problems.push([projectId, problem]),
+    trackAgent: () => undefined,
+    untrackAgent: () => undefined,
+    trackTerminal: () => undefined,
+  } as unknown as SessionManager;
+  const launches = new Launches({
+    data: folder,
+    daemonEnv,
+    profile,
+    boxes,
+    log,
+    netGuardPaths,
+    lifetime,
+    checklist,
+    startLimit: (sooner) => lifetime.deadline(HOOK_BOUND_MS, sooner.signal(Infinity)),
+    hookBudgetMs: HOOK_BOUND_MS,
+    vault: {
+      loaded: async () => undefined,
+      current: () => connection,
+      lock: new HostLock(),
+      manager,
+      caFileFor: async (s) => s.caFile,
+    },
+    // As the plugin resolves a workspace: Paseo's own, its project and name; one Paseo does not know is unavailable.
+    workspace: async (paseo, workspaceId) => {
+      const ws = await paseo.workspaces.ref(workspaceId).refresh();
+      if (!ws) throw new VaultUnavailableError(logLine`Workspace ${outside(workspaceId)} not found`);
+      const projectName = (ws as { projectDisplayName?: string }).projectDisplayName ?? null;
+      return { projectId: ws.projectId, projectName, untrusted: false };
+    },
+    projects: async (paseo) =>
+      (await paseo.projects.list()).projects.map((p) => ({ id: p.projectId, rootPath: p.projectRootPath })),
+    claude: { seen: () => undefined, accountForOpen: async () => null },
+  });
+  if (box) {
+    mkdirSync(join(data, "boxes", "a"), { recursive: true });
+    writeFileSync(join(data, "boxes", "a", "box.json"), JSON.stringify({ port: 47100, project: PROJECT }));
+  }
+  /** One start of `hook` with `request` (a copy), as the launch hook prepares it. */
+  const run = (hook: string, request: Record<string, unknown>): Promise<any> =>
+    launches.prepare(
+      hook as LaunchHook,
+      structuredClone(request) as never,
+      host.paseo as unknown as PaseoCalls,
+      lifetime.deadline(HOOK_BOUND_MS),
+    );
+  /** The setup tab's lines, as the checklist answers them. */
+  const setup = () => checklist.lines(host.paseo as unknown as PaseoCalls);
+  return { host, run, setup, boxes, data, logs, sessions, problems, netGuardPaths };
+}
+
 test("LW3: in built-in mode every start with a project runs behind the own starter in the project's box, the variables by name only", async (t) => {
-  const { h, data } = builtIn(t);
+  const { run, data } = launchesIn(t);
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const out = await run(hook, request);
     const env: Record<string, string> = out?.env ?? request.env;
     const names = wrapEnvNames(env, BUILT_IN_ENV)!;
     assert.deepEqual(
@@ -411,6 +574,7 @@ test("LW3: in built-in mode every start with a project runs behind the own start
 });
 
 test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ", async (t) => {
+  // Through the plugin: the badge comes from the plugin's Switchboard part, whose hook runs after the vault's.
   // TZ in the daemon's environment only, never in the request's: Paseo starts the starter with the daemon's.
   const { h } = builtIn(t, { env: { TZ: "Europe/Berlin" } });
   h.setMessages({ activeIn: "agentbox", stage2Enabled: true, agentAddress: "http://192.0.2.10:8787", pairs: [] });
@@ -429,18 +593,18 @@ test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part
 });
 
 test("LW3: in built-in mode a badge in the daemon's environment is named in no wrap, so it reaches no box", async (t) => {
-  const { h } = builtIn(t, { env: { SWITCHBOARD_BADGE: "daemon-badge" } });
+  const { run } = launchesIn(t, { env: { SWITCHBOARD_BADGE: "daemon-badge" } });
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r))) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const out = await run(hook, request);
     assert.ok(!out.wrap.includes("SWITCHBOARD_BADGE"), label(hook, request));
   }
 });
 
 test("LW3: in built-in mode a start without a project goes into the neutral box, in its home, and its first start creates it without a project folder", async (t) => {
-  const { h, data, logs } = builtIn(t);
+  const { run, data, logs } = launchesIn(t);
   const starts = STARTS.filter(([, r]) => !inProject(r));
   for (const [hook, request] of starts) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const out = await run(hook, request);
     const wrap: string[] = out.wrap;
     assert.deepEqual(
       wrap.slice(2, 10),
@@ -472,6 +636,7 @@ test("LW3: in built-in mode a start without a project goes into the neutral box,
 });
 
 test("LW3: in box mode the plugin at its start writes the neutral start file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode neither", async (t) => {
+  // Through the plugin: the file and the box come at the plugin's start and its upkeep ticks, before any start.
   const root = mkdtempSync(join(tmpdir(), "av-lw-neutral-"));
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
@@ -520,12 +685,12 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
 });
 
 test("LW3: in built-in mode the first starts of a project without its box start one creation job and wait for it; a creation that failed is tried again at the next start", async (t) => {
-  const { h, data, logs } = builtIn(t, { box: false });
+  const { host, run, boxes, data, logs } = launchesIn(t, { box: false });
   // The creation's own read of Paseo's projects (the second read: the first is the start's) waits for `go`.
   let reads = 0;
   let go!: () => void;
   const held = new Promise<void>((resolve) => (go = resolve));
-  h.paced.by = async (call) => {
+  host.paced.by = async (call) => {
     if (call.op === "projects.list" && reads++ === 1) await held;
   };
   const mark = join(data, "boxes", "a", "creating");
@@ -533,11 +698,11 @@ test("LW3: in built-in mode the first starts of a project without its box start 
     ["agent.open.before", openRequest()],
     ["terminal.create.before", terminal()],
   ] as const) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const out = await run(hook, request);
     assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "paseo-agentbox-a", hook);
     assert.equal(readFileSync(mark, "utf8"), holderOf(process.pid), `the starter finds the job's mark: ${hook}`);
   }
-  const { jobs } = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  const { jobs } = await boxes.answer();
   assert.deepEqual(
     jobs.filter((j) => j.name === "a").map((j) => [j.action, j.state]),
     [["new", "running"]],
@@ -547,24 +712,26 @@ test("LW3: in built-in mode the first starts of a project without its box start 
   assert.equal(logs.filter((l) => l.startsWith("box action: new a")).length, 1, logs.join("\n"));
   // The project folder is not there, so the creation fails: the starters that wait refuse, and the mark says so.
   assert.equal(readFileSync(mark, "utf8"), "missing");
-  await h.runHook("terminal.create.before", { request: terminal() });
+  await run("terminal.create.before", terminal());
   await until(() => logs.filter((l) => l.startsWith("box action: new a")).length === 2, "tried again");
 });
 
 test("LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one sentence, no session", async (t) => {
-  const { h, data } = builtIn(t, { box: false });
+  const { run, data, sessions } = launchesIn(t, { box: false });
   mkdirSync(join(data, "boxes", "a"), { recursive: true });
   writeFileSync(join(data, "boxes", "a", "box.json"), JSON.stringify({ port: 47100, project: "/elsewhere/a" }));
   for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
     await assert.rejects(
-      h.runHook(hook, { request: structuredClone(request) }),
+      run(hook, request),
       (error: Error) => error.message === BUILT_IN_REFUSED.otherBox,
       label(hook, request),
     );
-  assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
+  assert.deepEqual(sessions, [], "no session for a start that never comes");
 });
 
 test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file, starts nothing in a box and shows its line red", async (t) => {
+  // Through the plugin: it logs the refusal once at its start and writes no neutral start file; the starts and the
+  // tab's line then say the same.
   const paseo = join(mkdtempSync(join(tmpdir(), "av-lw-refused-")), "paseo");
   mkdirSync(paseo, { recursive: true });
   const env = { [DATA_ROOTS_VAR]: "/projects\n", PASEO_HOME: paseo, HOME: paseo };
@@ -595,62 +762,62 @@ test("B105: in box mode without its network guard every start is refused as setu
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
   const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo };
-  const { h } = builtIn(t, { env, netGuard: false });
+  const { run, setup } = launchesIn(t, { env, netGuard: false });
   for (const [hook, request] of STARTS)
     await assert.rejects(
-      h.runHook(hook, { request: structuredClone(request) }),
+      run(hook, request),
       (error: Error) => error.message === SETUP_NOT_COMPLETE,
       label(hook, request),
     );
   assert.deepEqual(
-    (await setupAnswer(h)).find((l) => l.check === "boxMode"),
+    (await setup()).find((l) => l.check === "boxMode"),
     { check: "boxMode", light: "red", reason: "boxModeNoNetGuard", closes: true },
   );
 
-  const guarded = builtIn(t, { env });
-  const out = await guarded.h.runHook("terminal.create.before", { request: terminal() });
+  const guarded = launchesIn(t, { env });
+  const out = await guarded.run("terminal.create.before", terminal());
   assert.ok(out?.wrap, "the start goes on with the guard");
   assert.deepEqual(
-    (await setupAnswer(guarded.h)).find((l) => l.check === "boxMode"),
+    (await guarded.setup()).find((l) => l.check === "boxMode"),
     { check: "boxMode", light: "green", reason: "boxModeOn", closes: false },
   );
 });
 
 test("LW3: in built-in mode a project folder named like the neutral box starts nothing", async (t) => {
-  const { h } = builtIn(t);
-  h.workspaces.set("ws-n", workspace("ws-n", "prj-n", "None", { cwd: "/projects/none" }));
+  const { host, run } = launchesIn(t);
+  host.workspaces.set("ws-n", workspace("ws-n", "prj-n", "None", { cwd: "/projects/none" }));
   await assert.rejects(
-    h.runHook("terminal.create.before", { request: terminal({ workspaceId: "ws-n", cwd: "/projects/none" }) }),
+    run("terminal.create.before", terminal({ workspaceId: "ws-n", cwd: "/projects/none" })),
     (error: Error) => error.message === BUILT_IN_REFUSED.noName,
   );
 });
 
 test("LW3: in built-in mode a start outside its project's folder, or with an account name the rule refuses, starts nothing", async (t) => {
-  const { h } = builtIn(t);
+  const { run, sessions } = launchesIn(t);
   await assert.rejects(
-    h.runHook("terminal.create.before", { request: terminal({ cwd: "/projects/b" }) }),
+    run("terminal.create.before", terminal({ cwd: "/projects/b" })),
     (error: Error) => error.message === BUILT_IN_REFUSED.outside,
   );
   await assert.rejects(
-    h.runHook("terminal.create.before", { request: terminal({ cwd: "/projects/a/../b" }) }),
+    run("terminal.create.before", terminal({ cwd: "/projects/a/../b" })),
     (error: Error) => error.message === BUILT_IN_REFUSED.outside,
   );
-  const sub = await h.runHook("terminal.create.before", { request: terminal({ cwd: "/projects/a/web" }) });
+  const sub = await run("terminal.create.before", terminal({ cwd: "/projects/a/web" }));
   assert.equal(sub.wrap[sub.wrap.indexOf("--workdir") + 1], "/projects/a/web");
   await assert.rejects(
-    h.runHook("terminal.create.before", { request: terminal({ env: { CLAUDE_GATEWAY_ACCOUNT: "Work; rm" } }) }),
+    run("terminal.create.before", terminal({ env: { CLAUDE_GATEWAY_ACCOUNT: "Work; rm" } })),
     (error: Error) => error.message === BUILT_IN_REFUSED.account,
   );
   await assert.rejects(
-    h.runHook("command.run.before", { request: command({ env: { CLAUDE_GATEWAY_ACCOUNT: "Work; rm" } }) }),
+    run("command.run.before", command({ env: { CLAUDE_GATEWAY_ACCOUNT: "Work; rm" } })),
     (error: Error) => error.message === BUILT_IN_REFUSED.account,
   );
-  assert.equal(mock.sessions.length, 1, "a refused start gets no session of its own");
+  assert.equal(sessions.length, 1, "a refused start gets no session of its own");
 });
 
 test("LW3: in built-in mode a start in a worktree runs in the box only in the worktrees folder its box mounts, never in another one or above it, nor with a box that mounts none", async (t) => {
   const worktrees = "/paseo/worktrees/abcd1234";
-  const { h, data } = builtIn(t);
+  const { run, data } = launchesIn(t);
   const record = join(data, "boxes", "a", "box.json");
   writeFileSync(record, JSON.stringify({ port: 47100, project: PROJECT, worktrees }));
   for (const [hook, request] of [
@@ -658,13 +825,13 @@ test("LW3: in built-in mode a start in a worktree runs in the box only in the wo
     ["command.run.before", command({ cwd: `${worktrees}/feature/web` })],
     ["agent.open.before", openRequest({ cwd: worktrees })],
   ] as const) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const out = await run(hook, request);
     assert.equal(out.wrap[out.wrap.indexOf("--workdir") + 1], request.cwd, hook);
     assert.equal(out.wrap[out.wrap.indexOf("--container") + 1], "paseo-agentbox-a", hook);
   }
   for (const cwd of ["/paseo/worktrees", "/paseo/worktrees/abcd12345", "/paseo/worktrees/other/x", `${worktrees}/../x`])
     await assert.rejects(
-      h.runHook("terminal.create.before", { request: terminal({ cwd }) }),
+      run("terminal.create.before", terminal({ cwd })),
       (error: Error) => error.message === BUILT_IN_REFUSED.outside,
       cwd,
     );
@@ -675,7 +842,7 @@ test("LW3: in built-in mode a start in a worktree runs in the box only in the wo
   ]) {
     writeFileSync(record, JSON.stringify(box));
     await assert.rejects(
-      h.runHook("command.run.before", { request: command({ cwd: `${worktrees}/feature` }) }),
+      run("command.run.before", command({ cwd: `${worktrees}/feature` })),
       (error: Error) => error.message === BUILT_IN_REFUSED.outside,
       JSON.stringify(box),
     );
@@ -685,14 +852,14 @@ test("LW3: in built-in mode a start in a worktree runs in the box only in the wo
 test("LW3: in built-in mode a start in a worktree links the history of its working folder into the box's home and opens that transcripts folder for reading", async (t) => {
   const worktrees = "/paseo/worktrees/abcd1234";
   const home = mkdtempSync(join(tmpdir(), "av-lw-home-"));
-  const { h, data } = builtIn(t, { env: { HOME: home } });
+  const { run, data } = launchesIn(t, { env: { HOME: home } });
   writeFileSync(join(data, "boxes", "a", "box.json"), JSON.stringify({ port: 47100, project: PROJECT, worktrees }));
   for (const [hook, request] of [
     ["agent.open.before", openRequest({ cwd: `${worktrees}/feature` })],
     ["terminal.create.before", terminal({ cwd: `${worktrees}/feature` })],
     ["command.run.before", command({ cwd: `${worktrees}/fix` })],
   ] as const) {
-    const out = await h.runHook(hook, { request: structuredClone(request) });
+    const out = await run(hook, request);
     const slug = transcriptsSlug(request.cwd);
     assert.equal(out.wrap[out.wrap.indexOf("--transcripts") + 1], `/home/node/.claude/projects/${slug}`, hook);
     assert.equal(
@@ -702,7 +869,7 @@ test("LW3: in built-in mode a start in a worktree links the history of its worki
     );
   }
   // A start in the project folder makes no link: Create Box made the project folder's.
-  const out = await h.runHook("terminal.create.before", { request: terminal() });
+  const out = await run("terminal.create.before", terminal());
   assert.equal(out.wrap[out.wrap.indexOf("--transcripts") + 1], "/home/node/.claude/projects/-projects-a");
   assert.deepEqual(readdirSync(join(home, ".claude", "projects")).sort(), [
     transcriptsSlug(`${worktrees}/feature`),
@@ -712,12 +879,12 @@ test("LW3: in built-in mode a start in a worktree links the history of its worki
 
 test("LW3: in built-in mode a worktree start while its box is missing takes the worktrees folder its creation mounts, and no other", async (t) => {
   const paseoHome = mkdtempSync(join(tmpdir(), "av-lw-paseo-"));
-  const { h } = builtIn(t, { box: false, env: { PASEO_HOME: paseoHome } });
+  const { run } = launchesIn(t, { box: false, env: { PASEO_HOME: paseoHome } });
   const worktrees = join(paseoHome, "worktrees", worktreesHash(PROJECT));
-  const out = await h.runHook("terminal.create.before", { request: terminal({ cwd: `${worktrees}/feature` }) });
+  const out = await run("terminal.create.before", terminal({ cwd: `${worktrees}/feature` }));
   assert.equal(out.wrap[out.wrap.indexOf("--workdir") + 1], `${worktrees}/feature`);
   await assert.rejects(
-    h.runHook("terminal.create.before", { request: terminal({ cwd: join(paseoHome, "worktrees", "other") }) }),
+    run("terminal.create.before", terminal({ cwd: join(paseoHome, "worktrees", "other") })),
     (error: Error) => error.message === BUILT_IN_REFUSED.outside,
   );
 });
@@ -731,10 +898,10 @@ test(
     mkdirSync(closed, { mode: 0o500 });
     t.after(() => chmodSync(closed, 0o700));
     writeFileSync(join(paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(closed, "trees") } }));
-    const { h } = builtIn(t, { box: false, env: { PASEO_HOME: paseoHome } });
+    const { run } = launchesIn(t, { box: false, env: { PASEO_HOME: paseoHome } });
     const worktrees = join(closed, "trees", worktreesHash(PROJECT));
     await assert.rejects(
-      h.runHook("terminal.create.before", { request: terminal({ cwd: `${worktrees}/feature` }) }),
+      run("terminal.create.before", terminal({ cwd: `${worktrees}/feature` })),
       (error: Error) => error.message === BUILT_IN_REFUSED.outside,
     );
   },
@@ -744,17 +911,17 @@ test("LW3: in box mode every start in a built-in box sets Paseo's attachment fol
   const root = mkdtempSync(join(tmpdir(), "av-lw-attach-"));
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
-  const run = join(root, "run");
-  for (const folder of [join(paseo, "uploads"), homes, run]) mkdirSync(folder, { recursive: true });
+  const runtime = join(root, "run");
+  for (const folder of [join(paseo, "uploads"), homes, runtime]) mkdirSync(folder, { recursive: true });
   chmodSync(join(paseo, "uploads"), 0o755);
   // The box a runs, made before it mounted the folders.
   writeFileSync(
-    join(run, "podman-ps.json"),
+    join(runtime, "podman-ps.json"),
     JSON.stringify([{ Names: [containerName("a")], Labels: { [BOX_LABEL]: "a" }, State: "running", Image: BOX_IMAGE }]),
   );
-  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: run };
-  const { h, logs } = builtIn(t, { env });
-  await h.runHook("terminal.create.before", { request: terminal() });
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: runtime };
+  const { run, boxes, logs } = launchesIn(t, { env });
+  await run("terminal.create.before", terminal());
   assert.equal(lstatSync(join(paseo, "uploads")).mode & 0o7777, 0o300);
   assert.ok(
     logs.includes(
@@ -768,7 +935,7 @@ test("LW3: in box mode every start in a built-in box sets Paseo's attachment fol
     ),
     logs.join("\n"),
   );
-  assert.deepEqual(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).attachmentsOld, ["a"]);
+  assert.deepEqual((await boxes.answer()).attachmentsOld, ["a"]);
 });
 
 test("LW3: in box mode a start while its box is being created does not check the attachment folders, which the creation sets up itself", async (t) => {
@@ -777,10 +944,10 @@ test("LW3: in box mode a start while its box is being created does not check the
   const homes = join(root, "box-homes");
   for (const folder of [join(paseo, "uploads"), homes]) mkdirSync(folder, { recursive: true });
   chmodSync(join(paseo, "uploads"), 0o755);
-  const { h, logs, data } = builtIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
+  const { run, logs, data } = launchesIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
   // The creation runs (its mark names this live process) and has written the record, not yet the folders' file.
   writeFileSync(join(data, "boxes", "a", "creating"), holderOf(process.pid)!);
-  await h.runHook("terminal.create.before", { request: terminal() });
+  await run("terminal.create.before", terminal());
   assert.equal(lstatSync(join(paseo, "uploads")).mode & 0o7777, 0o755);
   assert.ok(!logs.some((l) => l.includes("attachment folders") || l.includes("Paseo's uploads")), logs.join("\n"));
 });
@@ -807,17 +974,20 @@ test("LW4: in built-in mode with a Podman the check refuses, the tab shows no st
   chmodSync(open, 0o777);
   copyFileSync(join(podmanFolder(), "podman"), join(open, "podman"));
   chmodSync(join(open, "podman"), 0o755);
-  const { h } = builtIn(t, { env: { PATH: `${open}:${nodeFolder()}` } });
+  const { run, boxes } = launchesIn(t, { env: { PATH: `${open}:${nodeFolder()}` } });
   await assert.rejects(
-    h.runHook("terminal.create.before", { request: terminal() }),
+    run("terminal.create.before", terminal()),
     (error: Error) => error.message === SETUP_NOT_COMPLETE,
   );
-  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, false);
+  assert.equal((await boxes.answer()).starter, false);
 });
 
 test("LW3: in built-in mode Git's entries are numbered from 0, as the box does not have the daemon's own", async (t) => {
-  const { h } = builtIn(t, { env: { GIT_CONFIG_COUNT: "1" }, settings: { gitUrls: ["https://postman-echo.com/"] } });
-  const out = await h.runHook("terminal.create.before", { request: terminal() });
+  const { run } = launchesIn(t, {
+    env: { GIT_CONFIG_COUNT: "1" },
+    settings: { gitUrls: ["https://postman-echo.com/"] },
+  });
+  const out = await run("terminal.create.before", terminal());
   assert.equal(out.env.GIT_CONFIG_COUNT, "3");
   assert.equal(out.env.GIT_CONFIG_KEY_0, "http.https://postman-echo.com/.proxy");
   for (const name of ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_2"])
@@ -838,10 +1008,10 @@ test("LW3: without Podman on the PATH, or with a Podman that runs as root or is 
     ["Podman as root", { ...BUILT_IN_ENV, ...info(false, "5.4.2") }],
     ["Podman 4.1.1", { ...BUILT_IN_ENV, ...info(true, "4.1.1") }],
   ] as const) {
-    const { h: refused, logs } = start(t, env);
+    const { run, boxes, logs, sessions } = launchesIn(t, { env });
     for (const [hook, request] of STARTS) {
       await assert.rejects(
-        refused.runHook(hook, { request: structuredClone(request) }),
+        run(hook, request),
         (error: Error) => error.message === SETUP_NOT_COMPLETE,
         `${what}: ${label(hook, request)}`,
       );
@@ -850,10 +1020,9 @@ test("LW3: without Podman on the PATH, or with a Podman that runs as root or is 
         `${what}: ${logs.join(" | ")}`,
       );
     }
-    assert.deepEqual(mock.sessions, [], `${what}: no session for a start that never comes`);
+    assert.deepEqual(sessions, [], `${what}: no session for a start that never comes`);
     // Without Podman the tab shows no starter line either.
-    if (what === "no Podman")
-      assert.equal(boxesRpc.output.parse(await refused.rpc("agentbox.boxes", {})).starter, false);
+    if (what === "no Podman") assert.equal((await boxes.answer()).starter, false);
   }
 });
 
@@ -896,6 +1065,7 @@ test("LW3: in built-in mode the setup tab shows the Podman, image and Git lines,
 });
 
 test("LW2: with block on failure the setup tab says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses", async (t) => {
+  // Through the plugin: its connection to Infisical (here one that fails) decides both the tab's line and the start.
   const { h: unset } = builtIn(t, { settings: { infisicalUrl: "", onFailure: "block" } });
   const infisical = (await setupAnswer(unset)).find((l) => l.check === "infisical");
   assert.deepEqual([infisical?.reason, infisical?.closes], ["infisicalNotSetUp", false]);
@@ -919,6 +1089,7 @@ test("LW3: in built-in mode the setup tab reads Podman and the image anew at eac
 });
 
 test("LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for it", async (t) => {
+  // Through the plugin: the plugin's own check of the Infisical URL decides both the tab's lines and the start.
   const { h } = builtIn(t, {
     settings: { infisicalUrl: "http://infisical.example.com", proxyUrl: "", onFailure: "block" },
   });
