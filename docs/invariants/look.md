@@ -237,22 +237,26 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
 
 ### L10
 
-The plugin's text follows Paseo's Interface size (Settings > Appearance), as Paseo's own does: one type scale
-(`typeScale` in `client/type-scale.ts`) reads Paseo's base text size from the theme (`theme.fontSize.base`, which Paseo
-before 0.21 does not give), keeps it within Paseo's range (10 to 21) and scales by it over 14: small 12/18, a row's
-quiet text 13, base 14/20, a tab's title 24/30, a tile's number 28/32, and `px` of any other size, each rounded as Paseo
-rounds its own (`Math.round(X * base / 14)`), so small and base are exactly Paseo's own `sm` and `base`.
-Without sizes, or with a base that is no positive number, every size is the one at 14.
+The plugin's text is drawn in Paseo's own sizes and follows Paseo's Interface size (Settings > Appearance), as Paseo's
+own does: one type scale (`typeScale` in `client/type-scale.ts`) reads Paseo's sizes from the theme (`theme.fontSize`,
+which Paseo before 0.21 does not give): small text is Paseo's `sm` (12 at 14), a row's text `base` (14), a tab's title
+and a tile's number `4xl` (26, Paseo's own titles), a command to copy `code` (12, which follows Paseo's Code size).
+Its base, kept within Paseo's range (10 to 21), scales the rest by it over 14, each rounded as Paseo rounds its own
+(`Math.round(X * base / 14)`): the line heights (small 18, base 20, title and number 32), which Paseo hands plugins
+not, the letter of an account's mark (10, sized to its mark as Paseo sizes a project icon's letter), and `px` of any
+other size. A size Paseo does not give, or gives as no positive number, is Paseo's default at that base; a size
+beyond Paseo's range of it is kept at its end. Without sizes every size is the one at 14.
 Every `fontSize` and `lineHeight` in `client/` comes from the scale, never a number or one of the old fixed sizes
 (`SMALL`, `BASE`, `TITLE`, `NUMBER` and their line heights, gone from `client/visuals.tsx`); a number stands only as the
-one argument of the scale's `px`.
+one argument of the scale's `px`, and a `fontSize` never holds `px`: a text size is one of Paseo's, named by the scale.
 The pieces and screens read the scale from the theme they are given, so they redraw at a new size.
 Screens never reach the scale (the import allowlist, L12, refuses `client/type-scale.ts`, react-native's `Text` and
 Paseo's `TextInput` to them): they draw text and text fields through the blocks in `client/words.tsx`. `Words` names a
-size and a line of the scale (`size="small" line="small"`; a row's quiet line under its title is `smallPlus`, 19 at
-scale 1; without `line` no line height, as before), `Field` and `SearchField` take their text size and height from the
+size and a line of the scale (`size="small" line="small"`; without `line` no line height, as before; `size="code"` in
+the code font, L24), `Field` and `SearchField` take their text size and height from the
 scale, and `grow` hands a screen and its layouts only the sizes that grow with text (`px` and the factor), not the text
-sizes. Their style types refuse a `fontSize`, a `lineHeight` and a field's `height`, `minHeight` or `maxHeight`, so the
+sizes. Their style types refuse a `fontSize`, a `lineHeight` (and `Words`' the keys of L24) and a field's `height`,
+`minHeight` or `maxHeight`, so the
 type checker refuses a size written by hand in a screen in every form; a key set to undefined, which these types let
 through, changes nothing, as the block's own keys stand over the caller's style. The two pattern checks stay: a screen
 can still hold a field in a view or a Pressable of its own height (an animated text is refused to it, as `Animated` is
@@ -265,11 +269,13 @@ hairlines and card radii stay.
 
 **Test:**
 
-- In `test/type-scale.test.ts`: "L10: without Paseo's sizes, or with sizes it cannot read, every size is today's", "L10:
-  at Paseo's default Interface size on the web (base 14) every size is today's", "L10: for every Interface size Paseo
-  offers (base 10 to 21), every size is Paseo's own rounding of today's", "L10: an Interface size outside Paseo's range
-  clamps to its end", "L10: at every Interface size Paseo offers, a text's named size and line are the scale's, and a
-  text without a line has no line height", "L10: at every Interface size Paseo offers, a text field's height and the
+- In `test/type-scale.test.ts`: "L10: without Paseo's sizes, or with sizes it cannot read, every size is Paseo's default
+  on the web", "L10: at Paseo's default Interface size on the web (base 14) every text size is Paseo's own: sm, base,
+  4xl, code", "L10: for every Interface size Paseo offers (base 10 to 21), every text size is Paseo's own and every other
+  size Paseo's rounding of its default", "L10: the scale reads each of Paseo's sizes: a Code size of its own is taken,
+  one size it cannot read is its default at the base", "L10: an Interface size outside Paseo's range clamps to its end,
+  and so does each of Paseo's sizes", "L10: at every Interface size Paseo offers, a text's named size and line are the
+  scale's, a text without a line has no line height, and code is in the code font", "L10: at every Interface size Paseo offers, a text field's height and the
   search field's grow with its text, at the scale's base size", "L10: a text field's style keeps the scale's text size
   and height and the block's border over its caller's style, also where that style sets them to undefined"
 - in `test/import-allowlist.test.ts`: "L10: in a screen, the allowlist or the type checker refuses each form of the L10
@@ -380,7 +386,10 @@ none is drawn once per item of a list, no card holds two, and a function that dr
 counts as a main one in the card it is drawn in (so it is never drawn per item, twice in one card, or beside another
 main one). A text link is no button: the one text link is `OutsideLink`, only for what opens outside Paseo (a box's
 preview), and no `Text` takes a press. No `Pressable` outside `client/visuals.tsx` takes the role *button* or
-*switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`. Three whole rows and chips that
+*switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`. Where a whole settings row fits (a label, a hint
+and the button), the button is Paseo's own `SettingsAction` in Paseo's `SettingsCard` (Overview, Agent Vault, Claude
+accounts); `Button` stands where none fits (a card's head, a More line, a summary line, a dialog), since Paseo hands
+plugins no bare button. Three whole rows and chips that
 open what they name are named and keep the button role for a screen reader: a project's row in Connections' lists by
 account and by service (`PickLine`), a project's chip on a map card (`MapCardView`) and a thread's row
 (`ThreadItem`). Every
@@ -407,7 +416,10 @@ Paseo's, so a label at a large Interface size still fits.
 A choice among a few is drawn by a block, never by a screen: a tile of which one is chosen is a `SelectTile` (chosen:
 Paseo's accent as its edge over a light tint of it; the edge moved toward the text colour only where the accent does
 not stand out from the card at 3:1), a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
-pill on the grey track). Their colours come from `selectionColors` and `segmentTrack` (`client/colors.ts`), their
+pill on the grey track). A choice in a whole settings row is Paseo's own `SettingsSelect` (the Connections sheet,
+Messages, Claude accounts); `Segments` stands only in a tab's head line beside its title, where no settings row fits,
+since Paseo hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
+(`client/colors.ts`), their
 words read at 4.5:1. No `Pressable` outside `client/visuals.tsx` takes the theme's text colour or accent as its fill or
 edge, however the colour is reached (read with the type checker, as the card line check of L7).
 
@@ -550,3 +562,21 @@ named and left out.
 - In `test/look.test.ts`: "L23: the edge check finds an edge in a state's colour, however the colour is reached, and
   lets a fill and the card line pass", "L23: no card of the client has an edge in a state's colour: AttentionCard takes
   no tone, colour stands only in pills"
+
+### L24
+
+A text's look beside its size (its weight, its font, capitals, an underline) is set by the building blocks alone
+(`client/visuals.tsx`, `client/words.tsx`), never by a screen: a screen names a weight to `Words` by Paseo's names
+(`weight="semibold"`, `WEIGHTS` in `client/type-scale.ts`: `normal`, `semibold` for a row's name and a section's title,
+`bold` for a big number), `caps` for a column's title, and `size="code"` for a command to copy, in Paseo's code font
+(`codeFont`: Paseo's list of monospaced fonts on the web, Menlo on iOS, `monospace` on Android). Paseo hands plugins
+neither its weights nor its fonts (`theme.fontWeight`, `theme.fontFamily`), so these stand once in
+`client/type-scale.ts`, as Paseo's. `Words`' style type refuses `fontWeight`, `fontFamily`, `letterSpacing` and
+`textTransform`; in the building blocks a weight is one of `WEIGHTS` and a font the code font of `textOf`, never a
+literal of their own.
+
+**Test:**
+
+- In `test/look.test.ts`: "L24: the text look check finds a weight, a font or another look of a text set by hand,
+  however it is written", "L24: no screen sets a text's weight, font or look of its own: only the building blocks do,
+  from Paseo's names"

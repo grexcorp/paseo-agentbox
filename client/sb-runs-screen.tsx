@@ -356,7 +356,8 @@ function RunLine({ row, theme, refs, locked, write, openConnections }: Shared & 
             theme={theme}
             size="base"
             numberOfLines={1}
-            style={{ color: theme.colors.foreground, fontWeight: "600" }}
+            weight="semibold"
+            style={{ color: theme.colors.foreground }}
           >
             {row.name}
           </Words>
@@ -438,17 +439,13 @@ function LookLine({
             theme={theme}
             size="base"
             numberOfLines={1}
-            style={{ color: theme.colors.foreground, fontWeight: "600" }}
+            weight="semibold"
+            style={{ color: theme.colors.foreground }}
           >
             {look.title}
           </Words>
           {look.hint !== null ? <HintLine project={look.project} hint={look.hint} refs={refs} theme={theme} /> : null}
-          <Words
-            theme={theme}
-            size="smallPlus"
-            line="smallPlus"
-            style={{ marginTop: 4, color: theme.colors.foreground }}
-          >
+          <Words theme={theme} size="small" line="small" style={{ marginTop: 4, color: theme.colors.foreground }}>
             {look.text}
           </Words>
           {silent !== null ? (
@@ -525,13 +522,7 @@ function Sentence({ theme }: { theme: PluginTheme }) {
         paddingVertical: 8,
       }}
     >
-      <Words
-        theme={theme}
-        size="small"
-        line="small"
-        selectable
-        style={{ color: theme.colors.foreground, fontFamily: "monospace" }}
-      >
+      <Words theme={theme} size="code" line="small" selectable style={{ color: theme.colors.foreground }}>
         {RUNS_TEXTS.sentence}
       </Words>
     </View>

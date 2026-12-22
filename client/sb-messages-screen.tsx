@@ -267,7 +267,8 @@ function LineRow({
             theme={theme}
             size="base"
             line="base"
-            style={{ flexShrink: 1, color: theme.colors.foreground, fontWeight: "600" }}
+            weight="semibold"
+            style={{ flexShrink: 1, color: theme.colors.foreground }}
           >
             {label}
           </Words>

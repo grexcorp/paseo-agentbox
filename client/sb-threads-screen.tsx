@@ -249,7 +249,8 @@ function ThreadItem({
           size="base"
           line="base"
           numberOfLines={1}
-          style={{ color: theme.colors.foreground, fontWeight: "600" }}
+          weight="semibold"
+          style={{ color: theme.colors.foreground }}
         >
           {line.title}
         </Words>

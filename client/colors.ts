@@ -290,8 +290,15 @@ export function switchColors(on: boolean, colors: Colors): { track: string; thum
     return { track: main.fill, thumb: main.text, shadow: THUMB_SHADOW };
   }
   const track = mix(opaque(colors.surface2, ground(colors)), colors.foreground, 0.18);
-  return { track, thumb: "#ffffff", shadow: THUMB_SHADOW };
+  return { track, thumb: THUMB_OFF, shadow: THUMB_SHADOW };
 }
+
+/*
+ * Own colours (T4): Paseo draws its switch's thumb white, off, in every theme, with a shadow under it, and hands
+ * plugins neither colour; so they stand here, once, as Paseo's.
+ */
+/** The thumb of a switch that is off, as Paseo's: white in every theme. */
+const THUMB_OFF = "#ffffff";
 
 /** The shadow under a switch's thumb, as Paseo's (`styles.thumb` in Paseo's `switch.tsx`). */
 const THUMB_SHADOW = "0px 1px 2px rgba(0, 0, 0, 0.25)";
@@ -394,17 +401,26 @@ export function cardLineColor(colors: Colors, lines: CardLines): string {
  * the same colour in every list. Light themes get deeper colours with a white letter, dark themes
  * lighter ones with a dark letter. The account's name is always written beside its mark, so colour
  * is never the only signal.
+ * Own colours (T4): Paseo's theme has one accent and three status colours, and a status colour on a mark would say a
+ * state it does not have; Paseo hands plugins no palette to tell six things apart (its project icons' colours are its
+ * own). So the six colours and their letters stand here, once, each letter reading at 4.5:1 on its mark.
  */
 const MARKS = {
   light: ["#2f6fde", "#c2410c", "#7c3aed", "#0f766e", "#be185d", "#4d7c0f"],
   dark: ["#6ea0ff", "#f0a45a", "#b192ff", "#4fd1c5", "#f472b6", "#a3e635"],
 };
 
+/** The letter on a mark: white on the deep colours of a light theme, near black on the light ones of a dark theme. */
+const MARK_LETTERS = { light: "#ffffff", dark: "#111111" } as const;
+
 /** The fill and letter colour of the mark in `slot` (a position in the account list; the palette repeats). */
 export function markColors(slot: number, colors: Colors): { fill: string; text: string } {
   const dark = darkTheme(colors);
   const list = dark ? MARKS.dark : MARKS.light;
-  return { fill: list[((slot % list.length) + list.length) % list.length]!, text: dark ? "#111111" : "#ffffff" };
+  return {
+    fill: list[((slot % list.length) + list.length) % list.length]!,
+    text: MARK_LETTERS[dark ? "dark" : "light"],
+  };
 }
 
 /** An account's strong line on the Connections map: the fill of its mark (`markColors`). */

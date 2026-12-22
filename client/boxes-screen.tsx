@@ -522,7 +522,8 @@ function Row({
             <Words
               theme={theme}
               size="base"
-              style={{ flexShrink: 1, color: theme.colors.foreground, fontWeight: "600" }}
+              weight="semibold"
+              style={{ flexShrink: 1, color: theme.colors.foreground }}
             >
               {row.title}
             </Words>

@@ -1347,7 +1347,7 @@ function unreadableTileCheck(screen: string): void {
   const value = holding(tile, "Words", ["{tile.value}"]);
   assert.deepEqual(
     value.map((t) => [styleOf(t.values.get("style")).get("color"), t.attributes.get("size"), t.attributes.get("line")]),
-    [["unreadable ? words.quiet : words.text", 'unreadable ? "smallPlus" : "number"', '"number"']],
+    [["unreadable ? words.quiet : words.text", 'unreadable ? "small" : "number"', '"number"']],
   );
 }
 
@@ -2308,9 +2308,9 @@ test("each kind of row is drawn by its own line, which takes that kind alone: a 
       t.attributes.get("numberOfLines"),
       t.attributes.get("size"),
       t.attributes.get("line"),
-      objectOf(t.values.get("style")).get("fontWeight"),
+      t.attributes.get("weight"),
     ]),
-    [["1", '"base"', undefined, '"600"']],
+    [["1", '"base"', undefined, '"semibold"']],
   );
   assert.ok(jsxIn(route).some((e) => e.attributes.get("accessibilityLabel") === "row.title"));
 });
