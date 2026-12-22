@@ -32,6 +32,7 @@ import { logLine, outside } from "../server/log-text";
 import { VaultUnavailableError, type Granted, type LiveSession, type SessionManager } from "../server/sessions";
 import { SetupChecklist } from "../server/setup-checklist";
 import type { PaseoCalls } from "../server/stop";
+import type { ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema } from "../shared/settings";
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
@@ -42,7 +43,6 @@ import {
   boundChecked,
   builtInEnv,
   netGuardFixture,
-  settle,
   until,
 } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
@@ -109,8 +109,9 @@ function start(
   settings: Record<string, unknown> = {},
   other?: { order: "first" | "last"; wrap: readonly string[] | null },
   netGuard = true,
+  claude: Partial<ClaudeSettings> = {},
 ) {
-  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings });
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["test-b"], ...settings }, claude);
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   if (other?.order === "first") otherPlugin(h, other.wrap);
   const logs: string[] = [];
@@ -388,6 +389,7 @@ function builtIn(
     settings = {},
     other,
     netGuard = true,
+    claude = {},
   }: {
     box?: boolean;
     env?: NodeJS.ProcessEnv;
@@ -395,9 +397,11 @@ function builtIn(
     other?: Parameters<typeof start>[3];
     /** Box mode's network guard on the host (`netGuardFixture`); on unless a test takes it away. */
     netGuard?: boolean;
+    /** The Claude accounts settings the plugin starts with. */
+    claude?: Partial<ClaudeSettings>;
   } = {},
 ) {
-  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other, netGuard);
+  const started = start(t, { ...BUILT_IN_ENV, ...env }, settings, other, netGuard, claude);
   started.h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: PROJECT }));
   const data = join(started.h.dir, "data");
   if (box) {
@@ -632,9 +636,7 @@ const HOST_CLAUDE = {
 };
 
 test("OS8: a Claude agent with an account in a built-in box gets its account's gateway route and the placeholder token", async (t) => {
-  const { h } = builtIn(t);
-  h.setClaudeSettings(CLAUDE);
-  await settle();
+  const { h } = builtIn(t, { claude: CLAUDE });
   const out = await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
   const inBox = boxed(out);
   assert.equal(inBox.CLAUDE_GATEWAY_ACCOUNT, "work");
@@ -649,9 +651,7 @@ test("OS8: without an account or a valid gateway address a start in a built-in b
     { ...CLAUDE, gatewayUrl: "" },
     { ...CLAUDE, gatewayUrl: "https://gateway.example/no-account" },
   ]) {
-    const { h } = builtIn(t);
-    h.setClaudeSettings(settings);
-    await settle();
+    const { h } = builtIn(t, { claude: settings });
     const out = await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
     const inBox = boxed(out);
     assert.equal(inBox.CLAUDE_GATEWAY_ACCOUNT, settings.activeAccount || undefined);
@@ -663,18 +663,22 @@ test("OS8: a route or token to Claude in the daemon's or the request's variables
   // The request's own even look like the plugin's: an account's name and the placeholder.
   const given = { ...HOST_CLAUDE, ANTHROPIC_AUTH_TOKEN: "placeholder", CLAUDE_GATEWAY_ACCOUNT: "other" };
   for (const activeAccount of ["work", ""]) {
-    const { h } = builtIn(t, { env: HOST_CLAUDE });
-    h.setClaudeSettings({ ...CLAUDE, activeAccount });
-    await settle();
+    const { h } = builtIn(t, { env: HOST_CLAUDE, claude: { ...CLAUDE, activeAccount } });
     for (const env of [{}, HOST_CLAUDE, given])
       for (const [hook, start] of STARTS) {
         const request: Record<string, unknown> =
           hook === "agent.open.before" ? { ...start, provider: "claude", env } : { ...start, env };
         const inBox = boxed(await h.runHook(hook, { request }));
         const where = `${label(hook, request)} account "${activeAccount}" ${JSON.stringify(env)}`;
-        const routed = activeAccount !== "" && request.workspaceId === "ws-a" && request.purpose === "interactive";
+        // An agent without a workspace gets the active account too; one in a workspace Paseo does not know gets none.
+        const routed =
+          activeAccount !== "" && request.workspaceId !== "ws-unknown" && request.purpose === "interactive";
         const expected = routed ? ["http://127.0.0.1:9/account/work", "placeholder", undefined] : [];
-        CLAUDE_ROUTE.forEach((name, i) => assert.equal(inBox[name], expected[i], `${name}: ${where}`));
+        CLAUDE_ROUTE.forEach((name, i) => {
+          assert.equal(inBox[name], expected[i], `${name}: ${where}`);
+          // A name without a value of the start's own would take the daemon's in the starter.
+          assert.equal(name in inBox, expected[i] !== undefined, `${name} named: ${where}`);
+        });
       }
   }
 });

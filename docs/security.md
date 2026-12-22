@@ -32,8 +32,8 @@ variable itself. Separate accounts at the gateway, not in the plugin.
 For an agent with an account in a built-in box the plugin also sets the account's gateway route
 (`ANTHROPIC_BASE_URL`) and the text `placeholder` as the token (`ANTHROPIC_AUTH_TOKEN`), so the gateway address in the
 settings decides where the Claude requests of those agents go, with all they hold of the project. Whoever can change
-the plugin's settings (every connected app) can change it. No token is part of it: a Claude token, key or address in
-the variables of the daemon, a provider or another plugin never goes into the box (invariant OS8).
+the plugin's settings (every connected app) can change it, and so can another plugin whose hook runs after this one.
+No Claude token goes into the box; what is kept out stands at invariant OS8.
 
 ## Box overview and actions
 

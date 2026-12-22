@@ -685,16 +685,19 @@ test("OS8: Claude's route and token are named only together, with an account and
   assert.deepEqual(claude({ [ACCOUNT_ENV]: "work", ANTHROPIC_API_KEY: "placeholder" }), []);
 });
 
-test("OS8: the starter passes a named Claude token only when its value is the placeholder", () => {
+test("OS8: the starter passes a named Claude route and token only while the token is the placeholder", () => {
   const b = box();
-  const marker = join(b.dir, "claude-token");
-  const script = `printf '%s' "\${ANTHROPIC_AUTH_TOKEN-none}" > '${marker}'`;
-  for (const [value, passed] of [
-    [SECRET, "none"],
-    ["placeholder", "placeholder"],
+  const marker = join(b.dir, "claude-route");
+  const script = `printf '%s|%s' "\${ANTHROPIC_BASE_URL-none}" "\${ANTHROPIC_AUTH_TOKEN-none}" > '${marker}'`;
+  const url = "https://gateway.example/account/work";
+  b.env.ANTHROPIC_BASE_URL = url;
+  for (const [token, passed] of [
+    [SECRET, "none|none"],
+    ["placeholder", `${url}|placeholder`],
   ] as const) {
-    b.env.ANTHROPIC_AUTH_TOKEN = value;
-    const out = run(b, argv(b, ["sh", "-c", script], { env: ["ANTHROPIC_AUTH_TOKEN"] }));
+    b.env.ANTHROPIC_AUTH_TOKEN = token;
+    const env = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"];
+    const out = run(b, argv(b, ["sh", "-c", script], { env }));
     assert.equal(out.status, 0, out.stderr);
     assert.equal(readFileSync(marker, "utf8"), passed);
   }

@@ -126,7 +126,7 @@ export function neutralStartFiles(given: { home: string; node: string; podman: s
   ];
 }
 
-/** Where Claude Code sends its requests, and the token it sends there; in a box only as `withClaudeRoute` sets them. */
+/** Where Claude Code sends its requests, and the token it sends there; `withClaudeRoute` sets them for a box. */
 const CLAUDE_URL_ENV = "ANTHROPIC_BASE_URL";
 const CLAUDE_TOKEN_ENV = "ANTHROPIC_AUTH_TOKEN";
 
@@ -141,8 +141,8 @@ export function withClaudeRoute(env: Readonly<Record<string, string>>, route: st
 
 /**
  * The variables a start in a built-in box gets by name, when the request's environment has them: what `grant` sets
- * (server/env.ts), the account name for the gateway (checked) with
- * its route and the placeholder token (`withClaudeRoute`), and Git's numbered entries up to `GIT_CONFIG_COUNT`.
+ * (server/env.ts), the account name for the gateway (checked) with its route and the placeholder token
+ * (`withClaudeRoute`), and Git's numbered entries up to `GIT_CONFIG_COUNT`.
  * Never one of the daemon's own (PATH, HOME, PASEO_HOME, …): the box has its own.
  */
 export const WRAP_ENV = Object.freeze([
@@ -304,6 +304,7 @@ ${LOCK_READER_SOURCE}
 ${NET_GUARD_READER_SOURCE}
 const BOX_USER = ${JSON.stringify(BOX_USER)};
 const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
+const CLAUDE_URL_ENV = ${JSON.stringify(CLAUDE_URL_ENV)};
 const CLAUDE_TOKEN_ENV = ${JSON.stringify(CLAUDE_TOKEN_ENV)};
 const TOKEN_PLACEHOLDER = ${JSON.stringify(TOKEN_PLACEHOLDER)};
 const BOX_MODE_ENV = ${JSON.stringify(BOX_MODE_PODMAN_ENV)};
@@ -389,8 +390,12 @@ for (const name of [...PODMAN_ENV, ...(options.containerHost ? BOX_MODE_ENV : []
 /** The session's: Podman's, and the named variables, which \`--env=NAME\` takes from it into the box. */
 const sessionEnv = { ...podmanEnv };
 for (const name of options.env) if (process.env[name] !== undefined) sessionEnv[name] = process.env[name];
-// Another plugin may change the variables after the wrap is made: no Claude token but the placeholder goes in.
-if (sessionEnv[CLAUDE_TOKEN_ENV] !== TOKEN_PLACEHOLDER) delete sessionEnv[CLAUDE_TOKEN_ENV];
+// Another plugin may change the variables after the wrap is made: no Claude token but the placeholder goes in,
+// and no route without it.
+if (sessionEnv[CLAUDE_TOKEN_ENV] !== TOKEN_PLACEHOLDER) {
+  delete sessionEnv[CLAUDE_URL_ENV];
+  delete sessionEnv[CLAUDE_TOKEN_ENV];
+}
 // A named TZ the daemon does not set: the host's zone, as Node reads it from /etc/localtime.
 if (options.env.includes("TZ") && sessionEnv.TZ === undefined) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

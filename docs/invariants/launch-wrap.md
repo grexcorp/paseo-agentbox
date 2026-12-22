@@ -286,7 +286,8 @@ Paseo lets no later handler change a wrap).
 The badge is named only while the daemon's environment holds none, so a box never gets the daemon's.
 The starter passes a named variable only when its own environment holds it, and a named `TZ` it lacks as the host's
 zone (Node's, from `/etc/localtime`).
-An account name the account name rule refuses fails the open. Claude's route and token: invariant OS8.
+An account name the account name rule refuses fails the open.
+Claude's route and token: invariant OS8.
 
 **Test:**
 
@@ -322,12 +323,15 @@ and from the mark's: past it the start is refused. A signal or a lost parent whi
 ### OS8
 
 No Claude token or key but the fixed placeholder (`TOKEN_PLACEHOLDER`, the one the usage check sends) goes into a
-built-in box. An agent that gets an account there gets `ANTHROPIC_BASE_URL`, the account's gateway route
-(`gatewayRoute`: the check's address without `/v1/messages`), and `ANTHROPIC_AUTH_TOKEN` with the placeholder, both or
-neither: neither without an account or without a valid gateway address. `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and
-`ANTHROPIC_API_KEY` in the daemon's variables or the request's never reach the box, with an account or without
-(`withClaudeRoute` in `server/own-starter.ts`); the starter drops a named `ANTHROPIC_AUTH_TOKEN` with any other value,
-should another plugin change it after the wrap is made. Outside built-in boxes only `CLAUDE_GATEWAY_ACCOUNT` is set.
+built-in box.
+An agent that gets an account there gets `ANTHROPIC_BASE_URL`, the account's gateway route (`gatewayRoute`: the check's
+address without `/v1/messages`), and `ANTHROPIC_AUTH_TOKEN` with the placeholder, both or neither: neither without an
+account or without a valid gateway address.
+`ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` in the daemon's variables or the request's never
+reach the box, with an account or without (`withClaudeRoute` in `server/own-starter.ts`).
+Another plugin's hook may still change the values after the wrap is made: the starter drops both when the token is not
+the placeholder, and an address changed alone goes in.
+Outside built-in boxes only `CLAUDE_GATEWAY_ACCOUNT` is set.
 
 **Test:**
 
@@ -336,5 +340,5 @@ should another plugin change it after the wrap is made. Outside built-in boxes o
   route or token to Claude in the daemon's or the request's variables reaches no built-in box, with an account or
   without", "OS8: outside the built-in boxes an agent with an account gets the account's name only, its other variables
   as they were" (`test/launch-wrap.test.ts`), "OS8: Claude's route and token are named only together, with an account
-  and the placeholder, never another token", "OS8: the starter passes a named Claude token only when its value is the
-  placeholder" (`test/own-starter.test.ts`)
+  and the placeholder, never another token", "OS8: the starter passes a named Claude route and token only
+  while the token is the placeholder" (`test/own-starter.test.ts`)

@@ -75,9 +75,8 @@ Without an account, or without a valid gateway address, neither is set, and Clau
 - **No variables of the host.** `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` of the daemon or of
   a provider's `env` in Paseo's `config.json` never reach the box. Nor does anything else of that `env`: the plugin
   cannot tell it from the daemon's own variables and passes only its fixed list of names.
-- **A gateway on the same host is not reachable from a box:** the box reaches neither the host's loopback nor, in box
-  mode with its [network guard](setup.md#box-mode-the-network-guard), the host's other addresses. Run the gateway on
-  another machine.
+- **A gateway on the same host:** a box never reaches one on the host's loopback, and in box mode with its network guard
+  none on the host at all ([Limits](limits.md#inside-a-built-in-box)). Run the gateway on another machine.
 - **With *Also set as general proxy* on**, Claude's requests to the gateway go through that proxy too, so it has to let
   them through.
 
