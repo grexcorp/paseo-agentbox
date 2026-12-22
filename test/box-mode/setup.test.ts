@@ -81,6 +81,25 @@ async function startDiagnosis(client: Awaited<ReturnType<typeof answering>>): Pr
   return `${unguardLogs(host)} || plugins: ${plugins} || unguard log: ${logs} || config: ${configPart} || journal: ${lines}`;
 }
 
+/**
+ * How the old unit ended, in one line (B147): its result and main process's exit as systemd saw them, its last journal
+ * lines, and the end of the old daemon's daemon.log as `on` copied it into its state folder right after the stop.
+ */
+function oldUnitDiagnosis(): string {
+  const show = systemctl("show", OLD_UNIT, "-p", "Result,ExecMainCode,ExecMainStatus").stdout.trim();
+  const journal = spawnSync(
+    "journalctl",
+    ["--user", `--unit=${OLD_UNIT}`, "--no-pager", "--output=cat", "--lines=15"],
+    {
+      encoding: "utf8",
+    },
+  );
+  const log = join(user, ".local", "lib", "paseo-box", "state", "home", "daemon.log");
+  const tail = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(-25) : ["no daemon.log"];
+  const line = (lines: string[]) => lines.map((l) => l.slice(0, 300)).join(" | ");
+  return `old unit: ${show.replace(/\n/g, " ")} || journal: ${line(`${journal.stdout}${journal.stderr}`.split("\n"))} || daemon.log: ${line(tail)}`;
+}
+
 /** Runs `script` with sh as the boxes' user, in the daemon's user namespace: its output. */
 const asBox = (script: string, ...args: string[]) =>
   sh("podman", [
@@ -164,7 +183,7 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
 
   const on = setup(onArgs());
   assert.equal(on.status, 0, on.out);
-  assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "inactive");
+  assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "inactive", oldUnitDiagnosis());
   assert.deepEqual(
     workers.filter((pid) => existsSync(`/proc/${pid}`)),
     [],
