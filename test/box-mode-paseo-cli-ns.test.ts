@@ -86,7 +86,7 @@ test("paseo-cli-ns.sh: starts paseo as the owner of PASEO_HOME, no new privilege
   const { PWD: _pwd, SHLVL: _shlvl, _: _last, ...rest } = env;
   // HOME is fixed: without it Paseo's CLI needs a passwd entry for the box's uid (B159).
   assert.deepEqual(rest, {
-    HOME: "/",
+    HOME: "/nonexistent",
     PASEO_HOME: s.home,
     PATH: `${join(s.dir, "node-bin")}:/usr/bin:/bin`,
     TERM: "xterm-256color",

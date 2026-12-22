@@ -344,7 +344,7 @@ test("PC2: a run starts paseo from the PATH with exactly the builder's argv, no 
   assert.deepEqual(runs(home).at(-1), ["schedule", "ls", "--json"]);
 });
 
-test("PC2: in box mode, also one the plugin refuses, the CLI gets HOME=/ instead of the daemon's, so it needs no passwd entry and its node searches no module folder in PASEO_HOME", async () => {
+test("PC2: in box mode, also one the plugin refuses, the CLI gets HOME=/nonexistent instead of the daemon's, so it needs no passwd entry and its node searches no module folder in PASEO_HOME", async () => {
   const boxMode = { BOX_MODE_GIT_ROOTS: "/srv/projects", AGENTBOX_BOX_HOMES: "/srv/box-homes" };
   for (const profile of [hostProfile(boxMode), hostProfile({ BOX_MODE_GIT_ROOTS: "" })]) {
     const { home, env } = host("echo");
@@ -365,9 +365,9 @@ test("PC2: in box mode, also one the plugin refuses, the CLI gets HOME=/ instead
       [],
       profile.kind,
     );
-    assert.deepEqual(seen.env, { PATH: env.PATH, HOME: "/", PASEO_HOME: home }, profile.kind);
+    assert.deepEqual(seen.env, { PATH: env.PATH, HOME: "/nonexistent", PASEO_HOME: home }, profile.kind);
     // Fixed, never the daemon's: also where the daemon has none.
-    assert.equal(paseoCliEnv({ PATH: "/bin" }, profile).HOME, "/", profile.kind);
+    assert.equal(paseoCliEnv({ PATH: "/bin" }, profile).HOME, "/nonexistent", profile.kind);
   }
 });
 

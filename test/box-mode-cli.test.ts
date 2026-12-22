@@ -107,7 +107,7 @@ test("paseo cli: paseo runs as the owner of PASEO_HOME, with no new privileges a
   assert.equal(r.setpriv, `--reuid ${owner.uid}\n--regid ${owner.gid}\n--clear-groups\n--no-new-privs\n`);
 });
 
-test("paseo cli: paseo gets PASEO_HOME, PATH, HOME=/ and the terminal's variables, no other variable of the caller", () => {
+test("paseo cli: paseo gets PASEO_HOME, PATH, HOME=/nonexistent and the terminal's variables, no other variable of the caller", () => {
   const m = machine();
   const r = run(m, ["ls"], {
     PASEO_HOME: m.home,
@@ -118,7 +118,7 @@ test("paseo cli: paseo gets PASEO_HOME, PATH, HOME=/ and the terminal's variable
   });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.saw?.env, {
-    HOME: "/",
+    HOME: "/nonexistent",
     PASEO_HOME: m.home,
     PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
     TERM: "xterm-256color",
