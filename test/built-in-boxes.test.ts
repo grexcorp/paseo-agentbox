@@ -1743,6 +1743,21 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   assert.deepEqual(w.podmanHosts(), Array(4).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
+test("B157 box mode: Delete Box with data of a box made outside box mode is done, and leaves its old home in the plugin's data folder", async () => {
+  const w = world(undefined, undefined, true);
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  // Its home outside box mode, which the move into box mode leaves where it was.
+  const old = join(w.dataDir, "boxes", "web", "home");
+  mkdirSync(old);
+  writeFileSync(join(old, "login.json"), "kept\n");
+  const job = await w.act({ action: "rm", name: "web", data: true });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.ok(!existsSync(w.boxHome("web")));
+  assert.ok(!existsSync(w.record("web")));
+  assert.equal(readFileSync(join(old, "login.json"), "utf8"), "kept\n");
+});
+
 test("B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder with nothing run", async () => {
   const w = world(undefined, undefined, true);
   const outsideRoots = join(w.root, "elsewhere", "web");

@@ -478,6 +478,30 @@ test("setup B157: on that fails before it copied PASEO_HOME changes no owner in 
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state")), false);
 });
 
+test("setup B157: a rest of the copy that does not go away keeps the old daemon from nothing: Paseo is back and the old unit runs", () => {
+  const m = machine();
+  const before = patchedTexts(m);
+  const standIns = join(m.dir, "stand-ins");
+  executable(join(standIns, "cp"), `#!/bin/sh\n/bin/cp "$@"\n[ "$1" != -a ]\n`);
+  // Fails on the rest once it is there, not on the look for one before the copy.
+  executable(
+    join(standIns, "rm"),
+    `#!/bin/sh\ncase "$*" in */home.new) [ ! -e "$3" ] || exit 1 ;; esac\nexec /bin/rm "$@"\n`,
+  );
+  const r = setup(m, onArgs(m));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^Box mode setup: putting it back failed too; run setup\.sh off\.$/m);
+  assert.ok(m.calls().includes(`systemctl --user start ${OLD_UNIT}`), m.calls().join("\n"));
+  assert.deepEqual(patchedTexts(m), before);
+});
+
+test("setup B157: a file that goes away while PASEO_HOME is measured, as in the home of a running box, does not refuse on", () => {
+  const m = machine();
+  executable(join(m.dir, "stand-ins", "du"), `#!/bin/sh\n/usr/bin/du "$@"\nexit 1\n`);
+  const r = setup(m, onArgs(m));
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test("setup B157: on and off stop the running boxes before PASEO_HOME is copied or moved, as each holds the folder it started with", () => {
   const m = machine();
   writeFileSync(join(m.dir, "boxes-running"), "aaa111\nbbb222\n");
@@ -486,7 +510,8 @@ test("setup B157: on and off stop the running boxes before PASEO_HOME is copied 
   const on = m.calls();
   assert.ok(on.includes(`podman ps -q --filter label=${BOX_LABEL}`), on.join("\n"));
   const stopped = on.indexOf("podman stop aaa111 bbb222");
-  assert.ok(at(on, `systemctl --user stop ${OLD_UNIT}`) < stopped, on.join("\n"));
+  const oldStopped = at(on, `systemctl --user stop ${OLD_UNIT}`);
+  assert.ok(oldStopped >= 0 && oldStopped < stopped, on.join("\n"));
   assert.ok(stopped < at(on, "podman unshare cp -a"), on.join("\n"));
   // A box that does not stop keeps off from nothing: it says what is left to do.
   writeFileSync(join(m.dir, "stop-fails"), "");

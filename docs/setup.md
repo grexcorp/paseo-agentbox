@@ -883,9 +883,11 @@ mode is set up already and changes nothing; after an update of the plugin, run `
 unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, never the plugin's folder, which the
 boxes' user may have changed by then.
 
-**Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Box mode does not
-use their homes (its own lie in the `--box-homes` folder): delete such a box once on the *Boxes* tab after the move,
-and the next *Create Box* makes it anew with box mode's network. After `off` its old home is back as it was, the box's
+**Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Delete each such
+box once on the *Boxes* tab after the move, before you start anything in it, and the next *Create Box* makes it anew
+with box mode's network and a new home in the `--box-homes` folder. Until then a start in it still uses its old home,
+and `off` puts what is written there aside. *Set Up Again*, which the tab may name for such a box, does not work for
+it. Deleting it, also with its chats and settings, leaves its old home in `PASEO_HOME`. After `off` its old home is back as it was, the box's
 user's. A box that still exists starts with it again; for one deleted or made anew in box mode, delete the box that is
 there without its chats and press *Create Box*, which takes the old home.
 

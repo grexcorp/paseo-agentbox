@@ -965,7 +965,9 @@ export class BuiltInBoxes {
       await data.removeTree(join(state, SESSIONS_FOLDER), () => !left.passed);
       await data.remove(join(state, JOB_FILE));
       await data.remove(join(state, CREATING_FILE), join(state, RIGHTS_FILE), join(state, ATTACHMENTS_FILE));
-      await data.removeFolder(state);
+      // In box mode the home the box had outside it may lie here still, which the move left (docs/setup.md, "Box mode:
+      // set up and back"): it stays, and its folder with it.
+      if (!this.boxMode || !(await exists(join(state, "home")))) await data.removeFolder(state);
     } catch (error) {
       return {
         kind: "failed",

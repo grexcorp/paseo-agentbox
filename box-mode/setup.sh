@@ -11,13 +11,16 @@
 # into a folder of the host user's (LIB, ~/.local/lib/paseo-box), links the CLI wrapper as `paseo` (BIN,
 # ~/.local/bin), patches Paseo (apply-patch.mjs, keeping the files as they were), writes the user units (the daemon's
 # starter, the Podman service and the updater, each on its socket in SOCKETS, ~/.local/share/paseo-box), stops the old
-# unit, changes Paseo's config and the plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and
-# starts box mode. The plugin's own starter wraps every start in its project's built-in box. Box mode runs only Claude
-# and Codex (both, or those --provider names): their commands get box mode's guard before them (no-host-start in LIB),
-# so a start Paseo makes without the plugin's hook runs in the neutral box, never on the host, and every other provider
-# is turned off in Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs again.
-# off undoes every step `on` took, as far as it got: the new units go, PASEO_HOME is the host user's again, config and
-# settings are put back, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
+# unit and the running built-in boxes, copies PASEO_HOME with every owner for `off`, changes Paseo's config and the
+# plugin's settings (setup-config.mjs), hands PASEO_HOME to the boxes' user and starts box mode. The plugin's own
+# starter wraps every start in its project's built-in box. Box mode runs only Claude and Codex (both, or those
+# --provider names): their commands get box mode's guard before them (no-host-start in LIB), so a start Paseo makes
+# without the plugin's hook runs in the neutral box, never on the host, and every other provider is turned off in
+# Paseo's config. Run again, it says so and changes nothing. A step that fails runs `off`, and the old unit runs
+# again.
+# off undoes every step `on` took, as far as it got: the new units go, the running boxes stop, the copy of PASEO_HOME
+# comes back with every owner as before (yours, and the box's user's in the homes of boxes made outside box mode),
+# config and settings with it, Paseo's files are as before the patch, the CLI link and the copies go, and the old unit
 # starts. Run again, it says so and changes nothing.
 # What it keeps between the two lies in LIB/state, the host user's. Every refusal prints one sentence on stderr and
 # exits 78.
@@ -183,8 +186,6 @@ STAT
       # In the namespace: on another file system mv copies, and only its root reads and keeps files of other owners.
       podman unshare mv -T -- "$state/home" "$home"
     fi
-    # A copy that stopped halfway holds files of other owners too.
-    [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
     if [ -d "$state/patch-backup" ]; then
       [ "$restore" = 0 ] || cp -R -- "$state/patch-backup/." "$server/dist/server/"
       rm -rf -- "$state/patch-backup" "$patched_sums"
@@ -200,6 +201,8 @@ STAT
     # The credential files setup-config.mjs copied into PASEO_HOME, in clear text, go aside with it.
     [ -z "$aside" ] || [ ! -d "$aside/box-mode-credentials" ] ||
       printf '%s\n' "$aside holds clear-text copies of the credentials ($aside/box-mode-credentials); delete it once nothing in it is needed."
+    # A copy that stopped halfway holds files of other owners. Only now, as the old daemon runs again also when this fails.
+    [ ! -d "$state/home.new" ] || podman unshare rm -rf -- "$state/home.new"
     # The copies last, also when they are the ones running: sh keeps reading this script from the file it opened.
     rm -rf -- "$state" "$lib/server" "$lib/shared" "$lib/box-mode" "$copies"
   }
@@ -515,8 +518,10 @@ STAT
     -type d ! \( -readable -a -executable \) \) -print -quit 2>/dev/null) || :
   [ -z "$unreadable" ] ||
     no "cannot copy $unreadable in PASEO_HOME with its owner: your user namespace (podman unshare) cannot read it or does not know its owner or group; its owner or root has to give it to you (chown) or take it out of PASEO_HOME"
-  size=$(podman unshare du -s -B1 -- "$home" 2>/dev/null) || no "cannot read all of PASEO_HOME $home to copy it"
+  # The old daemon and the boxes still run: a file that goes away meanwhile fails du, which names the size all the same.
+  size=$(podman unshare du -s -B1 -- "$home" 2>/dev/null) || :
   size=${size%%[!0-9]*}
+  [ -n "$size" ] || no "cannot measure PASEO_HOME $home to copy it"
   path=$lib
   while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
   free=$(df -P -B1 -- "$path" | awk 'NR == 2 { print $4 }')

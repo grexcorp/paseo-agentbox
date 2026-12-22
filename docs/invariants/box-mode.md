@@ -513,7 +513,9 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   "setup: a file in PASEO_HOME it cannot read refuses with its sentence, nothing changed", "setup: a file in PASEO_HOME
   of a user the namespace does not know refuses with its sentence, nothing changed", "setup B157: on takes a PASEO_HOME
   with the home of a box made outside box mode, also with a rest of an earlier copy, and off puts it back", "setup B157:
-  on that fails before it copied PASEO_HOME changes no owner in it, so the boxes keep their homes", "setup B157: on and
+  on that fails before it copied PASEO_HOME changes no owner in it, so the boxes keep their homes", "setup B157: a rest of the copy that does not go
+  away keeps the old daemon from nothing: Paseo is back and the old unit runs", "setup B157: a file that goes away while
+  PASEO_HOME is measured, as in the home of a running box, does not refuse on", "setup B157: on and
   off stop the running boxes before PASEO_HOME is copied or moved, as each holds the folder it started with", "setup:
   off says the
   folder aside holds clear-text copies of the credentials, to delete once nothing in it is needed" in
