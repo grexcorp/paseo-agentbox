@@ -143,8 +143,8 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   }
 });
 
-test("L1: Learn More's row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has one", () => {
-  const learn = functionIn("client/visuals.tsx", "LearnMore");
+test("L1: the Details row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has one", () => {
+  const learn = functionIn("client/visuals.tsx", "Details");
   const pressable = jsxIn(learn, "Pressable");
   assert.equal(pressable.length, 1);
   const style = pressable[0]!.values.get("style");

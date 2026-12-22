@@ -12,7 +12,7 @@ import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } fr
 import { BOX_NAME_MAX } from "../shared/boxes";
 import { SETUP_SENTENCES } from "../shared/setup-checklist";
 import type { StarterLine } from "../shared/rpc";
-import { asWritten } from "./ui-texts";
+import { asWritten, DISCLOSURE_TEXTS } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -199,7 +199,7 @@ export const BOX_TEXTS = {
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
   attachmentsOld: (name: string) =>
     `Files attached in the app don't reach ${quoted(name)}. Set it up again (under More) to fix this.`,
-  details: "Details",
+  details: DISCLOSURE_TEXTS.details,
   dismiss: "Dismiss",
 
   cancel: "Cancel",
@@ -286,7 +286,6 @@ export const BOX_TEXTS = {
     ready: "Everything is set up.",
     check: "Worth a look: the lines marked Check.",
     closed: "Agents and terminals can't start until the lines marked Not ready are fixed.",
-    learnMore: "Learn More",
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",

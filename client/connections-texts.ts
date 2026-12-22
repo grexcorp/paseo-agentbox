@@ -8,7 +8,7 @@ import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 /** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
 export const sentence = (text: string) => `${text}.`;
 import { count } from "./count";
-import { titleCase } from "./ui-texts";
+import { DISCLOSURE_TEXTS, titleCase } from "./ui-texts";
 import { SETTINGS_TABS, type TabId } from "./nav";
 
 const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
@@ -146,7 +146,7 @@ export const CONNECTION_TEXTS = {
     agentSchedulesOn: (cap: number, minutes: number, days: number) =>
       `At most ${cap} at a time, runs at least ${minutes} minutes apart, ending within ${days} days. Each new one sends you a push.`,
     agentSchedulesOff: "Off: agents here can't set up schedules.",
-    details: "Details",
+    details: DISCLOSURE_TEXTS.details,
     routeTo: (title: string) => `Route to ${title}`,
     agent: "Agent started there",
     agentHint: "Provider, model, and what it may do on its own.",

@@ -549,7 +549,7 @@ function Sentence({ theme }: { theme: PluginTheme }) {
   );
 }
 
-/** How to set up a schedule: what it is in one line, the three steps and the details behind Learn More. */
+/** How to set up a schedule: what it is in one line, the three steps and the details behind Details. */
 /**
  * The tab's first card: what the tab does (`lead`, the first sentence of the first card, L18), Paseo listing no
  * schedules with Refresh beside it (F22), then the way to set one up behind Details.

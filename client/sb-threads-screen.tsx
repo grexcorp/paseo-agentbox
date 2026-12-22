@@ -292,7 +292,7 @@ function ThreadItem({
   );
 }
 
-/** What a thread is, in one line; behind Learn More how threads start and end and what each state means. */
+/** What a thread is, in one line; behind Details how threads start and end and what each state means. */
 function About({ theme }: { theme: PluginTheme }) {
   const { about } = THREADS_TEXTS;
   const sizers = THREAD_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme} />);

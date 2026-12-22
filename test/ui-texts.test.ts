@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { PILL_WORDS, titleCase } from "../client/ui-texts";
+import { DISCLOSURE_TEXTS, PILL_WORDS, titleCase } from "../client/ui-texts";
 import { CLIENT, clientProgram } from "./client-program";
 import { ROOT } from "./sources";
 
@@ -14,13 +14,12 @@ import { ROOT } from "./sources";
 const LABEL_PROPS: Record<string, readonly string[]> = {
   Button: ["label"],
   SettingsAction: ["actionLabel"],
-  LearnMore: ["more", "less"],
+  OutsideLink: ["label"],
   RowNotice: ["labels.details", "labels.hide"],
 };
 
 /** The props of a piece that are a disclosure toggle's words by themselves: shown while open, or while closed. */
 const TOGGLE_PROPS: Record<string, Record<string, "open" | "closed">> = {
-  LearnMore: { less: "open", more: "closed" },
   RowNotice: { "labels.hide": "open", "labels.details": "closed" },
 };
 
@@ -459,7 +458,6 @@ test("L6: every button, toggle and jump label in client/ is in Title Case, and e
     "Less",
     "More",
     "Show All",
-    "Learn More",
     "Details",
     "Check Again",
     "Copy the Sentence",
@@ -494,21 +492,19 @@ function openWords(found: readonly Found[]): Record<string, string[]> {
   return out;
 }
 
-test("L6: the toggle check finds each toggle's open word: on its state, from LearnMore, and in a Paseo settings row", () => {
+test("L6: the toggle check finds each toggle's open word: on its state and in a Paseo settings row", () => {
   const { program, file } = programOf(`
     declare function Button(props: { label: string; expanded?: boolean }): null;
     declare function SettingsAction(props: { label: string; actionLabel: string }): null;
-    declare function LearnMore(props: { less?: string }): null;
     const TEXTS = { more: "More", less: "Less", advanced: "Advanced" } as const;
     declare const open: boolean;
     const a = <Button label={open ? TEXTS.less : TEXTS.more} expanded={open} />;
     const b = <Button label={open ? TEXTS.more : TEXTS.advanced} expanded={open} />;
     const c = <SettingsAction label="Single services" actionLabel={open ? "Hide" : "Choose"} />;
     const d = <SettingsAction label="Run" actionLabel={open ? "Running..." : "Run"} />;
-    const e = <LearnMore less="Show Less" />;
   `);
   assert.deepEqual(openWords(labelTexts(program, (name) => name === file)), {
-    "virtual/screen.tsx": ["7: Less", "8: More", "9: Hide", "11: Show Less"],
+    "virtual/screen.tsx": ["6: Less", "7: More", "8: Hide"],
   });
 });
 
@@ -550,7 +546,6 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     "client/sb-messages-screen.tsx": ["Less", "Less"],
     "client/sb-runs-screen.tsx": ["Less"],
     "client/settings-screen.tsx": ["Less"],
-    "client/visuals.tsx": ["Less"],
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.
   const closed = new Set(found.filter((f) => f.toggle === "closed").map((f) => f.text));
@@ -564,7 +559,7 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
  * Every text of `source` that reads as "..." or "(s)": its string literals, the text of its templates and its JSX text
  * ("UI texts" in CONTRIBUTING.md: "…" and the plural written out). Code (a spread, a parameter `(s)`) is no text.
  */
-function looseTexts(file: string, source: string): string[] {
+function looseTexts(file: string, source: string, pattern = /\.\.\.|\(s\)/): string[] {
   const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const found: string[] = [];
@@ -577,7 +572,7 @@ function looseTexts(file: string, source: string): string[] {
       ts.isTemplateTail(node) ||
       ts.isJsxText(node)
     ) {
-      if (/\.\.\.|\(s\)/.test(node.text)) {
+      if (pattern.test(node.text)) {
         const { line } = parsed.getLineAndCharacterOfPosition(node.getStart(parsed));
         found.push(`${file}:${line + 1}: ${node.text.trim()}`);
       }
@@ -608,6 +603,40 @@ test("F17: no text of the client writes three dots or a plural in brackets: the 
     .filter((f) => /\.tsx?$/.test(f))
     .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8")));
   assert.deepEqual(found, []);
+});
+
+/** A text that names what tells more (L19): Learn More anywhere in it, or Details as a whole label. */
+const DISCLOSURE_WORD = /Learn More|^\s*Details\s*$/;
+
+test("L19: the word check finds Learn More and Details as a label in a literal, a template and JSX text, and lets other texts pass", () => {
+  const source = [
+    'const a = "Learn More";',
+    "const b = `${DOCS} Learn More`;",
+    "const c = <Words>Details</Words>;",
+    'const d = "Details";',
+    'const e = "Show the details of the box.";',
+  ].join("\n");
+  assert.deepEqual(looseTexts("screen.tsx", source, DISCLOSURE_WORD), [
+    "screen.tsx:1: Learn More",
+    "screen.tsx:2: Learn More",
+    "screen.tsx:3: Details",
+    "screen.tsx:4: Details",
+  ]);
+});
+
+test("L19: Learn More and Details stand only in DISCLOSURE_TEXTS: no other text of the client says them, LearnMore says them", () => {
+  const found = readdirSync(CLIENT)
+    .filter((f) => /\.tsx?$/.test(f) && f !== "ui-texts.ts")
+    .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8"), DISCLOSURE_WORD));
+  assert.deepEqual(found, []);
+  assert.deepEqual(DISCLOSURE_TEXTS, { details: "Details", less: "Less", learnMore: "Learn More" });
+  const blocks = readFileSync(join(CLIENT, "visuals.tsx"), "utf8");
+  // The folding form says Details while closed and Less while open; the link form says Learn More, read with its subject.
+  assert.match(blocks, /\{shown \? DISCLOSURE_TEXTS\.less : DISCLOSURE_TEXTS\.details\}/);
+  assert.match(
+    blocks,
+    /accessibilityLabel=\{`\$\{DISCLOSURE_TEXTS\.learnMore\}: \$\{props\.about\}`\}>\s*\{DISCLOSURE_TEXTS\.learnMore\}/,
+  );
 });
 
 test("F16: the pill words stand once, in sentence case, each a single state: Not set up for both setups, Not ready for a line that closes starts", () => {

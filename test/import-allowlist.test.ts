@@ -462,7 +462,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
   blocks: {
     "@getpaseo/plugin": ["PluginFontSizes", "PluginTheme"],
     "@getpaseo/plugin/client": ["PluginWorkspaceRowBadgeItemProps", "ProjectRef", "useWorkspace"],
-    "@getpaseo/plugin/client/ui": ["Icon", "ProjectIcon", "TextInput", "WorkspaceRowBadge"],
+    "@getpaseo/plugin/client/ui": ["ExternalLink", "Icon", "ProjectIcon", "TextInput", "WorkspaceRowBadge"],
     react: [
       "Children",
       "ReactNode",
@@ -665,7 +665,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "useWorkspace",
     ],
     "@getpaseo/plugin/client/ui": [
-      "ExternalLink",
       "Icon",
       "Loading",
       "Modal",

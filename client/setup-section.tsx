@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { copyText, ExternalLink, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import type { BoxesResult, SetupResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Known } from "./known";
 import { setupView, type SetupRowView } from "./setup-view";
-import { AttentionCard, Button, FoldingSection, StatusPill } from "./visuals";
+import { AttentionCard, Button, FoldingSection, LearnMore, StatusPill } from "./visuals";
 
 /*
  * The setup checklist in the Boxes tab (S5, "Setup checklist"): what it shows comes from `setupView`. It only reads;
@@ -102,9 +102,7 @@ function SetupRow({
             theme={theme}
           />
         ) : null}
-        <ExternalLink href={row.link} accessibilityLabel={`${BOX_TEXTS.setup.learnMore}: ${row.title}`}>
-          {BOX_TEXTS.setup.learnMore}
-        </ExternalLink>
+        <LearnMore href={row.link} about={row.title} theme={theme} />
       </View>
     </SettingsRow>
   );

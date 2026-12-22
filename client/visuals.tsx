@@ -2,7 +2,7 @@ import { Children, createContext, isValidElement, useContext, useState, type Rea
 import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
-import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import {
   buttonColors,
@@ -38,7 +38,7 @@ import {
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
 import { textOf, typeScale, type TypeScale } from "./type-scale";
-import { spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
+import { DISCLOSURE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
 
 export type { ButtonKind, CardLines, Tone };
@@ -895,18 +895,22 @@ export function ScreenTitle({ title, lead, theme }: { title: string; lead: strin
   );
 }
 
-/** More explanation behind a button, folded by default; its row is as high as a More line (`MORE_LINE`). */
-export function LearnMore({
-  theme,
-  more = "Learn More",
-  less = "Less",
-  children,
-}: {
-  theme: PluginTheme;
-  more?: string;
-  less?: string;
-  children: ReactNode;
-}) {
+/**
+ * What tells more, in one of two forms (L19). With `href`, a link out of Paseo: "Learn More" with ↗, read with what it
+ * is `about`. With `children`, more explanation behind a row that says Details while closed and Less while open, as high
+ * as a More line (`MORE_LINE`), folded by default.
+ */
+export function LearnMore(props: { theme: PluginTheme } & ({ href: string; about: string } | { children: ReactNode })) {
+  if ("href" in props)
+    return (
+      <ExternalLink href={props.href} accessibilityLabel={`${DISCLOSURE_TEXTS.learnMore}: ${props.about}`}>
+        {DISCLOSURE_TEXTS.learnMore}
+      </ExternalLink>
+    );
+  return <Details theme={props.theme}>{props.children}</Details>;
+}
+
+function Details({ theme, children }: { theme: PluginTheme; children: ReactNode }) {
   const [shown, setShown] = useState(false);
   const scale = typeScale(theme.fontSize);
   return (
@@ -927,7 +931,7 @@ export function LearnMore({
       >
         <Icon name={shown ? "ChevronUp" : "ChevronDown"} size={scale.base} color={theme.colors.foregroundMuted} />
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, fontWeight: "600" }}>
-          {shown ? less : more}
+          {shown ? DISCLOSURE_TEXTS.less : DISCLOSURE_TEXTS.details}
         </Text>
       </Pressable>
       {shown
