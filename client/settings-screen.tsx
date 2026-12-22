@@ -46,8 +46,8 @@ import { ProjectsSection } from "./project-services";
 import { useProxyCaRows } from "./proxy-ca";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
-import { count } from "./count";
-import { AttentionCard, StatusPill } from "./visuals";
+import { SaveLine, StatusPill } from "./visuals";
+import { SAVE_TEXTS } from "./ui-texts";
 import { SoftPart } from "./soft";
 import { messageOf } from "../shared/one-line";
 import { SETUP_GUIDE_URL } from "./setup-view";
@@ -237,7 +237,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
       if (ok) {
         setEdits(next);
         if (!next) setFormKey((k) => k + 1);
-        toast.show("Saved", { variant: "success" });
+        toast.show(SAVE_TEXTS.saved, { variant: "success" });
         setTimeout(() => void refreshCatalog(), 500);
       } else toast.error(SETTINGS_TEXTS.notSaved);
     },
@@ -293,30 +293,19 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const problems = draftProblems(current);
   const labels = (fields: Field[]) => fields.map((k) => FIELD_LABELS[k]).join(", ");
   const revokes = (fields: Field[]) => fields.some((k) => CONNECTION_FIELDS.includes(k));
-  const saveLabel = saving ? "Saving…" : "Save";
-  /** Save and discard under a section with unsaved changes; they act on that section's fields only. */
+  /** The save line at the end of a section's fields (L20): it saves and discards that section's fields only. */
   const sectionSave = (section: keyof typeof SECTION_FIELDS) => {
     const fields = changed.filter((k) => SECTION_FIELDS[section].includes(k));
-    if (fields.length === 0) return null;
     return (
-      <AttentionCard theme={theme} lines="paseo">
-        <SettingsAction
-          key="save"
-          label="Not saved yet"
-          error={labels(fields)}
-          hint={revokes(fields) ? "Saving revokes every session of this host" : undefined}
-          actionLabel={saveLabel}
-          disabled={saving}
-          onPress={() => void save(fields)}
-        />
-        <SettingsAction
-          key="discard"
-          label="Go back to the saved values"
-          actionLabel="Discard"
-          disabled={saving}
-          onPress={() => discard(fields)}
-        />
-      </AttentionCard>
+      <SaveLine
+        key="save"
+        unsaved={fields.length === 0 ? null : labels(fields)}
+        hint={revokes(fields) ? "Saving revokes every session of this host" : undefined}
+        saving={saving}
+        onSave={() => void save(fields)}
+        onDiscard={() => discard(fields)}
+        theme={theme}
+      />
     );
   };
   const knownProjects = new Set(projectRefs.map((r) => r.id));
@@ -349,20 +338,6 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
             onPress={() => void refreshCatalog()}
           />
         </SettingsCard>
-        {/* Always in place, so typing further down does not push the page around. */}
-        <AttentionCard theme={theme} lines="paseo" tone={unsaved ? "danger" : "neutral"}>
-          <SettingsAction
-            label={unsaved ? `You have ${count(changed.length, "unsaved change")}` : "All changes saved"}
-            hint={
-              unsaved
-                ? `${labels(changed)}. Kept while Paseo stays open.${revokes(changed) ? " Saving revokes every session of this host." : ""}`
-                : "Typed values apply when you save; switches apply right away"
-            }
-            actionLabel={saveLabel}
-            disabled={!unsaved || saving}
-            onPress={() => void save()}
-          />
-        </AttentionCard>
       </SettingsSection>
 
       <SettingsSection title="Projects" info={PROJECTS_INFO}>
@@ -443,7 +418,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Infisical URL"
               hint="app.infisical.com, eu.infisical.com or your own instance"
               initialValue={current.infisicalUrl}
-              placeholder="https://app.infisical.com"
+              placeholder="e.g. https://app.infisical.com"
               onChangeText={edit("infisicalUrl")}
               disabled={saving}
               error={problems.infisicalUrl}
@@ -452,12 +427,12 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Agent Vault project ID"
               hint="Project settings in Infisical"
               initialValue={current.projectId}
-              placeholder="00000000-0000-0000-0000-000000000000"
+              placeholder="e.g. 2f9c41d0-1b7e-…"
               onChangeText={edit("projectId")}
               disabled={saving}
             />
+            {sectionSave("infisical")}
           </SettingsCard>
-          {sectionSave("infisical")}
         </SettingsSection>
 
         <SettingsSection
@@ -490,7 +465,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   : "Scheme, host and port"
               }
               initialValue={current.proxyUrl}
-              placeholder="http://agent-vault.internal:17323"
+              placeholder="e.g. http://192.0.2.10:17323"
               onChangeText={edit("proxyUrl")}
               disabled={saving}
               error={problems.proxyUrl}
@@ -512,8 +487,8 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               disabled={saving}
               error={problems.sessionTtlHours}
             />
+            {sectionSave("proxy")}
           </SettingsCard>
-          {sectionSave("proxy")}
         </SettingsSection>
 
         <SettingsSection title="Behavior">
@@ -559,7 +534,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   : "A file you manage, such as one from systemd LoadCredential ($CREDENTIALS_DIRECTORY works). With paths here, the identity form stores nothing."
               }
               initialValue={current.clientIdFile}
-              placeholder="$CREDENTIALS_DIRECTORY/agentbox-client-id"
+              placeholder="e.g. /run/secrets/client-id"
               onChangeText={edit("clientIdFile")}
               disabled={saving}
             />
@@ -571,7 +546,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   : "The settings hold the path only, never the secret"
               }
               initialValue={current.clientSecretFile}
-              placeholder="$CREDENTIALS_DIRECTORY/agentbox-client-secret"
+              placeholder="e.g. /run/secrets/secret"
               onChangeText={edit("clientSecretFile")}
               disabled={saving}
             />
@@ -579,7 +554,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Proxy CA file, as agents see it"
               hint="Empty: fetched from the proxy. Set a path when agents see the CA elsewhere, such as inside a container; the plugin does not check it."
               initialValue={current.caFile}
-              placeholder="Fetched from the proxy"
+              placeholder="e.g. /etc/ssl/proxy-ca.pem"
               onChangeText={edit("caFile")}
               disabled={saving}
             />
@@ -587,8 +562,8 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Host ID"
               hint={`${cat?.hostId ?? "…"}. Stored in each session's metadata, to find this host's leftover sessions after a crash.`}
             />
+            {sectionSave("advanced")}
           </SettingsCard>
-          {sectionSave("advanced")}
         </SettingsSection>
       </SoftPart>
     </>

@@ -11,7 +11,7 @@ import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-imag
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { BOX_NAME_MAX } from "../shared/boxes";
 import { SETUP_SENTENCES } from "../shared/setup-checklist";
-import { asWritten } from "./ui-texts";
+import { asWritten, DISCLOSURE_TEXTS } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -19,7 +19,8 @@ import { asWritten } from "./ui-texts";
  * first level; a technical reason only behind "Details". A name is set in curly quotes.
  */
 
-const quoted = (name: string) => `“${name}”`;
+/** A name someone gave, in quotes, kept as written (L6 reads it as one word). */
+const quoted = (name: string) => `“${asWritten(name)}”`;
 
 /** The longest an image build may take, in minutes, from its constant. */
 const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
@@ -57,12 +58,8 @@ export const BOX_TEXTS = {
     hint: `The box starter, this plugin and Paseo belong to the same user, so a program running as that user could change them. Keys stay in the Agent Vault proxy either way. ${OTHER_WRAPPER}`,
   },
   otherWrapper: OTHER_WRAPPER,
-  /** The box image line of the built-in Podman way (`BoxesResult.image`) and its build dialog. */
+  /** What the setup list's image line adds from the box list (`BoxesResult.image`), and its build dialog. */
   image: {
-    label: "Box image",
-    present: "Built for this plugin version. Boxes set up from now on use it.",
-    missing: "Not built yet. Boxes on this computer start from it.",
-    unknown: "Podman couldn't say whether it is built. Refresh to check again.",
     building: `Building. This can take up to ${BUILD_MINUTES} minutes; boxes and agents keep running meanwhile.`,
     /** Why the last build failed, in plain words, by its fixed reason. */
     failed: {
@@ -83,9 +80,8 @@ export const BOX_TEXTS = {
     ownWhat:
       "Then it builds this computer's own additions on top, from the Containerfile its daemon names (AGENTBOX_BOX_CONTAINERFILE). Boxes start from that image.",
     build: "Build Image…",
-    buildAgain: "Build Again…",
     buildingButton: "Building…",
-    title: "Build the box image?",
+    title: "Build the Box Image?",
     what:
       "Podman builds the image boxes start from, on this computer: it downloads a Node base system, Git, Claude Code and Codex from the internet and puts them together. " +
       `This takes ${BUILD_USUALLY}, at most ${BUILD_MINUTES}, and a few GB of disk space. Boxes and agents keep running meanwhile.`,
@@ -196,11 +192,11 @@ export const BOX_TEXTS = {
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
   attachmentsOld: (name: string) =>
     `Files attached in the app don't reach ${quoted(name)}. Set it up again (under More) to fix this.`,
-  details: "Details",
+  details: DISCLOSURE_TEXTS.details,
   dismiss: "Dismiss",
 
   cancel: "Cancel",
-  setUpTitle: (name: string) => `Set up ${quoted(name)} again?`,
+  setUpTitle: (name: string) => `Set Up ${quoted(name)} Again?`,
   setUpConfirm: "Set Up Again",
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
   removeWhat: "The box is removed. Your files and chats stay, and opening the project in Paseo sets the box up again.",
@@ -215,8 +211,8 @@ export const BOX_TEXTS = {
   newTitle: "New Box",
   newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",
   nameLabel: "Name",
-  namePlaceholder: "for example: web-shop",
-  nameRule: `Small letters, digits and dashes, starting with a letter or digit, up to ${BOX_NAME_MAX} characters (for example: web-shop).`,
+  namePlaceholder: "e.g. web-shop",
+  nameRule: `Small letters, digits and dashes, starting with a letter or digit, up to ${BOX_NAME_MAX} characters.`,
   nameShared: `${quoted(NO_BOX)} is the name of the shared box. Choose another name.`,
   nameTaken: (name: string) => `There is already a box named ${quoted(name)}.`,
   nameUsedBy: (title: string) => `${quoted(title)} will use this box.`,
@@ -241,7 +237,7 @@ export const BOX_TEXTS = {
   clearGroups: "Clear Groups…",
   groupsUnread: "The saved groups couldn't be read just now, so the list shows no groups.",
   readGroupsAgain: "Reload",
-  clearGroupsTitle: "Clear groups",
+  clearGroupsTitle: "Clear Groups",
   clearGroupsWhat: "The saved groups can't be read. Start with no groups? The boxes themselves don't change.",
   clearGroupsConfirm: "Clear Groups",
   groupsNotSaved: "The groups weren't saved. Try again.",
@@ -249,22 +245,22 @@ export const BOX_TEXTS = {
   showGroup: (name: string, count: number) => `${name}, ${count}`,
   /** More's button: where the row is, or "Move to Group…" when it is in none. */
   inGroupOr: (name: string | null) => (name === null ? "Move to Group…" : `Group: ${asWritten(name)}…`),
-  moveTitle: (title: string) => `Move ${quoted(title)} to`,
+  moveTitle: (title: string) => `Group of ${quoted(title)}`,
   noGroup: "No group",
   newGroupChoice: "New group:",
-  newGroupName: "Name",
+  newGroupName: "e.g. Clients",
   moveHint: "Groups only sort this list. The box itself doesn't change.",
   move: "Move",
   groupsTitle: "Groups",
-  firstGroupTitle: "New group",
+  firstGroupTitle: "New Group",
   groupsWhat: "Groups sort this list, like folders. A box is in one group at most; the boxes themselves don't change.",
   groupsDeleteHint: `Deleting a group moves its boxes to ${quoted("Other")}.`,
   groupName: "Group name",
   deleteGroup: "Delete",
   deleteGroupLabel: (name: string) => `Delete the group ${quoted(name)}`,
   addGroup: "Add",
-  firstGroupPlaceholder: "Name, for example: Clients",
-  addGroupPlaceholder: "Another group",
+  firstGroupPlaceholder: "e.g. Clients",
+  addGroupPlaceholder: "e.g. Suppliers",
   done: "Done",
   /** Why a group name is not taken, one sentence. */
   groupNameProblems: {
@@ -283,7 +279,6 @@ export const BOX_TEXTS = {
     ready: "Everything is set up.",
     check: "Worth a look: the lines marked Check.",
     closed: "Agents and terminals can't start until the lines marked Not ready are fixed.",
-    learnMore: "Learn More",
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",

@@ -199,7 +199,7 @@ export function CredentialsCard({
       <SettingsInput
         label="Client ID"
         hint="Universal Auth of the machine identity in Infisical"
-        placeholder="00000000-0000-0000-0000-000000000000"
+        placeholder="e.g. 2f9c41d0-1b7e-…"
         onChangeText={(text) => {
           entered.current.clientId = text;
         }}

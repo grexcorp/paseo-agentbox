@@ -87,7 +87,7 @@ Scheduled runs and its tile look a schedule Paseo lists up in the document's sch
 them per schedule, and stand in a cost test (RT7).
 A route's state finds its rules and its notes through maps made once per view, the rules per pair by the one index
 `pairRule` decides with too (`PairIndex` in `shared/switchboard/settings.ts`, `notesIndex` in `client/sb-routes.ts`),
-so `routeStates`, the checklist, the overview's tile and the Connections model's routes stand in a cost test at
+so `routeStates`, the checklist, the overview's row and the Connections model's routes stand in a cost test at
 `MAX_LIST` rules and with the server's notes far past them (MT7).
 A project's sheet finds its routes, its rules and Paseo's providers, models and modes, and the lines of removed projects
 find their rules and titles, through maps made once per view (`sheetView`, `removedLines` and `providerIndex` in
@@ -197,7 +197,7 @@ entry to another):
   10000 threads Paseo lists, in every state and no order, with as many of the document's schedules and routes grown past
   their cap" (`linearOnLongList`)
 - MT7 in `test/route-states.test.ts`: "MT7: routeStates is made in linear time with the server's notes far past the
-  rules, and with the rules grown past MAX_LIST, each incomplete" and the same for the checklist, the overview's tile
+  rules, and with the rules grown past MAX_LIST, each incomplete" and the same for the checklist, the overview's row
   and the Connections model's routes (`linearOnLongList`), with "MT7: the rules per pair from one index decide exactly
   as the walk over all rules: for any rules, doubled, incomplete or within one project, and every pair"
 - MT8 in `test/sb-messages-view.test.ts`: "MT8: the reading again of the listener takes only the document's single

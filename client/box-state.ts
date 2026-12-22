@@ -87,6 +87,14 @@ export function boxLine(box: Box | null, busy: BoxAction | null): BoxLine | null
   return box.state === "dead" ? { word: BOX_TEXTS.broken, dot: "bad" } : { word: BOX_TEXTS.stopped, dot: "off" };
 }
 
+/** "3 running · 2 stopped", with those not working when there are any; the Boxes tab's and the overview's counts. */
+export function boxCounts(boxes: readonly Box[]): string {
+  if (boxes.length === 0) return BOX_TEXTS.noBoxes;
+  const running = boxes.filter(boxRuns).length;
+  const broken = boxes.filter((b) => boxLine(b, null)?.dot === "bad").length;
+  return BOX_TEXTS.counts(running, boxes.length - running - broken, broken);
+}
+
 /** How far the box list is known: `none` when the host has no box overview. */
 export function boxListState(answer: Known<BoxesResult>): KnownState | "none" {
   if (answer.state !== "read") return answer.state;

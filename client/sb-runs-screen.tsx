@@ -17,7 +17,7 @@ import {
 import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_SCHEDULES_KEY } from "./keys";
-import { SETTINGS_TABS, useNav } from "./nav";
+import { useNav } from "./nav";
 import { useJobStatus } from "./sb-job-reads";
 import { phaseWorded } from "./sb-phase";
 import { loaded } from "./known";
@@ -60,8 +60,6 @@ import {
  * while this plugin does not do the job. It acts only on a document that is ready; one that cannot be read is read again.
  */
 
-const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "runs")!.title;
-
 export function SbRunsScreen(props: PluginSurfaceProps) {
   return <ScheduledRuns key={props.host.id} {...props} />;
 }
@@ -96,31 +94,13 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     queryFn: () => fetchSchedules({}),
     placeholderData: (previous) => previous,
   });
-  const quiet = quietTextColor(theme.colors);
 
-  const header = (
-    <View style={{ gap: 4, paddingHorizontal: 4 }}>
-      <Words
-        theme={theme}
-        size="title"
-        line="title"
-        accessibilityRole="header"
-        style={{ color: theme.colors.foreground, fontWeight: "700" }}
-      >
-        {TITLE_TEXT}
-      </Words>
-      <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
-        {RUNS_TEXTS.intro}
-      </Words>
-    </View>
-  );
   if (document.state === "reading") return <Loading />;
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
       <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-        {header}
-        <AttentionCard theme={theme} lines="strong" tone="warning">
+        <AttentionCard theme={theme} lines="strong">
           <Notice text={RUNS_TEXTS.unreadSettings} theme={theme} />
           <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
             <Button label={RUNS_TEXTS.reload} onPress={() => void settings.reload()} theme={theme} />
@@ -168,9 +148,8 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
 
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-      {header}
       {view.phase !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={view.phase}>
             {/* The Messages tab is the way on in every phase (`phaseView`). */}
             <Button
@@ -182,26 +161,28 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
           </SettingsRow>
         </AttentionCard>
       ) : null}
-      <SummaryLine
-        counts={view.counts}
-        updated={view.updated}
-        refreshing={list.isFetching}
-        onRefresh={() => void list.refetch()}
+      <Steps
+        lead={view.empty === null ? [RUNS_TEXTS.intro] : [view.empty, RUNS_TEXTS.intro]}
         theme={theme}
+        copy={copy}
       />
+      {view.counts !== null ? (
+        <SummaryLine
+          counts={view.counts}
+          updated={view.updated}
+          refreshing={list.isFetching}
+          onRefresh={() => void list.refetch()}
+          theme={theme}
+        />
+      ) : null}
       {view.notices.map((notice) => (
-        <AttentionCard key={notice.key} theme={theme} lines="strong" tone="warning">
+        <AttentionCard key={notice.key} theme={theme} lines="strong">
           <Notice text={notice.text} theme={theme} />
         </AttentionCard>
       ))}
-      {view.empty !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
-          <SettingsRow label={view.empty} />
-        </AttentionCard>
-      ) : null}
       {view.looks.length > 0 ? (
         <Section title={RUNS_TEXTS.looksTitle} count={view.looks.length} theme={theme}>
-          <AttentionCard theme={theme} lines="strong" tone="neutral">
+          <AttentionCard theme={theme} lines="strong">
             {view.looks.map((look) => (
               <LookLine key={look.key} look={look} listed={view.listed} {...shared} />
             ))}
@@ -210,14 +191,13 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
       ) : null}
       {view.runs.length > 0 ? (
         <Section title={RUNS_TEXTS.listTitle} count={view.runs.length} theme={theme}>
-          <AttentionCard theme={theme} lines="strong" tone="neutral">
+          <AttentionCard theme={theme} lines="strong">
             {view.runs.map((row) => (
               <RunLine key={row.id} row={row} {...shared} />
             ))}
           </AttentionCard>
         </Section>
       ) : null}
-      <Steps theme={theme} copy={copy} />
     </View>
   );
 }
@@ -558,11 +538,16 @@ function Sentence({ theme }: { theme: PluginTheme }) {
   );
 }
 
-/** How to set up a schedule: what it is in one line, the three steps and the details behind Learn More. */
-function Steps({ theme, copy }: { theme: PluginTheme; copy(): void }) {
+/** How to set up a schedule: what it is in one line, the three steps and the details behind Details. */
+/**
+ * The tab's first card: what the tab does (`lead`, the first sentence of the first card, L18), and that Paseo lists no
+ * schedules (F22), then the way to set one up behind Details. The list is read again each time the tab opens.
+ */
+function Steps({ lead, theme, copy }: { lead: readonly string[]; theme: PluginTheme; copy(): void }) {
   const { steps } = RUNS_TEXTS;
   return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
+    <AttentionCard theme={theme} lines="strong">
+      <Prose key="lead" lines={lead} theme={theme} />
       <SettingsRow label={steps.title} hint={steps.hint} />
       <LearnMore theme={theme}>
         <Prose key="step1" title={`1. ${steps.lines[0]}`} lines={[steps.silentNote]} theme={theme}>

@@ -1,6 +1,6 @@
 # Look
 
-Code: `client/visuals.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/words.tsx`, `client/motion.ts`, `client/soft.tsx`
+Code: `client/visuals.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/edges.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/words.tsx`, `client/motion.ts`, `client/soft.tsx`
 
 One thing looks one way in every tab: the shared pieces of `client/visuals.tsx` draw it, the numbers they share live
 in `client/shapes.ts`, the label casing in `client/ui-texts.ts`, the lines in `client/colors.ts` and the text sizes in
@@ -15,7 +15,7 @@ padding, on the card's own fill (no fill of its own).
 Each fact is a line at least `MORE_LINE` (44 px) high, with a hairline in the theme's border between lines: the label in
 quiet text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), or, where the card's row has columns, the width
 the values leave (N8); then the value, its pill and its action at the line's right end.
-Learn More's row (`LearnMore`) is at least as high, as in the sheet.
+The Details row of `LearnMore` is at least as high, as in the sheet.
 A line that leads to another tab is one button (`FactLine`): read as its label, its value and the tab it opens (*Claude
 account: Studio, the active account.
 Open in Claude Accounts*), the raised surface while pressed (every text on it at 4.5:1 or more), and only a chevron at
@@ -42,7 +42,7 @@ of which draws one `Facts`.
   mark's measures to the building blocks, in every form a view sized as a More line took", "L12: the import allowlist
   gives the More line's measures to client/visuals.tsx alone: another building block that sizes a view as a More line
   is refused, however it takes the name"
-- "L1: Learn More's row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has
+- "L1: the Details row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has
   one"
 - in `test/connections.list.test.ts`: "L1: a More line that leads to another tab is pressed as a whole, read with its
   label, its value and the tab it opens, and shows only a chevron at its right end", "L1: a More line that leads to
@@ -113,8 +113,9 @@ account's name without its mark.
 
 ### L5
 
-On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile and the Claude account card's
-head put the text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
+On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile, the Claude account card's
+head and a line of the Boxes setup list (`SetupRow`, F15: no Paseo row there, every line breaks the same way) put the
+text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
 at the line's right end); no pill stands at a line's right end.
 Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
 lines stack, and its list by routes puts the pill at the left of its own line on a phone.
@@ -122,19 +123,20 @@ Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which 
 
 **Test:**
 
-- "L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before
-  the action, never at the right end"
+- "L5: on a phone a More line, a tile, the Claude account head and a line of the Boxes setup list put the pill at the
+  left, under the text and before the action, never at the right end"
 
 ### L6
 
-Every button, toggle and jump label is in Title Case, as Apple writes it, and the check follows each to its text, also
-through a shorthand property and into a More line's jump (`FactJump.label`); a literal given to `titleCase` or
-`asWritten` is checked as written; a label it cannot follow (a template placeholder that is no text, a spread, a `let`,
-an object without a type) fails.
-Every disclosure toggle says *Less* while open and *More*, or what it opens (*Learn More*, *Advanced*, *Choose*,
-*Details*), while closed, in each screen: a `Button` with `expanded` (also on a negated state), any choice between two
-disclosure words without it, `LearnMore`, `RowNotice` (`labels.hide`); a choice on another state than the toggle's fails
-as one the check cannot follow.
+Every button, toggle and jump label and every dialog's title is in Title Case, as Apple writes it (a dialog opens
+only through `Dialog` in `client/visuals.tsx`, which draws Paseo's `Modal`, so its title is a prop the check reads),
+and the check follows each to its text, also through a shorthand property and into a More line's jump
+(`FactJump.label`); a literal given to `titleCase` or `asWritten` is checked as written; a label it cannot follow (a
+template placeholder that is no text, a spread, a `let`, an object without a type) fails.
+Every disclosure toggle says *Less* while open and *More*, or what it opens (*Advanced*, *Choose*, *Details*), while
+closed, in each screen: a `Button` with `expanded` (also on a negated state), any choice between two disclosure words
+without it, `RowNotice` (`labels.hide`); a choice on another state than the toggle's fails as one the check cannot
+follow. `LearnMore`'s words are fixed (L19).
 State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 
 **Test:**
@@ -145,7 +147,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
   or an untyped object: each is a label it cannot follow", "L6: the label check reads a literal given to titleCase or
   asWritten as written, follows a shorthand, and follows a More line's jump", "L6: every button, toggle and jump label
   in client/ is in Title Case, and each can be followed to its text", "L6: the toggle check finds each toggle's open
-  word: on its state, from LearnMore, and in a Paseo settings row", "L6: the toggle check finds a toggle without
+  word: on its state and in a Paseo settings row", "L6: the toggle check finds a toggle without
   expanded, an inverted one, one on another state, and RowNotice's open word", "L6: every disclosure toggle says Less
   while open, checked in each screen: Boxes' More, Scheduled runs' More, Messages' More and Advanced, the
   Connections sheet's Details and its text too"
@@ -207,8 +209,8 @@ change the size.
 A project's mark stands before its name in every list of the Boxes, Connections and Scheduled runs tabs and the threads
 screen that names a project: Connections' rows by projects, its pick lines (by account and by service), the two projects
 of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot), Boxes' rows, and
-Scheduled runs' rows and More, the threads screen's routes and Connections' route lines in More (`ProjectName`,
-`client/visuals.tsx`).
+Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More and the Agent Vault tab's
+list of projects, in a project's row in the weight of a row's title (`ProjectName`, `client/visuals.tsx`).
 One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at
 `PROJECT_MARK.size` (`client/shapes.ts`) at the type scale, found by the project's ID among the references
 `useTabProjects` keeps beside the plain projects (`client/tab-projects.ts`), hidden from screen readers
@@ -227,8 +229,8 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
   re-exported, a use outside ProjectMark", "L9: ProjectMark is the project icon at its size, hidden from screen readers,
   in a slot of the same size with or without a reference", "L9: ProjectMark stands before a project's name in every
   list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows and ProjectName",
-  "L9: Scheduled runs' rows and More and the threads screen's routes name each project through ProjectName, so with its
-  mark", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read",
+  "L9: Scheduled runs' rows and More, the threads screen's routes and Agent Vault's projects name each project through
+  ProjectName, so with its mark", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read",
   "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node
   and Boxes' title it and a name"
 
@@ -370,9 +372,16 @@ Every button of the plugin is a `Button` (`client/visuals.tsx`) of one of two ki
 (`ButtonKind`, `client/colors.ts`): *main*, filled in Paseo's accent, for the one thing to do next, at most one in a
 card; *side*, framed, for every other action (Refresh, More, Stop, Copy Report, Build Again…, and a delete entry too:
 the confirmation says the danger); *delete*, filled red, only for the button that confirms a deletion. A button's kind
-is written as a literal, so a check can count the main ones: none is drawn once per item of a list, no function draws
-two, and a function that draws one is not drawn per item or twice in one function. A text link is no button: the one
-text link is `OutsideLink`, only for what opens outside Paseo (a box's preview), and no `Text` takes a press. Every
+is written as a literal, so a check can count the main ones per card (an `AttentionCard`, a `Facts`, a `Tile`, the
+`SummaryLine`, a `Dialog`, Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge`, the cards of L22):
+none is drawn once per item of a list, no card holds two, and a function that draws one outside a card of its own
+counts as a main one in the card it is drawn in (so it is never drawn per item, twice in one card, or beside another
+main one). A text link is no button: the one text link is `OutsideLink`, only for what opens outside Paseo (a box's
+preview), and no `Text` takes a press. No `Pressable` outside `client/visuals.tsx` takes the role *button* or
+*switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`. Three whole rows and chips that
+open what they name are named and keep the button role for a screen reader: a project's row in Connections' lists by
+account and by service (`PickLine`), a project's chip on a map card (`MapCardView`) and a thread's row
+(`ThreadItem`). Every
 button and the outside link are at least as high as Paseo's `SettingsAction` (Paseo's `Button` at size `md`,
 `BUTTON_HEIGHT` in `client/shapes.ts`): 44 touch-sized, 32 pointer-sized, sized as Paseo sizes its controls
 (`controlSizing`: touch-sized in a window narrower than 600 or where touch is the primary input). A least height, as
@@ -381,10 +390,13 @@ Paseo's, so a label at a large Interface size still fits.
 **Test:**
 
 - In `test/look.test.ts`: "L13: the button check finds a kind it cannot count, a spread, a main button per item or
-  twice in a card, and a text link by hand, however the button is named", "L13: every button of the client is a main,
-  a side or the delete confirmation, at most one main in a card and none per item, and no text link but OutsideLink",
-  "L13: every button and the outside link are at least as high as Paseo's SettingsAction, the height read from
-  BUTTON_HEIGHT in client/shapes.ts"
+  twice in a card (and lets one in each of two cards of a function pass), and a text link by hand, however the button
+  is named", "L13: every button of the client is a main, a side or the delete confirmation, at most one main in a card
+  and none per item, and no text link but OutsideLink", "L13: every button and the outside link are at least as high
+  as Paseo's SettingsAction, the height read from BUTTON_HEIGHT in client/shapes.ts", "L13: the hand-made button check
+  finds a pressable with the button or switch role outside visuals.tsx, under any name or with a role it cannot read,
+  and lets other roles pass", "L13: no button or switch of the client is a pressable built by hand: Button,
+  OutsideLink and Toggle draw them, and only the named rows and chips take the button role"
 - In `test/visuals.test.ts`: "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or
   more on its fill, and it is drawn without fading"
 
@@ -413,7 +425,10 @@ Every clock time and date of the client is written by `client/clock.ts`, in the 
 zone (12 or 24 hours as the device writes them), each format made once, not per call. No other client file uses a
 `Date`'s `toLocaleTimeString`, `toLocaleDateString` or `toLocaleString`, or `Intl.DateTimeFormat`, however it is
 reached (called, held, renamed, destructured, by a string key, through `prototype`; read with the type checker); a
-number's `toLocaleString` passes.
+number's `toLocaleString` passes. No client file builds a clock time by hand from a `Date`'s parts (`getHours`,
+`getMinutes`, `getUTC…` and the like); the files of `shared/` the client reaches are read too, and there a part is
+refused where it is written into a text (a template, `String()`, `.padStart`, `.toString`), so a date the client
+shows is never written by shared code (the daemon writes the token's day, `server/claude-usage.ts`).
 
 **Test:**
 
@@ -452,3 +467,84 @@ text of the client writes "…", never three dots, and its plurals out ("3 servi
   three dots or a plural in brackets: the ellipsis and the plural written out"
 - In `test/visuals.test.ts`: "F7: in every Paseo theme, light and dark, a pill of every tone reads at 4.5:1 or more on
   its own fill"
+
+### L18
+
+No settings tab draws a page title: Paseo names the tab, and a sentence that says what the tab is for is the first
+sentence of its first card (Messages, Scheduled runs). No text of the client outside `client/visuals.tsx` is at the
+title size (`"title"` where a text size or line goes, or `TypeScale.title`/`titleLine` read). The threads screen, a
+screen of its own in Paseo's main window, keeps its title through `ScreenTitle`, the only text at the title size, and
+is the only screen that takes it.
+
+**Test:**
+
+- In `test/look.test.ts`: "L18: the title check finds text at the title size outside visuals.tsx, however it is
+  written, and lets a title prop pass", "L18: no tab draws a page title: no text of the client outside visuals.tsx is
+  at the title size, and only the threads screen takes ScreenTitle"
+
+### L19
+
+`LearnMore` (`client/visuals.tsx`) has two forms, and no other text of the client says their words: with `href` and
+`about` it is Paseo's `ExternalLink` *Learn More* with ↗, a link out of Paseo; with children it is a *Details* row that
+opens them in place (*Details* closed, *Less* open). The words stand once, in `DISCLOSURE_TEXTS`
+(`client/ui-texts.ts`).
+
+**Test:**
+
+- In `test/ui-texts.test.ts`: "L19: the word check finds Learn More and Details as a label in a literal, a template and
+  JSX text, and lets other texts pass", "L19: Learn More and Details stand only in DISCLOSURE_TEXTS: no other text of the
+  client says them, LearnMore says them"
+
+### L20
+
+Typed values are saved from one save line, `SaveLine` (`client/visuals.tsx`): Paseo's settings row saying *Saved* or
+*Not saved yet*, with *Discard* as a side button and *Save* as the main one, at the end of the fields it saves, never
+between other cards. Its words stand once, in `SAVE_TEXTS` (`client/ui-texts.ts`); Agent Vault (each input card) and
+Claude (Advanced) and the Messages listener card take it.
+
+**Test:**
+
+- In `test/ui-texts.test.ts`: "L20: the save word check finds Saved, Not saved yet and the old words in a literal, a
+  template and JSX text, and lets other texts pass", "L20: one save line says whether typed values are saved: its
+  words stand only in SAVE_TEXTS, and Agent Vault, Claude and Messages take SaveLine"
+
+### L21
+
+Every placeholder of a text field reads as an example: *e.g.* and the example, short enough to show whole in Paseo's
+input basis of 240 px (a UUID as "e.g. 2f9c41d0-1b7e-…"). The check follows a placeholder to its text through the
+texts modules and the view models.
+
+**Test:**
+
+- In `test/ui-texts.test.ts`: "L21: the placeholder check follows a placeholder to its text through a texts module and
+  a view model, and finds one without e.g.", "L21: every placeholder of a text field in client/ reads as an example:
+  e.g. and the example"
+
+### L22
+
+Every action of the client (a `Button` or `OutsideLink`) stands in a card: an `AttentionCard`, a More panel's
+`Facts`, a `Tile`, the `SummaryLine` (a line of its own above the cards), a `Dialog`, Paseo's `SettingsCard`, or a view
+framed by `cardEdge` or `openEdge` (`client/edges.ts`, such as a project's own card). The check follows an action's
+place through the code: up its JSX parents, through a const that holds it, through the function it stands in to each
+place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
+draws it. A notice above a list is a card too (`NoticeCard`), and a toggle such as Messages' *Advanced* is a line of a
+card.
+
+**Test:**
+
+- In `test/look.test.ts`: "L22: the card check finds an action no card holds, however it reaches its place, and lets
+  one in a card pass", "L22: every action of the client stands in a card"
+
+### L23
+
+No card has an edge in a state's colour: colour stands in pills alone. No `border…Color` of the client reads one of
+Paseo's `status…` colours, however it is reached; `AttentionCard` takes no tone, and a section's state is a pill in
+its head (the Boxes setup card: "Setup · 2 Not ready", `FoldingSection`'s `pill`). A text field is no card: `Field`
+(`client/words.tsx`) draws its edge in the danger colour while its value is wrong, as Paseo's own inputs do, and is
+named and left out.
+
+**Test:**
+
+- In `test/look.test.ts`: "L23: the edge check finds an edge in a state's colour, however the colour is reached, and
+  lets a fill and the card line pass", "L23: no card of the client has an edge in a state's colour: AttentionCard takes
+  no tone, colour stands only in pills"

@@ -72,13 +72,19 @@ does not shrink (`test/connections.layout.test.ts`); L1's shape of a jump line a
 as the view model's spoken value, worked out once by `spokenLine` for the wide and the stacked line, and the screen's
 checks of the header line and the columns (worked out once at the scale, the tab's width and the columns shown), N8's
 third line, the phone's tile labels, search and title, and the unreadable tile (`test/connections.list.test.ts`);
-N12's check of the screen and its notice (`test/connections.choice.test.ts`); the map node's check, the lines' check
+N12's check of the screen and its notice (`test/connections.choice.test.ts`); the check that the tabs and the
+overview read the box list through one hook, by its calls (`test/client.tree.test.ts`); the map node's check, the lines' check
 (but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps its `routesOnce` and
 the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the side button,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
 function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view that holds one,
 and L11's checks of its five places and that no part
 that opens stands in a container with a gap (`test/look.test.ts`).
+Also parsed: L5's checks of a line of the Boxes setup list and a Connections route line; L13's count of main buttons per card (the card an action stands in found as L22 finds it) and
+its check of a button or switch built by hand; L15's time check, also over the shared code the client reaches; L18's
+title check and L23's edge check, with the type checker; L22's check that every action stands in a card, following
+consts, props and call sites (`test/look.test.ts`); L19's and L20's word checks and their checks of `LearnMore` and of
+the screens that take `SaveLine`, and L21's placeholder check, with the type checker (`test/ui-texts.test.ts`).
 These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): the screen's checks of the header line and the
 columns, N8's third line, the phone and the unreadable tile (`test/connections.list.test.ts`), N12's check
@@ -91,8 +97,7 @@ More line's spoken value read their functions by `functionIn` from the file as i
 check, which reads every client file through the program) and the others read whole files or the program; where one is
 shown to fail on code of its own, that test is named in the last column.
 Still by pattern, each to move to the parser when it is next changed, except where said: N7's searches for requests,
-links and settings documents, N12's check of the view hook, "both tabs read the box list through one hook: one query,
-one key, one pace, one answer", "one home
+links and settings documents, N12's check of the view hook, "one home
 per text: Add an account, the Claude accounts title and Services are each written once" (both
 `test/client.tree.test.ts`) and the other layout and texts checks that read the screen's code (`component` in
 `test/connections.fixtures.ts`; `test/connections.list.test.ts`, `test/connections.map.test.ts`,
@@ -100,7 +105,8 @@ per text: Add an account, the Claude accounts title and Services are each writte
 names SVG fails it too, and it stays so (L12's import allowlist also refuses SVG by its module and its elements); B13
 and "the fixed reasons also used as log text are each written once in the sources" (`test/shipped.tree.test.ts`); B9,
 B18, G7 (`test/client.tree.test.ts`) and the texts and layout checks (`test/boxes.view.test.ts`); L4's
-three named pieces, L5 (the Claude account head too) and the map card's count pill of L8 (`test/look.test.ts`); the
+three named pieces, L5's checks of a More line, a tile and the Claude account head, and the map card's count pill of
+L8 (`test/look.test.ts`); the
 one helper of the device settings (`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for
 `podman unshare` and `chown`, which finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`).
 Most search a whole file for a name, so a comment or string only makes them fail; they miss a name reached another
@@ -146,8 +152,8 @@ all run by `npm run lint`.
 - "N8: the chip check reads a name however it is quoted: a quoted flex or width inside the chip, a quoted flexShrink
   on it" (`test/connections.layout.test.ts`)
 - "L9: the icon check finds ProjectIcon however it is reached: another file, a renamed import, the UI module as a
-  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More and the
-  threads screen's routes name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
+  namespace, at run time or re-exported, a use outside ProjectMark", "L9: Scheduled runs' rows and More, the
+  threads screen's routes and Agent Vault's projects name each project through ProjectName, so with its mark" (`test/project-mark.test.ts`)
 - "L12: the import allowlist finds a name or module a screen may not use, however it is reached: renamed, by a
   namespace or its member, re-exported, through another client file, by require or import()", "L12: the import
   allowlist refuses SVG in every form: react-native-svg imported (for an element too), renamed, required or loaded,

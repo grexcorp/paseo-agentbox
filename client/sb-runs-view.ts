@@ -495,7 +495,8 @@ export interface RunsView {
    * plugin does not do the job, or while the job's status is read or can't be read; null once done.
    */
   phase: string | null;
-  counts: string;
+  /** The summary line's counts; null while Paseo lists no schedules, where only the empty card speaks (F22). */
+  counts: string | null;
   updated: string | null;
   notices: { key: string; text: string }[];
   looks: LookRow[];
@@ -636,16 +637,17 @@ export function runsView({ values, list, failed, updatedAt, now, zone, status }:
     waiting: rows.filter((row) => scheduleWaiting(row, doc, runsRead)).length,
     looks: looks.length,
   }));
-  const at = updatedAt === null || !timed ? null : updatedAt;
+  const empty = list?.listed === true && rows.length === 0 ? RUNS_TEXTS.none : null;
+  const at = updatedAt === null || !timed || empty !== null ? null : updatedAt;
   return {
     active,
     phase: phase.note,
-    counts,
+    counts: empty === null ? counts : null,
     updated: at === null ? null : SUMMARY_TEXTS.updated(clock(at, now.getTime())),
     notices,
     looks,
     runs,
-    empty: list?.listed === true && rows.length === 0 ? RUNS_TEXTS.none : null,
+    empty,
     listed: rows.map((row) => row.id),
   };
 }

@@ -25,11 +25,6 @@ export function inTime(ms: number): string {
   return `in ${hours ? `${hours} h ` : ""}${rest ? `${rest} min` : ""}`.trimEnd();
 }
 
-/** A day such as "2 Nov 2027". */
-export function day(at: number): string {
-  return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-}
-
 /** Why an account shows no numbers, and what to do about it. */
 export function checkErrorText(error: CheckError, status: number | null): string {
   switch (error) {
@@ -99,13 +94,11 @@ export const NOT_CHECKED = `Not checked yet. The plugin checks every account eve
 export const NO_GATEWAY =
   "Set the gateway address under Settings, Claude accounts, Advanced, so the plugin can check this account.";
 
-/** The token's end in words; `write` writes its day (the app passes the reader's language, `utcDay` of clock.ts). */
-export function tokenText(
-  expiresAt: number,
-  daysLeft: number,
-  now: number,
-  write: (at: number) => string = day,
-): string {
+/**
+ * The token's end in words; `write` writes its day: the app passes the reader's language (`utcDay` of clock.ts), the
+ * daemon its fixed day (`day` in server/claude-usage.ts), so no shared text writes a date itself (L15).
+ */
+export function tokenText(expiresAt: number, daysLeft: number, now: number, write: (at: number) => string): string {
   if (expiresAt <= now) return `ended on ${write(expiresAt)}: run claude setup-token`;
   return `valid until ${write(expiresAt)} (${daysLeft === 1 ? "1 day" : `${daysLeft} days`})`;
 }

@@ -26,7 +26,7 @@ import {
 import { quietTextColor } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
-import { SETTINGS_TABS, useNav } from "./nav";
+import { useNav } from "./nav";
 import { useMessagesReads } from "./sb-messages-reads";
 import { phaseView, phaseWorded, type PhaseView } from "./sb-phase";
 import { loaded, type Known } from "./known";
@@ -46,7 +46,6 @@ import {
   type Draft,
 } from "./sb-messages-edits";
 import {
-  CHECK_JUMPS,
   CHECK_PILLS,
   CHECK_WORDS,
   checklist,
@@ -70,6 +69,8 @@ import {
   Button,
   Facts,
   Notice,
+  Prose,
+  SaveLine,
   StateDot,
   StatusPill,
   usePhone,
@@ -89,8 +90,6 @@ import type { PillWord } from "./ui-texts";
  * into a field that hides it and kept out of React state; the tab never shows it.
  */
 
-const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "messages")!.title;
-
 export function SbMessagesScreen(props: PluginSurfaceProps) {
   return <Messages key={props.host.id} {...props} />;
 }
@@ -107,31 +106,13 @@ function Messages({ theme }: PluginSurfaceProps) {
     settings.status === "ready" ? (settings.revision ?? null) : null,
   );
   const update = useSettingsUpdater<Settings>(settings);
-  const quiet = quietTextColor(theme.colors);
 
-  const header = (
-    <View style={{ gap: 4, paddingHorizontal: 4 }}>
-      <Words
-        theme={theme}
-        size="title"
-        line="title"
-        accessibilityRole="header"
-        style={{ color: theme.colors.foreground, fontWeight: "700" }}
-      >
-        {TITLE_TEXT}
-      </Words>
-      <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
-        {MESSAGES_TEXTS.intro}
-      </Words>
-    </View>
-  );
   if (document.state === "reading") return <Loading />;
   if (document.state === "failed") {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
       <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-        {header}
-        <AttentionCard theme={theme} lines="strong" tone="warning">
+        <AttentionCard theme={theme} lines="strong">
           <Notice text={MESSAGES_TEXTS.unreadSettings} theme={theme} />
           <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
             <Button label={MESSAGES_TEXTS.reload} onPress={() => void settings.reload()} theme={theme} />
@@ -188,9 +169,8 @@ function Messages({ theme }: PluginSurfaceProps) {
 
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-      {header}
       <JobCard view={card} busy={writing} onAction={act} theme={theme} />
-      <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <AttentionCard theme={theme} lines="strong">
         <SettingsSwitch
           label={MESSAGES_TEXTS.switch.label}
           hint={toggle.hint}
@@ -200,16 +180,20 @@ function Messages({ theme }: PluginSurfaceProps) {
         />
       </AttentionCard>
       <SettingsSection title={MESSAGES_TEXTS.checklistTitle}>
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <AttentionCard theme={theme} lines="strong">
           {items.map((item) => (
             <CheckLine key={item.step} item={item} theme={theme} onJump={nav.openTab} />
           ))}
+          <LineRow
+            key="again"
+            label={MESSAGES_TEXTS.readAgain}
+            hint={null}
+            theme={theme}
+            end={<Button label={MESSAGES_TEXTS.checkAgain} onPress={refresh} theme={theme} />}
+          />
         </AttentionCard>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingTop: 4 }}>
-          <Button label={MESSAGES_TEXTS.checkAgain} onPress={refresh} theme={theme} />
-        </View>
       </SettingsSection>
-      <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <AttentionCard theme={theme} lines="strong">
         <LineRow
           label={THREADS_TEXTS.card.title}
           hint={threadsCard(reads.threads)}
@@ -382,8 +366,10 @@ function JobCard({
   });
   const facts: Fact[] = more === null ? [] : [moreAction(more.action)];
   return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
-      <View>
+    <AttentionCard theme={theme} lines="strong">
+      {/* What the tab is for: the first sentence of its first card, as a tab has no title of its own (L18). */}
+      <Prose key="lead" lines={[MESSAGES_TEXTS.intro]} theme={theme} />
+      <View key="job">
         <LineRow
           label={view.title}
           hint={view.hint}
@@ -408,18 +394,8 @@ function JobCard({
   );
 }
 
-/** One item of the checklist: its label and what to do; at the right its pill and, in a slot every row keeps, its jump. */
+/** One item of the checklist: its label and what to do; at the right its pill and its jump, if it has one, at the edge. */
 function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginTheme; onJump(tab: CheckJump): void }) {
-  const sizers = CHECK_JUMPS.map((tab) => (
-    <Button
-      key={tab}
-      disabled
-      label={CONNECTION_TEXTS.openIn(tab)}
-      icon="ChevronRight"
-      onPress={() => undefined}
-      theme={theme}
-    />
-  ));
   const target = item.jump;
   const jump =
     target === null ? null : (
@@ -436,7 +412,7 @@ function CheckLine({ item, theme, onJump }: { item: CheckItem; theme: PluginThem
       hint={item.hint}
       pill={CHECK_PILLS[item.state]}
       words={CHECK_WORDS}
-      end={<WordSlot sizers={sizers} shown={jump} align="flex-end" />}
+      end={jump}
       theme={theme}
     />
   );
@@ -506,30 +482,32 @@ function Advanced({
   };
   return (
     <View style={{ gap: 14 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-        <Button
-          label={open ? MESSAGES_TEXTS.less : MESSAGES_TEXTS.advanced}
-          icon={open ? "ChevronUp" : "ChevronDown"}
-          expanded={open}
-          disabled={!view.canClose}
-          onPress={() => setOpen(!open)}
+      <AttentionCard theme={theme} lines="strong">
+        <LineRow
+          label={MESSAGES_TEXTS.advanced}
+          hint={view.hint}
           theme={theme}
+          end={
+            <Button
+              label={open ? MESSAGES_TEXTS.less : MESSAGES_TEXTS.more}
+              icon={open ? "ChevronUp" : "ChevronDown"}
+              expanded={open}
+              disabled={!view.canClose}
+              onPress={() => setOpen(!open)}
+              theme={theme}
+            />
+          }
         />
-        {view.hint !== null ? (
-          <Words theme={theme} size="small" style={{ color: quietTextColor(theme.colors) }}>
-            {view.hint}
-          </Words>
-        ) : null}
-      </View>
+      </AttentionCard>
       {open ? (
         <>
           {phase.locked !== null ? (
-            <AttentionCard theme={theme} lines="strong" tone="neutral">
+            <AttentionCard theme={theme} lines="strong">
               <SettingsRow label={phase.locked} />
             </AttentionCard>
           ) : null}
           <SettingsSection title={MESSAGES_TEXTS.listenerTitle}>
-            <AttentionCard theme={theme} lines="strong" tone="neutral">
+            <AttentionCard theme={theme} lines="strong">
               <SettingsRow
                 label={MESSAGES_TEXTS.listenerStatus}
                 hint={
@@ -556,40 +534,21 @@ function Advanced({
                   />
                 );
               })}
+              <SaveLine
+                key="save"
+                unsaved={
+                  changed.length === 0 ? null : changed.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")
+                }
+                saving={writing}
+                locked={locked}
+                onSave={() => void saveFields()}
+                onDiscard={() => {
+                  setDraft(afterDiscard(draft, LISTENER_FIELDS));
+                  setDiscarded((n) => n + 1);
+                }}
+                theme={theme}
+              />
             </AttentionCard>
-            {changed.length > 0 ? (
-              <AttentionCard theme={theme} lines="strong" tone="danger">
-                <LineRow
-                  label={MESSAGES_TEXTS.notSaved}
-                  hint={changed.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")}
-                  end={
-                    <Button
-                      label={MESSAGES_TEXTS.saveLabel}
-                      disabled={locked}
-                      onPress={() => void saveFields()}
-                      theme={theme}
-                    />
-                  }
-                  theme={theme}
-                />
-                <LineRow
-                  label={MESSAGES_TEXTS.goBack}
-                  hint={null}
-                  end={
-                    <Button
-                      label={MESSAGES_TEXTS.discard}
-                      disabled={writing}
-                      onPress={() => {
-                        setDraft(afterDiscard(draft, LISTENER_FIELDS));
-                        setDiscarded((n) => n + 1);
-                      }}
-                      theme={theme}
-                    />
-                  }
-                  theme={theme}
-                />
-              </AttentionCard>
-            ) : null}
           </SettingsSection>
           <SettingsSection title={MESSAGES_TEXTS.secretTitle}>
             <TokenCard
@@ -602,7 +561,7 @@ function Advanced({
             />
           </SettingsSection>
           <SettingsSection title={MESSAGES_TEXTS.serviceTitle}>
-            <AttentionCard theme={theme} lines="strong" tone="neutral">
+            <AttentionCard theme={theme} lines="strong">
               <SettingsSelect
                 label={MESSAGES_TEXTS.service.label}
                 hint={MESSAGES_TEXTS.service.hint}
@@ -698,7 +657,7 @@ function TokenCard({
       },
     );
   return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
+    <AttentionCard theme={theme} lines="strong">
       <LineRow
         label={K.label}
         hint={view.note ?? K.hint}

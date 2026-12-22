@@ -26,7 +26,7 @@ The plugin does these jobs from the start. The *Messages* tab's card says *Agent
 under *More* there gives the job up and keeps your settings, and *Turn On* takes it again.
 [Limits](limits.md#messages-and-scheduled-runs) says when the job waits for the listen port.
 
-While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's tiles and
+While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's rows and
 the *Connections* tab show what they read, say in one sentence that the job is off (with *Open in Messages* where
 that tab is the way on) and change nothing.
 

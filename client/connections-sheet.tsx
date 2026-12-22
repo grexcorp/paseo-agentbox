@@ -3,15 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useSettings } from "@getpaseo/plugin/client";
-import {
-  Icon,
-  Modal,
-  SettingsCard,
-  SettingsRow,
-  SettingsSelect,
-  SettingsSwitch,
-  useToast,
-} from "@getpaseo/plugin/client/ui";
+import { Icon, SettingsCard, SettingsRow, SettingsSelect, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { addSingleService, type AddServiceProblem } from "../shared/assignment";
 import type { Changed, Settings as VaultSettings } from "../shared/settings";
 import { modelRef } from "../shared/paseo-values";
@@ -59,7 +51,7 @@ import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged, type Updatable } from "./settings-update";
 import { CORNERS } from "./edges";
 import { Field, grow, Words } from "./words";
-import { Button, usePhone } from "./visuals";
+import { Button, Dialog, usePhone } from "./visuals";
 
 /*
  * A project's sheet "Change" in the Connections tab: the one place the tab writes. It changes only the project's routes
@@ -166,98 +158,96 @@ export function ConnectionsSheet(props: SheetProps) {
   const service = props.messages.messagesService;
   return (
     // Not dismissed while a write runs, as Done is not.
-    <Modal title={view.title} open onOpenChange={(open) => (open || writes.busy ? undefined : close())}>
-      <Modal.Content>
-        <Quiet text={view.removed === null ? T.sub : view.removed.text} theme={theme} />
-        {view.notice !== null ? (
-          <Line text={view.notice.text} theme={theme}>
+    <Dialog title={view.title} close={() => (writes.busy ? undefined : close())}>
+      <Quiet text={view.removed === null ? T.sub : view.removed.text} theme={theme} />
+      {view.notice !== null ? (
+        <Line text={view.notice.text} theme={theme}>
+          <Button
+            label={CONNECTION_TEXTS.openIn(view.notice.jump)}
+            icon="ChevronRight"
+            onPress={() => props.onJump(view.notice!.jump)}
+            theme={theme}
+          />
+        </Line>
+      ) : null}
+      {view.removed !== null ? (
+        <>
+          <Quiet text={view.removed.summary} theme={theme} />
+          <Schedules view={view} locked={locked} writes={writes} theme={theme} />
+          {view.removed.waits !== null ? <Quiet text={view.removed.waits} theme={theme} /> : null}
+          <Actions>
             <Button
-              label={CONNECTION_TEXTS.openIn(view.notice.jump)}
-              icon="ChevronRight"
-              onPress={() => props.onJump(view.notice!.jump)}
+              kind="delete"
+              label={T.removeSettings}
+              disabled={locked || view.removed.waits !== null}
+              onPress={() => writes.forget((doc) => withoutProject(doc, id))}
               theme={theme}
             />
-          </Line>
-        ) : null}
-        {view.removed !== null ? (
-          <>
-            <Quiet text={view.removed.summary} theme={theme} />
-            <Schedules view={view} locked={locked} writes={writes} theme={theme} />
-            {view.removed.waits !== null ? <Quiet text={view.removed.waits} theme={theme} /> : null}
-            <Actions>
-              <Button
-                kind="delete"
-                label={T.removeSettings}
-                disabled={locked || view.removed.waits !== null}
-                onPress={() => writes.forget((doc) => withoutProject(doc, id))}
-                theme={theme}
-              />
-            </Actions>
-          </>
-        ) : (
-          <>
-            {view.lacking !== null && service !== null ? (
-              <>
-                <Line text={view.lacking.text} theme={theme}>
-                  <Button
-                    label={T.addService}
-                    disabled={locked || services === null || view.lacking.problem !== null}
-                    onPress={() =>
-                      services !== null && writes.vault((doc) => addSingleService(doc, id, service, services))
-                    }
-                    theme={theme}
-                  />
-                </Line>
-                {view.lacking.problem !== null ? <Quiet text={view.lacking.problem} theme={theme} /> : null}
-              </>
-            ) : null}
-            <Heading text={T.routes} theme={theme} />
-            <Quiet text={view.ticks.length === 0 ? T.noTargets : (view.addProblem ?? T.routesHint)} theme={theme} />
-            <View style={{ gap: 2 }}>
-              {view.ticks.map((tick) => (
-                <TickRow
-                  key={tick.id}
-                  tick={tick}
-                  locked={locked || tick.disabled}
+          </Actions>
+        </>
+      ) : (
+        <>
+          {view.lacking !== null && service !== null ? (
+            <>
+              <Line text={view.lacking.text} theme={theme}>
+                <Button
+                  label={T.addService}
+                  disabled={locked || services === null || view.lacking.problem !== null}
                   onPress={() =>
-                    tick.on
-                      ? writes.messages((doc) => removeRoute(doc, id, tick.id))
-                      : view.newAgent !== null && writes.messages((doc) => setRoute(doc, id, tick.id, view.newAgent!))
+                    services !== null && writes.vault((doc) => addSingleService(doc, id, service, services))
                   }
                   theme={theme}
                 />
-              ))}
-            </View>
-            <Heading text={T.agentSchedules} theme={theme} />
-            <SettingsCard>
-              <SettingsSwitch
-                label={T.agentSchedulesSwitch}
-                hint={view.rulesProblem ?? view.schedulesHint}
-                value={view.schedulesOn}
-                disabled={locked || (!view.schedulesOn && view.rulesProblem !== null)}
-                onValueChange={(on) =>
-                  writes.messages((doc) => setAgentScheduleRules(doc, id, (rules) => ({ ...rules, enabled: on })))
+              </Line>
+              {view.lacking.problem !== null ? <Quiet text={view.lacking.problem} theme={theme} /> : null}
+            </>
+          ) : null}
+          <Heading text={T.routes} theme={theme} />
+          <Quiet text={view.ticks.length === 0 ? T.noTargets : (view.addProblem ?? T.routesHint)} theme={theme} />
+          <View style={{ gap: 2 }}>
+            {view.ticks.map((tick) => (
+              <TickRow
+                key={tick.id}
+                tick={tick}
+                locked={locked || tick.disabled}
+                onPress={() =>
+                  tick.on
+                    ? writes.messages((doc) => removeRoute(doc, id, tick.id))
+                    : view.newAgent !== null && writes.messages((doc) => setRoute(doc, id, tick.id, view.newAgent!))
                 }
+                theme={theme}
               />
-            </SettingsCard>
-            <Button
-              label={details ? CONNECTION_TEXTS.less : T.details}
-              icon={details ? "ChevronUp" : "ChevronDown"}
-              expanded={details}
-              onPress={() => setDetails((open) => !open)}
-              theme={theme}
+            ))}
+          </View>
+          <Heading text={T.agentSchedules} theme={theme} />
+          <SettingsCard>
+            <SettingsSwitch
+              label={T.agentSchedulesSwitch}
+              hint={view.rulesProblem ?? view.schedulesHint}
+              value={view.schedulesOn}
+              disabled={locked || (!view.schedulesOn && view.rulesProblem !== null)}
+              onValueChange={(on) =>
+                writes.messages((doc) => setAgentScheduleRules(doc, id, (rules) => ({ ...rules, enabled: on })))
+              }
             />
-            {details ? (
-              <Details view={view} projectId={id} lists={lists} locked={locked} writes={writes} theme={theme} />
-            ) : null}
-          </>
-        )}
-        <Actions>
-          <Quiet text={writes.busy ? T.saving : T.saved} theme={theme} />
-          <Button kind="main" label={T.done} disabled={writes.busy} onPress={close} theme={theme} />
-        </Actions>
-      </Modal.Content>
-    </Modal>
+          </SettingsCard>
+          <Button
+            label={details ? CONNECTION_TEXTS.less : T.details}
+            icon={details ? "ChevronUp" : "ChevronDown"}
+            expanded={details}
+            onPress={() => setDetails((open) => !open)}
+            theme={theme}
+          />
+          {details ? (
+            <Details view={view} projectId={id} lists={lists} locked={locked} writes={writes} theme={theme} />
+          ) : null}
+        </>
+      )}
+      <Actions>
+        <Quiet text={writes.busy ? T.saving : T.saved} theme={theme} />
+        <Button kind="main" label={T.done} disabled={writes.busy} onPress={close} theme={theme} />
+      </Actions>
+    </Dialog>
   );
 }
 

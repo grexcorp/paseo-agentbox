@@ -166,8 +166,8 @@ and those of the read hooks it calls from their one home (`usePairNotes` and `us
 - "one state per route on every surface: for any document, job status, listener, notes and Agent Vault document, the
   Messages checklist and tile, the Connections tiles, list, More, map and sheet show each route with the route module's
   word and tone and count the same routes" (`test/route-module.test.ts`)
-- "MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and the
-  jump's slot is as wide as the widest of CHECK_JUMPS"
+- "MT2: a checklist item's jump goes where the item says: the button's label and its press name item.jump, and no
+  slot keeps room for a jump an item lacks (F11)"
 - "L5: while where the job is can't be read or is still read, the checklist claims no way on for the listener and the
   routes"
 - "MT2: a to project whose name Paseo lists for another project too gets the shared-name note, since no message can name

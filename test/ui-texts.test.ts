@@ -6,21 +6,22 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { PILL_WORDS, titleCase } from "../client/ui-texts";
+import { DISCLOSURE_TEXTS, PILL_WORDS, SAVE_TEXTS, titleCase } from "../client/ui-texts";
 import { CLIENT, clientProgram } from "./client-program";
+import { functionIn, jsxIn, parseSource } from "./source-code";
 import { ROOT } from "./sources";
 
 /** The props that carry a button's, toggle's or jump's label, per piece; `labels.hide` is a prop of the object in `labels`. */
 const LABEL_PROPS: Record<string, readonly string[]> = {
   Button: ["label"],
   SettingsAction: ["actionLabel"],
-  LearnMore: ["more", "less"],
+  OutsideLink: ["label"],
+  Dialog: ["title"],
   RowNotice: ["labels.details", "labels.hide"],
 };
 
 /** The props of a piece that are a disclosure toggle's words by themselves: shown while open, or while closed. */
 const TOGGLE_PROPS: Record<string, Record<string, "open" | "closed">> = {
-  LearnMore: { less: "open", more: "closed" },
   RowNotice: { "labels.hide": "open", "labels.details": "closed" },
 };
 
@@ -55,7 +56,12 @@ interface Found {
  * (a parameter), a `let` or `var`, a label handed over in a spread, a property of an object literal without a type
  * (neither typed nor `as const`), and a property of an interface that such an object could stand for.
  */
-function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Found[] {
+function labelTexts(
+  program: ts.Program,
+  inScope: (file: string) => boolean,
+  pieces: Record<string, readonly string[]> = LABEL_PROPS,
+  fields: Record<string, readonly string[]> = LABEL_FIELDS,
+): Found[] {
   const checker = program.getTypeChecker();
   const files = program.getSourceFiles().filter((f) => inScope(f.fileName));
   const objectProps: (ts.PropertyAssignment | ts.ShorthandPropertyAssignment)[] = [];
@@ -274,7 +280,7 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
   const visit = (node: ts.Node): void => {
     if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
       const piece = node.tagName.getText();
-      const props = LABEL_PROPS[piece] ?? [];
+      const props = pieces[piece] ?? [];
       const attrOf = (name: string) =>
         node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
       for (const prop of props) {
@@ -304,12 +310,12 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
       }
     }
     // A piece's own default label: `more = "Learn More"` in its props.
-    if (ts.isFunctionDeclaration(node) && node.name && LABEL_PROPS[node.name.text]) {
+    if (ts.isFunctionDeclaration(node) && node.name && pieces[node.name.text]) {
       const first = node.parameters[0]?.name;
       if (first && ts.isObjectBindingPattern(first)) {
         for (const element of first.elements) {
           const name = element.name.getText();
-          if (element.initializer && LABEL_PROPS[node.name.text]!.includes(name)) {
+          if (element.initializer && pieces[node.name.text]!.includes(name)) {
             add(element, ofExpression(element.initializer, new Set()), TOGGLE_PROPS[node.name.text]?.[name] ?? null);
           }
         }
@@ -321,9 +327,9 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
   // A label handed over in an object of a listed type: every value given to that property, also as a shorthand.
   for (const file of files) {
     for (const node of file.statements) {
-      if (!ts.isInterfaceDeclaration(node) || LABEL_FIELDS[node.name.text] === undefined) continue;
+      if (!ts.isInterfaceDeclaration(node) || fields[node.name.text] === undefined) continue;
       for (const member of node.members) {
-        if (!ts.isPropertySignature(member) || !LABEL_FIELDS[node.name.text]!.includes(member.name.getText())) continue;
+        if (!ts.isPropertySignature(member) || !fields[node.name.text]!.includes(member.name.getText())) continue;
         if (untypedFor(member)) add(member, [null]);
         for (const given of valuesOf(member)) add(given, ofProperty(given, new Set()));
       }
@@ -459,7 +465,6 @@ test("L6: every button, toggle and jump label in client/ is in Title Case, and e
     "Less",
     "More",
     "Show All",
-    "Learn More",
     "Details",
     "Check Again",
     "Copy the Sentence",
@@ -494,21 +499,19 @@ function openWords(found: readonly Found[]): Record<string, string[]> {
   return out;
 }
 
-test("L6: the toggle check finds each toggle's open word: on its state, from LearnMore, and in a Paseo settings row", () => {
+test("L6: the toggle check finds each toggle's open word: on its state and in a Paseo settings row", () => {
   const { program, file } = programOf(`
     declare function Button(props: { label: string; expanded?: boolean }): null;
     declare function SettingsAction(props: { label: string; actionLabel: string }): null;
-    declare function LearnMore(props: { less?: string }): null;
     const TEXTS = { more: "More", less: "Less", advanced: "Advanced" } as const;
     declare const open: boolean;
     const a = <Button label={open ? TEXTS.less : TEXTS.more} expanded={open} />;
     const b = <Button label={open ? TEXTS.more : TEXTS.advanced} expanded={open} />;
     const c = <SettingsAction label="Single services" actionLabel={open ? "Hide" : "Choose"} />;
     const d = <SettingsAction label="Run" actionLabel={open ? "Running..." : "Run"} />;
-    const e = <LearnMore less="Show Less" />;
   `);
   assert.deepEqual(openWords(labelTexts(program, (name) => name === file)), {
-    "virtual/screen.tsx": ["7: Less", "8: More", "9: Hide", "11: Show Less"],
+    "virtual/screen.tsx": ["6: Less", "7: More", "8: Hide"],
   });
 });
 
@@ -550,7 +553,6 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     "client/sb-messages-screen.tsx": ["Less", "Less"],
     "client/sb-runs-screen.tsx": ["Less"],
     "client/settings-screen.tsx": ["Less"],
-    "client/visuals.tsx": ["Less"],
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.
   const closed = new Set(found.filter((f) => f.toggle === "closed").map((f) => f.text));
@@ -564,7 +566,7 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
  * Every text of `source` that reads as "..." or "(s)": its string literals, the text of its templates and its JSX text
  * ("UI texts" in CONTRIBUTING.md: "…" and the plural written out). Code (a spread, a parameter `(s)`) is no text.
  */
-function looseTexts(file: string, source: string): string[] {
+function looseTexts(file: string, source: string, pattern = /\.\.\.|\(s\)/): string[] {
   const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const found: string[] = [];
@@ -577,7 +579,7 @@ function looseTexts(file: string, source: string): string[] {
       ts.isTemplateTail(node) ||
       ts.isJsxText(node)
     ) {
-      if (/\.\.\.|\(s\)/.test(node.text)) {
+      if (pattern.test(node.text)) {
         const { line } = parsed.getLineAndCharacterOfPosition(node.getStart(parsed));
         found.push(`${file}:${line + 1}: ${node.text.trim()}`);
       }
@@ -608,6 +610,112 @@ test("F17: no text of the client writes three dots or a plural in brackets: the 
     .filter((f) => /\.tsx?$/.test(f))
     .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8")));
   assert.deepEqual(found, []);
+});
+
+/** The props that carry a text field's placeholder (L21); the search field's says what it finds and is left out. */
+const PLACEHOLDER_PROPS: Record<string, readonly string[]> = {
+  SettingsInput: ["placeholder"],
+  Field: ["placeholder"],
+  TextInput: ["placeholder"],
+};
+
+/** Each placeholder of `found` that does not read as an example ("e.g. …"), or that cannot be followed to its text. */
+const notExamples = (found: readonly Found[]) =>
+  found.filter((f) => f.text === null || !/^e\.g\. \S/.test(f.text)).map((f) => `${f.where}: ${f.text}`);
+
+test("L21: the placeholder check follows a placeholder to its text through a texts module and a view model, and finds one without e.g.", () => {
+  const { program, file } = programOf(`
+    declare function SettingsInput(props: { label: string; placeholder?: string }): null;
+    declare function SearchField(props: { placeholder?: string }): null;
+    const TEXTS = { port: { placeholder: "e.g. 8787" }, name: { placeholder: "for example: web-shop" } } as const;
+    declare const field: "port" | "name";
+    const a = <SettingsInput label="Port" placeholder="e.g. 8787" />;
+    const b = <SettingsInput label="Name" placeholder={TEXTS[field].placeholder} />;
+    const c = <SettingsInput label="ID" placeholder="00000000-0000" />;
+    const d = <SearchField placeholder="Find a project" />;
+  `);
+  const found = labelTexts(program, (name) => name === file, PLACEHOLDER_PROPS, {});
+  assert.deepEqual(notExamples(found), [
+    "virtual/screen.tsx:7: for example: web-shop",
+    "virtual/screen.tsx:8: 00000000-0000",
+  ]);
+});
+
+test("L21: every placeholder of a text field in client/ reads as an example: e.g. and the example", () => {
+  // The field blocks of words.tsx hand their caller's placeholder on; the caller's is checked.
+  const blocks = join(CLIENT, "words.tsx");
+  const found = labelTexts(
+    clientProgram(),
+    (name) => name.startsWith(CLIENT) && name !== blocks,
+    PLACEHOLDER_PROPS,
+    {},
+  );
+  assert.ok(found.length >= 10, String(found.length));
+  assert.deepEqual(notExamples(found), []);
+});
+
+/** A text that names what tells more (L19): Learn More anywhere in it, or Details as a whole label. */
+const DISCLOSURE_WORD = /Learn More|^\s*Details\s*$/;
+
+test("L19: the word check finds Learn More and Details as a label in a literal, a template and JSX text, and lets other texts pass", () => {
+  const source = [
+    'const a = "Learn More";',
+    "const b = `${DOCS} Learn More`;",
+    "const c = <Words>Details</Words>;",
+    'const d = "Details";',
+    'const e = "Show the details of the box.";',
+  ].join("\n");
+  assert.deepEqual(looseTexts("screen.tsx", source, DISCLOSURE_WORD), [
+    "screen.tsx:1: Learn More",
+    "screen.tsx:2: Learn More",
+    "screen.tsx:3: Details",
+    "screen.tsx:4: Details",
+  ]);
+});
+
+test("L19: Learn More and Details stand only in DISCLOSURE_TEXTS: no other text of the client says them, LearnMore says them", () => {
+  const found = readdirSync(CLIENT)
+    .filter((f) => /\.tsx?$/.test(f) && f !== "ui-texts.ts")
+    .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8"), DISCLOSURE_WORD));
+  assert.deepEqual(found, []);
+  assert.deepEqual(DISCLOSURE_TEXTS, { details: "Details", less: "Less", learnMore: "Learn More" });
+  // The folding form says Details while closed and Less while open; the link form says Learn More, read with its subject.
+  const folding = jsxIn(functionIn("client/visuals.tsx", "Details")).flatMap((e) => e.children);
+  assert.ok(folding.includes("{shown ? DISCLOSURE_TEXTS.less : DISCLOSURE_TEXTS.details}"), folding.join(" "));
+  const links = jsxIn(functionIn("client/visuals.tsx", "LearnMore"), "ExternalLink");
+  assert.deepEqual(
+    links.map((e) => [e.attributes.get("accessibilityLabel"), e.children]),
+    [["`${DISCLOSURE_TEXTS.learnMore}: ${props.about}`", ["{DISCLOSURE_TEXTS.learnMore}"]]],
+  );
+});
+
+/** A text that says whether typed values are saved (L20): only the save line says it. */
+const SAVE_WORD = /^\s*(Saved|Not saved yet)\s*$|changes saved|unsaved change/;
+
+test("L20: the save word check finds Saved, Not saved yet and the old words in a literal, a template and JSX text, and lets other texts pass", () => {
+  const source = [
+    'const a = "Saved";',
+    "const b = `You have ${n} unsaved changes`;",
+    "const c = <Words>All changes saved</Words>;",
+    'const d = "Not saved yet";',
+    'const e = "Could not be saved.";',
+  ].join("\n");
+  assert.deepEqual(
+    looseTexts("screen.tsx", source, SAVE_WORD).map((f) => f.replace(/: .*$/, "")),
+    ["screen.tsx:1", "screen.tsx:2", "screen.tsx:3", "screen.tsx:4"],
+  );
+});
+
+test("L20: one save line says whether typed values are saved: its words stand only in SAVE_TEXTS, and Agent Vault, Claude and Messages take SaveLine", () => {
+  const found = readdirSync(CLIENT)
+    .filter((f) => /\.tsx?$/.test(f) && f !== "ui-texts.ts")
+    .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8"), SAVE_WORD));
+  assert.deepEqual(found, []);
+  assert.deepEqual([SAVE_TEXTS.saved, SAVE_TEXTS.unsaved], ["Saved", "Not saved yet"]);
+  for (const screen of ["settings-screen.tsx", "claude-screen.tsx", "sb-messages-screen.tsx"]) {
+    const source = parseSource(screen, readFileSync(join(CLIENT, screen), "utf8"));
+    assert.ok(jsxIn(source, "SaveLine").length > 0, screen);
+  }
 });
 
 test("F16: the pill words stand once, in sentence case, each a single state: Not set up for both setups, Not ready for a line that closes starts", () => {
