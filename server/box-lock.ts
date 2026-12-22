@@ -140,9 +140,13 @@ export async function boxRuns(state: string): Promise<void> {
   await rm(join(state, CREATING_FILE), { force: true }).catch(() => undefined);
 }
 
-/** The box whose state folder is `state` is gone (deleted without its data): the next start creates it again. */
-export async function markMissing(state: string): Promise<void> {
-  await writeFile(join(state, CREATING_FILE), CREATE_MISSING, { mode: 0o600 }).catch(() => undefined);
+/**
+ * The box whose state folder is `state` is gone (deleted without its data, or its *Set Up Again* removed it and pasta
+ * refused the new one as too old, `pastaTooOld`): the next start creates it again, and the own starter says why.
+ */
+export async function markMissing(state: string, pastaTooOld = false): Promise<void> {
+  const mark = pastaTooOld ? CREATE_PASTA_TOO_OLD : CREATE_MISSING;
+  await writeFile(join(state, CREATING_FILE), mark, { mode: 0o600 }).catch(() => undefined);
 }
 
 /**

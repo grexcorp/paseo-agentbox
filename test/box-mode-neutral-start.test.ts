@@ -31,6 +31,7 @@ import {
   OWN_STARTER_SOURCE,
   wrapEnvNames,
 } from "../server/own-starter";
+import { NET_GUARD_PATHS, netGuardRuns } from "../server/net-guard-reader.mjs";
 import { nodeFolder } from "./box-fixtures";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -89,6 +90,12 @@ test("neutral start: setup's on writes the own starter and the neutral start fil
     "/home/node",
     ...wrapEnvNames({}, {})!.flatMap((name) => ["--env", name]),
     "--container-host",
+    "--net-guard-running",
+    NET_GUARD_PATHS.running,
+    "--net-guard-rules",
+    NET_GUARD_PATHS.rules,
+    "--net-guard-uid-map",
+    NET_GUARD_PATHS.uidMap,
     "--",
   ];
   assert.equal(readFileSync(neutral, "utf8"), neutralStartScript(wrap));
@@ -122,30 +129,30 @@ test("neutral start: without Paseo's esbuild, or with a path that is not absolut
   }
 });
 
-test("neutral start: with the files setup wrote, the guard no longer ends 78; before the neutral box exists the start ends with the starter's sentence and nothing runs on the host", () => {
-  const p = place();
-  const r = run(p, "on");
-  assert.equal(r.status, 0, r.stderr);
-  // The neutral box is not there yet (the plugin creates it at its start): Podman cannot start it.
-  writeFileSync(join(p.dir, "podman-fail"), "start\n");
-  const onHost = join(p.dir, "on-host");
-  const program = join(p.dir, "codex");
-  writeFileSync(program, `#!/bin/sh\necho "$*" >> '${onHost}'\n`);
-  chmodSync(program, 0o755);
-  const out = spawnSync(GUARD, [program, "app-server"], {
-    encoding: "utf8",
-    timeout: 30_000,
-    env: { PATH: `${nodeFolder()}:/usr/bin:/bin`, PASEO_HOME: p.home, HOME: p.home, XDG_RUNTIME_DIR: p.dir },
-  });
-  assert.equal(out.status, 1, out.stderr);
-  assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.start}\n`);
-  const runs = readFileSync(join(p.dir, "podman-runs"), "utf8").split("\n").filter(Boolean);
-  assert.deepEqual(
-    runs.map((line) => (JSON.parse(line) as { argv: string[] }).argv),
-    [["start", "paseo-agentbox-none"]],
-  );
-  assert.equal(existsSync(onHost), false, "the provider never ran on the host");
-});
+test(
+  "neutral start: with the files setup wrote, the start goes to the own starter, which checks this host's network guard: without it nothing starts, not even the neutral box, and nothing runs on the host",
+  { skip: netGuardRuns(NET_GUARD_PATHS) === true ? "this host runs the network guard" : false },
+  () => {
+    const p = place();
+    const r = run(p, "on");
+    assert.equal(r.status, 0, r.stderr);
+    const onHost = join(p.dir, "on-host");
+    const program = join(p.dir, "codex");
+    writeFileSync(program, `#!/bin/sh\necho "$*" >> '${onHost}'\n`);
+    chmodSync(program, 0o755);
+    const out = spawnSync(GUARD, [program, "app-server"], {
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { PATH: `${nodeFolder()}:/usr/bin:/bin`, PASEO_HOME: p.home, HOME: p.home, XDG_RUNTIME_DIR: p.dir },
+    });
+    // Setup writes the guard's real paths (`NET_GUARD_PATHS`), which this host leaves empty; each case with paths of
+    // its own: test/own-starter.test.ts, B129.
+    assert.equal(out.status, 78, out.stderr);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.netGuard}\n`);
+    assert.equal(existsSync(join(p.dir, "podman-runs")), false, "Podman never started");
+    assert.equal(existsSync(onHost), false, "the provider never ran on the host");
+  },
+);
 
 test("neutral start: a module the build reads that others may change (here a zod beside the plugin, found before the server's) is refused with its sentence, nothing written", () => {
   const p = place();

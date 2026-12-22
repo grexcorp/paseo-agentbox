@@ -9,6 +9,8 @@
 # file and the starter first, before the daemon's first start (box-mode/neutral-start.sh), so Paseo's first model list
 # finds them; the plugin writes both again at its start in box mode. Behind the plugin's hook the own starter takes
 # this file off the command (server/own-starter.ts), so the project's box runs the provider itself.
+# The own starter behind the neutral start file starts nothing either while box mode's network guard does not cover
+# the host user (docs/setup.md, "Box mode: the network guard"; `netGuard` of OwnStarterStart in server/own-starter.ts).
 #
 # Usage: no-host-start <program> [args...]. Without PASEO_HOME, without a command or without the neutral start file it
 # prints one sentence on stderr, exits 78 and starts nothing.

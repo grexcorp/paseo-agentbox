@@ -28,7 +28,14 @@ import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } fro
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
-import { BOX_OPTIONS, CA_COPY_FILE, COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
+import {
+  BOX_OPTIONS,
+  CA_COPY_FILE,
+  COPY_SCRIPT,
+  containerName,
+  GIT_IDENTITY_SCRIPT,
+  pastaTooOld,
+} from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { NO_BOX, PASTA_TOO_OLD } from "../shared/box-actions";
@@ -706,6 +713,26 @@ test("B29: a Podman step that fails ends the job refused, never with Podman's ou
   );
 });
 
+test("B129: pasta too old is read from each way it says so: the new release's remap refusal, and the option it does not know in glibc's, musl's or a translated getopt message; no other pasta error", () => {
+  const failed = (out: string) => `Error: pasta failed with exit code 1:\n${out}\n`;
+  for (const out of [
+    "Invalid address to remap to host: none",
+    "pasta: unrecognized option '--map-guest-addr'",
+    "pasta: unrecognized option '--map-host-loopback'",
+    "pasta: unrecognized option: map-guest-addr",
+    "pasta: unrecognized option: map-host-loopback",
+    "pasta: Unbekannte Option »--map-guest-addr«",
+  ])
+    assert.equal(pastaTooOld(failed(out)), true, out);
+  for (const out of [
+    "Failed to open tun/tap interface: No such device",
+    "pasta: unrecognized option '--frobnicate'",
+    "pasta: unrecognized option: frobnicate",
+  ])
+    assert.equal(pastaTooOld(failed(out)), false, out);
+  assert.equal(pastaTooOld("Error: unrecognized option: map-guest-addr\n"), false, "not pasta's");
+});
+
 test("B105: a box run that pasta refuses as too old ends the job failed with the fixed reason naming pasta and its least release, and the creation mark says so to the starters", async () => {
   const w = world();
   w.project("web");
@@ -726,8 +753,11 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
   rmSync(join(w.run, "podman-pasta"));
   await w.act({ action: "new", name: "web", project: "prj_web" });
   writeFileSync(join(w.run, "podman-pasta"), "");
+  assert.equal(existsSync(join(w.dataDir, "boxes", "web", CREATING_FILE)), false, "the box was made");
   const again = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([again.state, again.reason], ["failed", PASTA_TOO_OLD]);
+  // B129: the old box went before the run: its next start says pasta too, not that the box could not start.
+  assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_PASTA_TOO_OLD);
 });
 
 test("B29: through the plugin, Create Box makes the box for the project Paseo lists under that id", async () => {

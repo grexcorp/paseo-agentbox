@@ -12,13 +12,13 @@ import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
   unitRunsDaemon,
   daemonUnit,
-  netGuardCovers,
   PLUGIN_ID,
   setupPlan,
   setprivVersion,
   setupUnitState,
   type PlanFacts,
 } from "../server/box-mode-setup";
+import { netGuardCovers } from "../server/net-guard-reader.mjs";
 import type { KernelFacts } from "../server/setup-checklist";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { boundChecked, createHarness } from "./harness";

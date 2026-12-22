@@ -52,7 +52,7 @@ const pastBound: string[] = [];
  * its test has ended fails the next test of the file, or the file.
  */
 /**
- * Box mode's network guard as the plugin reads it (`NET_GUARD_PATHS`, `server/box-mode-setup.ts`), in a folder of its
+ * Box mode's network guard as the plugin reads it (`NET_GUARD_PATHS`, `server/net-guard-reader.mjs`), in a folder of its
  * own: with `on`, as `box-mode/net-guard.sh on` leaves it for the uid the namespace maps its 0 to (1000); without, no
  * guard. For `createPlugin`'s `netGuardPaths`.
  */

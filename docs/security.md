@@ -451,7 +451,8 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   ([Setup](setup.md#box-mode-set-up-and-back), step 7): without the hook it runs the command in the neutral box
   `none`, which holds no project folder and gets no project's grant, through the neutral start file that box mode's
   setup writes before the daemon's first start and the plugin again at its start (`NEUTRAL_START_FILE` in
-  `server/own-starter.ts`); without that file it starts nothing. Behind
+  `server/own-starter.ts`); without that file, or while box mode's network guard does not cover the host user
+  ([Setup](setup.md#box-mode-the-network-guard)), it starts nothing. Behind
   the hook the own starter takes the guard off and the provider runs in the project's box (invariants BM12 and
   BM22). So a draft's lists and the model lists come from `none`, with the provider of the box image and without
   the account's login there. The archive and import of a Codex thread and the app's update of a provider run in

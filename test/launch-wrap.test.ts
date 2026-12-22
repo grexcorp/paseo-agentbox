@@ -97,6 +97,7 @@ function start(
   const logs: string[] = [];
   const manual = manualClock();
   const { clock, advance } = manual;
+  const netGuardPaths = netGuardFixture(netGuard);
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
     daemonEnv,
@@ -105,11 +106,11 @@ function start(
     dataDir: join(h.dir, "data"),
     time: clock,
     claudeProbe: async () => ({ status: 200, headers: {} }),
-    netGuardPaths: netGuardFixture(netGuard),
+    netGuardPaths,
   });
   t.after(() => stopOnManualClock(stop, advance));
   if (other?.order === "last") otherPlugin(h, other.wrap);
-  return { h, logs, advance, manual };
+  return { h, logs, advance, manual, netGuardPaths };
 }
 
 /** Another plugin's wrap, an absolute path as Paseo wants. */
@@ -476,7 +477,7 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
   const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo };
-  const { data, logs, advance } = builtIn(t, { env });
+  const { data, logs, advance, netGuardPaths } = builtIn(t, { env });
   const file = join(data, NEUTRAL_START_FILE);
   await until(() => existsSync(file), "the neutral start file is written");
   const wrap: [string, ...string[]] = [
@@ -491,6 +492,13 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
     "--workdir",
     "/home/node",
     ...wrapEnvNames({}, { ...BUILT_IN_ENV, ...env })!.flatMap((name) => ["--env", name]),
+    // B129: its starter first checks box mode's network guard where the plugin reads it.
+    "--net-guard-running",
+    netGuardPaths.running,
+    "--net-guard-rules",
+    netGuardPaths.rules,
+    "--net-guard-uid-map",
+    netGuardPaths.uidMap,
     "--",
   ];
   assert.equal(readFileSync(file, "utf8"), neutralStartScript(wrap));
