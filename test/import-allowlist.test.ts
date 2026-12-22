@@ -462,7 +462,14 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
   blocks: {
     "@getpaseo/plugin": ["PluginFontSizes", "PluginTheme"],
     "@getpaseo/plugin/client": ["PluginWorkspaceRowBadgeItemProps", "ProjectRef", "useWorkspace"],
-    "@getpaseo/plugin/client/ui": ["ExternalLink", "Icon", "ProjectIcon", "TextInput", "WorkspaceRowBadge"],
+    "@getpaseo/plugin/client/ui": [
+      "ExternalLink",
+      "Icon",
+      "ProjectIcon",
+      "SettingsRow",
+      "TextInput",
+      "WorkspaceRowBadge",
+    ],
     react: [
       "Children",
       "ReactNode",
@@ -534,7 +541,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/soft.tsx": ["SoftPart"],
     "client/type-scale.ts": ["TextLine", "TextSize", "TypeScale", "fieldOf", "fieldStyleOf", "textOf", "typeScale"],
-    "client/ui-texts.ts": ["PillWord", "SUMMARY_TEXTS", "spokenLine"],
+    "client/ui-texts.ts": ["DISCLOSURE_TEXTS", "PillWord", "SAVE_TEXTS", "SUMMARY_TEXTS", "spokenLine"],
     "client/visuals.tsx": ["Fact", "StatusPill", "WordSlot"],
     "client/words.tsx": ["Grow"],
     "shared/assignment.ts": ["entryLabel"],
@@ -665,6 +672,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "useWorkspace",
     ],
     "@getpaseo/plugin/client/ui": [
+      "ExternalLink",
       "Icon",
       "Loading",
       "Modal",
@@ -981,7 +989,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/shapes.ts": ["PROJECT_MARK", "accountMarkRoom"],
     "client/soft.tsx": ["GlideView", "SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
-    "client/ui-texts.ts": ["PillWord", "SUMMARY_TEXTS", "asWritten", "titleCase"],
+    "client/ui-texts.ts": ["DISCLOSURE_TEXTS", "PillWord", "SAVE_TEXTS", "SUMMARY_TEXTS", "asWritten", "titleCase"],
     "client/visuals.tsx": [
       "AccountMark",
       "AccountPiece",
@@ -1003,6 +1011,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "OutsideLink",
       "Prose",
       "RowNotice",
+      "SaveLine",
+      "ScreenTitle",
       "Segment",
       "Segments",
       "SelectTile",

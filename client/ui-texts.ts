@@ -52,6 +52,18 @@ export const DISCLOSURE_TEXTS = {
   learnMore: "Learn More",
 } as const;
 
+/**
+ * The words of the save line (`SaveLine` in client/visuals.tsx, L20), the one place that says whether typed values are
+ * saved, the same in every tab.
+ */
+export const SAVE_TEXTS = {
+  saved: "Saved",
+  unsaved: "Not saved yet",
+  saveButton: "Save",
+  saving: "Saving…",
+  discard: "Discard",
+} as const;
+
 /** The words of a tab's summary line (`SummaryLine` in client/visuals.tsx), the same in every tab. */
 export const SUMMARY_TEXTS = {
   updated: (time: string) => `Updated ${time}`,

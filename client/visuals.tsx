@@ -2,7 +2,7 @@ import { Children, createContext, isValidElement, useContext, useState, type Rea
 import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
-import { ExternalLink, Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Icon, ProjectIcon, SettingsRow } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import {
   buttonColors,
@@ -38,7 +38,7 @@ import {
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
 import { textOf, typeScale, type TypeScale } from "./type-scale";
-import { DISCLOSURE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
+import { DISCLOSURE_TEXTS, SAVE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
 
 export type { ButtonKind, CardLines, Tone };
@@ -873,6 +873,53 @@ export function Prose({
       ))}
       {children}
     </View>
+  );
+}
+
+/**
+ * The save line (L20): the last row of the card whose typed values it saves, never a card of its own between others.
+ * It says Saved, or Not saved yet with what is not (`unsaved`, the fields' labels) as the row's error, with Save as the
+ * card's main button and, while something is unsaved and the screen can go back, Discard beside it.
+ */
+export function SaveLine({
+  unsaved,
+  saving,
+  locked = false,
+  hint,
+  onSave,
+  onDiscard,
+  theme,
+}: {
+  /** What is typed but not saved yet, as the fields' labels; null while everything is saved. */
+  unsaved: string | null;
+  /** Whether a save runs: Save says so, and neither button can be pressed. */
+  saving: boolean;
+  /** Whether Save cannot be pressed for another reason (a value refused, the tab locked). */
+  locked?: boolean;
+  hint?: string;
+  onSave(): void;
+  onDiscard?: () => void;
+  theme: PluginTheme;
+}) {
+  return (
+    <SettingsRow
+      label={unsaved === null ? SAVE_TEXTS.saved : SAVE_TEXTS.unsaved}
+      hint={hint}
+      error={unsaved ?? undefined}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        {unsaved !== null && onDiscard !== undefined ? (
+          <Button label={SAVE_TEXTS.discard} disabled={saving} onPress={onDiscard} theme={theme} />
+        ) : null}
+        <Button
+          kind="main"
+          label={saving ? SAVE_TEXTS.saving : SAVE_TEXTS.saveButton}
+          disabled={unsaved === null || saving || locked}
+          onPress={onSave}
+          theme={theme}
+        />
+      </View>
+    </SettingsRow>
   );
 }
 

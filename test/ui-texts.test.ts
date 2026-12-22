@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { DISCLOSURE_TEXTS, PILL_WORDS, titleCase } from "../client/ui-texts";
+import { DISCLOSURE_TEXTS, PILL_WORDS, SAVE_TEXTS, titleCase } from "../client/ui-texts";
 import { CLIENT, clientProgram } from "./client-program";
 import { ROOT } from "./sources";
 
@@ -637,6 +637,33 @@ test("L19: Learn More and Details stand only in DISCLOSURE_TEXTS: no other text 
     blocks,
     /accessibilityLabel=\{`\$\{DISCLOSURE_TEXTS\.learnMore\}: \$\{props\.about\}`\}>\s*\{DISCLOSURE_TEXTS\.learnMore\}/,
   );
+});
+
+/** A text that says whether typed values are saved (L20): only the save line says it. */
+const SAVE_WORD = /^\s*(Saved|Not saved yet)\s*$|changes saved|unsaved change/;
+
+test("L20: the save word check finds Saved, Not saved yet and the old words in a literal, a template and JSX text, and lets other texts pass", () => {
+  const source = [
+    'const a = "Saved";',
+    "const b = `You have ${n} unsaved changes`;",
+    "const c = <Words>All changes saved</Words>;",
+    'const d = "Not saved yet";',
+    'const e = "Could not be saved.";',
+  ].join("\n");
+  assert.deepEqual(
+    looseTexts("screen.tsx", source, SAVE_WORD).map((f) => f.replace(/: .*$/, "")),
+    ["screen.tsx:1", "screen.tsx:2", "screen.tsx:3", "screen.tsx:4"],
+  );
+});
+
+test("L20: one save line says whether typed values are saved: its words stand only in SAVE_TEXTS, and Agent Vault and Claude take SaveLine", () => {
+  const found = readdirSync(CLIENT)
+    .filter((f) => /\.tsx?$/.test(f) && f !== "ui-texts.ts")
+    .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8"), SAVE_WORD));
+  assert.deepEqual(found, []);
+  assert.deepEqual([SAVE_TEXTS.saved, SAVE_TEXTS.unsaved], ["Saved", "Not saved yet"]);
+  for (const screen of ["settings-screen.tsx", "claude-screen.tsx"])
+    assert.match(readFileSync(join(CLIENT, screen), "utf8"), /<SaveLine\b/, screen);
 });
 
 test("F16: the pill words stand once, in sentence case, each a single state: Not set up for both setups, Not ready for a line that closes starts", () => {

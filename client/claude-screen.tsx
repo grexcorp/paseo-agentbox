@@ -48,7 +48,17 @@ import { useDialogWrite } from "./dialog-write";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { AccountPiece, AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill, usePhone } from "./visuals";
+import {
+  AccountPiece,
+  AttentionCard,
+  LearnMore,
+  Meter,
+  Notice,
+  Prose,
+  SaveLine,
+  StatusPill,
+  usePhone,
+} from "./visuals";
 import { messageOf } from "../shared/one-line";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
@@ -536,7 +546,10 @@ function ProjectAccounts({ hostId, values, saveChanged }: Shared & { hostId: str
   );
 }
 
-function Advanced({ values, save, checking, checkNow }: Shared) {
+const GATEWAY_LABEL = "Gateway address";
+const PROVIDERS_LABEL = "Agent providers";
+
+function Advanced({ values, save, checking, checkNow, theme }: Shared) {
   const [gateway, setGateway] = useState(values.gatewayUrl);
   const [providers, setProviders] = useState(values.providers.join(", "));
   const trimmed = gateway.trim();
@@ -545,12 +558,16 @@ function Advanced({ values, save, checking, checkNow }: Shared) {
     .split(",")
     .map((p) => p.trim())
     .filter(Boolean);
-  const changed = trimmed !== values.gatewayUrl || providerList.join(",") !== values.providers.join(",");
+  const unsaved = [
+    ...(trimmed !== values.gatewayUrl ? [GATEWAY_LABEL] : []),
+    ...(providerList.join(",") !== values.providers.join(",") ? [PROVIDERS_LABEL] : []),
+  ];
+  const [saving, setSaving] = useState(false);
   return (
     <SettingsSection title="Advanced" info="Where the plugin checks the usage, and which agents get an account">
       <SettingsCard>
         <SettingsInput
-          label="Gateway address"
+          label={GATEWAY_LABEL}
           hint="The address of one account's way through the gateway, with {account} where its name goes. The plugin sends its checks only here."
           placeholder="http://gateway.example.com:8080/account/{account}"
           initialValue={values.gatewayUrl}
@@ -558,17 +575,21 @@ function Advanced({ values, save, checking, checkNow }: Shared) {
           error={problem}
         />
         <SettingsInput
-          label="Agent providers"
+          label={PROVIDERS_LABEL}
           hint="Agents of these providers get an account, separated by commas"
           initialValue={values.providers.join(", ")}
           onChangeText={setProviders}
           error={providerList.length === 0 ? "At least one provider" : null}
         />
-        <SettingsAction
-          label={changed ? "Not saved yet" : "Saved"}
-          actionLabel="Save"
-          disabled={!changed || problem !== null || providerList.length === 0}
-          onPress={() => void save((v) => ({ ...v, gatewayUrl: trimmed, providers: providerList }))}
+        <SaveLine
+          unsaved={unsaved.length === 0 ? null : unsaved.join(", ")}
+          saving={saving}
+          locked={problem !== null || providerList.length === 0}
+          onSave={() => {
+            setSaving(true);
+            void save((v) => ({ ...v, gatewayUrl: trimmed, providers: providerList })).finally(() => setSaving(false));
+          }}
+          theme={theme}
         />
       </SettingsCard>
       <SettingsCard>

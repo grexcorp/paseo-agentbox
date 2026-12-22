@@ -35,7 +35,6 @@ import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { CORNERS } from "./edges";
 import { deviceZone } from "./clock";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { SUMMARY_TEXTS } from "./ui-texts";
 import { grow, Words } from "./words";
 import {
   AttentionCard,
@@ -164,16 +163,6 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
       ) : null}
       <Steps
         lead={view.empty === null ? [RUNS_TEXTS.intro] : [view.empty, RUNS_TEXTS.intro]}
-        refresh={
-          view.empty === null ? null : (
-            <Button
-              label={list.isFetching ? SUMMARY_TEXTS.refreshing : SUMMARY_TEXTS.refresh}
-              disabled={list.isFetching}
-              onPress={() => void list.refetch()}
-              theme={theme}
-            />
-          )
-        }
         theme={theme}
         copy={copy}
       />
@@ -551,26 +540,14 @@ function Sentence({ theme }: { theme: PluginTheme }) {
 
 /** How to set up a schedule: what it is in one line, the three steps and the details behind Details. */
 /**
- * The tab's first card: what the tab does (`lead`, the first sentence of the first card, L18), Paseo listing no
- * schedules with Refresh beside it (F22), then the way to set one up behind Details.
+ * The tab's first card: what the tab does (`lead`, the first sentence of the first card, L18), and that Paseo lists no
+ * schedules (F22), then the way to set one up behind Details. The list is read again each time the tab opens.
  */
-function Steps({
-  lead,
-  refresh,
-  theme,
-  copy,
-}: {
-  lead: readonly string[];
-  refresh: ReactNode;
-  theme: PluginTheme;
-  copy(): void;
-}) {
+function Steps({ lead, theme, copy }: { lead: readonly string[]; theme: PluginTheme; copy(): void }) {
   const { steps } = RUNS_TEXTS;
   return (
     <AttentionCard theme={theme} lines="strong" tone="neutral">
-      <Prose key="lead" lines={lead} theme={theme}>
-        {refresh === null ? null : <View style={{ flexDirection: "row" }}>{refresh}</View>}
-      </Prose>
+      <Prose key="lead" lines={lead} theme={theme} />
       <SettingsRow label={steps.title} hint={steps.hint} />
       <LearnMore theme={theme}>
         <Prose key="step1" title={`1. ${steps.lines[0]}`} lines={[steps.silentNote]} theme={theme}>

@@ -209,10 +209,6 @@ export const MESSAGES_TEXTS = {
       placeholder: String(RATE_LIMIT_DEFAULT),
     },
   },
-  notSaved: "Not saved yet",
-  saveLabel: "Save",
-  goBack: "Go back to the saved values",
-  discard: "Discard",
   savedRefused: (fields: string) => `Not saved, since it isn't valid: ${fields}.`,
   secretTitle: "Secret",
   token: {

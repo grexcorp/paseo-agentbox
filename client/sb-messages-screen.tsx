@@ -71,6 +71,7 @@ import {
   Facts,
   Notice,
   Prose,
+  SaveLine,
   StateDot,
   StatusPill,
   usePhone,
@@ -538,40 +539,21 @@ function Advanced({
                   />
                 );
               })}
+              <SaveLine
+                key="save"
+                unsaved={
+                  changed.length === 0 ? null : changed.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")
+                }
+                saving={writing}
+                locked={locked}
+                onSave={() => void saveFields()}
+                onDiscard={() => {
+                  setDraft(afterDiscard(draft, LISTENER_FIELDS));
+                  setDiscarded((n) => n + 1);
+                }}
+                theme={theme}
+              />
             </AttentionCard>
-            {changed.length > 0 ? (
-              <AttentionCard theme={theme} lines="strong" tone="danger">
-                <LineRow
-                  label={MESSAGES_TEXTS.notSaved}
-                  hint={changed.map((field) => MESSAGES_TEXTS.fields[field].label).join(", ")}
-                  end={
-                    <Button
-                      label={MESSAGES_TEXTS.saveLabel}
-                      disabled={locked}
-                      onPress={() => void saveFields()}
-                      theme={theme}
-                    />
-                  }
-                  theme={theme}
-                />
-                <LineRow
-                  label={MESSAGES_TEXTS.goBack}
-                  hint={null}
-                  end={
-                    <Button
-                      label={MESSAGES_TEXTS.discard}
-                      disabled={writing}
-                      onPress={() => {
-                        setDraft(afterDiscard(draft, LISTENER_FIELDS));
-                        setDiscarded((n) => n + 1);
-                      }}
-                      theme={theme}
-                    />
-                  }
-                  theme={theme}
-                />
-              </AttentionCard>
-            ) : null}
           </SettingsSection>
           <SettingsSection title={MESSAGES_TEXTS.secretTitle}>
             <TokenCard

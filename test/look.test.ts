@@ -435,8 +435,8 @@ test("L2's check reads code, not text: a rule kept only in a comment and replace
     assert.AssertionError,
   );
   const runs = screens.get("client/sb-runs-screen.tsx")!;
-  const drawn = "<SummaryLine\n        counts={view.counts}";
-  assert.ok(runs.includes(drawn));
+  const drawn = /<SummaryLine\s+counts=\{view\.counts\}/;
+  assert.match(runs, drawn);
   const byHand = new Map(screens).set(
     "client/sb-runs-screen.tsx",
     runs.replace(

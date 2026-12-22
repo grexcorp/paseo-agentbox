@@ -15,7 +15,7 @@ padding, on the card's own fill (no fill of its own).
 Each fact is a line at least `MORE_LINE` (44 px) high, with a hairline in the theme's border between lines: the label in
 quiet text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), or, where the card's row has columns, the width
 the values leave (N8); then the value, its pill and its action at the line's right end.
-Learn More's row (`LearnMore`) is at least as high, as in the sheet.
+The Details row of `LearnMore` is at least as high, as in the sheet.
 A line that leads to another tab is one button (`FactLine`): read as its label, its value and the tab it opens (*Claude
 account: Studio, the active account.
 Open in Claude Accounts*), the raised surface while pressed (every text on it at 4.5:1 or more), and only a chevron at
@@ -42,7 +42,7 @@ of which draws one `Facts`.
   mark's measures to the building blocks, in every form a view sized as a More line took", "L12: the import allowlist
   gives the More line's measures to client/visuals.tsx alone: another building block that sizes a view as a More line
   is refused, however it takes the name"
-- "L1: Learn More's row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has
+- "L1: the Details row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has
   one"
 - in `test/connections.list.test.ts`: "L1: a More line that leads to another tab is pressed as a whole, read with its
   label, its value and the tab it opens, and shows only a chevron at its right end", "L1: a More line that leads to
@@ -131,10 +131,10 @@ Every button, toggle and jump label is in Title Case, as Apple writes it, and th
 through a shorthand property and into a More line's jump (`FactJump.label`); a literal given to `titleCase` or
 `asWritten` is checked as written; a label it cannot follow (a template placeholder that is no text, a spread, a `let`,
 an object without a type) fails.
-Every disclosure toggle says *Less* while open and *More*, or what it opens (*Learn More*, *Advanced*, *Choose*,
-*Details*), while closed, in each screen: a `Button` with `expanded` (also on a negated state), any choice between two
-disclosure words without it, `LearnMore`, `RowNotice` (`labels.hide`); a choice on another state than the toggle's fails
-as one the check cannot follow.
+Every disclosure toggle says *Less* while open and *More*, or what it opens (*Advanced*, *Choose*, *Details*), while
+closed, in each screen: a `Button` with `expanded` (also on a negated state), any choice between two disclosure words
+without it, `RowNotice` (`labels.hide`); a choice on another state than the toggle's fails as one the check cannot
+follow. `LearnMore`'s words are fixed (L19).
 State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIBUTING.md)).
 
 **Test:**
@@ -145,7 +145,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
   or an untyped object: each is a label it cannot follow", "L6: the label check reads a literal given to titleCase or
   asWritten as written, follows a shorthand, and follows a More line's jump", "L6: every button, toggle and jump label
   in client/ is in Title Case, and each can be followed to its text", "L6: the toggle check finds each toggle's open
-  word: on its state, from LearnMore, and in a Paseo settings row", "L6: the toggle check finds a toggle without
+  word: on its state and in a Paseo settings row", "L6: the toggle check finds a toggle without
   expanded, an inverted one, one on another state, and RowNotice's open word", "L6: every disclosure toggle says Less
   while open, checked in each screen: Boxes' More, Scheduled runs' More, Messages' More and Advanced, the
   Connections sheet's Details and its text too"

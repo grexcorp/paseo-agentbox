@@ -104,9 +104,10 @@ test("L9: the icon check finds ProjectIcon however it is reached: another file, 
     ],
     [
       VISUALS,
-      `${visuals.replace(`import { Icon, ProjectIcon } from "${UI}";`, `import { Icon, ProjectIcon as Face } from "${UI}";`)}\n`,
+      `${visuals.replace(/(import \{[^}]*\bProjectIcon)(\b[^}]*\} from "@getpaseo\/plugin\/client\/ui";)/, "$1 as Face$2")}\n`,
     ],
   ];
+  assert.notEqual(shapes.at(-1)![1], `${visuals}\n`, "the renamed import was planted");
   for (const [file, code] of shapes) assert.notDeepEqual(iconOutsideMark([[file, code]]), [], code.slice(-160));
 });
 
