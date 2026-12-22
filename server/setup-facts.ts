@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
+import { boxCommandEnv, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
 import type { BoxImage } from "./boxes";
 import { agentToolsConfig } from "../shared/paseo-config.mjs";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
-import type { AgentToolsConfig, ProviderFact, SetupFacts, StartFacts } from "./setup-checklist";
+import type { AgentToolsConfig, ProviderFact, Refused, SetupFacts, StartFacts } from "./setup-checklist";
 import { SharedRead } from "./shared-read";
 import type { PaseoCalls } from "./stop";
 import { logLine, type LogText } from "./log-text";
@@ -158,27 +158,32 @@ export class SetupReader {
 
   private async podmanInfo() {
     const result = await this.options.command.podman(PODMAN_INFO_ARGV, PODMAN_INFO_LIMITS).catch(() => null);
-    if (result?.ok === false && result.kind === "refused") {
-      this.options.log(logLine`setup check: podman info: ${result.reason}`);
-      return "refused" as const;
-    }
-    return result?.ok && result.code === 0 ? podmanInfo(result.stdout) : null;
+    if (result === null) return null;
+    return ProgramAnswer.ofRun(result).read({
+      refused: (reason) => this.refused(logLine`setup check: podman info: ${reason}`),
+      failed: () => null,
+      answer: ({ code, stdout }) => (code === 0 ? podmanInfo(stdout) : null),
+    });
   }
 
   private async git(): Promise<SetupFacts["git"]> {
-    const set = (answer: { value: string | null } | { refused: LogText } | null) => {
-      if (answer === null) return null;
-      if ("refused" in answer) {
-        this.options.log(logLine`setup check: git config: ${answer.refused}`);
-        return "refused" as const;
-      }
-      return !!answer.value;
-    };
+    const set = (answer: ProgramAnswer<string | null> | null) =>
+      answer?.read({
+        refused: (reason) => this.refused(logLine`setup check: git config: ${reason}`),
+        failed: () => null,
+        answer: (value) => !!value,
+      }) ?? null;
     const [name, email] = await Promise.all([
       this.options.command.gitGlobal("user.name").catch(() => null),
       this.options.command.gitGlobal("user.email").catch(() => null),
     ]);
     return { name: set(name), email: set(email) };
+  }
+
+  /** A fact whose program the program check refused, with the log's `line` that names it. */
+  private refused(line: LogText): Refused {
+    this.options.log(line);
+    return "refused";
   }
 }
 

@@ -1,7 +1,7 @@
 import { readFile, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits, type RunResult } from "./box-command";
+import { BOX_COMMAND_ENV, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxHomesRefusal, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
@@ -10,7 +10,7 @@ import { checkProgram } from "./program-check";
 import { NET_GUARD_PATHS, netGuardRuns, type NetGuardPaths } from "./net-guard-reader.mjs";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
 import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SERVICE_NAME } from "../shared/setup-checklist";
-import type { BoxModeFacts, BoxModeMissing, KernelFacts, SetupUnitState } from "./setup-checklist";
+import type { BoxModeFacts, BoxModeMissing, KernelFacts, Refused, SetupUnitState } from "./setup-checklist";
 import type { PaseoCalls } from "./stop";
 
 /*
@@ -69,12 +69,12 @@ export interface PlanFacts {
   profile: HostProfile;
   /** The plugin's folder as Paseo loaded it, with `box-mode/setup.sh` in it; null when not. */
   pluginFolder: string | null;
-  /** `paseo` as found on the daemon's PATH; null when not. */
-  paseo: string | null;
-  /** The daemon's systemd user unit; null outside one. */
-  unit: string | null;
-  /** Whether `systemd-run` is on the daemon's PATH. */
-  systemdRun: boolean;
+  /** `paseo` as found on the daemon's PATH; null when not, `refused` when the program check refused it. */
+  paseo: string | Refused | null;
+  /** The daemon's systemd user unit; null outside one, `refused` when the program check refused `systemctl`. */
+  unit: string | Refused | null;
+  /** Whether `systemd-run` is on the daemon's PATH; `refused` when the program check refused it. */
+  systemdRun: boolean | Refused;
 }
 
 /** `value` when it is an absolute path, else null. */
@@ -95,16 +95,19 @@ function fileArgs(profile: HostProfile): readonly (readonly [setting: NamedPath,
 }
 
 /**
- * `systemd-run`'s argv for `setup.sh on` on this host, or the first value that is missing. Pure. The data roots are the
+ * `systemd-run`'s argv for `setup.sh on` on this host, or the first value that is missing; `refused` before any of them
+ * when the program check refused a program it needs. Pure. The data roots are the
  * host profile's `setup.roots`, `:`-separated, with the box homes' folder among them; the own files, the rules per box
  * and the preview base are passed on when the daemon names them, and one named with a value box mode does not take is
  * missing.
  */
 export function setupPlan(
   facts: PlanFacts,
-): { ok: true; argv: string[]; unit: string } | { ok: false; missing: BoxModeMissing; variable?: string } {
+): { ok: true; argv: string[]; unit: string } | { ok: false; missing: BoxModeMissing | Refused; variable?: string } {
   const env = facts.daemonEnv;
   const { setup, preview } = facts.profile.settings;
+  if (facts.paseo === "refused" || facts.unit === "refused" || facts.systemdRun === "refused")
+    return { ok: false, missing: "refused" };
   if (facts.pluginFolder === null) return { ok: false, missing: "plugin" };
   if (facts.unit === null) return { ok: false, missing: "unit" };
   if (!absolute(env.XDG_RUNTIME_DIR)) return { ok: false, missing: "runtimeDir" };
@@ -170,6 +173,9 @@ export interface BoxModeSetupOptions {
   netGuardPaths?: NetGuardPaths;
 }
 
+/** Notes in the daemon log that the program check refused `program`, with its path and why; gives the fact for it. */
+type Refuse = (program: string) => (reason: LogText) => Refused;
+
 /** The line's facts and the button's one action; never throws. */
 export class BoxModeSetup {
   constructor(private readonly options: BoxModeSetupOptions) {}
@@ -197,15 +203,27 @@ export class BoxModeSetup {
   private async read(paseo: PaseoCalls): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
     const on = await this.onFacts();
     if (on !== null) return { facts: on, plan: null };
+    const refuse = this.refusals();
     const [kernel, plan, unit] = await Promise.all([
-      (this.options.kernel ?? (() => this.kernel()))().catch(() => NO_KERNEL),
-      this.plan(paseo),
-      this.unitState(),
+      (this.options.kernel ?? (() => this.kernel(refuse)))().catch(() => NO_KERNEL),
+      this.plan(paseo, refuse),
+      this.unitState(refuse),
     ]);
     const missing = plan.ok ? null : plan.missing;
     const variable = plan.ok ? null : (plan.variable ?? null);
     const daemonUnit = plan.ok ? plan.unit : null;
     return { facts: { on: false, kernel, missing, variable, unit, daemonUnit }, plan };
+  }
+
+  /** The refusals of one read: a program it asks more than once gets one log line. */
+  private refusals(): Refuse {
+    const said = new Set<LogText>();
+    return (program) => (reason) => {
+      const line = logLine`box mode setup: ${outside(program)}: ${reason}`;
+      if (!said.has(line)) this.options.log(line);
+      said.add(line);
+      return "refused";
+    };
   }
 
   /**
@@ -220,21 +238,30 @@ export class BoxModeSetup {
       await command.runHost("systemctl", ["--user", "reset-failed", BOX_MODE_SETUP_UNIT], SYSTEMD_ENV, SHORT_RUN);
     }
     const run = await command.runHost("systemd-run", plan.argv, SYSTEMD_ENV, SHORT_RUN);
-    if (!run.ok || run.code !== 0) {
-      log(logLine`box mode setup: could not start (${run.ok ? logLine`exit ${outside(run.code)}` : run.reason})`);
+    const failure = run.read({
+      refused: (reason) => reason,
+      failed: (reason) => reason,
+      answer: ({ code }) => (code === 0 ? null : logLine`exit ${outside(code)}`),
+    });
+    if (failure !== null) {
+      log(logLine`box mode setup: could not start (${failure})`);
       return "failed";
     }
     log(logLine`box mode setup: started in ${outside(BOX_MODE_SETUP_UNIT)}`);
     return null;
   }
 
-  private async plan(paseo: PaseoCalls) {
+  private async plan(paseo: PaseoCalls, refuse: Refuse) {
     const { daemonEnv, profile } = this.options;
     const [pluginFolder, paseoPath, unit, systemdRun] = await Promise.all([
       this.pluginFolder(paseo),
-      onPath("paseo", daemonEnv),
-      this.ownUnit(),
-      onPath("systemd-run", daemonEnv).then((found) => found !== null),
+      onPath("paseo", daemonEnv).then((paseo) =>
+        paseo.read({ refused: refuse("paseo"), failed: () => null, answer: (found) => found }),
+      ),
+      this.ownUnit(refuse),
+      onPath("systemd-run", daemonEnv).then((systemdRun) =>
+        systemdRun.read({ refused: refuse("systemd-run"), failed: () => false, answer: () => true }),
+      ),
     ]);
     return setupPlan({ daemonEnv, profile, pluginFolder, paseo: paseoPath, unit, systemdRun });
   }
@@ -254,9 +281,9 @@ export class BoxModeSetup {
   /**
    * The daemon's unit from its cgroup, only when that unit runs the daemon (`unitRunsDaemon`): the daemon started from
    * a shell in another service (a terminal multiplexer's) lies in that service's cgroup, and the setup would stop that
-   * service as the daemon's.
+   * service as the daemon's. `refused` when the program check refused `systemctl`, which tells the main process.
    */
-  private async ownUnit(): Promise<string | null> {
+  private async ownUnit(refuse: Refuse): Promise<string | Refused | null> {
     const cgroup = await (this.options.cgroup ?? (() => readFile("/proc/self/cgroup", "utf8")))().catch(() => "");
     const unit = daemonUnit(cgroup);
     if (unit === null) return null;
@@ -265,8 +292,14 @@ export class BoxModeSetup {
       this.options.command.runHost("systemctl", argv, SYSTEMD_ENV, SHORT_RUN),
       ownAncestors(),
     ]);
-    const main = run.ok && run.code === 0 ? Number(run.stdout.trim()) : 0;
-    return main > 0 && unitRunsDaemon(main, ancestors) ? unit : null;
+    return run.read({
+      refused: refuse("systemctl"),
+      failed: () => null,
+      answer: ({ code, stdout }) => {
+        const main = code === 0 ? Number(stdout.trim()) : 0;
+        return main > 0 && unitRunsDaemon(main, ancestors) ? unit : null;
+      },
+    });
   }
 
   /** Whether box mode's network guard runs for the host user (`netGuardRuns`, server/net-guard-reader.mjs). */
@@ -274,14 +307,18 @@ export class BoxModeSetup {
     return netGuardRuns(this.options.netGuardPaths ?? NET_GUARD_PATHS);
   }
 
-  private async unitState(): Promise<SetupUnitState> {
+  private async unitState(refuse: Refuse): Promise<SetupUnitState | Refused> {
     const argv = ["--user", "show", BOX_MODE_SETUP_UNIT, "--property=ActiveState", "--value"];
     const run = await this.options.command.runHost("systemctl", argv, SYSTEMD_ENV, SHORT_RUN);
-    return run.ok && run.code === 0 ? setupUnitState(run.stdout) : null;
+    return run.read({
+      refused: refuse("systemctl"),
+      failed: () => null,
+      answer: ({ code, stdout }) => (code === 0 ? setupUnitState(stdout) : null),
+    });
   }
 
   /** The kernel's facts as box-mode/checks.sh's `kernel_ready` reads them. */
-  private async kernel(): Promise<KernelFacts> {
+  private async kernel(refuse: Refuse): Promise<KernelFacts> {
     const { command } = this.options;
     const env = ["PATH"] as const;
     const [version, refer, lsm, userns] = await Promise.all([
@@ -291,21 +328,20 @@ export class BoxModeSetup {
       readFile("/proc/sys/user/max_user_namespaces", "utf8").catch(() => "0"),
     ]);
     return {
-      setpriv: this.setprivFact(version),
+      setpriv: version.read({
+        refused: refuse("setpriv"),
+        failed: () => null,
+        answer: ({ code, stdout }) => (code === 0 ? setprivVersion(stdout) : null),
+      }),
       landlock: lsm.trim().split(",").includes("landlock"),
-      landlockRefer: refer.ok && refer.code === 0,
+      landlockRefer: refer.read({
+        refused: refuse("setpriv"),
+        failed: () => false,
+        answer: ({ code }) => code === 0,
+      }),
       userNamespaces: /^\d+$/.test(userns.trim()) && Number(userns.trim()) > 0,
       release: release(),
     };
-  }
-
-  /** `setpriv --version`'s version; `refused`, named in the daemon log with its path, when the program check refused it. */
-  private setprivFact(version: RunResult): KernelFacts["setpriv"] {
-    if (!version.ok && version.kind === "refused") {
-      this.options.log(logLine`box mode setup: setpriv: ${version.reason}`);
-      return "refused";
-    }
-    return version.ok && version.code === 0 ? setprivVersion(version.stdout) : null;
   }
 }
 
@@ -357,8 +393,9 @@ async function ownAncestors(): Promise<ProcessFact[]> {
   return chain;
 }
 
-/** `name` as found on the daemon's PATH through the program check, the path as found; null when not or refused. */
-async function onPath(name: string, daemonEnv: NodeJS.ProcessEnv): Promise<string | null> {
-  const check = await checkProgram({ program: name, pathValue: daemonEnv.PATH, uid: process.getuid?.() });
-  return check.ok ? check.found : null;
+/** `name` looked up on the daemon's PATH through the program check: the path as found. */
+async function onPath(name: string, daemonEnv: NodeJS.ProcessEnv): Promise<ProgramAnswer<string>> {
+  return ProgramAnswer.ofCheck(
+    await checkProgram({ program: name, pathValue: daemonEnv.PATH, uid: process.getuid?.() }),
+  );
 }

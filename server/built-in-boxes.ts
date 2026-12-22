@@ -893,25 +893,29 @@ export class BuiltInBoxes {
   /**
    * The Git identity *Set Up Again* writes again: each key with the daemon user's value, or null when it is not set
    * there (removed in the box, as a new box gets no entry). A key Git could not read, or whose value the box would not
-   * take, is left out, so the box keeps its own; each such key and each unset one gets a log line.
+   * take, is left out, so the box keeps its own; each such key and each unset one gets a log line, which names a Git the
+   * program check refused with its path and why.
    */
   private async gitIdentity(): Promise<{ key: "name" | "email"; value: string | null }[]> {
     const { command, log } = this.options;
     const changes: { key: "name" | "email"; value: string | null }[] = [];
     for (const key of ["name", "email"] as const) {
-      const read = await command.gitGlobal(`user.${key}`);
-      if (read === null || "refused" in read) {
-        log(logLine`box renew: the daemon user's Git user.${outside(key)} could not be read, the box keeps its own`);
-      } else if (read.value === null) {
-        log(logLine`box renew: the daemon user's Git user.${outside(key)} is not set, the box gets none`);
-        changes.push({ key, value: null });
-      } else if (gitValue(read.value) === null) {
-        log(
-          logLine`box renew: the daemon user's Git user.${outside(key)} is not a value the box takes, the box keeps its own`,
-        );
-      } else {
-        changes.push({ key, value: read.value });
-      }
+      const gitKey = logLine`the daemon user's Git user.${outside(key)}`;
+      (await command.gitGlobal(`user.${key}`)).read({
+        refused: (reason) =>
+          log(logLine`box renew: ${gitKey} was not read, as Git was refused (${reason}), the box keeps its own`),
+        failed: () => log(logLine`box renew: ${gitKey} could not be read, the box keeps its own`),
+        answer: (value) => {
+          if (value === null) {
+            log(logLine`box renew: ${gitKey} is not set, the box gets none`);
+            changes.push({ key, value: null });
+          } else if (gitValue(value) === null) {
+            log(logLine`box renew: ${gitKey} is not a value the box takes, the box keeps its own`);
+          } else {
+            changes.push({ key, value });
+          }
+        },
+      });
     }
     return changes;
   }
@@ -1161,18 +1165,27 @@ export class BuiltInBoxes {
 
   /**
    * Writes the daemon user's Git name and email, each read with `git config --global --get`, into the new home's Git
-   * configuration; never the file itself. A missing value gets no entry and a log line.
+   * configuration; never the file itself. A missing value gets no entry and a log line, which
+   * names a Git the program check refused with its path and why.
    */
   private async writeGitIdentity(home: string): Promise<void> {
     const { command, log } = this.options;
-    const read = async (key: "user.name" | "user.email") => {
-      const answer = await command.gitGlobal(key);
-      return answer !== null && "value" in answer ? answer.value : null;
+    const read = async (key: "name" | "email") => {
+      const gitKey = logLine`the daemon user's Git user.${outside(key)}`;
+      const without = (line: LogText) => {
+        log(line);
+        return null;
+      };
+      const notSet = () => without(logLine`box new: ${gitKey} is not set, the box gets none`);
+      return (await command.gitGlobal(`user.${key}`)).read({
+        refused: (reason) =>
+          without(logLine`box new: ${gitKey} was not read, as Git was refused (${reason}), the box gets none`),
+        failed: notSet,
+        answer: (value) => gitValue(value) ?? notSet(),
+      });
     };
-    const name = gitValue(await read("user.name"));
-    const email = gitValue(await read("user.email"));
-    if (name === null) log(logLine`box new: the daemon user's Git user.name is not set, the box gets none`);
-    if (email === null) log(logLine`box new: the daemon user's Git user.email is not set, the box gets none`);
+    const name = await read("name");
+    const email = await read("email");
     if (name === null && email === null) return;
     // The home was made just now, by the plugin, and is still the daemon user's: no one else can have put a link here.
     await writeFile(join(home, ".gitconfig"), gitConfig(name, email), { mode: 0o644, flag: "wx" }).catch(() =>

@@ -81,8 +81,8 @@ export interface KernelFacts {
   setpriv: string | Refused | null;
   /** Landlock among the kernel's security modules (`/sys/kernel/security/lsm`). */
   landlock: boolean;
-  /** `setpriv --landlock-access fs:refer` works: Landlock ABI 2 or later. */
-  landlockRefer: boolean;
+  /** `setpriv --landlock-access fs:refer` works: Landlock ABI 2 or later; `refused` as for `setpriv`. */
+  landlockRefer: boolean | Refused;
   /** `user.max_user_namespaces` is above 0. */
   userNamespaces: boolean;
   /** The kernel's release (`uname -r`), for `nosymfollow`. */
@@ -112,10 +112,12 @@ export type BoxModeFacts =
   | {
       on: false;
       kernel: KernelFacts;
-      missing: BoxModeMissing | null;
+      /** What the setup lacks; `refused` when the program check refused a program it needs. */
+      missing: BoxModeMissing | Refused | null;
       /** With `missing` "ownFile" or "previewBase": the daemon variable whose value box mode does not take. */
       variable: string | null;
-      unit: SetupUnitState;
+      /** The setup's unit; `refused` when the program check refused `systemctl`, which tells it. */
+      unit: SetupUnitState | Refused;
       /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
       daemonUnit: string | null;
     };
@@ -255,9 +257,10 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
 
 /**
  * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
- * guard, or when its state could not be read; a setup under way yellow; a kernel feature missing red, naming
- * it; else yellow, naming the first value the setup lacks, or the last setup's failure, or that it can be set up here.
- * Its red closes every start only for the network guard (`startLines`).
+ * guard, or when its state could not be read; a setup under way yellow; a program the program check refused red, before
+ * anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else yellow, naming
+ * the first value the setup lacks, or the last setup's failure, or that it can be set up here. Its red closes every
+ * start only for the network guard (`startLines`).
  */
 function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (boxMode.on) {
@@ -268,14 +271,20 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
     return boxMode.netGuard ? green("boxModeOn") : red("boxModeNoNetGuard");
   }
   if (boxMode.unit === "running") return yellow("boxModeSettingUp");
-  const { kernel } = boxMode;
-  if (kernel.setpriv === "refused") return red("programRefused");
+  const { kernel, missing } = boxMode;
+  if (
+    kernel.setpriv === "refused" ||
+    kernel.landlockRefer === "refused" ||
+    missing === "refused" ||
+    boxMode.unit === "refused"
+  )
+    return red("programRefused");
   if (kernel.setpriv === null || !versionAtLeast(kernel.setpriv, LEAST_SETPRIV)) return red("boxModeSetpriv");
   if (!kernel.landlock) return red("boxModeLandlock");
   if (!kernel.landlockRefer) return red("boxModeLandlockAbi");
   if (!kernel.userNamespaces) return red("boxModeUserNamespaces");
   if (!versionAtLeast(kernel.release, LEAST_NOSYMFOLLOW)) return red("boxModeNosymfollow");
-  if (boxMode.missing !== null) return yellow(MISSING_REASONS[boxMode.missing]);
+  if (missing !== null) return yellow(MISSING_REASONS[missing]);
   return yellow(boxMode.unit === "failed" ? "boxModeFailed" : "boxModeOff");
 }
 

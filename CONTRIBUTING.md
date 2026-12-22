@@ -353,6 +353,6 @@ one class meet in a line only when they change the same sentence.
   the docs; enforced by a test from inside a real built-in box for each (BM36, B31) and options the box sets itself.
 - [state-per-box-name](docs/classes/state-per-box-name.md): what the plugin keeps per box name handed to another
   project; enforced by the one module that hands it out, `BuiltInBoxes.ofProject` and its type `ProjectBox` (B29).
-- [refused-without-reason](docs/classes/refused-without-reason.md): a box action that ends refused without saying
-  which step and why; enforced by the type `BoxOutcome` (`server/built-in-boxes.ts`), whose `refused` holds the step
-  of Podman and its exit code (B27, B150).
+- [refused-without-reason](docs/classes/refused-without-reason.md): a refusal that reaches the user without its
+  reason; enforced by the type `BoxOutcome` (`server/built-in-boxes.ts`), whose `refused` holds the step of Podman and
+  its exit code (B27, B150), and by `ProgramAnswer` (`server/box-command.ts`) for the program check's (B26, B153).
