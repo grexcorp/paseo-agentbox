@@ -2308,14 +2308,6 @@ test("the setup checklist: the box mode line has Set Up Box Mode while the daemo
   );
 });
 
-test("the setup checklist: the box mode line names the provider whose ID the setup does not take, after its sentence", () => {
-  const line: SetupLine = { ...setupLine("boxMode", "yellow", "boxModeUnknownProvider"), provider: "acp:my agent" };
-  const row = setupView(setupRead([line]), LISTED, false).rows[0];
-  assert.equal(row?.sentence, `${SETUP_SENTENCES.boxModeUnknownProvider} ${BOX_TEXTS.setup.provider("acp:my agent")}`);
-  assert.match(row?.sentence ?? "", /acp:my agent/);
-  assert.equal(row?.setUpBoxMode, null);
-});
-
 test("B106: the setup checklist: the box mode line names the variable whose value box mode does not take, after its sentence", () => {
   const line: SetupLine = {
     ...setupLine("boxMode", "yellow", "boxModeOwnFileRefused"),
@@ -2330,11 +2322,12 @@ test("B106: the setup checklist: the box mode line names the variable whose valu
   assert.equal(row?.setUpBoxMode, null);
 });
 
-test("the box mode dialog says what box mode is, that Paseo restarts, and links how to go back", () => {
+test("the box mode dialog says what box mode is, that it runs only Claude and Codex, that Paseo restarts, and links how to go back", () => {
   const B = BOX_TEXTS.setup.boxMode;
   const dialog = boxModeDialog("paseo.service");
   assert.equal(dialog.title, B.title);
-  assert.deepEqual(dialog.paragraphs, [B.what, B.restart, B.stops("paseo.service"), B.back]);
+  assert.deepEqual(dialog.paragraphs, [B.what, B.providers, B.restart, B.stops("paseo.service"), B.back]);
+  assert.match(B.providers, /only Claude and Codex: the setup turns every other provider off/);
   assert.match(B.restart, /stops Paseo/);
   assert.match(B.restart, /starts Paseo again/);
   assert.match(B.restart, /puts everything back/);
@@ -2357,5 +2350,5 @@ test("the box mode dialog names the systemd user service the setup stops and tur
   );
   // Without a name on the line, no paragraph names a unit.
   const B = BOX_TEXTS.setup.boxMode;
-  assert.deepEqual(boxModeDialog(null).paragraphs, [B.what, B.restart, B.back]);
+  assert.deepEqual(boxModeDialog(null).paragraphs, [B.what, B.providers, B.restart, B.back]);
 });

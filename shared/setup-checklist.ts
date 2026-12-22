@@ -77,6 +77,11 @@ export const ADMIN_GROUPS = Object.freeze(["sudo", "wheel", "admin"] as const);
 export const BOX_MODE_ROOTS_VAR = "AGENTBOX_BOX_MODE_ROOTS";
 /** The daemon variable naming the box homes' folder for the setup, one of the data roots or beside them. */
 export const BOX_MODE_BOX_HOMES_VAR = "AGENTBOX_BOX_MODE_BOX_HOMES";
+/**
+ * The providers box mode runs (invariant BM33), for the plugin: Paseo's compiler takes no module from box-mode/, whose
+ * own list (`BOX_MODE_PROVIDERS` in box-mode/providers.mjs) setup and the starter read; a test compares the two.
+ */
+export const BOX_MODE_PROVIDERS: readonly string[] = Object.freeze(["claude", "codex"]);
 /** The systemd user unit the setup runs in, apart from the daemon's own, so stopping the daemon does not end it. */
 export const BOX_MODE_SETUP_UNIT = "agentbox-box-mode-setup.service";
 /** The least util-linux whose `setpriv` sets up Landlock (box-mode/checks.sh, `kernel_ready`). */
@@ -93,6 +98,7 @@ export const SETUP_SENTENCES = Object.freeze({
   wrapReady: "Every enabled provider of Paseo applies the plugin's wrap.",
   wrapMissing: "A provider of Paseo cannot apply a launch wrap: update Paseo, or turn that provider off.",
   wrapUnknown: "Paseo's provider list could not be read.",
+  wrapOtherProvider: "Box mode runs only Claude and Codex: turn the other providers off in Paseo's config.json.",
   podmanReady: "Podman runs rootless in a version that builds the box image.",
   podmanMissing: "Podman is not on the daemon's PATH.",
   podmanUnreadable: "Podman did not say how it runs (podman info).",
@@ -126,7 +132,8 @@ export const SETUP_SENTENCES = Object.freeze({
   gitIdentityReady: "The daemon user has a Git name and e-mail for the boxes.",
   gitIdentityMissing: "The daemon user has no Git name or e-mail: commits in boxes carry none.",
   boxModeOn: "Paseo runs in box mode. Learn More says how to go back.",
-  boxModeOff: "Paseo does not run in box mode. Set it up here: the daemon restarts once.",
+  boxModeOff:
+    "Paseo does not run in box mode. Set it up here: the daemon restarts once. Box mode runs only Claude and Codex: the setup turns every other provider off in Paseo's config.",
   boxModeSettingUp: "Box mode is being set up: the daemon restarts, then the app connects again.",
   boxModeFailed: `The last box mode setup did not finish, and Paseo runs as before; journalctl --user -u ${BOX_MODE_SETUP_UNIT} says why.`,
   boxModeSetpriv: `Box mode needs setpriv from util-linux ${LEAST_SETPRIV.join(".")} or later.`,
@@ -141,9 +148,6 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeNoSystemdRun: "systemd-run is not on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoPaseo: "paseo is not on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
-  boxModeNoProviders: "Paseo's provider list could not be read, so box mode setup can't start here.",
-  boxModeUnknownProvider:
-    "A provider Paseo can start has an ID box mode's setup does not take, so it would run without the box: turn it off in Paseo to set up box mode here.",
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
   boxModeOwnFileRefused:
     "The daemon's unit names an own file or a rules folder for the boxes that is not an absolute path a box can mount: fix it or remove it there to set up box mode here.",
@@ -159,9 +163,6 @@ export type SetupReason = keyof typeof SETUP_SENTENCES;
 export const BOX_MODE_OFFERED: readonly SetupReason[] = Object.freeze(["boxModeOff", "boxModeFailed"]);
 const SETUP_REASONS = Object.keys(SETUP_SENTENCES) as [SetupReason, ...SetupReason[]];
 
-/** The most characters of a provider's ID the box mode line names; a longer one is cut. */
-export const SETUP_PROVIDER_MAX = 200;
-
 /** A daemon variable's name as the box mode line names it: the plugin's own variables only. */
 export const SETUP_VARIABLE = /^AGENTBOX_[A-Z0-9_]{1,60}$/;
 
@@ -174,11 +175,6 @@ export const setupLineSchema = z.object({
   light: z.enum(SETUP_LIGHTS),
   reason: z.enum(SETUP_REASONS),
   closes: z.boolean(),
-  /**
-   * The box mode line only: the provider whose ID the setup does not take (`boxModeUnknownProvider`). Shown in the tab
-   * after the sentence, never in the report, which keeps to the fixed words.
-   */
-  provider: z.string().min(1).max(SETUP_PROVIDER_MAX).optional(),
   /**
    * The box mode line only: the daemon variable whose value box mode does not take (`boxModeOwnFileRefused`,
    * `boxModePreviewBaseRefused`). Shown in the tab after the sentence, never in the report, which keeps to the fixed

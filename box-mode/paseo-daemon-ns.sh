@@ -193,11 +193,14 @@ case "$paseo" in
 esac
 
 # Paseo's agent tools reach every agent on the host: a provider behind the wrap must have them off, as box mode's
-# setup writes it (paseo-tools.mjs). Checked here before each start, since the config lies in PASEO_HOME.
+# setup writes it (paseo-tools.mjs). Box mode runs only Claude and Codex, each with the guard before its command: any
+# other provider on, named in the config or turned on by Paseo itself, Paseo would ask without a hook (BM33). Checked
+# here before each start, since the config lies in PASEO_HOME.
 tools_status=0
-tools_on=$("$node" "$here/paseo-tools.mjs" "$home/config.json" 2>/dev/null) || tools_status=$?
+tools_on=$("$node" "$here/paseo-tools.mjs" "$home/config.json" "$here/no-host-start" 2>/dev/null) || tools_status=$?
 case "$tools_status" in
   0) ;;
+  3) refuse "Box mode runs only Claude and Codex, each with box mode's guard before its command, and the provider $tools_on is on without it (turn it off: set agents.providers.$tools_on.enabled to false in $home/config.json); nothing was started." ;;
   1) refuse "Box mode: the provider $tools_on runs behind the wrap with Paseo's agent tools on (set agents.providers.$tools_on.paseoTools.enabled to false in $home/config.json); nothing was started." ;;
   *) refuse "Box mode could not check Paseo's agent tools in $home/config.json; nothing was started." ;;
 esac

@@ -107,7 +107,6 @@ const planFacts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   paseo: "/home/u/.local/lib/node_modules/.bin/paseo",
   unit: "paseo.service",
   systemdRun: true,
-  providers: [],
   ...over,
 });
 
@@ -135,6 +134,10 @@ test("the setup's argv: systemd-run in its own unit, setup.sh from the plugin's 
       "/home/u/.local/lib/node_modules/.bin/paseo",
       "--old-unit",
       "paseo.service",
+      "--provider",
+      "claude",
+      "--provider",
+      "codex",
     ],
     // The unit `--old-unit` names, for the line and its dialog.
     unit: "paseo.service",
@@ -155,7 +158,7 @@ test("the setup's argv: the box homes once among the roots, the own files when n
     setup.filter((_, i) => setup[i - 1] === "--root"),
     ["/srv/projects", "/srv/box-homes", "/srv/worktrees"],
   );
-  assert.deepEqual(setup.slice(-4), [
+  assert.deepEqual(setup.slice(-8, -4), [
     "--box-containerfile",
     "/etc/agentbox/Containerfile",
     "--box-codex-requirements",
@@ -167,7 +170,7 @@ test("B95: the setup's argv passes the rules per box folder on as --box-project-
   const env = { ...FULL_ENV, AGENTBOX_BOX_PROJECT_RULES: "/etc/agentbox/roles" };
   const plan = setupPlan(planFacts({ daemonEnv: env }));
   assert.ok(plan.ok);
-  assert.deepEqual(plan.argv.slice(-2), ["--box-project-rules", "/etc/agentbox/roles"]);
+  assert.deepEqual(plan.argv.slice(-6, -4), ["--box-project-rules", "/etc/agentbox/roles"]);
   const none = setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, AGENTBOX_BOX_PROJECT_RULES: "" } }));
   assert.ok(none.ok);
   assert.ok(!none.argv.includes("--box-project-rules"), "an empty value counts as none");
@@ -245,38 +248,10 @@ test("the setup's argv: --preview-base when the daemon names a base, none when i
   }
 });
 
-const provider = (id: string, enabled = true) => ({ id, enabled, launchWrap: true, loading: false });
-
-test("the setup's argv: --provider for each provider Paseo can start, in its order, each once, none that is off", () => {
-  const plan = setupPlan(
-    planFacts({
-      providers: [
-        provider("claude"),
-        provider("opencode"),
-        provider("pi", false),
-        provider("codex"),
-        provider("claude"),
-      ],
-    }),
-  );
+test("the setup's argv: --provider claude and --provider codex, the providers box mode runs, whatever else Paseo has", () => {
+  const plan = setupPlan(planFacts());
   assert.ok(plan.ok);
-  const setup = plan.argv.slice(plan.argv.indexOf("on"));
-  assert.deepEqual(
-    setup.filter((_, i) => setup[i - 1] === "--provider"),
-    ["claude", "opencode", "codex"],
-  );
-  assert.deepEqual(setup.slice(-6), ["--provider", "claude", "--provider", "opencode", "--provider", "codex"]);
-});
-
-test("the setup's argv: a provider Paseo can start whose ID setup.sh does not take, or no provider list, is missing instead", () => {
-  assert.deepEqual(setupPlan(planFacts({ providers: [provider("claude"), provider("acp:my agent")] })), {
-    ok: false,
-    missing: "provider",
-    provider: "acp:my agent",
-  });
-  // One that is off is not passed, so its ID does not matter.
-  assert.ok(setupPlan(planFacts({ providers: [provider("claude"), provider("acp:my agent", false)] })).ok);
-  assert.deepEqual(setupPlan(planFacts({ providers: null })), { ok: false, missing: "providers" });
+  assert.deepEqual(plan.argv.slice(-4), ["--provider", "claude", "--provider", "codex"]);
 });
 
 // ------------------------------------------------------------------------------------------------- seam 1 ---
@@ -428,53 +403,27 @@ test("seam 1: the button starts setup.sh in its own unit with fixed arguments fr
     join(host.bin, "paseo"),
     "--old-unit",
     "paseo.service",
+    "--provider",
+    "claude",
+    "--provider",
+    "codex",
   ]);
   assert.doesNotMatch(started(host)!.join("\n"), /elsewhere/);
 });
 
-test("seam 1: the button passes --provider for every provider Paseo can start, none it reports unavailable or off", async (t) => {
+test("seam 1: the button passes --provider claude and --provider codex, none of Paseo's other providers", async (t) => {
   const host = readyHost();
   const { h } = start(t, host);
   h.providers.push(
     { provider: "claude", launchWrap: true },
     { provider: "opencode", launchWrap: true },
-    { provider: "pi", launchWrap: true, status: "unavailable" },
-    { provider: "copilot", launchWrap: true, enabled: false },
+    { provider: "acp:my agent", launchWrap: true },
   );
+  assert.equal((await boxModeLine(h))?.reason, "boxModeOff");
   assert.deepEqual(await press(h), { ok: true });
   const argv = started(host)!;
-  assert.deepEqual(argv.slice(-4), ["--provider", "claude", "--provider", "opencode"]);
-  assert.ok(!argv.includes("pi") && !argv.includes("copilot"));
-});
-
-test("seam 1: a provider Paseo can start whose ID setup.sh does not take: no button, and the line names it", async (t) => {
-  const host = readyHost();
-  const { h } = start(t, host);
-  h.providers.push({ provider: "claude", launchWrap: true }, { provider: "acp:my agent", launchWrap: true });
-  assert.deepEqual(await boxModeLine(h), {
-    check: "boxMode",
-    light: "yellow",
-    reason: "boxModeUnknownProvider",
-    closes: false,
-    provider: "acp:my agent",
-  });
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
-  assert.equal(started(host), null);
-});
-
-test("seam 1: a provider ID the line cannot hold (empty, or longer than its field) still gives the checklist, cut or left out", async (t) => {
-  const host = readyHost();
-  const { h } = start(t, host);
-  h.providers.push({ provider: "", launchWrap: true });
-  assert.deepEqual(await boxModeLine(h), {
-    check: "boxMode",
-    light: "yellow",
-    reason: "boxModeUnknownProvider",
-    closes: false,
-  });
-  h.providers.splice(0, 1, { provider: `${"x".repeat(250)} y`, launchWrap: true });
-  assert.equal((await boxModeLine(h))?.provider, "x".repeat(200));
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(argv.slice(-4), ["--provider", "claude", "--provider", "codex"]);
+  assert.ok(!argv.includes("opencode") && !argv.includes("acp:my agent"));
 });
 
 test("seam 1: the button passes the daemon's preview base", async (t) => {
@@ -489,6 +438,10 @@ test("seam 1: the button passes the daemon's preview base", async (t) => {
     "paseo.service",
     "--preview-base",
     "https://box.example",
+    "--provider",
+    "claude",
+    "--provider",
+    "codex",
   ]);
 });
 

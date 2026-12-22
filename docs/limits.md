@@ -82,9 +82,28 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   commands or the controls starts `codex app-server` unwrapped and has it read the project folder's configuration and
   skills. In box mode the guard box mode's setup puts before each provider's command runs all of them, and the
   provider checks of the item before, in the neutral box `none`, which holds no project folder (invariant BM12;
-  docs/security.md, "Box mode: what a project names"). An ACP agent's probe there gets the project's path as its
-  folder, which `none` does not have: whether it answers depends on the agent (only Claude Code and Codex are tested
-  in boxes, [Setup](setup.md)).
+  docs/security.md, "Box mode: what a project names"). Box mode runs no other provider (the next item).
+- Providers but Claude Code and Codex. Paseo 0.21.6 turns on copilot, opencode, pi and the providers of its built-in
+  plugins (antigravity, fx, goose, hermes, hoplite, muse) by itself and asks each whose program it finds on the
+  daemon's `PATH`, without a hook: its version, its models, and for an ACP agent `initialize` and `session/new` with
+  the project folder as its folder, or opencode's shared helper server. An ACP agent also gets file reads and writes
+  in the daemon without a check of the path (`readTextFile`, `writeTextFile`; Paseo does not hold it to its own
+  `fs: false`). Box mode runs only Claude and Codex (invariant BM33): its setup turns every other provider off in
+  Paseo's config, also one the config names itself, and the starter refuses to start while one is on, by Paseo's
+  default too, or while claude or codex is on without the guard. Three limits stay:
+  1. Paseo's usage sources for OpenCode Go and omp (built-in plugins `opencode-go-usage-source` and
+     `omp-usage-source`) call `opencode --version`, `opencode auth export --standalone` and `omp usage --json` by name on the
+     daemon's `PATH`, without a hook and whatever the provider's switch. Only `daemon.usage.enabled: false` stops
+     them, which also hides the usage of Claude and Codex, so box mode keeps the usage on. Such a program runs as the
+     boxes' user in the daemon, so it must be one the host user installed: no folder of the daemon's `PATH` is one a
+     box could put a program into (setup and the starter refuse such a folder, and the plugin's program check every
+     start, invariant B26; the box mode setup test checks the daemon's `PATH` and that opencode runs only for the
+     usage).
+  2. A provider another plugin registers is not in Paseo's config, so setup cannot turn it off and the starter does
+     not see it. The setup checklist's line "Paseo can wrap" is red in box mode while Paseo lists it as on, which
+     closes every start of the plugin, not Paseo's own probe of it: turn it off, or remove that plugin.
+  3. The starter checks the config only at each start, and Paseo takes a provider turned on while it runs (the
+     checklist closes the plugin's starts then, as in 2).
 - Paseo's own Git. Paseo runs `git` in every project and worktree folder: at start, every 5 minutes, on file changes,
   a `fetch` every 3 minutes, and for commit, merge, pull, push, checkout, stash and worktree actions, which an agent
   can start too through Paseo's tools `create_workspace` and `archive_workspace`. Git reads the repository's own
