@@ -26,7 +26,7 @@ import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { BundlePicker } from "./bundle-picker";
 import { grow, Words } from "./words";
-import { quietTextColor } from "./colors";
+import { mutedTextColor, quietTextColor } from "./colors";
 import { Button, Dialog, ProjectName } from "./visuals";
 import { asWritten, titleCase } from "./ui-texts";
 
@@ -337,7 +337,7 @@ export function ProjectsSection({ hostId, ...shared }: Shared & { hostId: string
       {editing ? (
         <Dialog
           title={editing.kind === "defaults" ? titleCase(DEFAULTS) : asWritten(editing.name)}
-          icon={<Icon name="KeyRound" size={grow(shared.theme).px(16)} color={shared.theme.colors.foregroundMuted} />}
+          icon={<Icon name="KeyRound" size={grow(shared.theme).px(16)} color={mutedTextColor(shared.theme.colors)} />}
           open={open}
           close={() => setOpen(false)}
         >

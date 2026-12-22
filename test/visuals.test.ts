@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import ts from "typescript";
 import {
+  accountLineColor,
   buttonColors,
   cardLineColor,
   darkTheme,
+  dimmedOpacity,
   dotColor,
   luminance,
   mapLineColors,
@@ -15,13 +17,16 @@ import {
   opaque,
   openCardEdge,
   mix,
+  mutedTextColor,
   pillColors,
+  routeLineColor,
   quietTextColor,
   segmentTrack,
   selectionColors,
   switchColors,
   stateWordColor,
   strongerColors,
+  themeLineColor,
   type ButtonKind,
   type Colors,
   type Tone,
@@ -299,22 +304,23 @@ test("in a dark theme the tint is stronger", () => {
 });
 
 test("muted, pending and active pills sit on the raised surface with a border, each with its own icon", () => {
+  // In a light theme the quiet text and the line are the stronger ones (T2).
   assert.deepEqual(pillColors("muted", LIGHT), {
-    text: "#666666",
+    text: "#4d4d4d",
     fill: "#eeeeee",
-    border: "#dddddd",
+    border: "#8f8f8f",
     icon: "CircleDashed",
   });
   assert.deepEqual(pillColors("pending", LIGHT), {
     text: "#7b5d39",
     fill: "#eeeeee",
-    border: "#dddddd",
+    border: "#8f8f8f",
     icon: "CircleDotDashed",
   });
   assert.deepEqual(pillColors("active", LIGHT), {
     text: "#111111",
     fill: "#eeeeee",
-    border: "#dddddd",
+    border: "#8f8f8f",
     icon: "Activity",
   });
 });
@@ -329,7 +335,7 @@ test("a status colour in another form gets its tint too; one that cannot be read
   assert.deepEqual(pillColors("success", { ...LIGHT, statusSuccess: "var(--green)" }), {
     text: "var(--green)",
     fill: "#eeeeee",
-    border: "#dddddd",
+    border: "#8f8f8f",
     icon: "CircleCheck",
   });
 });
@@ -379,7 +385,7 @@ test("in every dark Paseo theme a meter's fill stands out from its track at 3:1 
 
 test("buttons take their colours from the theme only: main in the accent, side framed, delete in the danger colour", () => {
   assert.deepEqual(buttonColors("main", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
-  assert.deepEqual(buttonColors("side", LIGHT), { text: "#111111", fill: "#ffffff", border: "#aaaaaa" });
+  assert.deepEqual(buttonColors("side", LIGHT), { text: "#111111", fill: "#ffffff", border: "#838383" });
   assert.deepEqual(buttonColors("delete", LIGHT), { text: "#ffffff", fill: "#9d433b", border: "#9d433b" });
   // In a dark theme the danger color is light, so the label takes the dark base surface.
   assert.deepEqual(buttonColors("delete", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
@@ -549,7 +555,9 @@ test("a colour mixed toward another by a share, channel by channel; a colour tha
 });
 
 test("the stronger colours are mixed from the theme: quiet text toward the foreground, lines and outlines from the border", () => {
-  assert.deepEqual(strongerColors(LIGHT), { quietText: "#4d4d4d", line: "#c5c5c5", outline: "#aaaaaa" });
+  // A dark theme by fixed shares alone; a light one further, to its floors (T2).
+  assert.deepEqual(strongerColors(PASEO_DARK), { quietText: "#bcbfbe", line: "#3f4443", outline: "#5a5f5e" });
+  assert.deepEqual(strongerColors(LIGHT), { quietText: "#4d4d4d", line: "#8f8f8f", outline: "#838383" });
 });
 
 test("in every Paseo theme the stronger quiet text is readable on the page and on a card (4.5:1 or more) and stronger than the muted one", () => {
@@ -628,11 +636,11 @@ test("a mix keeps its share between 0 and 1, so it always gives a colour", () =>
   assert.equal(mix("#000000", "#ffffff", -1), "#000000");
 });
 
-test("a card's lines: in a tab of strong lines the stronger line, not the theme's border; in a tab beside Paseo's cards the theme's border, in every theme", () => {
+test("a card's lines: in a tab of strong lines the stronger line, not the theme's border; in a tab beside Paseo's cards the theme's border in a dark theme and the stronger line in a light one", () => {
   for (const colors of [LIGHT, ...PASEO_THEMES]) {
     assert.equal(cardLineColor(colors, "strong"), strongerColors(colors).line);
     assert.notEqual(cardLineColor(colors, "strong"), colors.border);
-    assert.equal(cardLineColor(colors, "paseo"), colors.border);
+    assert.equal(cardLineColor(colors, "paseo"), darkTheme(colors) ? colors.border : strongerColors(colors).line);
   }
 });
 
@@ -1065,7 +1073,7 @@ test("L3, L7: the edges block gives each card the radius and line it had, in eve
   assert.deepEqual(CORNERS, { chip: { borderRadius: 6 }, field: { borderRadius: 8 } });
 });
 
-test("the strong tabs draw no card edge in the theme's border by hand, in any client file they import: it is left to controls and to rows inside Paseo's own cards", () => {
+test("the strong tabs draw no card edge in the theme's border by hand, in any client file they import", () => {
   const graph = new Map([
     ...importGraph("client/boxes-screen.tsx"),
     ...importGraph("client/connections-screen.tsx"),
@@ -1087,14 +1095,9 @@ test("the strong tabs draw no card edge in the theme's border by hand, in any cl
   ]) {
     assert.ok(files.includes(file), file);
   }
-  // The one text field of the dialogs and the Connections sheet (`Field`) and the Connections search (`SearchField`), a
-  // service chip, the rows Learn More opens inside a settings card of Paseo's, and the hairline
-  // between the lines of a More panel (L1).
-  const kept: Record<string, number> = {
-    "client/connections-screen.tsx": 1,
-    "client/visuals.tsx": 2,
-    "client/words.tsx": 2,
-  };
+  // None is kept: the text fields, a service chip, the rows Learn More opens and the More panel's hairline take the
+  // theme's border as the plugin draws a line (`themeLineColor`, T2).
+  const kept: Record<string, number> = {};
   const program = clientProgram();
   const found: Record<string, number> = {};
   for (const file of files) {
@@ -1157,6 +1160,8 @@ test("the map's lines: faint ones faint but there, strong ones in the text colou
     // Faint: still seen on the card, but weaker than the card's own lines.
     assert.ok(ratio(faint, card) >= 1.15, `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
     assert.ok(ratio(faint, card) < ratio(cardLineColor(colors, "strong"), card), `faint ${faint} weaker than a line`);
+    // In a light theme darker (T2), as far as the marks below still stand apart from it.
+    if (!darkTheme(colors)) assert.ok(ratio(faint, card) >= 1.6, `faint ${faint}: ${ratio(faint, card).toFixed(2)}:1`);
     // Strong: reads like text on the card, and far from the faint ones beside it.
     assert.ok(ratio(strong, card) >= 4.5, `strong ${strong} on ${card}`);
     assert.ok(
@@ -1553,8 +1558,8 @@ test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline an
   }
 });
 
-test("T2: in Paseo 0.20.3's themes the fixed shares alone reach the floors, so the card lines and outlines look as before", () => {
-  for (const colors of PASEO_THEMES_0_20) {
+test("T2: in Paseo 0.20.3's dark themes the fixed shares alone reach the floors, so the card lines and outlines look as before", () => {
+  for (const colors of PASEO_THEMES_0_20.filter(darkTheme)) {
     const { line, outline } = strongerColors(colors);
     assert.equal(line, mix(colors.border, colors.foreground, 0.12, colors.surface0), `line on ${colors.surface0}`);
     assert.equal(
@@ -1584,4 +1589,155 @@ test("T4: every colour written in client/colors.ts is one of the plugin's own, e
   }
   assert.deepEqual(stray, []);
   assert.deepEqual([...owned].sort(), [...OWN].sort());
+});
+
+/**
+ * Every colour `client/colors.ts` gives for `colors`, by the call that gives it: what the dark themes are held to (T2).
+ */
+function colorSheet(colors: Colors): Record<string, unknown> {
+  const tones: Tone[] = ["success", "warning", "danger", "muted", "pending", "active"];
+  const dots = ["on", "off", "bad"] as const;
+  const sheet: Record<string, unknown> = {
+    strongerColors: strongerColors(colors),
+    quietTextColor: quietTextColor(colors),
+    segmentTrack: segmentTrack(colors),
+    openCardEdge: openCardEdge(colors),
+    mapLineColors: mapLineColors(colors),
+  };
+  for (const tone of tones) {
+    sheet[`pillColors ${tone}`] = pillColors(tone, colors);
+    for (const strong of [false, true])
+      sheet[`routeLineColor ${tone} ${strong}`] = routeLineColor(tone, strong, colors);
+  }
+  for (const tone of ["ok", "warning", "danger", "default"] as const)
+    sheet[`meterColor ${tone}`] = meterColor(tone, colors);
+  for (const kind of ["main", "side", "delete"] as const)
+    for (const disabled of [false, true])
+      sheet[`buttonColors ${kind} ${disabled}`] = buttonColors(kind, colors, disabled);
+  for (const shape of ["tile", "segment"] as const)
+    for (const chosen of [false, true])
+      sheet[`selectionColors ${shape} ${chosen}`] = selectionColors(shape, chosen, colors);
+  for (const on of [false, true]) sheet[`switchColors ${on}`] = switchColors(on, colors);
+  for (const dot of dots) sheet[`dotColor ${dot}`] = dotColor(dot, colors);
+  for (const dot of [...dots, "busy"] as const) sheet[`stateWordColor ${dot}`] = stateWordColor(dot, colors);
+  for (const lines of ["strong", "paseo"] as const) sheet[`cardLineColor ${lines}`] = cardLineColor(colors, lines);
+  for (let slot = 0; slot < 6; slot++) {
+    sheet[`markColors ${slot}`] = markColors(slot, colors);
+    sheet[`accountLineColor ${slot}`] = accountLineColor(slot, colors);
+  }
+  return sheet;
+}
+
+test("T2: in every dark Paseo theme each colour of client/colors.ts is the one it was before the light theme got more contrast", () => {
+  // test/fixtures/dark-theme-colors.json holds `colorSheet` of each dark built-in theme as main gave it at 0242c64.
+  const before = JSON.parse(readFileSync(join(ROOT, "test/fixtures/dark-theme-colors.json"), "utf8")) as unknown[];
+  const dark = PASEO_THEMES.filter(darkTheme);
+  assert.equal(before.length, dark.length);
+  dark.forEach((colors, i) => assert.deepEqual(colorSheet(colors), before[i], `dark theme ${i}`));
+  // The views drew the muted text and the border straight from the theme, and a locked line at 0.6.
+  for (const colors of dark) {
+    assert.equal(mutedTextColor(colors), colors.foregroundMuted);
+    assert.equal(themeLineColor(colors), colors.border);
+    assert.deepEqual(dimmedOpacity(colors), { words: 0.6, pill: 0.6 });
+  }
+});
+
+const LIGHT_THEMES = PASEO_THEMES.filter((colors) => !darkTheme(colors));
+
+test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or more on the page, a card and the raised surface, its lines at 3:1 or more on a card, and a button's outline stands out more than a line", () => {
+  assert.equal(LIGHT_THEMES.length, 2);
+  for (const colors of LIGHT_THEMES) {
+    const quiet = {
+      quietText: strongerColors(colors).quietText,
+      quietTextColor: quietTextColor(colors),
+      mutedTextColor: mutedTextColor(colors),
+      "muted pill": pillColors("muted", colors).text,
+      "state off": stateWordColor("off", colors),
+      "state busy": stateWordColor("busy", colors),
+    };
+    for (const [what, color] of Object.entries(quiet))
+      for (const base of [colors.surface0, colors.surface1, colors.surface2])
+        assert.ok(ratio(color, base) >= 7, `${what} ${color} on ${base}: ${ratio(color, base).toFixed(2)}:1`);
+    const card = colors.surface1;
+    const lines = {
+      line: strongerColors(colors).line,
+      "strong tab": cardLineColor(colors, "strong"),
+      "paseo tab": cardLineColor(colors, "paseo"),
+      themeLineColor: themeLineColor(colors),
+      "unchosen tile": selectionColors("tile", false, colors).edge,
+      "muted pill": pillColors("muted", colors).border,
+    };
+    for (const [what, color] of Object.entries(lines))
+      assert.ok(ratio(color, card) >= 3, `${what} ${color} on ${card}: ${ratio(color, card).toFixed(2)}:1`);
+    const outline = buttonColors("side", colors).border;
+    assert.ok(
+      ratio(outline, card) > ratio(strongerColors(colors).line, card),
+      `outline ${outline} on ${card}: ${ratio(outline, card).toFixed(2)}:1`,
+    );
+  }
+});
+
+test("T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text and its title at 4.5:1 or more on the page, a card and the raised surface, its pill's word on the page and a card, where a pill stands", () => {
+  // `TickRow` in client/connections-sheet.tsx dims its parts, never the whole line with its pill.
+  const row = component("TickRow", "connections-sheet.tsx");
+  assert.deepEqual(row.match(/opacity: [\w.]+/g), [
+    "opacity: dimmed.words",
+    "opacity: dimmed.words",
+    "opacity: dimmed.pill",
+  ]);
+  for (const colors of LIGHT_THEMES) {
+    const { words: opacity, pill: pillOpacity } = dimmedOpacity(colors);
+    assert.ok(opacity > 0 && opacity < 1, `${opacity}`);
+    for (const tone of ["success", "warning", "danger", "muted", "pending", "active"] as const) {
+      const pill = pillColors(tone, colors);
+      for (const base of [colors.surface0, colors.surface1]) {
+        const fill = opaque(pill.fill, base);
+        const contrast = ratio(mix(base, pill.text, pillOpacity), mix(base, fill, pillOpacity));
+        assert.ok(contrast >= 4.5, `${tone} pill at ${pillOpacity} on ${base}: ${contrast.toFixed(2)}:1`);
+      }
+    }
+    for (const text of [strongerColors(colors).quietText, mutedTextColor(colors), colors.foreground])
+      for (const base of [colors.surface0, colors.surface1, colors.surface2]) {
+        const shown = mix(base, text, opacity, colors.surface0);
+        assert.ok(ratio(shown, base) >= 4.5, `${text} at ${opacity} on ${base}: ${ratio(shown, base).toFixed(2)}:1`);
+      }
+  }
+});
+
+/** The lines of a source where a colour style or prop takes the theme's muted text or border (`themeColorsAt`). */
+function quietByHand(program: ts.Program, file: ts.SourceFile): number[] {
+  return themeColorsAt(program, file, /(?:^c|C)olor$/, new Set(["foregroundMuted", "border"]));
+}
+
+test("T2: the quiet-by-hand check finds the theme's muted text and border on a colour style or prop, and not what client/colors.ts gives", () => {
+  const head = [
+    'import type { PluginTheme } from "@getpaseo/plugin";',
+    'import { mutedTextColor, themeLineColor } from "./colors";',
+    "declare const theme: PluginTheme;",
+    "",
+  ].join("\n");
+  const cases: [string, number][] = [
+    ["export const a = { color: theme.colors.foregroundMuted };", 1],
+    ["export const a = { placeholderTextColor: theme.colors.foregroundMuted };", 1],
+    ["const { border } = theme.colors;\nexport const a = { borderTopColor: border };", 1],
+    ['export const a = (colors: PluginTheme["colors"]) => ({ borderColor: colors.border });', 1],
+    ["export const a = { color: mutedTextColor(theme.colors), borderColor: themeLineColor(theme.colors) };", 0],
+    ["export const a = { backgroundColor: theme.colors.surface2, color: theme.colors.foreground };", 0],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `b156-case-${i}.tsx`), head + body] as const);
+  const program = clientProgram(new Map(files));
+  files.forEach(([path], i) =>
+    assert.equal(quietByHand(program, program.getSourceFile(path)!).length, cases[i]![1], cases[i]![0]),
+  );
+});
+
+test("T2: no client file but client/colors.ts draws text or a line in the theme's muted text or border: the views take mutedTextColor, quietTextColor, themeLineColor or a building block", () => {
+  const program = clientProgram();
+  const found: Record<string, number[]> = {};
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT) || file.fileName === join(CLIENT, "colors.ts")) continue;
+    const lines = quietByHand(program, file);
+    if (lines.length > 0) found[file.fileName.slice(ROOT.length + 1)] = lines;
+  }
+  assert.deepEqual(found, {});
 });
