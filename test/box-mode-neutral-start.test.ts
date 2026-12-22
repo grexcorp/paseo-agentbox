@@ -31,6 +31,7 @@ import {
   OWN_STARTER_SOURCE,
   wrapEnvNames,
 } from "../server/own-starter";
+import { NET_GUARD_PATHS, netGuardRuns } from "../server/net-guard-reader.mjs";
 import { nodeFolder } from "./box-fixtures";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -89,6 +90,12 @@ test("neutral start: setup's on writes the own starter and the neutral start fil
     "/home/node",
     ...wrapEnvNames({}, {})!.flatMap((name) => ["--env", name]),
     "--container-host",
+    "--net-guard-running",
+    NET_GUARD_PATHS.running,
+    "--net-guard-rules",
+    NET_GUARD_PATHS.rules,
+    "--net-guard-uid-map",
+    NET_GUARD_PATHS.uidMap,
     "--",
   ];
   assert.equal(readFileSync(neutral, "utf8"), neutralStartScript(wrap));
@@ -122,7 +129,7 @@ test("neutral start: without Paseo's esbuild, or with a path that is not absolut
   }
 });
 
-test("neutral start: with the files setup wrote, the guard no longer ends 78; before the neutral box exists the start ends with the starter's sentence and nothing runs on the host", () => {
+test("neutral start: with the files setup wrote, the start goes to the own starter, which checks this host's network guard: without it, or before the neutral box exists, it ends with the starter's sentence and nothing runs on the host", () => {
   const p = place();
   const r = run(p, "on");
   assert.equal(r.status, 0, r.stderr);
@@ -137,13 +144,20 @@ test("neutral start: with the files setup wrote, the guard no longer ends 78; be
     timeout: 30_000,
     env: { PATH: `${nodeFolder()}:/usr/bin:/bin`, PASEO_HOME: p.home, HOME: p.home, XDG_RUNTIME_DIR: p.dir },
   });
-  assert.equal(out.status, 1, out.stderr);
-  assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.start}\n`);
-  const runs = readFileSync(join(p.dir, "podman-runs"), "utf8").split("\n").filter(Boolean);
-  assert.deepEqual(
-    runs.map((line) => (JSON.parse(line) as { argv: string[] }).argv),
-    [["start", "paseo-agentbox-none"]],
-  );
+  // Setup writes the guard's real paths (`NET_GUARD_PATHS`); whether this host runs the guard decides which refusal
+  // comes first (B129; its own test with each case: test/own-starter.test.ts).
+  const runsFile = join(p.dir, "podman-runs");
+  const runs = existsSync(runsFile) ? readFileSync(runsFile, "utf8").split("\n").filter(Boolean) : [];
+  const argvs = runs.map((line) => (JSON.parse(line) as { argv: string[] }).argv);
+  if (netGuardRuns(NET_GUARD_PATHS) === true) {
+    assert.equal(out.status, 1, out.stderr);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.start}\n`);
+    assert.deepEqual(argvs, [["start", "paseo-agentbox-none"]]);
+  } else {
+    assert.equal(out.status, 78, out.stderr);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.netGuard}\n`);
+    assert.deepEqual(argvs, []);
+  }
   assert.equal(existsSync(onHost), false, "the provider never ran on the host");
 });
 

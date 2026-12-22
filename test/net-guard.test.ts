@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NET_GUARD_PATHS } from "../server/box-mode-setup";
+import { NET_GUARD_PATHS } from "../server/net-guard-reader.mjs";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "net-guard.sh");
 

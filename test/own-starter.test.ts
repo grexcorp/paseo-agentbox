@@ -20,6 +20,7 @@ import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
 import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, creationMark } from "../server/box-lock";
 import { holderOf, holds } from "../server/lock-reader.mjs";
 import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
+import { NET_GUARD_READER_SOURCE } from "../server/net-guard-reader-source";
 import {
   CREATE_WAIT_MS,
   HOST_GUARD_FILE,
@@ -35,7 +36,7 @@ import { BADGE_VARIABLE } from "../server/switchboard/keys";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
 import { nodeFolder } from "./box-fixtures";
-import { until } from "./harness";
+import { netGuardFixture, until } from "./harness";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -216,7 +217,7 @@ test("OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SO
   assert.equal(
     LOCK_READER_SOURCE,
     readFileSync(join(import.meta.dirname, "..", "server", "lock-reader.mjs"), "utf8"),
-    "server/lock-reader-source.ts is made again with node scripts/lock-reader-source.mjs",
+    "server/lock-reader-source.ts is made again with node scripts/starter-sources.mjs",
   );
   const names = [...LOCK_READER_SOURCE.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]!);
   assert.deepEqual(names, ["START_TIME_FIELD", "HOLDER", "startTimeIn", "holderOf", "holds"]);
@@ -224,6 +225,20 @@ test("OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SO
   assert.equal(parts.length, 2, "the starter text holds the source once");
   for (const name of names)
     assert.doesNotMatch(parts.join(""), new RegExp(`\\b(function|const|let|var|class) ${name}\\b`), name);
+});
+
+test("B129: the own starter holds server/net-guard-reader.mjs as it is: NET_GUARD_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again", () => {
+  assert.equal(
+    NET_GUARD_READER_SOURCE,
+    readFileSync(join(import.meta.dirname, "..", "server", "net-guard-reader.mjs"), "utf8"),
+    "server/net-guard-reader-source.ts is made again with node scripts/starter-sources.mjs",
+  );
+  const names = [...NET_GUARD_READER_SOURCE.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]!);
+  assert.deepEqual(names, ["NET_GUARD_PATHS", "netGuardCovers", "netGuardRuns"]);
+  const parts = OWN_STARTER_SOURCE.split(NET_GUARD_READER_SOURCE);
+  assert.equal(parts.length, 2, "the starter text holds the source once");
+  for (const name of [...names, "netGuardFs"])
+    assert.doesNotMatch(parts.join(""), new RegExp(`\\b(function|const|let|var|class|as) ${name}\\b`), name);
 });
 
 test("OS2: a lock file names a live process only by the pid and start time of one that runs, read by the one source of plugin and starter", () => {
@@ -352,6 +367,57 @@ test("OS3: a start without the hook goes through box mode's guard and the neutra
   assert.deepEqual(runs[0]!.argv, ["start", containerName("none")]);
   assert.equal(runs[1]!.argv[4], containerName("none"));
   assert.ok(!runs[1]!.argv.includes(guard), "the guard never reaches the box");
+});
+
+test("B129: a start without the hook in box mode runs only while the network guard covers the host user: missing, for another uid or unreadable, it starts nothing", () => {
+  const start = (netGuard: { running: string; rules: string; uidMap: string }) => {
+    const b = box();
+    const marker = join(b.dir, "ran");
+    const paseoHome = join(b.dir, "paseo");
+    const data = defaultDataDir({ PASEO_HOME: paseoHome });
+    mkdirSync(data, { recursive: true });
+    const wrap = ownStarterWrap({
+      node: process.execPath,
+      script: b.script,
+      podman: b.podman,
+      box: "none",
+      state: join(b.dir, "data", "boxes", "none"),
+      workdir: b.work,
+      env: [],
+      transcripts: null,
+      containerHost: false,
+      netGuard,
+    });
+    writeFileSync(join(data, NEUTRAL_START_FILE), neutralStartScript(wrap), { mode: 0o600 });
+    const guard = join(ROOT, "box-mode", HOST_GUARD_FILE);
+    const out = spawnSync(guard, ["sh", "-c", `echo ran > ${marker}`], {
+      env: { ...b.env, PASEO_HOME: paseoHome },
+      encoding: "utf8",
+      timeout: 20_000,
+    });
+    return { ...out, ran: existsSync(marker), runs: b.runs() };
+  };
+  const on = start(netGuardFixture(true));
+  assert.equal(on.status, 0, on.stderr);
+  assert.ok(on.ran, "with the guard on the start runs in the box");
+
+  const missing = netGuardFixture(false);
+  const otherUid = netGuardFixture(true);
+  writeFileSync(otherUid.rules, "meta skuid 1001 ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject\n");
+  const unreadable = netGuardFixture(true);
+  rmSync(unreadable.rules);
+  mkdirSync(unreadable.rules);
+  for (const [what, paths] of [
+    ["missing", missing],
+    ["another uid", otherUid],
+    ["unreadable", unreadable],
+  ] as const) {
+    const out = start(paths);
+    assert.equal(out.status, 78, `${what}: ${out.stderr}`);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.netGuard}\n`, what);
+    assert.equal(out.ran, false, `${what}: nothing ran`);
+    assert.deepEqual(out.runs, [], `${what}: Podman never started`);
+  }
 });
 
 /** Whether the process `pid` still runs. */

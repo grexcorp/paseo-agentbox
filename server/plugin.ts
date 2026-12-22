@@ -56,6 +56,7 @@ import { Launches } from "./launches";
 import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-checklist";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls } from "./stop";
+import type { NetGuardPaths } from "./net-guard-reader.mjs";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -128,7 +129,7 @@ export interface PluginDeps {
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
   /** Replaces where box mode's network guard's folder, rules and the uid map are read (`NET_GUARD_PATHS`), for tests. */
-  netGuardPaths?: Readonly<Record<"running" | "rules" | "uidMap", string>>;
+  netGuardPaths?: NetGuardPaths;
 }
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
@@ -355,6 +356,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     profile,
     boxes,
     log,
+    ...(deps.netGuardPaths ? { netGuardPaths: deps.netGuardPaths } : {}),
     lifetime: stop,
     checklist,
     startLimit: (sooner) => limitOf(hookBudget, "start", sooner),
