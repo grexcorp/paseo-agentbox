@@ -439,6 +439,10 @@ for (const [what, at] of [
   ["its folder", "dist/server/server"],
   ["the patched terminal hook", "dist/server/terminal/terminal-create-hook.js"],
   ["the patched worktree commands' folder", "dist/server/utils"],
+  // Files the patch only reads, which the refusals rely on: the wrap put first, the port script's run and its hook.
+  ["the wrap Paseo puts first", "dist/server/utils/launch-wrap.js"],
+  ["the port script's run", "dist/server/utils/spawn.js"],
+  ["the port script's hook call", "dist/server/server/session/workspace-scripts/workspace-scripts-service.js"],
   ["the folder of the package", "."],
   ["the folder the packages lie in", ".."],
   ["the CLI's program", "../cli/bin/paseo"],

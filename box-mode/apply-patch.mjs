@@ -7,7 +7,9 @@
 //   allocator does (PORT_SCRIPT), and a Paseo without it is a misfit: box mode takes no older Paseo.
 // So a start without the plugin (turned off, reloading, crashed, or no wrap while Podman is missing) fails with a
 // message instead of running in the daemon.
-// Usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server>
+// Usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server> | --files | --guarded
+// --files names the files it changes, --guarded those and the files it relies on unchanged (GUARDED), each below
+// dist/server: the starter and setup check that only root or the host user may change each of them.
 // Writes nothing unless every anchor of every file fits exactly and each name below (ONLY) stands only where it may;
 // --check only reports. --backup copies each file as it was into <folder> (its path below dist/server kept) before it
 // writes any: box mode's setup (setup.sh) puts them back on the way back.
@@ -18,6 +20,7 @@ import { join, relative } from "node:path";
 
 const args = process.argv.slice(2);
 const listFiles = args.length === 1 && args[0] === "--files";
+const listGuarded = args.length === 1 && args[0] === "--guarded";
 const check = args[0] === "--check";
 if (check) args.shift();
 let backup;
@@ -25,8 +28,10 @@ if (args[0] === "--backup") {
   backup = args[1];
   args.splice(0, 2);
 }
-if (!listFiles && (args.length !== 1 || backup === "")) {
-  console.error("usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server> | --files");
+if (!listFiles && !listGuarded && (args.length !== 1 || backup === "")) {
+  console.error(
+    "usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server> | --files | --guarded",
+  );
   process.exit(2);
 }
 const dist = join(args[0], "dist");
@@ -190,7 +195,7 @@ const LIFECYCLE = `async function prepareLifecycleCommand(options) {
 /**
  * How Paseo runs the port script since getpaseo/paseo#14382, the allocator's function up to its run: through
  * `prepareLifecycleCommand` (`command.run.before`, purpose "port", refused by the patch without a wrap), then behind the
- * wrap with `applyLaunchWrap`, and only then `execCommand`. A Paseo without it (0.22.2 and older run the port script
+ * wrap with `applyLaunchWrap`, and only then `execCommand`. A Paseo without it (older ones run the port script
  * themselves) is a misfit.
  */
 const PORT_SCRIPT = `async function allocatePortFromScript(options) {
@@ -302,8 +307,14 @@ const HOLDS = {
 // The digest of every edit (and of HOLDS) goes into the allocator's text, where DIGEST stands.
 const digest = createHash("sha256").update(JSON.stringify({ edits, HOLDS })).digest("hex").slice(0, 16);
 for (const list of Object.values(edits)) for (const edit of list) edit[1] = edit[1].split(DIGEST).join(digest);
-if (listFiles) {
+/**
+ * The files the refusals rely on without changing them: those of HOLDS, and the module the port script's run comes from
+ * (`execCommand`). Patched files are checked by the allocator's sha256; these only by who may change them.
+ */
+const GUARDED = [...Object.keys(HOLDS), "utils/spawn.js"];
+if (listFiles || listGuarded) {
   for (const file of Object.keys(edits)) console.log(file);
+  if (listGuarded) for (const file of GUARDED) console.log(file);
   process.exit(0);
 }
 

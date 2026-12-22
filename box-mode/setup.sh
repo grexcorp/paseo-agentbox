@@ -288,8 +288,8 @@ STAT
   for path in "$cli" "$server"; do
     [ "$(stat -c %u -- "$path")" = "$(id -u)" ] || no "Paseo at $path is not installed as you; install it as your own user"
   done
-  # The CLI's program and every file the patch changes, as the starter checks them.
-  patched=$("$node" "$here/apply-patch.mjs" --files) || no "the files of box mode's patch could not be listed"
+  # The CLI's program and every file the patch changes or relies on unchanged, as the starter checks them.
+  patched=$("$node" "$here/apply-patch.mjs" --guarded) || no "the files of box mode's patch could not be listed"
   while IFS= read -r path; do
     # The patch names its files below dist/server; the CLI's program comes as it is.
     case $path in /*) ;; *) path=$server/dist/server/$path ;; esac

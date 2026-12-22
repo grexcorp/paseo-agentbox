@@ -33,6 +33,7 @@ export const READ_FILES = [
   "terminal-worker/terminal-worker.mjs",
   "utils/launch-wrap.js",
   "server/session/workspace-scripts/workspace-scripts-service.js",
+  "utils/spawn.js",
 ];
 
 /**

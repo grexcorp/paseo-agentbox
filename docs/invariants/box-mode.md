@@ -269,14 +269,14 @@ linked folder: no link on a data root is followed.
 ### BM14
 
 The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
-the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`, and the allocator, the CLI's program
-and every folder above them are root's or the host user's, closed to group and others unless sticky, and so are the
+the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`, and the allocator, the files the
+patch changes or relies on unchanged (`apply-patch.mjs --guarded`), the CLI's program and every folder above them are root's or the host user's, closed to group and others unless sticky, and so are the
 folder of the `paseo` it is given (it goes on the daemon's `PATH`, closed to them even when sticky) and every folder
 above it. Otherwise, and
 when it finds no `@getpaseo/server` or no allocator for the `paseo` it is given, it prints one sentence, exits 78 and
 starts nothing (podman is not called). The patch writes nothing unless all its anchors fit, the allocator runs the
 port script only through `prepareLifecycleCommand` and behind the wrap (`PORT_SCRIPT`, Paseo since
-getpaseo/paseo#14382; a Paseo that runs it without the hook, 0.22.2 and older, is a misfit), Paseo asks the hook for it
+getpaseo/paseo#14382; a Paseo that runs it without the hook is a misfit), Paseo asks the hook for it
 with purpose `port`, and the allocator is the only file of the package's code (`dist`, without types and the app's
 web bundle) that names `portScript`.
 
@@ -289,7 +289,8 @@ web bundle) that names `portScript`.
   `test/box-mode-starter.test.ts`
 - "starter: a patched Paseo where others may change the port allocator refuses the start, as Paseo's update would undo
   the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in, the CLI's
-  program) in `test/box-mode-starter.test.ts`
+  program, and the files the patch relies on unchanged: the wrap Paseo puts first, the port script's run and its hook
+  call) in `test/box-mode-starter.test.ts`
 - "starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH,
   nothing started" in `test/box-mode-starter.test.ts`
 - "apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows",

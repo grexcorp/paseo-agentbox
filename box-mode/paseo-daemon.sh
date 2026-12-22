@@ -249,10 +249,10 @@ if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
   refuse "Box mode: the Paseo at $paseo is not patched for box mode (its port allocator $sum is not in allocator-sha256.txt); nothing was started."
 fi
 # The check holds only while the daemon cannot change that install: Paseo's own update button runs npm as the daemon
-# and would put the unpatched files back for the next worker. So every file the patch changes (apply-patch.mjs --files
-# names them), the CLI's program, and every folder from them up to / are root's or the host user's, and closed to group
+# and would put the unpatched files back for the next worker. So every file the patch changes or relies on unchanged
+# (apply-patch.mjs --guarded names them), the CLI's program, and every folder from them up to / are root's or the host user's, and closed to group
 # and others unless sticky, as for the Podman socket's folders.
-patched=$("$node" "$here/apply-patch.mjs" --files) ||
+patched=$("$node" "$here/apply-patch.mjs" --guarded) ||
   refuse "Box mode could not list the files of its patch; nothing was started."
 while IFS= read -r path; do
   # The patch names its files below dist/server; the CLI's program comes as it is.
