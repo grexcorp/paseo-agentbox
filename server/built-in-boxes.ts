@@ -214,8 +214,8 @@ export class BuiltInBoxes {
    */
   private records: Promise<unknown> = Promise.resolve();
   /**
-   * The worktrees folder each *Set Up Again* under way has claimed (`claim`) and not yet written into its record, which
-   * it writes only once the new box runs; `othersFolders` counts it as the record's.
+   * The worktrees folder the old box of each *Set Up Again* under way mounts while its record names the new one
+   * already (`remake`), until the old box is gone; `othersFolders` counts it as the record's.
    */
   private readonly renewing = new Map<string, string>();
 
@@ -657,7 +657,7 @@ export class BuiltInBoxes {
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
     } finally {
-      // Written into the record by now when the box runs again; else the record names the box it was.
+      // The old box is gone, or the record names its folder again.
       this.renewing.delete(name);
       deadline.release();
     }
@@ -699,17 +699,29 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
-    // Paseo's worktrees folder as it is now, checked and claimed before the box goes (`claim`), so a box made at the
-    // same time sees it; the record names it once the box mounts it.
+    // Paseo's worktrees folder as it is now, checked and written into the record before the old box goes (`claim`), so
+    // a box made after this never takes a folder that holds it, also when the new box does not run. The old box's
+    // folder counts on until it is gone; a removal that fails leaves the record as it was.
     const found = project === null ? null : await this.worktreesFolder(name, project);
     const claimed = await this.claim(name, project, found, async (mounted) => {
-      if (mounted !== null) this.renewing.set(name, mounted);
+      if (mounted !== record.worktrees) {
+        if (record.worktrees !== null) this.renewing.set(name, record.worktrees);
+        await this.writeRecord(name, { port, project, worktrees: mounted });
+      }
       return { worktrees: mounted };
-    });
+    }).catch((error: unknown): Failed => ({
+      kind: "failed",
+      failure: "cannotStart",
+      reason: logLine`the box's record: ${outside(errorCode(error))}`,
+    }));
     if ("kind" in claimed) return claimed;
     const { worktrees } = claimed;
     const rm = await this.step(podmanRmArgv(name), left);
-    if (rm !== null) return rm;
+    if (rm !== null) {
+      if (worktrees !== record.worktrees) await this.writeRecord(name, record);
+      return rm;
+    }
+    this.renewing.delete(name);
     const paseo = await this.paseoMounts();
     const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
     const run = await this.runStep(
@@ -736,17 +748,6 @@ export class BuiltInBoxes {
     }
     await this.pruneRules(name, rules.copy, left);
     await this.writeAttachments(name, paseo.ids);
-    if (worktrees !== record.worktrees) {
-      try {
-        await this.writeRecord(name, { port, project, worktrees });
-      } catch (error) {
-        return {
-          kind: "failed",
-          failure: "cannotStart",
-          reason: logLine`the box's record: ${outside(errorCode(error))}`,
-        };
-      }
-    }
     // The box runs again: one deleted without its data is no longer missing.
     await boxRuns(boxStateFolder(this.options.data, name));
 

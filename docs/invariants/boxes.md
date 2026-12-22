@@ -525,7 +525,7 @@ folder or lies above one, lies inside Paseo's home or the data folder, or lies i
 home, or that is, holds or lies in a folder another box mounts writable (the project folder or worktrees folder of
 any other record `boxes/<name>/box.json`, its links resolved), fails as `no project folder` with nothing run. That
 check runs once more on the one chain that writes records, together with the record's write (at *Set Up Again*
-together with claiming the worktrees folder it writes into the record once the new box runs), so no two boxes made or
+together with writing the new worktrees folder into the record before the old box goes), so no two boxes made or
 set up again at once take folders one inside the other; a worktrees folder that meets another box's folder there is
 not mounted, with the same log line. Then, in this order: exactly `image exists <image>` (a missing image ends the
 job `refused` before any owner changes), a preview port of 47100 to 47199 (the
@@ -738,7 +738,9 @@ user's `user.name` and `user.email`, read again with `git config --global --get`
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
 1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
 with a log line, and with neither key to change no `exec` runs. The box mounts Paseo's worktrees folder as B29 finds
-it now, and only when that differs from the record's is the record's `worktrees` written anew, once the new box runs. Once
+it now, and only when that differs from the record's is the record's `worktrees` written anew, before the old box's
+`rm`, so a box whose new run fails still holds it; the old box's folder counts as that box's until its `rm` ends 0,
+and an `rm` that fails writes the record back as it was. Once
 the new box runs, and with a project folder, the rights `exec` of B29 runs when the mark
 `<data folder>/boxes/<box>/rights` is there, which creation writes before its `run` (outside box mode, with a project
 folder) and which goes once that `exec` ends 0, at creation or here; then a missing history link is made as B29 makes
@@ -764,7 +766,9 @@ built-in mode only, that the image is built anew first and about how long that t
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
   another's fails as no project folder with nothing run", "B30: Set Up Again that moves the box's worktrees folder
-  into a folder a box made meanwhile takes: never both, the folders the boxes mount never nest"
+  into a folder a box made meanwhile takes: never both, the folders the boxes mount never nest", "B30: Set Up Again
+  names its new worktrees folder in the record before the old box goes: one whose run fails still holds it, so a box
+  whose project folder holds it is refused; a removal that fails keeps the record as it was"
   (`test/built-in-boxes.test.ts`)
 - "B30: a build under way is joined, never a second one started, and Set Up Again goes on once it is done"
   (`test/built-in-boxes.test.ts`)

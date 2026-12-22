@@ -1019,6 +1019,31 @@ test("B30: Set Up Again that moves the box's worktrees folder into a folder a bo
   assert.ok(!nested(mounted), `${made.join(" ")}: ${JSON.stringify(mounted)}`);
 });
 
+test("B30: Set Up Again names its new worktrees folder in the record before the old box goes: one whose run fails still holds it, so a box whose project folder holds it is refused; a removal that fails keeps the record as it was", async () => {
+  const w = world();
+  const a = nestedProject(w, "a", "a");
+  const b = nestedProject(w, "b", "b");
+  assert.equal((await w.act({ action: "new", name: "a", project: "prj_a" })).state, "done");
+  const before = join(w.paseoHome, "worktrees", worktreesHash(a));
+  const after = join(b, "trees", worktreesHash(a));
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+  // The old box stays when its removal fails: the record keeps the folder it mounts.
+  writeFileSync(join(w.run, "podman-fail"), "rm\n");
+  const kept = await w.act({ action: "renew", name: "a" });
+  assert.deepEqual([kept.state, kept.reason], ["refused", null]);
+  assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, before);
+  // The old box is gone, the new one does not run: the record names the folder the run took.
+  writeFileSync(join(w.run, "podman-fail"), "run\n");
+  const refused = await w.act({ action: "renew", name: "a" });
+  assert.deepEqual([refused.state, refused.reason], ["refused", null]);
+  assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, after);
+  rmSync(join(w.run, "podman-fail"));
+  w.podmanRuns();
+  const job = await w.act({ action: "new", name: "b", project: "prj_b" });
+  assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
 test("B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in another's fails as no project folder with nothing run", async () => {
   const w = world();
   const outer = nestedProject(w, "a", "a");
@@ -1725,11 +1750,11 @@ test("B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the re
   w.podmanRuns();
   const moved = join(w.root, "trees");
   writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: moved } }));
-  // A box that does not run again keeps the record of the box it was.
+  // The record names the new folder before the old box goes, also when the new box then does not run.
   writeFileSync(join(w.run, "podman-fail"), "run\n");
   const refused = await w.act({ action: "renew", name: "web" });
   assert.deepEqual([refused.state, refused.reason], ["refused", null]);
-  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, before);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, join(moved, worktreesHash(web)));
   rmSync(join(w.run, "podman-fail"));
   w.podmanRuns();
   const job = await w.act({ action: "renew", name: "web" });

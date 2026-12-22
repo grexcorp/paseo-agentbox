@@ -71,8 +71,10 @@ or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refu
 that is, holds or lies in a folder another box mounts writable (its project folder or Paseo's worktrees folder of it,
 from that box's record, links resolved), and a worktrees folder that meets another box's is not mounted, so a box made
 or set up again never writes into another box's project, whose `.git/config` and hooks that box and its Git run
-(invariants B29 and B30). Two boxes made nested before this check keep their mounts until one is set up again, which
-then fails, or deleted. Owners change once, when the box
+(invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is deleted or
+set up again. *Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's record
+names; a box whose worktrees folder alone lies in the other box's project folder is set up again without mounting it,
+and after that the other box can be set up again too. Owners change once, when the box
 is made and only once its image is there: the box's home and the project folder, each while it is still the daemon
 user's, go to the box's user, recursively but without following a link (`chown -R -P -h`). After that the plugin changes no owner and no rights in a box's
 folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the
