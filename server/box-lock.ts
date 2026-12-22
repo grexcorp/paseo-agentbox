@@ -1,12 +1,12 @@
 import { mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { RunResult } from "./box-command";
+import type { BoxOutcome } from "./built-in-boxes";
 import { holderOf, holds } from "./lock-reader.mjs";
 import { errorCode, logLine, outside } from "./log-text";
 
 /*
  * The lock of a built-in box (spec S5, "What replaces `box-enter`": "Every session holds the box shared; *Set Up
- * Again*, *Stop*, *Delete* take it alone and answer 'is in use' otherwise; a start during such a job is refused").
+ * Again*, *Stop*, *Delete* take it alone and are refused while a session uses it; a start during such a job is refused").
  * Two kinds of files in the box's state folder (`boxStateFolder`, server/built-in-boxes.ts), shared by the daemon and
  * every own starter, each a process of its own: `sessions/<pid>`, one per session the own starter holds, and `job`,
  * held by the daemon while one of those jobs runs. Each names its process by pid and start time (`HOLDER`), read by
@@ -29,9 +29,11 @@ export const SESSIONS_FOLDER = "sessions";
  */
 export const CREATING_FILE = "creating";
 export const CREATE_MISSING = "missing";
-
-/** What a box action's run gives when a session runs in the box; the box actions read it as "is in use". */
-export const IN_USE = "is in use";
+/**
+ * A creation pasta refused as too old (B105): as `CREATE_MISSING` for the plugin, but the own starter refuses the
+ * start with the sentence naming pasta and its least release.
+ */
+export const CREATE_PASTA_TOO_OLD = "missing: pasta too old";
 
 /** This daemon as a lock file names it; throws when its start time cannot be read. */
 function ownHolder(): string {
@@ -67,16 +69,15 @@ async function inUse(state: string): Promise<boolean> {
 }
 
 /**
- * Runs `work` with the box whose state folder is `state` held alone: refused as "is in use" (exit 1, the box
- * command's form) while a session holds it, and no session starts while `work` runs. The job file goes once `work`
- * ends, also when it removed the whole state folder. A lock that cannot be taken runs nothing (`cannotStart`). Never
+ * Runs `work` with the box whose state folder is `state` held alone: `inUse` while a session holds it, and no session starts while `work` runs. The job file goes once `work`
+ * ends, also when it removed the whole state folder. A lock that cannot be taken runs nothing (failed, `cannotStart`). Never
  * throws when `work` does not.
  */
-export async function aloneOnBox(state: string, work: () => Promise<RunResult>): Promise<RunResult> {
+export async function aloneOnBox(state: string, work: () => Promise<BoxOutcome>): Promise<BoxOutcome> {
   const job = join(state, JOB_FILE);
-  const noLock = (error: unknown): RunResult => ({
-    ok: false,
-    kind: "cannotStart",
+  const noLock = (error: unknown): BoxOutcome => ({
+    kind: "failed",
+    failure: "cannotStart",
     reason: logLine`the box's lock: ${outside(errorCode(error) ?? "error")}`,
   });
   try {
@@ -92,7 +93,7 @@ export async function aloneOnBox(state: string, work: () => Promise<RunResult>):
     } catch (error) {
       return noLock(error);
     }
-    if (used) return { ok: true, code: 1, stdout: IN_USE, stderr: "" };
+    if (used) return { kind: "inUse" };
     return await work();
   } finally {
     await rm(job, { force: true }).catch(() => undefined);
@@ -103,15 +104,15 @@ export async function aloneOnBox(state: string, work: () => Promise<RunResult>):
  * Marks the box whose state folder is `state` as being created by this daemon; null once marked, else why not (the
  * creation then runs nothing). Written before the job runs, so a start that finds no box record waits for it.
  */
-export async function markCreating(state: string): Promise<RunResult | null> {
+export async function markCreating(state: string): Promise<BoxOutcome | null> {
   try {
     await mkdir(state, { recursive: true, mode: 0o700 });
     await writeFile(join(state, CREATING_FILE), ownHolder(), { mode: 0o600 });
     return null;
   } catch (error) {
     return {
-      ok: false,
-      kind: "cannotStart",
+      kind: "failed",
+      failure: "cannotStart",
       reason: logLine`the box's creation mark: ${outside(errorCode(error) ?? "error")}`,
     };
   }
@@ -123,7 +124,7 @@ export async function markCreating(state: string): Promise<RunResult | null> {
  * the mark is still there: a creation that ran its box (`boxRuns`) and failed after that leaves the box to start.
  * Never throws.
  */
-export async function endCreating(state: string, made: boolean): Promise<void> {
+export async function endCreating(state: string, made: boolean, pastaTooOld = false): Promise<void> {
   const file = join(state, CREATING_FILE);
   if (made) return boxRuns(state);
   try {
@@ -131,7 +132,7 @@ export async function endCreating(state: string, made: boolean): Promise<void> {
   } catch {
     return;
   }
-  await writeFile(file, CREATE_MISSING, { mode: 0o600 }).catch(() => undefined);
+  await writeFile(file, pastaTooOld ? CREATE_PASTA_TOO_OLD : CREATE_MISSING, { mode: 0o600 }).catch(() => undefined);
 }
 
 /** The box whose state folder is `state` runs (made or set up again): its creation mark goes. Never throws. */

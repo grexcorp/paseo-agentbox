@@ -25,6 +25,8 @@
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints.
+// With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
+// `--map-guest-addr none` (exit 126, pasta's error on stderr).
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -87,6 +89,9 @@ if (args[0] === "ps") {
       }, 10);
     }
   }
+} else if (args[0] === "run" && !args.includes("--rm") && read("podman-pasta") !== null) {
+  process.stderr.write("Error: pasta failed with exit code 1:\nInvalid address to remap to host: none\n");
+  process.exitCode = 126;
 } else if (args[0] === "run" && args.includes("--rm") && !(read("podman-fail") ?? "").split("\n").includes("run")) {
   const image = args.findIndex((a, i) => i > 0 && !a.startsWith("--"));
   const env = { PATH: "/usr/local/bin:/usr/bin:/bin" };

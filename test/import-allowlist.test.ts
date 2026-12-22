@@ -1067,7 +1067,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "OWN_CONTAINERFILE_INVALID",
       "STANDARD_ARG",
       "STOPPED_WITH_PLUGIN",
-      "boxActionArgv",
+      "boxActionPlan",
     ],
     "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "ImageJobFailure"],
     "shared/box-groups.ts": [
@@ -1148,7 +1148,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ProjectStatus",
       "ProxyCaStatus",
       "SetupResult",
-      "StarterLine",
       "boxActionRpc",
       "boxImageBuildRpc",
       "boxModeSetupRpc",

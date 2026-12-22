@@ -162,7 +162,10 @@ test("setup config: claude and codex in Paseo's old command forms default and ap
 });
 
 test("setup config: a command of claude or codex that is no list of words stops it with its sentence, in check too, before anything changes", () => {
-  for (const command of [[], [1]]) {
+  // Only a list, `{ mode: "replace", argv: [...] }`, `{ mode: "default" }`, `{ mode: "append" }` and no command are
+  // forms setup reads; any other would be lost without a word (B104's review).
+  const others = ["/opt/claude", { mode: "bogus" }, { mode: "replace", argv: "x" }, { mode: "replace" }, null, 5];
+  for (const command of [[], [1], { mode: "replace", argv: [] }, ...others]) {
     const p = place({ version: 1, agents: { providers: { claude: { command } } } });
     const before = readFileSync(p.config, "utf8");
     const r = run(p);

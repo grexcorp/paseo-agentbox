@@ -24,11 +24,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { randomInt } from "node:crypto";
+import { createServer } from "node:net";
+import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { HOST_GUARD_FILE } from "../../server/own-starter";
 import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
-import { BOX_HOME } from "../../server/podman-boxes";
+import { BOX_IMAGE } from "../../server/box-image";
+import { writeSeccompProfile } from "../../server/box-seccomp";
+import { DataFolder } from "../../server/data-dir";
+import { BOX_HOME, containerName, podmanChownArgv, podmanRunArgv } from "../../server/podman-boxes";
+import { PREVIEW_PORTS } from "../../shared/boxes";
+import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 import { until } from "../harness";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -51,6 +58,12 @@ export const PASEO =
   moved?.paseo ?? join(ROOT, "node_modules", ".box-mode-paseo", "node_modules", "@getpaseo", "cli", "bin", "paseo");
 // A small image, pinned by digest (busybox 1.37, its multi-platform index) so a new push under the tag changes nothing.
 const IMAGE = "docker.io/library/busybox@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
+/**
+ * The box image's base (`CONTAINERFILE`, `server/box-image.ts`), pinned by digest (node 22, bookworm-slim, its
+ * multi-platform index): for a test's own image or a box started from it, never the plugin's `BOX_IMAGE`.
+ */
+export const BOX_IMAGE_BASE =
+  "docker.io/library/node@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e";
 /** node 22 on Alpine, its multi-platform index, pinned by digest: for a box the stand-in agent runs in, with the box's node. */
 export const NODE_IMAGE =
   "docker.io/library/node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400";
@@ -76,6 +89,8 @@ export interface BoxDaemon {
   home: string;
   /** The Podman socket the starter was given. */
   socket: string;
+  /** The port of the daemon's `daemon.listen`. */
+  port: number;
   /** The box's container name. */
   box: string;
   client: Client;
@@ -122,6 +137,88 @@ export function sh(cmd: string, args: string[]): string {
   if (r.error) throw new Error(`${cmd} ${args.join(" ")}: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited ${r.status}: ${r.stderr}`);
   return r.stdout;
+}
+
+/** Runs `paseo` as the host user through box-mode/paseo-cli.sh against `daemon`, as a user's terminal would. */
+export function hostPaseo(
+  daemon: BoxDaemon,
+  args: string[],
+): { status: number | null; stdout: string; stderr: string } {
+  const r = spawnSync(CLI_WRAPPER, args, {
+    cwd: daemon.base,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      PATH: `${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PASEO_HOME: daemon.home,
+    },
+  });
+  if (r.error) throw r.error;
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+/**
+ * A preview port of the plugin's range for a test's box that nothing on the host listens on now: tried from a random
+ * start, so test files running side by side do not pick the same one (a port from the pid collided across files).
+ */
+export async function testPreviewPort(): Promise<number> {
+  const size = PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1;
+  const start = randomInt(size);
+  for (let i = 0; i < size; i++) {
+    const port = PREVIEW_PORTS.first + ((start + i) % size);
+    const free = await new Promise<boolean>((done) => {
+      const server = createServer();
+      server.once("error", () => done(false));
+      server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
+    });
+    if (free) return port;
+  }
+  throw new Error("no free preview port");
+}
+
+/**
+ * Makes a built-in box as `BuiltInBoxes` does in box mode: its project and home folders the box user's, the seccomp
+ * profile written into a data folder only the boxes' user may read (as `PASEO_HOME` is in box mode), then the plugin's
+ * own argv (`podmanRunArgv`) over the host user's Podman socket, with `image` and its `command` in place of the
+ * plugin's `BOX_IMAGE`. The folders are made under `base`, the host user's. Gives the container's name, the profile's
+ * path and the plugin's argv.
+ */
+export async function makeBuiltInBox(box: {
+  base: string;
+  name: string;
+  socket: string;
+  image: string;
+  command?: readonly string[];
+}): Promise<{ container: string; seccomp: string; argv: readonly string[] }> {
+  const project = join(box.base, box.name);
+  const home = join(box.base, `${box.name}-home`);
+  const data = join(box.base, `${box.name}-data`);
+  for (const dir of [project, home]) mkdirSync(dir);
+  const seccomp = await writeSeccompProfile(new DataFolder(data, { land: (write) => write() }));
+  assert.ok(seccomp, "the profile could not be written");
+  sh("podman", [...podmanChownArgv([home, project])]);
+  sh("podman", ["unshare", "chown", "-R", `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`, data]);
+  sh("podman", ["unshare", "chmod", "700", data]);
+  const argv = podmanRunArgv({
+    name: box.name,
+    project,
+    worktrees: null,
+    home,
+    previewBase: DEFAULT_PREVIEW_BASE,
+    readOnly: [],
+    image: BOX_IMAGE,
+    port: await testPreviewPort(),
+    seccomp,
+  });
+  assert.equal(argv.at(-1), BOX_IMAGE);
+  const run = spawnSync("podman", [...argv.slice(0, -1), box.image, ...(box.command ?? [])], {
+    encoding: "utf8",
+    env: { ...process.env, CONTAINER_HOST: `unix://${box.socket}` },
+    timeout: 120_000,
+  });
+  assert.equal(run.status, 0, `podman run over the socket: ${run.stderr}`);
+  return { container: containerName(box.name), seccomp, argv };
 }
 
 /** The names under `dir` as the box's uid sees them, through `podman unshare` (the host user may not list them). */
@@ -186,6 +283,11 @@ export interface Setup {
   image?: string;
   /** A box home's name: `box-homes/<name>` is made and mounted into the box at its home (BOX_HOME). */
   boxHome?: string;
+  /**
+   * The host part of the daemon's `daemon.listen`: unset, 127.0.0.1; `0.0.0.0` as an owner who uses the app in the
+   * LAN sets it. The client connects to 127.0.0.1 either way.
+   */
+  listenHost?: string;
   /** A PASEO_HOME too long for the terminal worker's socket, as `~/.paseo` of a longer user name is on a real host. */
   longHome?: boolean;
 }
@@ -254,7 +356,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     join(home, "config.json"),
     JSON.stringify({
       version: 1,
-      daemon: { listen: `127.0.0.1:${port}`, relay: { enabled: false } },
+      daemon: { listen: `${setup.listenHost ?? "127.0.0.1"}:${port}`, relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
       worktrees: { root: worktrees },
       ...more,
@@ -379,6 +481,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     boxHomes,
     home,
     socket,
+    port,
     box,
     client,
     reconnect: async () => {

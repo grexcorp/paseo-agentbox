@@ -30,15 +30,15 @@ A deadline set by a test applies only to the case meant to reach it, as a progra
 seconds. The Switchboard part's tests run Paseo's CLI on the in-process fake (`fakePaseo` in
 `test/switchboard/fake-paseo.ts`, the default of `openPart` in `test/switchboard/harness.ts`), whose calls start no
 program, so a time limit on a CLI call needs no rule of its own there: only a call the test makes hang meets it.
-The runners' own tests start real programs (`test/sb-paseo-cli.test.ts`, `test/box-source.test.ts`,
+The runners' own tests start real programs (`test/sb-paseo-cli.test.ts`, `test/boxes-interface.test.ts`,
 `test/child-run.test.ts`); there only a program meant to meet a short limit gets it, the others the runner's own or
 one their start does not reach (`limits()`, `BOX_TIMEOUT_MS`, a minute for a program the test stops), and a program
 meant to meet a limit that first has to do a step the test then reads (note its pid, start a program of its own) gets
 `PROCESS_START_MS` (`test/harness.ts`), as one killed before that step leaves nothing to read.
 A test waits for a program's start or end by what the program leaves (its note of its start, a pid file) or by what
 the runner hands back (a run's end), through `until`, never with a loop that counts to a fixed bound; and it claims
-that a step started no program only after twice a whole run measured in the same test (`oneReadMs` in
-`test/box-source.test.ts`, `oneRunMs` in `test/box-actions.test.ts`), as a program it started would have noted its
+that a step started no program only after twice a whole run measured in the same test (`oneReadMs` and
+`oneRunMs` in `test/boxes-interface.test.ts`), as a program it started would have noted its
 start by then.
 A change meant to happen while a call is under way runs inside that call of the in-process fake, not in a window the
 call's delay leaves.

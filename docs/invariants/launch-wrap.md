@@ -1,19 +1,24 @@
 # Launch wrap
 
-Code: `server/launch-wrap.ts`, the three launch hooks in `server/plugin.ts`, the answer in `server/program-check.ts`,
-the own starter of built-in mode in `server/own-starter.ts`.
-Through the plugin and the fake Paseo host, with the Podman stand-in, in `test/launch-wrap.test.ts`;
+Code: `server/launches.ts` (each start of the three launch hooks, which `server/plugin.ts` only registers), the setup
+checklist's gate in `server/setup-checklist.ts`, the answer in `server/program-check.ts`, the own starter of built-in
+mode in `server/own-starter.ts`.
+Through the plugin and the fake Paseo host, with the Podman stand-in, in `test/launch-wrap.test.ts`; the checklist's
+gate through its interface with a stand-in for its readers in `test/setup-checklist.test.ts`; the lint rules of LW6 in
+`test/launch-wrap-lint.test.ts`;
 the tab's line in `test/boxes.view.test.ts`; the own starter as a program, with a stand-in for Podman, in
 `test/own-starter.test.ts`.
 
 ### LW2
 
-A check of built-in mode that cannot run, or does not end within the hook's own bound, starts nothing in any of the
-three hooks: the hook throws a fixed sentence of `BUILT_IN_REFUSED`, the log gets `<hook>: nothing starts in a built-in
-box: the check could not run`, and no session is made; the session's wait ends by the same bound.
+Built-in mode is read at once at each start (Podman on the daemon's PATH), so outside it a start awaits nothing more,
+whatever is left of its bound. In built-in mode the own starter's preparation is held to the hook's own bound: past it
+nothing starts in any of the three hooks, the hook throws `the check did not end in time` and no session is made; a
+preparation that fails otherwise throws a fixed sentence of `BUILT_IN_REFUSED`. The session's wait ends by the same
+bound.
 In built-in mode (LW3, with Podman or without), a start that comes once the plugin's stop has begun is refused too,
 never let through without its wrap.
-Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `startLines` in
+Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `SetupChecklist.gate` in
 `server/setup-checklist.ts`): while one is red, the hook throws `SETUP_NOT_COMPLETE` ("Agentbox: setup is not
 complete. Open Setup to see what is missing."), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
 closes, or `the setup check` when it failed), and no
@@ -29,20 +34,20 @@ once Paseo finds it not installed; still loading then, it is refused and the log
 
 **Test:**
 
-- "LW2: a check that does not end within the hook's bound refuses the start",
+- "LW2: a preparation that does not end within the hook's bound refuses the start", "LW2: outside built-in mode a start
+  whose hook's bound has passed by the wrap goes on unwrapped, as Podman is read at once",
   "LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has
   begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
   setup checklist refuses every start", "LW2: the setup checklist refuses
   every start while a provider behind the wrap gets Paseo's agent tools", "LW2: with block on failure the setup tab
   says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses",
-  "LW2: while a provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo
-  then cannot start no longer counts", "LW2: a provider with Paseo's agent tools on that is still loading after the
-  wait closes the start, and the log names loading", "LW2: an Infisical URL the plugin refuses counts as not set up in
-  the setup tab, so no line is green or closes for it", "LW2: a start another line closes is refused at once, without
-  waiting for a provider still loading"
-  (`test/launch-wrap.test.ts`)
-- "the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy"
-  (`test/setup-checklist.test.ts`)
+  "LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for
+  it" (`test/launch-wrap.test.ts`)
+- "the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", "LW2: while a
+  provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot
+  start no longer counts", "LW2: a provider with Paseo's agent tools on that is still loading after the wait closes
+  the start, and the log names loading", "LW2: a start another line closes is refused at once, without waiting for a
+  provider still loading" (`test/setup-checklist.test.ts`)
 
 ### LW3
 
@@ -83,8 +88,7 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
 
 **Test:**
 
-- "LW3: without Podman on the PATH the setup checklist refuses every start; the tab shows no starter line", "LW3: in
-  built-in mode every start with a project runs behind the own starter in the
+- "LW3: in built-in mode every start with a project runs behind the own starter in the
   project's box, the variables by name only", "LW3: in built-in mode a start without a project goes into the neutral
   box, in its home, and its first start creates it without a project folder", "LW3: in built-in mode the first starts
   of a project without its box start one creation job and wait for it; a creation that failed is tried again at the
@@ -96,7 +100,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   mounts, and no other", "LW3: in built-in mode a worktree start while its box is missing starts nothing when the
   worktrees folder cannot be made", "LW3: in built-in mode a start in a worktree links the history of its working folder
   into the box's home and opens that transcripts folder for reading", "LW3: without Podman on the PATH, or with a
-  Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts", "LW3: in built-in mode Git's
+  Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts; without Podman the tab shows no
+  starter line", "LW3: in built-in mode Git's
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
   at each read, so a build that ended shows at once", "LW3: in box mode the plugin at its start writes the neutral start
@@ -120,7 +125,7 @@ plugin does. It shows only with the box list: with a Podman the check refuses, t
 
 In built-in mode, a start whose request comes with a wrap another plugin set (one that runs before the vault)
 starts nothing in any of the three hooks: the hook throws the one sentence `WRAP_CONFLICT` (starting "Agent Vault:",
-`server/launch-wrap.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and
+`server/launches.ts`), the log gets `<hook>: another plugin set a wrap, nothing starts`, no session is made, and
 the workspace's project gets the sentence's reason as its last error.
 A plugin that sets its wrap after the vault fails the start in Paseo; the vault does not see it, so the *Boxes* tab's
 starter line says in general that such a plugin stops every open.
@@ -134,6 +139,29 @@ A plugin that sets no wrap changes nothing, before or after the vault.
   nothing, before or after the vault" (`test/launch-wrap.test.ts`)
 - "LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every
   open" (`test/boxes.view.test.ts`)
+
+### LW6
+
+One start sequence and one setup checklist. Only `server/launches.ts` uses the building blocks of a start: the own
+starter (`OwnStarter`, whose `prepare` is the wrap of a start in a built-in box), a start's session variables
+(`buildEnv`), a session manager's `acquire` and the setup checklist's `gate`; the lint rule `invariant/launch-steps`
+(`lint-rules/launch-steps.mjs`) reports any other server module that imports or re-exports the first two (by name or
+as a namespace) or calls the others (`x.gate()` or `x["gate"]()`). Only the own starter (`server/own-starter.ts`) makes
+the wrap of a start in a built-in box (`ownStarterWrap`), and only it and the built-in boxes (`server/boxes.ts`) prepare
+a start in a box (`prepareStart`); the lint rule `invariant/box-start` (`lint-rules/box-start.mjs`) reports any other
+server module that imports or re-exports `ownStarterWrap`, imports the own starter as a namespace, or calls
+`prepareStart`. Only `server/setup-checklist.ts` imports the checklist's readers (`server/setup-facts.ts`) and box
+mode's setup (`server/box-mode-setup.ts`); the lint rule `invariant/setup-readers` (`lint-rules/setup-readers.mjs`)
+reports any other, type imports too, and the judges are not exported. So a second start sequence or a second gate
+outside these modules cannot be written without changing a rule. Not checked: a dynamic `import()`, and a call through
+a variable or a computed key that is not a literal; none is used.
+
+**Test:**
+
+- "LW6: a server module other than the start module that uses a start's building blocks is reported", "LW6: a
+  server module other than the own starter and the built-in boxes that wraps or prepares a start in a box is
+  reported", "LW6: a server module other than the setup checklist that imports its readers is reported", "LW6: server/plugin.ts uses
+  none of a start's building blocks and none of the checklist's readers" (`test/launch-wrap-lint.test.ts`)
 
 ### OS1
 

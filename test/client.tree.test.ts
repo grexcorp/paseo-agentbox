@@ -30,7 +30,7 @@ test("B18: the screen sends an action only as a request the view model made, thr
   // The view model makes requests in one function, which checks each with the daemon's builder.
   const view = readFileSync(join(dir, "boxes-view.ts"), "utf8");
   const maker = view.match(/\nfunction request\([^]*?\n\}/)?.[0] ?? "";
-  assert.match(maker, /boxActionArgv\(/);
+  assert.match(maker, /boxActionPlan\(/);
   assert.equal(view.match(/as (unknown as )?TabRequest\b/g)?.length, 1);
   assert.match(maker, /as (unknown as )?TabRequest\b/);
   // The screen hands on only a request a view-model object holds: a main button's, a dialog's or the name check's.
@@ -58,7 +58,7 @@ test("G7: nothing on the box action path reads the groups; the daemon only regis
   const read = (file: string) => readFileSync(join(root, file), "utf8");
   // The groups' modules make no request and know no action.
   for (const file of ["shared/box-groups.ts", "client/box-groups-dialogs.ts"]) {
-    assert.doesNotMatch(read(file), /box-actions|TabRequest|boxActionArgv|boxActionRpc/, file);
+    assert.doesNotMatch(read(file), /box-actions|TabRequest|boxActionPlan|boxActionRpc/, file);
   }
   // The action path imports nothing of the groups.
   for (const file of [

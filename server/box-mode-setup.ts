@@ -3,9 +3,9 @@ import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
-import type { HostProfile, NamedPath } from "./host-profile";
+import { boxHomesRefusal, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { mountable } from "./podman-boxes";
+import { mountable } from "./boxes";
 import { checkProgram } from "./program-check";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
 import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SERVICE_NAME } from "../shared/setup-checklist";
@@ -110,9 +110,10 @@ export function setupPlan(
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
   const roots = (setup.roots ?? "").split(":").filter((root) => root !== "");
-  if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
-  const boxHomes = absolute(setup.boxHomes);
-  if (boxHomes === null) return { ok: false, missing: "boxHomes" };
+  // A root or box homes' folder a box cannot mount is missing as such: setup.sh would refuse it only later.
+  if (roots.length === 0 || !roots.every((root) => mountable(root))) return { ok: false, missing: "roots" };
+  const boxHomes = setup.boxHomes;
+  if (boxHomes === null || !mountable(boxHomes)) return { ok: false, missing: "boxHomes" };
   // A value the daemon names but box mode does not take stops the setup instead of being left out: box mode would run
   // without the admin's file or base, and nothing would say so any more.
   if (preview.refused) return { ok: false, missing: "previewBase", variable: preview.variable };
@@ -148,6 +149,29 @@ export function setupUnitState(activeState: string): SetupUnitState {
   return ["active", "activating", "deactivating", "reloading", "refreshing"].includes(state) ? "running" : null;
 }
 
+/**
+ * What box mode's network guard (`box-mode/net-guard.sh`) leaves on the host, each readable by every user: its unit's
+ * runtime folder, which systemd keeps exactly while the unit is active (the daemon cannot ask systemd over the system
+ * bus from its user namespace), and its rules; and the daemon's own uid map, naming the host user.
+ */
+export const NET_GUARD_PATHS = Object.freeze({
+  running: "/run/paseo-box-net-guard",
+  rules: "/etc/paseo-box/net-guard.nft",
+  uidMap: "/proc/self/uid_map",
+});
+
+/**
+ * Whether the guard's rules (the text of `NET_GUARD_PATHS.rules`) match the host user, who runs box mode's Podman and
+ * so pasta: the uid the daemon's user namespace maps its 0 to (`/proc/self/uid_map`'s text). Every `meta skuid` must
+ * name it, and there must be one; outside a user namespace (0 mapped to 0) no host user is known. Pure.
+ */
+export function netGuardCovers(rules: string, uidMap: string): boolean {
+  const hostUid = /^\s*0\s+(\d+)\s+\d+\s*$/m.exec(uidMap)?.[1];
+  if (hostUid === undefined || hostUid === "0") return false;
+  const uids = [...rules.matchAll(/\bmeta skuid (\d+)\b/g)].map((m) => m[1]);
+  return uids.length > 0 && uids.every((uid) => uid === hostUid);
+}
+
 /** `setpriv --version`'s version number, or null. Pure. */
 export function setprivVersion(output: string): string | null {
   return /^setpriv from util-linux (\d+\.\d+(?:\.\d+)?)/m.exec(output)?.[1] ?? null;
@@ -164,6 +188,8 @@ export interface BoxModeSetupOptions {
   kernel?: () => Promise<KernelFacts>;
   /** `/proc/self/cgroup`'s text; read by default. */
   cgroup?: () => Promise<string>;
+  /** Where the network guard's folder, its rules and the uid map lie; `NET_GUARD_PATHS` by default. */
+  netGuardPaths?: Readonly<Record<keyof typeof NET_GUARD_PATHS, string>>;
 }
 
 /** The line's facts and the button's one action; never throws. */
@@ -175,14 +201,24 @@ export class BoxModeSetup {
     return this.options.profile.kind !== "host";
   }
 
-  /** The line's facts: in box mode nothing more; else the kernel, what the setup would miss, and its unit's state. */
+  /**
+   * The line's facts: in box mode whether its network guard runs; else the kernel, what the setup would miss, and its
+   * unit's state.
+   */
   async facts(paseo: PaseoCalls): Promise<BoxModeFacts> {
     return (await this.read(paseo)).facts;
   }
 
+  /** Box mode's facts while it is on (refused or not, with its network guard), null off; for each start too. */
+  async onFacts(): Promise<Extract<BoxModeFacts, { on: true }> | null> {
+    if (!this.on) return null;
+    return { on: true, refused: boxHomesRefusal(this.options.profile), netGuard: await this.netGuard() };
+  }
+
   /** The line's facts with the setup's plan, both from one read. */
   private async read(paseo: PaseoCalls): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
-    if (this.on) return { facts: { on: true, refused: this.options.profile.kind === "refused" }, plan: null };
+    const on = await this.onFacts();
+    if (on !== null) return { facts: on, plan: null };
     const [kernel, plan, unit] = await Promise.all([
       (this.options.kernel ?? (() => this.kernel()))().catch(() => NO_KERNEL),
       this.plan(paseo),
@@ -200,7 +236,7 @@ export class BoxModeSetup {
    */
   async start(paseo: PaseoCalls, offered: (facts: BoxModeFacts) => boolean): Promise<BoxModeSetupRefusal | null> {
     const { facts, plan } = await this.read(paseo);
-    if (!offered(facts) || plan === null || !plan.ok) return "notOffered";
+    if (!offered(facts) || plan === null || !plan.ok) return "unavailable";
     const { command, log } = this.options;
     if (!facts.on && facts.unit === "failed") {
       await command.runHost("systemctl", ["--user", "reset-failed", BOX_MODE_SETUP_UNIT], SYSTEMD_ENV, SHORT_RUN);
@@ -253,6 +289,24 @@ export class BoxModeSetup {
     ]);
     const main = run.ok && run.code === 0 ? Number(run.stdout.trim()) : 0;
     return main > 0 && unitRunsDaemon(main, ancestors) ? unit : null;
+  }
+
+  /**
+   * Whether box mode's network guard runs for the host user (`box-mode/net-guard.sh`): its unit's runtime folder there
+   * and its rules naming the uid the daemon's namespace maps its 0 to (`netGuardCovers`); null when a file could not be
+   * read for another reason than missing. The daemon cannot read the loaded nftables rules (that takes CAP_NET_ADMIN),
+   * so the unit and its file stand for them; the unit loads them again whenever nftables.service loads its own.
+   */
+  private async netGuard(): Promise<boolean | null> {
+    const paths = this.options.netGuardPaths ?? NET_GUARD_PATHS;
+    const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes(String((error as { code?: unknown }).code));
+    try {
+      if (!(await stat(paths.running)).isDirectory()) return false;
+      const [rules, uidMap] = await Promise.all([readFile(paths.rules, "utf8"), readFile(paths.uidMap, "utf8")]);
+      return netGuardCovers(rules, uidMap);
+    } catch (error) {
+      return missing(error) ? false : null;
+    }
   }
 
   private async unitState(): Promise<SetupUnitState> {

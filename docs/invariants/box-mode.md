@@ -5,7 +5,7 @@ Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/g
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
-`server/box-mode-setup.ts`, `server/host-profile.ts`
+`server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -15,7 +15,7 @@ own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
 `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
 `test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`,
-`test/box-mode/paseo-update.test.ts` and `test/box-mode/terminal-socket.test.ts`
+`test/box-mode/paseo-update.test.ts`, `test/box-mode/terminal-socket.test.ts` and `test/box-mode/network.test.ts`
 (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
 the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
@@ -224,9 +224,12 @@ draft agent's slash commands or controls starts neither Claude Code nor Codex in
 server of the project's `.claude/settings.json` or `.mcp.json` runs there. The guard before the provider's command
 (`box-mode/no-host-start`) runs every start without the plugin's hook (draft lists, model lists, the version check,
 ACP probes) in the neutral box `none`, which holds no project folder, through the neutral start file the plugin writes
-in box mode (`NEUTRAL_START_FILE`); without that file it starts nothing. The plugin writes the file and creates `none`
-at its start in box mode. Behind the hook the own starter takes the guard off, so the provider runs in the project's
-box.
+in box mode (`NEUTRAL_START_FILE`); without that file it starts nothing. Box mode's setup writes the file and the own
+starter first, before the daemon's first start, with the plugin's own text (`neutralStartFiles`, built by
+`box-mode/neutral-start.sh`), so Paseo's first model list finds it; until `none` exists, a start through it waits for
+the plugin's creation of `none` or ends with the own starter's sentence, and never runs on the host. The plugin writes
+the file again and creates `none` at its start in box mode. Behind the hook the own starter takes the guard off, so the
+provider runs in the project's box.
 
 **Test:**
 
@@ -244,6 +247,13 @@ box.
   box, again at an upkeep tick while it is missing; outside box mode neither" in `test/launch-wrap.test.ts`
 - "built-in mode in box mode: with setup's guard before Codex's command, Codex's model list comes from the neutral box,
   and a Codex agent is created and starts in the project's box" in `test/box-mode/own-starter.test.ts`
+- "neutral start: setup's on writes the own starter and the neutral start file (0600, in a 0700 data folder) with the
+  text the plugin writes in box mode", "neutral start: with the files setup wrote, the guard no longer ends 78; before
+  the neutral box exists the start ends with the starter's sentence and nothing runs on the host" in
+  `test/box-mode-neutral-start.test.ts`
+- "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode,
+  in that order" in `test/box-mode-setup.test.ts`; "box mode setup: on moves the daemon into box mode, off brings the
+  old daemon back with its data" in `test/box-mode/setup.test.ts`
 
 ### BM13
 
@@ -621,7 +631,8 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
 
 The setup checklist's line *Box mode* offers *Set Up Box Mode…* only outside box mode, with every kernel feature box
 mode needs and every value its setup needs there, and the daemon starts the setup only while the line offers it, by the
-same rule read anew. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
+same rule read anew (`SetupChecklist.setUpBoxMode` in `server/setup-checklist.ts` applies it). A data root or box homes'
+folder a box cannot mount (`mountable`) counts as missing. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
 `systemd-run --user` in the fixed unit `agentbox-box-mode-setup.service`; every argument comes from the daemon's
 environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
 unit's main process is the daemon, or above it with only the daemon's own program between them), never from the
@@ -629,23 +640,36 @@ plugin's settings or the request. It passes `--provider claude --provider codex`
 and its sentence says that the setup turns every other provider off. While
 it offers the button, the line names the unit it passes as `--old-unit`, and the button's dialog names that unit as
 the one the setup stops and turns off; the report does not. The line itself only reads; a missing kernel feature makes it red, a missing value
-yellow, each naming it, and neither closes a start.
+yellow, each naming it, and neither closes a start. In box mode it is green only while box mode's network guard runs
+(its system unit's runtime folder `/run/paseo-box-net-guard` there, which systemd keeps exactly while the unit is
+active, and its rules naming the uid the daemon's namespace maps its 0 to); without it, with a rule for another user,
+or when those files cannot be read, it is red and closes every start (fail closed); it is then among the lines each
+start reads (B105, docs/setup.md "Box mode: the network guard").
 
 **Test:**
 
 - "seam 1: the button starts setup.sh in its own unit with fixed arguments from the daemon's environment and process,
   nothing from the settings", "seam 1: a variable the setup needs is missing: the line names it, and the button starts
   nothing", "seam 1: a kernel feature missing: the line is red and names it, and the button starts nothing", "seam 1:
-  in box mode the line is green, and the button starts nothing", "seam 1: while the setup runs the line says so and
+  in box mode with its network guard on the line is green, and the button starts nothing", "B105: in box mode without
+  its network guard the line is red, names it and closes starts: no guard folder, or no rules", "B105: in box mode,
+  when the guard's rules cannot be read, the line is red and closes starts, never green", "B105: in box mode with the guard on but its rule for another
+  user than the one whose namespace the daemon runs in, the line is red",
+  "B105: the guard's rules cover the host user only when every rule names the uid the namespace maps its 0 to", "seam 1: while the setup runs the line says so and
   offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
   cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", "the daemon's unit
   runs it only when its main process is the daemon or above it through the daemon's own program alone", "seam 1: the
-  button passes --provider claude and --provider codex, none of Paseo's other providers" in
-  `test/box-mode-from-app.test.ts`
+  button passes --provider claude and --provider codex, none of Paseo's other providers", "B111: a data root or box
+  homes' folder a box cannot mount is missing as such, never in the plan" in `test/box-mode-from-app.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
-  yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
+  yellow, names its variable, and offers no button", "B105: box mode without its network guard is red, unknown is red
+  too, and neither offers the button" in `test/setup-checklist.test.ts`
 - "box mode: a line that offers the setup names the unit it stops; no other line does, nor the report" in
   `test/setup-checklist.test.ts`
+- "B105: in box mode the box mode line is among the start's lines and closes starts without the guard or when its
+  state is unknown, never otherwise" in `test/setup-checklist.test.ts`; "B105: in box mode without its network guard
+  every start is refused as setup not complete, and the box mode line says it closes starts; with the guard the same
+  start goes on" in `test/launch-wrap.test.ts`
 - "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no
   other line has it", "the box mode dialog names the systemd user service the setup stops and turns off, as the line
   names it" in `test/boxes.view.test.ts`
@@ -765,7 +789,7 @@ host user's copies, or box mode it refuses; each with the boxes' settings (previ
 box mode's setup from the app takes). Box mode is its starter's data roots or box homes' folder in the environment; a
 box homes' folder that is missing, no path a box can mount, or one of, in or above the other data roots makes it box
 mode the plugin refuses: it logs one sentence, writes no neutral start file, the setup checklist's box mode line is
-red with its sentence, and every start in a built-in box, every creation of one and every read of the own files and
+red and names the profile's reason (two sentences: no box homes' folder, or one it cannot use), and every start in a built-in box, every creation of one and every read of the own files and
 the rules per box refuses; Podman still gets the socket, so the boxes there can be listed, stopped and deleted. Box mode's starter refuses to start without `--box-homes` (exit 78, one sentence,
 nothing started).
 
@@ -778,6 +802,8 @@ nothing started).
   needs a socket folder other than /", "BM34: each setting of the boxes, set or not, reads the same in the profile of
   host", "BM34: a preview base the plugin's rule does not take is named and refused, and the default stands" in
   `test/host-profile.test.ts`
+- "box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again" in
+  `test/setup-checklist.test.ts` (the line's two sentences, `noBoxHomes` and `badBoxHomes`)
 - "BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file,
   starts nothing in a box and shows its line red" in `test/launch-wrap.test.ts`
 - "starter: without --box-homes it refuses the start with its sentence, nothing started" in
@@ -795,3 +821,38 @@ with why (the own starter passes the variables Podman gets in box mode on, the p
 - "BM35: no file of server/ but the host profile names a variable of box mode or of the boxes' settings, the constant
   of one, or calls a reader of them", "BM35: the check finds a second reader in each shape: a call, an import under
   another name, a string, a template, a property" in `test/host-profile-source.tree.test.ts`
+
+### BM36
+
+A built-in box reaches none of the daemon's listeners. Its network is rootless Podman's pasta with no address mapped
+to the host (`BOX_NETWORK` in `server/podman-boxes.ts`: `--map-guest-addr none`, `--map-host-loopback none`), in a
+network and PID namespace of its own, and in box mode the network guard on the host (`box-mode/net-guard.sh`) drops
+each new connection of the host user's processes, pasta's among them, to an address of the host other than loopback.
+With the daemon listening on `0.0.0.0` and the guard on, no TCP connection from the box to loopback, `localhost`,
+`host.containers.internal`, 169.254.1.2, any local IPv4 address of the host (`/proc/net/fib_trie`, also those of an
+interface that is down), the box's gateway or its name servers connects, nor one to a Unix socket the daemon listens
+on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
+outside, and the host user's own `paseo` still reaches the daemon. docs/security.md, "Box mode: the boundary between
+daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
+where the setup checklist reads them, and refuses without root. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
+the fixed reason naming pasta and its least release, and the start waiting for the box with the same in one sentence.
+
+**Test:**
+
+- "BM36 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
+  host.containers.internal and its address, nor its Unix sockets, and still reaches the outside" in
+  `test/box-mode/network.test.ts` (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
+- "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
+  on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
+  `test/built-in-boxes.test.ts`
+- "B105: net-guard.sh keeps its unit's runtime folder and its rules where the setup checklist reads them", "B105:
+  net-guard.sh on and off refuse without root, with one sentence and 78, and a wrong call says how to call it" in
+  `test/net-guard.test.ts`
+- "B105 box mode with the plugin: the setup checklist's box mode line is green with the network guard on, read by the
+  real daemon from the guard's folder and rules" in `test/box-mode/plugin.test.ts`
+- "B105: setup on ends with the one root step left, the network guard, while its unit is not active" in
+  `test/box-mode-setup.test.ts`
+- "B105: a box run that pasta refuses as too old ends the job failed with the fixed reason naming pasta and its least
+  release, and the creation mark says so to the starters" in `test/built-in-boxes.test.ts`; "B105: a creation that
+  pasta refused as too old refuses the start with the sentence naming pasta and its least release" in
+  `test/own-starter.test.ts`

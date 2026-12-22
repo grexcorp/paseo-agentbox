@@ -3,7 +3,7 @@
 // button, which starts box-mode/setup.sh with arguments from the daemon's environment and process only.
 import { after, before, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
@@ -12,6 +12,7 @@ import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
   unitRunsDaemon,
   daemonUnit,
+  netGuardCovers,
   PLUGIN_ID,
   setupPlan,
   setprivVersion,
@@ -81,6 +82,18 @@ test("the setup unit's state: running while active or on its way, failed until r
   assert.equal(setupUnitState("failed\n"), "failed");
   assert.equal(setupUnitState("inactive\n"), null);
   assert.equal(setupUnitState(""), null);
+});
+
+test("B105: the guard's rules cover the host user only when every rule names the uid the namespace maps its 0 to", () => {
+  const map = "         0       1000          1\n         1     100000      65536\n";
+  const rule = (uid: number) => `meta skuid ${uid} ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject`;
+  assert.equal(netGuardCovers(`${rule(1000)}\n${rule(1000)}\n`, map), true);
+  assert.equal(netGuardCovers(`${rule(1001)}\n`, map), false);
+  assert.equal(netGuardCovers(`${rule(1000)}\n${rule(1001)}\n`, map), false);
+  assert.equal(netGuardCovers("", map), false);
+  assert.equal(netGuardCovers(`${rule(1000)}\n`, ""), false);
+  // Outside a user namespace (the whole range mapped): no host user to name.
+  assert.equal(netGuardCovers(`${rule(0)}\n`, "         0          0 4294967295\n"), false);
 });
 
 test("setpriv's version from its output", () => {
@@ -276,8 +289,8 @@ const KERNEL_READY: KernelFacts = {
 /**
  * A folder (0700) with stand-ins for `systemd-run`, `systemctl` and `paseo`: `systemd-run` notes its arguments, one
  * per line, in $XDG_RUNTIME_DIR/systemd-run (and ends by $XDG_RUNTIME_DIR/systemd-run-exit, else 0); `systemctl` notes
- * each start's arguments as a line in $XDG_RUNTIME_DIR/systemctl and answers `show` of `MainPID` with
- * $XDG_RUNTIME_DIR/main-pid (else 0), any other `show` with $XDG_RUNTIME_DIR/unit-state (else `inactive`).
+ * each start's arguments as a line in $XDG_RUNTIME_DIR/systemctl and answers `--user show` of `MainPID` with
+ * $XDG_RUNTIME_DIR/main-pid (else 0), any other `--user show` with $XDG_RUNTIME_DIR/unit-state (else `inactive`).
  */
 function hostPrograms(): string {
   const bin = mkdtempSync(join(tmpdir(), "av-bm-bin-"));
@@ -293,6 +306,10 @@ function hostPrograms(): string {
     "systemctl",
     [
       'echo "$*" >> "$XDG_RUNTIME_DIR/systemctl"',
+      'if [ "$1" = show ]; then',
+      '  [ -f "$XDG_RUNTIME_DIR/net-guard-exit" ] && exit "$(cat "$XDG_RUNTIME_DIR/net-guard-exit")"',
+      '  cat "$XDG_RUNTIME_DIR/net-guard-state" 2>/dev/null || echo inactive; exit 0',
+      "fi",
       '[ "$2" = show ] || exit 0',
       'if [ "$4" = --property=MainPID ]; then cat "$XDG_RUNTIME_DIR/main-pid" 2>/dev/null || echo 0; exit 0; fi',
       'cat "$XDG_RUNTIME_DIR/unit-state" 2>/dev/null || echo inactive',
@@ -335,6 +352,17 @@ function readyHost(): Host {
   };
 }
 
+/** The ruleset net-guard.sh writes, for `uid`. */
+const GUARD_RULES = (uid: number) =>
+  `table inet paseo_box_net_guard {\n  chain output {\n    meta skuid ${uid} ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject\n    meta skuid ${uid} ct state new fib daddr type local ip6 daddr != ::1 reject\n  }\n}\n`;
+
+/** Box mode's network guard as `net-guard.sh on` leaves it, with its rule for `uid`; the namespace maps 0 to 1000. */
+function guardOn(host: Host, uid = 1000): void {
+  mkdirSync(join(host.run, "net-guard"), { recursive: true });
+  writeFileSync(join(host.run, "net-guard.nft"), GUARD_RULES(uid));
+  writeFileSync(join(host.run, "uid_map"), "         0       1000          1\n         1     100000      65536\n");
+}
+
 function start(t: TestContext, host: Host, kernel: KernelFacts = KERNEL_READY, settings: Record<string, unknown> = {}) {
   const h = createHarness({ infisicalUrl: mock.url, ...settings });
   h.daemonConfig.value = { tools: { enabled: false }, plugins: { [PLUGIN_ID]: { path: host.plugin } } };
@@ -349,6 +377,12 @@ function start(t: TestContext, host: Host, kernel: KernelFacts = KERNEL_READY, s
     claudeProbe: async () => ({ status: 200, headers: {} }),
     boxModeKernel: async () => kernel,
     daemonCgroup: async () => V2,
+    // The guard's folder, its rules and the namespace's uid map in the host's run folder: `guardOn` writes them.
+    netGuardPaths: {
+      running: join(host.run, "net-guard"),
+      rules: join(host.run, "net-guard.nft"),
+      uidMap: join(host.run, "uid_map"),
+    },
   });
   t.after(() => stopOnManualClock(stop, advance));
   return { h, logs };
@@ -456,7 +490,7 @@ test("seam 1: a variable the setup needs is missing: the line names it, and the 
     reason: "boxModeNoRoots",
     closes: false,
   });
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
@@ -470,7 +504,7 @@ test("B106: a file variable box mode cannot mount, or a refused preview base: th
     host.env[variable] = value;
     const { h } = start(t, host);
     assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "yellow", reason, closes: false, variable });
-    assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+    assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
     assert.equal(started(host), null);
   }
 });
@@ -479,17 +513,18 @@ test("seam 1: a kernel feature missing: the line is red and names it, and the bu
   const host = readyHost();
   const { h } = start(t, host, { ...KERNEL_READY, landlock: false });
   assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "red", reason: "boxModeLandlock", closes: false });
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
-test("seam 1: in box mode the line is green, and the button starts nothing", async (t) => {
+test("seam 1: in box mode with its network guard on the line is green, and the button starts nothing", async (t) => {
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  guardOn(host);
   const { h } = start(t, host);
   assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "green", reason: "boxModeOn", closes: false });
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
@@ -497,9 +532,52 @@ test("seam 1: in box mode with the box homes as the only data root (no git roots
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  guardOn(host);
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOn");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
+});
+
+test("B105: in box mode without its network guard the line is red, names it and closes starts: no guard folder, or no rules", async (t) => {
+  const host = readyHost();
+  host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
+  host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  const { h } = start(t, host);
+  const red = { check: "boxMode", light: "red", reason: "boxModeNoNetGuard", closes: true };
+  assert.deepEqual(await boxModeLine(h), red);
+  guardOn(host);
+  rmSync(join(host.run, "net-guard"), { recursive: true });
+  assert.deepEqual(await boxModeLine(h), red, "rules without the unit's folder (the unit stopped)");
+  guardOn(host);
+  rmSync(join(host.run, "net-guard.nft"));
+  assert.deepEqual(await boxModeLine(h), red, "the unit's folder without rules");
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
+  assert.equal(started(host), null);
+});
+
+test("B105: in box mode with the guard on but its rule for another user than the one whose namespace the daemon runs in, the line is red", async (t) => {
+  const host = readyHost();
+  host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
+  host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  guardOn(host, 1001);
+  const { h } = start(t, host);
+  assert.equal((await boxModeLine(h))?.reason, "boxModeNoNetGuard");
+});
+
+test("B105: in box mode, when the guard's rules cannot be read, the line is red and closes starts, never green", async (t) => {
+  const host = readyHost();
+  host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
+  host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  guardOn(host);
+  rmSync(join(host.run, "net-guard.nft"));
+  mkdirSync(join(host.run, "net-guard.nft"));
+  const { h } = start(t, host);
+  assert.deepEqual(await boxModeLine(h), {
+    check: "boxMode",
+    light: "red",
+    reason: "boxModeNetGuardUnknown",
+    closes: true,
+  });
 });
 
 test("seam 1: a unit in the daemon's cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", async (t) => {
@@ -508,7 +586,7 @@ test("seam 1: a unit in the daemon's cgroup whose main process is not the daemon
   writeFileSync(join(host.run, "main-pid"), "999999999\n");
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeNoUnit");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
@@ -517,7 +595,7 @@ test("seam 1: while the setup runs the line says so and offers nothing; after it
   const { h } = start(t, host);
   writeFileSync(join(host.run, "unit-state"), "active\n");
   assert.equal((await boxModeLine(h))?.reason, "boxModeSettingUp");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 
   writeFileSync(join(host.run, "unit-state"), "failed\n");
@@ -543,5 +621,20 @@ test("seam 1: Paseo's config naming no plugin folder with the setup: the line sa
   host.plugin = join(host.plugin, "missing");
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeNoPlugin");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
+});
+
+test("B111: a data root or box homes' folder a box cannot mount is missing as such, never in the plan", () => {
+  for (const roots of ["/srv/a,b", "/srv/../x", "/srv/a:/"]) {
+    assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_ROOTS_VAR]: roots } })), {
+      ok: false,
+      missing: "roots",
+    });
+  }
+  for (const boxHomes of ["/srv/a,b", "/srv/../x", "/"]) {
+    assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_BOX_HOMES_VAR]: boxHomes } })), {
+      ok: false,
+      missing: "boxHomes",
+    });
+  }
 });

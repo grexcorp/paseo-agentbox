@@ -1,0 +1,1155 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import fc from "fast-check";
+import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
+import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
+import { BOX_IMAGE } from "../server/box-image";
+import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
+import { Boxes } from "../server/boxes";
+import { DataFolder } from "../server/data-dir";
+import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
+import { Lifetime } from "../server/lifetime";
+import { createPlugin } from "../server/plugin";
+import { BOX_LABEL, containerName, PODMAN_LIST_ARGV, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
+import { BOX_ACTIONS, boxActionPlan, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
+import { BOX_NAME_PATTERN } from "../shared/boxes";
+import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
+import { boxActionRpc, boxesRpc } from "../shared/rpc";
+import { refusalOf } from "../client/boxes-view";
+import { builtInBoxesFor, nodeFolder, podmanFolder } from "./box-fixtures";
+import { alive, boundChecked, createHarness, PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
+import { manualClock } from "./manual-clock";
+import { propertyOptions } from "./property";
+
+/*
+ * The built-in boxes at their one interface, `Boxes` (server/boxes.ts): invariants B3 to B5, B7, B8, B11 to B16, B20,
+ * B23, B27 and B34. The stand-in for Podman (test/fixtures/podman.mjs) is `podman` on the PATH, never a real Podman:
+ * it notes each start in $XDG_RUNTIME_DIR/podman-runs, prints $XDG_RUNTIME_DIR/podman-ps.json for `ps`, behaves for
+ * `ps` as $XDG_RUNTIME_DIR/podman-ps says, and for stop and start by how the container's name begins (refuse, hang,
+ * slow, signal, grandchild). Tests that need only the interface build a `Boxes`; tests of a deadline, a cap or a
+ * runner the test holds build the internal seam whose knob they set (the list's `BoxSource`, the jobs' `BoxActions`),
+ * since the interface takes no such knob. The seed is fixed so a run is reproducible; set FC_SEED and FC_RUNS to
+ * explore further.
+ */
+
+const params = propertyOptions({ seed: 20261213, numRuns: 400 });
+
+const PATH = `${podmanFolder()}:${nodeFolder()}`;
+const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
+const runDir = () => mkdtempSync(join(tmpdir(), "av-boxes-"));
+const env = (dir: string): NodeJS.ProcessEnv => ({ PATH, XDG_RUNTIME_DIR: dir });
+/** With variables Podman is not to get (HOME) and one it is (LANG). */
+const fullEnv = (dir: string): NodeJS.ProcessEnv => ({ PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8", HOME: "/root" });
+const noProjects = async () => [];
+
+type Run = { argv: string[]; cwd: string; env: Record<string, string> };
+
+/** What the stand-in was started with, one entry per start. */
+function podmanRuns(dir: string): Run[] {
+  const file = join(dir, "podman-runs");
+  if (!existsSync(file)) return [];
+  // Programs may still be writing: only lines ended by a newline are complete, the tail is dropped.
+  const lines = readFileSync(file, "utf8").split("\n");
+  lines.pop();
+  return lines.filter(Boolean).map((line) => JSON.parse(line) as Run);
+}
+
+/** The actions Podman was started for (stop and start); the list's `ps` and the image's check are not counted. */
+const actionRuns = (dir: string): Run[] =>
+  podmanRuns(dir).filter((run) => run.argv[0] === "stop" || run.argv[0] === "start");
+
+/** How many times the stand-in's `ps` started with `dir` as XDG_RUNTIME_DIR. */
+const starts = (dir: string): number => podmanRuns(dir).filter((run) => run.argv[0] === "ps").length;
+
+/** A run folder whose `podman ps` behaves as `behavior` says (test/fixtures/podman.mjs). */
+function psDir(behavior: string): string {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-ps"), behavior);
+  return dir;
+}
+
+/** A container as `podman ps --format json` prints it, a built-in box unless the fields say otherwise. */
+const container = (box: string, fields: Record<string, unknown> = {}) => ({
+  Names: [containerName(box)],
+  Labels: { [BOX_LABEL]: box, other: "x" },
+  State: "running",
+  Image: BOX_IMAGE,
+  Id: "0123abc",
+  ...fields,
+});
+
+/** The interface on `daemonEnv`, with a data folder of its own, no CA, and its log lines. */
+function boxesWith(daemonEnv: NodeJS.ProcessEnv) {
+  const logs: string[] = [];
+  const data = new DataFolder(mkdtempSync(join(tmpdir(), "av-boxes-data-")), { land: (write) => write() });
+  const boxes = new Boxes({
+    data,
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime(),
+    caFile: async () => "",
+    log: (m) => logs.push(m),
+  });
+  return { boxes, logs };
+}
+
+/** The jobs listed once every one under way has ended. */
+async function settledJobs(boxes: Boxes): Promise<BoxJob[]> {
+  await boxes.settled();
+  return (await boxes.answer()).jobs;
+}
+
+/** The list's seam on `daemonEnv`, with a deadline of the test's own. */
+function listWith(daemonEnv: NodeJS.ProcessEnv, timeoutMs?: number) {
+  const logs: string[] = [];
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
+  const list = new BoxSource({ command, log: (m) => logs.push(m), ...(timeoutMs ? { timeoutMs } : {}) });
+  return { list, command, logs };
+}
+
+const source = (dir: string, timeoutMs?: number) => listWith(env(dir), timeoutMs);
+
+/** The jobs' seam on `daemonEnv`, with deadlines, cap or kept window of the test's own. */
+function jobsWith(
+  daemonEnv: NodeJS.ProcessEnv,
+  options: { timeoutMs?: Partial<Record<BoxAction, number>>; limit?: number; keptMs?: number; now?: () => number } = {},
+) {
+  const logs: string[] = [];
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
+  const builtIn = builtInBoxesFor(command, daemonEnv);
+  const state = mkdtempSync(join(tmpdir(), "av-box-state-"));
+  const actions = new BoxActions({
+    command,
+    builtIn,
+    stateFolder: (name) => join(state, name),
+    log: (m) => logs.push(m),
+    ...options,
+  });
+  return { actions, command, logs };
+}
+
+/**
+ * How long an action whose program ends at once takes now, from its start to its end: the time a program started
+ * before it has had to note its start, on a machine as busy as now. For `waitAsLongAgain`, after a step that is to
+ * start no program.
+ */
+async function oneRunMs(): Promise<number> {
+  const dir = runDir();
+  const { boxes } = boxesWith(env(dir));
+  const started = Date.now();
+  assert.deepEqual(boxes.act({ action: "stop", name: "measured" }, noProjects), { ok: true });
+  await boxes.settled();
+  assert.equal(actionRuns(dir).length, 1, "the measured action noted its start");
+  return Date.now() - started;
+}
+
+/**
+ * How long a read whose program ends at once takes now, from the read to its answer. For `waitAsLongAgain`, after a
+ * step that is to start no program.
+ */
+async function oneReadMs(): Promise<number> {
+  const { list, logs } = source(runDir());
+  const started = Date.now();
+  assert.equal((await list.read()).available, true, logs.join(" | "));
+  return Date.now() - started;
+}
+
+/** The plugin without a vault (no project set), so nothing reaches out to Infisical. */
+function startPlugin(daemonEnv: NodeJS.ProcessEnv) {
+  const h = createHarness({ infisicalUrl: "http://127.0.0.1:9", projectId: "" });
+  const logs: string[] = [];
+  // On a manual clock that never moves: the upkeep never runs, and the stop waits for its owners (the box runs it
+  // kills) with no time limit, so an RPC under way at the stop ends by the stop, not by its budget.
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv,
+    log: boundChecked((m) => logs.push(m)),
+    dataDir: join(h.dir, "data"),
+    time: manualClock().clock,
+  });
+  return { h, stop, logs };
+}
+
+/** The boxes answer once no job runs. */
+async function untilIdle(h: ReturnType<typeof createHarness>) {
+  let answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  await until(async () => {
+    answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+    return !answer.jobs.some((j) => j.state === "running");
+  }, "no job runs");
+  return answer;
+}
+
+// The plan builder and the interface's input (B11, B12).
+
+const nameArb = fc.oneof(
+  fc.stringMatching(BOX_NAME_PATTERN),
+  fc.constantFrom(NO_BOX, "web-shop", "research-notes", "", "Web", "-x", "a b", "a;rm -rf /", "--data", "a".repeat(64)),
+  fc.string(),
+);
+const actionArb = fc.oneof(
+  fc.constantFrom(...BOX_ACTIONS),
+  fc.constantFrom("ls", "profile", "memory", "rm --data", "RM", "", "exec"),
+  fc.string(),
+);
+const dataArb = fc.oneof(fc.boolean(), fc.constant(undefined), fc.constantFrom("--data", 1, 0, null, "true"));
+const fieldsArb = fc.record(
+  {
+    action: actionArb,
+    name: nameArb,
+    data: dataArb,
+    extra: fc.oneof(fc.string(), fc.constant(["--data"])),
+    program: fc.constantFrom("/bin/sh", "/usr/bin/env"),
+  },
+  { requiredKeys: ["action", "name"] },
+);
+/** The same fields, some of them inherited from a prototype instead of the object's own. */
+const inheritedArb = fc
+  .tuple(
+    fc.oneof(
+      fc.record(
+        { action: fc.constantFrom(...BOX_ACTIONS), name: fc.stringMatching(BOX_NAME_PATTERN), data: fc.boolean() },
+        { requiredKeys: [] },
+      ),
+      fieldsArb,
+    ),
+    fc.record({ action: actionArb, name: nameArb, data: fc.oneof(fc.constant(true), dataArb) }, { requiredKeys: [] }),
+  )
+  .map(([own, inherited]) => Object.assign(Object.create(inherited), own) as object);
+const inputArb = fc.oneof(fieldsArb, inheritedArb, fc.anything());
+
+/** A property of `input` only when it is its own. */
+const own = (input: unknown, key: string): unknown =>
+  typeof input === "object" && input !== null && Object.hasOwn(input, key)
+    ? (input as Record<string, unknown>)[key]
+    : undefined;
+
+test("B11: a plan is the request's own action, name and data (data only for rm), or the request is refused", () => {
+  fc.assert(
+    fc.property(inputArb, (input) => {
+      const out = boxActionPlan(input);
+      if (!out.ok) return;
+      // Read from the input's own properties: nothing inherited counts.
+      const [action, name, data] = ["action", "name", "data"].map((key) => own(input, key));
+      assert.ok(typeof action === "string" && (BOX_ACTIONS as readonly string[]).includes(action));
+      assert.ok(typeof name === "string");
+      assert.match(name, BOX_NAME_PATTERN);
+      assert.ok(data !== true || action === "rm");
+      // Nothing beyond the fields the input allows (`project` only with new).
+      assert.deepEqual(
+        Object.keys(input as object).filter((k) => !["action", "name", "data", "project"].includes(k)),
+        [],
+      );
+      assert.deepEqual([out.action, out.name, out.data], [action, name, data === true]);
+    }),
+    params,
+  );
+});
+
+test("B11: rm of none is always refused, and data with any action but rm", () => {
+  fc.assert(
+    fc.property(
+      fc.constantFrom(...BOX_ACTIONS),
+      fc.stringMatching(BOX_NAME_PATTERN),
+      fc.option(fc.boolean(), { nil: undefined }),
+      (action, name, data) => {
+        const out = boxActionPlan({ action, name, ...(data === undefined ? {} : { data }) });
+        const refused = (action === "rm" && name === NO_BOX) || (data === true && action !== "rm");
+        // A well-formed request is refused for these two rules only.
+        assert.equal(out.ok, !refused, JSON.stringify({ action, name, data }));
+      },
+    ),
+    params,
+  );
+  for (const data of [undefined, false, true])
+    assert.equal(boxActionPlan({ action: "rm", name: NO_BOX, data }).ok, false);
+});
+
+test("B11: examples", () => {
+  const plan = (input: unknown) => {
+    const out = boxActionPlan(input);
+    return out.ok ? [out.action, out.name, out.data] : null;
+  };
+  assert.deepEqual(plan({ action: "new", name: "web-shop" }), ["new", "web-shop", false]);
+  assert.deepEqual(plan({ action: "renew", name: "research-notes", data: false }), ["renew", "research-notes", false]);
+  assert.deepEqual(plan({ action: "rm", name: "web-shop" }), ["rm", "web-shop", false]);
+  assert.deepEqual(plan({ action: "rm", name: "web-shop", data: true }), ["rm", "web-shop", true]);
+  assert.deepEqual(plan({ action: "stop", name: NO_BOX }), ["stop", NO_BOX, false]);
+  for (const refused of [
+    { action: "rm", name: "none" },
+    { action: "rm", name: "none", data: true },
+    { action: "start", name: "web-shop", data: true },
+    { action: "rm", name: "web-shop", data: "--data" },
+    { action: "rm", name: "Web-Shop" },
+    { action: "rm", name: "web-shop --data" },
+    { action: "ls", name: "web-shop" },
+    { action: "rm", name: "web-shop", program: "/bin/sh" },
+    { action: "profile", name: "web-shop", profile: "lean" },
+    { action: "memory", name: "web-shop", memory: "8g" },
+    { action: "renew", name: "web-shop", profile: "lean" },
+    { action: "new", name: "web-shop", memory: "8g" },
+    { action: "rm" },
+    null,
+    "rm web-shop",
+    ["rm", "web-shop"],
+  ]) {
+    assert.equal(plan(refused), null, JSON.stringify(refused));
+  }
+  // Nothing is read through the prototype: an inherited data never sets the plan's data.
+  const inherited = (fields: object, proto: object) => Object.assign(Object.create(proto), fields) as object;
+  for (const input of [
+    inherited({ action: "rm", name: "web-shop" }, { data: true }),
+    inherited({ action: "stop", name: "web-shop" }, { data: true }),
+    inherited({ name: "web-shop" }, { action: "rm" }),
+    JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}'),
+  ]) {
+    assert.ok(plan(input)?.[2] !== true, JSON.stringify(input));
+  }
+  // An own key named __proto__ is a key beyond the three, too.
+  assert.equal(plan(JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}')), null);
+  // A plain object without a prototype is taken like any plain object.
+  assert.deepEqual(plan(Object.assign(Object.create(null), { action: "stop", name: "web-shop" })), [
+    "stop",
+    "web-shop",
+    false,
+  ]);
+  // A proxy that throws wherever it is looked at is refused, not a throw: a revoked one, one whose
+  // prototype cannot be read, one whose keys cannot be listed.
+  const fail = () => {
+    throw new Error("trap");
+  };
+  const revocable = Proxy.revocable({ action: "rm", name: "web-shop" }, {});
+  revocable.revoke();
+  for (const input of [
+    revocable.proxy,
+    new Proxy({ action: "rm", name: "web-shop" }, { getPrototypeOf: fail }),
+    new Proxy({ action: "rm", name: "web-shop" }, { ownKeys: fail }),
+  ]) {
+    assert.equal(plan(input), null);
+  }
+});
+
+test("B11: the interface refuses as invalid the inputs the plan builder refuses, and only those", async () => {
+  // Without Podman on the PATH: an input the builder takes starts a job that cannot start Podman, never a program.
+  const { boxes } = boxesWith({ PATH: nodeFolder(), XDG_RUNTIME_DIR: runDir() });
+  try {
+    fc.assert(
+      fc.property(inputArb, (input) => {
+        const answer = boxes.act(input, noProjects);
+        const invalid = !answer.ok && answer.reason === "invalid";
+        const plan = boxActionPlan(input);
+        // A plan the builder takes is invalid only as a new box for a project under the neutral box's name.
+        assert.equal(invalid, !plan.ok || (plan.action === "new" && plan.project !== null && plan.name === NO_BOX));
+      }),
+      params,
+    );
+  } finally {
+    boxes.command.stop();
+    await boxes.settled();
+  }
+});
+
+// The jobs (B12 to B16, B20): New, Set Up Again and Delete are the built-in steps (test/built-in-boxes.test.ts).
+
+test("B12: a request the builder refuses starts nothing", async () => {
+  const dir = runDir();
+  const { boxes } = boxesWith(env(dir));
+  for (const refused of [
+    { action: "rm", name: NO_BOX },
+    { action: "rm", name: NO_BOX, data: true },
+    { action: "stop", name: "web-shop", data: true },
+    { action: "rm", name: "web-shop", program: "/bin/sh" },
+    { action: "profile", name: "web-shop", profile: "lean" },
+    { action: "memory", name: "web-shop", memory: "8g" },
+    { action: "renew", name: "web-shop", profile: "lean" },
+    { action: "new", name: "web-shop", memory: "8g" },
+    { action: "rm", name: "../web-shop" },
+    { action: "exec", name: "web-shop" },
+  ]) {
+    assert.deepEqual(boxes.act(refused, noProjects), { ok: false, reason: "invalid" }, JSON.stringify(refused));
+  }
+  await boxes.settled();
+  // Long enough for a program started by a refused request to note its start: twice a whole action, measured now.
+  await waitAsLongAgain(await oneRunMs());
+  assert.deepEqual(actionRuns(dir), []);
+  assert.deepEqual((await boxes.answer()).jobs, []);
+});
+
+test("B14: each outcome gives its kind; neither log nor answer nor job holds Podman's output", async () => {
+  // The limits B14 names: 15 minutes for new and renew, 2 for the others.
+  assert.deepEqual(BOX_ACTION_TIMEOUT_MS, {
+    new: 15 * 60_000,
+    renew: 15 * 60_000,
+    stop: 120_000,
+    start: 120_000,
+    rm: 120_000,
+  });
+  const dir = runDir();
+  const cases: Array<[string, BoxJob["state"], BoxJob["reason"], string]> = [
+    ["web-shop", "done", null, "box action: stop web-shop: done"],
+    ["refuse", "refused", null, "box action: stop refuse: refused"],
+    ["signal", "failed", "ended by a signal", "box action: stop signal: failed (ended by SIGTERM)"],
+    ["hang", "failed", "timed out", "box action: start hang: failed (timeout after 700 ms)"],
+  ];
+  // Only the program that never ends gets the short deadline (as a start); the others keep the
+  // stop's own, so a slow start on a busy machine cannot run into it.
+  const { actions, logs } = jobsWith(env(dir), { timeoutMs: { start: 700 }, limit: cases.length });
+  for (const [name] of cases)
+    assert.deepEqual(actions.start({ action: name === "hang" ? "start" : "stop", name }), { ok: true });
+  await actions.settled();
+  const list = actions.list();
+  for (const [name, state, reason] of cases) {
+    const job = list.find((j) => j.name === name);
+    assert.ok(job, name);
+    assert.deepEqual({ state: job.state, reason: job.reason }, { state, reason }, name);
+    assert.ok(job.endedAt !== null && Date.parse(job.endedAt) >= Date.parse(job.startedAt));
+  }
+  assert.deepEqual([...logs].sort(), cases.map(([, , , line]) => line).sort());
+  // Without Podman on the PATH an action could not start.
+  const missing = jobsWith({ PATH: nodeFolder(), XDG_RUNTIME_DIR: dir });
+  assert.deepEqual(missing.actions.start({ action: "start", name: "web-shop" }), { ok: true });
+  await missing.actions.settled();
+  assert.deepEqual(
+    missing.actions.list().map((j) => [j.state, j.reason]),
+    [["failed", "could not start"]],
+  );
+  assert.deepEqual(missing.logs, ["box action: start web-shop: failed (podman is not on the PATH)"]);
+  for (const text of [JSON.stringify(list), JSON.stringify(missing.actions.list()), ...logs, ...missing.logs]) {
+    assert.ok(!text.includes(MARKER), text);
+  }
+});
+
+test("B15: a second action for a box with a job under way is busy and starts nothing; past four at once, full", async () => {
+  const dir = runDir();
+  const { boxes } = boxesWith(env(dir));
+  try {
+    // Every program is started inside the call that accepts it, so the clock starts before the first.
+    const started = Date.now();
+    assert.deepEqual(boxes.act({ action: "stop", name: "hang-web-shop" }, noProjects), { ok: true });
+    for (const action of BOX_ACTIONS) {
+      // A new box is made only for a project.
+      const request =
+        action === "new" ? { action, name: "hang-web-shop", project: "prj-web" } : { action, name: "hang-web-shop" };
+      assert.deepEqual(boxes.act(request, noProjects), { ok: false, reason: "busy" }, action);
+    }
+    for (const name of ["hang-a", "hang-b", "hang-c"])
+      assert.deepEqual(boxes.act({ action: "start", name }, noProjects), { ok: true });
+    assert.deepEqual(boxes.act({ action: "start", name: "hang-d" }, noProjects), { ok: false, reason: "full" });
+    // A box with a job under way is busy, also when the cap is reached.
+    assert.deepEqual(boxes.act({ action: "stop", name: "hang-a" }, noProjects), { ok: false, reason: "busy" });
+    // A refused program would note itself about as soon as the four did, so after they have, the
+    // test waits as long again as they took from the first call, for a fifth.
+    await until(() => actionRuns(dir).length >= 4, "the four accepted programs have started");
+    await waitAsLongAgain(Date.now() - started);
+    assert.equal(actionRuns(dir).length, 4);
+    assert.deepEqual((await boxes.answer()).jobs.map((j) => [j.name, j.state]).sort(), [
+      ["hang-a", "running"],
+      ["hang-b", "running"],
+      ["hang-c", "running"],
+      ["hang-web-shop", "running"],
+    ]);
+  } finally {
+    boxes.command.stop();
+    await boxes.settled();
+  }
+});
+
+test("B15: a finished job stays visible for a while, or until the next job for its box", async () => {
+  const dir = runDir();
+  let clock = Date.UTC(2026, 11, 13, 12, 0);
+  const { actions } = jobsWith(env(dir), { keptMs: 60_000, now: () => clock });
+  assert.deepEqual(actions.start({ action: "stop", name: "refuse-web" }), { ok: true });
+  assert.deepEqual(actions.list(), [
+    {
+      action: "stop",
+      name: "refuse-web",
+      data: false,
+      state: "running",
+      reason: null,
+      startedAt: new Date(clock).toISOString(),
+      endedAt: null,
+    },
+  ]);
+  await actions.settled();
+  assert.deepEqual(
+    actions.list().map((j) => j.state),
+    ["refused"],
+  );
+  clock += 59_000;
+  assert.equal(actions.list().length, 1);
+  // The next job for the box replaces the finished one.
+  assert.deepEqual(actions.start({ action: "start", name: "refuse-web" }), { ok: true });
+  assert.deepEqual(
+    actions.list().map((j) => [j.action, j.state]),
+    [["start", "running"]],
+  );
+  await actions.settled();
+  clock += 60_001;
+  assert.deepEqual(actions.list(), []);
+});
+
+/** A runner whose runs end only when the test ends them; it starts no program. */
+class HeldCommand extends BoxCommand {
+  readonly held: Array<(result: RunResult) => void> = [];
+
+  constructor() {
+    super({ daemonEnv: {}, profile: hostProfile({}), lifetime: new Lifetime() });
+  }
+
+  override podman(): Promise<RunResult> {
+    return new Promise((resolve) => this.held.push(resolve));
+  }
+}
+
+const tick = () => new Promise((r) => setImmediate(r));
+
+/** Jobs on a held runner, with the built-in steps on it. */
+function heldJobs(options: { now?: () => number; limit?: number; kept?: number; keptMs?: number } = {}) {
+  const command = new HeldCommand();
+  const stateRoot = mkdtempSync(join(tmpdir(), "av-box-held-"));
+  const actions = new BoxActions({
+    command,
+    builtIn: builtInBoxesFor(command, {}),
+    stateFolder: (name) => join(stateRoot, name),
+    log: () => undefined,
+    ...options,
+  });
+  return { command, actions };
+}
+
+test("B20: however many actions come, the finished jobs kept never exceed the cap, and the oldest go first", async () => {
+  const kept = 5;
+  const limit = 3;
+  const keptMs = 60_000;
+  const step = fc.oneof(
+    {
+      arbitrary: fc.record({
+        op: fc.constant("start" as const),
+        name: fc.oneof(
+          fc.integer({ min: 0, max: 4 }).map((i) => `box-${i}`),
+          fc.nat().map((i) => `n-${i}`),
+        ),
+      }),
+      weight: 4,
+    },
+    {
+      arbitrary: fc.record({ op: fc.constant("end" as const), which: fc.nat(), code: fc.constantFrom(0, 1) }),
+      weight: 3,
+    },
+    { arbitrary: fc.record({ op: fc.constant("wait" as const), ms: fc.integer({ min: 0, max: 30_000 }) }), weight: 1 },
+  );
+  await fc.assert(
+    fc.asyncProperty(fc.array(step, { maxLength: 200 }), async (steps) => {
+      let clock = Date.UTC(2026, 11, 13, 12, 0);
+      const { command, actions } = heldJobs({ now: () => clock, limit, kept, keptMs });
+      // The model: the names with a job under way, and for each finished latest job its end, in order.
+      const running = new Map<string, (result: RunResult) => void>();
+      const ended = new Map<string, { seq: number; at: number }>();
+      let seq = 0;
+      for (const s of steps) {
+        if (s.op === "start") {
+          const answer = actions.start({ action: "start", name: s.name });
+          const expected = running.has(s.name)
+            ? { ok: false, reason: "busy" }
+            : running.size >= limit
+              ? { ok: false, reason: "full" }
+              : { ok: true };
+          assert.deepEqual(answer, expected, s.name);
+          if (answer.ok) {
+            running.set(s.name, command.held.at(-1)!);
+            ended.delete(s.name);
+          }
+        } else if (s.op === "end" && running.size > 0) {
+          const [name, end] = [...running][s.which % running.size]!;
+          running.delete(name);
+          end({ ok: true, code: s.code, stdout: "", stderr: "" });
+          await tick();
+          ended.set(name, { seq: ++seq, at: clock });
+        } else if (s.op === "wait") {
+          clock += s.ms;
+        }
+        // Bounded where jobs are added and end, not only when the list is read.
+        assert.ok(actions.size <= kept + limit, `${actions.size} jobs kept`);
+        const list = actions.list();
+        const finished = list.filter((j) => j.state !== "running");
+        assert.ok(finished.length <= kept, `${finished.length} finished jobs listed`);
+        assert.deepEqual(
+          list
+            .filter((j) => j.state === "running")
+            .map((j) => j.name)
+            .sort(),
+          [...running.keys()].sort(),
+        );
+        // A finished job listed is the latest of its box and ended within keptMs.
+        for (const job of finished) {
+          const end = ended.get(job.name);
+          assert.ok(end && clock - end.at <= keptMs, job.name);
+        }
+        // Dropped for the cap: only jobs that ended before every one kept.
+        const listed = new Set(finished.map((j) => j.name));
+        const candidates = [...ended].filter(([, e]) => clock - e.at <= keptMs);
+        const keptSeqs = candidates.filter(([n]) => listed.has(n)).map(([, e]) => e.seq);
+        const droppedSeqs = candidates.filter(([n]) => !listed.has(n)).map(([, e]) => e.seq);
+        if (keptSeqs.length > 0 && droppedSeqs.length > 0) assert.ok(Math.max(...droppedSeqs) < Math.min(...keptSeqs));
+        if (droppedSeqs.length > 0) assert.equal(finished.length, kept);
+      }
+    }),
+    { ...params, numRuns: Math.min(params.numRuns, 200) },
+  );
+});
+
+test("B20: a flood of actions for new names keeps at most 50 finished jobs", async () => {
+  const { command, actions } = heldJobs();
+  for (let i = 0; i < 2000; i++) {
+    assert.deepEqual(actions.start({ action: "start", name: `b${i}` }), { ok: true });
+    command.held.at(-1)!({ ok: true, code: 1, stdout: "", stderr: "" });
+    await tick();
+  }
+  assert.equal(actions.size, 50);
+  assert.deepEqual(
+    actions.list().map((j) => j.name),
+    Array.from({ length: 50 }, (_, i) => `b${1950 + i}`),
+  );
+});
+test("B15: the action call answers before a slow program ends; the boxes answer shows the job, then its outcome", async () => {
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin(env(dir));
+  const started = Date.now();
+  const answer = boxActionRpc.output.parse(
+    await h.rpc("agentbox.boxes.action", { action: "stop", name: "slow-web-shop" }),
+  );
+  assert.deepEqual(answer, { ok: true });
+  assert.ok(Date.now() - started < 300, `answered after ${Date.now() - started} ms`);
+  const during = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  assert.deepEqual(
+    during.jobs.map((j) => [j.action, j.name, j.state]),
+    [["stop", "slow-web-shop", "running"]],
+  );
+  const after = await untilIdle(h);
+  assert.deepEqual(
+    after.jobs.map((j) => [j.action, j.name, j.data, j.state, j.reason]),
+    [["stop", "slow-web-shop", false, "done", null]],
+  );
+  assert.deepEqual(boxActionRpc.output.parse(await h.rpc("agentbox.boxes.action", { action: "rm", name: NO_BOX })), {
+    ok: false,
+    reason: "invalid",
+  });
+  assert.ok(logs.includes("box action: stop slow-web-shop: done"));
+  assert.ok(!JSON.stringify(after).includes(MARKER) && !logs.some((m) => m.includes(MARKER)));
+  await stop();
+});
+
+test("B16: once the stop has begun no action starts a program; a job under way is killed with its group", async () => {
+  const dir = runDir();
+  const { boxes, logs } = boxesWith(env(dir));
+  assert.deepEqual(boxes.act({ action: "stop", name: "grandchild-web" }, noProjects), { ok: true });
+  const pidFile = join(dir, "grandchild.pid");
+  const pidIn = () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0);
+  await until(() => pidIn() > 0, "the job's program started its own");
+  const pid = pidIn();
+  assert.ok(alive(pid));
+  boxes.command.stop();
+  await boxes.settled();
+  // The log before the answer: after the stop, the answer's list logs that it was stopped too.
+  assert.deepEqual(logs, ["box action: stop grandchild-web: failed (stopped with the plugin)"]);
+  assert.deepEqual(
+    (await boxes.answer()).jobs.map((j) => [j.state, j.reason]),
+    [["failed", "stopped with the plugin"]],
+  );
+  await until(() => !alive(pid), `the program ${pid} the job started is killed`);
+  assert.deepEqual(boxes.act({ action: "start", name: "web-shop" }, noProjects), { ok: false, reason: "stopping" });
+  // Long enough for a program started by the refused action to note its start: twice a whole action, measured now.
+  await waitAsLongAgain(await oneRunMs());
+  assert.equal(actionRuns(dir).length, 1);
+});
+
+test("B16: while the plugin's stop runs, the action call is rejected before it reaches the jobs, and the tab says it did not work", async () => {
+  const dir = runDir();
+  const { h, stop } = startPlugin(env(dir));
+  const stopping = stop();
+  const error = await h.rpc("agentbox.boxes.action", { action: "start", name: "web-shop" }).then(
+    () => assert.fail("the call was answered"),
+    (e: unknown) => e,
+  );
+  assert.ok(error instanceof Error, "the call rejects with an Error");
+  assert.equal(error.message, "The plugin stopped");
+  assert.deepEqual(refusalOf(error, 1), { id: 1, reason: "error", details: "The plugin stopped" });
+  await stopping;
+  // Long enough for a program started by the rejected call to note its start: twice a whole action, measured now.
+  await waitAsLongAgain(await oneRunMs());
+  assert.deepEqual(actionRuns(dir), []);
+});
+
+test("B16: a stop of the plugin kills a job under way, and the action call starts nothing after it", async () => {
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin(env(dir));
+  assert.deepEqual(await h.rpc("agentbox.boxes.action", { action: "stop", name: "hang-web-shop" }), { ok: true });
+  await until(() => actionRuns(dir).length === 1, "the job's program noted its start");
+  const started = Date.now();
+  await stop();
+  assert.ok(Date.now() - started < 2000);
+  await assert.rejects(
+    Promise.resolve().then(() => h.rpc("agentbox.boxes.action", { action: "start", name: "web-shop" })),
+    /The plugin stopped/,
+  );
+  // Long enough for a program started by the rejected call to note its start: twice a whole action, measured now.
+  await waitAsLongAgain(await oneRunMs());
+  assert.equal(actionRuns(dir).length, 1);
+  assert.ok(logs.includes("box action: stop hang-web-shop: failed (stopped with the plugin)"));
+});
+
+// The built-in Podman way (B27) and the preview base (B34).
+
+test("B27: the list is Podman's boxes in the box list's form, with no log line", async () => {
+  const dir = runDir();
+  const port = (box: string, value: unknown) => ({ Labels: { [BOX_LABEL]: box, [PREVIEW_PORT_LABEL]: value } });
+  writeFileSync(
+    join(dir, "podman-ps.json"),
+    JSON.stringify([
+      container("web", port("web", "47100")),
+      container("db", { State: "exited", Image: "localhost/paseo-agentbox-box:old", ...port("db", "47199") }),
+      // A preview port label outside PREVIEW_PORTS, or not written as the plugin writes one, gives no preview.
+      container("low", port("low", "47099")),
+      container("high", port("high", "47200")),
+      container("zero", port("zero", "047100")),
+      container("space", port("space", " 47100")),
+      container("num", port("num", 47100)),
+      container("text", port("text", "4710a")),
+      container("none"),
+      // Not a built-in box: a name that is not the label's container, no label, a state the list does not take.
+      container("odd", { Names: ["odd"] }),
+      container("two", { Names: [containerName("two"), "alias"] }),
+      { ...container("bare"), Labels: {} },
+      container("loud", { State: "Running Now" }),
+      "not an object",
+    ]),
+  );
+  const { list, logs } = listWith(fullEnv(dir));
+  const answer = await list.read();
+  assert.equal(answer.available, true);
+  assert.deepEqual(answer.boxes, [
+    {
+      name: "web",
+      state: "running",
+      imageCurrent: true,
+      preview: "http://127.0.0.1:47100/",
+    },
+    {
+      name: "db",
+      state: "exited",
+      imageCurrent: false,
+      preview: "http://127.0.0.1:47199/",
+    },
+    ...["low", "high", "zero", "space", "num", "text", "none"].map((name) => ({
+      name,
+      state: "running",
+      imageCurrent: true,
+      preview: null,
+    })),
+  ]);
+  assert.equal(answer.skipped, 5);
+  assert.deepEqual(logs, []);
+  // Only the list ran, with exactly its argv, no shell, in /, with only the allowed variables.
+  const seen = podmanRuns(dir);
+  assert.deepEqual(
+    seen.map((r) => r.argv),
+    [[...PODMAN_LIST_ARGV]],
+  );
+  assert.equal(seen[0]?.cwd, "/");
+  assert.deepEqual(seen[0]?.env, { PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8" });
+});
+
+test("B27: without Podman on the PATH there is no box list and no log line; a Podman that fails gives one without its output", async () => {
+  const dir = runDir();
+  const absent = listWith({ PATH: nodeFolder(), XDG_RUNTIME_DIR: dir });
+  const none = await absent.list.read();
+  assert.deepEqual(
+    { ...none, checkedAt: "" },
+    { available: false, boxes: [], skipped: 0, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
+  );
+  assert.deepEqual(absent.logs, []);
+
+  writeFileSync(join(dir, "podman-ps.json"), `${MARKER} not json`);
+  const failing = listWith(fullEnv(dir));
+  assert.equal((await failing.list.read()).available, false);
+  assert.deepEqual(failing.logs, ["box list: output is not valid JSON"]);
+
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify({ marker: MARKER }));
+  failing.logs.length = 0;
+  assert.equal((await failing.list.read()).available, false);
+  assert.deepEqual(failing.logs, ["box list: output is not a JSON array"]);
+});
+
+test("B27: without Podman, a PATH folder the program check would refuse gives no log line either", async () => {
+  const dir = runDir();
+  const open = mkdtempSync(join(tmpdir(), "av-podman-open-"));
+  chmodSync(open, 0o777);
+  const daemonEnv = { PATH: `${open}:${nodeFolder()}`, XDG_RUNTIME_DIR: dir };
+  const { list, logs } = listWith(daemonEnv);
+  assert.equal((await list.read()).available, false);
+  assert.deepEqual(logs, []);
+  const { boxes } = boxesWith(daemonEnv);
+  assert.deepEqual(boxes.act({ action: "stop", name: "web" }, noProjects), { ok: true });
+  assert.deepEqual(
+    (await settledJobs(boxes)).map((j) => [j.state, j.reason]),
+    [["failed", "could not start"]],
+  );
+});
+
+test("B27: a Podman the program check refuses starts nothing, and the log names its path and why", async () => {
+  const dir = runDir();
+  const unsafe = mkdtempSync(join(tmpdir(), "av-podman-unsafe-"));
+  copyFileSync(join(podmanFolder(), "podman"), join(unsafe, "podman"));
+  chmodSync(join(unsafe, "podman"), 0o757);
+  const daemonEnv = { PATH: `${unsafe}:${nodeFolder()}`, XDG_RUNTIME_DIR: dir };
+  const listed = listWith(daemonEnv);
+  assert.equal((await listed.list.read()).available, false);
+  assert.deepEqual(listed.logs, [`box list: ${join(unsafe, "podman")} is writable by group or others`]);
+  const { boxes, logs } = boxesWith(daemonEnv);
+  assert.deepEqual(boxes.act({ action: "stop", name: "web" }, noProjects), { ok: true });
+  await boxes.settled();
+  assert.deepEqual(logs, [`box action: ${join(unsafe, "podman")} is writable by group or others`]);
+  assert.deepEqual(
+    (await boxes.answer()).jobs.map((j) => [j.state, j.reason]),
+    [["failed", "could not start"]],
+  );
+  assert.deepEqual(podmanRuns(dir), []);
+});
+
+test("B27: Stop and Start run Podman on the box's container as jobs; a refusal says refused, never Podman's output", async () => {
+  const dir = runDir();
+  const { boxes, logs } = boxesWith(fullEnv(dir));
+  assert.deepEqual(boxes.act({ action: "stop", name: "web" }, noProjects), { ok: true });
+  assert.deepEqual(boxes.act({ action: "start", name: "db" }, noProjects), { ok: true });
+  assert.deepEqual(boxes.act({ action: "stop", name: "refuse-web" }, noProjects), { ok: true });
+  await boxes.settled();
+  // The log as the actions left it, before the answer's list and image line run.
+  const logged = [...logs];
+  const jobs = (await boxes.answer()).jobs;
+  assert.deepEqual(jobs.map((j) => [j.action, j.name, j.state, j.reason]).sort(), [
+    ["start", "db", "done", null],
+    ["stop", "refuse-web", "refused", null],
+    ["stop", "web", "done", null],
+  ]);
+  assert.deepEqual(
+    actionRuns(dir)
+      .map((r) => r.argv)
+      .sort(),
+    [
+      ["start", containerName("db")],
+      ["stop", containerName("refuse-web")],
+      ["stop", containerName("web")],
+    ],
+  );
+  // Each action ran with no shell, in /, with only the allowed variables (B12).
+  for (const run of actionRuns(dir)) {
+    assert.equal(run.cwd, "/");
+    assert.deepEqual(run.env, { PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8" });
+  }
+  assert.deepEqual(logged.sort(), [
+    "box action: start db: done",
+    "box action: stop refuse-web: refused",
+    "box action: stop web: done",
+  ]);
+  assert.ok(!JSON.stringify(jobs).includes(MARKER));
+});
+
+test("B27: busy and full hold for Podman's jobs, and the plugin's stop ends them", async () => {
+  const dir = runDir();
+  // Jobs under way: a second action for a box is busy; past four at once, full; the plugin's stop ends them.
+  const hanging = boxesWith(fullEnv(dir));
+  try {
+    for (const name of ["hang-a", "hang-b", "hang-c", "hang-d"]) {
+      assert.deepEqual(hanging.boxes.act({ action: "stop", name }, noProjects), { ok: true });
+    }
+    assert.deepEqual(hanging.boxes.act({ action: "start", name: "hang-a" }, noProjects), { ok: false, reason: "busy" });
+    assert.deepEqual(hanging.boxes.act({ action: "start", name: "web" }, noProjects), { ok: false, reason: "full" });
+    await until(() => actionRuns(dir).length === 4, "the jobs' Podman noted their starts");
+  } finally {
+    // Also when an assert or the wait fails, so the stand-ins that never end do not outlive the test.
+    hanging.boxes.command.stop();
+  }
+  const jobs = await settledJobs(hanging.boxes);
+  assert.ok(jobs.every((j) => j.state === "failed" && j.reason === "stopped with the plugin"));
+  assert.equal(jobs.length, 4);
+});
+
+test("B91: through the plugin, the boxes answer names the preview base of the daemon's environment and lists each preview at it", async () => {
+  const dir = runDir();
+  const ported = { Labels: { [BOX_LABEL]: "web", [PREVIEW_PORT_LABEL]: "47100" } };
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web", ported)]));
+  const { h, stop, logs } = startPlugin({ ...env(dir), [PREVIEW_BASE_VAR]: "https://box.example.com" });
+  const answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  await stop();
+  assert.equal(answer.previewBase, "https://box.example.com");
+  assert.deepEqual(
+    answer.boxes.map((b) => [b.name, b.preview]),
+    [["web", "https://box.example.com:47100/"]],
+  );
+  assert.deepEqual(
+    logs.filter((line) => line.includes("preview base")),
+    [],
+  );
+});
+
+test("B91: a preview base the plugin does not take is logged once at the start, and the default stands", async () => {
+  const dir = runDir();
+  const ported = { Labels: { [BOX_LABEL]: "web", [PREVIEW_PORT_LABEL]: "47100" } };
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web", ported)]));
+  const { h, stop, logs } = startPlugin({ ...env(dir), [PREVIEW_BASE_VAR]: "http://user@box.example.com/path" });
+  const first = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  const again = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  await stop();
+  for (const answer of [first, again]) {
+    assert.equal(answer.previewBase, "http://127.0.0.1");
+    assert.equal(answer.boxes[0]?.preview, "http://127.0.0.1:47100/");
+  }
+  const lines = logs.filter((line) => line.includes("preview base"));
+  assert.equal(lines.length, 1, logs.join("\n"));
+  assert.match(lines[0]!, /AGENTBOX_PREVIEW_BASE .*previews use http:\/\/127\.0\.0\.1/);
+  assert.doesNotMatch(lines[0]!, /user@/);
+});
+
+test("B27: through the plugin, the boxes answer lists the built-in boxes and Stop runs as a job", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web")]));
+  const { h, stop } = startPlugin(env(dir));
+  const answer = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  assert.equal(answer.available, true);
+  assert.deepEqual(
+    answer.boxes.map((b) => [b.name, b.state]),
+    [["web", "running"]],
+  );
+  assert.deepEqual(await h.rpc("agentbox.boxes.action", { action: "stop", name: "web" }), { ok: true });
+  await until(async () => {
+    const jobs = boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).jobs;
+    return jobs.some((j) => j.state === "done");
+  }, "the stop job is done");
+  await stop();
+  assert.ok(podmanRuns(dir).some((r) => r.argv.join(" ") === `stop ${containerName("web")}`));
+});
+
+// The list (B3 to B5, B7, B8, B23) and Podman's environment.
+
+test("B4: Podman's environment holds only the allowed variables, and only those set", () => {
+  assert.deepEqual(
+    boxCommandEnv({
+      PATH: "/usr/bin:/bin",
+      LANG: "C.UTF-8",
+      XDG_RUNTIME_DIR: "/run/user/1000",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+      INFISICAL_TOKEN: "t",
+      MY_SECRET: "s",
+      API_KEY: "k",
+      HTTPS_PROXY: "http://proxy.example.com:3128",
+      HOME: "/var/lib/daemon",
+      // Box mode's starter gives the daemon this; Podman's run adds it itself (docs/setup.md, "Box mode: Podman over its socket").
+      CONTAINER_HOST: "unix:///home/user/.local/share/paseo-box/podman.sock",
+    }),
+    {
+      PATH: "/usr/bin:/bin",
+      LANG: "C.UTF-8",
+      XDG_RUNTIME_DIR: "/run/user/1000",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+    },
+  );
+  const partial = boxCommandEnv({ PATH: "/bin", LANG: undefined, HOME: "/root" });
+  assert.deepEqual(partial, { PATH: "/bin" });
+  assert.deepEqual(Object.keys(partial), ["PATH"]);
+  assert.deepEqual(boxCommandEnv({}), {});
+});
+
+/**
+ * A short deadline, for a run meant to meet it: only a program that never ends gets it. A program's start on a loaded
+ * machine can take longer, so a run not meant to meet a deadline keeps the read's own, `BOX_TIMEOUT_MS`.
+ */
+const HANG_MS = 1000;
+
+test("B3: a Podman list that fails gives no box list, no error, and a log line without its output", async () => {
+  const cases: Array<[string, string]> = [
+    ["fail", "box list: exit 125"],
+    ["signal", "box list: ended by SIGTERM"],
+    ["hang", `box list: timeout after ${HANG_MS} ms`],
+    ["big", "box list: output over 1 MiB"],
+  ];
+  for (const [behavior, line] of cases) {
+    // A short deadline only for the program that never ends; the others keep the read's own.
+    const { list, logs } = source(psDir(behavior), behavior === "hang" ? HANG_MS : undefined);
+    const answer = await list.read();
+    assert.deepEqual(
+      { ...answer, checkedAt: "" },
+      { available: false, boxes: [], skipped: 0, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
+      behavior,
+    );
+    assert.deepEqual(logs, [line], behavior);
+    assert.ok(!JSON.stringify(answer).includes(MARKER));
+  }
+});
+
+test("B5: a program left holding the output open cannot hold up the answer, and is killed", async () => {
+  const dir = psDir("grandchild");
+  // The program is to start its own before the deadline: a deadline its start does not reach.
+  const timeoutMs = PROCESS_START_MS;
+  const { list, logs } = source(dir, timeoutMs);
+  const started = Date.now();
+  const answer = await list.read();
+  const took = Date.now() - started;
+  assert.equal(answer.available, false);
+  assert.deepEqual(logs, [`box list: timeout after ${timeoutMs} ms`]);
+  assert.ok(took < timeoutMs + 500, `answered after ${took} ms`);
+  // The run started one; it is killed with its group, and its new parent reaps it a moment later.
+  const pid = Number(readFileSync(join(dir, "grandchild-ps.pid"), "utf8"));
+  assert.ok(pid > 0);
+  await until(() => !alive(pid), `the program ${pid} is killed`);
+});
+
+test("B5: a program that never ends is killed at the deadline", async () => {
+  const { list } = source(psDir("hang"), 500);
+  const started = Date.now();
+  const answer = await list.read();
+  assert.equal(answer.available, false);
+  assert.ok(Date.now() - started < 1000);
+});
+
+test("B23: after a normal end the program's process group is not killed; what it started there runs on", async () => {
+  const dir = psDir("background");
+  // The read's own deadline: the run is to end normally, however long its start takes on a loaded machine.
+  const timeoutMs = BOX_TIMEOUT_MS;
+  const { list, logs } = source(dir, timeoutMs);
+  const answer = await list.read();
+  let pid = 0;
+  try {
+    const [started = 0, program = 0] = readFileSync(join(dir, "background-ps.pid"), "utf8").split(" ").map(Number);
+    pid = started;
+    assert.deepEqual([answer.available, answer.boxes, logs], [true, [], []]);
+    // Past the deadline too, so no timer of the run kills the group later: a run with the same deadline, begun after
+    // it ended, must have been killed at its deadline first, and so after its.
+    const later = source(psDir("hang"), timeoutMs);
+    assert.equal((await later.list.read()).available, false);
+    assert.deepEqual(later.logs, [`box list: timeout after ${timeoutMs} ms`]);
+    assert.ok(pid > 0 && program > 0, `pid file holds ${pid} ${program}`);
+    const group = Number(execFileSync("ps", ["-o", "pgid=", "-p", String(pid)], { encoding: "utf8" }).trim());
+    assert.equal(group, program, `the program ${pid} is in the process group of Podman's run ${program}`);
+    assert.ok(alive(pid), `the program ${pid} Podman's run left running was killed`);
+  } finally {
+    // Only a real pid: 0 or a negative one would kill a whole process group, the test runner's among them.
+    if (Number.isInteger(pid) && pid > 0) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // Gone already.
+      }
+    }
+  }
+});
+
+test("B7: box reads asked during a run share the next run, never one that began before they asked", async () => {
+  const dir = psDir("slow");
+  let clock = 1_000_000;
+  const logs: string[] = [];
+  const list = new BoxSource({
+    command: new BoxCommand({
+      daemonEnv: { PATH, XDG_RUNTIME_DIR: dir },
+      profile: hostProfile({ PATH, XDG_RUNTIME_DIR: dir }),
+      lifetime: new Lifetime(),
+    }),
+    log: (m) => logs.push(m),
+    now: () => clock++,
+  });
+  // The first read starts a run; the two asked while it runs share the one after it.
+  const [a, b, c] = await Promise.all([list.read(), list.read(), list.read()]);
+  assert.equal(starts(dir), 2);
+  assert.notEqual(a, b);
+  assert.equal(b, c);
+  const first = list.read();
+  await until(() => starts(dir) === 3, "the first read's run noted its start");
+  const asked = clock;
+  const second = list.read();
+  const [x, y] = await Promise.all([first, second]);
+  assert.equal(starts(dir), 4);
+  assert.ok(Date.parse(y.checkedAt) >= asked, "the later read began after it was asked for");
+  assert.ok(Date.parse(x.checkedAt) < asked);
+  assert.deepEqual(logs, []);
+});
+
+test("B8: a stop ends a Podman list under way at once", async () => {
+  const dir = psDir("hang");
+  // The program is stopped, not meant to meet a limit: one its start does not reach.
+  const { list, command, logs } = source(dir, 60_000);
+  const reading = list.read();
+  await until(() => starts(dir) === 1, "the read's run noted its start");
+  const stopped = Date.now();
+  command.stop();
+  const answer = await reading;
+  assert.equal(answer.available, false);
+  assert.ok(Date.now() - stopped < 1000, `answered ${Date.now() - stopped} ms after the stop`);
+  assert.deepEqual(logs, ["box list: stopped with the plugin"]);
+});
+
+test("B8: after a stop, a read queued behind the run under way starts no program", async () => {
+  const dir = psDir("hang");
+  // The program is stopped, not meant to meet a limit: one its start does not reach.
+  const { list, command, logs } = source(dir, 60_000);
+  const first = list.read();
+  await until(() => starts(dir) >= 1, "the first read's run noted its start");
+  assert.equal(starts(dir), 1);
+  const queued = list.read();
+  command.stop();
+  const [a, b] = await Promise.all([first, queued]);
+  assert.equal(a.available, false);
+  assert.equal(b.available, false);
+  // Long enough for a program started by the queued read to note its start: twice a whole read, measured now.
+  await waitAsLongAgain(await oneReadMs());
+  assert.equal(starts(dir), 1, "the queued read started the program after the stop");
+  assert.deepEqual(logs, ["box list: stopped with the plugin", "box list: stopped with the plugin"]);
+});
+
+test("B8: a read after a stop starts no program", async () => {
+  const dir = psDir("hang");
+  const { list, command, logs } = source(dir, 60_000);
+  command.stop();
+  const answer = await list.read();
+  assert.equal(answer.available, false);
+  // Long enough for a program started by the read to note its start: twice a whole read, measured now.
+  await waitAsLongAgain(await oneReadMs());
+  assert.equal(starts(dir), 0, "a read after the stop started the program");
+  assert.deepEqual(logs, ["box list: stopped with the plugin"]);
+});
+
+test("boxes rpc: without Podman on the PATH, no box list and no log line", async () => {
+  const off = startPlugin({});
+  const none = await off.h.rpc("agentbox.boxes", {});
+  assert.deepEqual(
+    { ...boxesRpc.output.parse(none), checkedAt: "" },
+    {
+      available: false,
+      boxes: [],
+      skipped: 0,
+      checkedAt: "",
+      jobs: [],
+      starter: false,
+      image: null,
+      attachmentsOld: [],
+      previewBase: DEFAULT_PREVIEW_BASE,
+    },
+  );
+  assert.ok(!off.logs.some((m) => m.startsWith("box list")));
+  await off.stop();
+});
+
+test("B8: a stop of the plugin ends a Podman list under way", async () => {
+  const dir = psDir("hang");
+  const { h, stop, logs } = startPlugin({ PATH, XDG_RUNTIME_DIR: dir });
+  const reading = h.rpc("agentbox.boxes", {});
+  await until(() => starts(dir) === 1, "the read's run noted its start");
+  const stopped = Date.now();
+  await stop();
+  const answer = await reading;
+  assert.equal(answer.available, false);
+  assert.ok(Date.now() - stopped < 2000, `answered ${Date.now() - stopped} ms after the stop began`);
+  assert.ok(logs.includes("box list: stopped with the plugin"));
+});

@@ -4,6 +4,7 @@ import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_ROOTS_VAR } from "../shared/setup-checklist";
 import {
   BAD_BOX_HOMES,
+  boxHomesRefusal,
   BOX_HOMES_VAR,
   BOX_MODE_PODMAN_ENV,
   DATA_ROOTS_VAR,
@@ -38,16 +39,18 @@ const NO_SETTINGS = {
   setup: { roots: null, boxHomes: null },
 };
 
-for (const [what, env, profile] of [
+for (const [what, env, profile, refusal] of [
   [
     "no variable of box mode: the host",
     { PATH: "/usr/bin", HOME: "/home/user" },
     { kind: "host", settings: NO_SETTINGS },
+    null,
   ],
   [
     "a CONTAINER_HOST alone: still the host, Podman gets nothing of it",
     { CONTAINER_HOST: "unix:///run/podman.sock" },
     { kind: "host", settings: NO_SETTINGS },
+    null,
   ],
   [
     "box mode complete",
@@ -60,6 +63,7 @@ for (const [what, env, profile] of [
       caCopyFolder: "/home/user/.local/share/paseo-box/proxy-ca",
       settings: NO_SETTINGS,
     },
+    null,
   ],
   [
     "box mode with the box homes' folder its only data root (the data roots set, empty)",
@@ -72,40 +76,49 @@ for (const [what, env, profile] of [
       caCopyFolder: "/home/user/.local/share/paseo-box/proxy-ca",
       settings: NO_SETTINGS,
     },
+    null,
   ],
   [
     "box mode without the box homes' folder: refused",
     { [DATA_ROOTS_VAR]: "/srv/projects\n", CONTAINER_HOST: BOX_MODE.CONTAINER_HOST },
     { kind: "refused", reason: NO_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
+    "noBoxHomes",
   ],
   [
     "box mode with an empty box homes' folder: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "" },
     { kind: "refused", reason: NO_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
+    "noBoxHomes",
   ],
   [
     "a box homes' folder that is one of the other data roots: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "/srv/projects" },
     { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
+    "badBoxHomes",
   ],
   [
     "a box homes' folder in another data root: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "/srv/projects/homes" },
     { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
+    "badBoxHomes",
   ],
   [
     "a box homes' folder above another data root: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "/srv" },
     { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
+    "badBoxHomes",
   ],
   [
     "a relative box homes' folder: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "box-homes" },
     { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
+    "badBoxHomes",
   ],
 ] as const) {
   test(`BM34: the host profile of a daemon with ${what}`, () => {
     assert.deepEqual(hostProfile(env), profile);
+    // The checklist's line names the profile's reason (`boxHomesRefusal`).
+    assert.equal(boxHomesRefusal(hostProfile(env)), refusal);
   });
 }
 

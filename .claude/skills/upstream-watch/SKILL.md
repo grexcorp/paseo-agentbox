@@ -405,7 +405,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   run ends (`finishRun` in `packages/server/src/server/schedule/service.ts`) (premise `last-run-at-run-end`: `packages/server/src/server/schedule/service.ts`), can a run still end without an agent,
   and does a deleted run agent still leave `lastRunAt` as it was? A change of any, or a run's agent in `ls`, is a
   question for the list's last run and that limit.
-- **Paseo, the launch wrap** (`server/launch-wrap.ts`, the own starter of built-in mode): the three launch hooks
+- **Paseo, the launch wrap** (`server/launches.ts`, the own starter of built-in mode): the three launch hooks
   (`agent.open.before`, `terminal.create.before`, `command.run.before`) take a `wrap` (`PluginLaunchWrap`) and Paseo
   starts `[...wrap, command, ...args]` without a shell, the first element an absolute path; Paseo runs the plugins in
   plugin-id order, so the first plugin by id that sets a wrap owns it (a start that reaches the vault with another

@@ -203,6 +203,27 @@ boxes"). In such a box:
 - Chromium's sandbox is unchecked (Chromium is not in the box image); it most likely runs only with `--no-sandbox`.
 - Codex's own sandbox on Linux is unchecked in a box.
 - Processes, threads (Python, Node workers) and `npm` run as before (measured, and checked by invariant B31's test).
+- The box's network is always rootless Podman's pasta, also where `containers.conf` names slirp4netns: a host without
+  a recent enough pasta cannot start a built-in box ([Setup](setup.md#built-in-boxes) names the release and what the
+  box and the start say). `host.containers.internal` and its address 169.254.1.2 reach nothing on the host, and neither does the
+  gateway's address. In box mode with its network guard, no address of the host does: a service on the host is not
+  reachable from a box (invariant BM36, [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
+  reaches each of the host's addresses outside loopback where something listens.
+
+## Box mode: what the network guard costs
+
+Box mode's network guard ([Setup](setup.md#box-mode-the-network-guard)) is an nftables rule on the host that drops every
+new connection of the host user's processes to an address of the host other than loopback. The rule matches the host
+user's processes, not pasta alone: a match by cgroup would be resolved when the rule loads, and the cgroup of the host
+user's Podman service is made anew at each of its starts, so the rule would stop matching without anyone seeing it. So
+the host user's own programs reach the host only over loopback too: `ssh` or `curl` to the host's own LAN or tailnet
+address fails, `localhost` and `127.0.0.1` work. The daemon runs as the boxes' user and is not matched; the host user's
+`paseo` reaches it over loopback while the daemon listens there or on `0.0.0.0` (box mode's tests run under the rule in
+CI; a daemon on a tailnet address alone is out of its reach), and the relay goes to an address outside. Other machines
+reach the host as before: the rule matches only connections that start on the host. Boxes lose every service of this
+host that listens outside loopback, also one they should reach, such as a Git server, Infisical, a proxy or a DNS
+resolver on this host's own LAN or tailnet address: run such a service on another machine. A name server in the host's
+`/etc/resolv.conf` on loopback (such as systemd-resolved's `127.0.0.53`) still answers the boxes.
 
 ## Box mode: what the kernel must offer
 
