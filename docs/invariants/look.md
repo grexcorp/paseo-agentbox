@@ -328,7 +328,10 @@ counted at the file that imports it. No group may use `react-native-svg` or an i
 `client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
 no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `PROJECT_CARD_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`,
-`openCardEdge` or `strongerColors`, only the edges block and `quietTextColor`.
+`openCardEdge` or `strongerColors`, only the edges block and `quietTextColor`. A button's, a choice's, a pill's and the
+switch's colours and sizes (`buttonColors`, `selectionColors`, `segmentTrack`, `pillColors`, `switchColors`, `BUTTON`,
+`BUTTON_HEIGHT`, `SWITCH`, `controlSizing`) are the building blocks' alone (L13, L14, L16, L17), and React Native's
+`Switch` is listed for no group (L16).
 The measures of a More line (`MORE_LINE`, `MORE_LABEL`, `moreLabel`, `MORE_GAP`, `MORE_CHEVRON`, `MORE_BLEED`) are
 `client/visuals.tsx`'s alone, not even another building block's; a pill's colours (`pillColors`) and an account's mark
 (`markColors`, `ACCOUNT_MARK`) are the building blocks' alone. A screen draws them as `Facts`, `StatusPill`,
@@ -357,4 +360,95 @@ destructured name, and any field for a key that is no literal or a rest element.
   state module", "L12: a client file that reads the raw status of a route, a Claude account, a box, the connection test,
   the setup lines or the Messages switch outside the thing's state module is refused, however the field is read; other
   fields and look-alikes pass", "L12: a
-  home of a raw field that is one function lets that function read it and refuses every other in its file"
+  home of a raw field that is one function lets that function read it and refuses every other in its file", "L12: the
+  import allowlist keeps a button's, a choice's and a pill's colours and a button's height to the building blocks, and
+  react-native's Switch to no group, in every form"
+
+### L13
+
+Every button of the plugin is a `Button` (`client/visuals.tsx`) of one of two kinds or the one exception
+(`ButtonKind`, `client/colors.ts`): *main*, filled in Paseo's accent, for the one thing to do next, at most one in a
+card; *side*, framed, for every other action (Refresh, More, Stop, Copy Report, Build Again…, and a delete entry too:
+the confirmation says the danger); *delete*, filled red, only for the button that confirms a deletion. A button's kind
+is written as a literal, so a check can count the main ones: none is drawn once per item of a list, no function draws
+two, and a function that draws one is not drawn per item or twice in one function. A text link is no button: the one
+text link is `OutsideLink`, only for what opens outside Paseo (a box's preview), and no `Text` takes a press. Every
+button and the outside link are at least as high as Paseo's `SettingsAction` (Paseo's `Button` at size `md`,
+`BUTTON_HEIGHT` in `client/shapes.ts`): 44 touch-sized, 32 pointer-sized, sized as Paseo sizes its controls
+(`controlSizing`: touch-sized in a window narrower than 600 or where touch is the primary input). A least height, as
+Paseo's, so a label at a large Interface size still fits.
+
+**Test:**
+
+- In `test/look.test.ts`: "L13: the button check finds a kind it cannot count, a spread, a main button per item or
+  twice in a card, and a text link by hand, however the button is named", "L13: every button of the client is a main,
+  a side or the delete confirmation, at most one main in a card and none per item, and no text link but OutsideLink",
+  "L13: every button and the outside link are at least as high as Paseo's SettingsAction, the height read from
+  BUTTON_HEIGHT in client/shapes.ts"
+- In `test/visuals.test.ts`: "F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or
+  more on its fill, and it is drawn without fading"
+
+### L14
+
+A choice among a few is drawn by a block, never by a screen: a tile of which one is chosen is a `SelectTile` (chosen:
+Paseo's accent as its edge over a light tint of it; the edge moved toward the text colour only where the accent does
+not stand out from the card at 3:1), a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
+pill on the grey track). Their colours come from `selectionColors` and `segmentTrack` (`client/colors.ts`), their
+words read at 4.5:1. No `Pressable` outside `client/visuals.tsx` takes the theme's text colour or accent as its fill or
+edge, however the colour is reached (read with the type checker, as the card line check of L7).
+
+**Test:**
+
+- In `test/visuals.test.ts`: "F8: in every Paseo theme a chosen tile has Paseo's accent as its edge, standing out from
+  the card at 3:1 or more, and its words read at 4.5:1 on its fill; in Midnight it is blue", "F8: in every Paseo theme
+  a chosen segment is a light pill on the grey track, as Paseo's segmented control, its word at 4.5:1 and the others'
+  on the track"
+- In `test/look.test.ts`: "L14: the fill check finds a pressable filled by hand with the theme's text colour or accent,
+  however the colour is reached, and lets the blocks and other colours pass", "L14: no pressable of the client is
+  filled by hand with the theme's text colour or accent: a choice is SelectTile or Segments, a filled button is Button"
+
+### L15
+
+Every clock time and date of the client is written by `client/clock.ts`, in the device's language and the reader's
+zone (12 or 24 hours as the device writes them), each format made once, not per call. No other client file uses a
+`Date`'s `toLocaleTimeString`, `toLocaleDateString` or `toLocaleString`, or `Intl.DateTimeFormat`, however it is
+reached (called, held, renamed, destructured, by a string key, through `prototype`; read with the type checker); a
+number's `toLocaleString` passes.
+
+**Test:**
+
+- In `test/claude.view.test.ts`: "F5: the clock writes 12 or 24 hours as the device's language does, and the client's
+  clock is the device's"
+- In `test/look.test.ts`: "L15: the time check finds a date or clock time written outside clock.ts, however it is
+  reached, and lets a number's toLocaleString pass", "L15: every date and clock time of the client is written by
+  client/clock.ts, nowhere else"
+
+### L16
+
+A switch is Paseo's `SettingsSwitch` where a whole settings row fits (Messages); in a line of the plugin's own
+(Scheduled runs) it is `Toggle` (`client/visuals.tsx`), the plugin's one switch, drawn as Paseo's: its sizes `SWITCH`
+(`client/shapes.ts`, Paseo's touch and pointer switch), its colours `switchColors` (on, the accent track with the
+thumb reading on it at 4.5:1; off, a white thumb on a grey track that shows on a card). Paseo hands plugins no bare
+switch (its `Toggle` is for the composer only). React Native's `Switch` is listed for no group (L12).
+
+**Test:**
+
+- In `test/visuals.test.ts`: "F6: the plugin's one switch is sized as Paseo's and drawn by Toggle alone: on, the thumb
+  reads on the accent track at 4.5:1; off, a white thumb on a grey track that shows on a card, in every Paseo theme"
+
+### L17
+
+A pill says a state with one word of one list, `PILL_WORDS` (`client/ui-texts.ts`), in sentence case: `StatusPill`,
+`RoutePill` and every view's pill take its type, `PillWord`, never a `string`, so a word outside the list does not
+compile. A pill of every tone reads at 4.5:1 on its fill in every Paseo theme, light and dark (`pillColors`). Every
+text of the client writes "…", never three dots, and its plurals out ("3 services", "1 service"), never "(s)".
+
+**Test:**
+
+- In `test/ui-texts.test.ts`: "F16: the pill words stand once, in sentence case, each a single state: Not set up for
+  both setups, Not ready for a line that closes starts", "F16: every pill takes its word from the list: a word outside
+  it, or any string, does not compile in StatusPill, RoutePill or a view's pill", "F17: the text check finds three dots
+  and a plural in brackets in a literal, a template and JSX text, never in code", "F17: no text of the client writes
+  three dots or a plural in brackets: the ellipsis and the plural written out"
+- In `test/visuals.test.ts`: "F7: in every Paseo theme, light and dark, a pill of every tone reads at 4.5:1 or more on
+  its own fill"

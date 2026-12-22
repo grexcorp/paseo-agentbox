@@ -127,6 +127,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 - Titles, pills, hints, notices and sentences stay in sentence case, and so do state words (a row's *Setting up…*),
   also where a disabled button says the same idea as a label (*Setting Up…*). A name someone gave (a group's) stays
   as written inside a label (`asWritten`).
+- A pill says a state with one word of `PILL_WORDS` in `client/ui-texts.ts` (sentence case, one word per state, such
+  as *Not set up* and *Not ready*); a new state word is added there, never written in a view (L17).
+- Every text writes "…", never three dots, and its plurals out (*3 services*, *1 service*), never "(s)".
 - A button that opens a dialog ends with "…"; a jump to another tab names that tab (*Open in Boxes*) and shows a
   chevron, or ends with "›" in a Paseo settings row (*Open Settings ›*). A line of a More panel that leads to another
   tab is pressed as a whole and shows only the chevron at its right end; a screen reader reads its label, its value
