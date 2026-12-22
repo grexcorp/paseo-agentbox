@@ -70,28 +70,35 @@ paseo_packages_held() {
     return 1
   }
   held_uid=$(id -u)
+  # The packages in one find (one per package takes seconds for Paseo's hundreds): the first entry that is no file or
+  # folder, not root's or the host user's, or open to group or others (a sticky folder too); node_modules folders in a
+  # package are checked, their content is not walked.
+  set --
+  while IFS= read -r held_line; do
+    case $held_line in "package "*) set -- "$@" "${held_line#package }" ;; esac
+  done <<EOF
+$held_list
+EOF
+  paseo_held=$(find "$@" \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$held_uid" \) -o -perm /022 \) \
+    -print -quit -o -name node_modules -type d -prune 2>/dev/null) || {
+    # The package find could not read whole, named.
+    for paseo_held; do
+      find "$paseo_held" -name node_modules -type d -prune -o -false >/dev/null 2>&1 || break
+    done
+    paseo_held_why=unread
+    return 1
+  }
+  if [ -n "$paseo_held" ]; then
+    if [ -L "$paseo_held" ] || { [ ! -f "$paseo_held" ] && [ ! -d "$paseo_held" ]; }; then
+      paseo_held_why=kind
+    else
+      paseo_held_why=open
+    fi
+    return 1
+  fi
   while IFS= read -r held_line; do
     paseo_held=${held_line#* }
     case $held_line in
-      "package "*)
-        # The first entry that is no file or folder, not root's or the host user's, or open to group or others (a
-        # sticky folder too); node_modules folders below are checked, their content is not walked.
-        held_package=$paseo_held
-        paseo_held=$(find "$held_package" \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$held_uid" \) -o -perm /022 \) \
-          -print -quit -o -name node_modules -type d -prune 2>/dev/null) || {
-          paseo_held=$held_package
-          paseo_held_why=unread
-          return 1
-        }
-        if [ -n "$paseo_held" ]; then
-          if [ -L "$paseo_held" ] || { [ ! -f "$paseo_held" ] && [ ! -d "$paseo_held" ]; }; then
-            paseo_held_why=kind
-          else
-            paseo_held_why=open
-          fi
-          return 1
-        fi
-        ;;
       "modules "*)
         # A folder node looks in for a package: no link, and no one else may add a package there, sticky or not.
         { [ -d "$paseo_held" ] && [ ! -L "$paseo_held" ]; } || {

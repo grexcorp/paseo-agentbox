@@ -7,6 +7,8 @@
 //   modules <folder>  a node_modules folder (or a scope folder in one) node looks in for a name, before or where it
 //                     finds it: no one but root or the host user may add a package there
 //   above <folder>    a folder above a package or above a node_modules folder named here, up to /
+// A folder the walk through a package checks already (the package's own, not below its node_modules folders) is not
+// named as modules or above, nor is a node_modules folder named as above.
 // Exits 1 with one line on stderr when a path holds a line break or a package folder cannot be read.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -83,10 +85,20 @@ while (queue.length > 0) {
   }
 }
 
+/**
+ * Whether the walk through a package checks `path` already, and more strictly: the package's folder or in it, not
+ * below one of its node_modules folders (the walk checks that folder, not what lies in it).
+ */
+const inPackage = (path) =>
+  [...packages].some(
+    (folder) =>
+      path === folder ||
+      (path.startsWith(`${folder}/`) && !path.slice(folder.length + 1).split("/").slice(0, -1).includes("node_modules")),
+  );
 const lines = [
   ...[...packages].map((path) => `package ${path}`),
-  ...[...modules].map((path) => `modules ${path}`),
-  ...[...above].map((path) => `above ${path}`),
+  ...[...modules].filter((path) => !inPackage(path)).map((path) => `modules ${path}`),
+  ...[...above].filter((path) => !inPackage(path) && !modules.has(path)).map((path) => `above ${path}`),
 ];
 if (lines.some((line) => line.includes("\n"))) fail("paseo-packages.mjs: a path holds a line break");
 process.stdout.write(lines.map((line) => `${line}\n`).join(""));

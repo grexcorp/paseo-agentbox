@@ -485,6 +485,20 @@ test("starter: a sticky folder in Paseo's server or plugin package others may wr
   }
 });
 
+test("starter: a sticky node_modules folder above Paseo's packages others may write refuses the start, as others could add a package node loads there, nothing started", () => {
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    chmodSync(join(dir, "lib", "node_modules"), 0o1777);
+    return paseo;
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: \S+\/lib\/node_modules of the Paseo at \S+ is not root's or the host user's alone to change; nothing was started\.$/m,
+  );
+  assert.equal(r.podmanCalled, false);
+});
+
 test("starter: a link in Paseo's server or plugin package refuses the start, wherever it leads, nothing started", () => {
   for (const at of ["server/dist/server/utils/extra.js", "server/node_modules/@getpaseo/plugin/dist/extra.js"]) {
     const r = start(GOOD, A_SOCKET, (dir) => {
