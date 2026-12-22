@@ -477,12 +477,19 @@ refuses(
 );
 for (const [what, at, shown] of [
   ["a file of @getpaseo/protocol", "protocol/dist/terminal-input-mode.js", "terminal-input-mode\\.js"],
-  ["a file of a package in @getpaseo/protocol's node_modules", "protocol/node_modules/semver/index.js", "semver\\/index\\.js"],
+  [
+    "a file of a package in @getpaseo/protocol's node_modules",
+    "protocol/node_modules/semver/index.js",
+    "semver\\/index\\.js",
+  ],
   ["a chunk of the CLI", "cli/dist/chunks/index.js", "chunks\\/index\\.js"],
 ] as const) {
   refuses(
     `${what} others may write`,
-    new RegExp(`^Box mode setup: \\S+\\/${shown} of Paseo is not root's or yours alone to change; nothing was changed\\.$`, "m"),
+    new RegExp(
+      `^Box mode setup: \\S+\\/${shown} of Paseo is not root's or yours alone to change; nothing was changed\\.$`,
+      "m",
+    ),
     (m) => chmodSync(join(dirname(m.server), at), 0o666),
   );
 }
@@ -572,6 +579,19 @@ test("setup: a plugin folder others may change, with no copy in LIB yet, is refu
   const m = machine();
   const copy = pluginCopy(m);
   chmodSync(join(copy, "box-mode"), 0o775);
+  const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode setup: \S+\/plugin\/box-mode is not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
+  );
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
+});
+
+test("setup: a paseo-packages.mjs beside it others may change is refused before it runs, as setup runs it as you", () => {
+  const m = machine();
+  const copy = pluginCopy(m);
+  chmodSync(join(copy, "box-mode", "paseo-packages.mjs"), 0o666);
   const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
   assert.equal(r.status, REFUSED);
   assert.match(

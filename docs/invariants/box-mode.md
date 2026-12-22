@@ -1,7 +1,7 @@
 # Box mode
 
 Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
-`box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
+`box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/paseo-packages.mjs`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
@@ -271,17 +271,17 @@ linked folder: no link on a data root is followed.
 
 The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
 the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`; every file and folder of every package
-node loads for the CLI and its server (`box-mode/paseo-packages.mjs`: `@getpaseo/cli`, `@getpaseo/server` resolved
-from the CLI's code, `@getpaseo/plugin` resolved from the server, and every package they name in `package.json`, and so
-on, each where node finds it, with no list by hand; the packages a package holds in a `node_modules` folder count each
-as its own) is root's or the host user's and closed to group and others, so is each `node_modules` folder node looks in
-for a name (also when sticky), every folder above them is root's or the host user's and closed to group and others
-unless sticky, and nothing in the packages is a link or other than a file or folder; and so are the folder of the `paseo` it is given (it goes
-on the daemon's `PATH`, closed to them even when sticky) and every folder above it. Otherwise, and when it finds no
-`@getpaseo/server`, no `@getpaseo/plugin` or no allocator for the `paseo` it is given, or cannot read the packages
-whole, it prints one sentence, exits 78 and starts nothing (podman is not called). `setup.sh on` checks the packages the
-same way. The patch writes nothing unless all its anchors fit and the allocator is the only file of the package's code
-(`dist`, without types and the app's web bundle) that names `portScript`.
+node loads for the CLI and its server (`box-mode/paseo-packages.mjs`: `@getpaseo/cli`, `@getpaseo/server` resolved from
+the CLI's code, `@getpaseo/plugin` resolved from the server, and every package they name in `package.json`, and so on,
+each where node finds it, with no list by hand; the packages a package holds in a `node_modules` folder count each as
+its own) is root's or the host user's and closed to group and others, so is each `node_modules` folder node looks in for
+a name (also when sticky), every folder above them is root's or the host user's and closed to group and others unless
+sticky, and nothing in the packages is a link or other than a file or folder; and so are the folder of the `paseo` it is
+given (it goes on the daemon's `PATH`, closed to them even when sticky) and every folder above it. Otherwise, and when
+it finds no `@getpaseo/server`, no `@getpaseo/plugin` or no allocator for the `paseo` it is given, or cannot read the
+packages whole, it prints one sentence, exits 78 and starts nothing (podman is not called). `setup.sh on` checks the
+packages the same way. The patch writes nothing unless all its anchors fit and the allocator is the only file of the
+package's code (`dist`, without types and the app's web bundle) that names `portScript`.
 
 **Test:**
 

@@ -29,11 +29,11 @@ main() {
   umask 022
 
   here=$(dirname "$(readlink -f "$0")")
-  # setup.sh runs as the host user and reads checks.sh, setup-config.mjs, neutral-start.sh and neutral-start.mjs beside
-  # it: they and their folder must be no one's but root's or the host user's to change. After `on` the plugin's own
-  # folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
+  # setup.sh runs as the host user and reads checks.sh, setup-config.mjs, neutral-start.sh, neutral-start.mjs and
+  # paseo-packages.mjs beside it: they and their folder must be no one's but root's or the host user's to change. After
+  # `on` the plugin's own folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
   for file in "$here" "$here/checks.sh" "$here/setup-config.mjs" "$here/neutral-start.sh" "$here/neutral-start.mjs" \
-    "$0"; do
+    "$here/paseo-packages.mjs" "$0"; do
     read -r self_uid self_mode <<STAT
 $(stat -L -c '%u %a' -- "$file")
 STAT

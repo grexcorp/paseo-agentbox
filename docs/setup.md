@@ -472,8 +472,9 @@ two runs of a worktree command). It writes the allocator last, and the allocator
 the patch, so its sha256 stands for the whole patch. It
 fits Paseo 0.19.0 to 0.22.x. At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change every file and folder of every package node loads for the CLI and
-the server (the CLI itself, the server, `@getpaseo/plugin` and every package they name; no links in them); otherwise it prints one sentence, exits 78 and
-starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
+the server (the CLI itself, the server, `@getpaseo/plugin` and every package they name; no links in them); otherwise it
+prints one sentence, exits 78 and starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the
+daemon cannot change: without box
 mode's updater it shows npm's error, and you update Paseo yourself (steps 2 and 3). With it, the button works
 ([Box mode: Paseo's update button](#box-mode-paseos-update-button)).
 

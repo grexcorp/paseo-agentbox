@@ -24,8 +24,8 @@ const ROOT = join(import.meta.dirname, "..");
  * The packages setup's neutral-start.sh looks up from Paseo's server: its esbuild and the modules Paseo hands the
  * plugin at run time, as the devDependency's @getpaseo/server finds them. @getpaseo/plugin is copied, not linked: the
  * starter and setup check who may change each of its files (box-mode/checks.sh, paseo_packages_held). zod, which the
- * plugin names, is checked as well: it links to one copy per test process in a folder of its own (the checkout's folders
- * may be open to the group), the others to the devDependency's.
+ * plugin names, is checked as well: it links to one copy per test process in a folder of its own (the checkout's
+ * folders may be open to the group), the others to the devDependency's.
  */
 const serverRequire = createRequire(join(ROOT, "node_modules", "@getpaseo", "server", "package.json"));
 const SERVER_PACKAGES = ["esbuild", "zod", "@getpaseo/plugin"].map((name) => {

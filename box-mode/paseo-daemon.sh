@@ -253,8 +253,8 @@ fi
 # closes (the patched code imports it, as the CLI loads its own before the server). So every file and folder of every
 # package node loads for the CLI and the server (checks.sh, paseo_packages_held: the CLI, the server, @getpaseo/plugin
 # and every package they name, and so on), and every folder from them up to / are root's or the host user's, and
-# closed to group and others (a sticky folder only above the packages, never a node_modules folder node looks in), as for
-# the Podman socket's folders.
+# closed to group and others (a sticky folder only above the packages, never a node_modules folder node looks in), as
+# for the Podman socket's folders.
 if ! paseo_packages_held "$here" "$node" "$cli" "$server"; then
   case $paseo_held_why in
     plugin) refuse "Box mode found no @getpaseo/plugin for $paseo; nothing was started." ;;

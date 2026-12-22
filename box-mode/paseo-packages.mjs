@@ -104,7 +104,12 @@ const inPackage = (path) =>
   [...packages].some(
     (folder) =>
       path === folder ||
-      (path.startsWith(`${folder}/`) && !path.slice(folder.length + 1).split("/").slice(0, -1).includes("node_modules")),
+      (path.startsWith(`${folder}/`) &&
+        !path
+          .slice(folder.length + 1)
+          .split("/")
+          .slice(0, -1)
+          .includes("node_modules")),
   );
 const lines = [
   ...[...packages].map((path) => `package ${path}`),
