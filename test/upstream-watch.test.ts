@@ -396,3 +396,118 @@ test("the explorer premise (explorer-realpath-then-path): its check by realpath 
     [],
   );
 });
+
+const CHANCES = join(import.meta.dirname, "..", ".claude/skills/upstream-watch/chances.mjs");
+
+/**
+ * Runs chances.mjs as collect.sh runs it, against a fake api.github.com that answers `api` (path to JSON, or a status
+ * number), with `before` as state.json (none when undefined). Gives what it prints, the state it hands on and the paths
+ * it asked for.
+ */
+async function chances(
+  items: string[],
+  api: Record<string, object | number>,
+  before?: object,
+): Promise<{ out: string[]; after: Record<string, unknown>; asked: string[] }> {
+  const { createServer } = await import("node:http");
+  const { execFile } = await import("node:child_process");
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    asked.push(req.url ?? "");
+    const answer = api[req.url ?? ""] ?? 404;
+    res.statusCode = typeof answer === "number" ? answer : 200;
+    res.end(typeof answer === "number" ? "{}" : JSON.stringify(answer));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const port = (server.address() as { port: number }).port;
+  const dir = mkdtempSync(join(tmpdir(), "av-chances-"));
+  try {
+    if (before !== undefined) writeFileSync(join(dir, "state.json"), JSON.stringify(before));
+    const stdout = await new Promise<string>((done, fail) =>
+      execFile(
+        process.execPath,
+        [CHANCES, join(dir, "state.json"), join(dir, "chances.json"), ...items],
+        { env: { ...process.env, CHANCES_API: `http://127.0.0.1:${port}` }, encoding: "utf8" },
+        (error, out) => (error ? fail(error) : done(out)),
+      ),
+    );
+    const after = JSON.parse(readFileSync(join(dir, "chances.json"), "utf8")) as Record<string, unknown>;
+    return { out: stdout.split("\n").filter(Boolean), after, asked };
+  } finally {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const OPEN_PR = { number: 14382, state: "open", comments: 1, title: "fix: a port", pull_request: { merged_at: null } };
+
+test("chances: a listed pull request that got merged and new comments is one CHANCE line, and its new state is handed on", async () => {
+  const { out, after, asked } = await chances(
+    ["getpaseo/paseo#14382", "getpaseo/paseo/discussions#14377"],
+    {
+      "/repos/getpaseo/paseo/issues/14382": {
+        ...OPEN_PR,
+        state: "closed",
+        comments: 3,
+        pull_request: { merged_at: "2027-01-02T00:00:00Z" },
+      },
+      "/repos/getpaseo/paseo/discussions/14377": { number: 14377, state: "open", comments: 0, title: "Sandboxing" },
+    },
+    {
+      paseo: "v0.21.6",
+      chances: {
+        "getpaseo/paseo#14382": { state: "open", comments: 1 },
+        "getpaseo/paseo/discussions#14377": { state: "open", comments: 0 },
+      },
+    },
+  );
+  assert.deepEqual(out, ["CHANCE getpaseo/paseo#14382 merged (was open); 2 new comments: fix: a port"]);
+  assert.deepEqual(after, {
+    "getpaseo/paseo#14382": { state: "merged", comments: 3 },
+    "getpaseo/paseo/discussions#14377": { state: "open", comments: 0 },
+  });
+  assert.deepEqual(asked.sort(), ["/repos/getpaseo/paseo/discussions/14377", "/repos/getpaseo/paseo/issues/14382"]);
+});
+
+test("chances: no movement and a newly listed item print nothing, and an item not read is a WARN that keeps its record", async () => {
+  const { out, after, asked } = await chances(
+    ["getpaseo/paseo#14382", "getpaseo/paseo#10925", "getpaseo/paseo#11290", "not-an-item"],
+    {
+      "/repos/getpaseo/paseo/issues/14382": OPEN_PR,
+      "/repos/getpaseo/paseo/issues/10925": {
+        number: 10925,
+        state: "open",
+        comments: 1,
+        title: "x",
+        pull_request: { merged_at: null },
+      },
+      "/repos/getpaseo/paseo/issues/11290": 403,
+    },
+    {
+      chances: {
+        "getpaseo/paseo#14382": { state: "open", comments: 1 },
+        "getpaseo/paseo#11290": { state: "closed", comments: 2 },
+        "getpaseo/paseo#1": { state: "open", comments: 0 },
+      },
+    },
+  );
+  assert.deepEqual(out, [
+    "WARN: chance getpaseo/paseo#11290 not read (HTTP 403)",
+    "WARN: chance not-an-item not read (not an item of the form owner/repo#n or owner/repo/discussions#n)",
+  ]);
+  assert.deepEqual(after, {
+    "getpaseo/paseo#14382": { state: "open", comments: 1 },
+    "getpaseo/paseo#10925": { state: "open", comments: 1 },
+    "getpaseo/paseo#11290": { state: "closed", comments: 2 },
+  });
+  assert.equal(asked.length, 3);
+});
+
+test("chances: without a state.json every item is recorded and nothing is printed; an answer for another number is not read", async () => {
+  const { out, after } = await chances(["getpaseo/paseo#14382", "getpaseo/paseo#14381"], {
+    "/repos/getpaseo/paseo/issues/14382": OPEN_PR,
+    "/repos/getpaseo/paseo/issues/14381": OPEN_PR,
+  });
+  assert.deepEqual(out, ["WARN: chance getpaseo/paseo#14381 not read (unexpected answer)"]);
+  assert.deepEqual(after, { "getpaseo/paseo#14382": { state: "open", comments: 1 } });
+});
