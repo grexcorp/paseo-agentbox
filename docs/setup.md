@@ -308,8 +308,8 @@ image at most every 30 seconds while they close nothing; the tab reads them anew
 close starts only with *Block on failure* on, through that setting as before, and their line says so only where it
 refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
 up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
-lets starts go on without a session or without the CA. The admin group and the Git identity are yellow at most and
-close nothing; box mode closes nothing otherwise.
+lets starts go on without a session or without the CA. The admin group and the Git identity close nothing and are yellow
+at most (the Git identity red only while the program check refuses Git); box mode closes nothing otherwise.
 
 The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
 path or host name), for a bug report.

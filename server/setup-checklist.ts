@@ -34,7 +34,8 @@ import type { AgentToolsConfig } from "../shared/paseo-config.mjs";
  * them together and says which red closes every start. Which red closes: "Paseo can wrap", Podman and the image
  * always; Infisical and the proxy only with "block on failure" (the existing setting, no second rule), and only where
  * it refuses a start (a failed read of Infisical; a proxy URL missing while Infisical is set up); Paseo's agent tools
- * whenever a provider is behind a wrap. Admin group and Git identity are yellow at most and never close; box mode
+ * whenever a provider is behind a wrap. Admin group and Git identity never close and are yellow at most (the Git identity red only while the program check
+ * refuses Git); box mode
  * closes only while it runs without its network guard (or its state could not be read), else never (off, its red says
  * which kernel feature the setup would refuse without).
  */
@@ -231,9 +232,9 @@ function judgeAdminGroup(groups: readonly string[] | null): Judged {
     : green("adminGroupNone");
 }
 
-/** The Git identity a built-in box gets: yellow at most. */
+/** The Git identity a built-in box gets: yellow at most, red only while the program check refuses Git. */
 function judgeGitIdentity(git: SetupFacts["git"]): Judged {
-  if (git.name === "refused" || git.email === "refused") return yellow("programRefused");
+  if (git.name === "refused" || git.email === "refused") return red("programRefused");
   return git.name === true && git.email === true ? green("gitIdentityReady") : yellow("gitIdentityMissing");
 }
 

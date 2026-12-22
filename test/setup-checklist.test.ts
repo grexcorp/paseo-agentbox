@@ -806,14 +806,17 @@ test("B149: a refused program gives Podman, the image, the Git identity and setp
       closes: true,
     });
   }
-  assert.deepEqual(await gitIdentityLine({ name: "refused", email: "refused" }), {
-    light: "yellow",
-    reason: "programRefused",
-  });
-  assert.deepEqual(await gitIdentityLine({ name: true, email: "refused" }), {
-    light: "yellow",
-    reason: "programRefused",
-  });
+  for (const git of [
+    { name: "refused" as const, email: "refused" as const },
+    { name: true, email: "refused" as const },
+  ]) {
+    assert.deepEqual(light(await setupLines({ ...readyHost(), git }), "gitIdentity"), {
+      check: "gitIdentity",
+      light: "red",
+      reason: "programRefused",
+      closes: false,
+    });
+  }
   const setpriv = off({ kernel: { ...KERNEL_READY, setpriv: "refused" } });
   assert.deepEqual(await boxModeLine(setpriv), { light: "red", reason: "programRefused" });
   assert.ok(!(await boxModeOffered(setpriv)));
