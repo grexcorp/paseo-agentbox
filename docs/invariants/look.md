@@ -506,7 +506,7 @@ Claude (Advanced) and the Messages listener card take it.
 
 - In `test/ui-texts.test.ts`: "L20: the save word check finds Saved, Not saved yet and the old words in a literal, a
   template and JSX text, and lets other texts pass", "L20: one save line says whether typed values are saved: its
-  words stand only in SAVE_TEXTS, and Agent Vault and Claude take SaveLine"
+  words stand only in SAVE_TEXTS, and Agent Vault, Claude and Messages take SaveLine"
 
 ### L21
 

@@ -39,7 +39,7 @@ export function SetupSection({
 }) {
   const toast = useToast();
   const view = setupView(answer, list, building, settingUp, imageLine(list, building));
-  /** Folded or opened by hand; until then folded while no line says Not ready. */
+  /** Folded or opened by hand; until then folded while no line is red (F14). */
   const [open, setOpen] = useState<boolean | null>(null);
   const collapsed = open === null ? view.folded : !open;
   const words = BOX_TEXTS.setup;

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { DISCLOSURE_TEXTS, PILL_WORDS, SAVE_TEXTS, titleCase } from "../client/ui-texts";
 import { CLIENT, clientProgram } from "./client-program";
+import { functionIn, jsxIn, parseSource } from "./source-code";
 import { ROOT } from "./sources";
 
 /** The props that carry a button's, toggle's or jump's label, per piece; `labels.hide` is a prop of the object in `labels`. */
@@ -678,12 +679,13 @@ test("L19: Learn More and Details stand only in DISCLOSURE_TEXTS: no other text 
     .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8"), DISCLOSURE_WORD));
   assert.deepEqual(found, []);
   assert.deepEqual(DISCLOSURE_TEXTS, { details: "Details", less: "Less", learnMore: "Learn More" });
-  const blocks = readFileSync(join(CLIENT, "visuals.tsx"), "utf8");
   // The folding form says Details while closed and Less while open; the link form says Learn More, read with its subject.
-  assert.match(blocks, /\{shown \? DISCLOSURE_TEXTS\.less : DISCLOSURE_TEXTS\.details\}/);
-  assert.match(
-    blocks,
-    /accessibilityLabel=\{`\$\{DISCLOSURE_TEXTS\.learnMore\}: \$\{props\.about\}`\}>\s*\{DISCLOSURE_TEXTS\.learnMore\}/,
+  const folding = jsxIn(functionIn("client/visuals.tsx", "Details")).flatMap((e) => e.children);
+  assert.ok(folding.includes("{shown ? DISCLOSURE_TEXTS.less : DISCLOSURE_TEXTS.details}"), folding.join(" "));
+  const links = jsxIn(functionIn("client/visuals.tsx", "LearnMore"), "ExternalLink");
+  assert.deepEqual(
+    links.map((e) => [e.attributes.get("accessibilityLabel"), e.children]),
+    [["`${DISCLOSURE_TEXTS.learnMore}: ${props.about}`", ["{DISCLOSURE_TEXTS.learnMore}"]]],
   );
 });
 
@@ -704,14 +706,16 @@ test("L20: the save word check finds Saved, Not saved yet and the old words in a
   );
 });
 
-test("L20: one save line says whether typed values are saved: its words stand only in SAVE_TEXTS, and Agent Vault and Claude take SaveLine", () => {
+test("L20: one save line says whether typed values are saved: its words stand only in SAVE_TEXTS, and Agent Vault, Claude and Messages take SaveLine", () => {
   const found = readdirSync(CLIENT)
     .filter((f) => /\.tsx?$/.test(f) && f !== "ui-texts.ts")
     .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8"), SAVE_WORD));
   assert.deepEqual(found, []);
   assert.deepEqual([SAVE_TEXTS.saved, SAVE_TEXTS.unsaved], ["Saved", "Not saved yet"]);
-  for (const screen of ["settings-screen.tsx", "claude-screen.tsx"])
-    assert.match(readFileSync(join(CLIENT, screen), "utf8"), /<SaveLine\b/, screen);
+  for (const screen of ["settings-screen.tsx", "claude-screen.tsx", "sb-messages-screen.tsx"]) {
+    const source = parseSource(screen, readFileSync(join(CLIENT, screen), "utf8"));
+    assert.ok(jsxIn(source, "SaveLine").length > 0, screen);
+  }
 });
 
 test("F16: the pill words stand once, in sentence case, each a single state: Not set up for both setups, Not ready for a line that closes starts", () => {

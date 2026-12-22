@@ -1,5 +1,5 @@
 import type { BoxesResult } from "../shared/rpc";
-import { boxCounts, boxListState } from "./box-state";
+import { boxCounts, boxLine, boxListState } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
 import { count } from "./count";
@@ -58,8 +58,8 @@ export function connectionsPart(projects: number): OverviewPart {
 }
 
 /**
- * The Boxes row: the setup while it is not ready or can't be read, else the boxes' counts, with the setup head's pill
- * while a line asks for a look. The setup view is the Boxes tab's (`setupView`, with the same box list), so both say one
+ * The Boxes row: the setup while it is not ready or can't be read, else the boxes' counts, with Not working while a box
+ * is (unless a setup line is red), else the setup head's pill while a line asks for a look. The setup view is the Boxes tab's (`setupView`, with the same box list), so both say one
  * thing.
  */
 export function boxesPart(setup: SetupView, setupState: KnownState, answer: Known<BoxesResult>): OverviewPart {
@@ -71,6 +71,9 @@ export function boxesPart(setup: SetupView, setupState: KnownState, answer: Know
   if (answer.state !== "read" || list !== "read")
     return { line: BOX_TEXTS.noOverview, tone: "danger", pill: "Problem" };
   const line = `${boxCounts(answer.value.boxes)}. ${setup.summary}`;
+  // A box that is not working outweighs a setup line that only asks for a look: never Ready or Check beside it.
+  if (setup.pill?.tone !== "danger" && answer.value.boxes.some((b) => boxLine(b, null)?.dot === "bad"))
+    return { line, tone: "danger", pill: BOX_TEXTS.broken };
   return setup.pill !== null
     ? { line, tone: setup.pill.tone, pill: setup.pill.label }
     : { line, tone: "success", pill: "Ready" };

@@ -48,11 +48,12 @@ export interface SetupRowView {
 export interface SetupView {
   summary: string;
   /**
-   * The head's pill (F14): how many lines say the worst word, Not ready before Problem before Check; null while every
-   * line is OK. The card's edge stays neutral, the colour is in this pill alone.
+   * The head's pill (F14): the worst word, Not ready before Problem before Check, with how many lines say it only for
+   * Not ready ("2 Not ready"; "2 Problem" would read wrong, L17); null while every line is OK. The card's edge stays
+   * neutral, the colour is in this pill alone.
    */
-  pill: { tone: Tone; label: PillWord; count: number } | null;
-  /** Folded away while no line says Not ready. */
+  pill: { tone: Tone; label: PillWord; count?: number } | null;
+  /** Folded away while no line is red (neither Not ready nor Problem, F14). */
   folded: boolean;
   rows: SetupRowView[];
   /** The copyable report, once the lines are read. */
@@ -98,43 +99,60 @@ export function setupView(
   const words = BOX_TEXTS.setup;
   if (answer.state !== "read") {
     const summary = answer.state === "reading" ? words.reading : words.failed;
-    return { summary, pill: null, folded: false, rows: [], report: null, boxModeUnit: null };
+    // Not readable: the box image line still stands from the box list, so its build button is never out of reach (F13).
+    const listed = answer.state === "failed" ? imageFromList(list) : null;
+    const rows = listed === null || image === null ? [] : [setupRow(listed, building, settingUp, image)];
+    return { summary, pill: null, folded: false, rows, report: null, boxModeUnit: null };
   }
   const lines = linesShown(answer.value.lines, list);
   const closed = setupCloses(lines);
   const look = lines.some((line) => line.light !== "green");
-  // The box image's part from the box list: its build button, also once built, and its sentence (F13).
-  const rows = lines.map((line): SetupRowView => {
-    const ofImage = line.check === "image" && image !== null && line.reason !== "imageNotBuildable" ? image : null;
-    return {
-      key: line.check,
-      title: SETUP_TITLES[line.check],
-      sentence: [
-        SETUP_SENTENCES[line.reason],
-        ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
-        ...(ofImage?.note == null ? [] : [ofImage.note]),
-      ].join(" "),
-      pill: { tone: TONES[line.light], label: setupLineWord(line) },
-      link: setupLink(line.check),
-      build: line.check === "image" ? (ofImage?.button ?? imageBuild(line.reason, building)) : null,
-      setUpBoxMode: line.check === "boxMode" ? boxModeButton(line.reason, settingUp) : null,
-    };
-  });
+  const rows = lines.map((line) => setupRow(line, building, settingUp, image));
   return {
     summary: closed ? words.closed : look ? words.check : words.ready,
     pill: headPill(rows),
-    folded: !closed,
+    folded: !rows.some((row) => row.pill.tone === TONES.red),
     rows,
     report: setupReport(lines, PLUGIN_VERSION),
     boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
   };
 }
 
-/** The head's pill: the worst word of the lines and how many say it, Not ready before Problem before Check. */
+/** The image line as the daemon would judge it from the box list's image (`judgeImage`), while the setup can't be read. */
+function imageFromList(list: Known<BoxesResult>): SetupLine | null {
+  if (list.state !== "read" || list.value.image === null) return null;
+  return list.value.image.present === true
+    ? { check: "image", light: "green", reason: "imageReady", closes: false }
+    : { check: "image", light: "yellow", reason: "imageMissing", closes: false };
+}
+
+/** One line of the checklist as the tab shows it. */
+function setupRow(line: SetupLine, building: boolean, settingUp: boolean, image: ImageExtra | null): SetupRowView {
+  const words = BOX_TEXTS.setup;
+  // The box image's part from the box list: its build button, also once built, and its sentence (F13).
+  const ofImage = line.check === "image" && image !== null && line.reason !== "imageNotBuildable" ? image : null;
+  return {
+    key: line.check,
+    title: SETUP_TITLES[line.check],
+    sentence: [
+      SETUP_SENTENCES[line.reason],
+      ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
+      ...(ofImage?.note == null ? [] : [ofImage.note]),
+    ].join(" "),
+    pill: { tone: TONES[line.light], label: setupLineWord(line) },
+    link: setupLink(line.check),
+    build: line.check === "image" ? (ofImage?.button ?? imageBuild(line.reason, building)) : null,
+    setUpBoxMode: line.check === "boxMode" ? boxModeButton(line.reason, settingUp) : null,
+  };
+}
+
+/** The head's pill: the worst word of the lines, Not ready before Problem before Check, and how many say Not ready. */
 function headPill(rows: readonly SetupRowView[]): SetupView["pill"] {
   for (const label of [SETUP_CLOSES_WORD, SETUP_LIGHT_WORDS.red, SETUP_LIGHT_WORDS.yellow] as const) {
     const said = rows.filter((row) => row.pill.label === label);
-    if (said.length > 0) return { tone: said[0]!.pill.tone, label, count: said.length };
+    if (said.length === 0) continue;
+    const tone = said[0]!.pill.tone;
+    return label === SETUP_CLOSES_WORD ? { tone, label, count: said.length } : { tone, label };
   }
   return null;
 }

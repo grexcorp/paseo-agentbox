@@ -215,7 +215,7 @@ export const BOX_TEXTS = {
   newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",
   nameLabel: "Name",
   namePlaceholder: "e.g. web-shop",
-  nameRule: `Small letters, digits and dashes, starting with a letter or digit, up to ${BOX_NAME_MAX} characters (for example: web-shop).`,
+  nameRule: `Small letters, digits and dashes, starting with a letter or digit, up to ${BOX_NAME_MAX} characters.`,
   nameShared: `${quoted(NO_BOX)} is the name of the shared box. Choose another name.`,
   nameTaken: (name: string) => `There is already a box named ${quoted(name)}.`,
   nameUsedBy: (title: string) => `${quoted(title)} will use this box.`,

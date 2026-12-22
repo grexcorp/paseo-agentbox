@@ -1201,7 +1201,7 @@ export function FoldingSection({
   title: string;
   count: number;
   /** The state of what it holds, in place of the count ("Setup · 2 Not ready"); null while all is well. */
-  pill?: { tone: Tone; label: PillWord; count: number } | null;
+  pill?: { tone: Tone; label: PillWord; count?: number } | null;
   collapsed: boolean;
   /** Read out for the heading, such as the title with the count. */
   label: string;

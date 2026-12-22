@@ -80,6 +80,12 @@ and L10's field height check, with the type checker through a style's spreads, b
 function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view that holds one,
 and L11's checks of its five places and that no part
 that opens stands in a container with a gap (`test/look.test.ts`).
+Also parsed: L5's checks of a line of the Boxes setup list, a More line, a tile, the Claude account head and a
+Connections route line; L13's count of main buttons per card (the card an action stands in found as L22 finds it) and
+its check of a button or switch built by hand; L15's time check, also over the shared code the client reaches; L18's
+title check and L23's edge check, with the type checker; L22's check that every action stands in a card, following
+consts, props and call sites (`test/look.test.ts`); L19's and L20's word checks and their checks of `LearnMore` and of
+the screens that take `SaveLine`, and L21's placeholder check, with the type checker (`test/ui-texts.test.ts`).
 These read their functions by `functionIn`, which also takes code in hand, and are shown to fail on a rule kept only
 in a comment and replaced (`commentedOut` in `test/source-code.ts`): the screen's checks of the header line and the
 columns, N8's third line, the phone and the unreadable tile (`test/connections.list.test.ts`), N12's check
@@ -100,7 +106,7 @@ per text: Add an account, the Claude accounts title and Services are each writte
 names SVG fails it too, and it stays so (L12's import allowlist also refuses SVG by its module and its elements); B13
 and "the fixed reasons also used as log text are each written once in the sources" (`test/shipped.tree.test.ts`); B9,
 B18, G7 (`test/client.tree.test.ts`) and the texts and layout checks (`test/boxes.view.test.ts`); L4's
-three named pieces, L5 (the Claude account head too) and the map card's count pill of L8 (`test/look.test.ts`); the
+three named pieces and the map card's count pill of L8 (`test/look.test.ts`); the
 one helper of the device settings (`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for
 `podman unshare` and `chown`, which finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`).
 Most search a whole file for a name, so a comment or string only makes them fail; they miss a name reached another

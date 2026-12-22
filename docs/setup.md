@@ -264,8 +264,8 @@ that a plugin without a wrap changes nothing: invariant LW5.
 
 ## Setup checklist
 
-The *Boxes* tab opens with the checklist *Setup*, its head with a pill of the worst word and how many lines say it
-("2 Not ready"), folded while no line says Not ready; under its summary line: one line per check, each with a light (green, yellow, red), one
+The *Boxes* tab opens with the checklist *Setup*, its head with a pill of the worst word (with how many lines say it
+only for Not ready: "2 Not ready"), folded while no line is red (neither Not ready nor Problem); under its summary line: one line per check, each with a light (green, yellow, red), one
 sentence and a link to its topic of [Recommended hardening](hardening.md#standard). It only reads; it never changes
 the host. The lines: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0
 or later), the box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off, the

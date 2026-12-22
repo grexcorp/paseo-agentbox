@@ -1399,7 +1399,7 @@ test("Move to Group: a choice per group, No group, or a new group by name; the b
   assert.equal(moveCheck(full, "box:b1", { kind: "group", id: "g1" }).error, null);
 });
 
-test("F24: no hint or intro of a groups dialog repeats its placeholder's example", () => {
+test("F24: no hint or intro of a groups dialog or the New Box dialog repeats its placeholder's example", () => {
   const saved = groupDoc([["g1", "Clients"]]);
   const example = (placeholder: string) => placeholder.replace(/^e\.g\. /, "");
   const move = moveDialog(saved, { title: "Web shop", group: "box:web-shop" });
@@ -1409,6 +1409,7 @@ test("F24: no hint or intro of a groups dialog repeats its placeholder's example
       const edit = editGroupsDialog(doc);
       return [edit.addPlaceholder, [edit.intro, edit.deleteHint ?? ""]];
     }),
+    [BOX_TEXTS.namePlaceholder, [BOX_TEXTS.newWhat, newBoxCheck("", PROJECTS, answer([]), NO_TAB_STATE).message]],
   ];
   for (const [placeholder, texts] of dialogs) {
     assert.match(placeholder, /^e\.g\. /);
@@ -2159,7 +2160,7 @@ const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", 
 const LISTED = answer([]);
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
-test("F23: the overview's Boxes row says Not ready while the setup does, else the boxes' counts with the setup's word", () => {
+test("F23: the overview's Boxes row says Not ready while the setup does, else the boxes' counts with the setup's word, or Not working while a box is", () => {
   const ready = [setupLine("wrap", "green", "wrapReady"), setupLine("podman", "green", "podmanReady")];
   const notReady = [setupLine("wrap", "red", "wrapMissing", true), setupLine("podman", "green", "podmanReady")];
   const list = answer([box("web-shop")]);
@@ -2175,6 +2176,15 @@ test("F23: the overview's Boxes row says Not ready while the setup does, else th
     tone: "success",
     pill: "Ready",
   });
+  // A box that is not working: never a green Ready; the box's own word, as its line on the Boxes tab says it.
+  const dead = answer([box("web-shop"), box("old-prototype", { state: "dead" })]);
+  assert.deepEqual(part(ready, dead), {
+    line: `1 running · 0 stopped · 1 not working. ${BOX_TEXTS.setup.ready}`,
+    tone: "danger",
+    pill: BOX_TEXTS.broken,
+  });
+  const look = [...ready, setupLine("adminGroup", "yellow", "adminGroupMember")];
+  assert.deepEqual([part(look, dead).tone, part(look, dead).pill], ["danger", BOX_TEXTS.broken]);
   const unread = setupView({ state: "reading" }, list, false);
   assert.equal(boxesPart(unread, "reading", list).pill, "Checking");
   const failed = setupView({ state: "failed" }, list, false);
@@ -2199,8 +2209,8 @@ test("while the box list has no overview (Podman did not answer), the setup line
         ["image", "Problem", BOX_TEXTS.noOverviewHint],
       ],
     );
-    // No line says Not ready: folded, the head's pill says the two Problems (F14).
-    assert.deepEqual([view.folded, view.pill], [true, { tone: "danger", label: "Problem", count: 2 }]);
+    // Two red Problem lines: open (F14, the owner's decision), the head's pill says Problem without a count (L17).
+    assert.deepEqual([view.folded, view.pill], [false, { tone: "danger", label: "Problem" }]);
     assert.ok(view.report?.includes(BOX_TEXTS.noOverviewHint), view.report ?? "");
   }
   // Read with an overview, or still being read: the lines as the daemon judged them.
@@ -2263,7 +2273,32 @@ test("the setup checklist: still read or not readable says so with no lines and 
   assert.equal(setupView({ state: "failed" }, LISTED, false).report, null);
 });
 
-test("the setup checklist: each line its title, sentence, light as a pill and one link to its anchor of the hardening page; the worst word as a pill in the head, folded while no line says Not ready (F14)", () => {
+test("F13: while the setup can't be read, the Box image line from the box list stays, with its build button", () => {
+  const T = BOX_TEXTS.setup;
+  for (const present of [false, true, null]) {
+    const list = answer([box("web-shop")], { image: { present, own: false, job: null } });
+    const view = setupView({ state: "failed" }, list, false, false, imageLine(list, false));
+    assert.equal(view.summary, T.failed);
+    assert.deepEqual(
+      view.rows.map((r) => [r.key, r.pill, r.sentence, r.build]),
+      [
+        [
+          "image",
+          present === true ? { tone: "success", label: "OK" } : { tone: "warning", label: "Check" },
+          present === true ? SETUP_SENTENCES.imageReady : SETUP_SENTENCES.imageMissing,
+          { label: BOX_TEXTS.image.build, disabled: false },
+        ],
+      ],
+      String(present),
+    );
+    assert.deepEqual([view.report, view.folded], [null, false]);
+  }
+  // Without an image line in the box list (no Podman, or the list not read), no line at all, as before.
+  assert.deepEqual(setupView({ state: "failed" }, FAILED, false, false, imageLine(FAILED, false)).rows, []);
+  assert.deepEqual(setupView({ state: "reading" }, LISTED, false, false, imageLine(LISTED, false)).rows, []);
+});
+
+test("the setup checklist: each line its title, sentence, light as a pill and one link to its anchor of the hardening page; the worst word as a pill in the head, folded while no line is red (F14)", () => {
   const T = BOX_TEXTS.setup;
   const green = [setupLine("wrap", "green", "wrapReady"), setupLine("infisical", "green", "infisicalReady")];
   const view = setupView(setupRead(green), LISTED, false);
@@ -2282,10 +2317,7 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
   assert.equal(view.report, setupReport(green, PLUGIN_VERSION));
 
   const yellow = setupView(setupRead([...green, setupLine("adminGroup", "yellow", "adminGroupMember")]), LISTED, false);
-  assert.deepEqual(
-    [yellow.summary, yellow.pill, yellow.folded],
-    [T.check, { tone: "warning", label: "Check", count: 1 }, true],
-  );
+  assert.deepEqual([yellow.summary, yellow.pill, yellow.folded], [T.check, { tone: "warning", label: "Check" }, true]);
   const problem = setupView(
     setupRead([
       ...green,
@@ -2295,7 +2327,8 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
     LISTED,
     false,
   );
-  assert.deepEqual([problem.pill, problem.folded], [{ tone: "danger", label: "Problem", count: 1 }, true]);
+  // A red Problem line keeps the card open (F14); only Not ready counts its lines, so no head says "2 Problem" (L17).
+  assert.deepEqual([problem.pill, problem.folded], [{ tone: "danger", label: "Problem" }, false]);
   assert.deepEqual(yellow.rows[2]?.pill, { tone: "warning", label: "Check" });
 
   const closed = setupView(
