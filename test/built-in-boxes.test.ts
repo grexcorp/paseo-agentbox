@@ -958,6 +958,67 @@ test("B29: two boxes of nested project folders created at once: at most one is m
   assert.equal(runs.length, 1, JSON.stringify(runs));
 });
 
+/** The folders each box of `names` mounts writable, from its record. */
+function recordedFolders(w: ReturnType<typeof world>, names: readonly string[]): string[][] {
+  return names.map((name) => {
+    const record = JSON.parse(readFileSync(w.record(name), "utf8")) as { project: string; worktrees: string | null };
+    return [record.project, ...(record.worktrees === null ? [] : [record.worktrees])];
+  });
+}
+
+/** Whether a folder of one box is one of another box's, or lies in or above one. */
+function nested(boxes: readonly string[][]): boolean {
+  return boxes.some((own, i) =>
+    boxes.some(
+      (other, j) =>
+        i !== j && own.some((a) => other.some((b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`))),
+    ),
+  );
+}
+
+test("B29: a box whose worktrees folder lies in another box's project folder, both created at once: the folders the made boxes mount never nest, and a worktrees folder dropped says so", async () => {
+  const w = world();
+  const b = nestedProject(w, "b", "b");
+  nestedProject(w, "a", "a");
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  assert.deepEqual(w.actions.start({ action: "new", name: "a", project: "prj_a" }, list), { ok: true });
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_b" }, list), { ok: true });
+  await w.actions.settled();
+  const made = ["a", "b"].filter((name) => w.actions.list().find((j) => j.name === name)?.state === "done");
+  assert.ok(made.length > 0);
+  const mounted = recordedFolders(w, made);
+  assert.ok(!nested(mounted), JSON.stringify(mounted));
+  if (made.length === 2)
+    assert.ok(
+      w.logs.includes("box: no worktrees folder to mount, it holds or lies in another box's folder"),
+      w.logs.join(" | "),
+    );
+});
+
+test("B30: Set Up Again that moves the box's worktrees folder into a folder a box made meanwhile takes: never both, the folders the boxes mount never nest", async () => {
+  const w = world();
+  // Box `slow`: each of its Podman steps takes half a second (test/fixtures/podman.mjs).
+  nestedProject(w, "slow", "slow");
+  const b = nestedProject(w, "b", "b");
+  assert.equal((await w.act({ action: "new", name: "slow", project: "prj_slow" })).state, "done");
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  w.podmanRuns();
+  assert.deepEqual(w.actions.start({ action: "renew", name: "slow" }, list), { ok: true });
+  // Set Up Again has checked its folders and removes the old box: box b is created now.
+  const runs = join(w.run, "podman-runs");
+  await until(
+    () => readFileSync(runs, "utf8").includes(`"rm","--force","--ignore","${containerName("slow")}"`),
+    "the old box goes",
+  );
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_b" }, list), { ok: true });
+  await w.actions.settled();
+  const made = ["slow", "b"].filter((name) => w.actions.list().find((j) => j.name === name)?.state === "done");
+  const mounted = recordedFolders(w, made);
+  assert.ok(!nested(mounted), `${made.join(" ")}: ${JSON.stringify(mounted)}`);
+});
+
 test("B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in another's fails as no project folder with nothing run", async () => {
   const w = world();
   const outer = nestedProject(w, "a", "a");

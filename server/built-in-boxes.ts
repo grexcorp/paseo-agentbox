@@ -208,8 +208,16 @@ const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
 };
 
 export class BuiltInBoxes {
-  /** One port choice at a time, so two new boxes never take the same port. */
-  private ports: Promise<unknown> = Promise.resolve();
+  /**
+   * One record write at a time (`claim`), so two new boxes never take the same port, and no two boxes, made or set up
+   * again at once, take folders one inside the other.
+   */
+  private records: Promise<unknown> = Promise.resolve();
+  /**
+   * The worktrees folder each *Set Up Again* under way has claimed (`claim`) and not yet written into its record, which
+   * it writes only once the new box runs; `othersFolders` counts it as the record's.
+   */
+  private readonly renewing = new Map<string, string>();
 
   private readonly own: Pick<OwnFiles, "read">;
   private readonly projectRules: Pick<ProjectRules, "read" | "prune">;
@@ -374,7 +382,8 @@ export class BuiltInBoxes {
 
   /**
    * The folders every box but `name` mounts writable, from their records (`box.json`): its project folder and its
-   * worktrees folder, each with its links resolved. A box whose record is not one has none. Never throws.
+   * worktrees folder, each with its links resolved, and the worktrees folder a *Set Up Again* under way has claimed
+   * (`renewing`). A box whose record is not one has none. Never throws.
    */
   private async othersFolders(name: string): Promise<string[]> {
     const folders: string[] = [];
@@ -384,6 +393,7 @@ export class BuiltInBoxes {
       if (record === null) continue;
       for (const folder of [record.project, record.worktrees]) if (folder !== null) folders.push(await real(folder));
     }
+    for (const [other, folder] of this.renewing) if (other !== name) folders.push(folder);
     return folders;
   }
 
@@ -530,9 +540,10 @@ export class BuiltInBoxes {
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
 
-    const worktrees = project === null ? null : await this.worktreesFolder(name, project);
-    const port = await this.port(name, project, worktrees);
-    if (typeof port !== "number") return port;
+    const found = project === null ? null : await this.worktreesFolder(name, project);
+    const chosen = await this.port(name, project, found);
+    if ("kind" in chosen) return chosen;
+    const { port, worktrees } = chosen;
 
     const home = this.homePath(name);
     let fresh: boolean;
@@ -646,6 +657,8 @@ export class BuiltInBoxes {
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
     } finally {
+      // Written into the record by now when the box runs again; else the record names the box it was.
+      this.renewing.delete(name);
       deadline.release();
     }
   }
@@ -686,8 +699,15 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
-    // Paseo's worktrees folder as it is now; the record names it once the box mounts it.
-    const worktrees = project === null ? null : await this.worktreesFolder(name, project);
+    // Paseo's worktrees folder as it is now, checked and claimed before the box goes (`claim`), so a box made at the
+    // same time sees it; the record names it once the box mounts it.
+    const found = project === null ? null : await this.worktreesFolder(name, project);
+    const claimed = await this.claim(name, project, found, async (mounted) => {
+      if (mounted !== null) this.renewing.set(name, mounted);
+      return { worktrees: mounted };
+    });
+    if ("kind" in claimed) return claimed;
+    const { worktrees } = claimed;
     const rm = await this.step(podmanRmArgv(name), left);
     if (rm !== null) return rm;
     const paseo = await this.paseoMounts();
@@ -891,17 +911,43 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
-   * into its record with the project folder. Its folders are checked against the other boxes' once more on the same
-   * chain, so two creations at once never both take folders one inside the other. Fails when a folder meets another
-   * box's, when all ports are taken or the record cannot be written.
+   * `write` of the box `name`'s record, one at a time (`records`), after its folders are checked against the other
+   * boxes' once more there: a project folder that meets another box's fails as no project folder, a worktrees folder
+   * that does is dropped with a log line, as `worktreesCheck` drops it. `write` gets the worktrees folder the box
+   * mounts. Never runs two writes at once, also when one throws.
    */
-  private port(name: string, project: string | null, worktrees: string | null): Promise<number | Failed> {
-    const full: Failed = { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };
-    const choice = this.ports.then(async (): Promise<number | Failed> => {
+  private claim<T>(
+    name: string,
+    project: string | null,
+    found: string | null,
+    write: (worktrees: string | null) => Promise<T>,
+  ): Promise<T | Failed> {
+    const claimed = this.records.then(async (): Promise<T | Failed> => {
       const others = await this.othersFolders(name);
-      if ([project, worktrees].some((folder) => folder !== null && meets(folder, others)))
-        return noFolder(`the project folder or its worktrees folder ${OTHER_BOX}`);
+      if (project !== null && meets(project, others)) return noFolder(`the project folder ${OTHER_BOX}`);
+      let worktrees = found;
+      if (worktrees !== null && meets(worktrees, others)) {
+        this.options.log(logLine`box: no worktrees folder to mount, ${outside(`it ${OTHER_BOX}`)}`);
+        worktrees = null;
+      }
+      return write(worktrees);
+    });
+    this.records = claimed.catch(() => undefined);
+    return claimed;
+  }
+
+  /**
+   * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
+   * into its record with the project folder and the worktrees folder it mounts (`claim`). Fails when the project
+   * folder meets another box's, when all ports are taken or the record cannot be written.
+   */
+  private async port(
+    name: string,
+    project: string | null,
+    found: string | null,
+  ): Promise<{ port: number; worktrees: string | null } | Failed> {
+    const full: Failed = { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };
+    const chosen = this.claim(name, project, found, async (worktrees) => {
       const own = await this.record(name);
       const used = new Set<number>();
       for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
@@ -917,10 +963,9 @@ export class BuiltInBoxes {
       } catch {
         return full;
       }
-      return port;
+      return { port, worktrees };
     });
-    this.ports = choice.catch(() => undefined);
-    return choice.catch(() => full);
+    return chosen.catch(() => full);
   }
 
   private writeRecord(name: string, record: BoxRecord): Promise<void> {

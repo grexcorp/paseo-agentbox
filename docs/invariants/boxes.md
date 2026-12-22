@@ -524,8 +524,10 @@ character, or that (links resolved, the own folders too) is the daemon user's ho
 folder or lies above one, lies inside Paseo's home or the data folder, or lies in a hidden folder directly in the
 home, or that is, holds or lies in a folder another box mounts writable (the project folder or worktrees folder of
 any other record `boxes/<name>/box.json`, its links resolved), fails as `no project folder` with nothing run. That
-check against the other records runs once more where the record is written, on the one chain that picks ports, so two
-creations at once never both take folders one inside the other. Then, in this order: exactly `image exists <image>` (a missing image ends the
+check runs once more on the one chain that writes records, together with the record's write (at *Set Up Again*
+together with claiming the worktrees folder it writes into the record once the new box runs), so no two boxes made or
+set up again at once take folders one inside the other; a worktrees folder that meets another box's folder there is
+not mounted, with the same log line. Then, in this order: exactly `image exists <image>` (a missing image ends the
 job `refused` before any owner changes), a preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
@@ -643,7 +645,9 @@ Again* runs it from the own image its build made.
   run, whichever box came first, also in box mode", "B29: another box's project folder counts as it really is: one
   reached through a link in its record still holds the new box's", "B29: two boxes of nested project folders created
   at once: at most one is made", "B29: a worktrees folder in another box's project folder is not mounted, and a project
-  folder that holds another box's worktrees folder fails as no project folder" (`test/built-in-boxes.test.ts`)
+  folder that holds another box's worktrees folder fails as no project folder", "B29: a box whose worktrees folder
+  lies in another box's project folder, both created at once: the folders the made boxes mount never nest, and a
+  worktrees folder dropped says so" (`test/built-in-boxes.test.ts`)
 - "B29: in built-in mode a box is made only for a Paseo project: New Box without one is refused, and a project that is
   gone, of another folder name or behind a link fails as no project folder with nothing run"
   (`test/built-in-boxes.test.ts`)
@@ -759,7 +763,9 @@ built-in mode only, that the image is built anew first and about how long that t
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
-  another's fails as no project folder with nothing run" (`test/built-in-boxes.test.ts`)
+  another's fails as no project folder with nothing run", "B30: Set Up Again that moves the box's worktrees folder
+  into a folder a box made meanwhile takes: never both, the folders the boxes mount never nest"
+  (`test/built-in-boxes.test.ts`)
 - "B30: a build under way is joined, never a second one started, and Set Up Again goes on once it is done"
   (`test/built-in-boxes.test.ts`)
 - "B30: a build that outlasts Set Up Again's limit ends it as timed out, and no step starts after it"
