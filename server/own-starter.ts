@@ -19,7 +19,7 @@ import {
   type Boxes,
   type ProjectFolder,
 } from "./boxes";
-import type { DataFolder } from "./data-dir";
+import { type DataFolder, defaultDataDir, type FileWrite } from "./data-dir";
 import { LOCK_READER_SOURCE } from "./lock-reader-source";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BOX_MODE_PODMAN_ENV, type HostProfile, podmanVariablesOf } from "./host-profile";
@@ -79,6 +79,38 @@ export const NEUTRAL_START_FILE = "neutral-start.sh";
 export function neutralStartScript(wrap: PluginLaunchWrap): string {
   const quoted = wrap.map((word) => `'${word.replaceAll("'", `'\\''`)}'`);
   return `# Written by the Agentbox plugin (NEUTRAL_START_FILE in server/own-starter.ts); run by box mode's guard.\nexec ${quoted.join(" ")} "$@"\n`;
+}
+
+/** The mode of the own starter and the neutral start file, as the plugin and box mode's setup write them. */
+const STARTER_MODE = 0o600;
+
+/**
+ * The own starter and the neutral start file as box mode's setup writes them into the plugin's data folder in
+ * `home` (PASEO_HOME), before the daemon's first start in box mode: box-mode/neutral-start.mjs builds this module with
+ * the esbuild of Paseo's server and writes what this returns, so there is no second copy of either text. The same as
+ * `OwnStarter.writeNeutralStart` writes in box mode: the neutral box's wrap with the daemon's Node (`node`), the
+ * Podman the daemon's PATH finds (`podman`, links resolved, as the program check starts it), the variables a start
+ * without the hook may name (`wrapEnvNames` of none, the daemon's environment holding no badge) and Podman on the host
+ * user's service (`--container-host`). The plugin writes both again at its start. Pure.
+ */
+export function neutralStartFiles(given: { home: string; node: string; podman: string }): FileWrite[] {
+  const dir = defaultDataDir({ PASEO_HOME: given.home });
+  const script = join(dir, OWN_STARTER_FILE);
+  const wrap = ownStarterWrap({
+    node: given.node,
+    script,
+    podman: given.podman,
+    box: NO_BOX,
+    state: boxStateFolder({ dir }, NO_BOX),
+    workdir: BOX_HOME,
+    env: wrapEnvNames({}, {}) ?? [],
+    transcripts: null,
+    containerHost: true,
+  });
+  return [
+    { path: script, content: OWN_STARTER_SOURCE, mode: STARTER_MODE },
+    { path: join(dir, NEUTRAL_START_FILE), content: neutralStartScript(wrap), mode: STARTER_MODE },
+  ];
 }
 
 /**
@@ -557,7 +589,7 @@ export class OwnStarter {
       projects: () => Promise.resolve([]),
     });
     const { data } = this.options;
-    await data.write(join(data.dir, NEUTRAL_START_FILE), neutralStartScript(finish({})), 0o600);
+    await data.write(join(data.dir, NEUTRAL_START_FILE), neutralStartScript(finish({})), STARTER_MODE);
   }
 
   /**
@@ -604,7 +636,7 @@ export class OwnStarter {
     const state = boxStateFolder(data, box);
     const script = join(data.dir, OWN_STARTER_FILE);
     try {
-      await data.write(script, OWN_STARTER_SOURCE, 0o600);
+      await data.write(script, OWN_STARTER_SOURCE, STARTER_MODE);
     } catch (error) {
       return refuse(BUILT_IN_REFUSED.failed, logLine`the starter could not be written: ${failure(error)}`);
     }
