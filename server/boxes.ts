@@ -139,7 +139,10 @@ export class Boxes {
 
   /** Whether box `name` is missing: no record, or its creation marked missing (deleted, or a creation that failed). */
   async missing(name: string): Promise<boolean> {
-    return !(await this.builtIn.hasRecord(name)) || (await creationMark(boxStateFolder(this.options.data, name))) === "missing";
+    return (
+      !(await this.builtIn.hasRecord(name)) ||
+      (await creationMark(boxStateFolder(this.options.data, name))) === "missing"
+    );
   }
 
   /**

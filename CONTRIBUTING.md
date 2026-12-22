@@ -351,3 +351,5 @@ one class meet in a line only when they change the same sentence.
   `server/host-profile.ts` (BM34), with BM35's source check (`test/host-profile-source.tree.test.ts`).
 - [box-boundary-only-in-docs](docs/classes/box-boundary-only-in-docs.md): a boundary of the box that stands only in
   the docs; enforced by a test from inside a real built-in box for each (BM36, B31) and options the box sets itself.
+- [state-per-box-name](docs/classes/state-per-box-name.md): what the plugin keeps per box name handed to another
+  project; enforced by the one module that hands it out, `BuiltInBoxes.ofProject` and its type `ProjectBox` (B29).

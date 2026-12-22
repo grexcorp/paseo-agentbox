@@ -76,6 +76,9 @@ set up again. The home and port a *Delete Box* without data keeps come back only
 (its folder from the kept record, links resolved; a kept home without a readable record goes to none): *Create Box*
 for another project whose folder ends in the same
 name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant B29).
+The start compares the same way. Nor do two boxes share one chat history: *Create Box* fails for a project folder
+Claude names as another box's project folder (`/code/a-b` and `/code/a/b`), so Paseo never reads or rewinds one box's
+chats as another's (invariant B29).
 *Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's record
 names; a box whose worktrees folder alone lies in the other box's project folder is set up again without mounting it,
 and after that the other box can be set up again too. Owners change once, when the box

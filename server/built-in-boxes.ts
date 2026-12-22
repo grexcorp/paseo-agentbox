@@ -1026,7 +1026,10 @@ export class BuiltInBoxes {
    * into its record with the project folder and the worktrees folder it mounts (`claim`). Fails when the project
    * folder meets another box's, when all ports are taken or the record cannot be written.
    */
-  private async port(box: ProjectBox, found: string | null): Promise<{ port: number; worktrees: string | null } | Failed> {
+  private async port(
+    box: ProjectBox,
+    found: string | null,
+  ): Promise<{ port: number; worktrees: string | null } | Failed> {
     const { name, project } = box;
     const own = box.record;
     const full: Failed = { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };

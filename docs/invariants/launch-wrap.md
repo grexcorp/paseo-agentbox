@@ -79,7 +79,8 @@ creation marked missing) or the last write failed. Outside box mode it does neit
 A start in a worktree runs in the box only in the worktrees folder its box mounts (the record's `worktrees`, B29;
 while the box is missing or being created, the one its creation mounts, made by the start then; none when it cannot
 be made), in it or a folder below it.
-A start of a project whose box name is taken by a box made for (or being created for) another folder, from a folder
+A start of a project whose box name is taken by a box made for (or being created for) another folder (its record
+compared as *Create Box* compares it, links resolved, B29; a kept home without a readable record counts as another's), from a folder
 outside the project's folder and that worktrees folder (also with a box that mounts none), with a folder name that
 is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
