@@ -471,7 +471,7 @@ wrap (with purpose `port`, as Paseo does since getpaseo/paseo#14382), and each p
 kind in the package's code (the allocator names `portScript`, one terminal manager, two runs of a worktree command).
 It writes the allocator last, and the allocator's line carries a digest of the patch, so its sha256 stands for the
 whole patch. It fits no Paseo that runs the port script without the hook, so none before getpaseo/paseo#14382 is merged
-(`FLOOR` in `box-mode/paseo-updater.mjs` names the newest one known without it). At each start the starter checks the allocator node loads for the CLI against
+(`FLOOR` in `box-mode/paseo-updater.mjs` lies just past the newest one known without it). At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change it and the CLI's program; otherwise it prints one sentence, exits 78 and
 starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
 mode's updater it shows npm's error, and you update Paseo yourself (steps 2 and 3). With it, the button works
