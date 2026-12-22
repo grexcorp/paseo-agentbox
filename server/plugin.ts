@@ -4,7 +4,7 @@ import { REAL_CLOCK, type Clock } from "./time";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
-import type { PluginLaunchWrap, PluginServerContext } from "@getpaseo/plugin/server";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   boxActionRpc,
   boxesRpc,
@@ -43,22 +43,19 @@ import { connectionKey, makeConnection, type Connection, type Vault } from "./co
 import { runConnectionTest, type ConnectionTestDeps } from "./connection-test";
 import { CredentialStore } from "./credential-store";
 import { DataFolder, defaultDataDir } from "./data-dir";
-import { agentInstructions, instructionFacts } from "./agent-instructions";
-import { buildEnv } from "./env";
 import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { HostLock, SerialQueue } from "./host-lock";
 import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
-import { sameList, SessionManager, VaultUnavailableError, type LiveSession, type VaultApi } from "./sessions";
+import { sameList, SessionManager, VaultUnavailableError, type VaultApi } from "./sessions";
 import { UntrustedStore } from "./untrusted-store";
-import { ACCOUNT_ENV, createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
+import { createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
 import { Boxes, type ProjectFolder } from "./boxes";
-import { LaunchWrap, WRAP_CONFLICT_REASON, WrapConflictError } from "./launch-wrap";
+import { Launches } from "./launches";
 import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-checklist";
-import { OwnStarter } from "./own-starter";
 import { PaseoCli } from "./paseo-cli";
-import { PluginStoppedError, errorText, RpcError, type PaseoCalls } from "./stop";
+import { PluginStoppedError, RpcError, type PaseoCalls } from "./stop";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
@@ -276,16 +273,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
   // Box mode the plugin refuses (no box homes' folder): said once here; every box start and creation refuses with it.
   if (profile.kind === "refused") log(logLine`box mode: ${outside(profile.reason)}`);
-  // The own starter of the built-in boxes, while Podman is on the daemon's PATH; decides the wrap of every start of the
-  // launch hooks.
-  const ownStarter = new OwnStarter({
-    data,
-    daemonEnv,
-    profile,
-    boxes,
-    log,
-  });
-  const launchWrap = new LaunchWrap({ daemonEnv, log, ownStarter });
   // In box mode, Paseo's starts without a hook go through box mode's guard into the neutral box (box-mode/no-host-start):
   // its start file and the box itself come now, as early as the plugin can, and again at each upkeep tick while they are
   // not there. A start without a hook that comes before them (Paseo's model lists at the daemon's start may) is refused
@@ -294,7 +281,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const inBoxMode = profile.kind === "boxMode";
   let neutralFailed = false;
   const keepNeutral = () =>
-    void ownStarter.keepNeutral().then(
+    void launches.keepNeutral().then(
       () => {
         neutralFailed = false;
       },
@@ -303,7 +290,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         neutralFailed = true;
       },
     );
-  if (inBoxMode) keepNeutral();
   // The setup checklist (server/setup-checklist.ts): the tab's lines, the gate of each start of the launch hooks, and
   // box mode's setup from the app (docs/setup.md, "Box mode: set up from the app"), with arguments from the daemon's
   // environment and its own process only.
@@ -357,6 +343,25 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       }
     },
   });
+
+  // Every start of the three launch hooks, prepared in one order (server/launches.ts); the own starter of the built-in
+  // boxes behind it, while Podman is on the daemon's PATH.
+  const launches = new Launches({
+    data,
+    daemonEnv,
+    profile,
+    boxes,
+    log,
+    lifetime: stop,
+    checklist,
+    startLimit: (sooner) => limitOf(hookBudget, "start", sooner),
+    hookBudgetMs: hookBudget,
+    vault: { loaded: () => initialLoad, current: forLaunches, lock, manager, caFileFor },
+    workspace: resolveWorkspace,
+    projects: projectFolders,
+    claude,
+  });
+  if (inBoxMode) keepNeutral();
 
   const createApi =
     deps.createApi ??
@@ -666,98 +671,6 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return proxyCa.pathFor(s.proxyUrl);
   }
 
-  interface Granted {
-    env: Record<string, string>;
-    session: LiveSession;
-    projectId: string;
-  }
-
-  /**
-   * The variables a launch in `workspaceId` gets, or null to leave it unchanged. Throws only when
-   * the host is set to refuse launches without a session. Everything counts toward one hook
-   * budget: waiting for the first settings load and for the host lock included.
-   */
-  async function grant(
-    paseo: PaseoCalls,
-    workspaceId: string | null,
-    incoming: Record<string, string>,
-    sooner?: Deadline,
-    inBox = false,
-  ): Promise<Granted | null> {
-    if (!workspaceId) return null;
-    const limit = limitOf(hookBudget, "start", sooner);
-    let projectId: string | null = null;
-    // Set once the settings are loaded; decides what a failure does.
-    let entry: Connection | null = null;
-    try {
-      await stop.wait(initialLoad, limit, { resolve: undefined }).catch(() => undefined);
-      entry = forLaunches();
-      if (!entry) return null;
-      const work = (async () => {
-        // Past the budget the launch gives up and its lease ends with the limit, so from then on it changes no
-        // session state (see `SessionManager.acquire`); a fetch it started keeps a lease of its own.
-        const lease = await lock.shared(limit.signal(Infinity));
-        try {
-          const ws = await resolveWorkspace(paseo, workspaceId);
-          projectId = ws.projectId;
-          if (ws.untrusted) return null;
-          // Not configured: the plugin stays out of the way. The vault cannot change while the
-          // lease is held.
-          if (!forLaunches()?.vault) return null;
-          const granted = await manager.acquire(ws.projectId, ws.projectName, lease);
-          if (!granted) return null;
-          // From here on, one connection: the one the session goes with.
-          const { session, connection: used } = granted;
-          const settings = used.settings;
-          if (!settings.proxyUrl || proxyUrlProblem(settings.proxyUrl)) {
-            throw new VaultUnavailableError(logLine`Set a valid proxy URL in the Agent Vault settings`);
-          }
-          const caFile = await caFileFor(settings);
-          return { session, projectId: ws.projectId, settings, caFile };
-        } finally {
-          lease.release();
-        }
-      })();
-      const result = await stop.wait(
-        work,
-        limit,
-        timeout(logLine`Agent Vault did not answer within ${outside(Math.round(hookBudget / 1000))} s`),
-      );
-      if (!result) return null;
-      const built = buildEnv(
-        {
-          proxyUrl: result.settings.proxyUrl,
-          token: result.session.token,
-          caFile: result.caFile,
-          gitUrls: result.settings.gitUrls,
-          generalProxy: result.settings.generalProxy,
-          hostKeys: result.session.hostKeys,
-        },
-        incoming,
-        // In a built-in box the command does not inherit the daemon's variables: nothing to build on.
-        inBox ? {} : daemonEnv,
-      );
-      if (built.warning) manager.recordError(result.projectId, built.warning);
-      return { env: built.env, session: result.session, projectId: result.projectId };
-    } catch (error) {
-      if (projectId) manager.recordError(projectId, errorText(error));
-      log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
-      if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agentbox: ${errorText(error)}`);
-      return null;
-    } finally {
-      limit.release();
-    }
-  }
-
-  /**
-   * One start of a launch hook under its start budget (`hookBudget`, within the hook's `deadline`), taken before
-   * anything waits, so the setup check and the session both count toward it; released when the start ends.
-   */
-  function withStartLimit<T>(deadline: Deadline, start: (limit: Deadline) => Promise<T>): Promise<T> {
-    const limit = limitOf(hookBudget, "start", deadline);
-    return start(limit).finally(() => limit.release());
-  }
-
   /** A start that comes once the stop has begun is refused, so none runs unwrapped. */
   const closedWhenStopped = () => true;
 
@@ -766,147 +679,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return (await paseo.projects.list()).projects.map((p) => ({ id: p.projectId, rootPath: p.projectRootPath }));
   }
 
-  /**
-   * The workspace's Paseo project with its folder, for a start in a built-in box: null without a workspace, for one
-   * Paseo does not know, and for a project Paseo does not list.
-   */
-  async function projectOf(paseo: PaseoCalls, workspaceId: string | null): Promise<ProjectFolder | null> {
-    if (!workspaceId) return null;
-    let projectId: string;
-    try {
-      projectId = (await resolveWorkspace(paseo, workspaceId)).projectId;
-    } catch (error) {
-      if (error instanceof VaultUnavailableError) return null;
-      throw error;
-    }
-    return (await projectFolders(paseo)).find((p) => p.id === projectId) ?? null;
-  }
-
-  /**
-   * The wrap of one start of `hook` in built-in mode (`LaunchWrap.wraps`), as a function of
-   * the start's final variables; the check and the preparation held to the hook's own bound (`deadline`). `grant` then
-   * ends by the same bound, so the wrap and the session together stay within it. Called only then, so otherwise a
-   * start awaits nothing more than before (the hook budget starts as it did).
-   */
-  async function wrapOf(
-    hook: string,
-    deadline: Deadline,
-    paseo: PaseoCalls,
-    request: { workspaceId: string | null; cwd: string; wrap?: PluginLaunchWrap | undefined },
-  ) {
-    try {
-      return await launchWrap.wrapFor(
-        hook,
-        (work) =>
-          stop.wait(work, deadline, {
-            reject: () => new VaultUnavailableError(logLine`the check did not end in time`),
-          }),
-        request.wrap,
-        {
-          cwd: request.cwd,
-          project: () => projectOf(paseo, request.workspaceId),
-          projects: () => projectFolders(paseo),
-        },
-      );
-    } catch (error) {
-      if (error instanceof WrapConflictError && request.workspaceId)
-        await recordConflict(paseo, request.workspaceId, deadline);
-      throw error;
-    }
-  }
-
-  /**
-   * Notes another plugin's wrap as the last problem of the workspace's project, so the tab shows it under the
-   * project's row; within the hook's bound, and without a project known in time nothing is noted.
-   */
-  async function recordConflict(paseo: PaseoCalls, workspaceId: string, deadline: Deadline) {
-    const ws = await stop
-      .wait(resolveWorkspace(paseo, workspaceId), deadline, { resolve: null })
-      .catch((error: unknown) => {
-        log(logLine`could not note the wrap conflict for workspace ${outside(workspaceId)}: ${failure(error)}`);
-        return null;
-      });
-    if (ws) manager.recordError(ws.projectId, WRAP_CONFLICT_REASON);
-  }
-
+  // The three launch hooks: each start prepared in one order by `launches` (server/launches.ts).
   host.addHook(
     "agent.open.before",
-    async ({ request }, { paseo, deadline }) =>
-      withStartLimit(deadline, async (limit) => {
-        // Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens.
-        await checklist.gate("agent.open.before", limit, paseo);
-        const wraps = launchWrap.wraps();
-        const wrap = wraps ? await wrapOf("agent.open.before", deadline, paseo, request) : undefined;
-        // The wrap of the final variables (built-in mode passes their names); a refusal there opens nothing either.
-        const wrapped = (env: Record<string, string>) => (wrap ? { wrap: wrap(env) } : {});
-        if (request.purpose === "history") return wrap ? { ...request, ...wrapped(request.env) } : undefined;
-        // The Claude account and the session are decided side by side; neither waits for the other.
-        const [account, granted] = await Promise.all([
-          claude.accountForOpen(paseo, request).catch((error: unknown) => {
-            log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
-            return null;
-          }),
-          grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox),
-        ]);
-        if (granted) manager.trackAgent(granted.projectId, request.agentId, granted.session.id);
-        else manager.untrackAgent(request.agentId);
-        // Behind the wrap the agent gets the instructions for its box, when its provider applies appended texts; Paseo
-        // before 0.21 sends no capabilities and has no wrap.
-        const instructions =
-          wrap && request.capabilities?.appendSystemPrompt === true
-            ? {
-                appendSystemPrompt: [
-                  ...(request.appendSystemPrompt ?? []),
-                  agentInstructions(
-                    instructionFacts(granted?.env ?? null, granted?.session.services ?? [], { port: null }),
-                  ),
-                ],
-              }
-            : {};
-        if (!granted && !account) return wrap ? { ...request, ...wrapped(request.env), ...instructions } : undefined;
-        const env = { ...(granted?.env ?? request.env), ...(account ? { [ACCOUNT_ENV]: account } : {}) };
-        try {
-          return { ...request, env, ...wrapped(env), ...instructions };
-        } catch (error) {
-          // Nothing opens: the agent holds no session.
-          manager.untrackAgent(request.agentId);
-          throw error;
-        }
-      }),
+    ({ request }, { paseo, deadline }) => launches.prepare("agent.open.before", request, paseo, deadline),
     { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS), closedWhenStopped },
   );
-  // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go
-  // on before the next agent hook.
   host.addHook(
     "terminal.create.before",
-    async ({ request }, { paseo, deadline }) =>
-      withStartLimit(deadline, async (limit) => {
-        claude.seen(paseo);
-        // A terminal without a command too: Paseo starts the daemon's shell behind the wrap.
-        await checklist.gate("terminal.create.before", limit, paseo);
-        const wraps = launchWrap.wraps();
-        const wrap = wraps ? await wrapOf("terminal.create.before", deadline, paseo, request) : undefined;
-        const granted = await grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox);
-        if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
-        const wrapped = wrap ? { wrap: wrap(granted.env) } : {};
-        manager.trackTerminal(granted.projectId, granted.session.id);
-        return { ...request, env: granted.env, ...wrapped };
-      }),
+    ({ request }, { paseo, deadline }) => launches.prepare("terminal.create.before", request, paseo, deadline),
     { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget, closedWhenStopped },
   );
   host.addHook(
     "command.run.before",
-    async ({ request }, { paseo, deadline }) =>
-      withStartLimit(deadline, async (limit) => {
-        claude.seen(paseo);
-        // A worktree's setup and teardown from `paseo.json`: Paseo starts the command's shell behind the wrap.
-        await checklist.gate("command.run.before", limit, paseo);
-        const wraps = launchWrap.wraps();
-        const wrap = wraps ? await wrapOf("command.run.before", deadline, paseo, request) : undefined;
-        const granted = await grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox);
-        if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
-        return { ...request, env: granted.env, ...(wrap ? { wrap: wrap(granted.env) } : {}) };
-      }),
+    ({ request }, { paseo, deadline }) => launches.prepare("command.run.before", request, paseo, deadline),
     { budgetMs: LAUNCH_SHARE_MS, boundMs: hookBudget, closedWhenStopped },
   );
   host.addHook(

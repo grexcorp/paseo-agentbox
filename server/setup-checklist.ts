@@ -27,7 +27,7 @@ import { RpcError, type PaseoCalls } from "./stop";
  * three ways in: `lines` for the tab, `gate` for each start of the launch hooks (`server/launches.ts`), and
  * `setUpBoxMode` for the box mode line's button, which applies the line's own offer rule. The readers
  * (`server/setup-facts.ts`, `server/box-mode-setup.ts`) and the judges below sit behind it; no other server module
- * imports them (lint rule `invariant/launch-steps`, docs/invariants/launch-wrap.md, LW6).
+ * imports them (lint rule `invariant/setup-readers`, invariant LW6).
  *
  * Each judge is a small pure function from facts read on the host to a light and one fixed sentence; `setupLines` puts
  * them together and says which red closes every start. Which red closes: "Paseo can wrap", Podman and the image
@@ -208,7 +208,7 @@ function judgeAgentTools(config: AgentToolsConfig | null, providers: readonly Pr
   const off = new Set(config.providersOff);
   const on = providers.filter((p) => p.enabled && !off.has(p.id));
   if (on.length === 0) return green("agentToolsOff");
-  // Only providers still loading: Paseo may yet find them not installed, so the start waits for it (`setupGate`).
+  // Only providers still loading: Paseo may yet find them not installed, so the start waits for it (`SetupChecklist.gate`).
   return on.every((p) => p.loading) ? red("agentToolsLoading") : red("agentToolsOn");
 }
 

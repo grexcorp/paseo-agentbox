@@ -5,7 +5,7 @@ Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/g
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
-`server/box-mode-setup.ts`, `server/host-profile.ts`
+`server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -621,7 +621,8 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
 
 The setup checklist's line *Box mode* offers *Set Up Box Mode…* only outside box mode, with every kernel feature box
 mode needs and every value its setup needs there, and the daemon starts the setup only while the line offers it, by the
-same rule read anew. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
+same rule read anew (`SetupChecklist.setUpBoxMode` in `server/setup-checklist.ts` applies it). A data root or box homes'
+folder a box cannot mount (`mountable`) counts as missing. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
 `systemd-run --user` in the fixed unit `agentbox-box-mode-setup.service`; every argument comes from the daemon's
 environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
 unit's main process is the daemon, or above it with only the daemon's own program between them), never from the
@@ -640,8 +641,8 @@ yellow, each naming it, and neither closes a start.
   offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
   cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", "the daemon's unit
   runs it only when its main process is the daemon or above it through the daemon's own program alone", "seam 1: the
-  button passes --provider claude and --provider codex, none of Paseo's other providers" in
-  `test/box-mode-from-app.test.ts`
+  button passes --provider claude and --provider codex, none of Paseo's other providers", "B111: a data root or box
+  homes' folder a box cannot mount is missing as such, never in the plan" in `test/box-mode-from-app.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
   yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
 - "box mode: a line that offers the setup names the unit it stops; no other line does, nor the report" in

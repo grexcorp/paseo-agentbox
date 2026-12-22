@@ -175,7 +175,7 @@ the profile does not hold. It stays as measured; CI checks it on x86_64.
 ## The own starter
 
 In built-in mode the plugin puts its own starter in front of every start of the three launch hooks
-(`server/launch-wrap.ts`, invariant LW3) and fails closed (invariant LW2); no setting names a program, a path or an
+(`server/launches.ts`, invariant LW3) and fails closed (invariant LW2); no setting names a program, a path or an
 argument, so a connected app cannot pick what every start runs behind. The own starter belongs to the daemon's user,
 as the plugin does, so whoever runs as that user (the daemon, this plugin, a program that broke out of a box onto the
 host) could swap it: the tab shows the Stage 1 boundary (invariant LW4). The plugin is not the only guard: without

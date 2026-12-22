@@ -18,7 +18,9 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
-import { LaunchWrap, WRAP_CONFLICT, WRAP_CONFLICT_REASON } from "../server/launch-wrap";
+import { Launches, WRAP_CONFLICT, WRAP_CONFLICT_REASON, type LaunchesOptions } from "../server/launches";
+import { Lifetime } from "../server/lifetime";
+import { hostProfile } from "../server/host-profile";
 import { boxesRpc, setupRpc } from "../shared/rpc";
 import { createHarness, openRequest as harnessOpenRequest, boundChecked, builtInEnv, until } from "./harness";
 import { listenerStatusRpc } from "../shared/switchboard/rpc";
@@ -188,14 +190,29 @@ test("LW2: the setup checklist refuses every start while a provider behind the w
 });
 
 test("LW2: a check that does not end within the hook's bound refuses the start", async () => {
+  // The start module alone: the setup checklist lets the start through, and the hook's bound has already passed when
+  // built-in mode is read. Nothing past that check is reached, so the rest of the plugin is not there.
   const logs: string[] = [];
-  const hanging = new LaunchWrap({
+  const lifetime = new Lifetime();
+  const unreached = new Proxy({}, { get: () => assert.fail("not reached") }) as never;
+  const options: LaunchesOptions = {
+    data: unreached,
     daemonEnv: BUILT_IN_ENV,
-    log: (l) => logs.push(l),
-    ownStarter: { prepare: () => Promise.reject(new Error("never asked")) },
-  });
+    profile: hostProfile(BUILT_IN_ENV),
+    boxes: unreached,
+    log: (line) => logs.push(line),
+    lifetime,
+    checklist: { gate: () => Promise.resolve() },
+    startLimit: () => lifetime.deadline(Infinity),
+    hookBudgetMs: 10_000,
+    vault: unreached,
+    workspace: () => assert.fail("not reached"),
+    projects: () => assert.fail("not reached"),
+    claude: { seen: () => undefined, accountForOpen: () => assert.fail("not reached") },
+  };
+  const passed = lifetime.deadline(0);
   await assert.rejects(
-    hanging.wrapFor("terminal.create.before", () => Promise.reject(new Error("late"))),
+    new Launches(options).prepare("terminal.create.before", terminal() as never, {} as never, passed),
     (error: Error) => error.message === BUILT_IN_REFUSED.failed,
   );
   assert.deepEqual(logs, ["terminal.create.before: nothing starts in a built-in box: the check could not run"]);
