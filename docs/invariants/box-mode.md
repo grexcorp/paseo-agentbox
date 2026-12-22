@@ -275,14 +275,15 @@ node loads for the CLI and its server (`box-mode/paseo-packages.mjs`: `@getpaseo
 the CLI's code, `@getpaseo/plugin` resolved from the server, and every package they name in `package.json`, and so on,
 each where node finds it, with no list by hand; the packages a package holds in a `node_modules` folder count each as
 its own) is root's or the host user's and closed to group and others, so is each `node_modules` folder node looks in for
-a name (also when sticky), and so is each folder where node looks for a `node_modules` folder that is missing (also
-when sticky: others could add one there), every folder above them is root's or the host user's and closed to group and
-others unless sticky, and nothing in the packages is a link or other than a file or folder; and so are the folder of the
-`paseo` it is given (it goes on the daemon's `PATH`, closed to them even when sticky) and every folder above it.
-Otherwise, and when it finds no `@getpaseo/server`, no `@getpaseo/plugin` or no allocator for the `paseo` it is given,
-or cannot read the packages whole, it prints one sentence, exits 78 and starts nothing (podman is not called).
-`setup.sh on` checks the packages the same way. The patch writes nothing unless all its anchors fit and the allocator is
-the only file of the package's code (`dist`, without types and the app's web bundle) that names `portScript`.
+a name (also when sticky), and so is each folder where node looks for a `node_modules` folder that is missing (also when
+sticky: others could add one there; a link that leads nowhere there is refused), every folder above them is root's or
+the host user's and closed to group and others unless sticky, and nothing in the packages is a link or other than a file
+or folder; and so are the folder of the `paseo` it is given (it goes on the daemon's `PATH`, closed to them even when
+sticky) and every folder above it. Otherwise, and when it finds no `@getpaseo/server`, no `@getpaseo/plugin` or no
+allocator for the `paseo` it is given, or cannot read the packages whole, it prints one sentence, exits 78 and starts
+nothing (podman is not called). `setup.sh on` checks the packages the same way. The patch writes nothing unless all its
+anchors fit and the allocator is the only file of the package's code (`dist`, without types and the app's web bundle)
+that names `portScript`.
 
 **Test:**
 
@@ -299,11 +300,13 @@ the only file of the package's code (`dist`, without types and the app's web bun
   @getpaseo/protocol's node_modules, a chunk of the CLI, the CLI's package.json), "starter: a sticky node_modules folder
   above Paseo's packages others may write refuses the start, as others could add a package node loads there, nothing
   started", "starter: a sticky folder others may write where node looks for a missing node_modules folder refuses the
-  start, as others could add one there, nothing started", "starter: a link in Paseo's
-  server or plugin package refuses the start, wherever it leads, nothing started", "starter: a folder of Paseo's server
-  the host user cannot read refuses the start, nothing started", "starter: a sticky folder in Paseo's server or plugin
-  package others may write refuses the start, as others could add a module there, nothing started", "starter: a Paseo
-  whose server finds no @getpaseo/plugin refuses the start, nothing started" in `test/box-mode-starter.test.ts`
+  start, as others could add one there, nothing started", "starter: a link that leads nowhere where node looks for a
+  node_modules folder or a package refuses the start, as others could make where it leads, nothing started", "starter: a
+  link in Paseo's server or plugin package refuses the start, wherever it leads, nothing started", "starter: a folder of
+  Paseo's server the host user cannot read refuses the start, nothing started", "starter: a sticky folder in Paseo's
+  server or plugin package others may write refuses the start, as others could add a module there, nothing started",
+  "starter: a Paseo whose server finds no @getpaseo/plugin refuses the start, nothing started" in
+  `test/box-mode-starter.test.ts`
 - "setup: a file of Paseo's server the patch neither changes nor reads that others may write refuses with its
   sentence, nothing changed", "setup: a file of @getpaseo/plugin others may write refuses with its sentence, nothing
   changed", "setup: a link in Paseo's server package refuses with its sentence, nothing changed", "setup: a file of

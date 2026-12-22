@@ -515,6 +515,29 @@ test("starter: a sticky folder others may write where node looks for a missing n
   assert.equal(r.podmanCalled, false);
 });
 
+test("starter: a link that leads nowhere where node looks for a node_modules folder or a package refuses the start, as others could make where it leads, nothing started", () => {
+  for (const [at, name] of [
+    [".", "node_modules"],
+    ["lib/node_modules/@getpaseo/cli", "node_modules"],
+    ["lib/node_modules", "bufferutil"],
+  ] as const) {
+    const r = start(GOOD, A_SOCKET, (dir) => {
+      const paseo = paseoInstall(dir);
+      symlinkSync(join(dir, "gone"), join(dir, at, name));
+      return paseo;
+    });
+    assert.equal(r.status, REFUSED, `${at}/${name}`);
+    assert.match(
+      r.stderr,
+      new RegExp(
+        `^Box mode: \\S+/${name} of the Paseo at \\S+ is no file or folder \\(a link or another kind\\); nothing was started\\.$`,
+        "m",
+      ),
+    );
+    assert.equal(r.podmanCalled, false);
+  }
+});
+
 test("starter: a link in Paseo's server or plugin package refuses the start, wherever it leads, nothing started", () => {
   for (const at of ["server/dist/server/utils/extra.js", "server/node_modules/@getpaseo/plugin/dist/extra.js"]) {
     const r = start(GOOD, A_SOCKET, (dir) => {

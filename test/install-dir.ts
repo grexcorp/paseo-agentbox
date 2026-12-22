@@ -16,15 +16,23 @@ export function installsFolder(): string {
   return folder;
 }
 
+/** The folders installDir made in this process, removed when it ends. */
+const made: string[] = [];
+
 /**
  * A new folder for a test's install, its name starting with `prefix`, in installsFolder(); removed when the test
  * process ends, also after a red test, with the rights of a folder in it the test closed given back first.
  */
 export function installDir(prefix: string): string {
   const dir = mkdtempSync(join(installsFolder(), prefix));
-  process.on("exit", () => {
-    spawnSync("chmod", ["-R", "u+rwx", dir]);
-    rmSync(dir, { recursive: true, force: true });
-  });
+  if (made.length === 0) {
+    process.on("exit", () => {
+      for (const each of made) {
+        spawnSync("chmod", ["-R", "u+rwx", each]);
+        rmSync(each, { recursive: true, force: true });
+      }
+    });
+  }
+  made.push(dir);
   return dir;
 }
