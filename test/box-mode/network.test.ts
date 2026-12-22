@@ -152,8 +152,9 @@ function boxModeSockets(): string[] {
 
 /** Makes the box as `BuiltInBoxes` does in box mode, over the daemon's Podman socket. */
 async function makeBox(daemon: BoxDaemon): Promise<void> {
-  const project = join(daemon.projects, NAME);
-  const home = join(daemon.boxHomes, NAME);
+  // In the test's own folder: the daemon's data roots already belong to the boxes' uid, which the host user may not write.
+  const project = join(daemon.base, NAME);
+  const home = join(daemon.base, "b105-home");
   const data = join(daemon.base, "b105-data");
   for (const dir of [project, home, data]) mkdirSync(dir);
   const seccomp = await writeSeccompProfile(new DataFolder(data, { land: (write) => write() }));
