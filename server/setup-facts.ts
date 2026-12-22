@@ -6,6 +6,7 @@ import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
 import type { AgentToolsConfig, ProviderFact, SetupFacts, StartFacts } from "./setup-checklist";
 import { SharedRead } from "./shared-read";
 import type { PaseoCalls } from "./stop";
+import { logLine, type LogText } from "./log-text";
 
 /*
  * The setup checklist's readers (S5, "Setup checklist"): they fill `SetupFacts` from the host, Paseo and the plugin's
@@ -88,6 +89,8 @@ export interface SetupReaderOptions {
   boxModeOn: () => Promise<StartFacts["boxMode"]>;
   /** Whether the lines of Podman and the image close starts (the checklist's judges), so the read is not kept. */
   hostCloses: (facts: HostFacts) => boolean;
+  /** The daemon log: a program the program check refused is named there with its path, as its line says. */
+  log: (line: LogText) => void;
 }
 
 export type HostFacts = Pick<SetupFacts, "podman" | "image">;
@@ -155,11 +158,22 @@ export class SetupReader {
 
   private async podmanInfo() {
     const result = await this.options.command.podman(PODMAN_INFO_ARGV, PODMAN_INFO_LIMITS).catch(() => null);
+    if (result?.ok === false && result.kind === "refused") {
+      this.options.log(logLine`setup check: podman info: ${result.reason}`);
+      return "refused" as const;
+    }
     return result?.ok && result.code === 0 ? podmanInfo(result.stdout) : null;
   }
 
   private async git(): Promise<SetupFacts["git"]> {
-    const set = (answer: { value: string | null } | null) => (answer === null ? null : !!answer.value);
+    const set = (answer: { value: string | null } | { refused: LogText } | null) => {
+      if (answer === null) return null;
+      if ("refused" in answer) {
+        this.options.log(logLine`setup check: git config: ${answer.refused}`);
+        return "refused" as const;
+      }
+      return !!answer.value;
+    };
     const [name, email] = await Promise.all([
       this.options.command.gitGlobal("user.name").catch(() => null),
       this.options.command.gitGlobal("user.email").catch(() => null),
