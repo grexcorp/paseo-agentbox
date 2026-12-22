@@ -19,7 +19,10 @@ export interface CatalogSnapshot {
 export function failureOf(error: unknown): CatalogFailure {
   if (!(error instanceof InfisicalError)) return { kind: "other", status: null };
   const status = error.status;
+  // No answer at all: not reachable, or no answer in time.
   if (status === null) return { kind: "unreachable", status };
+  // An answer that refused nothing, such as one without an access token.
+  if (status < 400) return { kind: "other", status };
   if (error.code === "ServiceNotGranted") return { kind: "not-granted", status };
   if (status === 401 || status === 403) return { kind: "denied", status };
   if (status >= 500) return { kind: "unavailable", status };

@@ -1181,6 +1181,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "sessionTtlProblem",
       "setAssignment",
       "setDefaultServices",
+      "testedSettings",
     ],
     "shared/setup-checklist.ts": [
       "BOX_MODE_OFFERED",

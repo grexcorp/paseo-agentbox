@@ -41,6 +41,11 @@ test("F19: a failed read of the service list keeps the kind of the failure besid
     },
   );
   assert.deepEqual(await failureAfter(new Error("boom")), { kind: "other", status: null });
+  // An answer that is no refusal (200 without an access token) is no refusal of the service list.
+  assert.deepEqual(await failureAfter(new InfisicalError("Infisical answered without an access token", 200, null)), {
+    kind: "other",
+    status: 200,
+  });
 
   let fail = true;
   const catalog = new Catalog(() =>

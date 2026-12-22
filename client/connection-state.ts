@@ -36,7 +36,7 @@ export function catalogTrouble(failure: NonNullable<CatalogResult["failure"]>): 
   const status = failure.status === null ? "" : ` (${failure.status})`;
   switch (failure.kind) {
     case "unreachable":
-      return "Infisical cannot be reached. Check the Infisical URL and this host's network.";
+      return "Infisical cannot be reached or did not answer in time. Check the Infisical URL and this host's network, then Try Again.";
     case "unavailable":
       return `Infisical is not reachable${status}. Try Again in a moment.`;
     case "denied":
@@ -46,7 +46,7 @@ export function catalogTrouble(failure: NonNullable<CatalogResult["failure"]>): 
     case "refused":
       return `Infisical refused the service list${status}. Check the Agent Vault project ID.`;
     case "other":
-      return "The service list could not be read. Try Again in a moment.";
+      return "The service list could not be read. Details says why.";
   }
 }
 

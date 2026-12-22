@@ -145,7 +145,17 @@ test("F19: a failed read of the service list says one plain sentence per kind of
     [
       { kind: "unreachable", status: null },
       "Infisical is not reachable at http://192.0.2.10 (ECONNREFUSED)",
-      /^Infisical cannot be reached\./,
+      /^Infisical cannot be reached or did not answer in time\./,
+    ],
+    [
+      { kind: "refused", status: 404 },
+      "Infisical refused GET /api/v1/agent-vault/services (HTTP 404)",
+      /^Infisical refused the service list \(404\)\. Check the Agent Vault project ID\./,
+    ],
+    [
+      { kind: "other", status: null },
+      "Cannot read the client secret file",
+      /^The service list could not be read\. Details says why\./,
     ],
   ];
   for (const [failure, raw, sentence] of cases) {
@@ -155,6 +165,9 @@ test("F19: a failed read of the service list says one plain sentence per kind of
     assert.ok(!head.hint.includes("/api/"), head.hint);
     assert.equal(head.detail, raw);
     assert.equal(catalogTrouble(failure), head.hint);
+    // Try Again is named only where a later read can work.
+    if (["other", "denied", "refused", "not-granted"].includes(failure.kind))
+      assert.doesNotMatch(head.hint, /Try Again/);
   }
 });
 

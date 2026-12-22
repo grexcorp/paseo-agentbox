@@ -8,7 +8,7 @@ import { CATALOG_KEY } from "./keys";
 import { messageOf } from "../shared/one-line";
 import { testPassed, testView } from "./connection-state";
 import { useVaultSettings } from "./settings-store";
-import type { Settings } from "../shared/settings";
+import { testedSettings, type Settings } from "../shared/settings";
 import { LearnMore, Prose, StatusPill } from "./visuals";
 
 const TEST_KEY = ["agentbox", "connection-test"];
@@ -22,7 +22,7 @@ export function useConnectionTest() {
   const invoke = useRpc(testConnectionRpc);
   const settings = useVaultSettings();
   const values = settings.status === "ready" ? ((settings.values as Settings | undefined) ?? null) : null;
-  // The saved settings as of the last render, for a test the plugin could not answer; an answer names them itself.
+  // The saved settings as of the last render, for a test the plugin could not answer.
   const latest = useRef(values);
   useEffect(() => {
     latest.current = values;
@@ -37,6 +37,9 @@ export function useConnectionTest() {
   });
 
   const run = useCallback(async (): Promise<ConnectionTestResult | null> => {
+    // The settings as the test starts: a test the plugin could not answer holds for these, as an answer names its own.
+    const at = latest.current;
+    if (at === null) return null;
     setRunning(true);
     try {
       const result = await invoke({});
@@ -48,7 +51,7 @@ export function useConnectionTest() {
         ok: false,
         ranAt: new Date().toISOString(),
         steps: [{ id: "run", label: "Test", status: "failed", detail: messageOf(error) }],
-        ranWith: { ...latest.current },
+        ranWith: testedSettings(at),
       };
       queryClient.setQueryData(TEST_KEY, failed);
       return failed;
