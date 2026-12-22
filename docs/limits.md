@@ -114,8 +114,8 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   the folder's owner ("dubious ownership") does not stop it either: Paseo sets `GIT_DIR` itself for some calls, and
   with `GIT_DIR` set Git skips that check. In box mode the plugin's git wrapper runs that Git in a Landlock sandbox
   (docs/security.md, "Box mode: Paseo's own Git").
-- `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts; up to
-  Paseo 0.22.2 without a hook, since getpaseo/paseo#14382 through `command.run.before` with purpose `port`, which also
+- `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts; in older
+  Paseo without a hook, since getpaseo/paseo#14382 through `command.run.before` with purpose `port`, which also
   reaches `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool
   `start_workspace_script`; creating a worktree or starting the daemon starts none. Box mode runs a Paseo patched so
   that a `portScript`, a terminal and a `worktree.setup` or `worktree.teardown` command run only behind a plugin's
@@ -170,9 +170,9 @@ and the git wrapper allows no transport (docs/security.md, "Box mode: Paseo's ow
 Paseo's update button works in box mode only through box mode's updater (docs/setup.md, "Box mode: Paseo's update
 button"); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:
 
-- It updates only to `latest` or a release `x.y.z` that the registry names, never below Paseo 0.22.3-nightly.20261222.1
-  (no older one sends the port script through `command.run.before`, so the box-mode patch fits none of them; `FLOOR`
-  in `box-mode/paseo-updater.mjs`) and never below the installed version. A nightly only
+- It updates only to `latest` or a release `x.y.z` that the registry names, never below `FLOOR` in `box-mode/paseo-updater.mjs`
+  (a lower bound: no older Paseo sends the port script through `command.run.before`, so the box-mode patch fits none of
+  them) and never below the installed version. A nightly only
   with `--allow-nightly` in the unit; Paseo's button asks for `latest`, so a nightly installed by hand refuses the
   button's update as a downgrade.
 - It refuses a version the patch does not fit or whose patched port allocator is not in

@@ -25,7 +25,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   built-in plugins on the host without a box, and an ACP provider could read and write any file of the daemon. A host
   set up before: run `setup.sh off`, then `setup.sh on` (invariant BM33).
 - Box mode needs a Paseo that runs the port script of `worktree.servicePorts` through the plugins' `command.run.before`
-  with purpose `port` (getpaseo/paseo#14382); 0.22.2 and older do not fit box mode's patch, so its setup, starter and
+  with purpose `port` (getpaseo/paseo#14382); a Paseo without it does not fit box mode's patch, so its setup, starter and
   updater refuse them. The patch no longer rewrites how Paseo runs the port script; it only refuses one without a
   plugin's wrap. Agentbox gives such a port script the same box and session as a worktree's setup, and refuses a
   `command.run.before` whose purpose it does not know. A host set up before: once Paseo has the hook, run

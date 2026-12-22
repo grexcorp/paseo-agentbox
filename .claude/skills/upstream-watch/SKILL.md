@@ -159,7 +159,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   getpaseo/paseo#14382 does) and then behind the wrap (`PORT_SCRIPT`, which the patch reads but does not change), on
   `session/workspace-scripts/workspace-scripts-service.ts` asking the hook with purpose `port`, on the anchor in
   `bootstrap.ts`, and on `applyLaunchWrap` (`utils/launch-wrap.ts`) putting the wrap first, which it reads but does not
-  change. A Paseo without that run (0.22.2 and older) is a misfit. A new place that runs a port script, a changed anchor
+  change. A Paseo without that run is a misfit (which versions: `FLOOR` in `box-mode/paseo-updater.mjs`). A new place that runs a port script, a changed anchor
   (`node box-mode/apply-patch.mjs --check <@getpaseo/server>` reports it), or a changed allocator (a new sha256 for
   `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
   removable. The same patch relies on `withTerminalCreateHook` (`terminal/terminal-create-hook.ts`) being the one way a

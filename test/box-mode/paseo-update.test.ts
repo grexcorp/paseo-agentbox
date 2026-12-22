@@ -28,6 +28,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { NS_UID_OF_BOX_USER, sh, startBoxDaemon, type BoxDaemon } from "./daemon";
 import { until } from "../harness";
+import { FLOOR } from "../../box-mode/paseo-updater.mjs";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** The Paseo installed first, and the one the stand-in registry names as `latest`; both patch to a listed allocator. */
@@ -252,7 +253,7 @@ test("box mode update: the updater takes nothing but a version from the boxes' u
       "install 0.22.2-nightly.20261219.1",
       "Paseo 0.22.2-nightly.20261219.1 is a nightly, which this updater does not take",
     ],
-    ["install 0.18.0", "Paseo 0.18.0 is older than 0.19.0, the oldest box mode fits"],
+    ["install 0.18.0", `Paseo 0.18.0 is older than ${FLOOR}, the oldest box mode fits`],
     ["install 0.21.0", `Paseo 0.21.0 is older than the installed ${FROM}, no downgrade`],
     ["install 99.0.0", "the registry names no Paseo 99.0.0 ("],
     [`install ${"9".repeat(200)}`, "a request is longer than 64 bytes"],
