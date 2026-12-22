@@ -884,9 +884,11 @@ and IPv6). Run again, it loads the rule again; for another user it replaces the 
 (as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
 back. Box mode's setup names the command at its end while the guard is off, and the line *Box mode* of the
 [setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user
-than the one whose namespace the daemon runs in. That closes the starts through Paseo's launch hooks; what Paseo starts
-without them (its model and command lists, version checks) still runs in the neutral box `none`, behind box mode's
-guard before Claude's and Codex's command, and without the network guard that box reaches the host's addresses too.
+than the one whose namespace the daemon runs in. What Paseo starts without its launch hooks (its model and command
+lists, version checks, an ACP probe), which runs in the neutral box `none` behind box mode's guard before Claude's and
+Codex's command, is closed too until then: the plugin's starter asks the same check first and ends with "Agentbox: box
+mode's network guard is off, set up for another user, or could not be read, so nothing starts without the plugin's
+hook.", naming the command above.
 
 **What it costs**: [Limits](limits.md#box-mode-what-the-network-guard-costs). In short, the rule matches your user's
 processes, so your own programs reach this host only over loopback, and boxes reach no service on this host's own LAN

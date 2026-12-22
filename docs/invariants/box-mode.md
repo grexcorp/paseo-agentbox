@@ -227,7 +227,8 @@ ACP probes) in the neutral box `none`, which holds no project folder, through th
 in box mode (`NEUTRAL_START_FILE`); without that file it starts nothing. Box mode's setup writes the file and the own
 starter first, before the daemon's first start, with the plugin's own text (`neutralStartFiles`, built by
 `box-mode/neutral-start.sh`), so Paseo's first model list finds it; until `none` exists, a start through it waits for
-the plugin's creation of `none` or ends with the own starter's sentence, and never runs on the host. The plugin writes
+the plugin's creation of `none` or ends with the own starter's sentence, and never runs on the host. Without box mode's
+network guard for the host user such a start runs nowhere (BM36). The plugin writes
 the file again and creates `none` at its start in box mode. Behind the hook the own starter takes the guard off, so the
 provider runs in the project's box.
 
@@ -834,7 +835,12 @@ interface that is down), the box's gateway or its name servers connects, nor one
 on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
 outside, and the host user's own `paseo` still reaches the daemon. docs/security.md, "Box mode: the boundary between
 daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
-where the setup checklist reads them, and refuses without root. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
+where the setup checklist reads them, and refuses without root. While the guard is off, set up for another user than
+the one whose namespace the daemon runs in, or cannot be read, every start is closed: those through Paseo's launch
+hooks by the setup checklist's line *Box mode*, and those without them (box mode's guard `no-host-start` and the
+neutral start file) by the own starter, which asks the same one check (`netGuardRuns` in
+`server/net-guard-reader.mjs`, whose text the starter holds as it is) before anything else, ends 78 with one sentence
+naming the guard and its command, and starts nothing. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
 the fixed reason naming pasta and its least release, and the start waiting for the box with the same in one sentence.
 
 **Test:**
@@ -855,4 +861,8 @@ the fixed reason naming pasta and its least release, and the start waiting for t
 - "B105: a box run that pasta refuses as too old ends the job failed with the fixed reason naming pasta and its least
   release, and the creation mark says so to the starters" in `test/built-in-boxes.test.ts`; "B105: a creation that
   pasta refused as too old refuses the start with the sentence naming pasta and its least release" in
+  `test/own-starter.test.ts`
+- "B129: a start without the hook in box mode runs only while the network guard covers the host user: missing, for
+  another uid or unreadable, it starts nothing" and "B129: the own starter holds server/net-guard-reader.mjs as it is:
+  NET_GUARD_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again" in
   `test/own-starter.test.ts`
