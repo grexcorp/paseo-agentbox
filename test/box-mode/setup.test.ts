@@ -6,7 +6,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { defaultDataDir } from "../../server/data-dir";
@@ -182,8 +182,26 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
   // daemon's, and it ends with the old unit, with every terminal of the old daemon.
   const workers = await oldUnitWorkers(host);
 
+  // B157: the home of a built-in box made outside box mode, closed and the box's user's as Create Box makes it, and a
+  // rest of an earlier copy with files of that user: neither keeps on from copying PASEO_HOME.
+  const boxHome = join(defaultDataDir({ PASEO_HOME: paseoHome }), "boxes", "rc-test-1", "home");
+  const login = join(boxHome, ".claude", "login.json");
+  const rest = join(stateDir(host), "home.new", "closed");
+  for (const folder of [dirname(login), rest]) mkdirSync(folder, { recursive: true });
+  writeFileSync(login, "the box's login\n", { mode: 0o600 });
+  writeFileSync(join(rest, "file"), "");
+  for (const folder of [boxHome, rest]) {
+    chmodSync(folder, 0o700);
+    sh("podman", ["unshare", "chown", "-R", "-P", "-h", BOX, folder]);
+  }
+  const boxFiles = () =>
+    sh("podman", ["unshare", "find", boxHome, "-printf", "%P %U:%G %m %y\\n"]).split("\n").sort().join("\n");
+  const boxFilesBefore = boxFiles();
+  assert.throws(() => readFileSync(login), /EACCES/);
+
   const on = setup(onArgs());
   assert.equal(on.status, 0, on.out);
+  assert.equal(existsSync(join(stateDir(host), "home.new")), false);
   assert.equal(systemctl("is-active", OLD_UNIT).stdout.trim(), "inactive", oldUnitDiagnosis());
   assert.deepEqual(
     workers.filter((pid) => existsSync(`/proc/${pid}`)),
@@ -322,6 +340,9 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
   assert.equal(systemctl("is-active", "paseo-box-daemon.service").stdout.trim(), "inactive");
   assert.equal(statSync(paseoHome).uid, process.getuid?.());
   assert.equal(readFileSync(join(paseoHome, "kept.txt"), "utf8"), "the old daemon's data\n");
+  assert.equal(boxFiles(), boxFilesBefore);
+  assert.equal(nsOwner(boxHome), BOX);
+  assert.equal(sh("podman", ["unshare", "cat", login]), "the box's login\n");
   assert.equal(
     (JSON.parse(readFileSync(settings, "utf8")) as { values: { clientIdFile: string } }).values.clientIdFile,
     credential,

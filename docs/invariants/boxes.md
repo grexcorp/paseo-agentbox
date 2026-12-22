@@ -760,6 +760,8 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare"
   (`test/built-in-boxes.test.ts`)
+- "B157 box mode: Delete Box with data of a box made outside box mode is done, and leaves its old home in the plugin's
+  data folder" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder
   with nothing run" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a box homes' folder that is no absolute folder reached without links, lies in or above Paseo's home

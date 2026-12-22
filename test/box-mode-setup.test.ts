@@ -24,6 +24,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { defaultDataDir } from "../server/data-dir";
+import { BOX_LABEL } from "../server/podman-boxes";
 import { NEUTRAL_START_FILE, neutralStartFiles, OWN_STARTER_FILE } from "../server/own-starter";
 import { PATCHED_FILES, paseoInstall } from "./box-mode-install";
 import { installDir } from "./install-dir";
@@ -68,14 +69,29 @@ function machine(): Machine {
     join(standIns, "podman"),
     `#!/bin/sh
 printf 'podman %s\\n' "$*" >> '${log}'
-[ "$1" = unshare ] || exit 99
-shift
+case "$1" in
+  ps) [ ! -e '${join(dir, "boxes-running")}' ] || cat '${join(dir, "boxes-running")}'; exit 0 ;;
+  stop) [ ! -e '${join(dir, "stop-fails")}' ]; exit ;;
+  unshare) shift ;;
+  *) exit 99 ;;
+esac
 case "$1 $2 $3" in
   'stat -c %u:%g') echo 1001:1001; exit 0 ;;
 esac
 case "$1" in
   chown) [ ! -e '${join(dir, "on-chown")}' ] || sh '${join(dir, "on-chown")}'; exit 0 ;;
 esac
+# A file of a user the namespace does not know: the test user's own count as such while the test says so.
+[ "$*" != 'cat /proc/sys/kernel/overflowuid' ] || [ ! -e '${join(dir, "owner-unknown")}' ] || { id -u; exit 0; }
+# The homes of boxes (closedBoxHome) are open to the namespace's root only: open while its program runs.
+if [ -e '${join(dir, "closed-homes")}' ]; then
+  homes() { find '${user}' -path '*/boxes/*/home' -prune -exec chmod "$1" {} +; }
+  homes 700
+  code=0
+  "$@" || code=$?
+  homes 000
+  exit "$code"
+fi
 exec "$@"
 `,
   );
@@ -178,6 +194,27 @@ function copyPlugin(to: string): string {
 
 /** A copy of the plugin in `m`'s folder, to run setup.sh from. */
 const pluginCopy = (m: Machine): string => copyPlugin(join(m.dir, "plugin"));
+
+/**
+ * The home of a built-in box made outside box mode, in `parent` (PASEO_HOME by default), with a login in it: closed to
+ * the host user, as one of the boxes' user's, and open only to what the stand-in podman runs with `unshare`.
+ */
+function closedBoxHome(m: Machine, parent = m.paseoHome): string {
+  const home = join(parent, "plugin-data", "agentbox", "boxes", "shop", "home");
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, "login.json"), "the box's login\n");
+  chmodSync(home, 0o000);
+  writeFileSync(join(m.dir, "closed-homes"), "");
+  return home;
+}
+
+/** What `closedBoxHome` wrote into `home`, read as the namespace's root would. */
+function loginIn(home: string): string {
+  chmodSync(home, 0o700);
+  const text = readFileSync(join(home, "login.json"), "utf8");
+  chmodSync(home, 0o000);
+  return text;
+}
 
 const unitsDir = (m: Machine) => join(m.user, ".config", "systemd", "user");
 const allocator = (m: Machine) => readFileSync(join(m.server, "dist", "server", PATCHED_FILES[0]!), "utf8");
@@ -399,6 +436,91 @@ test("setup B94: on checks as the boxes' user the podman the daemon finds, not t
   assert.ok(readCheck, m.calls().join("\n"));
   assert.ok(readCheck.endsWith(` ${join(system, "podman")}`), readCheck);
   assert.ok(!readCheck.includes(hostPodman), readCheck);
+});
+
+test("setup B157: on takes a PASEO_HOME with the home of a box made outside box mode, also with a rest of an earlier copy, and off puts it back", () => {
+  const m = machine();
+  const home = closedBoxHome(m);
+  const state = join(m.user, ".local", "lib", "paseo-box", "state");
+  closedBoxHome(m, join(state, "home.new"));
+  const on = setup(m, onArgs(m));
+  assert.equal(on.status, 0, on.stderr);
+  assert.equal(existsSync(join(state, "home.new")), false);
+  assert.equal(loginIn(join(state, "home", home.slice(m.paseoHome.length + 1))), "the box's login\n");
+  // The copy keeps the owners only as the namespace's root makes it, and goes back over a file system's border so too.
+  for (const call of [
+    `podman unshare cp -a -- ${m.paseoHome} ${state}/home.new`,
+    `podman unshare rm -rf -- ${state}/home.new`,
+  ])
+    assert.ok(m.calls().includes(call), m.calls().join("\n"));
+  const off = setup(m, ["off"]);
+  assert.equal(off.status, 0, off.stderr);
+  assert.ok(m.calls().includes(`podman unshare mv -T -- ${state}/home ${m.paseoHome}`), m.calls().join("\n"));
+  assert.equal(loginIn(home), "the box's login\n");
+  assert.equal(existsSync(state), false);
+});
+
+test("setup B157: on that fails before it copied PASEO_HOME changes no owner in it, so the boxes keep their homes", () => {
+  const m = machine();
+  const home = closedBoxHome(m);
+  const bin = join(m.dir, "stand-ins", "cp");
+  // A copy that stops halfway, as on a full disk.
+  executable(bin, `#!/bin/sh\n/bin/cp "$@"\n[ "$1" != -a ]\n`);
+  const r = setup(m, onArgs(m));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^Box mode setup failed at: copy PASEO_HOME into /m);
+  assert.match(r.stderr, /^Box mode setup: everything is back; /m);
+  assert.deepEqual(
+    m.calls().filter((call) => call.includes("chown")),
+    [],
+  );
+  assert.equal(loginIn(home), "the box's login\n");
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state")), false);
+});
+
+test("setup B157: a rest of the copy that does not go away keeps the old daemon from nothing: Paseo is back and the old unit runs", () => {
+  const m = machine();
+  const before = patchedTexts(m);
+  const standIns = join(m.dir, "stand-ins");
+  executable(join(standIns, "cp"), `#!/bin/sh\n/bin/cp "$@"\n[ "$1" != -a ]\n`);
+  // Fails on the rest once it is there, not on the look for one before the copy.
+  executable(
+    join(standIns, "rm"),
+    `#!/bin/sh\ncase "$*" in */home.new) [ ! -e "$3" ] || exit 1 ;; esac\nexec /bin/rm "$@"\n`,
+  );
+  const r = setup(m, onArgs(m));
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /^Box mode setup: putting it back failed too; run setup\.sh off\.$/m);
+  assert.ok(m.calls().includes(`systemctl --user start ${OLD_UNIT}`), m.calls().join("\n"));
+  assert.deepEqual(patchedTexts(m), before);
+});
+
+test("setup B157: a file that goes away while PASEO_HOME is measured, as in the home of a running box, does not refuse on", () => {
+  const m = machine();
+  executable(join(m.dir, "stand-ins", "du"), `#!/bin/sh\n/usr/bin/du "$@"\nexit 1\n`);
+  const r = setup(m, onArgs(m));
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("setup B157: on and off stop the running boxes before PASEO_HOME is copied or moved, as each holds the folder it started with", () => {
+  const m = machine();
+  writeFileSync(join(m.dir, "boxes-running"), "aaa111\nbbb222\n");
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  const at = (calls: string[], start: string) => calls.findIndex((call) => call.startsWith(start));
+  const on = m.calls();
+  assert.ok(on.includes(`podman ps -q --filter label=${BOX_LABEL}`), on.join("\n"));
+  const stopped = on.indexOf("podman stop aaa111 bbb222");
+  const oldStopped = at(on, `systemctl --user stop ${OLD_UNIT}`);
+  assert.ok(oldStopped >= 0 && oldStopped < stopped, on.join("\n"));
+  assert.ok(stopped < at(on, "podman unshare cp -a"), on.join("\n"));
+  // A box that does not stop keeps off from nothing: it says what is left to do.
+  writeFileSync(join(m.dir, "stop-fails"), "");
+  const r = setup(m, ["off"]);
+  assert.equal(r.status, 0, r.stderr);
+  const off = m.calls().slice(on.length);
+  assert.ok(off.includes("podman stop aaa111 bbb222"), off.join("\n"));
+  assert.ok(at(off, "podman stop") < at(off, "podman unshare chown"), off.join("\n"));
+  assert.match(r.stderr, /^Box mode setup: could not stop every running box; stop each on the Boxes tab /m);
 });
 
 test("setup: a daemon that does not stay up puts everything back and starts the old unit again", () => {
@@ -860,11 +982,16 @@ refuses(
 );
 refuses(
   "a file in PASEO_HOME it cannot read",
-  /^Box mode setup: cannot read \S+\/\.paseo\/agents\/closed\.json in PASEO_HOME, which on copies whole; make it readable \(chmod u\+r, a folder u\+rx\) or remove it; nothing was changed\.$/m,
+  /^Box mode setup: cannot copy \S+\/\.paseo\/agents\/closed\.json in PASEO_HOME with its owner: your user namespace \(podman unshare\) cannot read it or does not know its owner or group; its owner or root has to give it to you \(chown\) or take it out of PASEO_HOME; nothing was changed\.$/m,
   (m) => {
     mkdirSync(join(m.paseoHome, "agents"));
     writeFileSync(join(m.paseoHome, "agents", "closed.json"), "{}", { mode: 0o000 });
   },
+);
+refuses(
+  "a file in PASEO_HOME of a user the namespace does not know",
+  /^Box mode setup: cannot copy \S+\/\.paseo in PASEO_HOME with its owner: your user namespace \(podman unshare\) cannot read it or does not know its owner or group; its owner or root has to give it to you \(chown\) or take it out of PASEO_HOME; nothing was changed\.$/m,
+  (m) => writeFileSync(join(m.dir, "owner-unknown"), ""),
 );
 refuses(
   "a credential file it cannot read",
