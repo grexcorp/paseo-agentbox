@@ -1,8 +1,8 @@
 // Box mode (box-mode/paseo-daemon-ns.sh, box-mode/node-paths.cjs): the daemon's HOME is PASEO_HOME, which the boxes'
 // user can write, and Node searches `$HOME/.node_modules` and `$HOME/.node_libraries` last. Paseo's `ws` tries
-// `bufferutil` and `utf-8-validate`, which Paseo's tree does not hold: planted there, the daemon would load them. The
-// starter's NODE_OPTIONS builds every daemon process's search without HOME, so neither is loaded while the daemon
-// serves a client.
+// `bufferutil` (and `utf-8-validate` only on a Node without `buffer.isUtf8`), which Paseo's tree does not hold: planted
+// there, the daemon would load it. The starter's NODE_OPTIONS builds every daemon process's search without HOME, so
+// neither is loaded while the daemon serves a client.
 // Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
