@@ -388,7 +388,7 @@ starter makes that copy as you, with Paseo's own copy function (`box-mode/worker
 patched Paseo starts the worker only from there and copies nothing into `PASEO_HOME` (invariant BM37). Box mode's
 updater makes the copy of a new Paseo right after it swaps it in, since Paseo starts the new worker without a new
 start of the daemon. The worker records in `PASEO_HOME`, which name the copies still in use, the starter reads as the
-boxes' uid, with a time limit.
+boxes' uid, with a time limit; a record it cannot trust keeps every copy and does not stop the start (BM37).
 
 ## Box mode: Paseo's update button
 
