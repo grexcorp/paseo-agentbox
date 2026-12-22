@@ -1,6 +1,6 @@
 # Box mode
 
-Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
+Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/paseo-packages.mjs`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`,
@@ -15,7 +15,8 @@ own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
 `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
 `test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`,
-`test/box-mode/paseo-update.test.ts`, `test/box-mode/terminal-socket.test.ts` and `test/box-mode/network.test.ts`
+`test/box-mode/paseo-update.test.ts`, `test/box-mode/terminal-socket.test.ts`, `test/box-mode/node-paths.test.ts`
+and `test/box-mode/network.test.ts`
 (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
 the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
@@ -893,3 +894,24 @@ the fixed reason naming pasta and its least release, and the start waiting for t
   NET_GUARD_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again",
   "B129: in box mode a wrap without the guard's paths (a neutral start file written before them) still checks the
   guard where it lies, and without it starts nothing" in `test/own-starter.test.ts`
+
+### BM37
+
+No folder from `HOME` or `NODE_PATH` lies in Node's module search of the daemon's processes in box mode. The daemon's
+HOME is PASEO_HOME, which the boxes' user can write, and at its start Node adds `$HOME/.node_modules`, `$HOME/.node_libraries` and each folder of `NODE_PATH`
+to the folders `require()` searches last. The starter puts `box-mode/node-paths.cjs` into the daemon's `NODE_OPTIONS`,
+which Paseo hands on to its supervisor, worker and terminal worker: it builds each process's search again with neither
+variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
+a folder from either variable, ends the process before its program runs. A launch into a box never gets
+`NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Not covered: Paseo's CLI as the
+plugin starts it (only `PATH`, `HOME` and `PASEO_HOME`, PC2), and the terminal worker, which Paseo copies into
+`PASEO_HOME/terminal-worker/` and runs from there, so its own files and the `node_modules` folders above it lie in
+`PASEO_HOME`.
+
+**Test:**
+
+- "node paths: with the preload no Node process of the daemon searches HOME or NODE_PATH, and HOME stays", "node
+  paths: without the preload node finds what lies in HOME and NODE_PATH (what the preload takes away)" in
+  `test/box-mode-node-paths.test.ts`
+- "box mode: the daemon loads no module the boxes' user put into PASEO_HOME's .node_modules or .node_libraries" in
+  `test/box-mode/node-paths.test.ts`

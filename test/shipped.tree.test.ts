@@ -183,6 +183,12 @@ const CHILD_RUN_USERS = new Set(["server/box-command.ts", "server/paseo-cli.ts"]
  * it ("source check: no file of the daemon's code loads box mode's updater").
  */
 const HOST_UPDATER = "box-mode/paseo-updater.mjs";
+/**
+ * The one shipped file that may import `module`: box mode's preload, which Node loads before Paseo's program in every
+ * process of the daemon in box mode (box-mode/paseo-daemon-ns.sh, its NODE_OPTIONS), never as the plugin's code. It
+ * builds Node's module search again without HOME and NODE_PATH (`_initPaths`, which only `module` offers; BM37).
+ */
+const NODE_PATHS_PRELOAD = "box-mode/node-paths.cjs";
 /** A module name that leads to `HOST_UPDATER`. */
 const HOST_UPDATER_MODULE = /(^|\/)paseo-updater(\.[cm]?[jt]sx?)?$/;
 /** A module name that leads to `CHILD_RUN`. */
@@ -341,7 +347,8 @@ function isDynamicCode(node: ts.Identifier): boolean {
 
 /**
  * What in `code`, a file the plugin ships, breaks the rule of the shipped code: a Node built-in imported other than
- * from `SHIPPED_BUILTINS` (so `child_process` anywhere but in `CHILD_RUN`, and there other than as a named `spawn`),
+ * from `SHIPPED_BUILTINS` (so `child_process` anywhere but in `CHILD_RUN`, and there other than as a named `spawn`, and
+ * `module` anywhere but in `NODE_PATHS_PRELOAD`),
  * a package imported for more than its types other than from `SHIPPED_PACKAGES`, a module loaded by a name made at
  * run time, `CHILD_RUN` used outside `CHILD_RUN_USERS` (by its module's name or by `runInGroup`) or in them other
  * than by named imports (`importsChildRunByName`) and direct calls of `runInGroup` (`runInGroupBreaks`), in
@@ -360,6 +367,7 @@ function shippedCodeBreaks(file: string, code: string): string[] {
       if (!isBuiltin(node.text)) return !SHIPPED_PACKAGES.has(node.text) && !importsTypesOnly(node);
       const name = node.text.replace(/^node:/, "");
       if (name === "child_process") return (file !== CHILD_RUN && file !== HOST_UPDATER) || !importsOnlySpawn(node);
+      if (name === "module") return file !== NODE_PATHS_PRELOAD;
       return !SHIPPED_BUILTINS.has(name);
     }
     if (ts.isCallExpression(node) && isModuleLoad(node))

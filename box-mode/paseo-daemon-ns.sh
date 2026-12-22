@@ -265,8 +265,13 @@ fi
 # socket (podman runs remote when it is set). HOME is PASEO_HOME, the box's uid's own, which no box mounts (box mode's
 # setup copies the credential files the plugin's settings name there).
 # BOX_MODE_UPDATE_SOCKET names the updater's socket to the npm shim (bin/npm), empty without --update-socket.
+# NODE_OPTIONS loads node-paths.cjs first in the daemon and every Node process it starts with its environment: their
+# module search then holds neither HOME's `.node_modules` and `.node_libraries` (PASEO_HOME's, which the boxes' user can
+# write) nor NODE_PATH (docs/security.md, "Box mode: the daemon's module search"). Inside its double quotes Node reads
+# a backslash as escaping the next character.
+preload=$(printf '%s' "$here/node-paths.cjs" | sed -e 's/[\\"]/\\&/g')
 set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
-  BOX_MODE_UPDATE_SOCKET="$update_socket" \
+  NODE_OPTIONS="--require \"$preload\"" BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
   BOX_MODE_GIT_ROOTS="$git_roots"
 # The box homes' folder, a data root paseo-daemon.sh checked: the plugin finds box mode by it and makes the built-in
