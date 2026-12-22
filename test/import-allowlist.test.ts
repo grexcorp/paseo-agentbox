@@ -1070,6 +1070,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "BUILD_FAILED",
       "NO_BOX",
       "OTHER_PROJECTS_DATA",
+      "SHARED_HISTORY_NAME",
       "OWN_BUILD_FAILED",
       "OWN_CONTAINERFILE_INVALID",
       "STANDARD_ARG",
