@@ -100,7 +100,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
       <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-        <AttentionCard theme={theme} lines="strong" tone="warning">
+        <AttentionCard theme={theme} lines="strong">
           <Notice text={RUNS_TEXTS.unreadSettings} theme={theme} />
           <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
             <Button label={RUNS_TEXTS.reload} onPress={() => void settings.reload()} theme={theme} />
@@ -149,7 +149,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
       {view.phase !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={view.phase}>
             {/* The Messages tab is the way on in every phase (`phaseView`). */}
             <Button
@@ -176,13 +176,13 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
         />
       ) : null}
       {view.notices.map((notice) => (
-        <AttentionCard key={notice.key} theme={theme} lines="strong" tone="warning">
+        <AttentionCard key={notice.key} theme={theme} lines="strong">
           <Notice text={notice.text} theme={theme} />
         </AttentionCard>
       ))}
       {view.looks.length > 0 ? (
         <Section title={RUNS_TEXTS.looksTitle} count={view.looks.length} theme={theme}>
-          <AttentionCard theme={theme} lines="strong" tone="neutral">
+          <AttentionCard theme={theme} lines="strong">
             {view.looks.map((look) => (
               <LookLine key={look.key} look={look} listed={view.listed} {...shared} />
             ))}
@@ -191,7 +191,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
       ) : null}
       {view.runs.length > 0 ? (
         <Section title={RUNS_TEXTS.listTitle} count={view.runs.length} theme={theme}>
-          <AttentionCard theme={theme} lines="strong" tone="neutral">
+          <AttentionCard theme={theme} lines="strong">
             {view.runs.map((row) => (
               <RunLine key={row.id} row={row} {...shared} />
             ))}
@@ -546,7 +546,7 @@ function Sentence({ theme }: { theme: PluginTheme }) {
 function Steps({ lead, theme, copy }: { lead: readonly string[]; theme: PluginTheme; copy(): void }) {
   const { steps } = RUNS_TEXTS;
   return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
+    <AttentionCard theme={theme} lines="strong">
       <Prose key="lead" lines={lead} theme={theme} />
       <SettingsRow label={steps.title} hint={steps.hint} />
       <LearnMore theme={theme}>

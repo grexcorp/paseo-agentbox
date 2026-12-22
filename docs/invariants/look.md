@@ -113,8 +113,9 @@ account's name without its mark.
 
 ### L5
 
-On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile and the Claude account card's
-head put the text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
+On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel, a tile, the Claude account card's
+head and a line of the Boxes setup list (`SetupRow`, F15: no Paseo row there, every line breaks the same way) put the
+text across the width, then the pill at the left and the action at the right (a jump line's chevron stays
 at the line's right end); no pill stands at a line's right end.
 Connections hands a route's pill to its More line as the line's pill (never in its value), aligned to the left where the
 lines stack, and its list by routes puts the pill at the left of its own line on a phone.
@@ -122,8 +123,8 @@ Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which 
 
 **Test:**
 
-- "L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before
-  the action, never at the right end"
+- "L5: on a phone a More line, a tile, the Claude account head and a line of the Boxes setup list put the pill at the
+  left, under the text and before the action, never at the right end"
 
 ### L6
 

@@ -4,9 +4,12 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { copyText, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import type { BoxesResult, SetupResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
+import { imageLine } from "./boxes-view";
 import type { Known } from "./known";
 import { setupView, type SetupRowView } from "./setup-view";
-import { AttentionCard, Button, FoldingSection, LearnMore, StatusPill } from "./visuals";
+import { quietTextColor } from "./colors";
+import { AttentionCard, Button, FoldingSection, LearnMore, StatusPill, usePhone } from "./visuals";
+import { grow, Words } from "./words";
 
 /*
  * The setup checklist in the Boxes tab (S5, "Setup checklist"): what it shows comes from `setupView`. It only reads;
@@ -35,8 +38,8 @@ export function SetupSection({
   onSetUpBoxMode(unit: string | null): void;
 }) {
   const toast = useToast();
-  const view = setupView(answer, list, building, settingUp);
-  /** Folded or opened by hand; until then folded only while every line is green. */
+  const view = setupView(answer, list, building, settingUp, imageLine(list, building));
+  /** Folded or opened by hand; until then folded while no line says Not ready. */
   const [open, setOpen] = useState<boolean | null>(null);
   const collapsed = open === null ? view.folded : !open;
   const words = BOX_TEXTS.setup;
@@ -52,12 +55,13 @@ export function SetupSection({
     <FoldingSection
       title={words.title}
       count={view.rows.length}
+      pill={view.pill}
       collapsed={collapsed}
       label={`${words.title}, ${view.summary}`}
       onToggle={() => setOpen(collapsed)}
       theme={theme}
     >
-      <AttentionCard theme={theme} lines="strong" tone={view.tone}>
+      <AttentionCard theme={theme} lines="strong">
         <SettingsRow label={view.summary}>
           {report !== null ? <Button label={words.copyReport} onPress={copy} theme={theme} /> : null}
         </SettingsRow>
@@ -75,6 +79,11 @@ export function SetupSection({
   );
 }
 
+/**
+ * One line of the checklist (L5): its title and sentence, then its pill, its button and the link out. On a phone the
+ * text takes the width and the pill stands at the left of its own line under it, the rest at the right; every line
+ * breaks the same way, the image line too.
+ */
 function SetupRow({
   row,
   theme,
@@ -86,11 +95,41 @@ function SetupRow({
   onBuild(): void;
   onSetUpBoxMode(): void;
 }) {
+  const phone = usePhone();
+  const scale = grow(theme);
   return (
-    <SettingsRow label={row.title} hint={row.sentence}>
-      {/* Wraps on a phone's width, so the pill, a button and the link never run off the row. */}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-        <StatusPill tone={row.pill.tone} label={row.pill.label} theme={theme} />
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        columnGap: 12,
+        rowGap: 10,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        minHeight: 56,
+      }}
+    >
+      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "100%" : scale.px(200), gap: 3 }}>
+        <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
+          {row.title}
+        </Words>
+        <Words theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors) }}>
+          {row.sentence}
+        </Words>
+      </View>
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 8,
+          ...(phone ? { width: "100%" } : { marginLeft: "auto" }),
+        }}
+      >
+        <View style={phone ? { marginRight: "auto" } : {}}>
+          <StatusPill tone={row.pill.tone} label={row.pill.label} theme={theme} />
+        </View>
         {row.build !== null ? (
           <Button label={row.build.label} disabled={row.build.disabled} onPress={onBuild} theme={theme} />
         ) : null}
@@ -104,6 +143,6 @@ function SetupRow({
         ) : null}
         <LearnMore href={row.link} about={row.title} theme={theme} />
       </View>
-    </SettingsRow>
+    </View>
   );
 }

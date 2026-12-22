@@ -1182,6 +1182,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "shared/setup-checklist.ts": [
       "BOX_MODE_OFFERED",
+      "SETUP_CLOSES_WORD",
       "SETUP_LIGHT_WORDS",
       "SETUP_SENTENCES",
       "SETUP_TITLES",

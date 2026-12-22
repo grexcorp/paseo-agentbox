@@ -60,12 +60,8 @@ export const BOX_TEXTS = {
     },
   } satisfies Record<StarterLine, { text: string; hint: string }>,
   otherWrapper: OTHER_WRAPPER,
-  /** The box image line of the built-in Podman way (`BoxesResult.image`) and its build dialog. */
+  /** What the setup list's image line adds from the box list (`BoxesResult.image`), and its build dialog. */
   image: {
-    label: "Box image",
-    present: "Built for this plugin version. Boxes set up from now on use it.",
-    missing: "Not built yet. Boxes on this computer start from it.",
-    unknown: "Podman couldn't say whether it is built. Refresh to check again.",
     building: `Building. This can take up to ${BUILD_MINUTES} minutes; boxes and agents keep running meanwhile.`,
     /** Why the last build failed, in plain words, by its fixed reason. */
     failed: {
@@ -86,7 +82,6 @@ export const BOX_TEXTS = {
     ownWhat:
       "Then it builds this computer's own additions on top, from the Containerfile its daemon names (AGENTBOX_BOX_CONTAINERFILE). Boxes start from that image.",
     build: "Build Image…",
-    buildAgain: "Build Again…",
     buildingButton: "Building…",
     title: "Build the box image?",
     what:

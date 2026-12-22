@@ -454,9 +454,10 @@ runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
 log line names the exit code or the runner's reason, never what Podman printed. The boxes answer's `image` is null
 without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null) and the
-latest build. The *Boxes* tab shows the image line (`imageLine`) only then, with its build button, which opens the
+latest build. The *Boxes* tab shows the image only as the setup list's Box image line (no card of its own, F13): only
+then (`imageLine`) the line has its build button, one word whether built or not, also once built, which opens the
 build dialog (`imageBuildDialog`: what the build does, about how long it takes); a failed build is told by its fixed
-reason in plain words; while a build runs, the list is read every 2 s.
+reason in plain words after the line's sentence; while a build runs, the list is read every 2 s.
 
 With an own Containerfile (`AGENTBOX_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
 "Built-in boxes: own Containerfile and agent rules") a build that made the plugin's image reads it now (B29's path
@@ -471,7 +472,7 @@ build failed`. The own image is
 `localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
 box is up to date exactly when it runs from the own image of the file's text now (in box mode read for the list at
 most every 30 s); without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
-whether the own image exists, its hint adds that this computer's additions are in it, and the build dialog says so.
+whether the own image exists, its sentence adds that this computer's additions are in it, and the build dialog says so.
 
 **Test:**
 
@@ -484,11 +485,11 @@ whether the own image exists, its hint adds that this computer's additions are i
 - "B28: a second build while one runs is busy; without Podman the image line is null and a build fails as could not
   start"
 - "B28: through the plugin, the boxes answer carries the image line and the build call starts the job"
-- "B28: the image line shows only in built-in mode with a list, says whether this version's image is built, and offers
-  the build" (`test/boxes.view.test.ts`)
+- "B28, F13: the image line's part from the box list shows only in built-in mode with a list, and offers the build with
+  one word, built or not" (`test/boxes.view.test.ts`)
 - "B28: while a build runs or its call is under way the line says so and its button is disabled; the list is read fast
   meanwhile" (`test/boxes.view.test.ts`)
-- "B28: a failed build says why in plain words by its fixed reason, in the danger tone, and offers the build again"
+- "B28: a failed build says why in plain words by its fixed reason and offers the build again"
   (`test/boxes.view.test.ts`)
 - "B28: the build dialog says what the build does and about how long it takes before anything starts"
   (`test/boxes.view.test.ts`)

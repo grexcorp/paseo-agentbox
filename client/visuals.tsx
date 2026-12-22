@@ -78,13 +78,25 @@ export function usePhone(): boolean {
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
  * icon carry the state, so colour is never the only signal.
  */
-export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord; theme: PluginTheme }) {
+export function StatusPill({
+  tone,
+  label,
+  count,
+  theme,
+}: {
+  tone: Tone;
+  label: PillWord;
+  /** How many have this state, said before the word ("2 Not ready"), as in a folding section's head. */
+  count?: number;
+  theme: PluginTheme;
+}) {
   const colors = pillColors(tone, theme.colors);
   const scale = typeScale(theme.fontSize);
+  const words = count === undefined ? label : `${count} ${label}`;
   return (
     <View
       accessible
-      accessibilityLabel={label}
+      accessibilityLabel={words}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -98,7 +110,7 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord
       }}
     >
       <Icon name={colors.icon} size={scale.small} color={colors.text} />
-      <Text style={{ color: colors.text, fontSize: scale.small }}>{label}</Text>
+      <Text style={{ color: colors.text, fontSize: scale.small }}>{words}</Text>
     </View>
   );
 }
@@ -1144,11 +1156,14 @@ export function FoldingSection({
   label,
   onToggle,
   soft = false,
+  pill,
   theme,
   children,
 }: {
   title: string;
   count: number;
+  /** The state of what it holds, in place of the count ("Setup · 2 Not ready"); null while all is well. */
+  pill?: { tone: Tone; label: PillWord; count: number } | null;
   collapsed: boolean;
   /** Read out for the heading, such as the title with the count. */
   label: string;
@@ -1179,7 +1194,11 @@ export function FoldingSection({
       >
         <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={scale.px(14)} color={quiet} />
         <Text style={{ color: quiet, fontSize: scale.small, fontWeight: "600" }}>{title}</Text>
-        <CountPill count={count} theme={theme} />
+        {pill === undefined ? (
+          <CountPill count={count} theme={theme} />
+        ) : pill !== null ? (
+          <StatusPill tone={pill.tone} label={pill.label} count={pill.count} theme={theme} />
+        ) : null}
       </Pressable>
       <SoftPart open={!collapsed} still={!soft}>
         <View style={{ gap: 12 }}>{children}</View>
@@ -1274,37 +1293,20 @@ export function Choice({
 }
 
 /**
- * A settings card outlined in the danger color, for state that is lost unless the user acts, such
- * as unsaved changes, or in the warning color for something that needs a look. Rows inside get
- * dividers in the tab's card line (`cardDivider`).
+ * A settings card of the plugin, its edge in the tab's card line: no card has a coloured edge, colour stands only in
+ * pills (L23). Rows inside get dividers in the tab's card line (`cardDivider`).
  */
 export function AttentionCard({
   theme,
   lines,
-  tone = "danger",
   children,
 }: {
   theme: PluginTheme;
   lines: CardLines;
-  /** "neutral" draws its edge in the card line, so a card that switches tone keeps its size. */
-  tone?: "danger" | "warning" | "neutral";
   children: ReactNode;
 }) {
-  const edge = cardEdge(theme, lines);
   return (
-    <View
-      style={{
-        ...edge,
-        borderColor:
-          tone === "danger"
-            ? theme.colors.statusDanger
-            : tone === "warning"
-              ? theme.colors.statusWarning
-              : edge.borderColor,
-        overflow: "hidden",
-        backgroundColor: theme.colors.surface1,
-      }}
-    >
+    <View style={{ ...cardEdge(theme, lines), overflow: "hidden", backgroundColor: theme.colors.surface1 }}>
       {Children.toArray(children).map((child, index) => (
         <View
           key={isValidElement(child) && child.key !== null ? child.key : index}

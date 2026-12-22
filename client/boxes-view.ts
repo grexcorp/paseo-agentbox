@@ -93,36 +93,29 @@ export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   return underWayNames(answer.value).length > 0 ? POLL_FAST_MS : POLL_MS;
 }
 
-/** The box image line of the built-in Podman way, under the top line. */
+/** What the setup list's image line adds from the box list (built-in Podman way): a sentence, and its build button. */
 export interface ImageLineView {
-  label: string;
-  hint: string;
-  tone: "neutral" | "warning" | "danger";
-  /** Opens the build dialog; disabled while a build runs or its call is under way. */
+  /** A build under way, why the last one failed, or that the image holds this computer's own additions; else null. */
+  note: string | null;
+  /** Opens the build dialog, one word whether the image is built or not (F13); disabled while a build runs or its call is under way. */
   button: { label: string; disabled: boolean };
 }
 
 /**
- * The image line: only with a box list read and an image line in it (built-in mode with Podman there). While a build
- * runs or its call is under way (`sent`) it says so and its button is disabled; a failed build says why in plain words
- * by its fixed reason; else whether the image boxes start from is built, and that it holds this computer's own
- * additions when the daemon names an own Containerfile.
+ * The image line's part from the box list: only with a box list read and an image line in it (built-in mode with
+ * Podman there). While a build runs or its call is under way (`sent`) it says so and its button is disabled; a failed
+ * build says why in plain words by its fixed reason; else that the image holds this computer's own additions when the
+ * daemon names an own Containerfile. Whether the image is built is the setup line's own sentence.
  */
 export function imageLine(answer: Known<BoxesResult>, sent: boolean): ImageLineView | null {
   if (answer.state !== "read" || boxListState(answer) !== "read" || answer.value.image === null) return null;
-  const { present, own, job } = answer.value.image;
+  const { own, job } = answer.value.image;
   const words = BOX_TEXTS.image;
-  const withOwn = (hint: string) => (own ? `${hint} ${words.own}` : hint);
-  const label = words.label;
-  if (sent || job?.state === "running") {
-    return { label, hint: words.building, tone: "neutral", button: { label: words.buildingButton, disabled: true } };
-  }
-  const button: ImageLineView["button"] = { label: present === true ? words.buildAgain : words.build, disabled: false };
-  if (job?.state === "failed" && job.reason !== null) {
-    return { label, hint: words.failed[job.reason], tone: "danger", button };
-  }
-  if (present === true) return { label, hint: withOwn(words.present), tone: "neutral", button };
-  return { label, hint: withOwn(present === false ? words.missing : words.unknown), tone: "warning", button };
+  if (sent || job?.state === "running")
+    return { note: words.building, button: { label: words.buildingButton, disabled: true } };
+  const button: ImageLineView["button"] = { label: words.build, disabled: false };
+  if (job?.state === "failed" && job.reason !== null) return { note: words.failed[job.reason], button };
+  return { note: own ? words.own : null, button };
 }
 
 /**

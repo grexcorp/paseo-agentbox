@@ -1,6 +1,8 @@
 import {
   BOX_MODE_OFFERED,
   setupLineWord,
+  SETUP_CLOSES_WORD,
+  SETUP_LIGHT_WORDS,
   SETUP_SENTENCES,
   SETUP_TITLES,
   setupCloses,
@@ -22,7 +24,8 @@ import type { PillWord } from "./ui-texts";
 /*
  * The setup checklist of the Boxes tab (S5, "Setup checklist"), worked out without React: a summary line, then each
  * line with its light as a pill, its one sentence and a link to its one topic of "Recommended hardening"; the image
- * line also with the build button while the image is missing, and the box mode line with *Set Up Box Mode…* while the
+ * line also with the build button (while the box list has the image line, also once built, with its sentence from
+ * there: `imageLine`; else while the image is missing), and the box mode line with *Set Up Box Mode…* while the
  * daemon offers it (`BOX_MODE_OFFERED`). While the box list has no overview (`noBoxOverview`, the box card's rule) the
  * Podman and image lines turn red (*Problem*, or *Not ready* where they close starts) with the card's sentence, whatever
  * the daemon judged before. Only a line that closes starts says *Not ready*, so the card's sentence points at it alone. Every word is one
@@ -36,7 +39,7 @@ export interface SetupRowView {
   pill: { tone: Tone; label: PillWord };
   /** The page "Recommended hardening" at this line's one anchor. */
   link: string;
-  /** The image line's build button (opens the build dialog), while the image is missing or being built. */
+  /** The image line's build button (opens the build dialog): with the box list's image line always, else while the image is missing or being built. */
   build: { label: string; disabled: boolean } | null;
   /** The box mode line's button (opens the box mode dialog), while the line offers the setup or it is being sent. */
   setUpBoxMode: { label: string; disabled: boolean } | null;
@@ -44,9 +47,12 @@ export interface SetupRowView {
 
 export interface SetupView {
   summary: string;
-  /** The card's edge: danger while starts are closed, warning while a line wants a look. */
-  tone: "danger" | "warning" | "neutral";
-  /** Folded away while every line is green. */
+  /**
+   * The head's pill (F14): how many lines say the worst word, Not ready before Problem before Check; null while every
+   * line is OK. The card's edge stays neutral, the colour is in this pill alone.
+   */
+  pill: { tone: Tone; label: PillWord; count: number } | null;
+  /** Folded away while no line says Not ready. */
   folded: boolean;
   rows: SetupRowView[];
   /** The copyable report, once the lines are read. */
@@ -69,44 +75,68 @@ function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>): Setu
 }
 
 /**
+ * What the image line adds from the box list (`imageLine` in client/boxes-view.ts, handed in by the Boxes tab): a
+ * sentence after the line's own, and its build button.
+ */
+export interface ImageExtra {
+  note: string | null;
+  button: NonNullable<SetupRowView["build"]>;
+}
+
+/**
  * The checklist as the tab shows it, with the box list as the box card reads it (`list`). `building` is whether the
  * build call is under way, so the image line's button is disabled until the answer shows the build; `settingUp` the
- * same for the box mode setup's call.
+ * same for the box mode setup's call; `image` the box list's part of the image line, while it has one.
  */
 export function setupView(
   answer: Known<SetupResult>,
   list: Known<BoxesResult>,
   building: boolean,
   settingUp = false,
+  image: ImageExtra | null = null,
 ): SetupView {
   const words = BOX_TEXTS.setup;
   if (answer.state !== "read") {
     const summary = answer.state === "reading" ? words.reading : words.failed;
-    return { summary, tone: "neutral", folded: false, rows: [], report: null, boxModeUnit: null };
+    return { summary, pill: null, folded: false, rows: [], report: null, boxModeUnit: null };
   }
   const lines = linesShown(answer.value.lines, list);
   const closed = setupCloses(lines);
   const look = lines.some((line) => line.light !== "green");
-  const rows = lines.map((line): SetupRowView => ({
-    key: line.check,
-    title: SETUP_TITLES[line.check],
-    sentence: [
-      SETUP_SENTENCES[line.reason],
-      ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
-    ].join(" "),
-    pill: { tone: TONES[line.light], label: setupLineWord(line) },
-    link: setupLink(line.check),
-    build: line.check === "image" ? imageBuild(line.reason, building) : null,
-    setUpBoxMode: line.check === "boxMode" ? boxModeButton(line.reason, settingUp) : null,
-  }));
+  // The box image's part from the box list: its build button, also once built, and its sentence (F13).
+  const rows = lines.map((line): SetupRowView => {
+    const ofImage = line.check === "image" && image !== null && line.reason !== "imageNotBuildable" ? image : null;
+    return {
+      key: line.check,
+      title: SETUP_TITLES[line.check],
+      sentence: [
+        SETUP_SENTENCES[line.reason],
+        ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
+        ...(ofImage?.note == null ? [] : [ofImage.note]),
+      ].join(" "),
+      pill: { tone: TONES[line.light], label: setupLineWord(line) },
+      link: setupLink(line.check),
+      build: line.check === "image" ? (ofImage?.button ?? imageBuild(line.reason, building)) : null,
+      setUpBoxMode: line.check === "boxMode" ? boxModeButton(line.reason, settingUp) : null,
+    };
+  });
   return {
     summary: closed ? words.closed : look ? words.check : words.ready,
-    tone: closed ? "danger" : look ? "warning" : "neutral",
-    folded: !look,
+    pill: headPill(rows),
+    folded: !closed,
     rows,
     report: setupReport(lines, PLUGIN_VERSION),
     boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
   };
+}
+
+/** The head's pill: the worst word of the lines and how many say it, Not ready before Problem before Check. */
+function headPill(rows: readonly SetupRowView[]): SetupView["pill"] {
+  for (const label of [SETUP_CLOSES_WORD, SETUP_LIGHT_WORDS.red, SETUP_LIGHT_WORDS.yellow] as const) {
+    const said = rows.filter((row) => row.pill.label === label);
+    if (said.length > 0) return { tone: said[0]!.pill.tone, label, count: said.length };
+  }
+  return null;
 }
 
 /** The build button of the image line: while the image is missing and can be built, or being built (disabled). */

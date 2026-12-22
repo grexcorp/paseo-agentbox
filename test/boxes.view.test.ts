@@ -1996,7 +1996,7 @@ test("B19: a name with several jobs shows the first one the answer lists at its 
   );
 });
 
-test("B28: the image line shows only in built-in mode with a list, says whether this version's image is built, and offers the build", () => {
+test("B28, F13: the image line's part from the box list shows only in built-in mode with a list, and offers the build with one word, built or not", () => {
   const T = BOX_TEXTS.image;
   const withImage = (image: BoxesResult["image"], patch: Partial<BoxesResult> = {}) =>
     answer([box("web-shop")], { image, ...patch });
@@ -2005,31 +2005,18 @@ test("B28: the image line shows only in built-in mode with a list, says whether 
   assert.equal(imageLine(withImage({ present: true, own: false, job: null }, { available: false }), false), null);
   assert.equal(imageLine(READING, false), null);
   assert.equal(imageLine(FAILED, false), null);
-
-  assert.deepEqual(imageLine(withImage({ present: false, own: false, job: null }), false), {
-    label: T.label,
-    hint: T.missing,
-    tone: "warning",
-    button: { label: T.build, disabled: false },
-  });
-  assert.deepEqual(imageLine(withImage({ present: true, own: false, job: null }), false), {
-    label: T.label,
-    hint: T.present,
-    tone: "neutral",
-    button: { label: T.buildAgain, disabled: false },
-  });
-  assert.equal(imageLine(withImage({ present: null, own: false, job: null }), false)?.hint, T.unknown);
+  // Whether the image is built is the setup line's sentence; the button says the same word either way.
+  for (const present of [true, false, null])
+    assert.deepEqual(imageLine(withImage({ present, own: false, job: null }), false), {
+      note: null,
+      button: { label: T.build, disabled: false },
+    });
 });
 
 test("B28: while a build runs or its call is under way the line says so and its button is disabled; the list is read fast meanwhile", () => {
   const T = BOX_TEXTS.image;
   const running = { state: "running" as const, reason: null, startedAt: iso(CHECKED), endedAt: null };
-  const building = {
-    label: T.label,
-    hint: T.building,
-    tone: "neutral",
-    button: { label: T.buildingButton, disabled: true },
-  };
+  const building = { note: T.building, button: { label: T.buildingButton, disabled: true } };
   assert.deepEqual(imageLine(answer([], { image: { present: false, own: false, job: running } }), false), building);
   assert.deepEqual(imageLine(answer([], { image: { present: true, own: false, job: null } }), true), building);
   assert.equal(pollMs(answer([], { image: { present: false, own: false, job: running } }), NO_TAB_STATE), 2_000);
@@ -2037,15 +2024,14 @@ test("B28: while a build runs or its call is under way the line says so and its 
   assert.equal(pollMs(answer([], { image: { present: true, own: false, job: done } }), NO_TAB_STATE), 60_000);
 });
 
-test("B28: a failed build says why in plain words by its fixed reason, in the danger tone, and offers the build again", () => {
+test("B28: a failed build says why in plain words by its fixed reason and offers the build again", () => {
   const T = BOX_TEXTS.image;
   for (const reason of IMAGE_JOB_FAILURES) {
     const job = { state: "failed" as const, reason, startedAt: iso(CHECKED), endedAt: iso(CHECKED) };
     for (const present of [true, false, null]) {
       const line = imageLine(answer([], { image: { present, own: false, job } }), false);
-      assert.equal(line?.hint, T.failed[reason]);
-      assert.equal(line?.tone, "danger");
-      assert.deepEqual(line?.button, { label: present === true ? T.buildAgain : T.build, disabled: false });
+      assert.equal(line?.note, T.failed[reason]);
+      assert.deepEqual(line?.button, { label: T.build, disabled: false });
     }
   }
   assert.equal(new Set(Object.values(T.failed)).size >= 4, true);
@@ -2053,13 +2039,9 @@ test("B28: a failed build says why in plain words by its fixed reason, in the da
 
 test("B28: the image line with an own Containerfile adds that this computer's additions are in it, and the build dialog says so", () => {
   const T = BOX_TEXTS.image;
-  const line = imageLine(answer([], { image: { present: true, own: true, job: null } }), false);
-  assert.equal(line?.hint, `${T.present} ${T.own}`);
-  assert.equal(
-    imageLine(answer([], { image: { present: false, own: true, job: null } }), false)?.hint,
-    `${T.missing} ${T.own}`,
-  );
-  assert.equal(imageLine(answer([], { image: { present: true, own: false, job: null } }), false)?.hint, T.present);
+  for (const present of [true, false])
+    assert.equal(imageLine(answer([], { image: { present, own: true, job: null } }), false)?.note, T.own);
+  assert.equal(imageLine(answer([], { image: { present: true, own: false, job: null } }), false)?.note, null);
   // The details stand behind the build button's click: the dialog names the daemon's variable.
   assert.equal(imageBuildDialog(false).text, T.what);
   assert.equal(imageBuildDialog(true).text, `${T.what} ${T.ownWhat}`);
@@ -2168,7 +2150,8 @@ test("while the box list has no overview (Podman did not answer), the setup line
         ["image", "Problem", BOX_TEXTS.noOverviewHint],
       ],
     );
-    assert.equal(view.folded, false);
+    // No line says Not ready: folded, the head's pill says the two Problems (F14).
+    assert.deepEqual([view.folded, view.pill], [true, { tone: "danger", label: "Problem", count: 2 }]);
     assert.ok(view.report?.includes(BOX_TEXTS.noOverviewHint), view.report ?? "");
   }
   // Read with an overview, or still being read: the lines as the daemon judged them.
@@ -2221,7 +2204,7 @@ test("the setup checklist: still read or not readable says so with no lines and 
   const T = BOX_TEXTS.setup;
   assert.deepEqual(setupView({ state: "reading" }, LISTED, false), {
     summary: T.reading,
-    tone: "neutral",
+    pill: null,
     folded: false,
     rows: [],
     report: null,
@@ -2231,12 +2214,12 @@ test("the setup checklist: still read or not readable says so with no lines and 
   assert.equal(setupView({ state: "failed" }, LISTED, false).report, null);
 });
 
-test("the setup checklist: each line its title, sentence, light as a pill and one link to its anchor of the hardening page; folded while all is green", () => {
+test("the setup checklist: each line its title, sentence, light as a pill and one link to its anchor of the hardening page; the worst word as a pill in the head, folded while no line says Not ready (F14)", () => {
   const T = BOX_TEXTS.setup;
   const green = [setupLine("wrap", "green", "wrapReady"), setupLine("infisical", "green", "infisicalReady")];
   const view = setupView(setupRead(green), LISTED, false);
   assert.equal(view.summary, T.ready);
-  assert.equal(view.tone, "neutral");
+  assert.equal(view.pill, null);
   assert.equal(view.folded, true);
   assert.deepEqual(view.rows[0], {
     key: "wrap",
@@ -2250,7 +2233,20 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
   assert.equal(view.report, setupReport(green, PLUGIN_VERSION));
 
   const yellow = setupView(setupRead([...green, setupLine("adminGroup", "yellow", "adminGroupMember")]), LISTED, false);
-  assert.deepEqual([yellow.summary, yellow.tone, yellow.folded], [T.check, "warning", false]);
+  assert.deepEqual(
+    [yellow.summary, yellow.pill, yellow.folded],
+    [T.check, { tone: "warning", label: "Check", count: 1 }, true],
+  );
+  const problem = setupView(
+    setupRead([
+      ...green,
+      setupLine("adminGroup", "yellow", "adminGroupMember"),
+      setupLine("proxy", "red", "proxyFailed"),
+    ]),
+    LISTED,
+    false,
+  );
+  assert.deepEqual([problem.pill, problem.folded], [{ tone: "danger", label: "Problem", count: 1 }, true]);
   assert.deepEqual(yellow.rows[2]?.pill, { tone: "warning", label: "Check" });
 
   const closed = setupView(
@@ -2258,7 +2254,10 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
     LISTED,
     false,
   );
-  assert.deepEqual([closed.summary, closed.tone, closed.folded], [T.closed, "danger", false]);
+  assert.deepEqual(
+    [closed.summary, closed.pill, closed.folded],
+    [T.closed, { tone: "danger", label: SETUP_CLOSES_WORD, count: 1 }, false],
+  );
   assert.deepEqual(closed.rows[0]?.pill, { tone: "danger", label: SETUP_CLOSES_WORD });
   // A red line that does not close starts says another word, so "the lines marked Not ready" are only those that do.
   assert.deepEqual(closed.rows[1]?.pill, { tone: "danger", label: "Problem" }, "red without block on failure");
@@ -2272,7 +2271,7 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
   );
 });
 
-test("the setup checklist: the image line has the build button while the image is missing, disabled while it is built; no other line has one", () => {
+test("the setup checklist: the image line has the build button while the image is missing or the box list has the image, disabled while it is built; no other line has one", () => {
   const I = BOX_TEXTS.image;
   const imageRow = (reason: SetupReason, light: SetupLine["light"], building = false) =>
     setupView(setupRead([setupLine("image", light, reason)]), LISTED, building).rows[0]?.build;
@@ -2281,6 +2280,27 @@ test("the setup checklist: the image line has the build button while the image i
   assert.deepEqual(imageRow("imageBuilding", "yellow"), { label: I.buildingButton, disabled: true });
   assert.equal(imageRow("imageReady", "green"), null);
   assert.equal(imageRow("imageNotBuildable", "red"), null);
+  // With the box list's image line (F13) the line offers the build also once built, one word for both, and says the
+  // list's part (a failed build's reason, a build under way, own additions) after its own sentence.
+  const listed = (image: BoxesResult["image"]) => answer([], { image });
+  const row = (reason: SetupReason, light: SetupLine["light"], list: Known<BoxesResult>, building = false) =>
+    setupView(setupRead([setupLine("image", light, reason)]), list, building, false, imageLine(list, building)).rows[0];
+  const built = listed({ present: true, own: false, job: null });
+  assert.deepEqual(row("imageReady", "green", built)?.build, { label: I.build, disabled: false });
+  assert.equal(row("imageReady", "green", built)?.sentence, SETUP_SENTENCES.imageReady);
+  assert.deepEqual(row("imageReady", "green", built, true)?.build, { label: I.buildingButton, disabled: true });
+  assert.equal(row("imageReady", "green", built, true)?.sentence, `${SETUP_SENTENCES.imageReady} ${I.building}`);
+  const failed = {
+    state: "failed" as const,
+    reason: IMAGE_JOB_FAILURES[0]!,
+    startedAt: iso(CHECKED),
+    endedAt: iso(CHECKED),
+  };
+  assert.equal(
+    row("imageMissing", "yellow", listed({ present: false, own: false, job: failed }))?.sentence,
+    `${SETUP_SENTENCES.imageMissing} ${I.failed[IMAGE_JOB_FAILURES[0]!]}`,
+  );
+  assert.equal(row("imageNotBuildable", "red", built)?.build, null);
   const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), LISTED, true);
   assert.equal(others.rows[0]?.build, null, "a build under way gives no other line a button");
 });

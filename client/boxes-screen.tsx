@@ -46,7 +46,6 @@ import {
   dialogShown,
   deleteDialog,
   imageBuildDialog,
-  imageLine,
   newBoxCheck,
   NO_TAB_STATE,
   openPreview,
@@ -58,7 +57,6 @@ import {
   type CallRefusal,
   type ConfirmDialog,
   type GroupsState,
-  type ImageLineView,
   type Section,
   type TabProject,
   type TabRequest,
@@ -226,7 +224,6 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     setBoxModeSent(false);
     if (refusal !== null) toast.error(refusal);
   }
-  const image = imageLine(answer, imageSent);
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const rowProps = { shared, refs, send: (r: TabRequest) => void send(r), ask: setDialog, dismiss };
   /**
@@ -283,7 +280,6 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         onBuild={() => setDialog({ kind: "image" })}
         onSetUpBoxMode={(unit) => setDialog({ kind: "boxMode", unit })}
       />
-      {image !== null ? <ImageLine line={image} theme={theme} onBuild={() => setDialog({ kind: "image" })} /> : null}
       {view.groupsNotice !== null ? (
         <GroupsNotice
           notice={view.groupsNotice}
@@ -392,13 +388,13 @@ function TopLine({
         {view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}
       </SummaryLine>
       {view.starter !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone={view.starter.tone}>
+        <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={view.starter.text} hint={view.starter.hint} />
         </AttentionCard>
       ) : null}
       {view.note !== null ? (
         <SettingsSection title={BOX_TEXTS.tab}>
-          <AttentionCard theme={theme} lines="strong" tone="neutral">
+          <AttentionCard theme={theme} lines="strong">
             <SettingsRow label={view.note} hint={BOX_TEXTS.noOverviewHint} />
           </AttentionCard>
         </SettingsSection>
@@ -408,19 +404,6 @@ function TopLine({
           {view.skipped}
         </Words>
       ) : null}
-    </View>
-  );
-}
-
-/** The box image line of the built-in Podman way: whether it is built, a build under way or why the last failed. */
-function ImageLine({ line, theme, onBuild }: { line: ImageLineView; theme: PluginTheme; onBuild(): void }) {
-  return (
-    <View style={{ marginBottom: 10 }}>
-      <AttentionCard theme={theme} lines="strong" tone={line.tone}>
-        <SettingsRow label={line.label} hint={line.hint}>
-          <Button label={line.button.label} disabled={line.button.disabled} onPress={onBuild} theme={theme} />
-        </SettingsRow>
-      </AttentionCard>
     </View>
   );
 }
@@ -439,7 +422,7 @@ function GroupsNotice({
 }) {
   return (
     <View style={{ marginBottom: 10 }}>
-      <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <AttentionCard theme={theme} lines="strong">
         <SettingsRow label={notice.text}>
           {"clear" in notice ? (
             <Button label={notice.clear} onPress={onClear} theme={theme} />
@@ -469,11 +452,11 @@ function ListSection({
 }) {
   const body =
     section.rows.length > 0 ? (
-      <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <AttentionCard theme={theme} lines="strong">
         {children}
       </AttentionCard>
     ) : section.empty !== null ? (
-      <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <AttentionCard theme={theme} lines="strong">
         <SettingsRow label={section.empty.label} hint={section.empty.hint ?? undefined} />
       </AttentionCard>
     ) : null;

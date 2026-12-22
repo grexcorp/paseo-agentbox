@@ -77,7 +77,7 @@ function noticeCheck(screen: string): void {
   const card = functionIn(file, "NoticeCard", screen);
   assert.deepEqual(
     returnedJsx(card).map((root) => [root.tag, ...root.attributes]),
-    [["AttentionCard", ["theme", "theme"], ["lines", '"strong"'], ["tone", '"warning"']]],
+    [["AttentionCard", ["theme", "theme"], ["lines", '"strong"']]],
   );
   // The sentence's column wraps the jump under it from a width that grows with its text.
   const column = jsxIn(card, "View").filter(

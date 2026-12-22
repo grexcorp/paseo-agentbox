@@ -228,7 +228,7 @@ function Recommendation({ values, save, theme, status, now }: Shared & { status:
   return (
     <SettingsSection title="Recommendation">
       {view.kind === "use" ? (
-        <AttentionCard theme={theme} lines="paseo" tone="warning">
+        <AttentionCard theme={theme} lines="paseo">
           <Prose lines={[view.text]} theme={theme} />
           <SettingsAction
             label={`Use ${view.title} for new agents`}
@@ -238,7 +238,7 @@ function Recommendation({ values, save, theme, status, now }: Shared & { status:
           />
         </AttentionCard>
       ) : view.kind === "full" ? (
-        <AttentionCard theme={theme} lines="paseo" tone="danger">
+        <AttentionCard theme={theme} lines="paseo">
           <Notice text={view.text} theme={theme} tone="danger" />
         </AttentionCard>
       ) : (
@@ -272,7 +272,7 @@ function AccountCard({
     .filter(Boolean)
     .join(" · ");
   return (
-    <AttentionCard theme={theme} lines="paseo" tone={view.pill.tone === "danger" ? "danger" : "neutral"}>
+    <AttentionCard theme={theme} lines="paseo">
       <AccountHead view={view} how={hint || null} theme={theme} />
       {view.meters.map((m) => (
         <Meter key={m.label} label={m.label} percent={m.percent} line={m.line} tone={m.tone} theme={theme} />

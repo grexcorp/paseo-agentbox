@@ -1387,7 +1387,7 @@ test("in a notice the jump sits at the right end, also when it wraps under the s
   const right = /<View style=\{\{ marginLeft: "auto" \}\}>\s*<JumpButton/;
   // The tab's notices are drawn by one component (the tab hands each to it: N12's test).
   assert.match(component("NoticeCard"), right);
-  assert.match(component("ListSection"), right);
+  assert.match(component("ListSection"), /<NoticeCard\b/);
 });
 
 test("a tile whose settings cannot be read says so in small muted words where the number stands, so it never looks like loading", () => {

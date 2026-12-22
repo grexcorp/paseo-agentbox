@@ -235,7 +235,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         />
       ))}
       {empty !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={empty.label} hint={empty.hint ?? undefined} />
         </AttentionCard>
       ) : null}
@@ -338,7 +338,7 @@ function RemovedCard({
 }) {
   const { theme, quiet } = look;
   return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
+    <AttentionCard theme={theme} lines="strong">
       <SettingsRow label={CONNECTION_TEXTS.removedTitle} hint={CONNECTION_TEXTS.removedHint} />
       {rows.map((row) => (
         <View
@@ -366,7 +366,7 @@ function RemovedCard({
   );
 }
 
-/** "Change…", read with the project it changes: the last line of a project's More, and a route's or removed project's row. */
+/** "Change…", read with the project it changes. */
 function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginTheme; onPress(): void }) {
   return (
     <Button
@@ -375,6 +375,17 @@ function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginT
       onPress={onPress}
       theme={theme}
     />
+  );
+}
+
+/** "Change…" below a project's More panel, at its right end, inside the project's card. */
+function ChangeLine({ title, card, look, onPress }: { title: string; card: CardShape; look: Look; onPress(): void }) {
+  return (
+    <View
+      style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: card.paddingX, paddingVertical: 6 }}
+    >
+      <ChangeButton title={title} theme={look.theme} onPress={onPress} />
+    </View>
   );
 }
 
@@ -562,11 +573,7 @@ function ListSection({
         ) : null}
       </View>
       {section.notice !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
-          <SettingsRow label={section.notice.text}>
-            <JumpButton jump={section.notice.jump} theme={theme} onJump={onJump} />
-          </SettingsRow>
-        </AttentionCard>
+        <NoticeCard text={section.notice.text} jump={section.notice.jump} theme={theme} look={look} onJump={onJump} />
       ) : null}
       {section.rows.length > 0 ? (
         <>
@@ -574,13 +581,13 @@ function ListSection({
           {section.key === "projects" ? (
             <View style={{ gap: PROJECT_CARD.gap }}>{cards}</View>
           ) : (
-            <AttentionCard theme={theme} lines="strong" tone="neutral">
+            <AttentionCard theme={theme} lines="strong">
               {children}
             </AttentionCard>
           )}
         </>
       ) : section.empty !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={section.empty} />
         </AttentionCard>
       ) : null}
@@ -744,9 +751,10 @@ function ProjectLine({
           refs={refs}
           look={look}
           onJump={onJump}
-          onChange={onChange === undefined ? undefined : () => onChange(row.id)}
-          title={row.title}
         />
+      ) : null}
+      {more !== null && onChange !== undefined ? (
+        <ChangeLine title={row.title} card={card} look={look} onPress={() => onChange(row.id)} />
       ) : null}
     </View>
   );
@@ -769,8 +777,6 @@ function MoreDetails({
   refs,
   look,
   onJump,
-  onChange,
-  title,
 }: {
   more: MoreView;
   card: CardShape;
@@ -780,10 +786,6 @@ function MoreDetails({
   refs: ProjectRefs;
   look: Look;
   onJump(jump: Jump): void;
-  /** Opens the project's sheet: then the panel's last line is Change…, a line of the card like every other (F12). */
-  onChange?: () => void;
-  /** The project's name, which Change… is read with. */
-  title: string;
 }) {
   const { theme, quiet, scale } = look;
   const open = (target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) });
@@ -848,16 +850,6 @@ function MoreDetails({
               <RoutePill pill={line.pill} align={compact ? "flex-start" : "flex-end"} theme={theme} />
             ),
         })),
-        ...(onChange !== undefined
-          ? [
-              {
-                id: "change",
-                label: CONNECTION_TEXTS.changeFact,
-                value: CONNECTION_TEXTS.sheet.sub,
-                action: <ChangeButton title={title} theme={theme} onPress={onChange} />,
-              },
-            ]
-          : []),
       ]}
     />
   );
@@ -1455,7 +1447,7 @@ function NoticeCard({
   onJump?(jump: Jump): void;
 }) {
   return (
-    <AttentionCard theme={theme} lines="strong" tone="warning">
+    <AttentionCard theme={theme} lines="strong">
       <View
         style={{
           flexDirection: "row",
@@ -1543,9 +1535,10 @@ function MapCardView({
           refs={refs}
           look={look}
           onJump={onJump}
-          onChange={onChange === undefined ? undefined : () => onChange(card.id)}
-          title={card.title}
         />
+        {onChange !== undefined ? (
+          <ChangeLine title={card.title} card={shape} look={look} onPress={() => onChange(card.id)} />
+        ) : null}
       </View>
     );
   }

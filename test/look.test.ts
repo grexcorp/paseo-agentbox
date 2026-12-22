@@ -1011,7 +1011,23 @@ test("L4: an account's name stands as the account piece, with its mark: the Clau
   );
 });
 
-test("L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before the action, never at the right end", () => {
+test("L5: on a phone a More line, a tile, the Claude account head and a line of the Boxes setup list put the pill at the left, under the text and before the action, never at the right end", () => {
+  // The setup list (F15): the text across the width on a phone, then the pill at the left of its own line.
+  const setup = functionIn("client/setup-section.tsx", "SetupRow");
+  assert.deepEqual(initializers(setup, "phone").map(printed), ["usePhone()"]);
+  assert.deepEqual(
+    jsxIn(setup, "View")
+      .filter((v) => v.children.includes("<StatusPill>"))
+      .map((v) => v.attributes.get("style")),
+    ['phone ? { marginRight: "auto" } : {}'],
+  );
+  assert.deepEqual(
+    jsxIn(setup, "View")
+      .filter((v) => v.children.includes("<Words>"))
+      .map((v) => objectOf(v.values.get("style")).get("flexBasis")),
+    ['phone ? "100%" : scale.px(200)'],
+  );
+  assert.deepEqual(jsxIn(setup, "SettingsRow"), [], "Paseo's row puts its children at the right half on a phone");
   const facts = component("Facts", "visuals.tsx");
   const stacked = facts.slice(facts.indexOf("if (stacked)"), facts.search(/\n {8}return \(/));
   assert.match(
@@ -1899,4 +1915,77 @@ test("L22: the card check finds an action no card holds, however it reaches its 
 
 test("L22: every action of the client stands in a card", () => {
   assert.deepEqual(looseActions(clientProgram()), []);
+});
+
+/**
+ * Where a client file draws an edge in a state's colour (L23): a `border…Color` whose value reads one of Paseo's
+ * theme colours `status…` (`statusDanger`, `statusWarning`, …), however it is reached (a member, an element access,
+ * a destructured name, a choice). No card has a coloured edge; colour stands in pills alone, whose edge comes from
+ * `pillColors` in client/colors.ts, no style. A text field is no card: `Field` (client/words.tsx) draws its edge in
+ * the danger colour while its value is wrong, as Paseo's own inputs do, and is left out.
+ */
+const FIELD_EDGE = "words.tsx:Field";
+const EDGE_KEYS = /^border(?:Top|Bottom|Left|Right)?Color$/;
+const STATE_COLOUR = /^status[A-Z]/;
+
+function colouredEdges(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const fromPaseo = (symbol: ts.Symbol | undefined) =>
+    symbol?.declarations?.some((d) => d.getSourceFile().isDeclarationFile) ?? false;
+  const stateColour = (node: ts.Node): boolean => {
+    if (ts.isPropertyAccessExpression(node))
+      return STATE_COLOUR.test(node.name.text) && fromPaseo(checker.getSymbolAtLocation(node.name));
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
+      return (
+        STATE_COLOUR.test(node.argumentExpression.text) &&
+        fromPaseo(checker.getTypeAtLocation(node.expression).getProperty(node.argumentExpression.text))
+      );
+    if (ts.isIdentifier(node)) {
+      const d = checker.getSymbolAtLocation(node)?.declarations?.[0];
+      if (d === undefined || !ts.isBindingElement(d)) return false;
+      const key = (d.propertyName ?? d.name) as ts.Identifier;
+      return STATE_COLOUR.test(key.text) && fromPaseo(checker.getTypeAtLocation(d.parent).getProperty(key.text));
+    }
+    return false;
+  };
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/")) continue;
+    for (const node of nodesIn(file))
+      if (
+        ts.isPropertyAssignment(node) &&
+        EDGE_KEYS.test(propertyName(node.name) ?? "") &&
+        `${file.fileName.slice(CLIENT.length + 1)}:${topFunction(node)?.name?.text}` !== FIELD_EDGE &&
+        nodesIn(node.initializer).some(stateColour)
+      )
+        found.push(
+          `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`,
+        );
+  }
+  return found;
+}
+
+test("L23: the edge check finds an edge in a state's colour, however the colour is reached, and lets a fill and the card line pass", () => {
+  const head =
+    'import type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const on: boolean;\n';
+  const cases: [string, number][] = [
+    ["export const a = { borderColor: theme.colors.statusDanger };", 1],
+    ["export function Field() { return { borderColor: theme.colors.statusDanger }; }", 1],
+    ['export const a = { borderTopColor: theme.colors["statusWarning"] };', 1],
+    ["const { statusDanger: red } = theme.colors;\nexport const a = { borderColor: red };", 1],
+    ["export const a = { borderLeftColor: on ? theme.colors.statusSuccess : theme.colors.border };", 1],
+    ["export const a = { borderColor: theme.colors.border };", 0],
+    ["export const a = { backgroundColor: theme.colors.statusDanger };", 0],
+    ['const statusDanger = "#f00";\nexport const a = { borderColor: statusDanger };', 0],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l23-case-${i}.tsx`), head + body] as const);
+  const all = colouredEdges(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l23-case-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L23: no card of the client has an edge in a state's colour: AttentionCard takes no tone, colour stands only in pills", () => {
+  assert.deepEqual(colouredEdges(clientProgram()), []);
 });

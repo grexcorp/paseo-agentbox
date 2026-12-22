@@ -152,8 +152,8 @@ version on; an older Podman refuses it and every build fails.
   `paseo-agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
   container is left alone and counted as skipped. The exact Podman calls: invariant B27.
 - **The box image.** The plugin brings its own Containerfile: a Node base system (`node:22-bookworm-slim` from Docker
-  Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. A line *Box image* above the list says
-  whether the image of this plugin version is built; its button *Build Image…* (or *Build Again…*) asks first, saying
+  Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. The line *Box image* of the checklist *Setup* says
+  whether the image of this plugin version is built; its button *Build Image…* (the same word once built) asks first, saying
   what the build does and how long it takes, and only then builds. The build runs as a job of at most 30 minutes
   (usually 10 to 20): the plugin writes the Containerfile into `box-image/` of its
   [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
@@ -264,7 +264,8 @@ that a plugin without a wrap changes nothing: invariant LW5.
 
 ## Setup checklist
 
-The *Boxes* tab opens with the checklist *Setup*, under its summary line: one line per check, each with a light (green, yellow, red), one
+The *Boxes* tab opens with the checklist *Setup*, its head with a pill of the worst word and how many lines say it
+("2 Not ready"), folded while no line says Not ready; under its summary line: one line per check, each with a light (green, yellow, red), one
 sentence and a link to its topic of [Recommended hardening](hardening.md#standard). It only reads; it never changes
 the host. The lines: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0
 or later), the box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off, the

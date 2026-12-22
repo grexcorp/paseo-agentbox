@@ -112,7 +112,7 @@ function Messages({ theme }: PluginSurfaceProps) {
     // A document whose read failed, or that does not fit, is only read again here: never reset from this tab.
     return (
       <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
-        <AttentionCard theme={theme} lines="strong" tone="warning">
+        <AttentionCard theme={theme} lines="strong">
           <Notice text={MESSAGES_TEXTS.unreadSettings} theme={theme} />
           <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
             <Button label={MESSAGES_TEXTS.reload} onPress={() => void settings.reload()} theme={theme} />
@@ -170,7 +170,7 @@ function Messages({ theme }: PluginSurfaceProps) {
   return (
     <View style={{ gap: 14, marginTop: 8, marginBottom: 24 }}>
       <JobCard view={card} busy={writing} onAction={act} theme={theme} />
-      <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <AttentionCard theme={theme} lines="strong">
         <SettingsSwitch
           label={MESSAGES_TEXTS.switch.label}
           hint={toggle.hint}
@@ -180,7 +180,7 @@ function Messages({ theme }: PluginSurfaceProps) {
         />
       </AttentionCard>
       <SettingsSection title={MESSAGES_TEXTS.checklistTitle}>
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <AttentionCard theme={theme} lines="strong">
           {items.map((item) => (
             <CheckLine key={item.step} item={item} theme={theme} onJump={nav.openTab} />
           ))}
@@ -193,7 +193,7 @@ function Messages({ theme }: PluginSurfaceProps) {
           />
         </AttentionCard>
       </SettingsSection>
-      <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <AttentionCard theme={theme} lines="strong">
         <LineRow
           label={THREADS_TEXTS.card.title}
           hint={threadsCard(reads.threads)}
@@ -366,7 +366,7 @@ function JobCard({
   });
   const facts: Fact[] = more === null ? [] : [moreAction(more.action)];
   return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
+    <AttentionCard theme={theme} lines="strong">
       {/* What the tab is for: the first sentence of its first card, as a tab has no title of its own (L18). */}
       <Prose key="lead" lines={[MESSAGES_TEXTS.intro]} theme={theme} />
       <View key="job">
@@ -482,7 +482,7 @@ function Advanced({
   };
   return (
     <View style={{ gap: 14 }}>
-      <AttentionCard theme={theme} lines="strong" tone="neutral">
+      <AttentionCard theme={theme} lines="strong">
         <LineRow
           label={MESSAGES_TEXTS.advanced}
           hint={view.hint}
@@ -502,12 +502,12 @@ function Advanced({
       {open ? (
         <>
           {phase.locked !== null ? (
-            <AttentionCard theme={theme} lines="strong" tone="neutral">
+            <AttentionCard theme={theme} lines="strong">
               <SettingsRow label={phase.locked} />
             </AttentionCard>
           ) : null}
           <SettingsSection title={MESSAGES_TEXTS.listenerTitle}>
-            <AttentionCard theme={theme} lines="strong" tone="neutral">
+            <AttentionCard theme={theme} lines="strong">
               <SettingsRow
                 label={MESSAGES_TEXTS.listenerStatus}
                 hint={
@@ -561,7 +561,7 @@ function Advanced({
             />
           </SettingsSection>
           <SettingsSection title={MESSAGES_TEXTS.serviceTitle}>
-            <AttentionCard theme={theme} lines="strong" tone="neutral">
+            <AttentionCard theme={theme} lines="strong">
               <SettingsSelect
                 label={MESSAGES_TEXTS.service.label}
                 hint={MESSAGES_TEXTS.service.hint}
@@ -657,7 +657,7 @@ function TokenCard({
       },
     );
   return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
+    <AttentionCard theme={theme} lines="strong">
       <LineRow
         label={K.label}
         hint={view.note ?? K.hint}
