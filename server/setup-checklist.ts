@@ -69,9 +69,12 @@ export type BoxModeMissing =
 /** The setup's own unit: running, failed (and not yet reset), or neither. */
 export type SetupUnitState = "running" | "failed" | null;
 
-/** Box mode: on, or off with the kernel, what the setup lacks, and the state of its unit. */
+/**
+ * Box mode: on, with whether its network guard runs (null when systemd did not say), or off with the kernel, what the
+ * setup lacks, and the state of its unit.
+ */
 export type BoxModeFacts =
-  | { on: true }
+  | { on: true; netGuard: boolean | null }
   | {
       on: false;
       kernel: KernelFacts;
@@ -211,11 +214,15 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
 const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.ownFile, MISSING_REASONS.previewBase]);
 
 /**
- * Box mode: green while on; a setup under way yellow; a kernel feature missing red, naming it; else yellow, naming
+ * Box mode: green while on with its network guard, red while on without it or when systemd did not say; a setup under
+ * way yellow; a kernel feature missing red, naming it; else yellow, naming
  * the first value the setup lacks, or the last setup's failure, or that it can be set up here. Never closes a start.
  */
 export function judgeBoxMode(boxMode: BoxModeFacts): Judged {
-  if (boxMode.on) return green("boxModeOn");
+  if (boxMode.on) {
+    if (boxMode.netGuard === null) return red("boxModeNetGuardUnknown");
+    return boxMode.netGuard ? green("boxModeOn") : red("boxModeNoNetGuard");
+  }
   if (boxMode.unit === "running") return yellow("boxModeSettingUp");
   const { kernel } = boxMode;
   if (kernel.setpriv === null || !versionAtLeast(kernel.setpriv, LEAST_SETPRIV)) return red("boxModeSetpriv");

@@ -14,6 +14,7 @@ import {
   BOX_MODE_PROVIDERS,
   BOX_MODE_ROOTS_VAR,
   BOX_MODE_SETUP_UNIT,
+  NET_GUARD_UNIT,
   SERVICE_NAME,
 } from "../shared/setup-checklist";
 import type { BoxModeFacts, BoxModeMissing, KernelFacts, SetupUnitState } from "./setup-checklist";
@@ -178,14 +179,17 @@ export class BoxModeSetup {
     return env[DATA_ROOTS_VAR] !== undefined || boxHomesFolder(env) !== null;
   }
 
-  /** The line's facts: in box mode nothing more; else the kernel, what the setup would miss, and its unit's state. */
+  /**
+   * The line's facts: in box mode whether its network guard runs; else the kernel, what the setup would miss, and its
+   * unit's state.
+   */
   async facts(paseo: PaseoCalls): Promise<BoxModeFacts> {
     return (await this.read(paseo)).facts;
   }
 
   /** The line's facts with the setup's plan, both from one read. */
   private async read(paseo: PaseoCalls): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
-    if (this.on) return { facts: { on: true }, plan: null };
+    if (this.on) return { facts: { on: true, netGuard: await this.netGuard() }, plan: null };
     const [kernel, plan, unit] = await Promise.all([
       (this.options.kernel ?? (() => this.kernel()))().catch(() => NO_KERNEL),
       this.plan(paseo),
@@ -256,6 +260,17 @@ export class BoxModeSetup {
     ]);
     const main = run.ok && run.code === 0 ? Number(run.stdout.trim()) : 0;
     return main > 0 && unitRunsDaemon(main, ancestors) ? unit : null;
+  }
+
+  /**
+   * Whether box mode's network guard runs (`box-mode/net-guard.sh`): its system unit active, from systemd, which any
+   * user may ask; null when systemctl failed. The daemon cannot read the nftables rule itself (that takes
+   * CAP_NET_ADMIN), so the unit stands for it; the unit loads the rule again after nftables.service loads its own.
+   */
+  private async netGuard(): Promise<boolean | null> {
+    const argv = ["show", NET_GUARD_UNIT, "--property=ActiveState", "--value"];
+    const run = await this.options.command.runHost("systemctl", argv, SYSTEMD_ENV, SHORT_RUN);
+    return run.ok && run.code === 0 ? run.stdout.trim() === "active" : null;
   }
 
   private async unitState(): Promise<SetupUnitState> {

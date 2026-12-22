@@ -7,7 +7,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
-import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_ROOTS_VAR, BOX_MODE_SETUP_UNIT } from "../shared/setup-checklist";
+import {
+  BOX_MODE_BOX_HOMES_VAR,
+  BOX_MODE_ROOTS_VAR,
+  BOX_MODE_SETUP_UNIT,
+  NET_GUARD_UNIT,
+} from "../shared/setup-checklist";
 import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
   unitRunsDaemon,
@@ -275,8 +280,10 @@ const KERNEL_READY: KernelFacts = {
 /**
  * A folder (0700) with stand-ins for `systemd-run`, `systemctl` and `paseo`: `systemd-run` notes its arguments, one
  * per line, in $XDG_RUNTIME_DIR/systemd-run (and ends by $XDG_RUNTIME_DIR/systemd-run-exit, else 0); `systemctl` notes
- * each start's arguments as a line in $XDG_RUNTIME_DIR/systemctl and answers `show` of `MainPID` with
- * $XDG_RUNTIME_DIR/main-pid (else 0), any other `show` with $XDG_RUNTIME_DIR/unit-state (else `inactive`).
+ * each start's arguments as a line in $XDG_RUNTIME_DIR/systemctl and answers `--user show` of `MainPID` with
+ * $XDG_RUNTIME_DIR/main-pid (else 0), any other `--user show` with $XDG_RUNTIME_DIR/unit-state (else `inactive`), and
+ * the system's `show` (box mode's network guard) with $XDG_RUNTIME_DIR/net-guard-state (else `inactive`), ending by
+ * $XDG_RUNTIME_DIR/net-guard-exit (else 0).
  */
 function hostPrograms(): string {
   const bin = mkdtempSync(join(tmpdir(), "av-bm-bin-"));
@@ -292,6 +299,10 @@ function hostPrograms(): string {
     "systemctl",
     [
       'echo "$*" >> "$XDG_RUNTIME_DIR/systemctl"',
+      'if [ "$1" = show ]; then',
+      '  [ -f "$XDG_RUNTIME_DIR/net-guard-exit" ] && exit "$(cat "$XDG_RUNTIME_DIR/net-guard-exit")"',
+      '  cat "$XDG_RUNTIME_DIR/net-guard-state" 2>/dev/null || echo inactive; exit 0',
+      "fi",
       '[ "$2" = show ] || exit 0',
       'if [ "$4" = --property=MainPID ]; then cat "$XDG_RUNTIME_DIR/main-pid" 2>/dev/null || echo 0; exit 0; fi',
       'cat "$XDG_RUNTIME_DIR/unit-state" 2>/dev/null || echo inactive',
@@ -482,9 +493,10 @@ test("seam 1: a kernel feature missing: the line is red and names it, and the bu
   assert.equal(started(host), null);
 });
 
-test("seam 1: in box mode the line is green, and the button starts nothing", async (t) => {
+test("seam 1: in box mode with its network guard on the line is green, and the button starts nothing", async (t) => {
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n/srv/box-homes";
+  writeFileSync(join(host.run, "net-guard-state"), "active\n");
   const { h } = start(t, host);
   assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "green", reason: "boxModeOn", closes: false });
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
@@ -495,9 +507,44 @@ test("seam 1: in box mode with the box homes as the only data root (no git roots
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "";
   host.env.AGENTBOX_BOX_HOMES = "/srv/box-homes";
+  writeFileSync(join(host.run, "net-guard-state"), "active\n");
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOn");
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+});
+
+test("B105: in box mode without its network guard the line is red and names it, and asks systemd for the guard's unit", async (t) => {
+  const host = readyHost();
+  host.env[DATA_ROOTS_VAR] = "/srv/projects\n/srv/box-homes";
+  const { h } = start(t, host);
+  for (const state of ["inactive", "failed", ""]) {
+    writeFileSync(join(host.run, "net-guard-state"), `${state}\n`);
+    assert.deepEqual(await boxModeLine(h), {
+      check: "boxMode",
+      light: "red",
+      reason: "boxModeNoNetGuard",
+      closes: false,
+    });
+  }
+  assert.ok(
+    readFileSync(join(host.run, "systemctl"), "utf8").includes(`show ${NET_GUARD_UNIT} --property=ActiveState --value`),
+  );
+  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.equal(started(host), null);
+});
+
+test("B105: in box mode, when systemd does not say whether the network guard runs, the line is red, never green", async (t) => {
+  const host = readyHost();
+  host.env[DATA_ROOTS_VAR] = "/srv/projects\n/srv/box-homes";
+  writeFileSync(join(host.run, "net-guard-state"), "active\n");
+  writeFileSync(join(host.run, "net-guard-exit"), "1");
+  const { h } = start(t, host);
+  assert.deepEqual(await boxModeLine(h), {
+    check: "boxMode",
+    light: "red",
+    reason: "boxModeNetGuardUnknown",
+    closes: false,
+  });
 });
 
 test("seam 1: a unit in the daemon's cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", async (t) => {

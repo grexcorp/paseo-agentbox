@@ -58,7 +58,7 @@ function readyHost(): SetupFacts {
     groups: ["agent"],
     git: { name: true, email: true },
     blockOnFailure: false,
-    boxMode: { on: true },
+    boxMode: { on: true, netGuard: true },
     inBoxMode: true,
   };
 }
@@ -220,7 +220,7 @@ const factsArb = fc.record<SetupFacts>({
   git: fc.record({ name: fc.option(fc.boolean(), { nil: null }), email: fc.option(fc.boolean(), { nil: null }) }),
   blockOnFailure: fc.boolean(),
   boxMode: fc.oneof(
-    fc.constant({ on: true as const }),
+    fc.record({ on: fc.constant(true as const), netGuard: fc.constantFrom(true, false, null) }),
     fc.record({
       on: fc.constant(false as const),
       kernel: fc.record({
@@ -410,14 +410,21 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
 });
 
 test("box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again", () => {
-  assert.deepEqual(judgeBoxMode({ on: true }), { light: "green", reason: "boxModeOn" });
+  assert.deepEqual(judgeBoxMode({ on: true, netGuard: true }), { light: "green", reason: "boxModeOn" });
   assert.deepEqual(judgeBoxMode(off()), { light: "yellow", reason: "boxModeOff" });
   assert.deepEqual(judgeBoxMode(off({ unit: "failed" })), { light: "yellow", reason: "boxModeFailed" });
   assert.deepEqual(judgeBoxMode(off({ unit: "running" })), { light: "yellow", reason: "boxModeSettingUp" });
   assert.ok(boxModeOffered(off()));
   assert.ok(boxModeOffered(off({ unit: "failed" })));
-  assert.ok(!boxModeOffered({ on: true }));
+  assert.ok(!boxModeOffered({ on: true, netGuard: true }));
   assert.ok(!boxModeOffered(off({ unit: "running" })));
+});
+
+test("B105: box mode without its network guard is red, unknown is red too, and neither offers the button", () => {
+  assert.deepEqual(judgeBoxMode({ on: true, netGuard: false }), { light: "red", reason: "boxModeNoNetGuard" });
+  assert.deepEqual(judgeBoxMode({ on: true, netGuard: null }), { light: "red", reason: "boxModeNetGuardUnknown" });
+  assert.ok(!boxModeOffered({ on: true, netGuard: false }));
+  assert.ok(!boxModeOffered({ on: true, netGuard: null }));
 });
 
 test("box mode: a kernel feature missing is red, names it, and offers no button", () => {
@@ -498,7 +505,7 @@ test("box mode: a line that offers the setup names the unit it stops; no other l
     off({ daemonUnit: "pm2-u.service", unit: "running" }),
     off({ daemonUnit: "pm2-u.service", kernel: { ...KERNEL_READY, landlock: false } }),
     off({ missing: "unit" }),
-    { on: true as const },
+    { on: true as const, netGuard: true },
   ]) {
     assert.equal(lineFor(facts)?.daemonUnit, undefined, JSON.stringify(facts));
   }

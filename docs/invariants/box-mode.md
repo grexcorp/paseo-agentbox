@@ -629,21 +629,26 @@ plugin's settings or the request. It passes `--provider claude --provider codex`
 and its sentence says that the setup turns every other provider off. While
 it offers the button, the line names the unit it passes as `--old-unit`, and the button's dialog names that unit as
 the one the setup stops and turns off; the report does not. The line itself only reads; a missing kernel feature makes it red, a missing value
-yellow, each naming it, and neither closes a start.
+yellow, each naming it, and neither closes a start. In box mode it is green only while box mode's network guard runs
+(its system unit `paseo-box-net-guard.service` active, asked with `systemctl show`); without it, or when systemd does
+not say, it is red and closes nothing (B105, docs/setup.md "Box mode: the network guard").
 
 **Test:**
 
 - "seam 1: the button starts setup.sh in its own unit with fixed arguments from the daemon's environment and process,
   nothing from the settings", "seam 1: a variable the setup needs is missing: the line names it, and the button starts
   nothing", "seam 1: a kernel feature missing: the line is red and names it, and the button starts nothing", "seam 1:
-  in box mode the line is green, and the button starts nothing", "seam 1: while the setup runs the line says so and
+  in box mode with its network guard on the line is green, and the button starts nothing", "B105: in box mode without
+  its network guard the line is red and names it, and asks systemd for the guard's unit", "B105: in box mode, when
+  systemd does not say whether the network guard runs, the line is red, never green", "seam 1: while the setup runs the line says so and
   offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
   cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", "the daemon's unit
   runs it only when its main process is the daemon or above it through the daemon's own program alone", "seam 1: the
   button passes --provider claude and --provider codex, none of Paseo's other providers" in
   `test/box-mode-from-app.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
-  yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
+  yellow, names its variable, and offers no button", "B105: box mode without its network guard is red, unknown is red
+  too, and neither offers the button" in `test/setup-checklist.test.ts`
 - "box mode: a line that offers the setup names the unit it stops; no other line does, nor the report" in
   `test/setup-checklist.test.ts`
 - "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no

@@ -24,11 +24,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { HOST_GUARD_FILE } from "../../server/own-starter";
 import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
-import { BOX_HOME } from "../../server/podman-boxes";
+import { BOX_IMAGE } from "../../server/box-image";
+import { writeSeccompProfile } from "../../server/box-seccomp";
+import { DataFolder } from "../../server/data-dir";
+import { BOX_HOME, containerName, podmanChownArgv, podmanRunArgv } from "../../server/podman-boxes";
+import { PREVIEW_PORTS } from "../../shared/boxes";
+import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 import { until } from "../harness";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -130,6 +135,77 @@ export function sh(cmd: string, args: string[]): string {
   if (r.error) throw new Error(`${cmd} ${args.join(" ")}: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited ${r.status}: ${r.stderr}`);
   return r.stdout;
+}
+
+/** Runs `paseo` as the host user through box-mode/paseo-cli.sh against `daemon`, as a user's terminal would. */
+export function hostPaseo(
+  daemon: BoxDaemon,
+  args: string[],
+): { status: number | null; stdout: string; stderr: string } {
+  const r = spawnSync(CLI_WRAPPER, args, {
+    cwd: daemon.base,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      PATH: `${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
+      PASEO_HOME: daemon.home,
+    },
+  });
+  if (r.error) throw r.error;
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+/**
+ * A preview port of the plugin's range for a test's box, from the test's pid so two runs differ; `offset` for a
+ * second box of the same test.
+ */
+export function testPreviewPort(offset = 0): number {
+  return PREVIEW_PORTS.first + ((process.pid + offset) % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1));
+}
+
+/**
+ * Makes a built-in box as `BuiltInBoxes` does in box mode: its project and home folders the box user's, the seccomp
+ * profile written into a data folder only the boxes' user may read (as `PASEO_HOME` is in box mode), then the plugin's
+ * own argv (`podmanRunArgv`) over the host user's Podman socket, with `image` and its `command` in place of the
+ * plugin's `BOX_IMAGE`. The folders are made under `base`, the host user's. Gives the container's name, the profile's
+ * path and the plugin's argv.
+ */
+export async function makeBuiltInBox(box: {
+  base: string;
+  name: string;
+  socket: string;
+  image: string;
+  command?: readonly string[];
+}): Promise<{ container: string; seccomp: string; argv: readonly string[] }> {
+  const project = join(box.base, box.name);
+  const home = join(box.base, `${box.name}-home`);
+  const data = join(box.base, `${box.name}-data`);
+  for (const dir of [project, home]) mkdirSync(dir);
+  const seccomp = await writeSeccompProfile(new DataFolder(data, { land: (write) => write() }));
+  assert.ok(seccomp, "the profile could not be written");
+  sh("podman", [...podmanChownArgv([home, project])]);
+  sh("podman", ["unshare", "chown", "-R", `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`, data]);
+  sh("podman", ["unshare", "chmod", "700", data]);
+  const argv = podmanRunArgv({
+    name: box.name,
+    project,
+    worktrees: null,
+    home,
+    previewBase: DEFAULT_PREVIEW_BASE,
+    readOnly: [],
+    image: BOX_IMAGE,
+    port: testPreviewPort(),
+    seccomp,
+  });
+  assert.equal(argv.at(-1), BOX_IMAGE);
+  const run = spawnSync("podman", [...argv.slice(0, -1), box.image, ...(box.command ?? [])], {
+    encoding: "utf8",
+    env: { ...process.env, CONTAINER_HOST: `unix://${box.socket}` },
+    timeout: 120_000,
+  });
+  assert.equal(run.status, 0, `podman run over the socket: ${run.stderr}`);
+  return { container: containerName(box.name), seccomp, argv };
 }
 
 /** The names under `dir` as the box's uid sees them, through `podman unshare` (the host user may not list them). */

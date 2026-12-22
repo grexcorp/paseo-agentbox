@@ -84,6 +84,11 @@ export const BOX_MODE_BOX_HOMES_VAR = "AGENTBOX_BOX_MODE_BOX_HOMES";
 export const BOX_MODE_PROVIDERS: readonly string[] = Object.freeze(["claude", "codex"]);
 /** The systemd user unit the setup runs in, apart from the daemon's own, so stopping the daemon does not end it. */
 export const BOX_MODE_SETUP_UNIT = "agentbox-box-mode-setup.service";
+/**
+ * The system unit of box mode's network guard (`box-mode/net-guard.sh`, which names it too; test/net-guard.test.ts
+ * compares the two): active while the host's nftables rule keeps every box from the host's addresses.
+ */
+export const NET_GUARD_UNIT = "paseo-box-net-guard.service";
 /** The least util-linux whose `setpriv` sets up Landlock (box-mode/checks.sh, `kernel_ready`). */
 export const LEAST_SETPRIV = Object.freeze([2, 40] as const);
 /** The least Linux with `nosymfollow` mounts. */
@@ -132,6 +137,10 @@ export const SETUP_SENTENCES = Object.freeze({
   gitIdentityReady: "The daemon user has a Git name and e-mail for the boxes.",
   gitIdentityMissing: "The daemon user has no Git name or e-mail: commits in boxes carry none.",
   boxModeOn: "Paseo runs in box mode. Learn More says how to go back.",
+  boxModeNoNetGuard:
+    "Paseo runs in box mode, but its network guard is off, so a box can reach the daemon over an address of the host: run net-guard.sh on with sudo, as Learn More says.",
+  boxModeNetGuardUnknown:
+    "Paseo runs in box mode, but systemd did not say whether its network guard is on, so a box may reach the daemon over an address of the host.",
   boxModeOff:
     "Paseo does not run in box mode. Set it up here: the daemon restarts once. Box mode runs only Claude and Codex: the setup turns every other provider off in Paseo's config.",
   boxModeSettingUp: "Box mode is being set up: the daemon restarts, then the app connects again.",

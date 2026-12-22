@@ -31,9 +31,8 @@ import {
   podmanRunArgv,
   RULES_COPY_FILES,
 } from "../../server/podman-boxes";
-import { PREVIEW_PORTS } from "../../shared/boxes";
 import { until } from "../harness";
-import { BOX_IMAGE_BASE, NS_UID_OF_BOX_USER, sh } from "./daemon";
+import { BOX_IMAGE_BASE, NS_UID_OF_BOX_USER, sh, testPreviewPort } from "./daemon";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 
 const NAME = `b76-${process.pid}`;
@@ -155,7 +154,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
           target: "/etc/claude-code/managed-settings.json",
         },
       ],
-      port: PREVIEW_PORTS.first + (process.pid % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),
+      port: testPreviewPort(),
       seccomp,
       image,
     }),
@@ -239,7 +238,7 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
       home,
       previewBase: DEFAULT_PREVIEW_BASE,
       readOnly: read.mounts,
-      port: PREVIEW_PORTS.first + ((process.pid + 1) % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),
+      port: testPreviewPort(1),
       preview: false,
       seccomp,
       image: BOX_IMAGE,

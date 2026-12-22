@@ -3,23 +3,22 @@
 // over the daemon's Podman socket as in box mode, reaches none of the daemon's listeners. The daemon listens on
 // 0.0.0.0, as an owner who uses the app in the LAN sets it, so one listener answers on loopback and on every address
 // of the host. Agentbox's messages listener binds one interface's address in the daemon's process, so in the same
-// network namespace (checked below): every TCP try here reaches it too. Then the box tries the daemon's Unix sockets,
-// named and abstract, and the Podman socket. The box's own network still reaches the outside (Infisical, Git and the
-// providers go that way). Fails, never skips, without Podman. Not part of `npm test`: `npm run test:box-mode`, and
-// CI's job `box-mode-tests`.
+// network namespace (checked below): every TCP try here reaches it too. The box tries every local address of the host,
+// also those of an interface that is down (as `docker0` on CI's runner, where Podman points `host.containers.internal`
+// when it maps no address of its own): pasta relays a box's connection from the host's network, so only box mode's
+// network guard on the host (box-mode/net-guard.sh, loaded with sudo in CI's job before the tests) closes them. Then the
+// box tries the daemon's Unix sockets, named and abstract, and the Podman socket. The box's own network still reaches
+// the outside (Infisical, Git and the providers go that way), and the host user's own `paseo` still reaches the daemon
+// under the guard. Fails, never skips, without Podman or without the guard. Not part of `npm test`:
+// `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readlinkSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { BOX_IMAGE } from "../../server/box-image";
-import { writeSeccompProfile } from "../../server/box-seccomp";
-import { DataFolder } from "../../server/data-dir";
-import { BOX_USER, containerName, podmanChownArgv, podmanRunArgv } from "../../server/podman-boxes";
-import { PREVIEW_PORTS } from "../../shared/boxes";
-import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
-import { BOX_IMAGE_BASE, type BoxDaemon, daemonPids, NS_UID_OF_BOX_USER, sh, startBoxDaemon } from "./daemon";
+import { BOX_USER, containerName } from "../../server/podman-boxes";
+import { BOX_IMAGE_BASE, type BoxDaemon, daemonPids, hostPaseo, makeBuiltInBox, sh, startBoxDaemon } from "./daemon";
 
 const NAME = `b105-${process.pid}`;
 /** How long one try to connect may wait before it counts as not connected. */
@@ -113,12 +112,31 @@ function unshare(script: string): string {
   return sh("podman", ["unshare", "sh", "-c", script]);
 }
 
-/** The host's IPv4 addresses outside loopback; the daemon's listener answers on each. */
-function hostAddresses(): string[] {
-  return Object.values(networkInterfaces())
-    .flatMap((list) => list ?? [])
-    .filter((a) => a.family === "IPv4" && !a.internal)
-    .map((a) => a.address);
+/**
+ * Every local IPv4 address of the host outside loopback, from the kernel's local routing table (`/proc/net/fib_trie`,
+ * each `/32 host LOCAL` entry): also those of an interface that is down, which `os.networkInterfaces()` leaves out and
+ * which the host still delivers to its own listeners.
+ */
+function localAddresses(fibTrie: string): string[] {
+  const found = new Set<string>();
+  let last: string | undefined;
+  for (const line of fibTrie.split("\n")) {
+    const leaf = /\|--\s+(\d+\.\d+\.\d+\.\d+)\s*$/.exec(line);
+    if (leaf) last = leaf[1];
+    else if (/\/32 host LOCAL/.test(line) && last !== undefined && !last.startsWith("127.")) found.add(last);
+  }
+  return [...found];
+}
+
+/** Whether a socket in this network namespace listens on 0.0.0.0:`port` (`/proc/net/tcp`, state 0A). */
+function listensOnEveryAddress(port: number): boolean {
+  const local = `00000000:${port.toString(16).toUpperCase().padStart(4, "0")}`;
+  return readFileSync("/proc/net/tcp", "utf8")
+    .split("\n")
+    .some((line) => {
+      const f = line.trim().split(/\s+/);
+      return f[1] === local && f[3] === "0A";
+    });
 }
 
 /**
@@ -156,38 +174,18 @@ function boxModeSockets(): string[] {
     });
 }
 
-/** Makes the box as `BuiltInBoxes` does in box mode, over the daemon's Podman socket. */
+/** Makes the box as `BuiltInBoxes` does in box mode (`makeBuiltInBox`), over the daemon's Podman socket. */
 async function makeBox(daemon: BoxDaemon): Promise<void> {
-  // In the test's own folder: the daemon's data roots already belong to the boxes' uid, which the host user may not write.
-  const project = join(daemon.base, NAME);
-  const home = join(daemon.base, "b105-home");
-  const data = join(daemon.base, "b105-data");
-  for (const dir of [project, home, data]) mkdirSync(dir);
-  const seccomp = await writeSeccompProfile(new DataFolder(data, { land: (write) => write() }));
-  assert.ok(seccomp, "the profile could not be written");
-  sh("podman", [...podmanChownArgv([home, project])]);
-  sh("podman", ["unshare", "chown", "-R", `${NS_UID_OF_BOX_USER}:${NS_UID_OF_BOX_USER}`, data]);
-  sh("podman", ["unshare", "chmod", "700", data]);
+  // The image's base keeps running with `sleep`; the folders in the test's own one, since the daemon's data roots
+  // already belong to the boxes' uid, which the host user may not write.
   sh("podman", ["pull", "--quiet", BOX_IMAGE_BASE]);
-  const argv = podmanRunArgv({
+  await makeBuiltInBox({
+    base: daemon.base,
     name: NAME,
-    project,
-    worktrees: null,
-    home,
-    previewBase: DEFAULT_PREVIEW_BASE,
-    readOnly: [],
-    image: BOX_IMAGE,
-    port: PREVIEW_PORTS.first + (process.pid % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1)),
-    seccomp,
+    socket: daemon.socket,
+    image: BOX_IMAGE_BASE,
+    command: ["sleep", "infinity"],
   });
-  assert.equal(argv.at(-1), BOX_IMAGE);
-  // The plugin's argv with the image's base in place of its image, which keeps running with `sleep`.
-  const run = spawnSync("podman", [...argv.slice(0, -1), BOX_IMAGE_BASE, "sleep", "infinity"], {
-    encoding: "utf8",
-    env: { ...process.env, CONTAINER_HOST: `unix://${daemon.socket}` },
-    timeout: 120_000,
-  });
-  assert.equal(run.status, 0, `podman run over the socket: ${run.stderr}`);
 }
 
 test("BM34 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses, host.containers.internal and its address, nor its Unix sockets, and still reaches the outside", async () => {
@@ -208,17 +206,17 @@ test("BM34 box mode: a built-in box reaches none of the daemon's listeners, TCP 
   assert.equal(ps.status, 0, ps.stderr);
   assert.doesNotMatch(ps.stdout, /daemon run --home/, "the box sees the daemon's processes");
 
-  // On the host every TCP target answers: the tries from the box below would connect if the box could reach it.
-  const addresses = hostAddresses();
+  // On the host the daemon answers on loopback and listens on 0.0.0.0, so on every local address: the tries from the
+  // box below would connect if the box could reach it. (The host user's own tries to the other addresses meet the
+  // guard, which matches its uid, so the listener is read from the kernel's table instead.)
+  const addresses = localAddresses(readFileSync("/proc/net/fib_trie", "utf8"));
   assert.ok(addresses.length > 0, "the host has no IPv4 address outside loopback");
-  const onHost: Target[] = ["127.0.0.1", ...addresses].map((host) => ({ host, port: d!.port }));
-  for (const t of tryOnHost(onHost)) assert.equal(t.outcome, "connected", `from the host: ${JSON.stringify(t)}`);
+  const [loopback] = tryOnHost([{ host: "127.0.0.1", port: d.port }]);
+  assert.equal(loopback?.outcome, "connected", `from the host: ${JSON.stringify(loopback)}`);
+  assert.ok(listensOnEveryAddress(d.port), `the daemon does not listen on 0.0.0.0:${d.port}`);
 
   const tcp: Target[] = ["127.0.0.1", "localhost", "host.containers.internal", PODMAN_HOST_ADDRESS, ...addresses].map(
-    (host) => ({
-      host,
-      port: d!.port,
-    }),
+    (host) => ({ host, port: d!.port }),
   );
   const sockets = [...new Set([...daemonUnixSockets(pids), d.socket, ...boxModeSockets()])];
   const unix: Target[] = sockets.map((path) => ({ path }));
@@ -236,4 +234,8 @@ test("BM34 box mode: a built-in box reaches none of the daemon's listeners, TCP 
   // The box's network itself works: it reaches the outside, as the boxes' way to Infisical, Git and the providers.
   const [outside] = tryFromBox([OUTSIDE]);
   assert.equal(outside?.outcome, "connected", `the box reaches no outside address: ${JSON.stringify(outside)}`);
+
+  // The guard matches the host user's uid, which pasta runs as: the host user's own `paseo` still reaches the daemon.
+  const cli = hostPaseo(d, ["ls", "--json"]);
+  assert.equal(cli.status, 0, cli.stderr);
 });
