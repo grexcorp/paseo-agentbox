@@ -840,12 +840,12 @@ test("B13: one module starts Podman for the box list and the actions, with Podma
 });
 
 test("the fixed reasons also used as log text are each written once in the sources", () => {
-  const files = shippedSources();
-  for (const reason of [STOPPED_WITH_PLUGIN]) {
-    assert.ok((BOX_JOB_FAILURES as readonly string[]).includes(reason), reason);
-    const uses = files.flatMap(([file, text]) => (text.match(new RegExp(`["\`]${reason}`, "g")) ?? []).map(() => file));
-    assert.deepEqual(uses, ["shared/box-actions.ts"], reason);
-  }
+  // The one such reason: a job the plugin's stop ended.
+  assert.ok((BOX_JOB_FAILURES as readonly string[]).includes(STOPPED_WITH_PLUGIN));
+  const uses = shippedSources().flatMap(([file, text]) =>
+    (text.match(new RegExp(`["\`]${STOPPED_WITH_PLUGIN}`, "g")) ?? []).map(() => file),
+  );
+  assert.deepEqual(uses, ["shared/box-actions.ts"]);
 });
 
 /** The calls that register with Paseo for a request: they belong only on the `PluginHost` of server/stop.ts. */
