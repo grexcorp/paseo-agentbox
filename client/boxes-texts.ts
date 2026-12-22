@@ -291,8 +291,6 @@ export const BOX_TEXTS = {
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",
-    /** After the box mode line's sentence: the provider whose ID box mode's setup does not take. */
-    provider: (id: string) => `Provider: ${quoted(id)}.`,
     /** After the box mode line's sentence: the daemon variable whose value box mode does not take. */
     variable: (name: string) => `Variable: ${name}.`,
     /** The box mode line's button and the dialog it opens before the setup starts. */
@@ -301,6 +299,8 @@ export const BOX_TEXTS = {
       busyButton: "Setting Up…",
       title: "Set Up Box Mode",
       what: "Box mode runs Paseo as the boxes' user, so Paseo reads and saves box files safely and runs nothing a box wrote.",
+      providers:
+        "Box mode runs only Claude and Codex: the setup turns every other provider off in Paseo's config, so Paseo starts none of them.",
       restart:
         "The setup checks this computer first and changes nothing if a check fails. Then it stops Paseo, hands Paseo's folder to the boxes' user and starts Paseo again in box mode. Agents and terminals that run now end, and the app connects again after about a minute. If a step fails, the setup puts everything back and Paseo runs as before.",
       /** The daemon's systemd user service the setup stops, as the box mode line names it. */

@@ -6,8 +6,10 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
+import { until } from "../harness";
 import { AGENT_PROVIDER } from "./boxwrap";
 import { daemonPids, NS_UID_OF_BOX_USER, removeNodeFolder, sh } from "./daemon";
 import {
@@ -70,11 +72,53 @@ async function startDiagnosis(client: Awaited<ReturnType<typeof answering>>): Pr
   );
   const lines = `${journal.stdout}${journal.stderr}`
     .split("\n")
-    .filter((line) => /unguard|plugin|fakeacp|acp|error|warn|78/i.test(line))
+    .filter((line) => /unguard|plugin|codex|error|warn|78/i.test(line))
     .slice(-20)
     .map((line) => line.slice(0, 400))
     .join(" | ");
   return `${unguardLogs(host)} || plugins: ${plugins} || unguard log: ${logs} || config: ${configPart} || journal: ${lines}`;
+}
+
+/** Runs `script` with sh as the boxes' user, in the daemon's user namespace: its output. */
+const asBox = (script: string, ...args: string[]) =>
+  sh("podman", [
+    "unshare",
+    "setpriv",
+    "--reuid",
+    NS_UID_OF_BOX_USER,
+    "--regid",
+    NS_UID_OF_BOX_USER,
+    "--clear-groups",
+    "sh",
+    "-c",
+    script,
+    "sh",
+    ...args,
+  ]);
+
+/**
+ * The folders of the daemon's PATH (from its process) that the boxes' user could put a program into: one it may write,
+ * or one below a folder it may write that is not sticky or whose entry is its own (it could swap the folder).
+ */
+function boxWritablePath(pid: string): { path: string; writable: string[] } {
+  const environ = sh("podman", ["unshare", "cat", `/proc/${pid}/environ`]).split("\0");
+  const path = (environ.find((v) => v.startsWith("PATH=")) ?? "PATH=").slice("PATH=".length);
+  const writable = asBox(
+    `for dir in "$@"; do
+  [ -w "$dir" ] && echo "$dir"
+  child=$dir
+  while [ "$child" != / ]; do
+    up=$(dirname -- "$child")
+    if [ -w "$up" ] && { [ ! -k "$up" ] || [ -O "$child" ]; }; then echo "$up above $dir"; fi
+    child=$up
+  done
+done
+exit 0`,
+    ...path.split(":").filter((dir) => dir !== ""),
+  )
+    .split("\n")
+    .filter((line) => line !== "");
+  return { path, writable };
 }
 
 const setup = (args: string[]) => runSetup(host, args, args[0] === "off" ? libSetup(host) : undefined);
@@ -161,7 +205,52 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
       JSON.stringify(ran).slice(0, 600),
     );
     // Paseo's probe of the provider, without a hook, went through box mode's guard to the neutral start file.
-    assert.match(resultLog(host, "neutral-run.log"), /fake-acp-agent\.mjs/, unguardLogs(host));
+    assert.match(resultLog(host, "neutral-run.log"), /fake-codex\.mjs/, unguardLogs(host));
+
+    // BM33: box mode runs only Claude and Codex. Setup turned every other provider Paseo brings off (and claude, which
+    // --provider left out), so Paseo asks none of them, also one installed after the setup into a folder of the
+    // daemon's PATH, as `npm install -g` puts it beside paseo.
+    const config = JSON.parse(sh("podman", ["unshare", "cat", join(paseoHome, "config.json")])) as {
+      agents: { providers: Record<string, { enabled?: boolean }> };
+    };
+    for (const id of PASEO_PROVIDERS.filter((p) => p !== AGENT_PROVIDER))
+      assert.equal(
+        config.agents.providers[id]?.enabled,
+        false,
+        `${id}: ${JSON.stringify(config.agents.providers[id])}`,
+      );
+    const bin = dirname(host.paseo);
+    const installed = ["copilot", "opencode", "goose"];
+    for (const id of installed) {
+      const ran = JSON.stringify(join(results, `${id}-ran.log`));
+      writeFileSync(join(bin, id), `#!/bin/sh\n{ echo "$*" >> ${ran}; } 2>/dev/null\nexit 1\n`, { mode: 0o755 });
+    }
+    try {
+      // Paseo looks again for each provider's program when asked for its providers; once none is loading, it is done.
+      await until(
+        async () => {
+          const snapshot = (await inBoxMode.getProvidersSnapshot({ cwd: project })) as {
+            entries?: { status?: string }[];
+          };
+          return (snapshot.entries ?? []).every((entry) => entry.status !== "loading");
+        },
+        "Paseo's provider snapshot is done loading",
+        { timeoutMs: 60_000, everyMs: 500 },
+      );
+      for (const id of ["copilot", "goose"]) assert.equal(resultLog(host, `${id}-ran.log`), "none", id);
+      // The limit (docs/limits.md, "Boxes: what Paseo runs on the host"): Paseo's usage source for OpenCode Go calls
+      // opencode by name, whatever the provider's switch, only to read its version and its login; never as a provider.
+      const opencode = resultLog(host, "opencode-ran.log");
+      for (const line of opencode === "none" ? [] : opencode.split("\n"))
+        assert.match(line, /^(--version|auth export --standalone)$/, opencode);
+      // Which holds while no folder of the daemon's PATH is one a box could put a program into.
+      const daemonPid = daemonPids(paseoHome)[0]!;
+      const { path, writable } = boxWritablePath(daemonPid);
+      assert.ok(path.split(":").includes(bin), path);
+      assert.deepEqual(writable, [], path);
+    } finally {
+      for (const id of installed) rmSync(join(bin, id), { force: true });
+    }
   } finally {
     await inBoxMode.close();
   }

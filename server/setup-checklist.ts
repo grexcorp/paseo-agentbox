@@ -1,10 +1,10 @@
 import {
   ADMIN_GROUPS,
   BOX_MODE_OFFERED,
+  BOX_MODE_PROVIDERS,
   LEAST_NOSYMFOLLOW,
   LEAST_PODMAN,
   LEAST_SETPRIV,
-  SETUP_PROVIDER_MAX,
   SETUP_VARIABLE,
   SETUP_CHECKS,
   type SetupLight,
@@ -64,17 +64,7 @@ export interface KernelFacts {
 
 /** The first value box mode's setup lacks on this host (`server/box-mode-setup.ts`, `setupPlan`). */
 export type BoxModeMissing =
-  | "plugin"
-  | "unit"
-  | "runtimeDir"
-  | "systemdRun"
-  | "paseo"
-  | "roots"
-  | "boxHomes"
-  | "providers"
-  | "provider"
-  | "ownFile"
-  | "previewBase";
+  "plugin" | "unit" | "runtimeDir" | "systemdRun" | "paseo" | "roots" | "boxHomes" | "ownFile" | "previewBase";
 
 /** The setup's own unit: running, failed (and not yet reset), or neither. */
 export type SetupUnitState = "running" | "failed" | null;
@@ -86,8 +76,6 @@ export type BoxModeFacts =
       on: false;
       kernel: KernelFacts;
       missing: BoxModeMissing | null;
-      /** With `missing` "provider": the ID of the provider the setup does not take. */
-      provider: string | null;
       /** With `missing` "ownFile" or "previewBase": the daemon variable whose value box mode does not take. */
       variable: string | null;
       unit: SetupUnitState;
@@ -98,6 +86,8 @@ export type BoxModeFacts =
 export interface SetupFacts {
   /** Paseo's providers, or null when the snapshot could not be read. */
   providers: readonly ProviderFact[] | null;
+  /** Whether Paseo runs in box mode (`BoxModeSetup.on`): then only Claude and Codex may be on (BM33). */
+  inBoxMode: boolean;
   podman: { onPath: boolean; info: PodmanInfo | null };
   /** The image line of the boxes answer: present (null unknown), a build under way, and whether one could run. */
   image: { present: boolean | null; building: boolean; buildable: boolean };
@@ -135,10 +125,16 @@ export function versionAtLeast(version: string, least: readonly number[]): boole
   return true;
 }
 
-/** Paseo applies the wrap when every enabled provider says so; a provider that is off is not asked. */
-export function judgeWrap(providers: readonly ProviderFact[] | null): Judged {
+/**
+ * Paseo applies the wrap when every enabled provider says so; a provider that is off is not asked. In box mode only
+ * Claude and Codex may be on besides (BM33): Paseo asks every other provider without a hook, and box mode's starter
+ * refuses while config.json leaves one on.
+ */
+export function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: boolean): Judged {
   if (providers === null) return red("wrapUnknown");
-  return providers.every((p) => !p.enabled || p.launchWrap) ? green("wrapReady") : red("wrapMissing");
+  const on = providers.filter((p) => p.enabled);
+  if (inBoxMode && on.some((p) => !BOX_MODE_PROVIDERS.includes(p.id))) return red("wrapOtherProvider");
+  return on.every((p) => p.launchWrap) ? green("wrapReady") : red("wrapMissing");
 }
 
 /** Podman on the daemon's PATH, rootless, and at least 4.2.0. */
@@ -207,8 +203,6 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
   paseo: "boxModeNoPaseo",
   roots: "boxModeNoRoots",
   boxHomes: "boxModeNoBoxHomes",
-  providers: "boxModeNoProviders",
-  provider: "boxModeUnknownProvider",
   ownFile: "boxModeOwnFileRefused",
   previewBase: "boxModePreviewBaseRefused",
 });
@@ -239,7 +233,7 @@ export function boxModeOffered(boxMode: BoxModeFacts): boolean {
 }
 
 /** The facts of the lines that may close every start: read at each start, so the rest is not read then. */
-export type StartFacts = Pick<SetupFacts, "providers" | "podman" | "image" | "agentTools">;
+export type StartFacts = Pick<SetupFacts, "providers" | "inBoxMode" | "podman" | "image" | "agentTools">;
 
 function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean): SetupLine {
   return { check, light: judged.light, reason: judged.reason, closes: mayClose && judged.light === "red" };
@@ -259,7 +253,7 @@ export function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLin
  */
 export function startLines(facts: StartFacts): SetupLine[] {
   return [
-    setupLine("wrap", judgeWrap(facts.providers), true),
+    setupLine("wrap", judgeWrap(facts.providers, facts.inBoxMode), true),
     ...hostLines(facts),
     setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true),
   ];
@@ -283,9 +277,6 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
   );
   lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
   const boxMode = setupLine("boxMode", judgeBoxMode(facts.boxMode), false);
-  const unknown = !facts.boxMode.on && boxMode.reason === "boxModeUnknownProvider" ? facts.boxMode.provider : null;
-  // Named as far as the line's field holds it; an empty ID is not named.
-  const named = unknown?.slice(0, SETUP_PROVIDER_MAX) ?? "";
   // The variable is named only on its own reason, and only when its name fits the line's field.
   const variable = !facts.boxMode.on && VARIABLE_REASONS.includes(boxMode.reason) ? facts.boxMode.variable : null;
   const nameable = variable !== null && SETUP_VARIABLE.test(variable);
@@ -293,7 +284,6 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
   const stops = !facts.boxMode.on && BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
   lines.push({
     ...boxMode,
-    ...(named === "" ? {} : { provider: named }),
     ...(nameable ? { variable } : {}),
     ...(stops === null ? {} : { daemonUnit: stops }),
   });

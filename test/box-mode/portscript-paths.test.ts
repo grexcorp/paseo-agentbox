@@ -2,8 +2,8 @@
 // agent through Paseo's MCP tools (start_workspace_script, create_workspace local and worktree), the box swapping
 // paseo.json (rename, symlink, hard link, parent folder, race while a worktree is made, after the app saved it), and
 // worktree archive and restore, which must keep working. The wrap is the test plugin of test/box-mode/boxwrap.ts; the
-// agent is fake-acp-agent.mjs, a custom ACP provider run as the daemon's uid with Paseo's real MCP token, so no provider
-// account is needed. A marker in `outside` means the port script ran in the daemon (the box cannot see `outside`).
+// agent is fake-codex.mjs, run as the provider codex (box mode's guard sends it to a pass-through neutral start file) as
+// the daemon's uid with Paseo's real MCP token, so no provider account is needed. A marker in `outside` means the port script ran in the daemon (the box cannot see `outside`).
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,7 +11,15 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "../harness";
 import { sh, startBoxDaemon, type BoxDaemon, type Client } from "./daemon";
-import { makePluginDir, pluginConfig, resultsDir, runAgent, toolText, writeBoxRun } from "./boxwrap";
+import {
+  makePluginDir,
+  neutralPassThrough,
+  pluginConfig,
+  resultsDir,
+  runAgent,
+  toolText,
+  writeBoxRun,
+} from "./boxwrap";
 
 const NAME = "pnpa";
 const BOX = `${NAME}-${process.pid}`;
@@ -104,6 +112,7 @@ before(async () => {
     config: pluginConfig(pluginDir),
     files: (layout) => {
       writeBoxRun(pluginDir, layout, BOX);
+      neutralPassThrough(layout);
       const p = layout.project;
       git(p, "init", "-q", "-b", "main");
       git(p, "config", "user.email", "t@example.com");

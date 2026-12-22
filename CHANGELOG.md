@@ -9,6 +9,11 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode runs only Claude and Codex: its setup turns every other provider off in Paseo's config, the box mode
+  daemon does not start while another is on or Claude or Codex lacks the guard, and the setup checklist closes every
+  start while Paseo lists another provider as on. Before, Paseo asked copilot, opencode, pi and the providers of its
+  built-in plugins on the host without a box, and an ACP provider could read and write any file of the daemon. A host
+  set up before: run `setup.sh off`, then `setup.sh on` (invariant BM33).
 - Box mode: no terminal and no `worktree.setup` or `worktree.teardown` command from `paseo.json` starts in the daemon
   any more while the plugin is turned off, reloading, updating, crashed, or while Podman is missing from the daemon's
   `PATH`. Before, Paseo then started them without a box, in the daemon, which holds your Podman socket. Box mode's

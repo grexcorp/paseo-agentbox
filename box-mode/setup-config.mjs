@@ -9,35 +9,36 @@
 // nothing; setup.sh runs it with its other checks, before it changes anything. Prints the folder Paseo makes worktrees
 // in (`worktrees.root`, resolved as Paseo does for the daemon in box mode), or nothing when the config sets none.
 //
-// on: each provider (claude and codex unless --provider names others) gets the guard <file> (no-host-start, its copy in
-// LIB) before the command it runs: its own, else that of the configured provider it extends, else Paseo's default
-// (`DEFAULT_COMMANDS`; a provider without one is refused). Paseo runs that command without any plugin hook to list a
-// draft agent's slash commands or controls, and the guard then runs it in the neutral box, never on the host (through
-// the plugin's neutral start file, box-mode/no-host-start); behind the plugin's hook the
-// own starter takes the guard off and runs the rest in the project's box. A command that starts with the guard already
-// stays as it is. Each provider also loses Paseo's agent tools (`paseoTools.enabled` false in config.json:
-// `list_agents`, `send_agent_prompt` and the others reach every agent on the host; the starter refuses a provider
-// behind the wrap with them on, paseo-tools.mjs, and the plugin's setup checklist closes every start then) and, should
-// they be turned on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`). The
-// credential files the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600),
+// on: box mode runs only Claude and Codex (BOX_MODE_PROVIDERS in providers.mjs): claude and codex, or those of them
+// --provider names, get the guard <file> (no-host-start, its copy in LIB) before the command they run: their own, else
+// Paseo's default (`DEFAULT_COMMANDS`). Every other provider is turned off (`enabled: false`, the rest of its entry
+// kept): each Paseo brings itself (`PASEO_PROVIDERS`), each config.json names (its own, one that extends another) and
+// one of claude and codex --provider leaves out. Paseo runs a provider's command without any plugin hook to list a
+// draft agent's slash commands or controls, to read its models and to check its version, and the guard then runs it in
+// the neutral box, never on the host (through the plugin's neutral start file, box-mode/no-host-start); behind the
+// plugin's hook the own starter takes the guard off and runs the rest in the project's box. A provider that is off Paseo
+// never asks; the starter refuses while one is on without the guard (paseo-tools.mjs). A command that starts with the
+// guard already stays as it is. Each provider that stays on also loses Paseo's agent tools (`paseoTools.enabled` false
+// in config.json: `list_agents`, `send_agent_prompt` and the others reach every agent on the host; the starter refuses
+// a provider behind the wrap with them on, paseo-tools.mjs, and the plugin's setup checklist closes every start then)
+// and, should they be turned on again, `start_workspace_script` and `create_workspace` (`paseoTools.disabledTools`).
+// The credential files the plugin's settings name (client ID, client secret, CA) are copied into <creds> (mode 0600),
 // which lies in PASEO_HOME, and the settings name the copies: the daemon, as the boxes' user, cannot read the host
 // user's files. A file in PASEO_HOME already (as those the plugin stores itself) stays where it is. A provider named
-// twice counts once.
+// twice counts once; one other than claude and codex is refused.
 // The credential copies go into <state>, a file of the host user's outside PASEO_HOME. With <state> there already it
 // changes nothing.
 // Every refusal prints one sentence on stderr and exits 78, before anything changed.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS, fitsOverride } from "./providers.mjs";
 
 const TOOLS = ["start_workspace_script", "create_workspace"];
 /**
- * The command Paseo 0.21.6 runs for a built-in provider whose config names none (`defaultBinary` of its provider in
- * `@getpaseo/server`); setup puts the guard before it. Another provider without a command is refused.
+ * The command Paseo 0.21.6 runs for claude and codex when the config names none (`defaultBinary` of its provider in
+ * `@getpaseo/server`); setup puts the guard before it.
  */
-const DEFAULT_COMMANDS = { claude: ["claude"], codex: ["codex"], opencode: ["opencode"] };
-const KNOWN = Object.keys(DEFAULT_COMMANDS);
-/** The ids `DEFAULT_COMMANDS` knows, for the sentence: "a, b and c". */
-const KNOWN_DEFAULTS = `${KNOWN.slice(0, -1).join(", ")} and ${KNOWN.at(-1)}`;
+const DEFAULT_COMMANDS = { claude: ["claude"], codex: ["codex"] };
 const CREDENTIAL_KEYS = ["clientIdFile", "clientSecretFile", "caFile"];
 /** The plugin's settings document (Paseo's PluginSettingsStore: plugin-settings/<plugin id>/<settings id>.json). */
 const SETTINGS = join("plugin-settings", "agentbox", "vault.json");
@@ -54,15 +55,18 @@ function parse(argv) {
   for (let i = 0; i < rest.length; i += 2) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (value === undefined) refuse(`${flag} needs a value`);
-    if (flag === "--provider") given.providers.push(value);
-    else if (["--home", "--state", "--creds", "--guard"].includes(flag)) given[flag.slice(2)] = value;
+    if (flag === "--provider") {
+      if (!BOX_MODE_PROVIDERS.includes(value))
+        refuse(`box mode runs only the providers ${BOX_MODE_PROVIDERS.join(" and ")}, not ${value}`);
+      given.providers.push(value);
+    } else if (["--home", "--state", "--creds", "--guard"].includes(flag)) given[flag.slice(2)] = value;
     else refuse(`setup-config.mjs does not know ${flag}`);
   }
   const needs = { check: ["home"], on: ["home", "state", "creds", "guard"] }[how];
   for (const needed of needs) {
     if (!given[needed]) refuse(`setup-config.mjs needs --${needed}`);
   }
-  given.providers = given.providers.length === 0 ? ["claude", "codex"] : [...new Set(given.providers)];
+  given.providers = given.providers.length === 0 ? [...BOX_MODE_PROVIDERS] : [...new Set(given.providers)];
   return given;
 }
 
@@ -90,20 +94,16 @@ function writeJson(path, value) {
 }
 
 /**
- * The command provider `id` runs as Paseo reads the config (`agents.providers`): its own (an argv array, or the old
- * form `{ mode: "replace", argv }`), else that of the configured provider it extends (Paseo's `mergeRuntimeSettings`,
- * `override?.command ?? base?.command`), else Paseo's default for the id the chain ends at. Undefined when none is
- * known, also for a loop of `extends`.
+ * The command claude or codex runs as Paseo reads the config (`agents.providers`): its own (an argv array, or the old
+ * form `{ mode: "replace", argv }`, which setup writes as an array), else Paseo's default, also for the old forms
+ * `{ mode: "default" }` and `{ mode: "append" }` (Paseo's `migrateProviderSettings` keeps no command of either).
  */
-function commandOf(providers, id, seen = new Set()) {
-  if (seen.has(id)) return undefined;
-  seen.add(id);
+function commandOf(providers, id) {
   const provider = isObject(providers[id]) ? providers[id] : undefined;
   if (Array.isArray(provider?.command)) return provider.command;
-  if (isObject(provider?.command) && Array.isArray(provider.command.argv)) return provider.command.argv;
-  if (typeof provider?.extends === "string" && provider.extends !== "")
-    return commandOf(providers, provider.extends, seen);
-  return Object.hasOwn(DEFAULT_COMMANDS, id) ? DEFAULT_COMMANDS[id] : undefined;
+  if (isObject(provider?.command) && provider.command.mode === "replace" && Array.isArray(provider.command.argv))
+    return provider.command.argv;
+  return DEFAULT_COMMANDS[id];
 }
 
 /**
@@ -120,7 +120,12 @@ function read(given) {
     const command = commandOf(providers, id);
     if (command === undefined || command.length === 0 || command.some((word) => typeof word !== "string"))
       refuse(
-        `the provider ${id} names no command, and setup knows Paseo's default command only for ${KNOWN_DEFAULTS}; set agents.providers.${id}.command in Paseo's config or turn the provider off`,
+        `the provider ${id} names a command setup cannot read; set agents.providers.${id}.command in Paseo's config to a list of words`,
+      );
+    // The entry as `on` writes it must be of the form Paseo takes, else Paseo drops it and runs its default command.
+    if (!fitsOverride({ ...(isObject(providers[id]) ? providers[id] : {}), command }))
+      refuse(
+        `the entry of the provider ${id} in Paseo's config is not of the form Paseo reads; fix agents.providers.${id}`,
       );
     commands[id] = command;
   }
@@ -158,6 +163,15 @@ function on(given) {
     tools.enabled = false;
     const command = commands[id][0] === given.guard ? commands[id] : [given.guard, ...commands[id]];
     config.agents.providers[id] = { ...provider, command, paseoTools: tools };
+  }
+  // Every other provider off: those Paseo brings, those config.json names, and one of claude and codex not named.
+  for (const id of new Set([...PASEO_PROVIDERS, ...Object.keys(config.agents.providers)])) {
+    if (given.providers.includes(id)) continue;
+    const provider = Object.hasOwn(config.agents.providers, id) ? config.agents.providers[id] : undefined;
+    // Paseo keeps `enabled` only of an entry of the form it takes (providers.mjs, `fitsOverride`); one of another form
+    // keeps only that switch (`off` puts back the whole PASEO_HOME).
+    const off = { ...(isObject(provider) ? provider : {}), enabled: false };
+    config.agents.providers[id] = fitsOverride(off) ? off : { enabled: false };
   }
 
   if (copies.length > 0) {

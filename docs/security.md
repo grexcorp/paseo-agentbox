@@ -455,12 +455,19 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   BM22). So a draft's lists and the model lists come from `none`, with the provider of the box image and without
   the account's login there. The archive and import of a Codex thread and the app's update of a provider run in
   `none` too, where no project's threads lie and the image's provider cannot be changed: they do nothing useful.
+- **Box mode runs only Claude and Codex** (invariant BM33 says how setup, the starter and the setup checklist hold
+  it). Paseo asks every other provider it turns on by itself without a hook, an ACP agent with the project folder and
+  with file reads and writes in the daemon that check no path
+  ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Claude Code and Codex ask the daemon for no file.
 
 What it does not close:
 
-- A provider command changed after the setup. Paseo's config lies in `PASEO_HOME`, which the daemon, as the boxes'
-  user, may write: a command without the guard runs on the host again for a draft list. A box itself does not see
-  the file, nor the neutral start file in the plugin's data folder.
+- A provider command changed or a provider turned on after the setup. Paseo's config lies in `PASEO_HOME`, which the
+  daemon, as the boxes' user, may write, and Paseo takes it while it runs: a command without the guard runs on the
+  host again for a draft list until the next start refuses it. A box itself does not see the file, nor the neutral
+  start file in the plugin's data folder.
+- Paseo's usage sources for OpenCode Go and omp, which call `opencode` and `omp` by name on the daemon's `PATH`
+  whatever the provider's switch ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 - A Paseo version that runs a `portScript`, a terminal or a worktree command from a place that does not name it as
   such. The patch fits only when its anchors fit exactly; the box mode tests run it against the devDependency's Paseo,
   and the upstream watch reads each new version's changes to those files.

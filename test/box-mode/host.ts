@@ -168,6 +168,7 @@ export function onArgs(host: Host, root = host.projects): string[] {
     host.paseo,
     "--old-unit",
     host.oldUnit,
+    // Box mode runs only Claude and Codex: the stand-in agent is codex, and claude is turned off.
     "--provider",
     AGENT_PROVIDER,
   ];
@@ -254,8 +255,8 @@ export function prepareHost(name: string): Host {
   sh("podman", ["unshare", "chown", "-R", BOX, projects, boxHomes]);
 
   // The stand-in agent in a folder of the host user's, and a folder for its results the boxes' user may write.
-  const agentFile = join(user, "fake-acp-agent.mjs");
-  writeFileSync(agentFile, readFileSync(join(import.meta.dirname, "fake-acp-agent.mjs")), { mode: 0o644 });
+  const agentFile = join(user, "fake-codex.mjs");
+  writeFileSync(agentFile, readFileSync(join(import.meta.dirname, "fake-codex.mjs")), { mode: 0o644 });
   const results = join(base, "results");
   mkdirSync(results);
   sh("podman", ["unshare", "chown", BOX, results]);
@@ -276,12 +277,8 @@ export function prepareHost(name: string): Host {
       pluginsEnabled: true,
       // Required, so an agent's start waits for it after the daemon's start rather than skip it.
       plugins: { unguard: { source: "directory", path: unguard, required: true } },
-      // The stand-in agent (fake-acp-agent.mjs), a provider setup changes like any other.
-      agents: {
-        providers: {
-          [AGENT_PROVIDER]: { extends: "acp", label: "Fake ACP (test)", command: [process.execPath, agentFile] },
-        },
-      },
+      // The stand-in agent (fake-codex.mjs) as codex, whose command setup puts the guard before.
+      agents: { providers: { [AGENT_PROVIDER]: { command: [process.execPath, agentFile] } } },
     }),
   );
   writeFileSync(join(paseoHome, "kept.txt"), "the old daemon's data\n");
