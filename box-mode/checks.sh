@@ -46,10 +46,12 @@ STAT
 # them for the CLI (paseo-daemon.sh, setup.sh): $1 is the node to run, $2 the server's package folder (resolved from
 # the CLI's code), the plugin is resolved from the server, as its import does. The set comes from the packages
 # themselves: every file and folder in them (a package one holds in a node_modules folder is not walked, each counts as
-# its own; the node_modules folder itself is), each as alone_to_change wants it, and every folder above each package up
-# to /. Nothing but files and folders: a link is refused wherever it leads. Returns 0 when so; else 1, with paseo_held
-# the first path found and paseo_held_why one of `open` (someone else may change it), `kind` (no file or folder),
-# `unread` (find could not read all of the package paseo_held), `plugin` (no @getpaseo/plugin found from the server).
+# its own; the node_modules folder itself is), each root's or the host user's and closed to group and others (no sticky
+# exception inside: others could add a module there), and every folder above each package up to / as alone_to_change
+# wants it. Nothing but files and folders: a link is refused wherever it leads. Returns 0 when so; else 1, with
+# paseo_held the first path found and paseo_held_why one of `open` (someone else may change it), `kind` (no file or
+# folder), `unread` (find could not read all of the package paseo_held), `plugin` (no @getpaseo/plugin found from the
+# server).
 paseo_packages_held() {
   paseo_held=
   paseo_held_why=plugin
@@ -62,10 +64,10 @@ paseo_packages_held() {
   esac
   held_uid=$(id -u)
   for held_package in "$2" "$held_plugin"; do
-    # The first entry that is no file or folder, not root's or the host user's, or open to group or others without
-    # being a sticky folder; node_modules folders below are checked, their content is not walked.
-    paseo_held=$(find "$held_package" \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$held_uid" \) -o \
-      \( -perm /022 ! \( -type d -perm -1000 \) \) \) -print -quit -o -name node_modules -type d -prune 2>/dev/null) || {
+    # The first entry that is no file or folder, not root's or the host user's, or open to group or others (a sticky
+    # folder too); node_modules folders below are checked, their content is not walked.
+    paseo_held=$(find "$held_package" \( \( ! -type f ! -type d \) -o \( ! -user 0 ! -user "$held_uid" \) -o -perm /022 \) \
+      -print -quit -o -name node_modules -type d -prune 2>/dev/null) || {
       paseo_held=$held_package
       paseo_held_why=unread
       return 1
