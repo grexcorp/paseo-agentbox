@@ -33,8 +33,39 @@ export function moreLabel(s: Grow): number {
 /** The least height of a line of a More panel. */
 export const MORE_LINE = 44;
 
-/** A button's inner shape (`Button` in `client/visuals.tsx`): a quiet one's padding at either side, the gap before its icon, the icon's size. */
-export const BUTTON = { quietPadding: 10, gap: 4, icon: 13 } as const;
+/** A button's inner shape (`Button` in `client/visuals.tsx`): its padding at either side, the gap before its icon, the icon's size. */
+export const BUTTON = { padding: 14, gap: 4, icon: 13 } as const;
+
+/**
+ * How Paseo sizes its controls (`controlSizingForLayout` in Paseo's `control-sizing.ts`, 0.21.6): touch-sized in the
+ * compact layout (a window narrower than Paseo's `md` breakpoint, 600) or where touch is the device's primary input,
+ * pointer-sized otherwise.
+ */
+export type ControlSizing = "touch" | "pointer";
+
+/** Paseo's `md` breakpoint: a window narrower than this has Paseo's compact layout. */
+export const COMPACT_MAX = 600;
+
+export function controlSizing(windowWidth: number, touchPrimary: boolean): ControlSizing {
+  return windowWidth < COMPACT_MAX || touchPrimary ? "touch" : "pointer";
+}
+
+/**
+ * The least height of every button of the plugin, the height of Paseo's `SettingsAction` (Paseo's `Button` at size
+ * `md`: `CONTROL_HEIGHTS.md` in Paseo's `control-geometry.ts`, 0.21.6): 44 touch-sized, Apple's default control, 32
+ * pointer-sized. A least height, as Paseo's, so a label at a large Interface size still fits.
+ */
+export const BUTTON_HEIGHT: Readonly<Record<ControlSizing, number>> = { touch: 44, pointer: 32 };
+
+/**
+ * The plugin's one switch (`Toggle` in `client/visuals.tsx`), as Paseo draws its own (`SWITCH_TOUCH`, `SWITCH_POINTER`
+ * in Paseo's `control-geometry.ts`, 0.21.6): its track's width and height and its thumb's size, the thumb inset
+ * evenly in the track.
+ */
+export const SWITCH: Readonly<Record<ControlSizing, { width: number; height: number; thumb: number }>> = {
+  touch: { width: 44, height: 26, thumb: 22 },
+  pointer: { width: 34, height: 20, thumb: 16 },
+};
 
 /** The gap between a More line's label and its value, and between the value and its action. */
 export const MORE_GAP = 12;

@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Switch, View } from "react-native";
+import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { copyText, Loading, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
@@ -33,6 +33,7 @@ import {
 import { useSettingsUpdater } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { CORNERS } from "./edges";
+import { deviceZone } from "./clock";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { grow, Words } from "./words";
 import {
@@ -44,9 +45,9 @@ import {
   Notice,
   ProjectName,
   Prose,
-  QUIET_INSET,
   StatusPill,
   SummaryLine,
+  Toggle,
   usePhone,
   WordSlot,
   type Fact,
@@ -64,9 +65,6 @@ const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "runs")!.title;
 export function SbRunsScreen(props: PluginSurfaceProps) {
   return <ScheduledRuns key={props.host.id} {...props} />;
 }
-
-/** The device's time zone: a schedule's times name their zone unless it is this one. */
-const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** What every row of the tab needs. */
 interface Shared {
@@ -176,7 +174,6 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
           <SettingsRow label={view.phase}>
             {/* The Messages tab is the way on in every phase (`phaseView`). */}
             <Button
-              kind="plain"
               label={CONNECTION_TEXTS.openIn("messages")}
               icon="ChevronRight"
               onPress={() => nav.openTab("messages")}
@@ -290,7 +287,6 @@ function MoreToggle({
 }) {
   return (
     <Button
-      kind="plain"
       label={open ? RUNS_TEXTS.less : RUNS_TEXTS.more}
       icon={open ? "ChevronUp" : "ChevronDown"}
       expanded={open}
@@ -298,31 +294,6 @@ function MoreToggle({
       accessibilityLabel={RUNS_TEXTS.moreLabel(name)}
       onPress={onPress}
       theme={theme}
-    />
-  );
-}
-
-/** A switch in the theme's accent, locked while it cannot be changed. */
-function Toggle({
-  on,
-  label,
-  disabled,
-  theme,
-  onChange,
-}: {
-  on: boolean;
-  label: string;
-  disabled: boolean;
-  theme: PluginTheme;
-  onChange(on: boolean): void;
-}) {
-  return (
-    <Switch
-      value={on}
-      disabled={disabled}
-      accessibilityLabel={label}
-      trackColor={{ true: theme.colors.accent }}
-      onValueChange={onChange}
     />
   );
 }
@@ -506,9 +477,8 @@ function LookLine({
             </View>
           ) : null}
           {look.kind === "gone" ? (
-            <View style={{ flexDirection: "row", marginTop: 8, marginLeft: -QUIET_INSET }}>
+            <View style={{ flexDirection: "row", marginTop: 8 }}>
               <Button
-                kind="redText"
                 label={RUNS_TEXTS.look.remove}
                 disabled={locked}
                 onPress={() => write((doc) => removeSchedule(doc, scheduleId))}

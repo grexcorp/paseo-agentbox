@@ -199,12 +199,22 @@ export function setupCloses(lines: readonly SetupLine[]): boolean {
 /** What a start hears while a line closes starts. */
 export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup to see what is missing.";
 
-/** Each light's word, in the tab's pill and the report. */
-export const SETUP_LIGHT_WORDS: Readonly<Record<SetupLight, string>> = Object.freeze({
+/** Each light's word, in the tab's pill and the report, for a line that does not close starts. */
+export const SETUP_LIGHT_WORDS = Object.freeze({
   green: "OK",
   yellow: "Check",
-  red: "Not ready",
-});
+  red: "Problem",
+} as const satisfies Record<SetupLight, string>);
+
+/** The word of a line that closes starts, the one the card's sentence names. */
+export const SETUP_CLOSES_WORD = "Not ready" as const;
+
+/** A line's word, the same in its pill and in the report: `SETUP_CLOSES_WORD` where it closes starts, else its light's. */
+export function setupLineWord(
+  line: Pick<SetupLine, "light" | "closes">,
+): (typeof SETUP_LIGHT_WORDS)[SetupLight] | typeof SETUP_CLOSES_WORD {
+  return line.closes ? SETUP_CLOSES_WORD : SETUP_LIGHT_WORDS[line.light];
+}
 
 /**
  * The copyable report: one line per check, of the fixed title, light and sentence only, plus whether starts are
@@ -217,7 +227,7 @@ export function setupReport(lines: readonly SetupLine[], pluginVersion: string):
     `Starts: ${closed ? "closed" : "open"}`,
     ...lines.map(
       (line) =>
-        `- ${SETUP_TITLES[line.check]}: ${SETUP_LIGHT_WORDS[line.light]}${line.closes ? " (closes starts)" : ""}. ${SETUP_SENTENCES[line.reason]}`,
+        `- ${SETUP_TITLES[line.check]}: ${setupLineWord(line)}${line.closes ? " (closes starts)" : ""}. ${SETUP_SENTENCES[line.reason]}`,
     ),
   ].join("\n");
 }

@@ -47,9 +47,10 @@ test("a date and clock time in the reader's zone: the same instant with Z or wit
   const z = paseoTime("2026-12-15T01:00:00.000Z")!;
   const offset = paseoTime("2026-12-15T03:00:00+02:00")!;
   assert.equal(dayClock(offset), dayClock(z));
-  const local = new Date(z);
-  const time = `${String(local.getHours()).padStart(2, "0")}:${String(local.getMinutes()).padStart(2, "0")}`;
-  assert.match(dayClock(z), new RegExp(`^${local.getDate()} \\S+ ${time}$`));
+  assert.equal(
+    dayClock(z),
+    new Date(z).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
+  );
 });
 
 /** The module that holds Paseo's value forms; the only file the source check lets split or join a model reference. */

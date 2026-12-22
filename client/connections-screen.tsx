@@ -81,6 +81,8 @@ import {
   type FactJump,
   ProjectMark,
   ProjectName,
+  Segments,
+  SelectTile,
   StateDot,
   StateLine,
   ToneIcon,
@@ -380,7 +382,6 @@ function RemovedCard({
 function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginTheme; onPress(): void }) {
   return (
     <Button
-      kind="plain"
       label={CONNECTION_TEXTS.change}
       accessibilityLabel={CONNECTION_TEXTS.changeLabel(title)}
       onPress={onPress}
@@ -401,50 +402,41 @@ function ChangeLine({ title, card, look, onPress }: { title: string; card: CardS
 }
 
 /**
- * A big number that also chooses what the list is sorted by: the chosen one filled, the others as cards; the mark of
- * one that needs a look beside the number. On a phone two to a line, so no label is cut.
+ * A big number that also chooses what the list is sorted by (`SelectTile`): the chosen one in Paseo's accent, the others
+ * as cards; the mark of one that needs a look beside the number. On a phone two to a line, so no label is cut.
  */
 function TileButton({ tile, look, onPress }: { tile: Tile; look: Look; onPress(): void }) {
-  const { theme, quiet, scale } = look;
-  const { foreground, surface0, surface1, surface2 } = theme.colors;
+  const { theme, scale } = look;
   const unreadable = tile.state === "failed";
   const phone = usePhone();
   return (
-    <Pressable
-      accessibilityRole="tab"
+    <SelectTile
+      chosen={tile.chosen}
+      lines="strong"
       accessibilityLabel={CONNECTION_TEXTS.tileLabel(tile)}
-      accessibilityState={{ selected: tile.chosen }}
+      layout={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "40%" : 0, minWidth: 0 }}
       onPress={onPress}
-      style={({ pressed }) => ({
-        flexGrow: 1,
-        flexShrink: 1,
-        flexBasis: phone ? "40%" : 0,
-        minWidth: 0,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-        ...cardEdge(theme, "strong"),
-        ...(tile.chosen ? { borderColor: foreground } : null),
-        backgroundColor: tile.chosen ? foreground : pressed ? surface2 : surface1,
-      })}
+      theme={theme}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Words
-          theme={theme}
-          size={unreadable ? "smallPlus" : "number"}
-          line="number"
-          style={{
-            color: tile.chosen ? surface0 : unreadable ? quiet : foreground,
-            fontWeight: unreadable ? "400" : "700",
-          }}
-        >
-          {tile.value}
-        </Words>
-        {tile.attention ? <LookMark size={scale.px(18)} theme={theme} /> : null}
-      </View>
-      <Words theme={theme} size="smallPlus" line="small" style={{ color: tile.chosen ? surface0 : quiet }}>
-        {tile.label}
-      </Words>
-    </Pressable>
+      {(words) => (
+        <>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Words
+              theme={theme}
+              size={unreadable ? "smallPlus" : "number"}
+              line="number"
+              style={{ color: unreadable ? words.quiet : words.text, fontWeight: unreadable ? "400" : "700" }}
+            >
+              {tile.value}
+            </Words>
+            {tile.attention ? <LookMark size={scale.px(18)} theme={theme} /> : null}
+          </View>
+          <Words theme={theme} size="smallPlus" line="small" style={{ color: words.quiet }}>
+            {tile.label}
+          </Words>
+        </>
+      )}
+    </SelectTile>
   );
 }
 
@@ -625,7 +617,7 @@ function ListSection({
 }
 
 function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; onJump(jump: Jump): void }) {
-  return <Button kind="plain" label={jump.label} icon="ChevronRight" onPress={() => onJump(jump)} theme={theme} />;
+  return <Button label={jump.label} icon="ChevronRight" onPress={() => onJump(jump)} theme={theme} />;
 }
 
 /**
@@ -711,7 +703,6 @@ function ProjectLine({
   const toggle = (
     <View style={{ width: cols.toggle, alignItems: "flex-end" }}>
       <Button
-        kind="plain"
         label={row.toggle.label}
         icon={row.open ? "ChevronUp" : "ChevronDown"}
         expanded={row.open}
@@ -1054,7 +1045,7 @@ function RouteEnd({ end, refs, look }: { end: End; refs: ProjectRefs; look: Look
   );
 }
 
-/** List or Map, at the right of the title line on a wide screen: the chosen one filled, as a chosen tile. */
+/** List or Map, at the right of the title line on a wide screen, as Paseo's segmented control (`Segments`). */
 function ViewSwitch({
   chosen,
   look,
@@ -1064,47 +1055,14 @@ function ViewSwitch({
   look: Look;
   onChoose(view: ConnectionsView): void;
 }) {
-  const { theme, quiet } = look;
-  const { foreground, surface0, surface1, border } = theme.colors;
   return (
-    <View
-      accessibilityRole="tablist"
-      style={{
-        flexDirection: "row",
-        padding: 2,
-        gap: 2,
-        borderRadius: 9999,
-        borderWidth: 1,
-        borderColor: border,
-        backgroundColor: surface1,
-      }}
-    >
-      {VIEWS.map((view) => (
-        <Pressable
-          key={view}
-          accessibilityRole="tab"
-          accessibilityLabel={CONNECTION_TEXTS.views[view]}
-          accessibilityState={{ selected: chosen === view }}
-          aria-selected={chosen === view}
-          onPress={() => onChoose(view)}
-          style={{
-            paddingHorizontal: 14,
-            paddingVertical: 4,
-            borderRadius: 9999,
-            backgroundColor: chosen === view ? foreground : "transparent",
-          }}
-        >
-          <Words
-            theme={theme}
-            size="smallPlus"
-            line="small"
-            style={{ color: chosen === view ? surface0 : quiet, fontWeight: chosen === view ? "600" : "400" }}
-          >
-            {CONNECTION_TEXTS.views[view]}
-          </Words>
-        </Pressable>
-      ))}
-    </View>
+    <Segments
+      options={VIEWS}
+      chosen={chosen}
+      label={(view) => CONNECTION_TEXTS.views[view]}
+      onChoose={onChoose}
+      theme={look.theme}
+    />
   );
 }
 
@@ -1217,7 +1175,7 @@ function MapPanel({
         <LegendLine color={routeLineColor("warning", false, theme.colors)} label={map.legend.notWorking} look={look} />
         <View style={{ marginLeft: "auto" }}>
           {map.clear !== null ? (
-            <Button kind="plain" label={map.clear} onPress={onClear} theme={theme} />
+            <Button label={map.clear} onPress={onClear} theme={theme} />
           ) : (
             <Words theme={theme} size="smallPlus" line="small" style={{ color: quiet }}>
               {map.hint}

@@ -47,3 +47,52 @@ export const SUMMARY_TEXTS = {
   refresh: "Refresh",
   refreshing: "Refreshing…",
 } as const;
+
+/**
+ * Every word a state pill says (`StatusPill`, `RoutePill`, a row's pill in a view model), one list for the whole
+ * client, so one state has one word in every tab ("UI texts" in CONTRIBUTING.md): a word outside it does not compile.
+ * Sentence case, as states are.
+ */
+export const PILL_WORDS = [
+  "Active",
+  "Archived",
+  "At limit",
+  "Blocked",
+  "Busy",
+  "By hand",
+  "Check",
+  "Checking",
+  "Done",
+  "Error",
+  "Failed",
+  "Gone",
+  "Has room",
+  "In use",
+  "Needs a look",
+  "No services",
+  "Not checked",
+  "Not finished",
+  "Not in use",
+  "Not ready",
+  "Not set up",
+  "Not started",
+  "Not stored",
+  "Not working",
+  "OK",
+  "Off",
+  "On",
+  "Problem",
+  "Ready",
+  "Running low",
+  "Stored",
+  "Test failed",
+  "To do",
+  "Unknown",
+  "Update",
+  "Waiting",
+  "Waits for first run",
+  "Working",
+] as const;
+
+/** A state pill's word: one of `PILL_WORDS`. */
+export type PillWord = (typeof PILL_WORDS)[number];

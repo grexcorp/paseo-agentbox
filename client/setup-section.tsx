@@ -59,7 +59,7 @@ export function SetupSection({
     >
       <AttentionCard theme={theme} lines="strong" tone={view.tone}>
         <SettingsRow label={view.summary}>
-          {report !== null ? <Button kind="plain" label={words.copyReport} onPress={copy} theme={theme} /> : null}
+          {report !== null ? <Button label={words.copyReport} onPress={copy} theme={theme} /> : null}
         </SettingsRow>
         {view.rows.map((row) => (
           <SetupRow
@@ -92,11 +92,10 @@ function SetupRow({
       <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
         <StatusPill tone={row.pill.tone} label={row.pill.label} theme={theme} />
         {row.build !== null ? (
-          <Button kind="plain" label={row.build.label} disabled={row.build.disabled} onPress={onBuild} theme={theme} />
+          <Button label={row.build.label} disabled={row.build.disabled} onPress={onBuild} theme={theme} />
         ) : null}
         {row.setUpBoxMode !== null ? (
           <Button
-            kind="plain"
             label={row.setUpBoxMode.label}
             disabled={row.setUpBoxMode.disabled}
             onPress={onSetUpBoxMode}

@@ -36,7 +36,8 @@ test("after a test that failed at the proxy, the status pill is not Ready but th
   const head = connectionState(CONNECTED, null, PROXY_404);
   assert.notEqual(head.pill, "Ready");
   assert.equal(head.tone, "danger");
-  assert.match(head.pill, /Proxy/);
+  assert.equal(head.pill, "Test failed");
+  assert.match(head.hint, /^Proxy: /);
   assert.match(head.hint, /The proxy answered 404/);
   const rows = testView(PROXY_404, false, false);
   assert.match(rows.hint, /^Failed at /);
@@ -78,7 +79,7 @@ const anyCatalog: fc.Arbitrary<CatalogResult | undefined> = fc.option(
   { nil: undefined },
 );
 
-test("one state of the Agent Vault connection: for any service list and last test, the status pill never says Ready while the test's rows say Failed, and a failed test's pill names the step that failed", () => {
+test("one state of the Agent Vault connection: for any service list and last test, the status pill never says Ready while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed", () => {
   fc.assert(
     fc.property(anyCatalog, fc.option(fc.constant("Cannot reach the daemon")), anyTest, (cat, failed, last) => {
       const head = connectionState(cat, failed, last);
@@ -89,9 +90,12 @@ test("one state of the Agent Vault connection: for any service list and last tes
         assert.notEqual(head.pill, "Ready");
         assert.notEqual(head.tone, "success");
         const at = last!.steps.find((s) => s.status === "failed");
-        // The pill names the step, unless the page could not ask the plugin or the settings are not set up yet.
-        if (at !== undefined && failed === null && cat !== undefined && cat.configProblems.length === 0)
-          assert.match(head.pill, new RegExp(at.label));
+        // The pill is one of the fixed words (F16) and the line under it names the step, unless the page could not ask
+        // the plugin or the settings are not set up yet.
+        if (at !== undefined && failed === null && cat !== undefined && cat.configProblems.length === 0) {
+          assert.equal(head.pill, "Test failed");
+          assert.ok(head.hint.startsWith(`${at.label}: `), head.hint);
+        }
       }
     }),
     propertyOptions({ seed: 20261221, numRuns: 300 }),

@@ -121,7 +121,6 @@ function Threads({ theme, host, navigation }: PluginScreenProps) {
           <SettingsRow label={view.note}>
             {/* The Messages tab is the way on in every phase (`phaseView`). */}
             <Button
-              kind="plain"
               label={CONNECTION_TEXTS.openIn("messages")}
               icon="ChevronRight"
               onPress={() => nav.openTab("messages")}

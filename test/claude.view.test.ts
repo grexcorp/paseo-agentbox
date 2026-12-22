@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { clock, dayClock } from "../client/clock";
+import { clock, clockFormat, dayClock, utcDay } from "../client/clock";
 import {
   accountOptions,
   accountViews,
@@ -134,6 +134,8 @@ test("the token line: unknown date, ends soon, ended", () => {
   assert.equal(dated("2025-12-01").tone, "danger");
   assert.match(dated("2025-12-01").text, /run claude setup-token/);
   assert.equal(dated("2026-06-01").tone, "ok");
+  // The day in the device's language, through clock.ts (F5), as every other date of the client.
+  assert.match(dated("2026-06-01").text, new RegExp(`^Token valid until ${utcDay(Date.UTC(2027, 5, 1))} \\(`));
 });
 
 test("agents that still run with an account they would no longer get are counted on that account", () => {
@@ -421,7 +423,7 @@ test("C13: the switch log's and the waiting agents' lines at the schema's limits
 });
 
 test("C13: clock and dayClock, without making a format per call, say what the locale's own formatting of each time says, in the reader's zone as it is now, and for a time no date holds", () => {
-  const localeTime = (date: Date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const hm = { hour: "numeric", minute: "2-digit" } as const;
   const valid = fc.integer({ min: Date.UTC(1900, 0, 1), max: Date.UTC(2200, 0, 1) });
   const time = fc.oneof(valid, valid, fc.constantFrom(NaN, Infinity, 1e18, -1e18));
   const zone = fc.constantFrom(
@@ -433,23 +435,82 @@ test("C13: clock and dayClock, without making a format per call, say what the lo
     "Australia/Lord_Howe",
     "Pacific/Kiritimati",
   );
+  const locales = ["en-GB", "en-US", "de-DE", "ja-JP"] as const;
+  const formats = new Map(locales.map((l) => [l, clockFormat(l)]));
   const before = process.env.TZ;
   try {
     fc.assert(
-      fc.property(zone, time, fc.integer({ min: -8 * DAY, max: 8 * DAY }), (tz, at, ahead) => {
-        // Node takes a new zone from TZ at once, as the app does when the system's zone changes.
-        process.env.TZ = tz;
-        const date = new Date(at);
-        const sameDay = new Date(at + ahead).toDateString() === date.toDateString();
-        const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
-        assert.equal(clock(at, at + ahead), sameDay ? localeTime(date) : `${weekday} ${localeTime(date)}`);
-        assert.equal(
-          dayClock(at),
-          `${date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${localeTime(date)}`,
-        );
-      }),
+      fc.property(
+        zone,
+        fc.constantFrom(...locales),
+        time,
+        fc.integer({ min: -8 * DAY, max: 8 * DAY }),
+        (tz, locale, at, ahead) => {
+          // Node takes a new zone from TZ at once, as the app does when the system's zone changes.
+          process.env.TZ = tz;
+          const format = formats.get(locale)!;
+          const date = new Date(at);
+          if (Number.isNaN(date.getTime())) {
+            assert.equal(format.clock(at, at + ahead), "Invalid Date");
+            assert.equal(format.dayClock(at), "Invalid Date");
+            return;
+          }
+          const zoneNow = { timeZone: tz };
+          const sameDay = new Date(at + ahead).toDateString() === date.toDateString();
+          const said = (options: Intl.DateTimeFormatOptions) => date.toLocaleString(locale, { ...options, ...zoneNow });
+          assert.equal(format.clock(at, at + ahead), sameDay ? said(hm) : said({ weekday: "short", ...hm }));
+          assert.equal(format.dayClock(at), said({ day: "numeric", month: "short", ...hm }));
+          assert.equal(format.yearClock(at), said({ day: "numeric", month: "short", year: "numeric", ...hm }));
+          assert.equal(format.date(at), said({ day: "numeric", month: "short", year: "numeric" }));
+        },
+      ),
       propertyOptions({ seed: 32, numRuns: 1000 }),
     );
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+});
+
+test("F5: an engine without formatToParts still writes every time, by the language's own format", () => {
+  const proto = Intl.DateTimeFormat.prototype as { formatToParts?: unknown };
+  const kept = proto.formatToParts;
+  const before = process.env.TZ;
+  try {
+    process.env.TZ = "UTC";
+    delete proto.formatToParts;
+    const at = Date.UTC(2026, 11, 15, 17, 40);
+    const us = clockFormat("en-US");
+    assert.deepEqual(
+      [us.clock(at, at), us.dayClock(at), us.date(at), us.timeOfDay(9, 5), us.utcDay(Date.UTC(2027, 10, 2))],
+      ["5:40 PM", "Dec 15, 5:40 PM", "Dec 15, 2026", "9:05 AM", "Nov 2, 2027"],
+    );
+  } finally {
+    proto.formatToParts = kept;
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+});
+
+test("F5: the clock writes 12 or 24 hours as the device's language does, and the client's clock is the device's", () => {
+  const at = Date.UTC(2026, 11, 15, 17, 40);
+  const before = process.env.TZ;
+  try {
+    process.env.TZ = "UTC";
+    assert.equal(clockFormat("en-US").clock(at, at), "5:40 PM");
+    assert.equal(clockFormat("en-GB").clock(at, at), "17:40");
+    assert.equal(clockFormat("de-DE").clock(at, at), "17:40");
+    assert.equal(clockFormat("en-US").dayClock(at), "Dec 15, 5:40 PM");
+    assert.equal(clockFormat("en-GB").dayClock(at), "15 Dec, 17:40");
+    // A time of day (a schedule's) and a calendar day kept in UTC (a token's end), in the language's own form.
+    assert.equal(clockFormat("en-US").timeOfDay(17, 5), "5:05 PM");
+    assert.equal(clockFormat("en-GB").timeOfDay(9, 0), "9:00");
+    assert.equal(clockFormat("en-US").utcDay(Date.UTC(2027, 10, 2)), "Nov 2, 2027");
+    assert.equal(clockFormat("en-GB").utcDay(Date.UTC(2027, 10, 2)), "2 Nov 2027");
+    process.env.TZ = "America/New_York";
+    assert.equal(clockFormat("en-GB").utcDay(Date.UTC(2027, 10, 2)), "2 Nov 2027", "the UTC day west of UTC too");
+    assert.equal(clock(at, at), clockFormat(undefined).clock(at, at));
+    assert.equal(dayClock(at), clockFormat(undefined).dayClock(at));
   } finally {
     if (before === undefined) delete process.env.TZ;
     else process.env.TZ = before;

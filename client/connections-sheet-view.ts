@@ -31,6 +31,7 @@ import { firstBy } from "../shared/first-by";
 import { lacksService } from "./sb-routes";
 import { modelRef, paseoTime, splitModelRef } from "../shared/paseo-values";
 import { dayClock } from "./clock";
+import type { PillWord } from "./ui-texts";
 
 /*
  * What a project's sheet "Change" shows and allows (client/connections-sheet.tsx), worked out without React: the
@@ -84,7 +85,7 @@ export interface Tick {
   title: string;
   on: boolean;
   /** The route's pill while it is set; null while it is not (the pill's slot stays). */
-  pill: { tone: Tone; word: string } | null;
+  pill: { tone: Tone; word: PillWord } | null;
   /** Why the route does not work, or why the project is offered only to untick; null otherwise. */
   hint: string | null;
   disabled: boolean;

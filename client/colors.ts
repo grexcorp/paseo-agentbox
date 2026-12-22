@@ -122,18 +122,41 @@ export function darkTheme(colors: Colors): boolean {
   return surface !== null && luminanceOf(surface) < 0.2;
 }
 
-/** The colours and icon of a pill of `tone`. */
+/** The colours and icon of a pill of `tone`; its text reads at `LABEL_FLOOR`:1 on its fill on a card (`legible`). */
 export function pillColors(tone: Tone, colors: Colors): { text: string; fill: string; border: string; icon: string } {
   const icon = TONE_ICONS[tone];
   const shell = { fill: colors.surface2, border: colors.border, icon };
-  if (tone === "muted") return { text: colors.foregroundMuted, ...shell };
+  const on = (text: string, fill: string) => legible(text, fill, colors);
+  if (tone === "muted") return { text: on(colors.foregroundMuted, shell.fill), ...shell };
   // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one.
-  if (tone === "active") return { text: colors.foreground, ...shell };
-  if (tone === "pending") return { text: colors.statusWarning, ...shell };
+  if (tone === "active") return { text: on(colors.foreground, shell.fill), ...shell };
+  if (tone === "pending") return { text: on(colors.statusWarning, shell.fill), ...shell };
   const text = { success: colors.statusSuccess, warning: colors.statusWarning, danger: colors.statusDanger }[tone];
   const shown = solid(text, ground(colors));
   if (!shown) return { text, ...shell };
-  return { text, fill: `${hexOf(shown)}${darkTheme(colors) ? "29" : "1f"}`, border: "transparent", icon };
+  const fill = `${hexOf(shown)}${darkTheme(colors) ? "29" : "1f"}`;
+  return { text: on(text, fill), fill, border: "transparent", icon };
+}
+
+/**
+ * `text` as it reads on `fill` where a pill or a button stands, on a card (`surface1`) or the page (`surface0`): as it
+ * is where it reads at `LABEL_FLOOR`:1 or more on both, else moved toward the theme's text colour, a hundredth at a
+ * time, only as far as it takes, so a status word keeps its colour as far as it can. A colour that cannot be read
+ * stays as it is.
+ */
+function legible(text: string, fill: string, colors: Colors): string {
+  const grounds = [opaque(colors.surface1, ground(colors)), ground(colors)].map((under) => solid(fill, under));
+  const [from, to] = [solid(text, ground(colors)), solid(colors.foreground, ground(colors))];
+  if (!from || !to || grounds.some((g) => g === null)) return text;
+  const reads = (rgb: number[]) => grounds.every((g) => contrast(rgb, g!) >= LABEL_FLOOR);
+  if (reads(from)) return text;
+  let step = 0;
+  let rgb = from;
+  while (step < 1 && !reads(rgb)) {
+    step = Math.min(1, step + 0.01);
+    rgb = mixOf(from, to, step);
+  }
+  return hexOf(rgb);
 }
 
 /** The fill of a meter whose share has `tone`: the status colour, or the muted text colour while unknown. */
@@ -145,20 +168,30 @@ export function meterColor(tone: "ok" | "warning" | "danger" | "default", colors
 }
 
 /**
- * How a button reads: `primary` for the one thing to do next, `default` for other actions, `plain`
- * for quiet links (Preview, More), `redText` for the quietest destructive entry and `danger` for the
- * button that confirms a deletion.
+ * How a button reads, of two kinds and one exception: `main` filled in Paseo's accent for the one thing to do next (at
+ * most one in a card), `side` framed for every other action (Refresh, More, Stop, a delete entry too: the confirmation
+ * says the danger), and `delete` filled red only for the button that confirms a deletion. A text link is no button: it
+ * is `OutsideLink` (`client/visuals.tsx`), only for what opens outside Paseo.
  */
-export type ButtonKind = "primary" | "default" | "plain" | "redText" | "danger";
+export type ButtonKind = "main" | "side" | "delete";
 
-/** A button's colours of `kind`, from the theme only. Pure, for the tests. */
-export function buttonColors(kind: ButtonKind, colors: Colors): { text: string; fill: string; border: string } {
-  const none = "transparent";
-  if (kind === "primary") return filled(colors.accentForeground, colors.accent, colors);
-  if (kind === "default")
+/**
+ * A button's colours of `kind`, from the theme only; `disabled`, every kind the same: the quiet text on the raised
+ * surface, readable at `LABEL_FLOOR`:1, never faded (an opacity would put the label's contrast on what lies behind).
+ * Pure, for the tests.
+ */
+export function buttonColors(
+  kind: ButtonKind,
+  colors: Colors,
+  disabled = false,
+): { text: string; fill: string; border: string } {
+  if (disabled) {
+    const fill = colors.surface2;
+    return { text: legible(strongerColors(colors).quietText, fill, colors), fill, border: fill };
+  }
+  if (kind === "main") return filled(colors.accentForeground, colors.accent, colors);
+  if (kind === "side")
     return { text: colors.foreground, fill: colors.surface0, border: strongerColors(colors).outline };
-  if (kind === "plain") return { text: strongerColors(colors).quietText, fill: none, border: none };
-  if (kind === "redText") return { text: colors.statusDanger, fill: none, border: none };
   // The danger colour is light in a dark theme, so the label takes the base surface there.
   return filled(darkTheme(colors) ? colors.surface0 : colors.accentForeground, colors.statusDanger, colors);
 }
@@ -193,6 +226,79 @@ function filled(label: string, fill: string, colors: Colors): { text: string; fi
   }
   const moved = hexOf(rgb);
   return { text: label, fill: moved, border: moved };
+}
+
+/**
+ * The colours of a choice among a few (`SelectTile` and `Segments` in `client/visuals.tsx`), from the theme only, so
+ * no screen fills a choice by hand. A `tile` chosen takes Paseo's accent as its edge (`standingOut`) over a light tint
+ * of it, unchosen the card's; a `segment` is drawn as Paseo's segmented control: the chosen one a light pill (`thumb`) on the grey
+ * track, the base surface in a light theme, a step lighter than the track in a dark one (Paseo's own thumb colours are
+ * not handed to plugins). `text` and `quiet` read at `LABEL_FLOOR`:1 on the fill they stand on (`legible`). Pure, for
+ * the tests.
+ */
+export function selectionColors(
+  shape: "tile" | "segment",
+  chosen: boolean,
+  colors: Colors,
+): { fill: string; edge: string; text: string; quiet: string } {
+  const quiet = strongerColors(colors).quietText;
+  const on = (fill: string) => ({
+    text: legible(colors.foreground, fill, colors),
+    quiet: legible(quiet, fill, colors),
+  });
+  if (shape === "tile") {
+    if (!chosen) return { fill: colors.surface1, edge: strongerColors(colors).line, ...on(colors.surface1) };
+    const fill = mix(colors.surface1, colors.accent, darkTheme(colors) ? 0.18 : 0.1, ground(colors));
+    return { fill, edge: standingOut(colors.accent, colors), ...on(fill) };
+  }
+  const track = segmentTrack(colors);
+  if (!chosen) return { fill: "transparent", edge: "transparent", ...on(track) };
+  const thumb = darkTheme(colors) ? mix(track, colors.foreground, 0.12) : ground(colors);
+  return { fill: thumb, edge: darkTheme(colors) ? mix(track, colors.foreground, 0.2) : thumb, ...on(thumb) };
+}
+
+// The least contrast of a chosen tile's edge on a card (WCAG non-text contrast); test/visuals.test.ts checks it in
+// every built-in theme.
+const EDGE_FLOOR = 3;
+
+/**
+ * `color` as an edge on a card (`surface1`): as it is where it stands out at `EDGE_FLOOR`:1, else moved toward the
+ * theme's text colour, a hundredth at a time, only as far as it takes (a dark green accent on a dark card). A colour
+ * that cannot be read stays as it is.
+ */
+function standingOut(color: string, colors: Colors): string {
+  const [from, to, card] = [color, colors.foreground, colors.surface1].map((c) => solid(c, ground(colors)));
+  if (!from || !to || !card || contrast(from, card) >= EDGE_FLOOR) return color;
+  let step = 0;
+  let rgb = from;
+  while (step < 1 && contrast(rgb, card) < EDGE_FLOOR) {
+    step = Math.min(1, step + 0.01);
+    rgb = mixOf(from, to, step);
+  }
+  return hexOf(rgb);
+}
+
+/**
+ * The colours of the plugin's one switch (`Toggle` in `client/visuals.tsx`), as Paseo's: on, the track in the accent
+ * and the thumb in the accent's text colour, as a main button (`buttonColors`, so the thumb reads on any accent); off,
+ * a white thumb on a grey track a step darker than a pill's raised surface (Paseo's `surface3`, which plugins do not
+ * get), so the track shows on a card. Pure, for the tests.
+ */
+export function switchColors(on: boolean, colors: Colors): { track: string; thumb: string; shadow: string } {
+  if (on) {
+    const main = buttonColors("main", colors);
+    return { track: main.fill, thumb: main.text, shadow: THUMB_SHADOW };
+  }
+  const track = mix(opaque(colors.surface2, ground(colors)), colors.foreground, 0.18);
+  return { track, thumb: "#ffffff", shadow: THUMB_SHADOW };
+}
+
+/** The shadow under a switch's thumb, as Paseo's (`styles.thumb` in Paseo's `switch.tsx`). */
+const THUMB_SHADOW = "0px 1px 2px rgba(0, 0, 0, 0.25)";
+
+/** The track a row of segments lies on (`Segments` in `client/visuals.tsx`): Paseo's segmented control's grey. */
+export function segmentTrack(colors: Colors): string {
+  return opaque(colors.surface2, ground(colors));
 }
 
 /** The dot before a box's state word: running, stopped or not working. */

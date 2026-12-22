@@ -41,9 +41,9 @@ the row's Update pill and More's Version fact both take; the switch Messages bet
 the threads' note, the Connections sheet and the route module (a route's Off, the listener's comparison) take, so the
 card never says on beside the pill Off; the Agent Vault connection's state is `connectionState` in
 `client/connection-state.ts`, from the service list and the last connection test, which the page's status pill and the
-Overview's tile take beside the test's rows (`testView`), so a failed test turns the pill to the failed step; and while
+Overview's tile take beside the test's rows (`testView`), so a failed test turns the pill to Test failed, the step in its hint; and while
 the box list has no overview (`noBoxOverview` in `client/box-state.ts`, the box card's rule), `setupView` says the setup
-lines Podman and Box image Not ready with the card's sentence (`noBoxOverview` in the setup's sentences), never OK from
+lines Podman and Box image red with the card's sentence (`noBoxOverview` in the setup's sentences), never OK from
 the daemon's earlier read. The daemon's own reads of Podman stay apart: they judge starts, not the tab.
 The document itself names no plugin for a job that is not here: `activeIn` is `agentbox`, `not-here` or not set
 (SB1).
@@ -81,7 +81,7 @@ whose pill says At limit or Problem, or one Running low while another says Has r
 - "one state of Messages between projects on the tab: the job card's pill and sentence and the switch with its hint
   say the same, for every document's switch and place of the job and every job status" (`test/sb-messages-view.test.ts`)
 - "one state of the Agent Vault connection: for any service list and last test, the status pill never says Ready
-  while the test's rows say Failed, and a failed test's pill names the step that failed"
+  while the test's rows say Failed, and a failed test's pill says Test failed over the step that failed"
   (`test/connection-state.test.ts`)
 - "N3: one state per box in both tabs: a project's Boxes row and its node on the Connections map show the same dot and
   word, also while the list loads or can't be read, and busy for an action either tab sent that the list does not show

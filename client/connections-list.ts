@@ -15,6 +15,7 @@ import type { Tone } from "./colors";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { TabId } from "./nav";
 import { uncheckedBy } from "./sb-routes";
+import type { PillWord } from "./ui-texts";
 
 /*
  * The Connections tab as a list, made from the model (`client/connections-model.ts`): four tiles
@@ -42,7 +43,7 @@ export type { BoxPart };
 /** A route's pill: its state word, coloured by its tone. */
 export interface RoutePill {
   tone: Tone;
-  word: string;
+  word: PillWord;
 }
 
 /**

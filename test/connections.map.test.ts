@@ -1453,9 +1453,13 @@ test("the switch: List or Map, wide only, at the right of the title line; a phon
   assert.match(tab, /\{compact \? null : <ViewSwitch chosen=\{views\.chosen\}/);
   // The tiles and the search belong to the list.
   assert.match(tab, /\{shown === "list" \? \(\s*<>\s*<View accessibilityRole="tablist"/);
+  // Drawn as Paseo's segmented control, the one segments block of the client (`Segments`, `client/visuals.tsx`).
   const toggle = component("ViewSwitch");
-  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === view \}\}/);
-  assert.match(toggle, /onPress=\{\(\) => onChoose\(view\)\}/);
+  assert.match(toggle, /<Segments\s+options=\{VIEWS\}\s+chosen=\{chosen\}/);
+  assert.match(toggle, /onChoose=\{onChoose\}/);
+  const segments = component("Segments", "visuals.tsx");
+  assert.match(segments, /accessibilityState=\{\{ selected: on \}\}/);
+  assert.match(segments, /onPress=\{\(\) => onChoose\(option\)\}/);
 });
 
 /**
@@ -1765,12 +1769,13 @@ test("every node is a pill that says what it is and what it relates to, and whet
 
 test("the web announces what is selected: the List or Map switch sets aria-selected, as native gets accessibilityState", () => {
   // React Native Web makes no aria-selected of accessibilityState; it does of the aria prop.
-  const toggle = component("ViewSwitch");
+  assert.match(component("ViewSwitch"), /<Segments/);
+  const toggle = component("Segments", "visuals.tsx");
   // A tab is where aria-selected belongs: the switch is a tab list of two.
   assert.match(toggle, /accessibilityRole="tablist"/);
   assert.match(toggle, /accessibilityRole="tab"/);
-  assert.match(toggle, /aria-selected=\{chosen === view\}/);
-  assert.match(toggle, /accessibilityState=\{\{ selected: chosen === view \}\}/);
+  assert.match(toggle, /aria-selected=\{on\}/);
+  assert.match(toggle, /accessibilityState=\{\{ selected: on \}\}/);
 });
 
 // ---- Routes on the map ---------------------------------------------------------------------------

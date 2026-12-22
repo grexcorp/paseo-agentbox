@@ -1,5 +1,5 @@
 import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, Text, View, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
@@ -11,8 +11,11 @@ import {
   markColors,
   meterColor,
   pillColors,
+  segmentTrack,
+  selectionColors,
   stateWordColor,
   strongerColors,
+  switchColors,
   type ButtonKind,
   type CardLines,
   type Tone,
@@ -20,6 +23,10 @@ import {
 import {
   ACCOUNT_MARK,
   BUTTON,
+  BUTTON_HEIGHT,
+  controlSizing,
+  type ControlSizing,
+  SWITCH,
   MORE_BLEED,
   MORE_CHEVRON,
   MORE_GAP,
@@ -31,7 +38,7 @@ import {
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
 import { textOf, typeScale, type TypeScale } from "./type-scale";
-import { spokenLine, SUMMARY_TEXTS } from "./ui-texts";
+import { spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
 
 export type { ButtonKind, CardLines, Tone };
@@ -71,7 +78,7 @@ export function usePhone(): boolean {
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
  * icon carry the state, so colour is never the only signal.
  */
-export function StatusPill({ tone, label, theme }: { tone: Tone; label: string; theme: PluginTheme }) {
+export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord; theme: PluginTheme }) {
   const colors = pillColors(tone, theme.colors);
   const scale = typeScale(theme.fontSize);
   return (
@@ -106,20 +113,92 @@ export function ToneIcon({ tone, name, size, theme }: { tone: Tone; name?: strin
 }
 
 /**
- * A small round button with a verb on it, in the colours of its kind (`buttonColors`), with an
- * optional icon after the label. Disabled, it is faded and does nothing.
+ * Whether touch is the device's primary input, read once as Paseo reads it (`hasTouchPrimaryPointer` in Paseo's
+ * `pointer-capabilities.ts`): always in a native build, on the web where the primary pointer is coarse.
  */
-/** The padding at either side of a quiet button (no fill, such as "plain"). */
-const QUIET_PADDING = BUTTON.quietPadding;
-/**
- * From a quiet button's edge to its text: its padding and its 1 px border. A quiet button pulled in
- * by this lines its text up with the edge of what is above or below it.
- */
-export const QUIET_INSET = QUIET_PADDING + 1;
+const TOUCH_PRIMARY = Platform.OS !== "web" || touchPrimaryOnWeb();
 
+function touchPrimaryOnWeb(): boolean {
+  const { matchMedia } = globalThis as { matchMedia?: (query: string) => { matches: boolean } };
+  return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+}
+
+/** How Paseo sizes its controls on this device and window (`controlSizing`). */
+function useControlSizing(): ControlSizing {
+  const { width } = useWindowDimensions();
+  return controlSizing(width, TOUCH_PRIMARY);
+}
+
+/** The least height of a button here: Paseo's `SettingsAction`'s on this device and window (`BUTTON_HEIGHT`). */
+function useButtonHeight(): number {
+  return BUTTON_HEIGHT[useControlSizing()];
+}
+
+/**
+ * The plugin's one switch, drawn as Paseo's own (its sizes `SWITCH`, its colours `switchColors`), for a line of the
+ * plugin's where Paseo's `SettingsSwitch`, a whole settings row, does not fit; Paseo hands plugins no bare switch.
+ * Locked, it is drawn at half strength as Paseo's. It changes at once: a move belongs to `client/soft.tsx` (L11).
+ */
+export function Toggle({
+  on,
+  label,
+  disabled = false,
+  onChange,
+  theme,
+}: {
+  on: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange(on: boolean): void;
+  theme: PluginTheme;
+}) {
+  const size = SWITCH[useControlSizing()];
+  const colors = switchColors(on, theme.colors);
+  const inset = (size.height - size.thumb) / 2;
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: on, disabled }}
+      aria-checked={on}
+      disabled={disabled}
+      hitSlop={8}
+      onPress={() => onChange(!on)}
+      style={{ opacity: disabled ? 0.5 : 1 }}
+    >
+      <View
+        style={{
+          width: size.width,
+          height: size.height,
+          borderRadius: 9999,
+          padding: inset,
+          justifyContent: "center",
+          alignItems: on ? "flex-end" : "flex-start",
+          backgroundColor: colors.track,
+        }}
+      >
+        <View
+          style={{
+            width: size.thumb,
+            height: size.thumb,
+            borderRadius: 9999,
+            backgroundColor: colors.thumb,
+            boxShadow: colors.shadow,
+          }}
+        />
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * A round button with a verb on it, of one of two kinds and the delete confirmation (`ButtonKind`), in the colours of
+ * its kind (`buttonColors`), with an optional icon after the label, as high as Paseo's `SettingsAction`
+ * (`BUTTON_HEIGHT`). Disabled, it takes the disabled colours (`buttonColors`) and does nothing.
+ */
 export function Button({
   label,
-  kind = "default",
+  kind = "side",
   icon,
   disabled = false,
   expanded,
@@ -137,9 +216,9 @@ export function Button({
   onPress(): void;
   theme: PluginTheme;
 }) {
-  const colors = buttonColors(kind, theme.colors);
-  const quiet = colors.fill === "transparent";
+  const colors = buttonColors(kind, theme.colors, disabled);
   const scale = typeScale(theme.fontSize);
+  const height = useButtonHeight();
   return (
     <Pressable
       accessibilityRole="button"
@@ -151,13 +230,13 @@ export function Button({
         flexDirection: "row",
         alignItems: "center",
         gap: BUTTON.gap,
-        height: scale.px(32),
-        paddingHorizontal: quiet ? QUIET_PADDING : 14,
+        minHeight: height,
+        paddingHorizontal: BUTTON.padding,
         borderRadius: 9999,
         borderWidth: 1,
         borderColor: colors.border,
-        backgroundColor: pressed && !disabled ? (quiet ? theme.colors.surface2 : colors.fill) : colors.fill,
-        opacity: disabled ? 0.5 : pressed && !quiet ? 0.85 : 1,
+        backgroundColor: colors.fill,
+        opacity: pressed && !disabled ? 0.85 : 1,
       })}
     >
       <Text numberOfLines={1} style={{ color: colors.text, fontSize: scale.base, lineHeight: scale.baseLine }}>
@@ -169,8 +248,158 @@ export function Button({
 }
 
 /**
+ * The one text link, only for what opens outside Paseo (a box's preview in the browser): the label in the quiet text
+ * colour with Paseo's outside arrow after it, as high as a button (`BUTTON_HEIGHT`), with no frame and no fill.
+ */
+export function OutsideLink({
+  label,
+  accessibilityLabel,
+  onPress,
+  theme,
+}: {
+  label: string;
+  accessibilityLabel?: string;
+  onPress(): void;
+  theme: PluginTheme;
+}) {
+  const scale = typeScale(theme.fontSize);
+  const height = useButtonHeight();
+  const color = strongerColors(theme.colors).quietText;
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={accessibilityLabel ?? label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: BUTTON.gap,
+        minHeight: height,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Text numberOfLines={1} style={{ color, fontSize: scale.base, lineHeight: scale.baseLine }}>
+        {label}
+      </Text>
+      <Icon name="ExternalLink" size={scale.px(BUTTON.icon)} color={color} />
+    </Pressable>
+  );
+}
+
+/**
+ * One of a few tiles of which one is chosen (a big number that chooses how a list is sorted), in the colours of a choice
+ * (`selectionColors`): chosen, Paseo's accent as its edge over a light tint of it; unchosen, a card with the tab's
+ * edge (`lines`), a step darker while pressed. `layout` places it (its share of the line), never its colours; `children`
+ * draws its content in the words' colours it is handed.
+ */
+export function SelectTile({
+  chosen,
+  lines,
+  accessibilityLabel,
+  layout,
+  onPress,
+  theme,
+  children,
+}: {
+  chosen: boolean;
+  /** The tab's card lines (L7): its unchosen edge. */
+  lines: CardLines;
+  accessibilityLabel: string;
+  layout: Pick<ViewStyle, "flexGrow" | "flexShrink" | "flexBasis" | "minWidth">;
+  onPress(): void;
+  theme: PluginTheme;
+  children(words: { text: string; quiet: string }): ReactNode;
+}) {
+  const colors = selectionColors("tile", chosen, theme.colors);
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected: chosen }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        ...layout,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        ...cardEdge(theme, lines),
+        ...(chosen ? { borderColor: colors.edge } : null),
+        backgroundColor: pressed && !chosen ? theme.colors.surface2 : colors.fill,
+      })}
+    >
+      {children({ text: colors.text, quiet: colors.quiet })}
+    </Pressable>
+  );
+}
+
+/**
+ * A row of a few segments of which one is chosen (List or Map), drawn as Paseo's segmented control: the chosen one a
+ * light pill on the grey track, its word in the text colour, the others quiet (`selectionColors`, `segmentTrack`).
+ */
+export function Segments<T extends string>({
+  options,
+  chosen,
+  label,
+  onChoose,
+  theme,
+}: {
+  options: readonly T[];
+  chosen: T;
+  label(option: T): string;
+  onChoose(option: T): void;
+  theme: PluginTheme;
+}) {
+  const scale = typeScale(theme.fontSize);
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={{
+        flexDirection: "row",
+        padding: 2,
+        gap: 2,
+        borderRadius: 9999,
+        backgroundColor: segmentTrack(theme.colors),
+      }}
+    >
+      {options.map((option) => {
+        const on = option === chosen;
+        const colors = selectionColors("segment", on, theme.colors);
+        return (
+          <Pressable
+            key={option}
+            accessibilityRole="tab"
+            accessibilityLabel={label(option)}
+            accessibilityState={{ selected: on }}
+            aria-selected={on}
+            onPress={() => onChoose(option)}
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 4,
+              borderRadius: 9999,
+              borderWidth: 1,
+              borderColor: colors.edge,
+              backgroundColor: colors.fill,
+            }}
+          >
+            <Text
+              style={{
+                color: on ? colors.text : colors.quiet,
+                fontSize: scale.smallPlus,
+                lineHeight: scale.smallLine,
+                fontWeight: on ? "600" : "400",
+              }}
+            >
+              {label(option)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
  * A tab's summary line, the same in every tab: its counts, when what they count was read ("Updated …"), then Refresh
- * right after it as the quiet plain button, never a text link, saying so while it reads again; the tab's own buttons
+ * right after it as a side button (`Button`, framed), never a text link, saying so while it reads again; the tab's own buttons
  * (`children`) at the line's end. Without `counts` (a tab with nothing to count, such as Boxes without a box
  * overview) only the tab's own buttons stand.
  */
@@ -207,7 +436,6 @@ export function SummaryLine({
           <Text style={{ ...quiet, color: theme.colors.foreground }}>{counts}</Text>
           {updated !== null ? <Text style={quiet}>{updated}</Text> : null}
           <Button
-            kind="plain"
             label={refreshing ? SUMMARY_TEXTS.refreshing : SUMMARY_TEXTS.refresh}
             disabled={refreshing}
             onPress={onRefresh}
@@ -718,7 +946,7 @@ export function Tile({
   title: string;
   line: string;
   tone: Tone;
-  pill: string;
+  pill: PillWord;
   hint: string;
   onPress(): void;
 }) {

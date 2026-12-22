@@ -505,8 +505,19 @@ test("an agent schedule's end shows in the reader's zone, like its next run besi
       else process.env.TZ = before;
     }
   };
-  assert.equal(hint("2027-01-09T23:30:00.000Z", "Europe/Berlin"), "Ends 10 Jan 00:30");
-  assert.equal(hint("2027-01-10T00:15:00.000Z", "America/New_York"), "Ends 9 Jan 19:15");
+  // In the device's language (clock.ts), the day and hour of the zone named.
+  const shown = (at: string, timeZone: string) =>
+    `Ends ${new Date(at).toLocaleString(undefined, { timeZone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`;
+  assert.equal(
+    hint("2027-01-09T23:30:00.000Z", "Europe/Berlin"),
+    shown("2027-01-10T00:30:00.000+01:00", "Europe/Berlin"),
+  );
+  assert.match(hint("2027-01-09T23:30:00.000Z", "Europe/Berlin"), /\b10\b/);
+  assert.equal(
+    hint("2027-01-10T00:15:00.000Z", "America/New_York"),
+    shown("2027-01-09T19:15:00.000-05:00", "America/New_York"),
+  );
+  assert.match(hint("2027-01-10T00:15:00.000Z", "America/New_York"), /\b9\b/);
   assert.equal(hint("not a time", "Europe/Berlin"), "");
 });
 

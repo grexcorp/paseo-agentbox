@@ -1329,7 +1329,7 @@ function unreadableTileCheck(screen: string): void {
   const value = holding(tile, "Words", ["{tile.value}"]);
   assert.deepEqual(
     value.map((t) => [styleOf(t.values.get("style")).get("color"), t.attributes.get("size"), t.attributes.get("line")]),
-    [["tile.chosen ? surface0 : unreadable ? quiet : foreground", 'unreadable ? "smallPlus" : "number"', '"number"']],
+    [["unreadable ? words.quiet : words.text", 'unreadable ? "smallPlus" : "number"', '"number"']],
   );
 }
 
@@ -2274,7 +2274,7 @@ test("the tiles: the fourth counts the routes and marks in the warning colour th
     ['"wrap"'],
   );
   assert.deepEqual(
-    returnedJsx(tile).map((p) => objectOf((p.values.get("style") as ts.ArrowFunction).body).get("flexBasis")),
-    ['phone ? "40%" : 0'],
+    returnedJsx(tile).map((p) => [p.tag, objectOf(p.values.get("layout")).get("flexBasis")]),
+    [["SelectTile", 'phone ? "40%" : 0']],
   );
 });

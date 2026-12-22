@@ -4,11 +4,12 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { SettingsAction, SettingsRow, useToast } from "@getpaseo/plugin/client/ui";
 import { proxyCaRpc, type ProxyCaStatus } from "../shared/rpc";
 import { messageOf } from "../shared/one-line";
+import { date as dateOf } from "./clock";
 
 const caKey = (proxyUrl: string, caFile: string) => ["agentbox", "proxy-ca", proxyUrl, caFile];
 
 function date(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "unknown";
+  return iso ? dateOf(Date.parse(iso)) : "unknown";
 }
 
 /**
@@ -47,7 +48,7 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, locked = false)
 
   if (!proxyUrl) return [];
   const s: ProxyCaStatus | undefined = status.data;
-  if (!s) return [<SettingsRow key="ca" label="Proxy CA" hint="Loading..." />];
+  if (!s) return [<SettingsRow key="ca" label="Proxy CA" hint="Loading…" />];
   if (s.mode === "configured") {
     return [<SettingsRow key="ca" label="Proxy CA" hint={`Launches get the file set under Advanced: ${s.path}`} />];
   }
@@ -61,7 +62,7 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, locked = false)
         label="Proxy CA"
         hint={`Fetched from the proxy, valid until ${date(s.validTo)}, checked ${date(s.fetchedAt)}.${plain}\n${s.fingerprint}\n${s.path}`}
         error={s.error ? `The last check failed: ${s.error}` : null}
-        actionLabel={busy ? "Fetching..." : "Fetch Again"}
+        actionLabel={busy ? "Fetching…" : "Fetch Again"}
         disabled={busy || locked}
         onPress={() => void call({ refresh: true })}
       />
@@ -71,7 +72,7 @@ export function useProxyCaRows(proxyUrl: string, caFile: string, locked = false)
         label="Proxy CA"
         hint={`Not fetched yet. Launches get no CA file until it is.${plain}`}
         error={s.error}
-        actionLabel={busy ? "Fetching..." : "Fetch"}
+        actionLabel={busy ? "Fetching…" : "Fetch"}
         disabled={busy || locked}
         onPress={() => void call({ refresh: true })}
       />

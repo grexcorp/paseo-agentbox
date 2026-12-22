@@ -172,7 +172,6 @@ export function ConnectionsSheet(props: SheetProps) {
         {view.notice !== null ? (
           <Line text={view.notice.text} theme={theme}>
             <Button
-              kind="plain"
               label={CONNECTION_TEXTS.openIn(view.notice.jump)}
               icon="ChevronRight"
               onPress={() => props.onJump(view.notice!.jump)}
@@ -187,7 +186,7 @@ export function ConnectionsSheet(props: SheetProps) {
             {view.removed.waits !== null ? <Quiet text={view.removed.waits} theme={theme} /> : null}
             <Actions>
               <Button
-                kind="danger"
+                kind="delete"
                 label={T.removeSettings}
                 disabled={locked || view.removed.waits !== null}
                 onPress={() => writes.forget((doc) => withoutProject(doc, id))}
@@ -242,7 +241,6 @@ export function ConnectionsSheet(props: SheetProps) {
               />
             </SettingsCard>
             <Button
-              kind="plain"
               label={details ? CONNECTION_TEXTS.less : T.details}
               icon={details ? "ChevronUp" : "ChevronDown"}
               expanded={details}
@@ -256,7 +254,7 @@ export function ConnectionsSheet(props: SheetProps) {
         )}
         <Actions>
           <Quiet text={writes.busy ? T.saving : T.saved} theme={theme} />
-          <Button kind="primary" label={T.done} disabled={writes.busy} onPress={close} theme={theme} />
+          <Button kind="main" label={T.done} disabled={writes.busy} onPress={close} theme={theme} />
         </Actions>
       </Modal.Content>
     </Modal>
@@ -336,7 +334,6 @@ function Details({
         <>
           <Actions>
             <Button
-              kind="plain"
               label={shown ? CONNECTION_TEXTS.less : CONNECTION_TEXTS.more}
               expanded={shown}
               onPress={() => setShown((s) => !s)}
@@ -489,7 +486,6 @@ function Approved({
         {view.approved.map((a) => (
           <SettingsRow key={a.key} label={a.label}>
             <Button
-              kind="plain"
               label={T.remove}
               disabled={locked}
               onPress={() => writes.messages((doc) => setAgentScheduleRules(doc, id, unapproving(a.entry)))}
@@ -563,7 +559,7 @@ function Schedules({
                 <View style={{ flexDirection: "row", gap: 8 }}>
                   <Button label={T.cancel} disabled={writes.busy} onPress={() => setAsking(null)} theme={theme} />
                   <Button
-                    kind="danger"
+                    kind="delete"
                     label={T.delete}
                     disabled={locked}
                     onPress={() => writes.remove(line.id, () => setAsking(null))}
@@ -571,13 +567,7 @@ function Schedules({
                   />
                 </View>
               ) : (
-                <Button
-                  kind="plain"
-                  label={T.delete}
-                  disabled={locked}
-                  onPress={() => setAsking(line.id)}
-                  theme={theme}
-                />
+                <Button label={T.delete} disabled={locked} onPress={() => setAsking(line.id)} theme={theme} />
               )}
             </SettingsRow>
           ))}
