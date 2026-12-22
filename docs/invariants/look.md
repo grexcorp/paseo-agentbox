@@ -569,8 +569,8 @@ named and left out.
 
 A text's look beside its size (its weight, its font, capitals, an underline) is set by the building blocks alone
 (`client/visuals.tsx`, `client/words.tsx`), never by a screen: a screen names a weight to `Words` by Paseo's names
-(`weight="semibold"`, `WEIGHTS` in `client/type-scale.ts`: `normal`, `semibold` for a row's name and a section's title,
-`bold` for a big number), `caps` for a column's title, and `size="code"` for a command to copy, in Paseo's code font
+(`weight="semibold"`, `WEIGHTS` in `client/type-scale.ts`: `normal`, `medium` for a tab's title as Paseo's own titles,
+`semibold` for a row's name and a section's title, `bold` for a big number), `caps` for a column's title, and `size="code"` for a command to copy, in Paseo's code font
 (`codeFont`: Paseo's list of monospaced fonts on the web, Menlo on iOS, `monospace` on Android). Paseo hands plugins
 neither its weights nor its fonts (`theme.fontWeight`, `theme.fontFamily`), so these stand once in
 `client/type-scale.ts`, as Paseo's. `Words`' style type refuses `fontWeight`, `fontFamily`, `letterSpacing` and

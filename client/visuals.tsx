@@ -969,7 +969,7 @@ export function ScreenTitle({ title, lead, theme }: { title: string; lead: strin
     <View style={{ gap: 4, paddingHorizontal: 4 }}>
       <Text
         accessibilityRole="header"
-        style={{ color: theme.colors.foreground, fontWeight: WEIGHTS.bold, ...textOf("title", "title", scale) }}
+        style={{ color: theme.colors.foreground, fontWeight: WEIGHTS.medium, ...textOf("title", "title", scale) }}
       >
         {title}
       </Text>

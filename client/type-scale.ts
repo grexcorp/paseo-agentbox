@@ -117,11 +117,12 @@ const LINES: Readonly<Record<TextLine, (scale: TypeScale) => number>> = {
 };
 
 /**
- * The weights of text, by the names of Paseo's theme (`fontWeight`, which Paseo hands plugins not): `semibold` for a
- * row's name and a section's title, `bold` for a tab's title, a big number and a mark's letter. The one place a weight
+ * The weights of text, by the names of Paseo's theme (`fontWeight`, which Paseo hands plugins not): `medium` for a
+ * tab's title (as Paseo's own titles), `semibold` for a row's name and a section's title, `bold` for a big number and a
+ * mark's letter. The one place a weight
  * is written; a screen names one (`Words`' `weight`).
  */
-export const WEIGHTS = { normal: "400", semibold: "600", bold: "700" } as const;
+export const WEIGHTS = { normal: "400", medium: "500", semibold: "600", bold: "700" } as const;
 export type Weight = keyof typeof WEIGHTS;
 
 /**
