@@ -757,7 +757,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "switchLine",
       "waitingLine",
     ],
-    "client/clock.ts": ["clock", "date", "dayClock", "deviceZone", "yearClock"],
+    "client/clock.ts": ["clock", "date", "dayClock", "deviceZone", "timeOfDay", "utcDay", "yearClock"],
     "client/collapsed.ts": ["collapsedIn", "setCollapsed"],
     "client/colors.ts": ["ButtonKind", "Tone", "accountLineColor", "mapLineColors", "quietTextColor", "routeLineColor"],
     "client/connection-state.ts": ["connectionState", "testPassed", "testView"],
@@ -1831,7 +1831,7 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
  * - a box's image: whether it is current (client/box-state.ts, `boxUpdate`), B4.
  * - the Messages switch: the document's `stage2Enabled` (client/sb-phase.ts, `messagesOn`), B3.
  * - the Agent Vault connection: the last connection test and its steps (client/connection-state.ts), B2.
- * - the setup lines, Podman and the image among them (client/setup-view.ts, which says them Not ready while the box
+ * - the setup lines, Podman and the image among them (client/setup-view.ts, which turns them red while the box
  *   list has no overview, as the box card does; client/setup-read.ts for the poll's pace), B1.
  */
 const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly string[]; homes: readonly string[] }> =
@@ -1886,7 +1886,7 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       fields: ["state"],
       homes: ["client/box-state.ts", "client/box-list.ts"],
     },
-    // The setup lines, the Podman and image lines among them: shown through `setupView`, which says them Not ready
+    // The setup lines, the Podman and image lines among them: shown through `setupView`, which turns them red
     // while the box list has no overview, as the box card does (B1); the poll's pace reads them too.
     {
       file: "shared/rpc.ts",

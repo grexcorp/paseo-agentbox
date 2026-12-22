@@ -10,7 +10,7 @@ import {
 } from "../shared/switchboard/rpc";
 import { enabledEntry, scheduleEntries, type ScheduleEntry, type Settings } from "../shared/switchboard/settings";
 import type { z } from "zod";
-import { clock } from "./clock";
+import { clock, timeOfDay } from "./clock";
 import { paseoTime } from "../shared/paseo-values";
 import { phaseView } from "./sb-phase";
 import type { Known } from "./known";
@@ -177,7 +177,10 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const every = (count: number, one: string, many: string) => (count === 1 ? `every ${one}` : `every ${count} ${many}`);
 
 /** The words for one of the common cron shapes, and whether they name a time of day; null for any other expression. */
-function cronShape(cron: string): { words: string; timed: boolean } | null {
+function cronShape(
+  cron: string,
+  time: (hour: number, minute: number) => string,
+): { words: string; timed: boolean } | null {
   const fields = cron.trim().split(/\s+/);
   if (fields.length !== 5) return null;
   const [minute, hour, dom, month, dow] = fields as [string, string, string, string, string];
@@ -193,9 +196,10 @@ function cronShape(cron: string): { words: string; timed: boolean } | null {
   if (minutes === null || minutes.length !== 1) return null;
   const mm = String(minutes[0]).padStart(2, "0");
   if (hour === "*" && dom === "*" && dow === "*") return { words: `every hour at :${mm}`, timed: false };
+  const minute0 = minutes[0]!;
   const hours = numbersOf(hour, 0, 23);
   if (hours === null) return null;
-  const times = listOf(hours.map((h) => `${h}:${mm}`));
+  const times = listOf(hours.map((h) => time(h, minute0)));
   if (dom === "*") {
     if (dow === "*") return { words: `daily at ${times}`, timed: true };
     // 7 is Sunday as well as 0.
@@ -230,10 +234,11 @@ function everyInWords(everyMs: number): string {
 export function cadenceInWords(
   row: Pick<ScheduleListRow, "cron" | "timezone" | "everyMs">,
   deviceZone: string,
+  time: (hour: number, minute: number) => string = timeOfDay,
 ): string | null {
   if (row.everyMs !== null) return everyInWords(row.everyMs);
   if (row.cron === null) return null;
-  const shape = cronShape(row.cron) ?? { words: `cron ${row.cron}`, timed: true };
+  const shape = cronShape(row.cron, time) ?? { words: `cron ${row.cron}`, timed: true };
   const zone = row.timezone ?? "UTC";
   return shape.timed && zone !== deviceZone ? `${shape.words} (${zone})` : shape.words;
 }

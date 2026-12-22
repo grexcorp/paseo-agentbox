@@ -173,7 +173,7 @@ export function VaultPanel({
           {s && s.liveSessions > 1 ? (
             <SettingsRow
               label="Older sessions"
-              hint={`${count(s.liveSessions - 1, "older session")} ${s.liveSessions - 1 === 1 ? "stays" : "stay"} valid until they expire. Revoking ends all of them.`}
+              hint={`${count(s.liveSessions - 1, "older session")} ${s.liveSessions - 1 === 1 ? "stays valid until it expires" : "stay valid until they expire"}. Revoking ends all of them.`}
             />
           ) : null}
           {s?.lastError ? (

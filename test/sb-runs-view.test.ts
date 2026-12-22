@@ -6,7 +6,7 @@
 // to the messages document as saved by then: safe on any document, and refused while the job is turned off.
 import type { JobRead } from "../client/sb-job-reads";
 import { test } from "node:test";
-import { clock } from "../client/clock";
+import { clock, clockFormat, timeOfDay } from "../client/clock";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow } from "../shared/switchboard/rpc";
@@ -91,11 +91,21 @@ const input = (patch: Partial<RunsInput> = {}): RunsInput => ({
 });
 const rowOf = (view: ReturnType<typeof runsView>, id = ROW.id) => view.runs.find((r) => r.id === id)!;
 
+/** A row's 9, 12 and 17 o'clock as the device writes them (clock.ts, F5). */
+const NINE_NOON_FIVE = `${timeOfDay(9, 0)}, ${timeOfDay(12, 0)} and ${timeOfDay(17, 0)}`;
+
 /** The words for cron `cron` in the schedule's zone `timezone`, on a device in `device`. */
 const cronWords = (cron: string, timezone: string | null = ZONE, device = ZONE) =>
-  cadenceInWords({ cron, timezone, everyMs: null }, device);
+  cadenceInWords({ cron, timezone, everyMs: null }, device, clockFormat("en-GB").timeOfDay);
 
 // ---- schedule-rows: the rhythm in words -----------------------------------------------------------------
+
+test("F5: a schedule's time of day is written in the device's language, 12 or 24 hours as it writes them", () => {
+  const words = (language: string) =>
+    cadenceInWords({ cron: "5 9,17 * * 1-5", timezone: ZONE, everyMs: null }, ZONE, clockFormat(language).timeOfDay);
+  assert.equal(words("en-US"), "on weekdays at 9:05 AM and 5:05 PM");
+  assert.equal(words("en-GB"), "on weekdays at 9:05 and 17:05");
+});
 
 test("fixed minutes and hours: daily, on weekdays, on weekends, on named days", () => {
   assert.equal(cronWords("0 9,12,17 * * *"), "daily at 9:00, 12:00 and 17:00");
@@ -165,11 +175,7 @@ test("a row: the name, the project apart (its mark is drawn before it), the rhyt
   const row = rowOf(runsView(input()));
   assert.deepEqual(
     [row.name, row.project, row.hint],
-    [
-      "status report",
-      { id: ROW.project!.id, name: "Alpha" },
-      "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report",
-    ],
+    ["status report", { id: ROW.project!.id, name: "Alpha" }, `daily at ${NINE_NOON_FIVE} · last run 2 h ago: report`],
   );
   assert.equal(row.more.nextRun, "in 3 h");
   assert.deepEqual(row.more.project, { id: ROW.project!.id, name: "Alpha" });
@@ -230,7 +236,7 @@ test("a row's next run: in minutes, hours or days, due, paused or finished as Pa
   assert.equal(view({ nextRunAt: null }).more.nextRun, "not known");
   assert.equal(
     view({ agent: "yes" as const }).hint,
-    "daily at 9:00, 12:00 and 17:00 · last run 2 h ago: report · set up by an agent",
+    `daily at ${NINE_NOON_FIVE} · last run 2 h ago: report · set up by an agent`,
   );
 });
 

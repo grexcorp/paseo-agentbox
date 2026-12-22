@@ -2228,7 +2228,7 @@ const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", 
 const LISTED = answer([]);
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
-test("while the box list has no overview (Podman did not answer), the setup lines Podman and Box image say Not ready with the card's sentence, never OK beside No box overview", () => {
+test("while the box list has no overview (Podman did not answer), the setup lines Podman and Box image turn red with the card's sentence, never OK beside No box overview", () => {
   const lines = [
     setupLine("wrap", "green", "wrapReady"),
     setupLine("podman", "green", "podmanReady"),
@@ -2242,8 +2242,8 @@ test("while the box list has no overview (Podman did not answer), the setup line
       view.rows.map((r) => [r.key, r.pill.label, r.sentence]),
       [
         ["wrap", "OK", SETUP_SENTENCES.wrapReady],
-        ["podman", "Not ready", BOX_TEXTS.noOverviewHint],
-        ["image", "Not ready", BOX_TEXTS.noOverviewHint],
+        ["podman", "Problem", BOX_TEXTS.noOverviewHint],
+        ["image", "Problem", BOX_TEXTS.noOverviewHint],
       ],
     );
     assert.equal(view.folded, false);
@@ -2338,7 +2338,9 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
   );
   assert.deepEqual([closed.summary, closed.tone, closed.folded], [T.closed, "danger", false]);
   assert.deepEqual(closed.rows[0]?.pill, { tone: "danger", label: T.closes });
-  assert.deepEqual(closed.rows[1]?.pill, { tone: "danger", label: "Not ready" }, "red without block on failure");
+  // A red line that does not close starts says another word, so "the lines marked Not ready" are only those that do.
+  assert.deepEqual(closed.rows[1]?.pill, { tone: "danger", label: "Problem" }, "red without block on failure");
+  assert.notEqual(closed.rows[1]?.pill.label, T.closes);
 });
 
 test("the setup checklist: the image line has the build button while the image is missing, disabled while it is built; no other line has one", () => {
@@ -2367,7 +2369,7 @@ test("the setup checklist: the box mode line has Set Up Box Mode while the daemo
   const red = row("boxModeLandlock", "red");
   assert.deepEqual(
     [red?.pill, red?.sentence, red?.setUpBoxMode],
-    [{ tone: "danger", label: "Not ready" }, SETUP_SENTENCES.boxModeLandlock, null],
+    [{ tone: "danger", label: "Problem" }, SETUP_SENTENCES.boxModeLandlock, null],
   );
   // In box mode: green, no button, the way back only as the line's link to the docs.
   const on = row("boxModeOn", "green");

@@ -66,8 +66,6 @@ export function SbRunsScreen(props: PluginSurfaceProps) {
   return <ScheduledRuns key={props.host.id} {...props} />;
 }
 
-/** The device's time zone: a schedule's times name their zone unless it is this one. */
-
 /** What every row of the tab needs. */
 interface Shared {
   theme: PluginTheme;

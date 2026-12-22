@@ -205,7 +205,7 @@ export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup t
 export const SETUP_LIGHT_WORDS = Object.freeze({
   green: "OK",
   yellow: "Check",
-  red: "Not ready",
+  red: "Problem",
 } as const satisfies Record<SetupLight, string>);
 
 /**

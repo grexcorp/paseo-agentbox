@@ -24,7 +24,8 @@ import type { PillWord } from "./ui-texts";
  * line with its light as a pill, its one sentence and a link to its one topic of "Recommended hardening"; the image
  * line also with the build button while the image is missing, and the box mode line with *Set Up Box Mode…* while the
  * daemon offers it (`BOX_MODE_OFFERED`). While the box list has no overview (`noBoxOverview`, the box card's rule) the
- * Podman and image lines say Not ready with the card's sentence, whatever the daemon judged before. Every word is one
+ * Podman and image lines turn red (*Problem*, or *Not ready* where they close starts) with the card's sentence, whatever
+ * the daemon judged before. Only a line that closes starts says *Not ready*, so the card's sentence points at it alone. Every word is one
  * of the fixed texts; nothing read on the host is shown, so the copyable report holds no token, path or host name.
  */
 
@@ -59,7 +60,7 @@ const TONES: Readonly<Record<SetupLight, Tone>> = Object.freeze({ green: "succes
 /** The checks the box list decides too: while it has no overview, neither may say OK. */
 const LISTED_CHECKS: ReadonlySet<SetupLine["check"]> = new Set(["podman", "image"]);
 
-/** The lines as the tab shows them: the Podman and image lines Not ready while the box list has no overview. */
+/** The lines as the tab shows them: the Podman and image lines red while the box list has no overview. */
 function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>): SetupLine[] {
   if (!noBoxOverview(list)) return [...lines];
   return lines.map((line) =>

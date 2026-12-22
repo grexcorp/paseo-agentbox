@@ -20,6 +20,10 @@ export interface ClockFormat {
   yearClock(at: number): string;
   /** A date with the year, such as "15 Dec 2026". */
   date(at: number): string;
+  /** A time of day without a date, such as "9:05" or "9:05 AM": a schedule's, in the schedule's own zone. */
+  timeOfDay(hour: number, minute: number): string;
+  /** A calendar day kept as its midnight in UTC (a token's end), such as "2 Nov 2027", the same day in every zone. */
+  utcDay(at: number): string;
 }
 
 /** What a time no date holds (NaN, or past a `Date`'s range) says, as the locale's own formatting says it. */
@@ -42,7 +46,7 @@ export function clockFormat(locale?: string): ClockFormat {
       return shown === null ? INVALID : write(shown);
     };
   };
-  const [timeOf, weekdayTimeOf] = [patternOf(time), patternOf(weekdayTime)];
+  const [timeOf, weekdayTimeOf, dayOf] = [patternOf(time), patternOf(weekdayTime), patternOf(day)];
   return {
     clock(at, now) {
       const [shown, today] = [wall(at), wall(now)];
@@ -54,6 +58,13 @@ export function clockFormat(locale?: string): ClockFormat {
     dayClock: by(dayTime),
     yearClock: by(yearTime),
     date: by(day),
+    timeOfDay: (hour, minute) => timeOf({ year: 2001, month: 0, day: 1, weekday: 1, hour, minute }),
+    utcDay(at) {
+      const d = new Date(at);
+      if (Number.isNaN(d.getTime())) return INVALID;
+      const [year, month, date] = [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()];
+      return dayOf({ year, month, day: date, weekday: d.getUTCDay(), hour: 0, minute: 0 });
+    },
   };
 }
 
@@ -102,6 +113,8 @@ const utc = (month: number, day: number, hour: number) => new Date(Date.UTC(2001
  * it is, slower but right.
  */
 function patternOf(format: Intl.DateTimeFormat): Write {
+  // An engine without `formatToParts` (an older Hermes) writes each time by the format itself: slower, never wrong.
+  if (typeof format.formatToParts !== "function") return (shown) => format.format(instantOf(shown));
   const parts = (date: Date) => format.formatToParts(date);
   const part = (date: Date, type: Intl.DateTimeFormatPartTypes) =>
     parts(date).find((p) => p.type === type)?.value ?? "";
@@ -181,6 +194,12 @@ export const yearClock = DEVICE.yearClock;
 
 /** A date with the year in the reader's language, such as "15 Dec 2026": when a certificate ends. */
 export const date = DEVICE.date;
+
+/** A time of day in the reader's language, such as "9:05" or "9:05 AM": a schedule's rhythm. */
+export const timeOfDay = DEVICE.timeOfDay;
+
+/** A calendar day kept in UTC, in the reader's language, such as "2 Nov 2027": when a Claude token ends. */
+export const utcDay = DEVICE.utcDay;
 
 /** The reader's time zone, as an IANA name ("Europe/Berlin"). */
 export function deviceZone(): string {

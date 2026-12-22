@@ -3,7 +3,7 @@ import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import { accountLabel, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { checkErrorShort, GOES_ON_BY_ITSELF, tokenText, windowLabel } from "../shared/claude-texts";
 import { accountJudge, recommendation, type Standing } from "./claude-account";
-import { clock } from "./clock";
+import { clock, utcDay } from "./clock";
 import type { Tone } from "./colors";
 import type { PillWord } from "./ui-texts";
 
@@ -101,7 +101,7 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
       models,
       notice,
       token: expiry
-        ? { text: `Token ${tokenText(expiry.expiresAt, expiry.daysLeft, now)}`, tone: expiry.tone }
+        ? { text: `Token ${tokenText(expiry.expiresAt, expiry.daysLeft, now, utcDay)}`, tone: expiry.tone }
         : { text: "Token date not set: add it to see when the token ends", tone: "ok" },
       line: lineOf(state, now, checkedAt),
       behind: (status?.agents ?? []).filter(
