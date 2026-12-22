@@ -338,7 +338,11 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     notice: null,
     collapsed: state.folded.has(key),
     ...patch,
-    label: CONNECTION_TEXTS.sectionLabel(title, patch.count ?? CONNECTION_TEXTS.projectCount(rows.length)),
+    label: CONNECTION_TEXTS.sectionLabel(
+      title,
+      patch.count ?? CONNECTION_TEXTS.projectCount(rows.length),
+      patch.extra ?? null,
+    ),
   });
   /** The sections, with those a search leaves empty dropped; one sentence when nothing is left. */
   const finish = (sections: Section[]): ListView => {
@@ -465,7 +469,11 @@ function projectRow(
     account,
     services: services === null ? null : shownWord(services),
     routes: routes === null ? null : { word: shownWord(routes), attention: projectNeedsLook(p) },
-    said: { box: p.box?.word ?? null, services, routes },
+    said: {
+      box: p.box?.word ?? null,
+      services,
+      routes: routes === null ? null : CONNECTION_TEXTS.routesSaid(routes, projectNeedsLook(p)),
+    },
     open,
     toggle,
   };

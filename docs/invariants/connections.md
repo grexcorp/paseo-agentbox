@@ -227,7 +227,7 @@ least.
 On a 360 px phone at its own size (base 15) a row with every column keeps two lines, from base 16 on it takes three, and
 without a box column two at every size; a narrow web tab of 760 px keeps two lines at every size.
 More's values stand where they stand in the Boxes tab, at every Interface size, wide and on a phone: the panel is inset
-by the row's padding (`PROJECT_ROW.paddingX`, every tab's `ROW_PADDING`, the panel's default in Boxes), and wide its
+by the row's padding (`LIST_ROW.paddingX`, every tab's `ROW_PADDING`, the panel's default in Boxes), and wide its
 label takes the label column every tab's More has (`moreLabel`), so the values start after it and its gap (179 px from
 the card's outer edge at scale 1); stacked, the label stands above the value.
 At every Interface size and wide page a jump line's value holds the fixtures' widest service chip and widest fact, and a
@@ -239,7 +239,7 @@ The alignment holds for the screen as written: the row's padding is `card.paddin
 The compact layout stacks the lines (L5).
 Each section of the list (by projects, each account, *No account*, each service, *No services*, the routes) is one card,
 the Boxes tab's (`AttentionCard`, radius `CARD_RADIUS`, L3), its projects lines in it divided by the card's line, each
-with the padding and height of a Boxes row (`PROJECT_ROW`), wide and compact alike; no project has a card, an edge or a
+with the padding and height of a Boxes row (`LIST_ROW`), wide and compact alike; no project has a card, an edge or a
 gap of its own.
 Wide, the column names are the first line of the card by projects, at the rows' padding, so each stands over its column:
 Boxes has no columns to follow, and a cell that shows only the dash needs its column's name.

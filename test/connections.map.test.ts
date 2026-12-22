@@ -863,7 +863,7 @@ test("the gaps: at least their least width, wider by a lane's spacing for each a
   assert.equal(mapGaps(0, 40).services, 2 * MAP.lanes.margin + MAP.lanes.lead + 40 * MAP.lanes.spacing);
   // The map's width: the card's padding and edge, three columns of their least width (which grows with the text) and the gaps.
   const card = 2 * (MAP.card.paddingX + 1);
-  assert.deepEqual(MAP.card, { paddingX: 20, paddingY: 12 });
+  assert.deepEqual(MAP.card, { paddingX: 20 });
   for (const scale of [
     typeScale(undefined),
     typeScale({ base: 15 } as PluginFontSizes),

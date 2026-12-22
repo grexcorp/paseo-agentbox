@@ -775,7 +775,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/connections-layout.ts": [
       "ColumnSets",
       "MAP",
-      "PROJECT_ROW",
       "ROUTE_MARK",
       "columns",
       "columnsShown",
@@ -985,7 +984,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/setup-read.ts": ["useSetup"],
     "client/setup-section.tsx": ["SetupSection"],
     "client/setup-view.ts": ["SETUP_GUIDE_URL", "SetupRowView", "SetupView", "boxModeDialog", "setupView"],
-    "client/shapes.ts": ["PROJECT_MARK", "ROW_PADDING", "accountMarkRoom"],
+    "client/shapes.ts": ["LIST_ROW", "PROJECT_MARK", "ROW_PADDING", "accountMarkRoom"],
     "client/soft.tsx": ["GlideView", "SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
     "client/ui-texts.ts": ["DISCLOSURE_TEXTS", "PillWord", "SAVE_TEXTS", "SUMMARY_TEXTS", "asWritten", "titleCase"],

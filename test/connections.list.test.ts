@@ -1739,7 +1739,7 @@ test("each section of the list is one card, the Boxes tab's (AttentionCard), its
   assert.match(component("ListSection", "boxes-screen.tsx"), /<AttentionCard\b/);
   assert.doesNotMatch(list, /\bcards\b|PROJECT_CARD|gap:/);
   const project = functionIn("client/connections-screen.tsx", "ProjectLine");
-  assert.deepEqual(initializers(project, "card").map(printed), ["PROJECT_ROW"]);
+  assert.deepEqual(initializers(project, "card").map(printed), ["LIST_ROW"]);
   // No edge, line or fill of its own: the section's card gives them, and divides its lines.
   assert.deepEqual(nodesIn(project).filter(ts.isSpreadAssignment).map(printed), []);
   assert.deepEqual(
@@ -1757,7 +1757,7 @@ test("each section of the list is one card, the Boxes tab's (AttentionCard), its
     component("Connections"),
     /<ListSection[^]*?section\.key === "projects" && !compact[^]*?<ColumnHeader key="columns"[^]*?<ProjectLine/,
   );
-  assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_ROW\.paddingX/);
+  assert.match(component("ColumnHeader"), /paddingHorizontal: LIST_ROW\.paddingX/);
 });
 
 test("each section folds away by its heading, as a folding section of the Boxes tab, and a pick shows its project unfolded", () => {
@@ -1771,8 +1771,15 @@ test("each section folds away by its heading, as a folding section of the Boxes 
   assert.ok(open.sections.length > 1);
   for (const section of open.sections) {
     assert.equal(section.collapsed, false, section.key);
-    assert.equal(section.label, `${section.title}, ${section.count}`);
+    // Read as the title, the count and what follows it ("Work, 2 projects, active account").
+    assert.equal(
+      section.label,
+      `${section.title}, ${section.count}${section.extra === null ? "" : `, ${section.extra.toLowerCase()}`}`,
+    );
   }
+  assert.ok(
+    open.sections.some((section) => section.extra !== null && section.label.endsWith(section.extra.toLowerCase())),
+  );
   const key = open.sections[0]!.key;
   const folded = toggleSection(state({ pivot: "accounts" }), key);
   const v = connectionsView(connectionsModel(INPUTS), folded);
@@ -1818,7 +1825,9 @@ test("a cell without a box, services or routes shows the dash and is read as its
       assert.equal(r.routes!.word, CONNECTION_TEXTS.blank, r.title);
     } else {
       found.words++;
-      assert.equal(r.routes?.word ?? null, r.said.routes, r.title);
+      // A route that needs a look is read with its mark's words, as the mark is part of the cell.
+      assert.equal(r.said.routes, CONNECTION_TEXTS.routesSaid(r.routes!.word, r.routes!.attention), r.title);
+      if (r.routes!.attention) assert.match(r.said.routes!, /, needs a look$/, r.title);
     }
   }
   assert.ok(found.box > 0 && found.services > 0 && found.routes > 0 && found.words > 0, JSON.stringify(found));
@@ -2363,4 +2372,10 @@ test("the tiles: the fourth counts the routes and marks in the warning colour th
     returnedJsx(tile).map((p) => [p.tag, objectOf(p.values.get("layout")).get("flexBasis")]),
     [["SelectTile", 'phone ? "40%" : 0']],
   );
+});
+
+test("the map's card of a project takes a list row's padding, so its More panel stands where the list's does", () => {
+  const card = functionIn("client/connections-screen.tsx", "MapCardView");
+  assert.deepEqual(initializers(card, "shape").map(printed), ["LIST_ROW"]);
+  assert.match(component("MapCardView"), /<MoreDetails more=\{card\.more\} inset=\{shape\.paddingX\}/);
 });

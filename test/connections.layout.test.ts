@@ -22,7 +22,6 @@ import {
   mapWidth,
   PAGE_PADDING,
   PHONE,
-  PROJECT_ROW,
   ROUTE_MARK,
   ROUTE_WORDS,
   SERVICE_WORDS,
@@ -31,7 +30,7 @@ import {
 } from "../client/connections-layout";
 import { connectionsModel } from "../client/connections-model";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
-import { ACCOUNT_MARK, MORE_BLEED, MORE_CHEVRON, MORE_GAP, moreLabel, ROW_PADDING } from "../client/shapes";
+import { ACCOUNT_MARK, LIST_ROW, MORE_BLEED, MORE_CHEVRON, MORE_GAP, moreLabel, ROW_PADDING } from "../client/shapes";
 import { typeScale, UI_BASE, type TypeScale } from "../client/type-scale";
 import { MAX_ENTRIES } from "../shared/settings";
 import { MAX_LIST } from "../shared/switchboard/settings";
@@ -78,7 +77,7 @@ test("N8: on a phone, the second line of a row (box, account, services) fits a 3
   assert.deepEqual([PHONE, PAGE_PADDING, PHONE - 2 * PAGE_PADDING], [390, 16, 358]);
   // A row loses the page's padding, then the row's padding and the card's edge, on each side: 294 px on a 360 px phone.
   assert.equal(SMALL_PHONE, 360);
-  assert.equal(COMPACT_BUDGET, SMALL_PHONE - 2 * PAGE_PADDING - 2 * (PROJECT_ROW.paddingX + CARD_EDGE));
+  assert.equal(COMPACT_BUDGET, SMALL_PHONE - 2 * PAGE_PADDING - 2 * (LIST_ROW.paddingX + CARD_EDGE));
   assert.equal(COMPACT_BUDGET, 294);
   for (const [i, s] of SCALES.entries()) {
     const compact = columns(s, null, EVERY).compact;
@@ -140,7 +139,7 @@ const tabs = (s: TypeScale): (number | null)[] => [
 ];
 /** What the second line of a compact row may take in a tab: its width less the card's padding and edge, the smaller phone's before it is measured. */
 const budgetOf = (tab: number | null) =>
-  tab === null ? COMPACT_BUDGET : Math.max(0, tab - 2 * (PROJECT_ROW.paddingX + CARD_EDGE));
+  tab === null ? COMPACT_BUDGET : Math.max(0, tab - 2 * (LIST_ROW.paddingX + CARD_EDGE));
 /** The second line of a compact row: its shown columns (the services where they stay on it) and the gaps between them. */
 function lineTwo(set: ColumnSet, shown: Shown): number {
   const widths = [
@@ -222,7 +221,7 @@ test("N8: wide, a row is one line from wideMin on, at every Interface size: its 
     assert.equal(wide.servicesBelow, false);
     assert.equal(
       wideMin(s),
-      2 * (PROJECT_ROW.paddingX + CARD_EDGE) + wide.title + inner(wide) + wide.gap + wide.toggle + wide.gap,
+      2 * (LIST_ROW.paddingX + CARD_EDGE) + wide.title + inner(wide) + wide.gap + wide.toggle + wide.gap,
     );
     assert.deepEqual([wide.account, wide.title, wide.toggle, wide.gap], [s.px(168), s.px(160), s.px(88), 16]);
     // Larger text, a wider row: the narrowest wide page grows with the scale.
@@ -268,8 +267,18 @@ test("N8: in both layouts the box column fits the longest box word with its dot,
 
 test("by projects the rows are lines of their section's card, with the padding and height of a Boxes row, wide and compact alike", () => {
   // A Boxes row: 16 px at each side (every tab's row padding), 12 px above and below, at least 56 px high.
-  assert.deepEqual(PROJECT_ROW, { paddingX: ROW_PADDING, paddingY: 12, minHeight: 56 });
+  assert.deepEqual(LIST_ROW, { paddingX: ROW_PADDING, paddingY: 12, minHeight: 56 });
   assert.equal(ROW_PADDING, 16);
+  // One shape for both tabs: a Boxes row and a project's line take it, never their own numbers.
+  for (const [name, file] of [
+    ["Row", "boxes-screen.tsx"],
+    ["ProjectLine", "connections-screen.tsx"],
+  ] as const)
+    assert.match(component(name, file), /minHeight: (LIST_ROW|card)\.minHeight/, name);
+  assert.match(
+    component("Row", "boxes-screen.tsx"),
+    /paddingHorizontal: LIST_ROW\.paddingX,\s*paddingVertical: LIST_ROW\.paddingY/,
+  );
 });
 
 /** The pages the list is seen at wide: the narrowest wide one, then the common widths that are wide at this scale. */
@@ -304,17 +313,17 @@ test("N8: More's values stand where they stand in the Boxes tab, at every Interf
   // The list's More panel is inset by the row's padding, which is that padding.
   assert.match(component("ProjectLine"), /<MoreDetails more=\{more\} inset=\{card\.paddingX\}/);
   assert.match(component("MoreDetails"), /inset=\{inset\}/);
-  assert.equal(PROJECT_ROW.paddingX, ROW_PADDING);
+  assert.equal(LIST_ROW.paddingX, ROW_PADDING);
   for (const s of SCALES)
     for (const stacked of [false, true])
       for (const page of stacked ? [SMALL_PHONE - 2 * PAGE_PADDING, PHONE - 2 * PAGE_PADDING] : pages(s))
         for (const jump of [true, false]) {
           const where = `${s.factor} ${page} ${stacked} ${jump}`;
-          const list = moreAt(page, PROJECT_ROW.paddingX, stacked, jump, s);
+          const list = moreAt(page, LIST_ROW.paddingX, stacked, jump, s);
           assert.deepEqual(list, moreAt(page, ROW_PADDING, stacked, jump, s), where);
         }
   // At scale 1, wide: the card's edge, the row's padding, the label column and the gap after it.
-  assert.equal(moreAt(1000, PROJECT_ROW.paddingX, false, false, ONE).valuesAt, 1 + 16 + 150 + 12);
+  assert.equal(moreAt(1000, LIST_ROW.paddingX, false, false, ONE).valuesAt, 1 + 16 + 150 + 12);
   // moreLabel holds every label of More, and grows with the text.
   for (const s of SCALES) {
     assert.equal(moreLabel(s), s.px(150));
@@ -326,9 +335,9 @@ test("N8: More's values stand where they stand in the Boxes tab, at every Interf
 test("N8: a More line without an action runs its value to the panel's right edge; a jump line keeps only the chevron's column", () => {
   for (const s of SCALES)
     for (const page of pages(s)) {
-      const plain = moreAt(page, PROJECT_ROW.paddingX, false, false, s);
+      const plain = moreAt(page, LIST_ROW.paddingX, false, false, s);
       assert.equal(plain.valuesAt + plain.value, plain.end);
-      const jump = moreAt(page, PROJECT_ROW.paddingX, false, true, s);
+      const jump = moreAt(page, LIST_ROW.paddingX, false, true, s);
       assert.equal(jump.valuesAt + jump.value + MORE_GAP + s.px(MORE_CHEVRON), jump.end);
     }
   // The chevron's column holds the chevron (the row's text size) and nothing else: no jump words.
@@ -371,7 +380,7 @@ test("N8: at every Interface size and wide page, every jump line's value in More
     assert.equal(pieces.find((p) => p.chip && p.width === chip)?.piece, "bundle observability", JSON.stringify(pieces));
     for (const page of pages(s)) {
       // A jump line's value: the values less the gap before the chevron and the chevron's column, as the screen lays it out.
-      const more = moreAt(page, PROJECT_ROW.paddingX, false, true, s);
+      const more = moreAt(page, LIST_ROW.paddingX, false, true, s);
       const where = `${s.factor} ${page}`;
       assert.ok(more.value >= chip, `${where}: ${more.value} < ${chip}`);
       assert.ok(more.value >= widest, `${where}: ${more.value} < ${widest}`);
@@ -552,7 +561,7 @@ test("N8: the alignment above is the screen's own: the wide row's padding and a 
     /<View\s+style=\{\{\s*flexDirection: "row",\s*alignItems: "center",\s*gap: cols\.gap,\s*paddingHorizontal: card\.paddingX,\s*paddingVertical: card\.paddingY,\s*minHeight: card\.minHeight,?\s*\}\}\s*>/,
   );
   const project = functionIn("client/connections-screen.tsx", "ProjectLine");
-  assert.deepEqual(initializers(project, "card").map(printed), ["PROJECT_ROW"]);
+  assert.deepEqual(initializers(project, "card").map(printed), ["LIST_ROW"]);
   assert.match(component("MoreDetails"), /inset=\{inset\}/);
   assert.deepEqual(at(facts, "Facts", "marginHorizontal"), ["inset"]);
   assert.deepEqual(at(facts, "FactLine", "marginHorizontal"), ["-MORE_BLEED"]);

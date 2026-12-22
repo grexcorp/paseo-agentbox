@@ -57,7 +57,10 @@ export const CONNECTION_TEXTS = {
   /** A cell of a row, or a value under More, that has nothing to show; it is read as what it means ("No services"). */
   blank: "\u2013",
   /** A section's heading as it is read out, which also folds it: its title and its count. */
-  sectionLabel: (title: string, count: string) => `${title}, ${count}`,
+  sectionLabel: (title: string, count: string, extra: string | null) =>
+    `${title}, ${count}${extra === null ? "" : `, ${extra.toLowerCase()}`}`,
+  /** A routes cell read with its mark: the count, then that one of them needs a look. */
+  routesSaid: (word: string, attention: boolean) => (attention ? `${word}, ${NEEDS_LOOK.toLowerCase()}` : word),
   checking: BOX_TEXTS.checking,
   /** In a row or under More, where a document that cannot be read leaves a value unknown. */
   cantRead: "Can't be read right now",

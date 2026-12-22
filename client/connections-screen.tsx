@@ -28,7 +28,6 @@ import {
   columns,
   columnsShown,
   MAP,
-  PROJECT_ROW,
   projectNodeHeight,
   ROUTE_MARK,
   wideMin,
@@ -66,7 +65,7 @@ import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { CORNERS, cardEdge, openEdge } from "./edges";
-import { PROJECT_MARK, ROW_PADDING } from "./shapes";
+import { LIST_ROW, PROJECT_MARK, ROW_PADDING } from "./shapes";
 import { grow, SearchField, Words, type Grow } from "./words";
 import {
   AccountMark,
@@ -523,7 +522,7 @@ function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
         flexDirection: "row",
         alignItems: "center",
         gap: wide.gap,
-        paddingHorizontal: PROJECT_ROW.paddingX,
+        paddingHorizontal: LIST_ROW.paddingX,
         paddingVertical: 8,
       }}
     >
@@ -599,7 +598,7 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
  * mark and title, box, account, services, routes, More); compact, the mark, title and More on the first line
  * and the columns, at the same widths, on the second, the services on a third where large text leaves
  * the account too little beside them (`servicesBelow`), and the routes on a line of their own. More opens
- * the project's lines in place. A line of its section's card, with the padding of a Boxes row (`PROJECT_ROW`).
+ * the project's lines in place. A line of its section's card, with the padding of a Boxes row (`LIST_ROW`).
  */
 function ProjectLine({
   row,
@@ -622,7 +621,7 @@ function ProjectLine({
   const { theme, quiet } = look;
   const more = row.more;
   const cols = look.widths[compact ? "compact" : "wide"];
-  const card = PROJECT_ROW;
+  const card = LIST_ROW;
   // The services on a line of their own when the layout says so, and only below a box or an account.
   const below = cols.servicesBelow && (row.box !== null || row.account !== null);
   const title = (
@@ -1473,7 +1472,7 @@ function MapCardView({
   onChange?(id: string): void;
 }) {
   const { theme, quiet } = look;
-  const shape = MAP.card;
+  const shape = LIST_ROW;
   const head = (children: ReactNode) => (
     <View
       accessibilityRole="header"

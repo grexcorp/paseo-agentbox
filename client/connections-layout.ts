@@ -3,7 +3,7 @@ import { MAX_LIST } from "../shared/switchboard/settings";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Columns } from "./connections-list";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { accountMarkRoom, ROW_PADDING } from "./shapes";
+import { accountMarkRoom, LIST_ROW } from "./shapes";
 import type { Grow } from "./words";
 
 /*
@@ -30,13 +30,6 @@ export const PHONE = 390;
 export const SMALL_PHONE = 360;
 /** Paseo's padding of a settings page on a phone, each side (measured at 390 px: the search starts at x=16, 358 px wide). */
 export const PAGE_PADDING = 16;
-
-/**
- * A project's row in its section's card, wide and compact alike, as a row of the Boxes tab: the padding every tab's
- * rows take (`ROW_PADDING`, also the inset of the More panel under it), so More's values stand where they stand in
- * Boxes; the card's edge adds one more on each side.
- */
-export const PROJECT_ROW = { paddingX: ROW_PADDING, paddingY: 12, minHeight: 56 } as const;
 
 /** The words the box column shows with a dot or as a short state; longer hints are cut there and shown whole under More. */
 export const BOX_WORDS: readonly string[] = [
@@ -88,7 +81,7 @@ export interface ColumnSet {
 }
 
 /** What the second line of a compact row may take on the smaller phone: its width less the page's padding, the row's padding and the card's edge. */
-export const COMPACT_BUDGET = SMALL_PHONE - 2 * PAGE_PADDING - 2 * (PROJECT_ROW.paddingX + CARD_EDGE);
+export const COMPACT_BUDGET = SMALL_PHONE - 2 * PAGE_PADDING - 2 * (LIST_ROW.paddingX + CARD_EDGE);
 const COMPACT_GAP = 10;
 
 /** The least an account column of a compact row gets: the account's mark, the gap after it and eight characters of its name. */
@@ -147,7 +140,7 @@ export function wideColumns(s: Grow): ColumnSet {
  */
 function compactBudget(tab: number | null): number {
   if (tab === null || !Number.isFinite(tab) || tab <= 0) return COMPACT_BUDGET;
-  return Math.max(0, tab - 2 * (PROJECT_ROW.paddingX + CARD_EDGE));
+  return Math.max(0, tab - 2 * (LIST_ROW.paddingX + CARD_EDGE));
 }
 
 /**
@@ -190,7 +183,7 @@ export function columns(s: Grow, tab: number | null, shown: ColumnsShown): Colum
 export function wideMin(s: Grow, routes = false): number {
   const wide = wideColumns(s);
   const columns = wide.title + wide.box + wide.account + wide.services + wide.toggle + 4 * wide.gap;
-  return 2 * (PROJECT_ROW.paddingX + CARD_EDGE) + columns + (routes ? wide.routes + wide.gap : 0);
+  return 2 * (LIST_ROW.paddingX + CARD_EDGE) + columns + (routes ? wide.routes + wide.gap : 0);
 }
 
 /**
@@ -199,8 +192,8 @@ export function wideMin(s: Grow, routes = false): number {
  * width is shared by the three columns and the least width of each.
  */
 export const MAP = {
-  /** The padding of the map's card and of the card under it (`MapCardView`), at each side and above and below a head. */
-  card: { paddingX: 20, paddingY: 12 },
+  /** The padding of the map's card, at each side; the card under it (`MapCardView`) takes a list row's (`LIST_ROW`). */
+  card: { paddingX: 20 },
   /** A pill; `gap` between its pieces (a mark, a box dot, the name, a count); its height at scale 1 (`px`), its radius `MAP_NODE_RADIUS`. */
   node: { minHeight: 36, paddingX: 14, gap: 8 },
   /** Between the nodes of a column. */
