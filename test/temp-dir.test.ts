@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ROOT } from "./sources";
 import { tempDir } from "./temp-dir";
@@ -65,4 +65,24 @@ test("a temp folder lies in the folder given and is new on each call", () => {
   assert.equal(dirname(inside), parent);
   assert.ok(basename(inside).startsWith("inner-"));
   assert.notEqual(tempDir("same-"), tempDir("same-"));
+});
+
+test("after handTempDirsOver its process removes none of its temp folders, made before or after, for a later process to take over", () => {
+  const code = [
+    'import { writeFileSync } from "node:fs";',
+    `import { handTempDirsOver, tempDir } from ${JSON.stringify(MODULE)};`,
+    'const before = tempDir("temp-dir-kept-");',
+    "handTempDirsOver();",
+    'const after = tempDir("temp-dir-kept-");',
+    "writeFileSync(process.env.TEMP_DIR_NOTE!, JSON.stringify([before, after]));",
+  ].join("\n");
+  const { status, made, stderr } = run(code, false);
+  const kept = JSON.parse(made || "[]") as string[];
+  try {
+    assert.equal(status, 0, stderr);
+    assert.equal(kept.length, 2, stderr);
+    for (const dir of kept) assert.ok(existsSync(dir), `${dir} was removed`);
+  } finally {
+    for (const dir of kept) rmSync(dir, { recursive: true, force: true });
+  }
 });

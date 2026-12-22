@@ -8,10 +8,13 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { daemonPids, nodeFolder } from "./daemon";
 import { answering, BOX, nsOwner, onArgs, prepareHost, runSetup } from "./host";
+import { handTempDirsOver } from "../temp-dir";
 
 test("box mode moved: setup.sh on moves the host's daemon into box mode", async () => {
   const file = process.env.BOX_MODE_MOVE_STATE;
   assert.ok(file, "BOX_MODE_MOVE_STATE names no file to write what setup installed to");
+  // The host and the copy of node outlive this process: the tests after it run with them, moved-off.ts removes them.
+  handTempDirsOver();
   const host = prepareHost("pn06-moved");
   // Before `on`: moved-off.ts takes the host back also when `on` fails. The copy of node stays until then: the units
   // run it.

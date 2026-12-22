@@ -10,6 +10,8 @@ import { join } from "node:path";
 
 /** The folders tempDir made in this process and has not removed yet. */
 const made: string[] = [];
+/** Whether this process hands its folders over to a later one (handTempDirsOver), so removes none. */
+let handedOver = false;
 
 /**
  * Removes `dir` whole: first gives the user back the rights to every folder in it a test closed (a folder of mode 0311
@@ -33,7 +35,17 @@ function remove(dir: string): void {
  */
 export function tempDir(prefix: string, parent: string = tmpdir()): string {
   const dir = mkdtempSync(join(parent, prefix));
+  if (handedOver) return dir;
   if (made.length === 0) process.once("exit", () => made.splice(0).reverse().forEach(remove));
   made.push(dir);
   return dir;
+}
+
+/**
+ * From now on this process removes none of its folders, made before or after: for a process that sets up what later
+ * processes use and one of them removes (test/box-mode/moved-on.ts, whose host test/box-mode/moved-off.ts removes).
+ */
+export function handTempDirsOver(): void {
+  handedOver = true;
+  made.length = 0;
 }

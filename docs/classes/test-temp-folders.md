@@ -12,6 +12,9 @@ them; `installDir` in `test/install-dir.ts` takes its folders from it too.
 `tempDir` removes each folder it made when its process ends (on `exit`, so also after a red test or an uncaught throw):
 it first gives the user back the rights to every folder in it (`chmod -R u+rwx`), then removes it, and what a box's
 uid owns there (box mode's tests) through `podman unshare rm -rf`; a folder that stays is named on stderr.
+A process that sets up what later processes use calls `handTempDirsOver` and removes none of its folders; the later
+process that takes them over removes them (`test/box-mode/moved-on.ts`, whose host `test/box-mode/moved-off.ts`
+removes in any case).
 A process killed by a signal removes nothing; `npm test` runs each test file in a process of its own that ends by
 itself.
 No file in `test/` but `test/temp-dir.ts` names `mkdtemp`, `mkdtempSync` or `tmpdir` in its code, read as the compiler
@@ -26,3 +29,5 @@ The scripts in `scripts/` remove their own temporary folders and are not covered
 - "no file in test/ makes a temporary folder or names the system's temp folder past test/temp-dir.ts" and "the temp
   folder check finds mkdtemp, mkdtempSync and tmpdir however reached, and no name in a comment or a string" in
   `test/temp-dir.tree.test.ts`
+- "after handTempDirsOver its process removes none of its temp folders, made before or after, for a later process to
+  take over" in `test/temp-dir.test.ts`; CI's job `box-mode-moved` runs the tests after `moved-on.ts` with its host
