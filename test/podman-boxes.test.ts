@@ -52,7 +52,12 @@ function parts(daemonEnv: NodeJS.ProcessEnv) {
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const boxes = new BoxSource({ command, log: (m) => logs.push(m) });
-  const actions = new BoxActions({ command, builtIn: builtInBoxesFor(command, daemonEnv), log: (m) => logs.push(m) });
+  const actions = new BoxActions({
+    command,
+    builtIn: builtInBoxesFor(command, daemonEnv),
+    stateFolder: (name) => join(mkdtempSync(join(tmpdir(), "av-podman-state-")), name),
+    log: (m) => logs.push(m),
+  });
   return { boxes, actions, command, logs };
 }
 

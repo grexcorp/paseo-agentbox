@@ -15,7 +15,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BoxActions } from "../server/box-actions";
-import { BOX_LIST_ARGV, BoxCommand } from "../server/box-command";
+import { BoxCommand } from "../server/box-command";
+import { BoxSource } from "../server/box-source";
 import { BOX_IMAGE, BoxImage, CONTAINERFILE, ownImageName } from "../server/box-image";
 import { boxStateFolder, BuiltInBoxes, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
@@ -92,15 +93,10 @@ function world(own: { containerfile?: string; claude?: string; codex?: string; r
   const logs: string[] = [];
   const log = (m: string) => logs.push(m);
   const data = new DataFolder(dataDir, { land: (write) => write() });
-  let image: BoxImage | null = null;
-  const command = new BoxCommand({
-    daemonEnv,
-    profile: hostProfile(daemonEnv),
-    lifetime: new Lifetime(),
-    currentImage: () => image!.listImage(),
-  });
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const ownFiles = new OwnFiles({ command, daemonEnv, profile: hostProfile(daemonEnv), dataDir });
-  image = new BoxImage({ command, data, log, own: ownFiles });
+  const image = new BoxImage({ command, data, log, own: ownFiles });
+  const list = new BoxSource({ command, currentImage: () => image.listImage(), log });
   const builtIn = new BuiltInBoxes({
     command,
     data,
@@ -144,6 +140,7 @@ function world(own: { containerfile?: string; claude?: string; codex?: string; r
     return image!.job();
   };
   return {
+    list,
     root,
     run,
     etc,
@@ -269,14 +266,9 @@ test("B29 B76: Create Box and Set Up Again start from the own image; a changed o
       ]),
     );
   const current = async () => {
-    const result = await w.command.run(BOX_LIST_ARGV, {
-      timeoutMs: 5_000,
-      maxBytes: 65_536,
-      whenOver: "fail",
-      stderr: false,
-    });
-    assert.ok(result.ok);
-    return (JSON.parse(result.stdout) as Array<{ imageCurrent: boolean }>)[0]!.imageCurrent;
+    const result = await w.list.read();
+    assert.ok(result.available);
+    return result.boxes[0]!.imageCurrent;
   };
   ps(ownImageName(OWN));
   assert.equal(await current(), true);
@@ -456,7 +448,7 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
       async () => [{ id: "prj_web", rootPath: join(w.root, "code", "web") }],
       30_000,
     );
-    assert.deepEqual(result.ok ? null : result.kind, "ownRules", what);
+    assert.deepEqual(result.kind === "failed" ? result.failure : null, "ownRules", what);
     assert.deepEqual(boxRuns(w.podmanRuns()), [], what);
     assert.ok(
       logs.some((l) => l.includes(path) && l.includes(why)),

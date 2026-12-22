@@ -4,16 +4,16 @@ import {
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   OWN_RULES_INVALID,
-  boxActionArgv,
+  boxActionPlan,
   STOPPED_WITH_PLUGIN,
   type BoxAction,
   type BoxActionAnswer,
   type BoxJob,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
-import type { BoxCommand, RunFailure, RunResult } from "./box-command";
-import { aloneOnBox, endCreating, IN_USE, markCreating } from "./box-lock";
-import type { BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
+import type { BoxCommand, RunFailure } from "./box-command";
+import { aloneOnBox, endCreating, markCreating } from "./box-lock";
+import type { BoxOutcome, BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
 import { wallMs } from "./time";
 
@@ -30,8 +30,6 @@ export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
  * replaces it.
  */
 export const BUILT_IN_RENEW_TIMEOUT_MS = IMAGE_BUILD_TIMEOUT_MS + BOX_ACTION_TIMEOUT_MS.renew;
-/** The most read of each of an action's two outputs, only to tell "is in use"; the rest is dropped. */
-export const BOX_ACTION_OUTPUT_BYTES = 64 * 1024;
 /** The most actions under way at once, over all boxes. */
 export const BOX_JOB_LIMIT = 4;
 /** How long a finished job stays in the boxes answer, unless the box's next job replaces it. */
@@ -45,10 +43,10 @@ export interface BoxActionsOptions {
   /** Creating, setting up again and deleting a box: the built-in steps. */
   builtIn: BuiltInBoxes;
   /**
-   * A built-in box's state folder, where its lock lies (`server/box-lock.ts`): with it, *Set Up Again*, *Stop* and
-   * *Delete* in built-in mode take the box alone and answer "is in use" while a session holds it.
+   * A built-in box's state folder, where its lock lies (`server/box-lock.ts`): *Set Up Again*, *Stop* and *Delete* take
+   * the box alone and end `inUse` while a session holds it.
    */
-  stateFolder?: (name: string) => string;
+  stateFolder: (name: string) => string;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replace the deadlines of `BOX_ACTION_TIMEOUT_MS`, for tests. */
@@ -66,9 +64,9 @@ export interface BoxActionsOptions {
  * 30 s, and creating a box takes minutes); the job runs on and shows in the boxes answer. At most
  * one job per box at a time and `BOX_JOB_LIMIT` over all boxes. Of the finished jobs, those that
  * ended within `BOX_JOB_KEPT_MS` are kept, at most `BOX_JOBS_KEPT`: the bound holds wherever a job is
- * added or ends, so no run of requests grows memory or the boxes answer. The argv comes only from
- * `boxActionArgv`. The program's output is read, capped, only to tell "is in use" from another
- * refusal; it never reaches the log, an answer or a job. One log line per finished job.
+ * added or ends, so no run of requests grows memory or the boxes answer. The request is read only by
+ * `boxActionPlan`. A job ends with a typed outcome (`BoxOutcome`); nothing a program printed reaches the log, an answer
+ * or a job. One log line per finished job.
  */
 export class BoxActions {
   /**
@@ -77,7 +75,7 @@ export class BoxActions {
    */
   private readonly jobs = new Map<
     string,
-    { job: BoxJob; done: Promise<void>; marked: Promise<RunResult | null>; project: string | null }
+    { job: BoxJob; done: Promise<void>; marked: Promise<BoxOutcome | null>; project: string | null }
   >();
   private readonly now: () => number;
 
@@ -108,7 +106,7 @@ export class BoxActions {
     | { ok: true }
     | {
         ok: false;
-        reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "unavailable" | "lock" | "otherProject";
+        reason: Exclude<BoxActionAnswer, { ok: true }>["reason"] | "lock" | "otherProject";
       }
   > {
     let entry = this.jobs.get(name);
@@ -116,7 +114,6 @@ export class BoxActions {
     // A creation of the same name for another project (or the neutral box) makes a box this start must not enter.
     if (entry?.job.state === "running" && entry.project !== projectId) return { ok: false, reason: "otherProject" };
     if (entry?.job.state !== "running") {
-      if (this.options.stateFolder === undefined) return { ok: false, reason: "unavailable" };
       const answer = this.begin(
         { action: "new", name, ...(projectId === null ? {} : { project: projectId }) },
         projects,
@@ -132,7 +129,7 @@ export class BoxActions {
   private begin(input: unknown, projects: () => Promise<readonly ProjectFolder[]>, forStart: boolean): BoxActionAnswer {
     const { command, log } = this.options;
     if (command.stopping) return { ok: false, reason: "stopping" };
-    const plan = boxActionArgv(input);
+    const plan = boxActionPlan(input);
     if (!plan.ok) return { ok: false, reason: "invalid" };
     const builtIn = this.options.builtIn;
     // The plugin makes a box only for a Paseo project; the neutral one only for a start without a project.
@@ -161,11 +158,11 @@ export class BoxActions {
           ? builtIn.remove(plan.name, plan.data, timeoutMs)
           : plan.action === "renew"
             ? builtIn.renew(plan.name, timeoutMs)
-            : command.run(plan.argv, { timeoutMs, maxBytes: BOX_ACTION_OUTPUT_BYTES, whenOver: "cut", stderr: true });
+            : builtIn.setState(plan.action, plan.name, timeoutMs);
     const stateFolder = this.options.stateFolder;
-    const alone = stateFolder !== undefined && ALONE.has(plan.action);
-    // A built-in creation marks the box as being created first: a start waits for it (server/box-lock.ts).
-    const creates = stateFolder !== undefined && plan.action === "new";
+    const alone = ALONE.has(plan.action);
+    // A creation marks the box as being created first: a start waits for it (server/box-lock.ts).
+    const creates = plan.action === "new";
     const marked = creates ? markCreating(stateFolder(plan.name)) : Promise.resolve(null);
     const run = alone
       ? aloneOnBox(stateFolder(plan.name), act)
@@ -173,20 +170,21 @@ export class BoxActions {
         ? marked.then(async (unmarked) => {
             if (unmarked !== null) return unmarked;
             const result = await act();
-            await endCreating(stateFolder(plan.name), result.ok && result.code === 0);
+            await endCreating(stateFolder(plan.name), result.kind === "done");
             return result;
           })
         : act();
+    const label = `${plan.action} ${plan.name}${plan.data ? " --data" : ""}`;
     const done = run.then((result) => {
-      const { state, reason, detail } = outcome(result);
+      const { state, reason, detail } = jobEnd(result);
       Object.assign(job, { state, reason, endedAt: new Date(this.now()).toISOString() });
       log(
         // A refused program (B26): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.
-        !result.ok && result.kind === "refused"
+        result.kind === "failed" && result.failure === "refused"
           ? logLine`box action: ${result.reason}`
           : detail
-            ? logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)} (${detail})`
-            : logLine`box action: ${outside(plan.argv.join(" "))}: ${outside(state === "inUse" ? "in use" : state)}`,
+            ? logLine`box action: ${outside(label)}: ${outside(state === "inUse" ? "in use" : state)} (${detail})`
+            : logLine`box action: ${outside(label)}: ${outside(state === "inUse" ? "in use" : state)}`,
       );
       // Moved to the end, so the finished jobs stay in the order they ended.
       this.jobs.delete(plan.name);
@@ -245,7 +243,6 @@ const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
 /** The text of a failed run's kind, as a job keeps it. */
 const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   unavailable: "could not start",
-  notOffered: "could not start",
   noProjectFolder: "no project folder",
   imageBuildFailed: BUILD_FAILED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
@@ -259,14 +256,8 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   stopped: STOPPED_WITH_PLUGIN,
 };
 
-/**
- * How a run went, as a job state, a fixed reason and a detail for the log made from the exit code
- * or the runner's reason. The output is only searched for "is in use", never kept or passed on.
- */
-function outcome(result: RunResult): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: LogText | null } {
-  if (!result.ok) return { state: "failed", reason: FAILURES[result.kind], detail: result.reason };
-  // Podman's runner ends an action 0 (done) or 1 (refused, `server/box-command.ts`).
-  if (result.code === 0) return { state: "done", reason: null, detail: null };
-  const inUse = result.stdout.includes(IN_USE) || result.stderr.includes(IN_USE);
-  return { state: inUse ? "inUse" : "refused", reason: null, detail: null };
+/** How an action ended, as a job state, a fixed reason and a detail for the log made from the failure's reason. */
+function jobEnd(result: BoxOutcome): { state: BoxJob["state"]; reason: BoxJob["reason"]; detail: LogText | null } {
+  if (result.kind === "failed") return { state: "failed", reason: FAILURES[result.failure], detail: result.reason };
+  return { state: result.kind, reason: null, detail: null };
 }

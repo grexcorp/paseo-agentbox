@@ -8,7 +8,7 @@ import fc from "fast-check";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, type RunResult } from "../server/box-command";
 import { createPlugin } from "../server/plugin";
-import { BOX_ACTIONS, boxActionArgv, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
+import { BOX_ACTIONS, boxActionPlan, NO_BOX, type BoxAction, type BoxJob } from "../shared/box-actions";
 import { BOX_NAME_PATTERN } from "../shared/boxes";
 import { boxActionRpc, boxesRpc } from "../shared/rpc";
 import { refusalOf } from "../client/boxes-view";
@@ -69,24 +69,23 @@ const own = (input: unknown, key: string): unknown =>
     ? (input as Record<string, unknown>)[key]
     : undefined;
 
-test("B11: the argv is exactly [action, name] or [rm, name, --data], or the request is refused", () => {
+test("B11: a plan is the request's own action, name and data (data only for rm), or the request is refused", () => {
   fc.assert(
     fc.property(inputArb, (input) => {
-      const out = boxActionArgv(input);
+      const out = boxActionPlan(input);
       if (!out.ok) return;
       // Read from the input's own properties: nothing inherited counts.
       const [action, name, data] = ["action", "name", "data"].map((key) => own(input, key));
       assert.ok(typeof action === "string" && (BOX_ACTIONS as readonly string[]).includes(action));
       assert.ok(typeof name === "string");
       assert.match(name, BOX_NAME_PATTERN);
-      assert.deepEqual(out.argv, data === true ? ["rm", name, "--data"] : [action, name]);
-      // Nothing beyond the fields the input allows (`project` only with new, never in the argv).
+      assert.ok(data !== true || action === "rm");
+      // Nothing beyond the fields the input allows (`project` only with new).
       assert.deepEqual(
         Object.keys(input as object).filter((k) => !["action", "name", "data", "project"].includes(k)),
         [],
       );
       assert.deepEqual([out.action, out.name, out.data], [action, name, data === true]);
-      assert.ok(Object.isFrozen(out.argv));
     }),
     params,
   );
@@ -99,7 +98,7 @@ test("B11: rm of none is always refused, and data with any action but rm", () =>
       fc.stringMatching(BOX_NAME_PATTERN),
       fc.option(fc.boolean(), { nil: undefined }),
       (action, name, data) => {
-        const out = boxActionArgv({ action, name, ...(data === undefined ? {} : { data }) });
+        const out = boxActionPlan({ action, name, ...(data === undefined ? {} : { data }) });
         const refused = (action === "rm" && name === NO_BOX) || (data === true && action !== "rm");
         // A well-formed request is refused for these two rules only.
         assert.equal(out.ok, !refused, JSON.stringify({ action, name, data }));
@@ -108,19 +107,19 @@ test("B11: rm of none is always refused, and data with any action but rm", () =>
     params,
   );
   for (const data of [undefined, false, true])
-    assert.equal(boxActionArgv({ action: "rm", name: NO_BOX, data }).ok, false);
+    assert.equal(boxActionPlan({ action: "rm", name: NO_BOX, data }).ok, false);
 });
 
 test("B11: examples", () => {
   const argv = (input: unknown) => {
-    const out = boxActionArgv(input);
-    return out.ok ? [...out.argv] : null;
+    const out = boxActionPlan(input);
+    return out.ok ? [out.action, out.name, out.data] : null;
   };
-  assert.deepEqual(argv({ action: "new", name: "web-shop" }), ["new", "web-shop"]);
-  assert.deepEqual(argv({ action: "renew", name: "research-notes", data: false }), ["renew", "research-notes"]);
-  assert.deepEqual(argv({ action: "rm", name: "web-shop" }), ["rm", "web-shop"]);
-  assert.deepEqual(argv({ action: "rm", name: "web-shop", data: true }), ["rm", "web-shop", "--data"]);
-  assert.deepEqual(argv({ action: "stop", name: NO_BOX }), ["stop", NO_BOX]);
+  assert.deepEqual(argv({ action: "new", name: "web-shop" }), ["new", "web-shop", false]);
+  assert.deepEqual(argv({ action: "renew", name: "research-notes", data: false }), ["renew", "research-notes", false]);
+  assert.deepEqual(argv({ action: "rm", name: "web-shop" }), ["rm", "web-shop", false]);
+  assert.deepEqual(argv({ action: "rm", name: "web-shop", data: true }), ["rm", "web-shop", true]);
+  assert.deepEqual(argv({ action: "stop", name: NO_BOX }), ["stop", NO_BOX, false]);
   for (const refused of [
     { action: "rm", name: "none" },
     { action: "rm", name: "none", data: true },
@@ -205,7 +204,14 @@ function jobsWith(
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const builtIn = builtInBoxesFor(command, daemonEnv);
-  const actions = new BoxActions({ command, builtIn, log: (m) => logs.push(m), ...options });
+  const state = mkdtempSync(join(tmpdir(), "av-box-state-"));
+  const actions = new BoxActions({
+    command,
+    builtIn,
+    stateFolder: (name) => join(state, name),
+    log: (m) => logs.push(m),
+    ...options,
+  });
   return { actions, command, logs };
 }
 
@@ -375,7 +381,7 @@ class HeldCommand extends BoxCommand {
     super({ daemonEnv: {}, profile: hostProfile({}), lifetime: new Lifetime() });
   }
 
-  override run(): Promise<RunResult> {
+  override podman(): Promise<RunResult> {
     return new Promise((resolve) => this.held.push(resolve));
   }
 }
@@ -385,7 +391,14 @@ const tick = () => new Promise((r) => setImmediate(r));
 /** Jobs on a held runner, with the built-in steps on it. */
 function heldJobs(options: { now?: () => number; limit?: number; kept?: number; keptMs?: number } = {}) {
   const command = new HeldCommand();
-  const actions = new BoxActions({ command, builtIn: builtInBoxesFor(command, {}), log: () => undefined, ...options });
+  const stateRoot = mkdtempSync(join(tmpdir(), "av-box-held-"));
+  const actions = new BoxActions({
+    command,
+    builtIn: builtInBoxesFor(command, {}),
+    stateFolder: (name) => join(stateRoot, name),
+    log: () => undefined,
+    ...options,
+  });
   return { command, actions };
 }
 
@@ -420,7 +433,7 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
       let seq = 0;
       for (const s of steps) {
         if (s.op === "start") {
-          const answer = actions.start({ action: "stop", name: s.name });
+          const answer = actions.start({ action: "start", name: s.name });
           const expected = running.has(s.name)
             ? { ok: false, reason: "busy" }
             : running.size >= limit

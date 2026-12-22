@@ -13,7 +13,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { BOX_LIST_ARGV, BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
+import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
+import { PODMAN_LIST_ARGV } from "../server/podman-boxes";
 import { CLI_LIMITS, PaseoCli, paseoCliEnv, scheduleListArgv, type CliResult } from "../server/paseo-cli";
 import { runInGroup } from "../server/child-run";
 import { Lifetime } from "../server/lifetime";
@@ -55,15 +56,16 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "secret-value",
     };
-    const result = await new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() }).run(
-      BOX_LIST_ARGV,
-      {
-        timeoutMs: 10_000,
-        maxBytes: 1 << 20,
-        whenOver: "fail",
-        stderr: false,
-      },
-    );
+    const result = await new BoxCommand({
+      daemonEnv,
+      profile: hostProfile(daemonEnv),
+      lifetime: new Lifetime(),
+    }).podman(PODMAN_LIST_ARGV, {
+      timeoutMs: 10_000,
+      maxBytes: 1 << 20,
+      whenOver: "fail",
+      stderr: false,
+    });
     assert.deepEqual(result, { ok: true, code: 0, stdout: "[]", stderr: "" });
     const [seen] = readFileSync(join(dir, "podman-runs"), "utf8")
       .split("\n")
@@ -141,7 +143,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
           profile: hostProfile({ PATH: `${dir}:/usr/bin:/bin` }),
           lifetime: new Lifetime(),
         });
-        const run = box.run(BOX_LIST_ARGV, {
+        const run = box.podman(PODMAN_LIST_ARGV, {
           timeoutMs: limitMs(end),
           maxBytes: 1 << 20,
           whenOver: "fail",
@@ -226,7 +228,7 @@ test("B26: a stop that begins while the program check runs starts nothing: Podma
     daemonEnv: { PATH: `${dir}:/usr/bin:/bin` },
     profile: hostProfile({ PATH: `${dir}:/usr/bin:/bin` }),
     lifetime: new Lifetime(),
-  }).run(BOX_LIST_ARGV, limits);
+  }).podman(PODMAN_LIST_ARGV, limits);
   const runMs = Date.now() - started;
   assert.equal(measured.ok && measured.code, 0, "a run without a stop starts the program");
   assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n");
@@ -235,7 +237,7 @@ test("B26: a stop that begins while the program check runs starts nothing: Podma
     profile: hostProfile({ PATH: `${dir}:/usr/bin:/bin` }),
     lifetime: new Lifetime(),
   });
-  const run = box.run(BOX_LIST_ARGV, limits);
+  const run = box.podman(PODMAN_LIST_ARGV, limits);
   // The check reads the disk asynchronously: it is under way now, and the stop begins before it answers.
   box.stop();
   const result = await run;
@@ -345,7 +347,7 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
         profile: hostProfile({ PATH: `${dirname(program)}:/usr/bin:/bin` }),
         lifetime,
       })
-        .run(BOX_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })
+        .podman(PODMAN_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })
         .then((r) => (r.ok ? "ok" : r.kind)),
     "Paseo's CLI": (lifetime: Lifetime, program: string) =>
       new PaseoCli({ lifetime, env: { PATH: `${dirname(program)}:/usr/bin:/bin` } })

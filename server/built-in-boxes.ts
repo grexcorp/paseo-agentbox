@@ -33,6 +33,7 @@ import { OWN_FILES, OwnFiles } from "./own-files";
 import { ProjectRules } from "./project-rules";
 import {
   BOX_HOME,
+  podmanStateArgv,
   CA_COPY_FILE,
   podmanCopyArgv,
   RULES_COPY_FILES,
@@ -175,14 +176,24 @@ function gitConfig(name: string | null, email: string | null): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** A run that ended with a code of 0 (done) or 1 (refused); the reason is the step's, for the log. */
-const refused = (): RunResult => ({ ok: true, code: 1, stdout: "", stderr: "" });
-const done = (): RunResult => ({ ok: true, code: 0, stdout: "", stderr: "" });
-const noFolder = (why: string): RunResult & { ok: false } => ({
-  ok: false,
-  kind: "noProjectFolder",
-  reason: outside(why),
+/**
+ * How a box action ended (`server/box-actions.ts`): done, refused because a session holds the box (`inUse`), refused
+ * otherwise (a step of Podman ended with another exit code), or failed with a fixed kind and a reason for the log.
+ */
+export type BoxOutcome =
+  { kind: "done" } | { kind: "inUse" } | { kind: "refused" } | { kind: "failed"; failure: RunFailure; reason: LogText };
+/** A failed action's outcome. */
+export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
+
+const refused = (): BoxOutcome => ({ kind: "refused" });
+const done = (): BoxOutcome => ({ kind: "done" });
+/** A run that gave no exit code, as an action's outcome. */
+export const failedRun = (run: RunResult & { ok: false }): Failed => ({
+  kind: "failed",
+  failure: run.kind,
+  reason: run.reason,
 });
+const noFolder = (why: string): Failed => ({ kind: "failed", failure: "noProjectFolder", reason: outside(why) });
 
 /** How an image build that did not end done ends *Set Up Again*: its fixed reason as the job's. */
 const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
@@ -261,13 +272,13 @@ export class BuiltInBoxes {
    * In box mode, why the box homes' folder holds no homes, for the log: box mode the plugin refuses with its sentence;
    * null when it may, and outside box mode.
    */
-  private async boxHomesProblem(): Promise<RunResult | null> {
+  private async boxHomesProblem(): Promise<BoxOutcome | null> {
     const { profile } = this.options;
-    if (profile.kind === "refused") return { ok: false, kind: "cannotStart", reason: outside(profile.reason) };
+    if (profile.kind === "refused") return { kind: "failed", failure: "cannotStart", reason: outside(profile.reason) };
     if (profile.kind === "host" || (await this.boxHomesUsable())) return null;
     return {
-      ok: false,
-      kind: "cannotStart",
+      kind: "failed",
+      failure: "cannotStart",
       reason: outside(BOX_HOMES_NOT_USABLE),
     };
   }
@@ -444,12 +455,12 @@ export class BuiltInBoxes {
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
     timeoutMs: number,
-  ): Promise<RunResult> {
+  ): Promise<BoxOutcome> {
     const deadline = this.options.command.deadline(timeoutMs);
     try {
       return await this.make(name, projectId, projects, deadline);
     } catch (error) {
-      return { ok: false, kind: "cannotStart", reason: logLine`box new: ${outside(errorCode(error))}` };
+      return { kind: "failed", failure: "cannotStart", reason: logLine`box new: ${outside(errorCode(error))}` };
     } finally {
       deadline.release();
     }
@@ -460,7 +471,7 @@ export class BuiltInBoxes {
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
     left: Deadline,
-  ): Promise<RunResult> {
+  ): Promise<BoxOutcome> {
     const { data, log } = this.options;
     const homesProblem = await this.boxHomesProblem();
     if (homesProblem !== null) return homesProblem;
@@ -479,7 +490,7 @@ export class BuiltInBoxes {
       if (found === undefined) return noFolder("no such project");
       project = found.rootPath;
       const checked = await this.projectFolder(name, project);
-      if (!checked.ok) return checked;
+      if ("kind" in checked) return checked;
       ownedByDaemon = checked.ownedByDaemon;
     }
     // The profile first: without it nothing is run, no box made (B31).
@@ -491,7 +502,7 @@ export class BuiltInBoxes {
     const plugin = await this.step(podmanImageExistsArgv(), left);
     if (plugin !== null) return plugin;
     const target = await this.options.image.target(false, left);
-    if (!target.ok) return { ok: false, kind: BUILD_FAILURES[target.failure], reason: target.detail };
+    if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
     const image = target.image;
     if (target.own !== null) {
       const own = await this.step(podmanImageExistsArgv(image), left);
@@ -503,14 +514,14 @@ export class BuiltInBoxes {
 
     const worktrees = project === null ? null : await this.worktreesFolder(project);
     const port = await this.port(name, project, worktrees);
-    if (port === null) return { ok: false, kind: "cannotStart", reason: outside("no free preview port") };
+    if (port === null) return { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };
 
     const home = this.homePath(name);
     let fresh: boolean;
     try {
       fresh = this.boxMode ? await data.newFolderOutside(home) : await data.newFolder(home);
     } catch (error) {
-      return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
+      return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
     // Owners change once: the home and the project folder each only while it is still the daemon user's (so a step
     // that failed before is made up for), never once the box's user has had it.
@@ -566,7 +577,7 @@ export class BuiltInBoxes {
    * set. Without the project folder's link the box still opens its Claude projects folder, which the links of its
    * worktrees lead through (`linkHistory`). Null when nothing failed, else how the job ends.
    */
-  private async historyRights(name: string, project: string, left: Deadline): Promise<RunResult | null> {
+  private async historyRights(name: string, project: string, left: Deadline): Promise<BoxOutcome | null> {
     const { data } = this.options;
     const mark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (this.boxMode || !(await exists(mark))) return null;
@@ -582,10 +593,7 @@ export class BuiltInBoxes {
    * without links (it is the box's mount point), and none of the daemon's own (`mayHold`); then whether it is still
    * the daemon user's. Never throws.
    */
-  private async projectFolder(
-    name: string,
-    project: string,
-  ): Promise<{ ok: true; ownedByDaemon: boolean } | (RunResult & { ok: false })> {
+  private async projectFolder(name: string, project: string): Promise<{ ok: true; ownedByDaemon: boolean } | Failed> {
     if (!mountable(project) || basename(project) !== name) return noFolder("the project folder is not the box's");
     let ownedByDaemon: boolean;
     try {
@@ -611,32 +619,32 @@ export class BuiltInBoxes {
    * the box's record or when its folder is not one a box takes now; `imageBuildFailed` (or the build's other end) with
    * the box left as it was; 1 when Podman refused a later step. Never throws.
    */
-  async renew(name: string, timeoutMs: number): Promise<RunResult> {
+  async renew(name: string, timeoutMs: number): Promise<BoxOutcome> {
     const deadline = this.options.command.deadline(timeoutMs);
     try {
       return await this.remake(name, deadline);
     } catch (error) {
-      return { ok: false, kind: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
+      return { kind: "failed", failure: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
     } finally {
       deadline.release();
     }
   }
 
-  private async remake(name: string, left: Deadline): Promise<RunResult> {
+  private async remake(name: string, left: Deadline): Promise<BoxOutcome> {
     const record = await this.record(name);
     if (record === null) return noFolder("the box has no record");
     const { port, project } = record;
     if (project !== null) {
       const checked = await this.projectFolder(name, project);
-      if (!checked.ok) return checked;
+      if ("kind" in checked) return checked;
     }
     const home = this.homePath(name);
     try {
       // The home the box was made with, as a folder; one that is gone is not made again, as that would need its owner set.
       if (!(await lstat(home)).isDirectory())
-        return { ok: false, kind: "cannotStart", reason: outside("the box home is no folder") };
+        return { kind: "failed", failure: "cannotStart", reason: outside("the box home is no folder") };
     } catch (error) {
-      return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
+      return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
 
     // The profile before any step: without it the box is left as it was (B31).
@@ -649,7 +657,7 @@ export class BuiltInBoxes {
     });
     if (!built.ok) {
       const reason = logLine`image build: ${outside(built.failure)}`;
-      return { ok: false, kind: BUILD_FAILURES[built.failure], reason };
+      return { kind: "failed", failure: BUILD_FAILURES[built.failure], reason };
     }
     const image = built.image;
 
@@ -686,7 +694,11 @@ export class BuiltInBoxes {
       try {
         await this.writeRecord(name, { port, project, worktrees });
       } catch (error) {
-        return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
+        return {
+          kind: "failed",
+          failure: "cannotStart",
+          reason: logLine`the box's record: ${outside(errorCode(error))}`,
+        };
       }
     }
     // The box runs again: one deleted without its data is no longer missing.
@@ -703,7 +715,7 @@ export class BuiltInBoxes {
     if (changes.length === 0) return done();
     const git = await this.step(podmanGitIdentityArgv(name, changes), left);
     // The box runs set up again; an identity it could not take is a log line, as at creation.
-    if (git !== null && !git.ok) return git;
+    if (git?.kind === "failed") return git;
     if (git !== null) this.options.log(logLine`box renew: the box's Git identity could not be written`);
     return done();
   }
@@ -738,18 +750,18 @@ export class BuiltInBoxes {
    * Removes the box `name`: its container; with `withData` also its home, its history links and its preview port.
    * The project folder stays. Never throws.
    */
-  async remove(name: string, withData: boolean, timeoutMs: number): Promise<RunResult> {
+  async remove(name: string, withData: boolean, timeoutMs: number): Promise<BoxOutcome> {
     const deadline = this.options.command.deadline(timeoutMs);
     try {
       return await this.drop(name, withData, deadline);
     } catch (error) {
-      return { ok: false, kind: "cannotStart", reason: logLine`box rm: ${outside(errorCode(error))}` };
+      return { kind: "failed", failure: "cannotStart", reason: logLine`box rm: ${outside(errorCode(error))}` };
     } finally {
       deadline.release();
     }
   }
 
-  private async drop(name: string, withData: boolean, left: Deadline): Promise<RunResult> {
+  private async drop(name: string, withData: boolean, left: Deadline): Promise<BoxOutcome> {
     const { data } = this.options;
     // The home to remove is `<box homes>/<name>`: only under a folder that may hold homes, never under another.
     const homesProblem = withData ? await this.boxHomesProblem() : null;
@@ -767,8 +779,9 @@ export class BuiltInBoxes {
       try {
         await data.removeTree(home, () => !left.passed);
       } catch (error) {
-        if (left.passed) return { ok: false, kind: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
-        return { ok: false, kind: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
+        if (left.passed)
+          return { kind: "failed", failure: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
+        return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
       }
     } else if (await exists(home)) {
       const gone = await this.step(podmanRemoveHomeArgv(home), left);
@@ -784,23 +797,38 @@ export class BuiltInBoxes {
       await data.remove(join(state, CREATING_FILE), join(state, RIGHTS_FILE), join(state, ATTACHMENTS_FILE));
       await data.removeFolder(state);
     } catch (error) {
-      return { ok: false, kind: "cannotStart", reason: logLine`the box's record: ${outside(errorCode(error))}` };
+      return {
+        kind: "failed",
+        failure: "cannotStart",
+        reason: logLine`the box's record: ${outside(errorCode(error))}`,
+      };
     }
     return done();
   }
 
   /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */
-  private async seccomp(): Promise<SeccompProfilePath | (RunResult & { ok: false })> {
+  private async seccomp(): Promise<SeccompProfilePath | Failed> {
     const path = await writeSeccompProfile(this.options.data);
-    return path ?? { ok: false, kind: "cannotStart", reason: outside(SECCOMP_MISSING) };
+    return path ?? { kind: "failed", failure: "cannotStart", reason: outside(SECCOMP_MISSING) };
   }
 
-  /** Runs one Podman step: null when it ended 0, else how the job ends (1 for any other exit). */
-  private async step(argv: PodmanArgv, left: Deadline): Promise<RunResult | null> {
-    if (left.passed) return { ok: false, kind: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
+  /** Runs one Podman step: null when it ended 0, else how the job ends (refused for any other exit). */
+  private async step(argv: PodmanArgv, left: Deadline): Promise<BoxOutcome | null> {
+    if (left.passed)
+      return { kind: "failed", failure: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
     const result = await this.options.command.podman(argv, { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) });
-    if (!result.ok) return result;
+    if (!result.ok) return failedRun(result);
     return result.code === 0 ? null : refused();
+  }
+
+  /** *Stop* or *Start*: one Podman step on the box's container, within `timeoutMs`. Never throws. */
+  async setState(action: "stop" | "start", name: string, timeoutMs: number): Promise<BoxOutcome> {
+    const left = this.options.command.deadline(timeoutMs);
+    try {
+      return (await this.step(podmanStateArgv(action, name), left)) ?? done();
+    } finally {
+      left.release();
+    }
   }
 
   /** The box's record, or null when there is none or it is not one. */
@@ -940,7 +968,7 @@ export class BuiltInBoxes {
    * where a box can write (a data root, the box homes) is neither copied nor mounted. Ends with the mounts, or with the
    * helper's step when it did not end 0. Never throws.
    */
-  private async ca(left: Deadline): Promise<ReadOnlyMount[] | RunResult> {
+  private async ca(left: Deadline): Promise<ReadOnlyMount[] | BoxOutcome> {
     const { profile, log } = this.options;
     const file = await this.options.caFile().catch(() => "");
     if (file === "") return [];
@@ -1006,7 +1034,7 @@ export class BuiltInBoxes {
   private async rules(
     name: string,
     left: Deadline,
-  ): Promise<{ mounts: ReadOnlyMount[]; preview: boolean; copy: string | null } | RunResult> {
+  ): Promise<{ mounts: ReadOnlyMount[]; preview: boolean; copy: string | null } | BoxOutcome> {
     const { log } = this.options;
     const mounts: ReadOnlyMount[] = [];
     for (const file of ["claudeSettings", "codexRequirements"] as const) {
@@ -1016,7 +1044,9 @@ export class BuiltInBoxes {
       if (read === null) continue;
       if (!read.ok) {
         log(logLine`box: ${outside(variable)} ${outside(read.path)} ${read.detail}`);
-        return read.run ?? { ok: false, kind: "ownRules", reason: logLine`${outside(variable)} is not usable` };
+        return read.run !== null
+          ? failedRun(read.run)
+          : { kind: "failed", failure: "ownRules", reason: logLine`${outside(variable)} is not usable` };
       }
       if (!this.boxMode) {
         mounts.push({ source: read.path, target });
@@ -1025,7 +1055,11 @@ export class BuiltInBoxes {
       const folder = await this.copyFolder();
       if (folder === null) {
         log(logLine`box: no folder for the copy of ${outside(variable)} beside the Podman socket`);
-        return { ok: false, kind: "ownRules", reason: logLine`${outside(variable)} has no folder for its copy` };
+        return {
+          kind: "failed",
+          failure: "ownRules",
+          reason: logLine`${outside(variable)} has no folder for its copy`,
+        };
       }
       const copy = await this.step(podmanCopyArgv(folder, RULES_COPY_FILES[file], read.text), left);
       if (copy !== null) return copy;
@@ -1036,7 +1070,9 @@ export class BuiltInBoxes {
     if (!own.ok) {
       const { variable } = this.options.profile.settings.projectRules;
       log(logLine`box: ${outside(variable)} ${outside(own.path)} ${own.detail}`);
-      return own.run ?? { ok: false, kind: "ownRules", reason: logLine`${outside(variable)} is not usable` };
+      return own.run !== null
+        ? failedRun(own.run)
+        : { kind: "failed", failure: "ownRules", reason: logLine`${outside(variable)} is not usable` };
     }
     return { mounts: [...mounts, ...own.mounts], preview: own.preview, copy: own.copy };
   }

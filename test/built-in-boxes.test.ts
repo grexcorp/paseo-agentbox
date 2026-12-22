@@ -1707,7 +1707,7 @@ test("B33: a creation marks the box with the daemon's pid and start time while i
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")), "the state folder goes, the mark with it");
 });
 
-test("B33: while another job runs on the box, a start's creation is refused as busy; one by jobs without a state folder is unavailable", async () => {
+test("B33: while another job runs on the box, a start's creation is refused as busy", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
@@ -1716,10 +1716,6 @@ test("B33: while another job runs on the box, a start's creation is refused as b
   assert.deepEqual(await w.actions.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "busy" });
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
-  // Jobs without a state folder hold no lock a start could wait for: they make no box for a start.
-  const command = new BoxCommand({ daemonEnv: w.daemonEnv, profile: profileOf(w.daemonEnv), lifetime: new Lifetime() });
-  const other = new BoxActions({ command, builtIn: w.builtIn, log: () => undefined });
-  assert.deepEqual(await other.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "unavailable" });
 });
 
 test("B33: a start never joins a creation of its box name for another project folder; the tab never makes `none` for a project", async () => {

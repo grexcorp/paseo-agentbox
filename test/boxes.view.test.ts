@@ -54,7 +54,7 @@ import {
   BOX_ACTIONS,
   BOX_JOB_FAILURES,
   BOX_JOB_STATES,
-  boxActionArgv,
+  boxActionPlan,
   NO_BOX,
   type BoxJob,
 } from "../shared/box-actions";
@@ -892,7 +892,7 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
         const result = answer(boxes as Box[], { jobs: jobs as BoxJob[] });
         const view = boxesView(projects, result, NOW, state);
         for (const { request, from } of requestsOf(view, [...NAMES, ...typed], projects, result, state)) {
-          const plan = boxActionArgv(request);
+          const plan = boxActionPlan(request);
           assert.ok(plan.ok, `${from}: ${JSON.stringify(request)}`);
           assert.ok(Object.isFrozen(request), from);
           const keys = Object.keys(request).sort().join(",");

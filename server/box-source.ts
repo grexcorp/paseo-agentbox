@@ -1,7 +1,7 @@
-import { parseBoxList } from "../shared/boxes";
 import type { BoxesResult } from "../shared/rpc";
-import { BOX_LIST_ARGV, type BoxCommand, type RunLimits } from "./box-command";
+import type { BoxCommand, RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
+import { boxListFromPodman, PODMAN_LIST_ARGV } from "./podman-boxes";
 import { SharedRead } from "./shared-read";
 import { wallMs } from "./time";
 
@@ -13,6 +13,11 @@ export const MAX_BOX_OUTPUT_BYTES = 1 << 20;
 export interface BoxSourceOptions {
   /** The one runner of Podman, shared with the actions; it holds the stop check. */
   command: BoxCommand;
+  /**
+   * The image boxes start from now (`BoxImage.listImage`), which a box has to run from to be up to date; null when it
+   * cannot be told. By default the image of this plugin version.
+   */
+  currentImage?: () => Promise<string | null>;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replaces the 5 s limit of a run, for tests. */
@@ -49,7 +54,7 @@ export class BoxSource {
       stderr: false,
     };
     // Through the one runner, so the stop ends it and starts none once it has begun.
-    const outcome = await command.run(BOX_LIST_ARGV, limits);
+    const outcome = await command.podman(PODMAN_LIST_ARGV, limits);
     // No Podman on the PATH: the overview is off, which is no fault worth a log line on every look.
     if (!outcome.ok && outcome.kind === "unavailable") return none;
     if (!outcome.ok) {
@@ -61,7 +66,8 @@ export class BoxSource {
       log(logLine`box list: exit ${outside(outcome.code)}`);
       return none;
     }
-    const list = parseBoxList(outcome.stdout, previewBase);
+    const image = this.options.currentImage === undefined ? undefined : await this.options.currentImage();
+    const list = boxListFromPodman(outcome.stdout, previewBase, image);
     if (!list.ok) {
       log(logLine`box list: ${outside(list.reason)}`);
       return none;

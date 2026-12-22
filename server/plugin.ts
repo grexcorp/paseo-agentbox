@@ -267,14 +267,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const untrusted = new UntrustedStore(data, stop);
   // The one runner of the built-in boxes' programs. Its runs' deadlines are the lifetime's; the stop kills its runs
   // under way and keeps new ones from starting.
+  const boxCommand: BoxCommand = new BoxCommand({ daemonEnv, profile, lifetime: stop });
   // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
-  const boxCommand: BoxCommand = new BoxCommand({
-    daemonEnv,
-    profile,
-    lifetime: stop,
+  const boxes = new BoxSource({
+    command: boxCommand,
     currentImage: (): Promise<string | null> => boxImage.listImage(),
+    log,
+    now,
   });
-  const boxes = new BoxSource({ command: boxCommand, log, now });
   // The base of built-in boxes' previews: one the plugin does not take is named once, and the default stands.
   if (profile.settings.preview.refused) {
     log(

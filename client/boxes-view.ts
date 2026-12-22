@@ -1,6 +1,6 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import {
-  boxActionArgv,
+  boxActionPlan,
   NO_BOX,
   type BoxAction,
   type BoxActionAnswer,
@@ -49,11 +49,11 @@ export type TabRequest = Readonly<BoxActionInput> & { readonly [madeHere]: true 
 
 /**
  * The one maker of requests: `{ action, name }`, with `data: true` for a delete with its data; frozen, or null for any the daemon's builder
- * (`boxActionArgv`) refuses, by its rules alone.
+ * (`boxActionPlan`) refuses, by its rules alone.
  */
 function request(input: BoxActionInput): TabRequest | null {
   const copy = { ...input };
-  return boxActionArgv(copy).ok ? (Object.freeze(copy) as TabRequest) : null;
+  return boxActionPlan(copy).ok ? (Object.freeze(copy) as TabRequest) : null;
 }
 
 /** A refused action call, kept by the screen per box name until the next action from that row. */
