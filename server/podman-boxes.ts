@@ -132,12 +132,14 @@ export const BOX_NETWORK = "--network=pasta:--map-guest-addr,none,--map-host-loo
 /**
  * Whether Podman's error output of a box's `run` says its pasta refused `BOX_NETWORK` as too old: pasta before the
  * release after 9 April 2025 says "Invalid address to remap to host: none", an older one does not know the option at
- * all. Only searched, never passed on. Pure.
+ * all: its getopt names the option, in glibc's words, musl's ("unrecognized option: map-guest-addr") or translated,
+ * so the option's name is what is searched for (Podman's error holds pasta's output, not its arguments). Only
+ * searched, never passed on. Pure.
  */
 export function pastaTooOld(stderr: string): boolean {
   return (
     /\bpasta\b/.test(stderr) &&
-    /Invalid address to remap to host: none|unrecognized option '--map-(?:guest-addr|host-loopback)'/.test(stderr)
+    /Invalid address to remap to host: none|\bmap-(?:guest-addr|host-loopback)\b/.test(stderr)
   );
 }
 

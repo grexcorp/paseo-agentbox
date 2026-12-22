@@ -841,7 +841,8 @@ hooks by the setup checklist's line *Box mode*, and those without them (box mode
 neutral start file) by the own starter, which asks the same one check (`netGuardRuns` in
 `server/net-guard-reader.mjs`, whose text the starter holds as it is) before anything else, ends 78 with one sentence
 naming the guard and its command, and starts nothing. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
-the fixed reason naming pasta and its least release, and the start waiting for the box with the same in one sentence.
+the fixed reason naming pasta and its least release, and the start waiting for the box, or the next one after either
+(also its musl or translated "unrecognized option" message), with the same in one sentence.
 
 **Test:**
 
@@ -862,6 +863,8 @@ the fixed reason naming pasta and its least release, and the start waiting for t
   release, and the creation mark says so to the starters" in `test/built-in-boxes.test.ts`; "B105: a creation that
   pasta refused as too old refuses the start with the sentence naming pasta and its least release" in
   `test/own-starter.test.ts`
+- "B129: pasta too old is read from each way it says so: the new release's remap refusal, and the option it does not
+  know in glibc's, musl's or a translated getopt message; no other pasta error" in `test/built-in-boxes.test.ts`
 - "B129: a start without the hook in box mode runs only while the network guard covers the host user: missing, for
   another uid or unreadable, it starts nothing" and "B129: the own starter holds server/net-guard-reader.mjs as it is:
   NET_GUARD_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again" in

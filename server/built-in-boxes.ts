@@ -691,7 +691,12 @@ export class BuiltInBoxes {
       }),
       left,
     );
-    if (run !== null) return run;
+    if (run !== null) {
+      // The old box went before the run: pasta too old for the new one leaves it missing, and its starts say why.
+      if (run.kind === "failed" && run.failure === "pastaTooOld")
+        await markMissing(boxStateFolder(this.options.data, name), true);
+      return run;
+    }
     await this.pruneRules(name, rules.copy, left);
     await this.writeAttachments(name, paseo.ids);
     if (worktrees !== record.worktrees) {
