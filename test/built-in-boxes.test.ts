@@ -718,6 +718,10 @@ test("B105: a box run that pasta refuses as too old ends the job failed with the
     w.logs.some((l) => l.includes("pasta") && l.includes("too old")),
     w.logs.join("\n"),
   );
+  // The container Podman made before pasta refused goes, so the next try meets pasta again, not the name in use.
+  const runs = w.podmanRuns();
+  const failedRun = runs.findIndex((argv) => argv[0] === "run" && !argv.includes("--rm"));
+  assert.deepEqual(runs.slice(failedRun + 1), [["rm", "--force", "--ignore", containerName("web")]]);
   // Set Up Again meets the same pasta.
   rmSync(join(w.run, "podman-pasta"));
   await w.act({ action: "new", name: "web", project: "prj_web" });
