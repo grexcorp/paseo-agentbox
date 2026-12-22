@@ -576,8 +576,10 @@ The starter refuses (exit 78, one sentence, nothing started) to start without `-
 is not also a `--root`, is given twice, lies in or above `PASEO_HOME` (the daemon's `HOME` in box mode), or lies in or
 above another data root. It passes the folder on to the daemon as `AGENTBOX_BOX_HOMES`. The plugin reads box mode
 once, at its start, from the daemon's environment (`server/host-profile.ts`, invariant BM34): a daemon with box mode's
-data roots but no box homes' folder (one not started by this starter) is box mode the plugin refuses. It logs one
-sentence, and nothing starts in a built-in box and no box is created until the daemon is started with `--box-homes`.
+data roots but no box homes' folder, or with one that is no absolute path or is, lies in or above another data root
+(one not started by this starter), is box mode the plugin refuses. It logs one sentence, the setup checklist's box
+mode line is red, and nothing starts in a built-in box and no box is created until the daemon is started with a good
+`--box-homes`; the boxes there can still be stopped and deleted.
 
 - **Podman.** The plugin's own Podman calls, and its own starter's, get `CONTAINER_HOST` from the daemon's
   environment, only in box mode and only as `unix://` with an absolute path, so the box list, the actions, the image

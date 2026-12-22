@@ -469,7 +469,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   podman: logLine`Agentbox: Podman did not pass the check, so nothing starts. The daemon log says why.`,
   account: logLine`Agentbox: the Claude account name is not one the plugin takes, so nothing starts.`,
   failed: logLine`Agentbox: the box start could not be prepared, so nothing starts. The daemon log says why.`,
-  boxMode: logLine`Agentbox: box mode runs without a box homes' folder, so nothing starts. The daemon log says why.`,
+  boxMode: logLine`Agentbox: box mode runs without a usable box homes' folder, so nothing starts. The daemon log says why.`,
 });
 
 /** One start the own starter is prepared for: its working folder and how to find its project. */

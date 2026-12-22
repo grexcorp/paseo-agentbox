@@ -514,7 +514,7 @@ test("LW3: in built-in mode a project whose box name another project folder's bo
   assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
 });
 
-test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file and starts nothing in a box", async (t) => {
+test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file, starts nothing in a box and shows its line red", async (t) => {
   const paseo = join(mkdtempSync(join(tmpdir(), "av-lw-refused-")), "paseo");
   mkdirSync(paseo, { recursive: true });
   const env = { [DATA_ROOTS_VAR]: "/projects\n", PASEO_HOME: paseo, HOME: paseo };
@@ -532,6 +532,11 @@ test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence
   );
   assert.equal(existsSync(join(data, NEUTRAL_START_FILE)), false);
   assert.ok(!logs.some((l) => l.startsWith("box action: new")), logs.join("\n"));
+  // The setup tab says it too: the box mode line is red, with its sentence, and offers no setup.
+  assert.deepEqual(
+    (await setupAnswer(h)).find((l) => l.check === "boxMode"),
+    { check: "boxMode", light: "red", reason: "boxModeRefused", closes: false },
+  );
 });
 
 test("LW3: in built-in mode a project folder named like the neutral box starts nothing", async (t) => {

@@ -1,5 +1,5 @@
 import { chmodSync, copyFileSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { profileOf } from "./harness";
+import { hostProfile } from "../server/host-profile";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -76,7 +76,7 @@ export function builtInBoxesFor(command: BoxCommand, daemonEnv: NodeJS.ProcessEn
     data,
     image,
     daemonEnv,
-    profile: profileOf(daemonEnv),
+    profile: hostProfile(daemonEnv),
     caFile: async () => "",
     log: () => undefined,
   });

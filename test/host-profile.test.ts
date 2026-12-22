@@ -76,32 +76,32 @@ for (const [what, env, profile] of [
   [
     "box mode without the box homes' folder: refused",
     { [DATA_ROOTS_VAR]: "/srv/projects\n", CONTAINER_HOST: BOX_MODE.CONTAINER_HOST },
-    { kind: "refused", reason: NO_BOX_HOMES, settings: NO_SETTINGS },
+    { kind: "refused", reason: NO_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
   ],
   [
     "box mode with an empty box homes' folder: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "" },
-    { kind: "refused", reason: NO_BOX_HOMES, settings: NO_SETTINGS },
+    { kind: "refused", reason: NO_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
   ],
   [
     "a box homes' folder that is one of the other data roots: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "/srv/projects" },
-    { kind: "refused", reason: BAD_BOX_HOMES, settings: NO_SETTINGS },
+    { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
   ],
   [
     "a box homes' folder in another data root: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "/srv/projects/homes" },
-    { kind: "refused", reason: BAD_BOX_HOMES, settings: NO_SETTINGS },
+    { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
   ],
   [
     "a box homes' folder above another data root: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "/srv" },
-    { kind: "refused", reason: BAD_BOX_HOMES, settings: NO_SETTINGS },
+    { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
   ],
   [
     "a relative box homes' folder: refused",
     { ...BOX_MODE, [BOX_HOMES_VAR]: "box-homes" },
-    { kind: "refused", reason: BAD_BOX_HOMES, settings: NO_SETTINGS },
+    { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables: BOX_MODE_PODMAN_ENV, settings: NO_SETTINGS },
   ],
 ] as const) {
   test(`BM34: the host profile of a daemon with ${what}`, () => {

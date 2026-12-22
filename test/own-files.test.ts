@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { profileOf } from "./harness";
+import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
 import {
   chmodSync,
@@ -95,18 +95,18 @@ function world(own: { containerfile?: string; claude?: string; codex?: string; r
   let image: BoxImage | null = null;
   const command = new BoxCommand({
     daemonEnv,
-    profile: profileOf(daemonEnv),
+    profile: hostProfile(daemonEnv),
     lifetime: new Lifetime(),
     currentImage: () => image!.listImage(),
   });
-  const ownFiles = new OwnFiles({ command, daemonEnv, profile: profileOf(daemonEnv), dataDir });
+  const ownFiles = new OwnFiles({ command, daemonEnv, profile: hostProfile(daemonEnv), dataDir });
   image = new BoxImage({ command, data, log, own: ownFiles });
   const builtIn = new BuiltInBoxes({
     command,
     data,
     image,
     daemonEnv,
-    profile: profileOf(daemonEnv),
+    profile: hostProfile(daemonEnv),
     caFile: async () => "",
     log,
     own: ownFiles,
@@ -417,7 +417,7 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
       const own = new OwnFiles({
         command: w.command,
         daemonEnv: { PASEO_HOME: base.paseoHome, [variable]: path },
-        profile: profileOf({ PASEO_HOME: base.paseoHome, [variable]: path }),
+        profile: hostProfile({ PASEO_HOME: base.paseoHome, [variable]: path }),
         dataDir: base.dataDir,
       });
       const file = variable === "AGENTBOX_BOX_CLAUDE_SETTINGS" ? "claudeSettings" : "containerfile";
@@ -438,14 +438,14 @@ test("B29 B76: a rules file or Containerfile whose path breaks a rule starts not
     };
     const logs: string[] = [];
     const data = new DataFolder(base.dataDir, { land: (write) => write() });
-    const command = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
+    const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
     const image = new BoxImage({ command, data, log: (m) => logs.push(m) });
     const builtIn = new BuiltInBoxes({
       command,
       data,
       image,
       daemonEnv,
-      profile: profileOf(daemonEnv),
+      profile: hostProfile(daemonEnv),
       caFile: async () => "",
       log: (m) => logs.push(m),
     });
@@ -732,7 +732,12 @@ test("B95 B35: a rules folder or subfolder that breaks a rule starts nothing; th
     const w = world({ claude: CLAUDE, rules: true });
     rulesOf(w, "web", { "CLAUDE.md": "# Role\n", "hooks/": "", "managed-settings.json": SETTINGS });
     const env = { ...w.files, PASEO_HOME: w.paseoHome, ...(make(w) ?? {}) };
-    const rules = new ProjectRules({ command: w.command, daemonEnv: env, profile: profileOf(env), dataDir: w.dataDir });
+    const rules = new ProjectRules({
+      command: w.command,
+      daemonEnv: env,
+      profile: hostProfile(env),
+      dataDir: w.dataDir,
+    });
     const read = await rules.read("web", Deadline.start(30_000), null);
     assert.ok(!read.ok, what);
     assert.ok(String(read.detail).includes(why), `${what}: ${String(read.detail)}`);

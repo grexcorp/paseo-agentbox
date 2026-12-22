@@ -7,7 +7,6 @@
 // own, put in place of `BOX_IMAGE` in each argv the plugin makes (as seccomp.test.ts does), so the plugin's own build
 // does not run and the tests beside it that borrow `BOX_IMAGE` (own-starter.test.ts) keep theirs. Fails, never
 // skips, without Podman. B95 the same way for a box's project rules (`server/project-rules.ts`). Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
-import { profileOf } from "../harness";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -106,7 +105,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
     AGENTBOX_BOX_CONTAINERFILE: join(etc, "Containerfile"),
     AGENTBOX_BOX_CLAUDE_SETTINGS: join(etc, "managed-settings.json"),
   };
-  const real = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
+  const real = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   // The plugin's argv, with the stand-in in place of the image of this plugin version.
   const command: Pick<BoxCommand, "podman"> = {
     podman: (argv, limits) =>
@@ -116,7 +115,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
       ),
   };
   const dataDir = join(base, "data");
-  const own = new OwnFiles({ command, daemonEnv, profile: profileOf(daemonEnv), dataDir });
+  const own = new OwnFiles({ command, daemonEnv, profile: hostProfile(daemonEnv), dataDir });
 
   // Read through the helper container, as the host user.
   const containerfile = await own.read("containerfile");
@@ -205,7 +204,7 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
     AGENTBOX_BOX_HOMES: homes,
     AGENTBOX_BOX_PROJECT_RULES: rules,
   };
-  const real = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
+  const real = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const command: Pick<BoxCommand, "podman"> = {
     podman: (argv, limits) =>
       real.podman(
@@ -217,7 +216,7 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
   const profile = hostProfile(daemonEnv);
   const copies = profile.kind === "boxMode" ? profile.caCopyFolder : null;
   assert.ok(copies);
-  const projectRules = new ProjectRules({ command, daemonEnv, profile: profileOf(daemonEnv), dataDir });
+  const projectRules = new ProjectRules({ command, daemonEnv, profile: hostProfile(daemonEnv), dataDir });
 
   const taken = await projectRules.read("taken", Deadline.start(120_000), copies);
   assert.ok(!taken.ok, JSON.stringify(taken));

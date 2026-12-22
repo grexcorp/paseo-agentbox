@@ -182,7 +182,7 @@ export class BoxModeSetup {
 
   /** The line's facts with the setup's plan, both from one read. */
   private async read(paseo: PaseoCalls): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
-    if (this.on) return { facts: { on: true }, plan: null };
+    if (this.on) return { facts: { on: true, refused: this.options.profile.kind === "refused" }, plan: null };
     const [kernel, plan, unit] = await Promise.all([
       (this.options.kernel ?? (() => this.kernel()))().catch(() => NO_KERNEL),
       this.plan(paseo),

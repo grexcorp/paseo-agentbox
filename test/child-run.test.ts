@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { profileOf } from "./harness";
+import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
 import {
   chmodSync,
@@ -55,7 +55,7 @@ test("a child gets exactly the allowed variables, also when the daemon has NODE_
       NODE_V8_COVERAGE: coverage,
       MY_SECRET: "secret-value",
     };
-    const result = await new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() }).run(
+    const result = await new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() }).run(
       BOX_LIST_ARGV,
       {
         timeoutMs: 10_000,
@@ -138,7 +138,7 @@ test("after a stop or the time limit the run's pipes are released, also when a s
       try {
         const box = new BoxCommand({
           daemonEnv: { PATH: `${dir}:/usr/bin:/bin` },
-          profile: profileOf({ PATH: `${dir}:/usr/bin:/bin` }),
+          profile: hostProfile({ PATH: `${dir}:/usr/bin:/bin` }),
           lifetime: new Lifetime(),
         });
         const run = box.run(BOX_LIST_ARGV, {
@@ -224,7 +224,7 @@ test("B26: a stop that begins while the program check runs starts nothing: Podma
   const started = Date.now();
   const measured = await new BoxCommand({
     daemonEnv: { PATH: `${dir}:/usr/bin:/bin` },
-    profile: profileOf({ PATH: `${dir}:/usr/bin:/bin` }),
+    profile: hostProfile({ PATH: `${dir}:/usr/bin:/bin` }),
     lifetime: new Lifetime(),
   }).run(BOX_LIST_ARGV, limits);
   const runMs = Date.now() - started;
@@ -232,7 +232,7 @@ test("B26: a stop that begins while the program check runs starts nothing: Podma
   assert.equal(readFileSync(join(dir, "starts"), "utf8"), "started\n");
   const box = new BoxCommand({
     daemonEnv: { PATH: `${dir}:/usr/bin:/bin` },
-    profile: profileOf({ PATH: `${dir}:/usr/bin:/bin` }),
+    profile: hostProfile({ PATH: `${dir}:/usr/bin:/bin` }),
     lifetime: new Lifetime(),
   });
   const run = box.run(BOX_LIST_ARGV, limits);
@@ -342,7 +342,7 @@ test("a child that runs past its deadline ends at it, not before, on the lifetim
     Podman: (lifetime: Lifetime, program: string) =>
       new BoxCommand({
         daemonEnv: { PATH: `${dirname(program)}:/usr/bin:/bin` },
-        profile: profileOf({ PATH: `${dirname(program)}:/usr/bin:/bin` }),
+        profile: hostProfile({ PATH: `${dirname(program)}:/usr/bin:/bin` }),
         lifetime,
       })
         .run(BOX_LIST_ARGV, { timeoutMs: limitMs, maxBytes: 1 << 20, whenOver: "fail", stderr: false })

@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { profileOf } from "./harness";
+import { hostProfile } from "../server/host-profile";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -36,7 +36,7 @@ function source(dir: string, timeoutMs?: number) {
   const logs: string[] = [];
   const command = new BoxCommand({
     daemonEnv: { PATH, XDG_RUNTIME_DIR: dir },
-    profile: profileOf({ PATH, XDG_RUNTIME_DIR: dir }),
+    profile: hostProfile({ PATH, XDG_RUNTIME_DIR: dir }),
     lifetime: new Lifetime(),
   });
   const boxes = new BoxSource({ command, log: (m) => logs.push(m), ...(timeoutMs ? { timeoutMs } : {}) });
@@ -172,7 +172,7 @@ test("B7: box reads asked during a run share the next run, never one that began 
   const boxes = new BoxSource({
     command: new BoxCommand({
       daemonEnv: { PATH, XDG_RUNTIME_DIR: dir },
-      profile: profileOf({ PATH, XDG_RUNTIME_DIR: dir }),
+      profile: hostProfile({ PATH, XDG_RUNTIME_DIR: dir }),
       lifetime: new Lifetime(),
     }),
     log: (m) => logs.push(m),

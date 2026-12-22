@@ -103,7 +103,13 @@ export interface BoxMode {
 export type HostProfile =
   | { readonly kind: "host"; readonly settings: BoxSettings }
   | BoxMode
-  | { readonly kind: "refused"; readonly reason: string; readonly settings: BoxSettings };
+  | {
+      readonly kind: "refused";
+      readonly reason: string;
+      /** As in box mode: Podman still reaches the host user's service, so the boxes there can be listed and removed. */
+      readonly podmanVariables: readonly string[];
+      readonly settings: BoxSettings;
+    };
 
 /** The sentence of box mode without a box homes' folder. */
 export const NO_BOX_HOMES = `Box mode runs without a box homes' folder (${BOX_HOMES_VAR}), so nothing starts in a built-in box: start it with --box-homes (docs/setup.md, "Box mode: built-in boxes").`;
@@ -160,16 +166,16 @@ export function hostProfile(env: Readonly<Record<string, string | undefined>>): 
   const boxHomes = set(env[BOX_HOMES_VAR]);
   const rootsText = env[DATA_ROOTS_VAR];
   if (rootsText === undefined && boxHomes === null) return { kind: "host", settings };
-  if (boxHomes === null) return { kind: "refused", reason: NO_BOX_HOMES, settings };
+  const host = env[CONTAINER_HOST] ?? "";
+  const socket = host.startsWith("unix://") ? host.slice("unix://".length) : null;
+  const podmanVariables = socket !== null && mountable(socket) ? BOX_MODE_PODMAN_ENV : [];
+  if (boxHomes === null) return { kind: "refused", reason: NO_BOX_HOMES, podmanVariables, settings };
   const dataRoots = (rootsText ?? "").split("\n").filter((root) => root !== "");
   if (
     !mountable(boxHomes) ||
     dataRoots.some((root) => root === boxHomes || within(root, boxHomes) || within(boxHomes, root))
   )
-    return { kind: "refused", reason: BAD_BOX_HOMES, settings };
-  const host = env[CONTAINER_HOST] ?? "";
-  const socket = host.startsWith("unix://") ? host.slice("unix://".length) : null;
-  const podmanVariables = socket !== null && mountable(socket) ? BOX_MODE_PODMAN_ENV : [];
+    return { kind: "refused", reason: BAD_BOX_HOMES, podmanVariables, settings };
   const socketFolder = socket === null ? null : posix.dirname(socket);
   const caCopyFolder =
     podmanVariables.length > 0 && socketFolder !== null && mountable(socketFolder)
@@ -188,7 +194,10 @@ export function dataRootsOf(profile: HostProfile): readonly string[] {
   return profile.kind === "boxMode" ? profile.dataRoots : [];
 }
 
-/** What Podman gets of the daemon's environment beside `BOX_COMMAND_ENV`: only in box mode, `podmanVariables`. Pure. */
+/**
+ * What Podman gets of the daemon's environment beside `BOX_COMMAND_ENV`: only in box mode, also one the plugin refuses,
+ * `podmanVariables`. Pure.
+ */
 export function podmanVariablesOf(profile: HostProfile): readonly string[] {
-  return profile.kind === "boxMode" ? profile.podmanVariables : [];
+  return profile.kind === "host" ? [] : profile.podmanVariables;
 }

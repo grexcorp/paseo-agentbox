@@ -763,8 +763,9 @@ The plugin reads box mode once, at its start, from the daemon's environment into
 host user's copies, or box mode it refuses; each with the boxes' settings (preview base, own files, rules folder, what
 box mode's setup from the app takes). Box mode is its starter's data roots or box homes' folder in the environment; a
 box homes' folder that is missing, no path a box can mount, or one of, in or above the other data roots makes it box
-mode the plugin refuses: it logs one sentence, writes no neutral start file, and every start in a built-in box and
-every creation of one refuses. Box mode's starter refuses to start without `--box-homes` (exit 78, one sentence,
+mode the plugin refuses: it logs one sentence, writes no neutral start file, the setup checklist's box mode line is
+red with its sentence, and every start in a built-in box, every creation of one and every read of the own files and
+the rules per box refuses; Podman still gets the socket, so the boxes there can be listed, stopped and deleted. Box mode's starter refuses to start without `--box-homes` (exit 78, one sentence,
 nothing started).
 
 **Test:**
@@ -776,8 +777,8 @@ nothing started).
   needs a socket folder other than /", "BM34: each setting of the boxes, set or not, reads the same in the profile of
   host", "BM34: a preview base the plugin's rule does not take is named and refused, and the default stands" in
   `test/host-profile.test.ts`
-- "BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file and
-  starts nothing in a box" in `test/launch-wrap.test.ts`
+- "BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file,
+  starts nothing in a box and shows its line red" in `test/launch-wrap.test.ts`
 - "starter: without --box-homes it refuses the start with its sentence, nothing started" in
   `test/box-mode-starter.test.ts`
 
