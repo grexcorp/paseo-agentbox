@@ -384,23 +384,51 @@ test("the report has the fixed words only, one line per check, and says whether 
   );
 });
 
-test("the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", async () => {
-  // No provider still loading: the gate's wait for one is tested on its own below.
-  const noneLoading = (facts: SetupFacts): SetupFacts => ({
+/**
+ * Facts whose start lines are green apart from Paseo's agent tools (every provider behind the wrap, the global switch
+ * on, Podman and the image ready, box mode on with its guard), so a provider still loading is often all that closes a
+ * start, which `factsArb` alone rarely meets.
+ */
+const loadingArb = fc
+  .record({
+    facts: factsArb,
+    providers: fc.array(
+      fc.record({ id: fc.constantFrom("claude", "codex", "pi"), enabled: fc.boolean(), loading: fc.boolean() }),
+      { minLength: 1 },
+    ),
+    providersOff: fc.subarray(["claude", "codex", "pi"]),
+  })
+  .map(({ facts, providers, providersOff }): SetupFacts => ({
     ...facts,
-    providers: facts.providers?.map((p) => ({ ...p, loading: false })) ?? null,
-  });
+    providers: providers.map((p) => ({ ...p, launchWrap: true })),
+    agentTools: { globalOff: false, providersOff },
+    inBoxMode: false,
+    podman: readyHost().podman,
+    image: readyHost().image,
+    boxMode: readyHost().boxMode,
+  }));
+
+test("the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", async () => {
+  // Providers still loading included: the gate then waits on the manual clock, and its outcome is that of the lines.
   await fc.assert(
-    fc.asyncProperty(factsArb.map(noneLoading), async (facts) => {
+    fc.asyncProperty(fc.oneof(factsArb, loadingArb), async (facts) => {
       const closing = (await setupLines(facts)).filter(
         (l) => l.closes && l.check !== "infisical" && l.check !== "proxy",
       );
-      assert.deepEqual(
-        await gateOf(facts),
-        closing.length === 0
-          ? { open: true }
-          : { open: false, closing: closing.map((l) => `${l.check} (${l.reason})`).join(", ") },
-      );
+      const { outcome, logs, moved } = await gateWhileLoading(() => facts);
+      // A start waits only while a provider still loading is all that closes, and then for the wait's whole bound.
+      const waits = closing.length > 0 && closing.every((l) => l.reason === "agentToolsLoading");
+      assert.equal(moved, waits ? PROVIDERS_LOADING_MS : 0, "how long the gate waited");
+      if (closing.length === 0) {
+        assert.ok(outcome.ok, String(!outcome.ok && outcome.error));
+        assert.deepEqual(logs, [], "an open gate logs nothing");
+        return;
+      }
+      assert.ok(!outcome.ok && (outcome.error as Error).message === SETUP_NOT_COMPLETE, JSON.stringify(outcome));
+      // One log line, naming each closing line with its reason in the tab's order.
+      assert.deepEqual(logs, [
+        `terminal.create.before: setup is not complete, nothing starts: ${closing.map((l) => `${l.check} (${l.reason})`).join(", ")}`,
+      ]);
     }),
     propertyOptions({ seed: 20261223, numRuns: 300 }),
   );
@@ -663,14 +691,17 @@ test("box mode: a line that offers the setup names the unit it stops; no other l
   assert.doesNotMatch(report, /pm2-u/);
 });
 
-/** A host where every line that closes a start is green but Paseo's agent tools, on for a provider still loading. */
-function loadingHost(): SetupFacts {
+/**
+ * A host where every line that closes a start is green but Paseo's agent tools, on for a provider still loading: the
+ * providers as Paseo's snapshot has them, with copilot's status `copilot` ("loading" by default).
+ */
+function loadingHost(copilot = "loading"): SetupFacts {
   return {
     ...readyHost(),
-    providers: [
-      { id: "claude", enabled: true, launchWrap: true, loading: false },
-      { id: "copilot", enabled: true, launchWrap: true, loading: true },
-    ],
+    providers: providerFacts([
+      { provider: "claude", enabled: true, launchWrap: true, status: "ready" },
+      { provider: "copilot", enabled: true, launchWrap: true, status: copilot },
+    ]),
     agentTools: { globalOff: false, providersOff: ["claude"] },
     inBoxMode: false,
   };
@@ -686,7 +717,7 @@ function loadingHost(): SetupFacts {
 async function gateWhileLoading(
   facts: () => SetupFacts,
   between: (moved: number) => void = () => undefined,
-): Promise<{ outcome: { ok: true } | { ok: false; error: unknown }; logs: string[] }> {
+): Promise<{ outcome: { ok: true } | { ok: false; error: unknown }; logs: string[]; moved: number }> {
   const REAL_MS = 20_000;
   const manual = manualClock();
   const lifetime = new Lifetime({ clock: manual.clock });
@@ -723,19 +754,20 @@ async function gateWhileLoading(
   ).catch((error: unknown) => {
     throw new Error(`${String(error)}: ${diagnosis()}`);
   });
-  return { outcome: outcome!, logs };
+  return { outcome: outcome!, logs, moved };
 }
 
 test("LW2: while a provider with Paseo's agent tools on is still loading, a start waits for Paseo to find it; one Paseo then cannot start no longer counts", async () => {
-  const facts = loadingHost();
-  const { outcome } = await gateWhileLoading(
-    () => facts,
+  let status = "loading";
+  const { outcome, moved } = await gateWhileLoading(
+    () => loadingHost(status),
     (moved) => {
-      // Paseo finds copilot not installed: it no longer counts as on (`providerFacts`).
-      if (moved >= PROVIDERS_POLL_MS) facts.providers = [facts.providers![0]!];
+      // Paseo finds copilot not installed: its snapshot says so, and it no longer counts as on (`providerFacts`).
+      if (moved >= PROVIDERS_POLL_MS) status = "unavailable";
     },
   );
   assert.ok(outcome.ok, String(!outcome.ok && outcome.error));
+  assert.ok(moved >= PROVIDERS_POLL_MS && moved < PROVIDERS_LOADING_MS, `the gate waited ${moved} ms`);
 });
 
 test("LW2: a provider with Paseo's agent tools on that is still loading after the wait closes the start, and the log names loading", async () => {

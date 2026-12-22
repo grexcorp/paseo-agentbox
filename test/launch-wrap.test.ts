@@ -404,8 +404,9 @@ const HOOK_BOUND_MS = 60_000;
  * host's `PaseoCalls` with workspace ws-a in the project at `PROJECT` (with `box`, its box `a`), the real setup
  * checklist and built-in boxes on the daemon's environment, and a stand-in for the vault's side of a session: a
  * connection with the harness's settings and `settings`, and a session manager that mints a project's session at its
- * first start and notes its project in `sessions` (and each problem under a project in `problems`). Infisical and the proxy are set up
- * and answered for the checklist. `run` prepares one start as a launch hook does, within the hook's own bound.
+ * first start and notes its project in `sessions` (and each problem under a project in `problems`). Infisical and the
+ * proxy are set up and answered for the checklist. `run` prepares one start as a launch hook does, within the hook's
+ * own bound.
  */
 function launchesIn(
   t: TestContext,
