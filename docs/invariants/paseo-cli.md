@@ -36,9 +36,11 @@ builder's argv, no shell (a prompt with shell syntax runs nothing), in `/`, with
 `PATH`, `HOME` and `PASEO_HOME`, those that are set; also not one Node adds from the daemon's own environment
 (`NODE_V8_COVERAGE`, left out by `childEnv` in `server/child-run.ts`); *narrowed* under Node's permission model as B4
 is.
-In box mode, also one the plugin refuses (the host profile, `server/host-profile.ts`, BM35), `HOME` is always `/`, never
-the daemon's: that is `PASEO_HOME` there, and the CLI's node would search modules in it (`~/.node_modules`), while only
-root can make such a folder in `/`; `NODE_OPTIONS` stays out as everywhere.
+In box mode, also one the plugin refuses (the host profile, `server/host-profile.ts`, BM35), `HOME` is always
+`/nonexistent`, never the daemon's: that is `PASEO_HOME` there, and the CLI's node would search modules in it
+(`~/.node_modules`), while `/nonexistent` does not exist and only root can make it; `NODE_OPTIONS` stays out as
+everywhere.
+It is not `/`: the CLI shortens `HOME` to `~` in the paths it prints, so every absolute path would get a false `~`.
 Without `HOME` the CLI fails (`uv_os_homedir returned ENOENT`) where the box user's uid has no passwd entry: it asks for
 the home folder whenever it reaches the daemon over a Unix socket, also with `PASEO_HOME` set (B159).
 A process runner put in its place gets the same spec as `runInGroup` (the program `paseo`, the argv, only the allowed
@@ -54,8 +56,8 @@ A program that cannot start fails with its error code.
 - "PC2: a process runner put in its place gets the program paseo, the argv, the allowed variables and the limits; its
   ends are read as the real runner's"
 - "PC2: a program that cannot start fails with its error code only"
-- "PC2: in box mode, also one the plugin refuses, the CLI gets HOME=/ instead of the daemon's, so it needs no
-  passwd entry and its node searches no module folder in PASEO_HOME"
+- "PC2: in box mode, also one the plugin refuses, the CLI gets HOME=/nonexistent instead of the daemon's, so it needs
+  no passwd entry and its node searches no module folder in PASEO_HOME"
 - "B159 box mode: without a passwd entry for the box's uid, the host user's paseo ls and the plugin's schedule list
   reach the daemon" (`test/box-mode/plugin.test.ts`)
 - "a child gets exactly the allowed variables, also when the daemon has NODE_V8_COVERAGE: Paseo's CLI"

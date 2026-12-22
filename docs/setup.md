@@ -324,7 +324,7 @@ another program. Each call runs:
 | Variable | Why |
 |---|---|
 | `PATH` | To find `paseo`, and the `node` it runs with. |
-| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. In box mode (also one the plugin refuses) always `/`, not the daemon's ([PC2](invariants/paseo-cli.md#pc2) has the reason). |
+| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. In box mode (also one the plugin refuses) always `/nonexistent`, not the daemon's (invariant PC2). |
 | `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there and signs in with the local credential the daemon writes there at each start. |
 
 **What rights it needs.** The daemon looks `paseo` up on its `PATH` itself, takes the first file of that name it
@@ -436,8 +436,8 @@ must come before Paseo's own `paseo` on your `PATH`. Going back removes both.
 
 The wrapper enters your rootless user namespace (`podman unshare`) and starts the first `paseo` on your `PATH` that
 is not itself, as the owner of `PASEO_HOME` there, with `setpriv --no-new-privs` and no other groups. Every argument
-reaches `paseo` unchanged, read by no shell. `paseo` gets a clean environment: `HOME=/`, `PASEO_HOME` (yours, or Paseo's
-default `~/.paseo`), `PATH` (the folder of your `node`, `/usr/bin` and `/bin`), and of yours only `TERM`,
+reaches `paseo` unchanged, read by no shell. `paseo` gets a clean environment: `HOME=/nonexistent`, `PASEO_HOME` (yours,
+or Paseo's default `~/.paseo`), `PATH` (the folder of your `node`, `/usr/bin` and `/bin`), and of yours only `TERM`,
 `COLORTERM`, `NO_COLOR`, `LANG`, `LC_ALL` and `TZ`. A token you have exported does not reach it: the boxes' user,
 the daemon's, could read it there. `paseo`, `node` and every folder on the way to them must be readable for the
 boxes' user, as for the daemon.

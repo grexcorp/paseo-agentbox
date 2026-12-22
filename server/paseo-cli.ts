@@ -27,12 +27,13 @@ const ALLOWED_ENV = ["PATH", "HOME", "PASEO_HOME"] as const;
 
 /**
  * The CLI's `HOME` in box mode, also one the plugin refuses, fixed. Not the daemon's: that is `PASEO_HOME`, the box
- * user's, and the CLI's node would search modules in its `.node_modules`; only root can make one in `/`. Not left out
+ * user's, and the CLI's node would search modules in its `.node_modules`; this folder does not exist and only root can
+ * make it. Not `/`: the CLI puts `~` for `HOME` in the paths it prints, so every path would start with one. Not left out
  * either: the CLI asks for the home folder whenever it reaches the daemon over a Unix socket, also with `PASEO_HOME`
  * set, and without `HOME` node looks the uid up in the passwd database, where the box user's may have no entry
  * (`uv_os_homedir returned ENOENT`).
  */
-const BOX_MODE_HOME = "/";
+const BOX_MODE_HOME = "/nonexistent";
 
 /**
  * The CLI's environment: of the daemon's variables only `ALLOWED_ENV`, those that are set, nothing else; on every
