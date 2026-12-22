@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { ConnectionTestAnswer, TestStepAnswer } from "../shared/rpc";
-import { infisicalUrlProblem, missingConnectionSettings, proxyUrlProblem, type Settings } from "../shared/settings";
+import {
+  infisicalUrlProblem,
+  missingConnectionSettings,
+  proxyUrlProblem,
+  testedSettings,
+  type Settings,
+} from "../shared/settings";
 import type { CredentialPair } from "./credentials";
 import { DeadlineError } from "./deadline";
 import type { Lifetime } from "./lifetime";
@@ -153,6 +159,7 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
     ok: steps.every((s) => s.status === "ok"),
     steps,
     ranAt: new Date(now()).toISOString(),
+    ranWith: testedSettings(settings),
   };
 }
 

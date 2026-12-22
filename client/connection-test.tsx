@@ -1,18 +1,32 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
+import type { PluginTheme } from "@getpaseo/plugin";
 import { SettingsAction, SettingsRow } from "@getpaseo/plugin/client/ui";
 import { testConnectionRpc, type ConnectionTestResult } from "../shared/rpc";
 import { CATALOG_KEY } from "./keys";
 import { messageOf } from "../shared/one-line";
 import { testPassed, testView } from "./connection-state";
+import { useVaultSettings } from "./settings-store";
+import type { Settings } from "../shared/settings";
+import { LearnMore, Prose, StatusPill } from "./visuals";
 
 const TEST_KEY = ["agentbox", "connection-test"];
 
-/** Runs the server's connection test; the last result is shared between screens. */
+/**
+ * Runs the server's connection test; the last result is shared between screens, with the settings it ran with
+ * (`ranWith`). `settings` are the saved settings it is judged against (`connectionState`, `testView`).
+ */
 export function useConnectionTest() {
   const queryClient = useQueryClient();
   const invoke = useRpc(testConnectionRpc);
+  const settings = useVaultSettings();
+  const values = settings.status === "ready" ? ((settings.values as Settings | undefined) ?? null) : null;
+  // The saved settings as of the last render, for a test the plugin could not answer; an answer names them itself.
+  const latest = useRef(values);
+  useEffect(() => {
+    latest.current = values;
+  }, [values]);
   const [running, setRunning] = useState(false);
   const last = useQuery<ConnectionTestResult | null>({
     queryKey: TEST_KEY,
@@ -34,6 +48,7 @@ export function useConnectionTest() {
         ok: false,
         ranAt: new Date().toISOString(),
         steps: [{ id: "run", label: "Test", status: "failed", detail: messageOf(error) }],
+        ranWith: { ...latest.current },
       };
       queryClient.setQueryData(TEST_KEY, failed);
       return failed;
@@ -42,16 +57,17 @@ export function useConnectionTest() {
     }
   }, [invoke, queryClient]);
 
-  return { run, running, result: last.data ?? null };
+  return { run, running, result: last.data ?? null, settings: values };
 }
 
 /**
  * The test as rows for the caller's card: the Test button, then one line per step of the last run (`testView`, from
- * the same last test as the page's status pill). Returned as a list, so the card draws its dividers between them.
+ * the same last test as the page's status pill), each with its pill; a failed step's raw message stands behind
+ * Details under it. Returned as a list, so the card draws its dividers between them.
  */
-export function connectionTestRows(test: ReturnType<typeof useConnectionTest>, unsaved = false) {
-  const { result, running, run } = test;
-  const view = testView(result, running, unsaved);
+export function connectionTestRows(test: ReturnType<typeof useConnectionTest>, theme: PluginTheme, unsaved = false) {
+  const { result, settings, running, run } = test;
+  const view = testView(result, settings, running, unsaved);
   return [
     <SettingsAction
       key="test"
@@ -61,6 +77,17 @@ export function connectionTestRows(test: ReturnType<typeof useConnectionTest>, u
       disabled={running || unsaved}
       onPress={() => void run()}
     />,
-    ...view.steps.map((step) => <SettingsRow key={step.key} label={step.label} hint={step.hint} error={step.error} />),
+    ...view.steps.flatMap((step) => [
+      <SettingsRow key={step.key} label={step.label} hint={step.hint}>
+        <StatusPill tone={step.tone} label={step.pill} theme={theme} />
+      </SettingsRow>,
+      ...(step.detail === null
+        ? []
+        : [
+            <LearnMore key={`${step.key}-details`} theme={theme}>
+              <Prose lines={[step.detail]} theme={theme} />
+            </LearnMore>,
+          ]),
+    ]),
   ];
 }

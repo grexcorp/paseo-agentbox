@@ -449,9 +449,9 @@ test("an error field of an answer takes only a LogText: a string fails the typec
   // @ts-expect-error the proxy CA's error is a LogText, not a string.
   handle(proxyCaRpc, () => ({ ...ca, error: plain }));
   const step = { id: "proxy", label: "Proxy", status: "failed" as const };
-  handle(testConnectionRpc, () => ({ ok: false, steps: [{ ...step, detail: made }], ranAt: "now" }));
+  handle(testConnectionRpc, () => ({ ok: false, steps: [{ ...step, detail: made }], ranAt: "now", ranWith: {} }));
   // @ts-expect-error a test step's detail is a LogText, not a string.
-  handle(testConnectionRpc, () => ({ ok: false, steps: [{ ...step, detail: plain }], ranAt: "now" }));
+  handle(testConnectionRpc, () => ({ ok: false, steps: [{ ...step, detail: plain }], ranAt: "now", ranWith: {} }));
   // The app parses the answer into the same text, as a string.
   const read: string | null = proxyCaRpc.output.parse({ ...ca, error: made }).error;
   assert.equal(read, plain);

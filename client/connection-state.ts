@@ -1,5 +1,6 @@
 import { bundleGroups } from "../shared/assignment";
-import type { CatalogFailure, CatalogResult, ConnectionTestResult } from "../shared/rpc";
+import type { CatalogResult, ConnectionTestResult } from "../shared/rpc";
+import type { Settings } from "../shared/settings";
 import { clock } from "./clock";
 import { count } from "./count";
 import type { Tone } from "./colors";
@@ -21,13 +22,17 @@ export interface ConnectionState {
   tone: Tone;
   pill: PillWord;
   detail: string | null;
+  /** The setup is not complete: the Agent Vault page shows only its steps, in order (F20). */
+  steps: boolean;
+  /** The services could not be read with a complete setup, or the plugin not asked: the page offers Try Again (F19). */
+  retry: boolean;
 }
 
 /**
  * A failed read of the service list as one plain sentence: what does not work and what to do, by its kind. The one
  * place that words it, for the Agent Vault tab and the Overview alike (through `connectionState`).
  */
-export function catalogTrouble(failure: CatalogFailure): string {
+export function catalogTrouble(failure: NonNullable<CatalogResult["failure"]>): string {
   const status = failure.status === null ? "" : ` (${failure.status})`;
   switch (failure.kind) {
     case "unreachable":
@@ -52,14 +57,27 @@ function clockOf(iso: string): string {
 
 /**
  * The connection's state from the service list (`cat`, undefined while read), why the plugin could not be asked
- * (`failed`), and the last connection test (null before one ran). A test that failed shows its failed step on the
- * pill once the settings are set up, until a test passes again.
+ * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). A
+ * test that failed shows its failed step on the pill once the settings are set up, until a test passes again or a
+ * setting it read is changed.
  */
 export function connectionState(
   cat: CatalogResult | undefined,
   failed: string | null,
-  test: ConnectionTestResult | null,
+  last: ConnectionTestResult | null,
+  settings: Settings | null,
 ): ConnectionState {
+  const steps = failed === null && cat !== undefined && cat.configProblems.length > 0;
+  const retry = failed !== null || (!steps && !!cat?.error);
+  return { ...stateWords(cat, failed, testFor(last, settings)), steps, retry };
+}
+
+/** The connection's words and pill, as `connectionState` gives them. */
+function stateWords(
+  cat: CatalogResult | undefined,
+  failed: string | null,
+  test: ConnectionTestResult | null,
+): Omit<ConnectionState, "steps" | "retry"> {
   if (failed !== null)
     return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error", detail: null };
   if (!cat) {
@@ -84,9 +102,10 @@ export function connectionState(
     const at = test.steps.find((step) => step.status === "failed");
     return {
       label: `Test failed at ${clockOf(test.ranAt)}`,
-      hint: at === undefined ? "The connection test failed." : `${at.label}: ${at.detail ?? "failed"}`,
+      hint: at === undefined ? "The connection test failed." : `${at.label}: ${stepTrouble(at.id)}`,
       tone: "danger",
       pill: "Test failed",
+      // The failed step's own row holds its raw message.
       detail: null,
     };
   }
@@ -118,12 +137,53 @@ export function connectionState(
   };
 }
 
-/** A step of the last test as its row shows it. */
+/** A step of the last test as its row shows it: a pill of fixed words, plain words under it, the raw message apart. */
 export interface TestStepView {
   key: string;
   label: string;
+  pill: PillWord;
+  tone: Tone;
   hint: string | undefined;
-  error: string | null;
+  /** A failed step's raw message, shown only behind Details; null for any other step. */
+  detail: string | null;
+}
+
+/**
+ * Each step of the test (`TEST_STEPS` in server/connection-test.ts, and `run` when the test could not run): what it
+ * is called in a sentence, and what its failure means and asks for, in one sentence.
+ */
+const STEP_WORDS: Record<string, { name: string; failed: string }> = {
+  settings: {
+    name: "the required settings",
+    failed: "Some settings are missing or wrong. Fix them in the steps below.",
+  },
+  credentials: {
+    name: "the credential files",
+    failed: "The client ID or secret cannot be read. Store them again under Machine identity.",
+  },
+  login: {
+    name: "the login",
+    failed: "Infisical did not accept the login. Check the client ID and secret, and the Infisical URL.",
+  },
+  catalog: {
+    name: "the Agent Vault project",
+    failed: "The Agent Vault project cannot be read. Check the project ID, and that the identity is a Member of it.",
+  },
+  services: {
+    name: "the granted services",
+    failed: "No service is granted to this identity. Grant it a bundle in the Agent Vault project.",
+  },
+  proxy: { name: "the proxy", failed: "The proxy does not answer as an Agent Vault proxy. Check the proxy URL." },
+  session: {
+    name: "the test session",
+    failed: "No test session could be fetched. Check the bundles granted to the identity.",
+  },
+  run: { name: "the test", failed: "The test could not run. Test again in a moment." },
+};
+
+/** What a failed step means and asks for, in one sentence. */
+export function stepTrouble(id: string): string {
+  return STEP_WORDS[id]?.failed ?? "This step failed.";
 }
 
 /** The test's rows: the Test button's hint, and one row per step of the last run while none runs. */
@@ -134,8 +194,14 @@ export interface TestView {
 
 const ABOUT = "One login and a test session that is revoked right away";
 
-/** The test as its rows show it, from the same last test `connectionState` takes. */
-export function testView(test: ConnectionTestResult | null, running: boolean, unsaved: boolean): TestView {
+/** The test as its rows show it, from the same last test and settings `connectionState` takes. */
+export function testView(
+  last: ConnectionTestResult | null,
+  settings: Settings | null,
+  running: boolean,
+  unsaved: boolean,
+): TestView {
+  const test = testFor(last, settings);
   const hint = unsaved
     ? "Save or discard your changes first; the test checks the saved settings"
     : running
@@ -143,17 +209,49 @@ export function testView(test: ConnectionTestResult | null, running: boolean, un
       : test
         ? `${test.ok ? "Passed" : "Failed"} at ${clockOf(test.ranAt)}. ${ABOUT}.`
         : ABOUT;
+  const failed = test?.steps.find((step) => step.status === "failed");
+  const notChecked =
+    failed === undefined
+      ? "Not checked."
+      : `Not checked because ${STEP_WORDS[failed.id]?.name ?? failed.label} failed first.`;
   const steps =
     test && !running
-      ? test.steps.map((step): TestStepView => ({
-          key: `step-${step.id}`,
-          label: `${step.status === "ok" ? "✓" : step.status === "failed" ? "✗" : "-"}  ${step.label}`,
-          hint:
-            step.status === "skipped" ? "Not checked" : step.status === "ok" ? (step.detail ?? undefined) : undefined,
-          error: step.status === "failed" ? step.detail : null,
-        }))
+      ? test.steps.map((step): TestStepView => {
+          const key = `step-${step.id}`;
+          if (step.status === "ok")
+            return {
+              key,
+              label: step.label,
+              pill: "OK",
+              tone: "success",
+              hint: step.detail ?? undefined,
+              detail: null,
+            };
+          if (step.status === "failed")
+            return {
+              key,
+              label: step.label,
+              pill: "Failed",
+              tone: "danger",
+              hint: stepTrouble(step.id),
+              detail: step.detail,
+            };
+          return { key, label: step.label, pill: "Not checked", tone: "muted", hint: notChecked, detail: null };
+        })
       : [];
   return { hint, steps };
+}
+
+/**
+ * The last test as it holds for `settings`, the settings saved now: null once a setting the test reads has changed
+ * since it ran, so a saved correction drops the old failure from the pill and the rows (B112).
+ */
+export function testFor(last: ConnectionTestResult | null, settings: Settings | null): ConnectionTestResult | null {
+  if (last === null || settings === null) return null;
+  const same = Object.entries(last.ranWith).every(
+    ([name, value]) => JSON.stringify(settings[name as keyof Settings]) === JSON.stringify(value),
+  );
+  return same ? last : null;
 }
 
 /** Whether the last test passed: then the service list is read again. */

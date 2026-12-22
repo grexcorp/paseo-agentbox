@@ -126,6 +126,11 @@ export const connectionTestResultSchema = z.object({
   ok: z.boolean(),
   steps: z.array(testStepSchema),
   ranAt: z.string(),
+  /**
+   * The settings the test read, by name (`testedSettings` in shared/settings.ts): its result holds only while they are
+   * the saved settings (`connectionState` in client/connection-state.ts).
+   */
+  ranWith: z.record(z.string(), z.unknown()),
 });
 export type ConnectionTestResult = z.output<typeof connectionTestResultSchema>;
 /** The result as the daemon answers it: each step's detail a `LogText`. */
