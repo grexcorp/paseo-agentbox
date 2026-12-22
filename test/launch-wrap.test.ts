@@ -652,7 +652,11 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   const paseo = join(root, "paseo");
   const homes = join(root, "box-homes");
   for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
-  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo };
+  // The stand-in Podman refuses the image check, so the creation fails before anything of the box is made.
+  const run = join(root, "run");
+  mkdirSync(run);
+  writeFileSync(join(run, "podman-fail"), "image\n");
+  const env = { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo, XDG_RUNTIME_DIR: run };
   const { data, logs, advance, netGuardPaths } = builtIn(t, { env });
   const file = join(data, NEUTRAL_START_FILE);
   await until(() => existsSync(file), "the neutral start file is written");
@@ -682,8 +686,8 @@ test("LW3: in box mode the plugin at its start writes the neutral start file wit
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
   const created = () => logs.filter((l) => l.startsWith("box action: new none")).length;
   await until(() => created() === 1, "the neutral box's creation ends");
-  // The creation here fails (the stand-in Podman has no box image): the box stays missing, so the next upkeep tick
-  // creates it again, as it would after a *Delete* in the Boxes tab.
+  // The creation here fails: the box stays missing, so the next upkeep tick creates it again, as it would after a
+  // *Delete* in the Boxes tab.
   assert.ok(!existsSync(join(data, "boxes", "none", "box.json")), logs.join(" | "));
   advance(60_000);
   await until(() => created() === 2, `the neutral box is created again: ${logs.join(" | ")}`);
