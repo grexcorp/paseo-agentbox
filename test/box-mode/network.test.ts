@@ -26,6 +26,11 @@ const NAME = `b105-${process.pid}`;
 const CONNECT_MS = 3_000;
 /** An address outside, which a box reaches today: the boxes' way to Infisical, Git and the providers. */
 const OUTSIDE = { host: "github.com", port: 443 };
+/**
+ * The address rootless Podman has pasta map to the host by default (`--map-guest-addr`), which `host.containers.internal`
+ * names in the box's /etc/hosts: tried by itself too, so taking only the name away would not pass.
+ */
+const PODMAN_HOST_ADDRESS = "169.254.1.2";
 
 let d: BoxDaemon | undefined;
 
@@ -184,7 +189,7 @@ async function makeBox(daemon: BoxDaemon): Promise<void> {
   assert.equal(run.status, 0, `podman run over the socket: ${run.stderr}`);
 }
 
-test("B105 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses and host.containers.internal, nor its Unix sockets, and still reaches the outside", async () => {
+test("B105 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses, host.containers.internal and its address, nor its Unix sockets, and still reaches the outside", async () => {
   assert.ok(d);
   await makeBox(d);
   const pids = daemonPids(d.home);
@@ -208,10 +213,12 @@ test("B105 box mode: a built-in box reaches none of the daemon's listeners, TCP 
   const onHost: Target[] = ["127.0.0.1", ...addresses].map((host) => ({ host, port: d!.port }));
   for (const t of tryOnHost(onHost)) assert.equal(t.outcome, "connected", `from the host: ${JSON.stringify(t)}`);
 
-  const tcp: Target[] = ["127.0.0.1", "localhost", "host.containers.internal", ...addresses].map((host) => ({
-    host,
-    port: d!.port,
-  }));
+  const tcp: Target[] = ["127.0.0.1", "localhost", "host.containers.internal", PODMAN_HOST_ADDRESS, ...addresses].map(
+    (host) => ({
+      host,
+      port: d!.port,
+    }),
+  );
   const sockets = [...new Set([...daemonUnixSockets(pids), d.socket, ...boxModeSockets()])];
   const unix: Target[] = sockets.map((path) => ({ path }));
   const fromBox = [...tryFromBox(tcp, true), ...tryFromBox(unix)];
