@@ -1740,9 +1740,9 @@ function nodeCheck(screen: string): void {
       t.attributes.get("numberOfLines"),
       t.attributes.get("size"),
       t.attributes.get("line"),
-      objectOf(t.values.get("style")).get("fontWeight"),
+      t.attributes.get("weight"),
     ]),
-    [["1", '"base"', undefined, 'node.kind === "service" ? "400" : "600"']],
+    [["1", '"base"', undefined, 'node.kind === "service" ? "normal" : "semibold"']],
   );
 }
 
