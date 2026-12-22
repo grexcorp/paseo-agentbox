@@ -23,7 +23,14 @@ import {
   BUILT_IN_RENEW_TIMEOUT_MS,
 } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
-import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
+import {
+  CREATE_IMAGE_FAILED,
+  CREATE_MISSING,
+  CREATE_PASTA_TOO_OLD,
+  CREATING_FILE,
+  JOB_FILE,
+  SESSIONS_FOLDER,
+} from "../server/box-lock";
 import { holderOf } from "../server/lock-reader.mjs";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { ATTACHMENT_FOLDER_MODE, ATTACHMENT_FOLDERS, octalMode } from "../server/attachment-folders";
@@ -2167,6 +2174,25 @@ test("B33: a start without a project makes the neutral box: no project folder, i
   assert.deepEqual(volumeSources(renewRun), [home, join(w.paseoHome, "uploads"), w.ca]);
   // Only the neutral box goes without a project.
   assert.deepEqual(await w.actions.ensure("web", null, async () => w.projects), { ok: false, reason: "noProject" });
+});
+
+test("B150 B33: the neutral box's creation never starts a build after a failed one, also when that fails while the creation is under way; a project's box does", async () => {
+  const w = world();
+  w.project("web");
+  rmSync(join(w.run, "podman-images"));
+  writeFileSync(join(w.run, "podman-build"), "fail\n");
+  assert.deepEqual(w.image.build(), { ok: true });
+  await w.image.settled();
+  const builds = () => w.podmanRuns().filter((argv) => argv[0] === "build").length;
+  assert.equal(builds(), 1);
+  assert.deepEqual(await w.actions.ensure(NO_BOX, null, async () => []), { ok: true });
+  await w.actions.settled();
+  const job = w.actions.list().find((j) => j.name === NO_BOX);
+  assert.deepEqual([job?.state, job?.reason], ["failed", "build failed"]);
+  assert.equal(readFileSync(join(w.dataDir, "boxes", NO_BOX, CREATING_FILE), "utf8"), CREATE_IMAGE_FAILED);
+  assert.equal(builds(), 0);
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).reason, "build failed");
+  assert.equal(builds(), 1);
 });
 
 test("B33: the tab's New Box never makes the neutral box without a project", async () => {

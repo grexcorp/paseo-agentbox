@@ -113,6 +113,16 @@ export class OwnFiles {
     return this.listed.read;
   }
 
+  /** The next `listContainerfile` reads anew: an image build ended, whose image the helper container runs from. */
+  forgetList(): void {
+    this.listed = null;
+  }
+
+  /** Whether the files are read through a helper container of the plugin's image, so none can be read before it is built. */
+  get readInImage(): boolean {
+    return this.options.profile.kind === "boxMode";
+  }
+
   /**
    * The file `file` as read now, checked (`check`); null when the daemon names none. Outside box mode its path keeps
    * the rules (`pathProblem`) and the plugin reads it, following no link; in box mode the starter has checked the path

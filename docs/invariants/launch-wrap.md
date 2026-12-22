@@ -26,7 +26,8 @@ complete. Open Setup to see what is missing."), the log gets `<hook>: setup is n
 closes, or `the setup check` when it failed), and no
 session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
 provider of Paseo cannot take a launch wrap, while a provider behind a wrap gets Paseo's agent tools, and while Podman
-is missing, not rootless or older than 4.2.0, or the image is missing and cannot be built.
+is missing, not rootless or older than 4.2.0, or the image is missing and cannot be built
+(an own Containerfile that cannot be used; in box mode, where the plugin's image reads it, not before that is built, B150).
 The tab's Infisical line says it closes starts only where *Block on failure* then refuses one (a failed read of
 Infisical), never for a connection that is not set up. Every hook's session is held to the hook's own bound, after the
 setup check too. While the only line that closes is a provider still loading in Paseo's snapshot with the agent tools
@@ -76,7 +77,8 @@ Only the neutral box is held back (B150): while the last image build failed and 
 a project and no upkeep tick creates `none`, so none of them builds again. Such a start throws the sentence that says the
 build failed and where to build the image (`BUILT_IN_REFUSED.imageFailed`), and the box's creation mark says it for the
 starters of the neutral start file (OS7). The image line's button, a project's box or a new start of the plugin builds
-again; once the image is there, the next start or tick creates `none`.
+again; once the image is there, the next start or tick creates `none`. A creation of `none` under way joins a running
+build, and starts none of its own when that build has failed by then.
 In box mode the plugin at its start prepares such a start without a project (creating `none` when it is missing) and
 writes its wrap as the neutral start file (`NEUTRAL_START_FILE`, mode 0600), which box mode's guard runs for every
 start without a hook (invariant BM12); it does so again at each upkeep tick while `none` is missing (no record, or its

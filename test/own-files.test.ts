@@ -10,6 +10,7 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  rmSync,
 } from "node:fs";
 import { join } from "node:path";
 import { BoxActions } from "../server/box-actions";
@@ -527,6 +528,27 @@ test("B29 B76 box mode: a helper container reads each rules file as the host use
   );
   assert.deepEqual(boxRuns(after), []);
   assert.equal(readFileSync(join(folder, RULES_COPY_FILES.claudeSettings), "utf8"), CLAUDE);
+});
+
+test("B150 B76 box mode: on a host without the plugin's image, which reads the own Containerfile, the image counts as buildable and Create Box builds both images, then makes the box from the own one", async () => {
+  const w = world({ containerfile: OWN }, true);
+  w.project("web");
+  rmSync(join(w.run, "podman-images"));
+  // The box list asks for the image now and finds none; a build that ends has it read again.
+  assert.equal(await w.image.listImage(), null);
+  assert.equal(await w.image.buildable(), true);
+  const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([made.state, made.reason], ["done", null], w.logs.join("\n"));
+  const runs = w.podmanRuns();
+  assert.deepEqual(
+    runs.filter((r) => r[0] === "build").map((r) => r.find((a) => a.startsWith("--tag="))),
+    [`--tag=${BOX_IMAGE}`, `--tag=${ownImageName(OWN)}`],
+  );
+  assert.equal(boxRuns(runs)[0]!.at(-1), ownImageName(OWN));
+  assert.equal(await w.image.listImage(), ownImageName(OWN));
+  // With the plugin's image there, an own Containerfile that cannot be used is not buildable.
+  const broken = world({ containerfile: "FROM scratch\n" }, true);
+  assert.equal(await broken.image.buildable(), false);
 });
 
 test("B28 B76 box mode: the own Containerfile is read through the helper container, for the list at most every 30 seconds", async () => {

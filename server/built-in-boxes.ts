@@ -129,7 +129,7 @@ export interface BuiltInBoxesOptions {
    * The image line's build, which *Set Up Again* runs first or joins, and *Create Box* when the image is not there yet;
    * and the image a new box starts from.
    */
-  image: Pick<BoxImage, "fresh" | "target">;
+  image: Pick<BoxImage, "fresh" | "job" | "target">;
   /** The daemon's environment, for its user's home and Paseo's. */
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile: box mode with its folders, and the boxes' settings. */
@@ -248,6 +248,14 @@ const BUILD_FAILURES: Record<ImageJobFailure, RunFailure> = {
   [OWN_CONTAINERFILE_INVALID]: "ownContainerfile",
   [OWN_BUILD_FAILED]: "ownBuildFailed",
 };
+
+/** An image build that did not end done, as an action's outcome. */
+const buildFailed = (failure: ImageJobFailure): Failed => ({
+  kind: "failed",
+  failure: BUILD_FAILURES[failure],
+  reason: logLine`image build: ${outside(failure)}`,
+  build: true,
+});
 
 export class BuiltInBoxes {
   /**
@@ -628,7 +636,7 @@ export class BuiltInBoxes {
     // The image before anything of the box is made, built when it is not there (B150): a build that fails leaves
     // nothing of the box. The build has a limit of its own: the creation's steps after it get what was left of the
     // job's time when it began.
-    const chosen = await this.newImage(left);
+    const chosen = await this.newImage(name, left);
     if ("kind" in chosen) return chosen;
     if (chosen.left === null) return this.makeBox(name, project, ownedByDaemon, own, seccomp, chosen.image, left);
     const rest = this.options.command.deadline(chosen.left);
@@ -972,20 +980,25 @@ export class BuiltInBoxes {
    * The image a new box starts from: this plugin version's, or with an own Containerfile the own image of its text now
    * (`BoxImage.target`). When it is not there yet it is built first, as *Set Up Again* builds it (`BoxImage.fresh`, a
    * build under way joined, B150): with an own Containerfile both images, also when only the own one is missing. When
-   * it is there, nothing is built. The build runs within its own limit, not the job's. Ends with the image and, after a build, the ms
-   * that were left of the job's time when it began (else null); or how the job ends.
+   * it is there, nothing is built. The neutral box joins a build but starts none after a failed one (`Boxes.neutralHeld`
+   * says when one does); decided here, right before the build would start, as one under way may fail meanwhile. The
+   * build runs within its own limit, not the job's. Ends with the image and, after a build, the ms that were left of the
+   * job's time when it began (else null); or how the job ends.
    */
-  private async newImage(left: Deadline): Promise<{ image: string; left: number | null } | BoxOutcome> {
-    const target = await this.options.image.target(false, left);
-    if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
+  private async newImage(name: string, left: Deadline): Promise<{ image: string; left: number | null } | BoxOutcome> {
+    // The plugin's image first: in box mode the own Containerfile is read in a container of it.
     const plugin = await this.imageThere(podmanImageExistsArgv(), left);
     if (typeof plugin !== "boolean") return plugin;
-    if (plugin && target.own === null) return { image: target.image, left: null };
     if (plugin) {
+      const target = await this.options.image.target(false, left);
+      if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
+      if (target.own === null) return { image: target.image, left: null };
       const own = await this.imageThere(podmanImageExistsArgv(target.image), left);
       if (typeof own !== "boolean") return own;
       if (own) return { image: target.image, left: null };
     }
+    const last = this.options.image.job();
+    if (name === NO_BOX && last?.state === "failed" && last.reason !== null) return buildFailed(last.reason);
     const ms = left.left();
     const during = this.options.command.deadline(IMAGE_BUILD_TIMEOUT_MS);
     try {
@@ -1011,13 +1024,7 @@ export class BuiltInBoxes {
     const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
       resolve: { ok: false, failure: "timed out" } as const,
     });
-    if (built.ok) return built.image;
-    return {
-      kind: "failed",
-      failure: BUILD_FAILURES[built.failure],
-      reason: logLine`image build: ${outside(built.failure)}`,
-      build: true,
-    };
+    return built.ok ? built.image : buildFailed(built.failure);
   }
 
   /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */

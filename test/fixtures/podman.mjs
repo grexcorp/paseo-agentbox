@@ -24,7 +24,8 @@
 // except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
 // nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
-// the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints.
+// the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
+// when its image is no line of podman-images.
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
 import { spawn, spawnSync } from "node:child_process";
@@ -96,8 +97,12 @@ if (args[0] === "ps") {
 } else if (args[0] === "run" && args.includes("--rm") && !(read("podman-fail") ?? "").split("\n").includes("run")) {
   const image = args.findIndex((a, i) => i > 0 && !a.startsWith("--"));
   const env = { PATH: "/usr/local/bin:/usr/bin:/bin" };
-  const ran = spawnSync(option("entrypoint"), args.slice(image + 1), { stdio: ["ignore", "inherit", "ignore"], env });
-  process.exitCode = ran.status ?? 1;
+  // `--pull=never`: without its image Podman runs nothing.
+  if (!(read("podman-images") ?? "").split("\n").includes(args[image])) process.exitCode = 125;
+  else {
+    const ran = spawnSync(option("entrypoint"), args.slice(image + 1), { stdio: ["ignore", "inherit", "ignore"], env });
+    process.exitCode = ran.status ?? 1;
+  }
 } else {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);

@@ -695,6 +695,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B150: Create Box without the image builds it first, as Set Up Again does, then makes the box; with the image there
   no build runs" (`test/built-in-boxes.test.ts`)
+- "B150 B76 box mode: on a host without the plugin's image, which reads the own Containerfile, the image counts as
+  buildable and Create Box builds both images, then makes the box from the own one" (`test/own-files.test.ts`)
+- "B150 B33: the neutral box's creation never starts a build after a failed one, also when that fails while the creation
+  is under way; a project's box does" (`test/built-in-boxes.test.ts`)
 - "B150: a build that fails ends Create Box failed with the build's reason, and nothing of the box is made"
   (`test/built-in-boxes.test.ts`)
 - "B150: a build that outlasts its own limit ends Create Box as timed out, and no step starts after it"
