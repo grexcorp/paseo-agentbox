@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { containerName } from "../server/podman-boxes";
 import { BOX_ACTION_TIMEOUT_MS } from "../server/box-actions";
-import { CREATE_MISSING, CREATING_FILE, creationMark } from "../server/box-lock";
+import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, creationMark } from "../server/box-lock";
 import { holderOf, holds } from "../server/lock-reader.mjs";
 import { LOCK_READER_SOURCE } from "../server/lock-reader-source";
 import {
@@ -655,6 +655,17 @@ test("OS7: a creation that fails while starters wait refuses both: the one sente
   }
   assert.deepEqual(b.runs(), []);
   assert.deepEqual(sessions(b), []);
+});
+
+test("B105: a creation that pasta refused as too old refuses the start with the sentence naming pasta and its least release", async () => {
+  const b = box();
+  creating(b, CREATE_PASTA_TOO_OLD);
+  const out = run(b, argv(b, ["true"]));
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.pasta}\n`);
+  assert.match(OWN_STARTER_SENTENCES.pasta, /pasta \(the package passt\).*after 9 April 2025/);
+  assert.equal(await creationMark(b.state), "missing", "the next start creates the box again");
+  assert.deepEqual(b.runs(), []);
 });
 
 test("OS7: a creation that failed before, or whose job is gone or its pid used again, refuses the start at once; the plugin reads each such mark as missing", async () => {

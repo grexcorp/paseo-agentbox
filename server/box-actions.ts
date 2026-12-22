@@ -4,6 +4,7 @@ import {
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   OWN_RULES_INVALID,
+  PASTA_TOO_OLD,
   boxActionArgv,
   STOPPED_WITH_PLUGIN,
   type BoxAction,
@@ -173,7 +174,11 @@ export class BoxActions {
         ? marked.then(async (unmarked) => {
             if (unmarked !== null) return unmarked;
             const result = await act();
-            await endCreating(stateFolder(plan.name), result.ok && result.code === 0);
+            await endCreating(
+              stateFolder(plan.name),
+              result.ok && result.code === 0,
+              !result.ok && result.kind === "pastaTooOld",
+            );
             return result;
           })
         : act();
@@ -251,6 +256,7 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
   ownBuildFailed: OWN_BUILD_FAILED,
   ownRules: OWN_RULES_INVALID,
+  pastaTooOld: PASTA_TOO_OLD,
   cannotStart: "could not start",
   refused: "could not start",
   timeout: "timed out",

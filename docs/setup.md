@@ -148,8 +148,9 @@ untested.
 It needs Podman 4.2.0 or later: the image build passes `--pull=newer`, which `podman build` takes from that
 version on; an older Podman refuses it and every build fails.
 It needs pasta (the package `passt`) of a release after 9 April 2025: a built-in box always runs on pasta with
-`--map-guest-addr none` (invariant BM36), which older releases refuse ("Invalid address to remap to host: none"), so
-every box start fails with Podman's error; the setup checklist does not check pasta.
+`--map-guest-addr none` (invariant BM36), which older releases refuse. Then *Create Box* and *Set Up Again* fail
+with the reason "pasta too old" and the release it needs, and a start that waits for its box says the same in one
+sentence; the setup checklist does not check pasta.
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
   `paseo-agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other

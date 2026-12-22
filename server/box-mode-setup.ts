@@ -160,9 +160,9 @@ export const NET_GUARD_PATHS = Object.freeze({
 });
 
 /**
- * Whether the guard's rules (the text of `NET_GUARD_PATHS.rules`) match the host user, who runs box mode's Podman and so pasta:
- * the uid the daemon's user namespace maps its 0 to (`/proc/self/uid_map`'s text). Every `meta skuid` must name it,
- * and there must be one; outside a user namespace (0 mapped to 0) no host user is known. Pure.
+ * Whether the guard's rules (the text of `NET_GUARD_PATHS.rules`) match the host user, who runs box mode's Podman and
+ * so pasta: the uid the daemon's user namespace maps its 0 to (`/proc/self/uid_map`'s text). Every `meta skuid` must
+ * name it, and there must be one; outside a user namespace (0 mapped to 0) no host user is known. Pure.
  */
 export function netGuardCovers(rules: string, uidMap: string): boolean {
   const hostUid = /^\s*0\s+(\d+)\s+\d+\s*$/m.exec(uidMap)?.[1];

@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
-import { CREATE_MISSING, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
+import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
 import { holderOf } from "../server/lock-reader.mjs";
 import { BOX_IMAGE, BoxImage } from "../server/box-image";
 import { ATTACHMENT_FOLDER_MODE, ATTACHMENT_FOLDERS, octalMode } from "../server/attachment-folders";
@@ -31,7 +31,7 @@ import { createPlugin } from "../server/plugin";
 import { BOX_OPTIONS, CA_COPY_FILE, COPY_SCRIPT, containerName, GIT_IDENTITY_SCRIPT } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
-import { NO_BOX } from "../shared/box-actions";
+import { NO_BOX, PASTA_TOO_OLD } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
@@ -704,6 +704,26 @@ test("B29: a Podman step that fails ends the job refused, never with Podman's ou
     w.podmanRuns().map((argv) => argv[0]),
     ["image", "unshare", "run"],
   );
+});
+
+test("B105: a box run that pasta refuses as too old ends the job failed with the fixed reason naming pasta and its least release, and the creation mark says so to the starters", async () => {
+  const w = world();
+  w.project("web");
+  writeFileSync(join(w.run, "podman-pasta"), "");
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["failed", PASTA_TOO_OLD]);
+  assert.match(PASTA_TOO_OLD, /pasta.*after 9 April 2025/);
+  assert.equal(readFileSync(join(w.dataDir, "boxes", "web", CREATING_FILE), "utf8"), CREATE_PASTA_TOO_OLD);
+  assert.ok(
+    w.logs.some((l) => l.includes("pasta") && l.includes("too old")),
+    w.logs.join("\n"),
+  );
+  // Set Up Again meets the same pasta.
+  rmSync(join(w.run, "podman-pasta"));
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-pasta"), "");
+  const again = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([again.state, again.reason], ["failed", PASTA_TOO_OLD]);
 });
 
 test("B29: through the plugin, Create Box makes the box for the project Paseo lists under that id", async () => {

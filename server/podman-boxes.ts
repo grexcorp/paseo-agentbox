@@ -123,6 +123,18 @@ export const BOX_USER_IN_NAMESPACE = "1001:1001";
  */
 export const BOX_NETWORK = "--network=pasta:--map-guest-addr,none,--map-host-loopback,none";
 
+/**
+ * Whether Podman's error output of a box's `run` says its pasta refused `BOX_NETWORK` as too old: pasta before the
+ * release after 9 April 2025 says "Invalid address to remap to host: none", an older one does not know the option at
+ * all. Only searched, never passed on. Pure.
+ */
+export function pastaTooOld(stderr: string): boolean {
+  return (
+    /\bpasta\b/.test(stderr) &&
+    /Invalid address to remap to host: none|unrecognized option '--map-(?:guest-addr|host-loopback)'/.test(stderr)
+  );
+}
+
 /** The fixed options of every built-in box; nothing from a setting or a name. */
 export const BOX_OPTIONS = Object.freeze([
   "--init",

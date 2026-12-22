@@ -45,6 +45,7 @@ import {
   podmanRightsArgv,
   podmanRmArgv,
   podmanRunArgv,
+  pastaTooOld,
   type PodmanArgv,
   type ReadOnlyMount,
 } from "./podman-boxes";
@@ -531,7 +532,7 @@ export class BuiltInBoxes {
     // The rights step is due from before the box runs, so a creation cut off after `run` leaves it to Set Up Again.
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
-    const run = await this.step(
+    const run = await this.runStep(
       podmanRunArgv({
         name,
         project,
@@ -664,7 +665,7 @@ export class BuiltInBoxes {
     if (rm !== null) return rm;
     const paseo = await this.paseoMounts();
     const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
-    const run = await this.step(
+    const run = await this.runStep(
       podmanRunArgv({
         name,
         project,
@@ -801,6 +802,21 @@ export class BuiltInBoxes {
     const result = await this.options.command.podman(argv, { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) });
     if (!result.ok) return result;
     return result.code === 0 ? null : refused();
+  }
+
+  /**
+   * The box's own `podman run` as a step: its error output is searched for pasta too old for the box's network
+   * (`pastaTooOld`, B105), which ends the job with its fixed reason; never passed on.
+   */
+  private async runStep(argv: PodmanArgv, left: Deadline): Promise<RunResult | null> {
+    if (left.passed) return { ok: false, kind: "timeout", reason: logLine`timeout after ${outside(left.ms)} ms` };
+    const limits = { ...STEP_LIMITS, stderr: true, timeoutMs: left.limit(left.ms) };
+    const result = await this.options.command.podman(argv, limits);
+    if (!result.ok) return result;
+    if (result.code === 0) return null;
+    if (pastaTooOld(result.stderr))
+      return { ok: false, kind: "pastaTooOld", reason: logLine`pasta is too old for the box's network` };
+    return refused();
   }
 
   /** The box's record, or null when there is none or it is not one. */

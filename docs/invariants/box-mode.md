@@ -821,7 +821,8 @@ interface that is down), the box's gateway or its name servers connects, nor one
 on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
 outside, and the host user's own `paseo` still reaches the daemon. docs/security.md, "Box mode: the boundary between
 daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
-where the setup checklist reads them, and refuses without root.
+where the setup checklist reads them, and refuses without root. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
+the fixed reason naming pasta and its least release, and the start waiting for the box with the same in one sentence.
 
 **Test:**
 
@@ -838,3 +839,7 @@ where the setup checklist reads them, and refuses without root.
   real daemon from the guard's folder and rules" in `test/box-mode/plugin.test.ts`
 - "B105: setup on ends with the one root step left, the network guard, while its unit is not active" in
   `test/box-mode-setup.test.ts`
+- "B105: a box run that pasta refuses as too old ends the job failed with the fixed reason naming pasta and its least
+  release, and the creation mark says so to the starters" in `test/built-in-boxes.test.ts`; "B105: a creation that
+  pasta refused as too old refuses the start with the sentence naming pasta and its least release" in
+  `test/own-starter.test.ts`
