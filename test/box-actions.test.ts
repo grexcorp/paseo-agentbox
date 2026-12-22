@@ -148,7 +148,7 @@ test("B11: examples", () => {
     inherited({ name: "web-shop" }, { action: "rm" }),
     JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}'),
   ]) {
-    assert.ok(argv(input)?.includes("--data") !== true, JSON.stringify(input));
+    assert.ok(argv(input)?.[2] !== true, JSON.stringify(input));
   }
   // An own key named __proto__ is a key beyond the three, too.
   assert.equal(argv(JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}')), null);
@@ -156,6 +156,7 @@ test("B11: examples", () => {
   assert.deepEqual(argv(Object.assign(Object.create(null), { action: "stop", name: "web-shop" })), [
     "stop",
     "web-shop",
+    false,
   ]);
   // A proxy that throws wherever it is looked at is refused, not a throw: a revoked one, one whose
   // prototype cannot be read, one whose keys cannot be listed.
@@ -486,7 +487,7 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
 test("B20: a flood of actions for new names keeps at most 50 finished jobs", async () => {
   const { command, actions } = heldJobs();
   for (let i = 0; i < 2000; i++) {
-    assert.deepEqual(actions.start({ action: "stop", name: `b${i}` }), { ok: true });
+    assert.deepEqual(actions.start({ action: "start", name: `b${i}` }), { ok: true });
     command.held.at(-1)!({ ok: true, code: 1, stdout: "", stderr: "" });
     await tick();
   }

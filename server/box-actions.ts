@@ -235,7 +235,7 @@ export class BoxActions {
   }
 }
 
-/** The actions that take the box alone (spec S5): a session in the box makes them answer "is in use". */
+/** The actions that take the box alone (spec S5): a session in the box makes them end `inUse`. */
 const ALONE: ReadonlySet<BoxAction> = new Set<BoxAction>(["renew", "stop", "rm"]);
 
 const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);

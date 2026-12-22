@@ -5,7 +5,7 @@ Code: `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `serv
 The box overview and the box actions run Podman, the built-in way (B27), through one runner, `BoxCommand` in
 `server/box-command.ts`. Property tests of the box list and the
 join in `test/boxes.test.ts`; the list and the `agentbox.boxes` RPC in `test/box-source.test.ts`, against the
-Podman stand-in `test/fixtures/podman.mjs`; the argv builder, the actions, their jobs and the
+Podman stand-in `test/fixtures/podman.mjs`; the plan builder, the actions, their jobs and the
 `agentbox.boxes.action` RPC in `test/box-actions.test.ts`, against the same stand-in, which
 behaves by the container name it gets; what the *Boxes* tab shows and may send (`client/boxes-view.ts`) in
 `test/boxes.view.test.ts`; a box's one state, its dot and word for the Boxes and Connections tabs
@@ -13,16 +13,18 @@ behaves by the container name it gets; what the *Boxes* tab shows and may send (
 
 ### B1
 
-Reading any output never throws; output that is not JSON or not an array gives no list; of an array, every kept entry
-matches the schema (keys beyond it dropped), an entry is kept exactly when it is valid and no other valid entry has its
-name, at most the first 1000 are kept, and kept plus skipped is the number of entries.
+Reading Podman's list output (`boxListFromPodman`, B27's form) never throws; output that is not JSON or not an array
+gives no list; of an array, every kept entry matches the schema (Podman's other keys dropped), a container is kept
+exactly when it is a built-in box (B27) whose entry is valid and no other valid container has its name, at most the
+first 1000 are kept, and kept plus skipped is the number of containers. The list stays a typed object from Podman's
+JSON to the boxes answer: nothing writes it back to text in between.
 
 **Test:**
 
-- "B1: parsing never throws, keeps exactly the valid entries and counts the rest as skipped"
+- "B1: reading never throws, keeps exactly the built-in boxes and counts the rest as skipped"
 - "B1: arbitrary output never throws; a list keeps only boxes and accounts for every entry"
 - "B1: at most 1000 boxes are kept, the first ones; the rest count as skipped"
-- "B1: a name two entries claim is not guessed at; extra keys are dropped"
+- "B1: a name two containers claim is not guessed at; extra keys are dropped"
 
 ### B2
 
@@ -149,17 +151,17 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 
 ### B11
 
-For any input, the argv builder (`boxActionArgv`) refuses or gives exactly `[action, name]` (`action` one of `new`,
-`renew`, `stop`, `start`, `rm`) or `["rm", name, "--data"]`, frozen, with `name` matching the box name pattern.
-Only a plain object's own properties count (an object with another prototype is refused, so an inherited `data` never
-adds `--data`); an input with any other key, `__proto__` too, is
+For any input, the plan builder (`boxActionPlan`) refuses or gives the request's own `action` (one of `new`, `renew`,
+`stop`, `start`, `rm`) and `name` (matching the box name pattern), with `data` true only for `rm` asked with data, and
+the project only for `new`. Only a plain object's own properties count (an object with another prototype is refused,
+so an inherited `data` never sets `data`); an input with any other key, `__proto__` too, is
 refused, and so is one that throws when looked at (a revoked proxy, a proxy trap that throws).
 `rm none` is always refused, with or without `data`, and so is `data` (true) with
 any action but `rm`; any other well-formed request is accepted.
 
 **Test:**
 
-- "B11: the argv is exactly [action, name] or [rm, name, --data], or the request is refused"
+- "B11: a plan is the request's own action, name and data (data only for rm), or the request is refused"
 - "B11: rm of none is always refused, and data with any action but rm"
 - "B11: examples"
 
@@ -178,14 +180,15 @@ variables of B4. A request the builder refuses starts no program and no job.
 
 Only `server/box-command.ts` starts Podman for the box list and the actions (a program starts only in
 `server/child-run.ts`, which only it and the runner of Paseo's CLI, which starts only `paseo` (PC7), use; held by LG3's
-check of the shipped code, the one home of that rule); an action's argv is made only by `boxActionArgv` (its type
-cannot be made elsewhere without a cast, and there is none) and handed on only by the jobs; the tab
-(`client/boxes-view.ts`) calls the builder only to check its requests, and no client file touches an argv.
-No setting reaches the program or its arguments.
+check of the shipped code, the one home of that rule), and only with a Podman argv (`PodmanArgv`), which is made only in
+`server/podman-boxes.ts` (its type cannot be made elsewhere without a cast, and there is none); the list runs the fixed
+`PODMAN_LIST_ARGV`; an action's plan is made only by `boxActionPlan`; the tab (`client/boxes-view.ts`) calls the
+builder only to check its requests, and no client file touches an argv. No setting reaches the program or its
+arguments.
 
 **Test:**
 
-- "B13: one module starts Podman for the box list and the actions, with the builder's argv"
+- "B13: one module starts Podman for the box list and the actions, with Podman argvs made next to it"
   (`test/shipped.tree.test.ts`)
 
 ### B14
@@ -233,7 +236,7 @@ A job under way is killed with its process group and ends `failed` with `stopped
 
 Every request the tab can send (a row's main button, the Set Up Again and Delete dialogs behind *More*, *New
 Box*), for any box list, jobs, projects and state of the tab, is
-one `boxActionArgv` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
+one `boxActionPlan` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
 `data: true`, for *Create Box* in a project's row also `project`, the
 id of the project whose box name it is (B29); `data` comes from nothing else.
 No request removes `none`: the shared box's *More* offers no Delete, and that dialog for it does not exist.
@@ -247,7 +250,7 @@ No request removes `none`: the shared box's *More* offers no Delete, and that di
 ### B18
 
 The screen sends an action only through one function whose parameter is the view model's request type, which only
-`client/boxes-view.ts` makes, in one function that checks each request with `boxActionArgv` (no other cast to it
+`client/boxes-view.ts` makes, in one function that checks each request with `boxActionPlan` (no other cast to it
 anywhere); the action RPC is used only in `client/boxes-screen.tsx`, once.
 The screen hands on only the request a view-model object holds (a main button's, a dialog's, the name check's), and it
 has no select that could send one.
@@ -785,7 +788,7 @@ Invariant BM28 holds only with it: without a user namespace of its own, a box th
 
 In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
 `<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
-`sessions/`; while a session file names a live process the job runs no Podman step and ends as *is in use*, and the job
+`sessions/`; while a session file names a live process the job runs no Podman step and ends `inUse` (a typed outcome, never a word in its output), and the job
 file goes.
 A file names a live process only while a process with its pid and its start time runs (`holds` of
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
@@ -815,8 +818,7 @@ fails leaves a box to start, never one to create again; its rights step and hist
 makes up for. *Delete Box* without data marks the box `missing` too (the
 next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's
 folder. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
-second; one under way for another project is refused as `otherProject`, another job on the box as `busy`, and without
-the built-in way it is `unavailable`. A `new` with a project for the name `none` is refused (`invalid`).
+second; one under way for another project is refused as `otherProject`, another job on the box as `busy`. A `new` with a project for the name `none` is refused (`invalid`).
 The neutral box `none` is made only for a start without a project, never from the tab's *New Box*: no project folder
 mounted, the box home its working folder (`--workdir=/home/node`), the home given to the box's user, no rights step
 and no history link; its record keeps the project as null. *Set Up Again* makes it the same way.
@@ -827,7 +829,7 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   and no history link; Set Up Again keeps it so", "B33: the tab's New Box never makes the neutral box without a
   project", "B33: a creation marks the box with the daemon's pid and start time while it runs and leaves `missing` when
   it fails; Delete Box without data marks it missing, with data the mark goes", "B33: while another job runs on the box,
-  a start's creation is refused as busy; one by jobs without a state folder is unavailable", "B33: a start never joins
+  a start's creation is refused as busy", "B33: a start never joins
   a creation of its box name for another project folder; the tab never makes `none` for a project", "B33: Set Up Again
   of a box deleted without its data clears its missing mark; a creation that fails once its box runs leaves no mark"
   (`test/built-in-boxes.test.ts`)
@@ -848,7 +850,7 @@ shows and opens a preview only at it (B9). The port stays published on `127.0.0.
 
 - "B2 B91: a preview base is http or https and a host of letters, digits, dots and hyphens, nothing more"
 - "B2 B91: with a base set, an http preview survives only as exactly <base>:<port>/, and the loopback preview no more"
-- "B1 B91: the box list keeps an http preview only at the base it is read with, and skips the entry otherwise"
+- "B1 B91: the box list writes a built-in box's preview at the base it is read with, never at another"
   (`test/boxes.test.ts`)
 - "B91: with ... , Create Box gives the box PREVIEW_URL ... and publishes the port on 127.0.0.1 alone"
   (`test/built-in-boxes.test.ts`)

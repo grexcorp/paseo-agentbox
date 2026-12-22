@@ -1014,7 +1014,7 @@ test("B29 box mode: of PASEO_HOME a box mounts only Paseo's two attachment folde
     log: (m) => logs.push(m),
   });
   const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-  assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" });
+  assert.deepEqual(result, { kind: "done" });
   const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
   assert.ok(run);
   const sources = volumeSources(run);
@@ -1146,7 +1146,7 @@ test("B29: outside box mode a CA file of any size and bytes is mounted on its ow
   writeFileSync(bundle, Buffer.concat([Buffer.from(CA_PEM), Buffer.alloc(70 * 1024, 0xe9)]));
   const { builtIn } = builtInWith(w, bundle);
   const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-  assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" });
+  assert.deepEqual(result, { kind: "done" });
   const run = w.podmanRuns().find((argv) => argv[0] === "run");
   assert.ok(run?.includes(`--volume=${bundle}:${bundle}:ro`), JSON.stringify(run));
 });
@@ -1164,7 +1164,7 @@ test("B29 box mode: a CA file larger than 64 KiB, with other than printable ASCI
     make(file);
     const { builtIn, logs } = builtInWith(w, file);
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, label);
+    assert.deepEqual(result, { kind: "done" }, label);
     const runs = w.podmanRuns();
     assert.deepEqual(
       runs.map((argv) => argv[0]),
@@ -1190,7 +1190,7 @@ test("B29 box mode: a socket reached through a link into Paseo's home or a data 
     w.daemonEnv.CONTAINER_HOST = `unix://${join(link, "podman.sock")}`;
     const { builtIn, logs } = builtInWith(w, w.ca);
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, into);
+    assert.deepEqual(result, { kind: "done" }, into);
     assert.deepEqual(
       w.podmanRuns().map((argv) => argv[0]),
       ["image", "run"],
@@ -1242,7 +1242,7 @@ test("B29 box mode: without a folder for the CA's copy outside Paseo's home and 
       log: (m) => logs.push(m),
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, socket);
+    assert.deepEqual(result, { kind: "done" }, socket);
     const runs = w.podmanRuns();
     assert.deepEqual(
       runs.map((argv) => argv[0]),
@@ -1419,7 +1419,7 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
       log: (m) => logs.push(m),
     });
     const result = await builtIn.create("web", "prj_web", async () => w.projects, 10_000);
-    assert.deepEqual(result, { ok: true, code: 0, stdout: "", stderr: "" }, where);
+    assert.deepEqual(result, { kind: "done" }, where);
     // Neither mounted nor copied: a box could have changed it before the copy.
     const runs = w.podmanRuns();
     assert.deepEqual(

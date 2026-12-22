@@ -6,13 +6,13 @@ import {
   boxNameOf,
   boxSchemaFor,
   MAX_BOXES,
-  parseBoxList,
   PREVIEW_PORTS,
   previewAddress,
   safePreview,
   type Box,
 } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
+import { BOX_LABEL, boxListFromPodman, containerName, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
 import { linearOnLongText } from "./linear-cost";
 import { propertyOptions } from "./property";
 
@@ -287,58 +287,88 @@ test("B2 B91: with a base set, an http preview survives only as exactly <base>:<
   assert.equal(safePreview("http://127.0.0.1:47100/", tls), null);
 });
 
-test("B1 B91: the box list keeps an http preview only at the base it is read with, and skips the entry otherwise", () => {
+test("B1 B91: the box list writes a built-in box's preview at the base it is read with, never at another", () => {
   const base = previewBase("http://192.0.2.10");
   assert.ok(base);
-  const entry = (preview: string) => ({ name: "web", state: "running", imageCurrent: true, preview });
-  const at = parseBoxList(JSON.stringify([entry("http://192.0.2.10:47100")]), base);
-  assert.ok(at.ok);
-  assert.equal(at.boxes[0]?.preview, "http://192.0.2.10:47100/");
-  assert.deepEqual(parseBoxList(JSON.stringify([entry("http://127.0.0.1:47100/")]), base), {
+  const list = boxListFromPodman(JSON.stringify([container("web", { 47100: true })]), base, IMAGE);
+  assert.deepEqual(list, {
     ok: true,
-    boxes: [],
-    skipped: 1,
+    boxes: [{ name: "web", state: "running", imageCurrent: true, preview: "http://192.0.2.10:47100/" }],
+    skipped: 0,
   });
+  const loopback = boxListFromPodman(JSON.stringify([container("web", { 47100: true })]), DEFAULT_PREVIEW_BASE, IMAGE);
+  assert.ok(loopback.ok);
+  assert.equal(loopback.boxes[0]?.preview, "http://127.0.0.1:47100/");
 });
 
-// Entries labelled by construction: valid ones follow the contract, each invalid one breaks it in one
-// known way. The label, not the parser, says what must be kept.
+// Containers labelled by construction, as `podman ps --format json` prints them: valid ones are built-in boxes, each
+// invalid one breaks that in one known way. The label, not the reader, says what must be kept.
+const IMAGE = "localhost/paseo-agentbox-box:now";
 const NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const nameArb = fc.stringMatching(NAME);
-const validEntryArb = fc.record(
-  {
+
+/** A container of box `name`; `port` is its preview port label: `{ [port]: true }` a port as the plugin writes it. */
+function container(name: unknown, port: Record<number, true> | { label: unknown } | null = null, state = "running") {
+  const portLabel = port === null ? {} : { [PREVIEW_PORT_LABEL]: "label" in port ? port.label : Object.keys(port)[0] };
+  return {
+    Names: [containerName(String(name))],
+    Labels: { [BOX_LABEL]: name, other: "x", ...portLabel },
+    State: state,
+    Image: IMAGE,
+  };
+}
+
+const validContainerArb = fc
+  .record({
     name: nameArb,
     state: fc.stringMatching(/^[a-z]{1,16}$/),
-    imageCurrent: fc.boolean(),
-    preview: fc.oneof(fc.constant(null), fc.constantFrom("https://example.com/", "https://box.example.com:8443/a?b=c")),
-  },
-  { requiredKeys: ["name", "state", "imageCurrent", "preview"] },
-);
+    current: fc.boolean(),
+    // A preview port label outside PREVIEW_PORTS or not written in plain decimal gives no preview; the box stays.
+    port: fc.oneof(
+      fc.constant(null),
+      fc.integer({ min: PREVIEW_PORTS.first, max: PREVIEW_PORTS.last }),
+      fc.constantFrom("47099", "47200", "047100", " 47100", 47100, "4710a", ""),
+    ),
+    extra: fc.dictionary(fc.constantFrom("Id", "Ports", "Mounts", "Command"), fc.jsonValue()),
+  })
+  .map(({ name, state, current, port, extra }) => {
+    const box = container(name, port === null ? null : typeof port === "number" ? { [port]: true } : { label: port }, state);
+    return {
+      value: { ...extra, ...box, Image: current ? IMAGE : "localhost/other:old" } as Entry,
+      box: {
+        name,
+        state,
+        imageCurrent: current,
+        preview: typeof port === "number" ? previewAddress(DEFAULT_PREVIEW_BASE, port) : null,
+      } satisfies Box,
+    };
+  });
 type Entry = Record<string, unknown>;
+const relabel = (e: Entry, labels: Entry) => ({ ...e, Labels: { ...(e.Labels as Entry), ...labels } });
 const breakers: Array<fc.Arbitrary<(e: Entry) => unknown>> = [
+  // A name the box list does not take, also when the container is named after it.
   fc
     .constantFrom("", "Upper", "-lead", "a_b", "a.b", "a".repeat(64), "a b")
-    .map((name) => (e: Entry) => ({ ...e, name })),
-  fc.constantFrom(1, null, true).map((name) => (e: Entry) => ({ ...e, name })),
-  fc.constantFrom("", "Running", "run-ning", "a".repeat(17), "r1").map((state) => (e: Entry) => ({ ...e, state })),
-  fc.constantFrom("true", 1, null, 0).map((imageCurrent) => (e: Entry) => ({ ...e, imageCurrent })),
+    .map((name) => (e: Entry) => ({ ...relabel(e, { [BOX_LABEL]: name }), Names: [containerName(name)] })),
+  fc.constantFrom(1, null, true).map((name) => (e: Entry) => relabel(e, { [BOX_LABEL]: name })),
+  fc.constantFrom("", "Running", "run-ning", "a".repeat(17), "r1", 1, null).map((State) => (e: Entry) => ({ ...e, State })),
+  // Not the label's container: another name, a second name, no list of names.
   fc
-    .constantFrom("http://example.com/", "javascript:alert(1)", "https://u:p@example.com/", "garbage", "", 5, false)
-    .map((preview) => (e: Entry) => ({ ...e, preview })),
-  fc.constantFrom("name", "state", "imageCurrent", "preview").map((key) => (e: Entry) => {
+    .constantFrom<unknown>(["other"], ["paseo-agentbox-zz-other"], "paseo-agentbox-x", [], null)
+    .map((Names) => (e: Entry) => ({ ...e, Names })),
+  fc.constant((e: Entry) => ({ ...e, Names: [...(e.Names as string[]), "alias"] })),
+  fc.constantFrom<unknown>({}, null, "x", []).map((Labels) => (e: Entry) => ({ ...e, Labels })),
+  fc.constantFrom("Names", "Labels", "State").map((key) => (e: Entry) => {
     const { [key]: _gone, ...rest } = e;
     return rest;
   }),
   fc.constantFrom(null, "box", 7, [] as unknown[]).map((v) => () => v),
 ];
 const labelledArb = fc.oneof(
-  validEntryArb.map((e) => ({ value: e as unknown, valid: true })),
-  // Extra keys are not a reason to skip an entry.
-  fc.tuple(validEntryArb, fc.dictionary(fc.constantFrom("extra", "ports", "id"), fc.jsonValue())).map(([e, extra]) => ({
-    value: { ...extra, ...e } as unknown,
-    valid: true,
-  })),
-  fc.tuple(validEntryArb, fc.oneof(...breakers)).map(([e, breaker]) => ({ value: breaker(e), valid: false })),
+  validContainerArb.map((c) => ({ value: c.value as unknown, box: c.box as Box | null })),
+  fc
+    .tuple(validContainerArb, fc.oneof(...breakers))
+    .map(([c, breaker]) => ({ value: breaker(c.value), box: null as Box | null })),
 );
 
 const KEYS = ["imageCurrent", "name", "preview", "state"];
@@ -350,24 +380,18 @@ function assertKeptAreBoxes(boxes: readonly Box[]) {
   }
 }
 
-test("B1: parsing never throws, keeps exactly the valid entries and counts the rest as skipped", () => {
+test("B1: reading never throws, keeps exactly the built-in boxes and counts the rest as skipped", () => {
   fc.assert(
     fc.property(fc.array(labelledArb, { maxLength: 30 }), (entries) => {
-      const result = parseBoxList(JSON.stringify(entries.map((e) => e.value)), DEFAULT_PREVIEW_BASE);
+      const result = boxListFromPodman(JSON.stringify(entries.map((e) => e.value)), DEFAULT_PREVIEW_BASE, IMAGE);
       assert.ok(result.ok);
-      const valid = entries.filter((e) => e.valid).map((e) => e.value as Box & Entry);
-      // A name more than one valid entry claims is not guessed at: all of them are skipped.
+      const valid = entries.flatMap((e) => (e.box === null ? [] : [e.box]));
+      // A name more than one valid container claims is not guessed at: all of them are skipped.
       const claims = new Map<string, number>();
-      for (const e of valid) claims.set(e.name, (claims.get(e.name) ?? 0) + 1);
-      const expected = valid.filter((e) => claims.get(e.name) === 1);
+      for (const box of valid) claims.set(box.name, (claims.get(box.name) ?? 0) + 1);
       assert.deepEqual(
         result.boxes,
-        expected.map((e) => ({
-          name: e.name,
-          state: e.state,
-          imageCurrent: e.imageCurrent,
-          preview: e.preview,
-        })),
+        valid.filter((box) => claims.get(box.name) === 1),
       );
       assert.equal(result.boxes.length + result.skipped, entries.length);
       assertKeptAreBoxes(result.boxes);
@@ -397,8 +421,8 @@ test("B1: arbitrary output never throws; a list keeps only boxes and accounts fo
       .map((v) => JSON.stringify(v).slice(0, -1)),
   );
   fc.assert(
-    fc.property(output, (stdout) => {
-      const result = parseBoxList(stdout, DEFAULT_PREVIEW_BASE);
+    fc.property(output, fc.constantFrom<string | null>(IMAGE, null), (stdout, image) => {
+      const result = boxListFromPodman(stdout, DEFAULT_PREVIEW_BASE, image);
       let parsed: unknown;
       try {
         parsed = JSON.parse(stdout);
@@ -414,20 +438,20 @@ test("B1: arbitrary output never throws; a list keeps only boxes and accounts fo
       assert.equal(result.boxes.length + result.skipped, parsed.length);
       assertKeptAreBoxes(result.boxes);
       assert.equal(new Set(result.boxes.map((b) => b.name)).size, result.boxes.length);
+      // When the image boxes start from cannot be told, no box is up to date.
+      if (image === null) assert.ok(result.boxes.every((b) => !b.imageCurrent));
     }),
     params,
   );
 });
 
 test("B1: at most 1000 boxes are kept, the first ones; the rest count as skipped", () => {
-  const entry = (i: number) => ({
-    name: `box-${i}`,
-    state: "running",
-    imageCurrent: true,
-    preview: null,
-  });
-  const list = [{ name: "BAD" }, ...Array.from({ length: MAX_BOXES + 5 }, (_, i) => entry(i)), "junk"];
-  const result = parseBoxList(JSON.stringify(list), DEFAULT_PREVIEW_BASE);
+  const list = [
+    container("BAD"),
+    ...Array.from({ length: MAX_BOXES + 5 }, (_, i) => container(`box-${i}`)),
+    "junk",
+  ];
+  const result = boxListFromPodman(JSON.stringify(list), DEFAULT_PREVIEW_BASE, IMAGE);
   assert.ok(result.ok);
   assert.equal(MAX_BOXES, 1000);
   assert.equal(result.boxes.length, 1000);
@@ -436,16 +460,16 @@ test("B1: at most 1000 boxes are kept, the first ones; the rest count as skipped
   assert.equal(result.boxes.at(-1)?.name, "box-999");
 });
 
-test("B1: a name two entries claim is not guessed at; extra keys are dropped", () => {
-  const box = (name: string, state: string) => ({
-    name,
-    state,
-    imageCurrent: false,
-    preview: null,
-  });
-  const result = parseBoxList(
-    JSON.stringify([box("a", "running"), { ...box("b", "exited"), extra: 1 }, box("a", "exited")]),
+test("B1: a name two containers claim is not guessed at; extra keys are dropped", () => {
+  const box = (name: string, state: string) => ({ name, state, imageCurrent: true, preview: null });
+  const result = boxListFromPodman(
+    JSON.stringify([
+      container("a"),
+      { ...container("b", null, "exited"), Id: "0123abc", extra: 1 },
+      container("a", null, "exited"),
+    ]),
     DEFAULT_PREVIEW_BASE,
+    IMAGE,
   );
   assert.deepEqual(result, { ok: true, boxes: [box("b", "exited")], skipped: 2 });
 });
@@ -547,7 +571,7 @@ test("B6: examples of folder names", () => {
     ],
     unmatched: [box],
   });
-  // A list with a name twice (not from parseBoxList, which skips such names) is not guessed at either.
+  // A list with a name twice (not from boxListFromPodman, which skips such names) is not guessed at either.
   const other: Box = { ...box, state: "exited" };
   assert.deepEqual(boxesForProjects([{ id: "a", rootPath: "/srv/web" }], [box, other]), {
     projects: [{ id: "a", match: { kind: "ambiguous" } }],

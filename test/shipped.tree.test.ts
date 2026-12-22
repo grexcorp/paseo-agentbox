@@ -809,7 +809,7 @@ test("PC7: one module starts paseo, names the program and makes its argv", () =>
   );
 });
 
-test("B13: one module starts Podman for the box list and the actions, with the builder's argv", () => {
+test("B13: one module starts Podman for the box list and the actions, with Podman argvs made next to it", () => {
   const files = shippedSources();
   const where = (pattern: RegExp) =>
     files
@@ -818,25 +818,24 @@ test("B13: one module starts Podman for the box list and the actions, with the b
       .sort();
   // Only this module and the runner of Paseo's CLI, which starts only `paseo` (PC7), use server/child-run.ts, where
   // every program starts: LG3's check of the shipped code above, the one home of that rule.
-  // An action's argv is made only by the builder, and handed on only by the jobs. The tab asks the
-  // builder too, only whether it accepts a request; no client file touches an argv.
-  assert.deepEqual(where(/as (unknown as )?BoxActionArgv/), ["shared/box-actions.ts"]);
-  assert.deepEqual(where(/\bboxActionArgv\(/), [
+  // A Podman argv is made only next to Podman's translation; its type cannot be made elsewhere without a cast.
+  assert.deepEqual(where(/as (unknown as )?PodmanArgv/), ["server/podman-boxes.ts"]);
+  assert.deepEqual(where(/"ps",\s*"--all"/), ["server/podman-boxes.ts"]);
+  // An action's plan is made only by the builder. The tab asks the builder too, only whether it accepts a request;
+  // no client file touches an argv.
+  assert.deepEqual(where(/\bboxActionPlan\(/), [
     "client/boxes-view.ts",
     "server/box-actions.ts",
     "shared/box-actions.ts",
   ]);
   assert.deepEqual(
     files
-      .filter(([file, text]) => file.startsWith("client/") && /\.argv\b|BoxActionArgv/.test(text))
+      .filter(([file, text]) => file.startsWith("client/") && /\.argv\b|PodmanArgv/.test(text))
       .map(([file]) => file),
     [],
   );
-  // The runner is asked by the list (with the fixed list argv) and the jobs (with the builder's argv); the list argv
-  // is made only next to the runner.
-  assert.deepEqual(where(/\.run\(\s*BOX_LIST_ARGV/), ["server/box-source.ts"]);
-  assert.deepEqual(where(/\.run\(\s*plan\.argv/), ["server/box-actions.ts"]);
-  assert.deepEqual(where(/\[\s*"ls",\s*"--json"\s*\]/), ["server/box-command.ts"]);
+  // The list asks the runner with the fixed list argv.
+  assert.deepEqual(where(/\.podman\(\s*PODMAN_LIST_ARGV/), ["server/box-source.ts"]);
   assert.deepEqual(where(/\bnew BoxCommand\(/), ["server/plugin.ts"]);
 });
 
