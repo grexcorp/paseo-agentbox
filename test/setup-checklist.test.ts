@@ -838,7 +838,7 @@ test("B149: with a group-writable folder on the daemon's PATH the readers report
     daemonEnv,
     profile: hostProfile(daemonEnv),
     command,
-    image: { read: async () => null, target: async () => ({ ok: true }) } as never,
+    image: { read: async () => null, buildable: async () => true } as never,
     connection: () => ({
       infisical: { configured: true, failed: false, answered: true },
       proxy: { configured: true, failed: false, caReady: true },
