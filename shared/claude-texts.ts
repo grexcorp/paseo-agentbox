@@ -25,11 +25,6 @@ export function inTime(ms: number): string {
   return `in ${hours ? `${hours} h ` : ""}${rest ? `${rest} min` : ""}`.trimEnd();
 }
 
-/** A day such as "2 Nov 2027". */
-export function day(at: number): string {
-  return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-}
-
 /** Why an account shows no numbers, and what to do about it. */
 export function checkErrorText(error: CheckError, status: number | null): string {
   switch (error) {

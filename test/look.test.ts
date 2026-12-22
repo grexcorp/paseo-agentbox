@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import ts from "typescript";
 import {
   BUTTON_HEIGHT,
@@ -696,15 +696,45 @@ test("L14: no pressable of the client is filled by hand with the theme's text co
   assert.deepEqual(handFills(clientProgram()), []);
 });
 
-/** The ways of writing a date or clock time the language's library has: a `Date`'s `toLocale…String`, `Intl.DateTimeFormat`. */
+/** The shared folder: its files the client reaches are read by the time check too. */
+const SHARED = join(ROOT, "shared");
+
+/**
+ * The ways of writing a date or clock time the language's library has: a `Date`'s `toLocale…String`, `Intl.DateTimeFormat`,
+ * and a `Date`'s parts, from which a clock is built by hand (`${h}:${mm}`).
+ */
 const DATE_METHODS = new Set(["toLocaleTimeString", "toLocaleDateString", "toLocaleString"]);
+
+/** A `Date`'s parts, from which a clock is built by hand (`${h}:${mm}`) when one reaches a text (`inText`). */
+const DATE_PARTS = new Set(
+  ["Hours", "Minutes", "Seconds", "Date", "Day", "Month", "FullYear"].flatMap((part) => [
+    `get${part}`,
+    `getUTC${part}`,
+  ]),
+);
+
+/**
+ * Whether `node` (a `Date` part) is written into a text within its statement: in a template, through `String(…)`, or
+ * by `.padStart`/`.toString` on it. A part used to reckon with (a year added to a date) is no clock and passes.
+ */
+function inText(node: ts.Node): boolean {
+  for (let at: ts.Node = node; !ts.isStatement(at) && at.parent !== undefined; at = at.parent) {
+    if (ts.isTemplateSpan(at) || ts.isTemplateExpression(at)) return true;
+    if (ts.isCallExpression(at) && ts.isIdentifier(at.expression) && at.expression.text === "String") return true;
+    if (ts.isPropertyAccessExpression(at.parent) && at.parent.expression === at) {
+      const member = at.parent.name.text;
+      if (member === "padStart" || member === "toString") return true;
+    }
+  }
+  return false;
+}
 
 /** Whether `declaration`, in the language's library, is one of the ways of writing a time (`DATE_METHODS`). */
 function writesTime(program: ts.Program, declaration: ts.Declaration): boolean {
   if (!program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
   const name = ts.getNameOfDeclaration(declaration);
   const text = name !== undefined && ts.isIdentifier(name) ? name.text : null;
-  if (text !== null && DATE_METHODS.has(text))
+  if (text !== null && (DATE_METHODS.has(text) || DATE_PARTS.has(text)))
     return ts.isInterfaceDeclaration(declaration.parent) && declaration.parent.name.text === "Date";
   if (text !== "DateTimeFormat") return false;
   for (let at: ts.Node = declaration; at !== undefined; at = at.parent)
@@ -715,14 +745,19 @@ function writesTime(program: ts.Program, declaration: ts.Declaration): boolean {
 /**
  * Where a client file writes a date or clock time itself rather than through `client/clock.ts` (L15): a `Date`'s
  * `toLocaleTimeString`, `toLocaleDateString` or `toLocaleString` and `Intl.DateTimeFormat`, by the declaration a name
- * stands for, however it is reached: called, held, renamed, destructured, by a string key or through `prototype`.
- * A number's `toLocaleString` is another declaration and passes. `client/clock.ts` is left out.
+ * stands for, however it is reached: called, held, renamed, destructured, by a string key or through `prototype`; and a
+ * clock built by hand from a `Date`'s parts (`getHours`, `getUTCMinutes`, …): any part in `client/` (the client reckons
+ * with dates only in clock.ts), a part written into a text in `shared/` (`inText`). A number's `toLocaleString` is another
+ * declaration and passes. Every file of `client/` and each file of `shared/` the client reaches is read (a shared text
+ * reaches the screen too); `client/clock.ts` is left out.
  */
 function timeFormats(program: ts.Program): string[] {
   const checker = program.getTypeChecker();
   const found: string[] = [];
   for (const file of program.getSourceFiles()) {
-    if (!file.fileName.startsWith(CLIENT + "/") || file.fileName === join(CLIENT, "clock.ts")) continue;
+    const inShared = file.fileName.startsWith(SHARED + "/");
+    const reached = file.fileName.startsWith(CLIENT + "/") || inShared;
+    if (!reached || file.fileName === join(CLIENT, "clock.ts")) continue;
     for (const node of nodesIn(file)) {
       let symbols: Array<ts.Symbol | undefined> = [];
       if (ts.isIdentifier(node) || (ts.isStringLiteral(node) && ts.isElementAccessExpression(node.parent)))
@@ -732,9 +767,12 @@ function timeFormats(program: ts.Program): string[] {
         if (ts.isIdentifier(key) || ts.isStringLiteral(key))
           symbols = [checker.getTypeAtLocation(node.parent).getProperty(key.text)];
       }
-      if (symbols.some((symbol) => symbol?.declarations?.some((d) => writesTime(program, d)) ?? false))
+      const writes = (d: ts.Declaration) =>
+        writesTime(program, d) &&
+        (!DATE_PARTS.has(ts.getNameOfDeclaration(d)?.getText() ?? "") || !inShared || inText(node));
+      if (symbols.some((symbol) => symbol?.declarations?.some(writes) ?? false))
         found.push(
-          `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`,
+          `${relative(CLIENT, file.fileName)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`,
         );
     }
   }
@@ -752,12 +790,34 @@ test("L15: the time check finds a date or clock time written outside clock.ts, h
     ['export const a = new Intl.DateTimeFormat(undefined, { hour: "numeric" });', 1],
     ["const I = Intl;\nexport const a = I.DateTimeFormat;", 1],
     ["const { DateTimeFormat: F } = Intl;\nexport const a = new F();", 1],
+    ['export const a = (d: Date) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;', 2],
+    ["export const a = (at: number) => String(new Date(at).getUTCDate());", 1],
+    ["export const a = (d: Date) => d.getUTCHours().toString();", 1],
+    ["export const a = (d: Date) => { const h = d.getHours(); return `${h} h`; };", 1],
+    ["export const a = (d: Date) => d.getTime();", 0],
   ];
   const files = cases.map(([body], i) => [join(CLIENT, `l15-case-${i}.ts`), body] as const);
   const all = timeFormats(clientProgram(new Map(files)));
   assert.deepEqual(
     files.map((_, i) => all.filter((f) => f.startsWith(`l15-case-${i}.ts:`)).length > 0),
     cases.map(([, n]) => n > 0),
+  );
+  // A file of shared/ the client reaches is read too (a shared text reaches the screen); one it does not reach is not.
+  const shared = timeFormats(
+    clientProgram(
+      new Map([
+        [join(SHARED, "l15-reached.ts"), "export const day = (d: Date) => d.toLocaleDateString();"],
+        [join(SHARED, "l15-reckons.ts"), "export const year = (d: Date) => d.setUTCFullYear(d.getUTCFullYear() + 1);"],
+        [
+          join(CLIENT, "l15-reaches.ts"),
+          'export { day } from "../shared/l15-reached";\nexport { year } from "../shared/l15-reckons";',
+        ],
+      ]),
+    ),
+  );
+  assert.deepEqual(
+    shared.filter((f) => f.includes("l15-")),
+    ["../shared/l15-reached.ts:1: toLocaleDateString"],
   );
 });
 
