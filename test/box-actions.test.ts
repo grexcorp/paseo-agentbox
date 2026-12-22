@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -202,7 +203,7 @@ function jobsWith(
   options: { timeoutMs?: Partial<Record<BoxAction, number>>; limit?: number; keptMs?: number; now?: () => number } = {},
 ) {
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const builtIn = builtInBoxesFor(command, daemonEnv);
   const actions = new BoxActions({ command, builtIn, log: (m) => logs.push(m), ...options });
   return { actions, command, logs };
@@ -371,7 +372,7 @@ class HeldCommand extends BoxCommand {
   readonly held: Array<(result: RunResult) => void> = [];
 
   constructor() {
-    super({ daemonEnv: {}, lifetime: new Lifetime() });
+    super({ daemonEnv: {}, profile: hostProfile({}), lifetime: new Lifetime() });
   }
 
   override run(): Promise<RunResult> {

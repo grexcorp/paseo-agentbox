@@ -147,16 +147,22 @@ test("box mode podman: a stopped box is started from a terminal of the app", asy
 });
 
 test("box mode podman: a socket in a folder others may write refuses the start, nothing started", async () => {
-  const { base, home, projects } = d();
+  const { base, home, projects, boxHomes } = d();
   // Sticky like /tmp: others may still put a socket of theirs there, or a link, before the starter's chown.
   const open = join(base, "open");
   sh("mkdir", ["-m", "1777", open]);
   const socket = join(open, "podman.sock");
   sh(process.execPath, ["-e", "require('net').createServer().listen(process.argv[1], () => process.exit(0))", socket]);
-  const r = spawnSync(STARTER, ["--home", home, "--root", projects, "--paseo", PASEO, "--podman-socket", socket], {
-    encoding: "utf8",
-    timeout: 60_000,
-  });
+  // With its box homes' folder, as box mode always starts (BM34): the socket's check is what refuses.
+  const boxHomesArgs = ["--root", boxHomes, "--box-homes", boxHomes];
+  const r = spawnSync(
+    STARTER,
+    ["--home", home, "--root", projects, ...boxHomesArgs, "--paseo", PASEO, "--podman-socket", socket],
+    {
+      encoding: "utf8",
+      timeout: 60_000,
+    },
+  );
   assert.equal(r.status, 78, r.stderr);
   assert.match(
     r.stderr,
@@ -167,16 +173,22 @@ test("box mode podman: a socket in a folder others may write refuses the start, 
 });
 
 test("box mode podman: a socket in a host user's folder inside a data root refuses the start, as every box would get it", async () => {
-  const { home, projects } = d();
+  const { home, projects, boxHomes } = d();
   // The host user's own folder (0 in the namespace, mode 755) in the data root the box mounts at /projects.
   const folder = join(projects, ".podman");
   sh("podman", ["unshare", "mkdir", "-m", "755", folder]);
   const socket = join(folder, "podman.sock");
   sh(process.execPath, ["-e", "require('net').createServer().listen(process.argv[1], () => process.exit(0))", socket]);
-  const r = spawnSync(STARTER, ["--home", home, "--root", projects, "--paseo", PASEO, "--podman-socket", socket], {
-    encoding: "utf8",
-    timeout: 60_000,
-  });
+  // With its box homes' folder, as box mode always starts (BM34): the socket's check is what refuses.
+  const boxHomesArgs = ["--root", boxHomes, "--box-homes", boxHomes];
+  const r = spawnSync(
+    STARTER,
+    ["--home", home, "--root", projects, ...boxHomesArgs, "--paseo", PASEO, "--podman-socket", socket],
+    {
+      encoding: "utf8",
+      timeout: 60_000,
+    },
+  );
   assert.equal(r.status, 78, r.stderr);
   assert.match(
     r.stderr,

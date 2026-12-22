@@ -9,7 +9,7 @@
 #
 # Usage: paseo-daemon-ns.sh --home <PASEO_HOME> --root <data root> [--root ...] --paseo <paseo>
 #          --podman-socket <socket> [--update-socket <socket>] --node <node> --path <the daemon's PATH>
-#          [--box-homes <data root>] [--box-containerfile <file>] [--box-claude-settings <file>]
+#          --box-homes <data root> [--box-containerfile <file>] [--box-claude-settings <file>]
 #          [--box-codex-requirements <file>] [--box-project-rules <folder>] [--preview-base <base>]
 # Every refusal prints one sentence on stderr, exits 78 (EX_CONFIG) and starts nothing.
 set -eu
@@ -111,6 +111,7 @@ done
 if [ -z "$home" ] || [ -z "$paseo" ] || [ -z "$socket" ] || [ -z "$node" ] || [ -z "$daemon_path" ] || [ -z "$owner" ]; then
   refuse "Box mode needs --home, --paseo, --podman-socket, --node, --path and at least one --root; nothing was started."
 fi
+[ -n "$box_homes" ] || refuse "Box mode needs --box-homes, one of the data roots (--root); nothing was started."
 
 uid=$owner_uid
 gid=$owner_gid
@@ -236,8 +237,7 @@ setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" &&
 
 # The git wrapper may write below the data roots but the box homes' folder: a repository a box set up must not lead
 # Paseo's git into another box's home. The plugin reads the same list as the data roots a project folder may lie in.
-git_roots=$roots
-[ -z "$box_homes" ] || git_roots=$(printf '%s' "$roots" | grep -Fxv -- "$box_homes" || true)
+git_roots=$(printf '%s' "$roots" | grep -Fxv -- "$box_homes" || true)
 [ -z "$git_roots" ] || git_roots="$git_roots
 "
 
@@ -271,13 +271,11 @@ set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/
   BOX_MODE_GIT_ROOTS="$git_roots"
 # The box homes' folder, a data root paseo-daemon.sh checked: the plugin finds box mode by it and makes the built-in
 # boxes' homes there (docs/setup.md, "Box mode: built-in boxes").
-if [ -n "$box_homes" ]; then
-  printf '%s' "$roots" | grep -Fxq -- "$box_homes" ||
-    refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
-  set -- "$@" AGENTBOX_BOX_HOMES="$box_homes"
-fi
+printf '%s' "$roots" | grep -Fxq -- "$box_homes" ||
+  refuse "Box mode: --box-homes $box_homes is not one of the data roots (--root); nothing was started."
+set -- "$@" AGENTBOX_BOX_HOMES="$box_homes"
 # The base of the built-in boxes' preview addresses paseo-daemon.sh checked, as the plugin reads it
-# (server/podman-boxes.ts, `PREVIEW_BASE_VAR`).
+# (server/host-profile.ts, `PREVIEW_BASE_VAR`).
 [ -z "$preview_base" ] || set -- "$@" AGENTBOX_PREVIEW_BASE="$preview_base"
 # The host's own Containerfile and agent rules paseo-daemon.sh checked, as the plugin reads them (server/own-files.ts).
 while IFS= read -r own_var; do

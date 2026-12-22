@@ -19,7 +19,7 @@ import {
   type PlanFacts,
 } from "../server/box-mode-setup";
 import type { KernelFacts } from "../server/setup-checklist";
-import { DATA_ROOTS_VAR, PREVIEW_BASE_VAR } from "../server/podman-boxes";
+import { BOX_HOMES_VAR, DATA_ROOTS_VAR, hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { boundChecked, createHarness } from "./harness";
 import { nodeFolder } from "./box-fixtures";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -103,6 +103,7 @@ const FULL_ENV: NodeJS.ProcessEnv = {
 };
 const planFacts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   daemonEnv: FULL_ENV,
+  profile: hostProfile(over.daemonEnv ?? FULL_ENV),
   pluginFolder: "/home/u/.paseo/plugins/agentbox/v/node_modules/paseo-agentbox",
   paseo: "/home/u/.local/lib/node_modules/.bin/paseo",
   unit: "paseo.service",
@@ -484,7 +485,8 @@ test("seam 1: a kernel feature missing: the line is red and names it, and the bu
 
 test("seam 1: in box mode the line is green, and the button starts nothing", async (t) => {
   const host = readyHost();
-  host.env[DATA_ROOTS_VAR] = "/srv/projects\n/srv/box-homes";
+  host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
+  host.env[BOX_HOMES_VAR] = "/srv/box-homes";
   const { h } = start(t, host);
   assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "green", reason: "boxModeOn", closes: false });
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
@@ -494,7 +496,7 @@ test("seam 1: in box mode the line is green, and the button starts nothing", asy
 test("seam 1: in box mode with the box homes as the only data root (no git roots) the line is green", async (t) => {
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "";
-  host.env.AGENTBOX_BOX_HOMES = "/srv/box-homes";
+  host.env[BOX_HOMES_VAR] = "/srv/box-homes";
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOn");
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });

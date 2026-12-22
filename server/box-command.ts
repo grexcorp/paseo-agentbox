@@ -5,15 +5,8 @@ import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
-import {
-  boxListFromPodman,
-  previewBaseIn,
-  PODMAN,
-  podmanArgv,
-  podmanOnPath,
-  podmanOwnVariables,
-  type PodmanArgv,
-} from "./podman-boxes";
+import { type HostProfile, podmanVariablesOf } from "./host-profile";
+import { boxListFromPodman, PODMAN, podmanArgv, podmanOnPath, type PodmanArgv } from "./podman-boxes";
 
 /** The arguments of the box list, always these. */
 export const BOX_LIST_ARGV = Object.freeze(["ls", "--json"] as const);
@@ -91,7 +84,10 @@ export type RunResult =
   { ok: true; code: number; stdout: string; stderr: string } | { ok: false; kind: RunFailure; reason: LogText };
 
 export interface BoxCommandOptions {
+  /** The daemon's environment, of which a run gets only its allowed variables. */
   daemonEnv: NodeJS.ProcessEnv;
+  /** The host profile: the preview base and, in box mode, what Podman gets beside the allowed variables. */
+  profile: HostProfile;
   /**
    * The plugin's lifetime, where the command registers to kill its runs under way as the stop begins (after which no run
    * starts); each run's deadline is one of its own.
@@ -129,9 +125,9 @@ export class BoxCommand {
     return this.stopped;
   }
 
-  /** The base the list's previews are checked at: the daemon's (`previewBaseIn`), which its boxes' `PREVIEW_URL` names. */
+  /** The base the list's previews are checked at: the host profile's, which its boxes' `PREVIEW_URL` names. */
   previewBase(): PreviewBase {
-    return previewBaseIn(this.options.daemonEnv).base;
+    return this.options.profile.settings.preview.base;
   }
 
   /** A deadline `ms` from now on the plugin's clock, for a job of several runs (`server/built-in-boxes.ts`). */
@@ -191,7 +187,7 @@ export class BoxCommand {
     // The stop may have begun while the PATH was looked at: nothing starts then.
     if (this.stopped) return { ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) };
     // In box mode Podman reaches the host user's service only over the socket.
-    const allowed = [...ALLOWED_ENV, ...podmanOwnVariables(this.options.daemonEnv)];
+    const allowed = [...ALLOWED_ENV, ...podmanVariablesOf(this.options.profile)];
     const end = await this.start(PODMAN, argv, allowed, limits);
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     return runResult(end, limits);

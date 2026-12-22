@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { profileOf } from "./harness";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -101,7 +102,7 @@ function world(
       : {}),
   };
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const command = new BoxCommand({ daemonEnv, profile: profileOf(daemonEnv), lifetime: new Lifetime() });
   const data = new DataFolder(dataDir, { land: (write) => write() });
   const image = new BoxImage({ command, data, log: (m) => logs.push(m) });
   const builtIn = new BuiltInBoxes({
@@ -109,6 +110,7 @@ function world(
     data,
     image,
     daemonEnv,
+    profile: profileOf(daemonEnv),
     caFile: async () => ca,
     log: (m) => logs.push(m),
   });
@@ -1000,13 +1002,14 @@ test("B29 box mode: of PASEO_HOME a box mounts only Paseo's two attachment folde
   mkdirSync(join(fetched, ".."), { recursive: true });
   writeFileSync(fetched, CA_PEM);
   const data = new DataFolder(w.dataDir, { land: (write) => write() });
-  const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+  const command = new BoxCommand({ daemonEnv: w.daemonEnv, profile: profileOf(w.daemonEnv), lifetime: new Lifetime() });
   const logs: string[] = [];
   const builtIn = new BuiltInBoxes({
     image: new BoxImage({ command, data, log: () => undefined }),
     command,
     data,
     daemonEnv: w.daemonEnv,
+    profile: profileOf(w.daemonEnv),
     caFile: async () => fetched,
     log: (m) => logs.push(m),
   });
@@ -1121,7 +1124,7 @@ test("B29: outside box mode the attachment folders are neither made nor changed 
 
 /** A `BuiltInBoxes` of the world `w` whose launches get the CA file `ca`, with its own log. */
 function builtInWith(w: ReturnType<typeof world>, ca: string) {
-  const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+  const command = new BoxCommand({ daemonEnv: w.daemonEnv, profile: profileOf(w.daemonEnv), lifetime: new Lifetime() });
   const data = new DataFolder(w.dataDir, { land: (write) => write() });
   const logs: string[] = [];
   const builtIn = new BuiltInBoxes({
@@ -1129,6 +1132,7 @@ function builtInWith(w: ReturnType<typeof world>, ca: string) {
     command,
     data,
     daemonEnv: w.daemonEnv,
+    profile: profileOf(w.daemonEnv),
     caFile: async () => ca,
     log: (m) => logs.push(m),
   });
@@ -1221,7 +1225,11 @@ test("B29 box mode: without a folder for the CA's copy outside Paseo's home and 
     const w = world(undefined, undefined, true);
     w.project("web");
     w.daemonEnv.CONTAINER_HOST = `unix://${join(w.root, socket)}`;
-    const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+    const command = new BoxCommand({
+      daemonEnv: w.daemonEnv,
+      profile: profileOf(w.daemonEnv),
+      lifetime: new Lifetime(),
+    });
     const data = new DataFolder(w.dataDir, { land: (write) => write() });
     const logs: string[] = [];
     const builtIn = new BuiltInBoxes({
@@ -1229,6 +1237,7 @@ test("B29 box mode: without a folder for the CA's copy outside Paseo's home and 
       command,
       data,
       daemonEnv: w.daemonEnv,
+      profile: profileOf(w.daemonEnv),
       caFile: async () => w.ca,
       log: (m) => logs.push(m),
     });
@@ -1393,7 +1402,11 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
     const file = join(w.root, where, "ca.pem");
     mkdirSync(join(w.root, where), { recursive: true });
     writeFileSync(file, CA_PEM);
-    const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+    const command = new BoxCommand({
+      daemonEnv: w.daemonEnv,
+      profile: profileOf(w.daemonEnv),
+      lifetime: new Lifetime(),
+    });
     const data = new DataFolder(w.dataDir, { land: (write) => write() });
     const logs: string[] = [];
     const builtIn = new BuiltInBoxes({
@@ -1401,6 +1414,7 @@ test("B29 box mode: a CA file in a data root or in the box homes' folder is not 
       command,
       data,
       daemonEnv: w.daemonEnv,
+      profile: profileOf(w.daemonEnv),
       caFile: async () => file,
       log: (m) => logs.push(m),
     });
@@ -1621,8 +1635,8 @@ test("B29 box mode: Set Up Again under a box homes' folder that names the projec
   // The variable now names the projects' data root: the "home" of web would be the project folder.
   w.daemonEnv.AGENTBOX_BOX_HOMES = join(w.root, "code");
   const job = await w.act({ action: "renew", name: "web" });
-  // The project folder now lies in the box homes' folder, which no project may.
-  assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
+  // The box homes' folder is now one of the data roots: box mode the plugin refuses (BM34), before any step.
+  assert.deepEqual([job.state, job.reason], ["failed", "could not start"]);
   assert.deepEqual(w.podmanRuns(), []);
 });
 
@@ -1703,7 +1717,7 @@ test("B33: while another job runs on the box, a start's creation is refused as b
   writeFileSync(join(w.run, "podman-build-go"), "");
   await w.actions.settled();
   // Jobs without a state folder hold no lock a start could wait for: they make no box for a start.
-  const command = new BoxCommand({ daemonEnv: w.daemonEnv, lifetime: new Lifetime() });
+  const command = new BoxCommand({ daemonEnv: w.daemonEnv, profile: profileOf(w.daemonEnv), lifetime: new Lifetime() });
   const other = new BoxActions({ command, builtIn: w.builtIn, log: () => undefined });
   assert.deepEqual(await other.ensure("web", "prj_web", async () => w.projects), { ok: false, reason: "unavailable" });
 });

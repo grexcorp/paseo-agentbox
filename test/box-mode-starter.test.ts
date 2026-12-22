@@ -40,6 +40,16 @@ const GOOD: Machine = {
   userNamespaces: true,
 };
 
+/**
+ * `more` with a box homes' folder (`<dir>/box-homes`, a data root of its own) unless it names one: box mode refuses to
+ * start without one.
+ */
+function withBoxHomes(dir: string, more: string[]): string[] {
+  return more.includes("--box-homes")
+    ? more
+    : [...more, "--root", join(dir, "box-homes"), "--box-homes", join(dir, "box-homes")];
+}
+
 /** A unix socket at `path`, left behind by a node that listened on it and exited. */
 function makeSocket(path: string): string {
   const r = spawnSync(process.execPath, [
@@ -90,7 +100,16 @@ function start(
   const socket = socketAt === null ? [] : ["--podman-socket", socketAt(dir)];
   const r = spawnSync(
     STARTER,
-    ["--home", join(dir, "home"), "--root", join(dir, "projects"), "--paseo", paseoAt(dir), ...socket, ...more(dir)],
+    [
+      "--home",
+      join(dir, "home"),
+      "--root",
+      join(dir, "projects"),
+      "--paseo",
+      paseoAt(dir),
+      ...socket,
+      ...withBoxHomes(dir, more(dir)),
+    ],
     {
       encoding: "utf8",
       env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys },
@@ -345,6 +364,7 @@ test("starter: a CONTAINER_HOST of the unit does not reach podman unshare, which
       paseoInstall(dir),
       "--podman-socket",
       socket,
+      ...withBoxHomes(dir, []),
     ],
     {
       encoding: "utf8",
@@ -490,7 +510,7 @@ function startWithEnv(
       paseoInstall(dir),
       "--podman-socket",
       socket,
-      ...more(dir),
+      ...withBoxHomes(dir, more(dir)),
     ],
     {
       encoding: "utf8",
@@ -585,11 +605,37 @@ test("starter: --box-homes, one of its data roots, reaches the daemon's half in 
   assert.equal(r.stderr, "");
 });
 
-test("starter: without --box-homes no box homes' folder reaches the daemon's half", () => {
-  const r = startWithEnv({});
-  assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.podmanArgs);
-  assert.equal(r.podmanArgs.includes("--box-homes"), false);
+test("starter: without --box-homes it refuses the start with its sentence, nothing started", () => {
+  const dir = mkdtempSync(join(tmpdir(), "b109-starter-"));
+  const bin = join(dir, "bin");
+  const sys = join(dir, "sys");
+  mkdirSync(bin);
+  mkdirSync(join(sys, "sys/kernel/security"), { recursive: true });
+  mkdirSync(join(sys, "proc/sys/user"), { recursive: true });
+  writeFileSync(join(sys, "sys/kernel/security/lsm"), GOOD.lsm ?? "");
+  writeFileSync(join(sys, "proc/sys/user/max_user_namespaces"), "63000\n");
+  const marker = join(dir, "podman-called");
+  writeFileSync(join(bin, "setpriv"), `#!/bin/sh\necho "setpriv from util-linux ${GOOD.setprivVersion}"\n`);
+  writeFileSync(join(bin, "podman"), `#!/bin/sh\ntouch '${marker}'\n`);
+  chmodSync(join(bin, "setpriv"), 0o755);
+  chmodSync(join(bin, "podman"), 0o755);
+  const r = spawnSync(
+    STARTER,
+    [
+      "--home",
+      join(dir, "home"),
+      "--root",
+      join(dir, "projects"),
+      "--paseo",
+      paseoInstall(dir),
+      "--podman-socket",
+      makeSocket(join(dir, "podman.sock")),
+    ],
+    { encoding: "utf8", env: { PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`, BOX_MODE_SYS_ROOT: sys } },
+  );
+  assert.equal(r.status, REFUSED, r.stderr);
+  assert.equal(r.stderr, "Box mode needs --box-homes, one of the data roots (--root); nothing was started.\n");
+  assert.equal(existsSync(marker), false);
 });
 
 for (const [what, args] of [

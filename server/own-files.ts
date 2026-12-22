@@ -5,7 +5,8 @@ import type { BoxCommand, RunResult } from "./box-command";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { boxHomesFolder, dataRoots, mountable, podmanOwnReadArgv } from "./podman-boxes";
+import { boxHomesOf, dataRootsOf, type HostProfile, type OwnFile } from "./host-profile";
+import { mountable, podmanOwnReadArgv } from "./podman-boxes";
 import { checkProgram } from "./program-check";
 import { wallMs } from "./time";
 
@@ -18,13 +19,16 @@ import { wallMs } from "./time";
  * passes them on and checks them outside the namespace, as the host user (`box-mode/paseo-daemon.sh`).
  */
 
-/** The three files, each with the daemon variable naming it and, for the rules, the path in the box. */
+/**
+ * The three files, each with, for the rules, the path in the box; the daemon variable naming each is the host profile's
+ * (`server/host-profile.ts`, `BoxSettings.ownFiles`).
+ */
 export const OWN_FILES = Object.freeze({
-  containerfile: { variable: "AGENTBOX_BOX_CONTAINERFILE", target: null },
-  claudeSettings: { variable: "AGENTBOX_BOX_CLAUDE_SETTINGS", target: "/etc/claude-code/managed-settings.json" },
-  codexRequirements: { variable: "AGENTBOX_BOX_CODEX_REQUIREMENTS", target: "/etc/codex/requirements.toml" },
-} as const);
-export type OwnFile = keyof typeof OWN_FILES;
+  containerfile: { target: null },
+  claudeSettings: { target: "/etc/claude-code/managed-settings.json" },
+  codexRequirements: { target: "/etc/codex/requirements.toml" },
+} as const satisfies Record<OwnFile, { target: string | null }>);
+export type { OwnFile };
 
 /** The largest own file read; in box mode a rules file's text goes to the helper container as one argument. */
 export const OWN_FILE_MAX_BYTES = 64 * 1024;
@@ -37,11 +41,6 @@ const READ_TIMEOUT_MS = 30_000;
 const LIST_READ_TIMEOUT_MS = 5_000;
 /** Why a file is over `OWN_FILE_MAX_BYTES`, in the log. */
 const TOO_LARGE = `is larger than ${OWN_FILE_MAX_BYTES / 1024} KiB`;
-
-/** The path the daemon names for `file`, or null when it names none. Pure. */
-export function ownFilePath(file: OwnFile, daemonEnv: NodeJS.ProcessEnv): string | null {
-  return daemonEnv[OWN_FILES[file].variable] || null;
-}
 
 /**
  * Whether `text` begins as an own Containerfile must: its first two instructions, after blank lines and comments, are
@@ -74,7 +73,10 @@ export type OwnRead =
 export interface OwnFilesOptions {
   /** The runner of Podman, for box mode's helper container. */
   command: Pick<BoxCommand, "podman">;
+  /** The daemon's environment, for Paseo's home. */
   daemonEnv: NodeJS.ProcessEnv;
+  /** The host profile, with the files' paths and box mode. */
+  profile: HostProfile;
   /** The plugin's data folder, where no own file may lie. */
   dataDir: string;
   now?: () => number;
@@ -88,9 +90,14 @@ export class OwnFiles {
     this.now = options.now ?? wallMs;
   }
 
+  /** The path the daemon names for `file`, or null when it names none. */
+  path(file: OwnFile): string | null {
+    return this.options.profile.settings.ownFiles[file].path;
+  }
+
   /** Whether the daemon names a file for `file`. */
   named(file: OwnFile): boolean {
-    return ownFilePath(file, this.options.daemonEnv) !== null;
+    return this.path(file) !== null;
   }
 
   /**
@@ -98,7 +105,7 @@ export class OwnFiles {
    * helper container; outside box mode as `read`. Never throws.
    */
   listContainerfile(): Promise<OwnRead | null> {
-    if (boxHomesFolder(this.options.daemonEnv) === null) return this.read("containerfile");
+    if (this.options.profile.kind === "host") return this.read("containerfile");
     const now = this.now();
     if (this.listed === null || now - this.listed.at >= OWN_LIST_CACHE_MS) {
       this.listed = { at: now, read: this.read("containerfile", undefined, LIST_READ_TIMEOUT_MS) };
@@ -112,7 +119,7 @@ export class OwnFiles {
    * and a helper container reads it as the host user, within `left` when given. Never throws.
    */
   async read(file: OwnFile, left?: Deadline, capMs = READ_TIMEOUT_MS): Promise<OwnRead | null> {
-    const path = ownFilePath(file, this.options.daemonEnv);
+    const path = this.path(file);
     if (path === null) return null;
     const fail = (detail: LogText, run: (RunResult & { ok: false }) | null = null): OwnRead => ({
       ok: false,
@@ -120,8 +127,11 @@ export class OwnFiles {
       detail,
       run,
     });
+    // Box mode the plugin refuses reads nothing: no box gets the file.
+    const { profile } = this.options;
+    if (profile.kind === "refused") return fail(outside(profile.reason));
     let text: string;
-    if (boxHomesFolder(this.options.daemonEnv) === null) {
+    if (profile.kind === "host") {
       const problem = await this.pathProblem(path, file !== "containerfile").catch(() => "cannot be checked");
       if (problem !== null) return fail(outside(problem));
       const read = await readFile(path).catch(() => null);
@@ -163,7 +173,7 @@ export class OwnFiles {
     const real = await realpath(path).catch(() => null);
     if (real === null) return "is not there";
     if (real !== path) return "is not reached without links";
-    const closed = await closedProblem(path, this.options.daemonEnv, this.options.dataDir);
+    const closed = await closedProblem(path, this.options.daemonEnv, this.options.profile, this.options.dataDir);
     if (closed !== null) return closed;
     const check = await checkProgram({ program: path, uid: process.getuid?.() });
     if (!check.ok) {
@@ -184,10 +194,11 @@ export class OwnFiles {
 export async function closedProblem(
   path: string,
   daemonEnv: NodeJS.ProcessEnv,
+  profile: HostProfile,
   dataDir: string,
 ): Promise<string | null> {
-  const homes = boxHomesFolder(daemonEnv);
-  const closed = [paseoHomeOf(daemonEnv), dataDir, ...dataRoots(daemonEnv), ...(homes === null ? [] : [homes])];
+  const homes = boxHomesOf(profile);
+  const closed = [paseoHomeOf(daemonEnv), dataDir, ...dataRootsOf(profile), ...(homes === null ? [] : [homes])];
   for (const folder of await Promise.all(closed.map((c) => realpath(c).catch(() => resolve(c))))) {
     if (path === folder || path.startsWith(`${folder}/`)) return "lies in Paseo's home or the plugin's data folder";
   }

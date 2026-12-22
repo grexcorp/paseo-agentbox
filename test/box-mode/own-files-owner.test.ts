@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Deadline } from "../../server/deadline";
 import { OwnFiles, OWN_FILES, type OwnFile } from "../../server/own-files";
+import { hostProfile, OWN_FILE_VARIABLES, PROJECT_RULES_VARIABLE } from "../../server/host-profile";
 import { ProjectRules } from "../../server/project-rules";
 import { NS_UID_OF_BOX_USER, sh, startBoxDaemon } from "./daemon";
 
@@ -64,11 +65,12 @@ for (const file of Object.keys(OWN_FILES) as OwnFile[]) {
     );
   });
 
-  test(`B76: outside box mode the plugin refuses ${OWN_FILES[file].variable} when the boxes' uid owns the file`, async () => {
+  test(`B76: outside box mode the plugin refuses ${OWN_FILE_VARIABLES[file]} when the boxes' uid owns the file`, async () => {
     const path = boxOwned(TEXTS[file]);
     const own = new OwnFiles({
       command: { podman: () => Promise.reject(new Error("no Podman call outside box mode")) },
-      daemonEnv: { PASEO_HOME: join(tmpdir(), "b76-no-paseo-home"), [OWN_FILES[file].variable]: path },
+      daemonEnv: { PASEO_HOME: join(tmpdir(), "b76-no-paseo-home") },
+      profile: hostProfile({ [OWN_FILE_VARIABLES[file]]: path }),
       dataDir: join(tmpdir(), "b76-no-data"),
     });
     const read = await own.read(file);
@@ -113,7 +115,8 @@ test("B95: outside box mode the plugin refuses AGENTBOX_BOX_PROJECT_RULES when t
   const rules = boxOwnedRules();
   const projectRules = new ProjectRules({
     command: { podman: () => Promise.reject(new Error("no Podman call outside box mode")) },
-    daemonEnv: { PASEO_HOME: join(tmpdir(), "b95-no-paseo-home"), AGENTBOX_BOX_PROJECT_RULES: rules },
+    daemonEnv: { PASEO_HOME: join(tmpdir(), "b95-no-paseo-home") },
+    profile: hostProfile({ [PROJECT_RULES_VARIABLE]: rules }),
     dataDir: join(tmpdir(), "b95-no-data"),
   });
   const read = await projectRules.read("web", Deadline.start(30_000), null);
