@@ -1704,24 +1704,6 @@ test("T2: a locked line, drawn dimmed, still reads in every light Paseo theme: i
   }
 });
 
-test("T2: in a contributed light theme whose own text is too weak for the floors, quiet text, lines and outlines stay apart from the text colour, and a locked line is still dimmed", () => {
-  const weak: Colors[] = [
-    { ...PASEO_LIGHT, surface0: "#fdf6e3", surface1: "#f7f0dd", surface2: "#eee8d5", border: "#e0dac8" },
-    { ...PASEO_LIGHT, surface0: "#a8a8a8", surface1: "#a2a2a2", surface2: "#9c9c9c", border: "#b4b4b4" },
-  ];
-  Object.assign(weak[0]!, { foreground: "#657b83", foregroundMuted: "#93a1a1" });
-  Object.assign(weak[1]!, { foreground: "#ffffff", foregroundMuted: "#dddddd" });
-  for (const colors of weak) {
-    assert.equal(darkTheme(colors), false);
-    const { quietText, line, outline } = strongerColors(colors);
-    const text = ratio(colors.foreground, colors.surface1);
-    for (const [what, color] of Object.entries({ quietText, line, outline }))
-      assert.ok(ratio(color, colors.surface1) < text * 0.95, `${what} ${color} as strong as ${colors.foreground}`);
-    assert.ok(ratio(line, colors.surface1) < ratio(outline, colors.surface1), `line ${line}, outline ${outline}`);
-    assert.ok(dimmedOpacity(colors).words <= 0.9, `${dimmedOpacity(colors).words}`);
-  }
-});
-
 /** The lines of a source where a colour style or prop takes the theme's muted text or border (`themeColorsAt`). */
 function quietByHand(program: ts.Program, file: ts.SourceFile): number[] {
   return themeColorsAt(program, file, /(?:^c|C)olor$/, new Set(["foregroundMuted", "border"]));

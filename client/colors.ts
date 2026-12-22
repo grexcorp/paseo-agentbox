@@ -328,20 +328,14 @@ function mixOf(a: number[], b: number[], share: number): number[] {
 }
 
 /**
- * `from` moved toward `to` by `share`, then further, a hundredth at a time, until `enough` holds or it has gone `most`
- * of the way (all of it unless said): the one way a colour here is moved only as far as it takes.
+ * `from` moved toward `to` by `share`, then further, a hundredth at a time, until `enough` holds or it is `to`: the one
+ * way a colour here is moved only as far as it takes.
  */
-function moveUntil(
-  from: number[],
-  to: number[],
-  share: number,
-  enough: (rgb: number[]) => boolean,
-  most = 1,
-): number[] {
+function moveUntil(from: number[], to: number[], share: number, enough: (rgb: number[]) => boolean): number[] {
   let step = share;
   let rgb = mixOf(from, to, step);
-  while (step < most && !enough(rgb)) {
-    step = Math.min(most, step + 0.01);
+  while (step < 1 && !enough(rgb)) {
+    step = Math.min(1, step + 0.01);
     rgb = mixOf(from, to, step);
   }
   return rgb;
@@ -362,21 +356,14 @@ const OUTLINE_FLOOR = 2;
 const LIGHT_FLOORS = { quietText: 7, line: 3, outline: 3.5, faint: 1.6 } as const;
 
 /**
- * How far a light theme's quiet text, lines and outlines go toward the text colour at most, and how strong a locked
- * line's words get: a contributed theme's own text may be too weak for `LIGHT_FLOORS`, and all would else end in the
- * text colour, undimmed. Paseo's light themes stay below each.
- */
-const LIGHT_MOST = { quietText: 0.6, line: 0.6, outline: 0.75, dimmed: 0.9 } as const;
-
-/**
  * The theme's border moved toward the text colour by `share`, or further, a hundredth at a time, until
  * it reads at `floor`:1 on a card. Paseo 0.21 derives its border fainter than before (in its light
  * theme a fixed share no longer reaches the floor); in the dark themes of 0.20 the share alone reaches it.
  */
-function fromBorder(colors: Colors, share: number, floor: number, most = 1): string {
+function fromBorder(colors: Colors, share: number, floor: number): string {
   const [border, text, card] = [colors.border, colors.foreground, colors.surface1].map((c) => solid(c, ground(colors)));
   if (!border || !text) return colors.border;
-  return hexOf(moveUntil(border, text, share, (rgb) => !card || contrast(rgb, card) >= floor, most));
+  return hexOf(moveUntil(border, text, share, (rgb) => !card || contrast(rgb, card) >= floor));
 }
 
 /**
@@ -389,7 +376,7 @@ function fromMuted(colors: Colors, share: number): string {
   if (darkTheme(colors)) return hexOf(mixOf(muted, text, share));
   const surfaces = surfacesOf(colors);
   const reads = (rgb: number[]) => surfaces.every((s) => contrast(rgb, s) >= LIGHT_FLOORS.quietText);
-  return hexOf(moveUntil(muted, text, share, reads, LIGHT_MOST.quietText));
+  return hexOf(moveUntil(muted, text, share, reads));
 }
 
 /** The page, a card and the raised surface (`surface0` to `surface2`) as they show; those that cannot be read left out. */
@@ -411,10 +398,8 @@ export function strongerColors(colors: Colors): { quietText: string; line: strin
   const light = !darkTheme(colors);
   return {
     quietText: fromMuted(colors, 0.3),
-    line: light ? fromBorder(colors, 0.12, LIGHT_FLOORS.line, LIGHT_MOST.line) : fromBorder(colors, 0.12, LINE_FLOOR),
-    outline: light
-      ? fromBorder(colors, 0.25, LIGHT_FLOORS.outline, LIGHT_MOST.outline)
-      : fromBorder(colors, 0.25, OUTLINE_FLOOR),
+    line: fromBorder(colors, 0.12, light ? LIGHT_FLOORS.line : LINE_FLOOR),
+    outline: fromBorder(colors, 0.25, light ? LIGHT_FLOORS.outline : OUTLINE_FLOOR),
   };
 }
 
@@ -454,8 +439,7 @@ export function dimmedOpacity(colors: Colors): { words: number; pill: number } {
   const surfaces = surfacesOf(colors);
   const reads = (opacity: number) => surfaces.every((s) => contrast(mixOf(s, quiet, opacity), s) >= LABEL_FLOOR);
   let opacity = DIMMED;
-  while (opacity < LIGHT_MOST.dimmed && !reads(opacity))
-    opacity = Math.min(LIGHT_MOST.dimmed, Math.round((opacity + 0.01) * 100) / 100);
+  while (opacity < 1 && !reads(opacity)) opacity = Math.min(1, Math.round((opacity + 0.01) * 100) / 100);
   return { words: opacity, pill: 1 };
 }
 
