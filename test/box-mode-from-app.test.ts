@@ -545,3 +545,18 @@ test("seam 1: Paseo's config naming no plugin folder with the setup: the line sa
   assert.equal((await boxModeLine(h))?.reason, "boxModeNoPlugin");
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
 });
+
+test("B111: a data root or box homes' folder a box cannot mount is missing as such, never in the plan", () => {
+  for (const roots of ["/srv/a,b", "/srv/../x", "/srv/a:/"]) {
+    assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_ROOTS_VAR]: roots } })), {
+      ok: false,
+      missing: "roots",
+    });
+  }
+  for (const boxHomes of ["/srv/a,b", "/srv/../x", "/"]) {
+    assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_BOX_HOMES_VAR]: boxHomes } })), {
+      ok: false,
+      missing: "boxHomes",
+    });
+  }
+});

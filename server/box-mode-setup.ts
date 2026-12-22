@@ -110,9 +110,10 @@ export function setupPlan(
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
   const roots = (setup.roots ?? "").split(":").filter((root) => root !== "");
-  if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
-  const boxHomes = absolute(setup.boxHomes);
-  if (boxHomes === null) return { ok: false, missing: "boxHomes" };
+  // A root or box homes' folder a box cannot mount is missing as such: setup.sh would refuse it only later.
+  if (roots.length === 0 || !roots.every((root) => mountable(root))) return { ok: false, missing: "roots" };
+  const boxHomes = setup.boxHomes;
+  if (boxHomes === null || !mountable(boxHomes)) return { ok: false, missing: "boxHomes" };
   // A value the daemon names but box mode does not take stops the setup instead of being left out: box mode would run
   // without the admin's file or base, and nothing would say so any more.
   if (preview.refused) return { ok: false, missing: "previewBase", variable: preview.variable };
