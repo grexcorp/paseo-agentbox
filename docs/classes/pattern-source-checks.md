@@ -42,7 +42,7 @@ screen shows a reset only from its offer: in client/ no offer taken with ! where
 compared with the literal invalid outside client/settings-update.ts" (a non-null assertion by the type of what it
 asserts, a status by its name; no branch is read) (`test/settings-update.test.ts`); "a change of several steps is
 built with allOrNone: outside shared/box-groups.ts, no function in client/ or shared/ calls more than one change of
-the groups" (`test/box-groups.test.ts`); the check of an opened card's edge against the theme's border, with the type
+the groups" (`test/client.tree.test.ts`); the check of an opened card's edge against the theme's border, with the type
 checker through any name that holds the theme's colours (`themeBorders`, over every client file of the Boxes,
 Connections and Scheduled runs screens' import graph, `importGraph` in `test/source-code.ts`), and L7's card line
 check, which follows a piece, `cardLineColor` or the edges block's functions under any import name, a namespace import
@@ -93,13 +93,13 @@ shown to fail on code of its own, that test is named in the last column.
 Still by pattern, each to move to the parser when it is next changed, except where said: N7's searches for requests,
 links and settings documents, N12's check of the view hook, "both tabs read the box list through one hook: one query,
 one key, one pace, one answer", "one home
-per text: Add an account, the Claude accounts title and Services are each written once" and the other layout and texts
-checks that read the screen's code (`component` in `test/connections.fixtures.ts`; `test/connections.list.test.ts`,
-`test/connections.map.test.ts`, `test/connections.choice.test.ts`); the lines' ban on SVG anywhere in `client/`
-(`test/connections.map.test.ts`), deliberately a search of the text, stricter than a parse: a comment or a string that
+per text: Add an account, the Claude accounts title and Services are each written once" (both
+`test/client.tree.test.ts`) and the other layout and texts checks that read the screen's code (`component` in
+`test/connections.fixtures.ts`; `test/connections.list.test.ts`, `test/connections.map.test.ts`,
+`test/connections.choice.test.ts`); the lines' ban on SVG anywhere in `client/` (`test/client.tree.test.ts`), deliberately a search of the text, stricter than a parse: a comment or a string that
 names SVG fails it too, and it stays so (L12's import allowlist also refuses SVG by its module and its elements); B13
-and "the fixed reasons also used as log text are each written once in the sources" (`test/box-actions.test.ts`); B9,
-B18, G7 and the texts and layout checks (`test/boxes.view.test.ts`); L4's
+and "the fixed reasons also used as log text are each written once in the sources" (`test/shipped.tree.test.ts`); B9,
+B18, G7 (`test/client.tree.test.ts`) and the texts and layout checks (`test/boxes.view.test.ts`); L4's
 three named pieces, L5 (the Claude account head too) and the map card's count pill of L8 (`test/look.test.ts`); the
 one helper of the device settings (`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for
 `podman unshare` and `chown`, which finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`).

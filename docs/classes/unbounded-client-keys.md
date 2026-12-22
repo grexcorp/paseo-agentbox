@@ -29,6 +29,8 @@ in the usual forms (`z.array`, `.array()`, `z.record`, `z.custom`, `z.map`, `z.s
 The bound before the work also holds for text and lists from Paseo and Infisical, which no schema caps: text through
 one module (`shared/outside-text.ts`), checked by a source check of every regex (`test/regex-source.test.ts`), and
 lists looked up through a map made once; [more-than-linear-work.md](more-than-linear-work.md) says how, and what is still open.
+The messages' serial queue (`createSerialQueue` in `server/switchboard/serial.ts`), keyed by agent and by project,
+drops a key once its work is done, also after a failure.
 
 **Covered by:**
 
@@ -37,5 +39,7 @@ lists looked up through a map made once; [more-than-linear-work.md](more-than-li
 - R1, R2 and "a huge groups document is refused at the cost of listing its keys: 20k groups, 100k memberships, 200k
   collapsed sections" in `test/caps.test.ts`
 - SB2 (`test/sb-settings.test.ts`)
+- "serial queue: for any keys and outcomes, each key's work runs in order without overlap, and once all is done no key
+  is left" and the two examples beside it (`test/sb-serial.test.ts`)
 - the lint rule `invariant/sb2-r1-caps` ([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)), run by
   `npm run lint`

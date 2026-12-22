@@ -50,7 +50,7 @@ helper.
   moves it into a group of that name made meanwhile, or leaves them the same object" (each asserts that it reached every
   way at its seed)
 - "a change of several steps is built with allOrNone: outside shared/box-groups.ts, no function in client/ or shared/
-  calls more than one change of the groups" (the source check)
+  calls more than one change of the groups" (the source check, `test/client.tree.test.ts`)
 
 ### G3
 
@@ -140,6 +140,7 @@ nothing of them; on the daemon only `server/plugin.ts` names them, to register t
 
 - "G7: groups are display only: every request the tab can send is the same with any groups, or none"
 - "G7: nothing on the box action path reads the groups; the daemon only registers their document"
+  (`test/client.tree.test.ts`)
 
 The changes the Move and Edit Groups dialogs write are checked in the view model ("Move to Group: a choice per
 group, No group, or a new group by name; the box itself doesn't change", "Edit Groups: names to change, Delete per

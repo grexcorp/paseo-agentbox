@@ -1,4 +1,4 @@
-// Invariant BM34 (docs/security.md, "Box mode: the boundary between daemon and boxes", its point "Processes"), with a
+// Invariant BM36 (docs/security.md, "Box mode: the boundary between daemon and boxes", its point "Processes"), with a
 // real rootless Podman and the real Paseo daemon: a built-in box, made with the plugin's own argv (`podmanRunArgv`)
 // over the daemon's Podman socket as in box mode, reaches none of the daemon's listeners. The daemon listens on
 // 0.0.0.0, as an owner who uses the app in the LAN sets it, so one listener answers on loopback and on every address
@@ -188,7 +188,7 @@ async function makeBox(daemon: BoxDaemon): Promise<void> {
   });
 }
 
-test("BM34 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses, host.containers.internal and its address, nor its Unix sockets, and still reaches the outside", async () => {
+test("BM36 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses, host.containers.internal and its address, nor its Unix sockets, and still reaches the outside", async () => {
   assert.ok(d);
   await makeBox(d);
   const pids = daemonPids(d.home);

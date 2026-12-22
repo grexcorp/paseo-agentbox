@@ -127,7 +127,7 @@ directly).
 
 - "B9: a preview shows only as an address safePreview keeps, also when the answer bypassed the schema"
 - "B9: a preview opens only as the address safePreview gives, checked again right before opening"
-- "B9: box fields are shown as plain text only, and links open only through openPreview"
+- "B9: box fields are shown as plain text only, and links open only through openPreview" (`test/client.tree.test.ts`)
 
 ### B10
 
@@ -135,8 +135,8 @@ Without a box overview (`available` false, or the call failed) the tab shows one
 with one, each project shows its box or why it has none, and every box no project maps to is listed apart.
 The view finds a project's box, a row's group and a row's job through a map made once per view, never by a walk over
 the boxes, the groups or the jobs per row, so its work is linear in the projects, which Paseo does not cap
-(`boxesForProjects` in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `jobsByName` and `sectionsOf` in
-`client/boxes-view.ts`).
+(`boxesForProjects` in `shared/boxes.ts`, `groupsOf` in `shared/box-groups.ts`, `boxStates` in `client/box-state.ts`,
+`sectionsOf` in `client/boxes-view.ts`).
 
 **Test:**
 
@@ -186,6 +186,7 @@ No setting reaches the program or its arguments.
 **Test:**
 
 - "B13: one module starts Podman for the box list and the actions, with the builder's argv"
+  (`test/shipped.tree.test.ts`)
 
 ### B14
 
@@ -254,6 +255,7 @@ has no select that could send one.
 **Test:**
 
 - "B18: the screen sends an action only as a request the view model made, through one call"
+  (`test/client.tree.test.ts`)
 
 ### B19
 

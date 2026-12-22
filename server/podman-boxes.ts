@@ -2,17 +2,17 @@ import { accessSync, constants, statSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import { BOX_NAME_PATTERN, previewAddress } from "../shared/boxes";
-import { DEFAULT_PREVIEW_BASE, type PreviewBase, previewBase } from "../shared/preview-base";
+import type { PreviewBase } from "../shared/preview-base";
 import type { BoxCommandArgv } from "./box-command";
 import { BOX_IMAGE, boxImageName, IMAGE_EXISTS_ARGV, OWN_CONTAINERFILE_NAME, podmanImageArgv } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 
 /*
  * The built-in boxes in Podman: what the runner's argv (`server/box-command.ts`) means as Podman's argv, and Podman's
- * answer in the plugin's own form. One home for how the plugin knows its boxes in Podman: a container carries the label `BOX_LABEL` with the box name and is named `containerName(box)`; only
- * a container with both is a box. `server/box-command.ts` runs `podman` from the daemon's PATH through the one process
- * runner and the program check, without a shell; the list (`server/box-source.ts`) and the actions
- * (`server/box-actions.ts`) see only that form.
+ * answer in the plugin's own form. One home for how the plugin knows its boxes in Podman: a container carries the label
+ * `BOX_LABEL` with the box name and is named `containerName(box)`; only a container with both is a box.
+ * `server/box-command.ts` runs `podman` from the daemon's PATH through the one process runner and the program check,
+ * without a shell; the list (`server/box-source.ts`) and the actions (`server/box-actions.ts`) see only that form.
  */
 
 /** The label every built-in box carries, its value the box name. */
@@ -63,63 +63,6 @@ export function podmanOnPathNow(pathValue: string | undefined): boolean {
 /** Where `podman` would lie in each entry of `pathValue`, read from `/`. */
 function podmanCandidates(pathValue: string | undefined): string[] {
   return pathValue === undefined ? [] : pathValue.split(":").map((entry) => posix.resolve("/", entry, PODMAN));
-}
-
-/*
- * Box mode (docs/setup.md, "Box mode: built-in boxes"): the daemon runs as the boxes' user and reaches Podman only over
- * the socket `CONTAINER_HOST` names. Box mode's starter tells the plugin so by naming the box homes' folder in
- * `BOX_HOMES_VAR`, one of its data roots (all of them in `DATA_ROOTS_VAR`, one per line).
- */
-
-/** The daemon variable box mode's starter names the box homes' folder in; set, the daemon runs in box mode. */
-export const BOX_HOMES_VAR = "AGENTBOX_BOX_HOMES";
-/** The daemon variable box mode's starter names its data roots in, one per line (also read by `box-mode/bin/git`). */
-export const DATA_ROOTS_VAR = "BOX_MODE_GIT_ROOTS";
-
-/** The box homes' folder as box mode's starter names it, or null outside box mode. Pure. */
-export function boxHomesFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
-  return daemonEnv[BOX_HOMES_VAR] || null;
-}
-
-/**
- * The daemon variable that names the base of built-in boxes' preview addresses (`shared/preview-base.ts`): box mode's
- * starter sets it from `--preview-base`, another daemon from its own environment; never a setting of the app.
- */
-export const PREVIEW_BASE_VAR = "AGENTBOX_PREVIEW_BASE";
-
-/**
- * The base of built-in boxes' preview addresses: `PREVIEW_BASE_VAR` when `previewBase` takes it, else
- * `DEFAULT_PREVIEW_BASE`; `refused` when the variable is set to one it does not take (the plugin logs that once at its
- * start). Pure.
- */
-export function previewBaseIn(daemonEnv: NodeJS.ProcessEnv): { base: PreviewBase; refused: boolean } {
-  const value = daemonEnv[PREVIEW_BASE_VAR];
-  if (value === undefined || value === "") return { base: DEFAULT_PREVIEW_BASE, refused: false };
-  const base = previewBase(value);
-  return base === null ? { base: DEFAULT_PREVIEW_BASE, refused: true } : { base, refused: false };
-}
-
-/** Box mode's data roots, as its starter names them; none outside box mode. Pure. */
-export function dataRoots(daemonEnv: NodeJS.ProcessEnv): string[] {
-  return (daemonEnv[DATA_ROOTS_VAR] ?? "").split("\n").filter((root) => root !== "");
-}
-
-/**
- * What Podman gets in box mode beside `BOX_COMMAND_ENV`: the socket, and `HOME` (Paseo's home there), below
- * which rootless Podman looks for its configuration; without `HOME` or `XDG_CONFIG_HOME` it fails at once, and box
- * mode's daemon has no `XDG_RUNTIME_DIR` to fall back on. The built-in way and the own starter both pass these.
- */
-export const BOX_MODE_PODMAN_ENV = Object.freeze(["CONTAINER_HOST", "HOME"] as const);
-
-/**
- * The variables of the daemon's environment the plugin passes to Podman beside `BOX_COMMAND_ENV`: in box mode
- * `BOX_MODE_PODMAN_ENV`, when `CONTAINER_HOST` is `unix://` with an absolute path; else none, so Podman never talks
- * to another service. Pure.
- */
-export function podmanOwnVariables(daemonEnv: NodeJS.ProcessEnv): readonly string[] {
-  if (boxHomesFolder(daemonEnv) === null) return [];
-  const host = daemonEnv.CONTAINER_HOST ?? "";
-  return host.startsWith("unix://") && mountable(host.slice("unix://".length)) ? BOX_MODE_PODMAN_ENV : [];
 }
 
 /** The container name of the box `box` (a name of the box name pattern, so never an option). */
@@ -234,7 +177,7 @@ export interface BoxSetup {
   home: string;
   /**
    * Read-only: Paseo's uploads folder and the proxy's CA, those there are, each on the path the launches name (in box
-   * mode the CA from its copy, `caCopyFolder`).
+   * mode the CA from its copy, the host profile's `caCopyFolder`).
    */
   readOnly: readonly ReadOnlyMount[];
   port: number;
@@ -245,8 +188,8 @@ export interface BoxSetup {
    */
   preview?: boolean;
   /**
-   * The base of the box's `PREVIEW_URL` (`previewBaseIn`): an address at which the host itself forwards the port,
-   * published only on 127.0.0.1 whatever the base.
+   * The base of the box's `PREVIEW_URL` (the host profile's `preview`): an address at which the host itself forwards
+   * the port, published only on 127.0.0.1 whatever the base.
    */
   previewBase: PreviewBase;
   /** The box's seccomp profile as `server/box-seccomp.ts` wrote it; every box runs with it (B31). */
@@ -352,14 +295,15 @@ export function podmanRemoveHomeArgv(home: string): PodmanArgv {
 
 /*
  * Box mode's copies of the proxy's CA and of the host's agent rules (docs/setup.md, "Box mode: built-in boxes"): no box
- * mounts anything in Paseo's home, where the plugin keeps the CA it fetched, the daemon, the boxes' user, may change all
- * it owns, and it may not even read the host user's own files. So a short helper container over the socket, as the
+ * mounts anything in Paseo's home, where the plugin keeps the CA it fetched, the daemon, the boxes' user, may change
+ * all it owns, and it may not even read the host user's own files. So a short helper container over the socket, as the
  * host user (uid 0 in it), reads a rules file (`podmanOwnReadArgv`) and copies each text into `proxy-ca/` beside the
  * Podman socket: a folder of the host user's that the box mode starter checks (no data root, group and others may not
- * write it, nor any folder above it). Each copy is the host user's, 0644 in a folder 0755, and boxes mount it read-only.
+ * write it, nor any folder above it). Each copy is the host user's, 0644 in a folder 0755, and boxes mount it
+ * read-only.
  */
 
-/** The file name of the CA's copy in `caCopyFolder`. */
+/** The file name of the CA's copy in the host profile's `caCopyFolder`. */
 export const CA_COPY_FILE = "proxy-ca.pem";
 /** The file names of the agent rules' copies there (`server/own-files.ts`). */
 export const RULES_COPY_FILES = Object.freeze({
@@ -370,16 +314,6 @@ export const RULES_COPY_FILES = Object.freeze({
 export type CopyFile = typeof CA_COPY_FILE | (typeof RULES_COPY_FILES)[keyof typeof RULES_COPY_FILES];
 
 /**
- * In box mode, the folder of the copies: `proxy-ca` in the folder of the Podman socket `CONTAINER_HOST` names (as
- * `podmanOwnVariables` takes it), unless that folder is `/`; else null. Pure.
- */
-export function caCopyFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
-  if (podmanOwnVariables(daemonEnv).length === 0) return null;
-  const socketFolder = posix.dirname((daemonEnv.CONTAINER_HOST ?? "").slice("unix://".length));
-  return mountable(socketFolder) ? posix.join(socketFolder, "proxy-ca") : null;
-}
-
-/**
  * The helper's script: makes the folder `$1` (0755), writes the text `$2` into a file of its own there (`mktemp`: two
  * helpers at once never share one, as `$$` is 1 in every container), 0644, and renames it to the copy `$3`, so a box
  * being made never mounts a half-written copy. The text, the folder and the name come only as arguments, never as part
@@ -388,10 +322,10 @@ export function caCopyFolder(daemonEnv: NodeJS.ProcessEnv): string | null {
 export const COPY_SCRIPT = `set -e; umask 022; mkdir -p -- "$1"; chmod 755 -- "$1"; t=$(mktemp -- "$1/.$3.XXXXXX"); printf '%s' "$2" > "$t"; chmod 644 -- "$t"; mv -f -- "$t" "$1/$3"`;
 
 /**
- * The helper container that writes the text `text` as the copy `file` into `folder` (`caCopyFolder`): removed when
- * done, from the plugin's image, never pulled, without network, as uid 0 (the host user), with only the folder above
- * `folder` mounted, on its own path: the socket's folder, as `proxy-ca/` may not be there yet, so the helper could
- * reach the socket too; it runs only the fixed script. Pure.
+ * The helper container that writes the text `text` as the copy `file` into `folder` (the host profile's
+ * `caCopyFolder`): removed when done, from the plugin's image, never pulled, without network, as uid 0 (the host user),
+ * with only the folder above `folder` mounted, on its own path: the socket's folder, as `proxy-ca/` may not be there
+ * yet, so the helper could reach the socket too; it runs only the fixed script. Pure.
  */
 export function podmanCopyArgv(folder: string, file: CopyFile, text: string): PodmanArgv {
   const parent = posix.dirname(folder);
@@ -445,18 +379,17 @@ export function podmanOwnBuildArgv(folder: string, image: string): PodmanArgv {
  * (`PROJECT_RULES_PRUNE_SCRIPT`).
  */
 
-/** The folder of the project rules' copies in `caCopyFolder`. */
+/** The folder of the project rules' copies in the host profile's `caCopyFolder`. */
 export const PROJECT_RULES_COPY_FOLDER = "project-rules";
 
 /**
- * The read helper's script: `$1/$2` is the box's subfolder, `$3` the most entries, `$4` the most bytes of its files, `$5`
- * the most bytes of its settings.
- * Exit 17 when the host user cannot read the folder, the subfolder or anything in it whole (it would hide a box's
- * rules), 10 when there is no subfolder; 11 to 16 when it is no folder reached without a link, holds something that is neither a
- * file nor a folder, something of an owner other than the host user and root (the box's user is neither), something
- * group or others may write, more entries or more bytes. Else it prints one line per entry in the subfolder (`file
- * <name>` or `folder <name>`), a line `.`, and the text of `managed-settings.json` when that is a file (one byte over
- * `$5` at most). The paths and the bounds come only as arguments.
+ * The read helper's script: `$1/$2` is the box's subfolder, `$3` the most entries, `$4` the most bytes of its files,
+ * `$5` the most bytes of its settings. Exit 17 when the host user cannot read the folder, the subfolder or anything in
+ * it whole (it would hide a box's rules), 10 when there is no subfolder; 11 to 16 when it is no folder reached without
+ * a link, holds something that is neither a file nor a folder, something of an owner other than the host user and root
+ * (the box's user is neither), something group or others may write, more entries or more bytes. Else it prints one line
+ * per entry in the subfolder (`file <name>` or `folder <name>`), a line `.`, and the text of `managed-settings.json`
+ * when that is a file (one byte over `$5` at most). The paths and the bounds come only as arguments.
  */
 export const PROJECT_RULES_READ_SCRIPT = [
   `[ -r "$1" ] && [ -x "$1" ] || exit 17`,
@@ -533,8 +466,8 @@ export function podmanProjectRulesReadArgv(
 }
 
 /**
- * The copy helper for the box `box`'s subfolder of `root` into `PROJECT_RULES_COPY_FOLDER` in `folder`
- * (`caCopyFolder`): `root` read-only, and the folder above `folder` as `podmanCopyArgv` mounts it. Pure.
+ * The copy helper for the box `box`'s subfolder of `root` into `PROJECT_RULES_COPY_FOLDER` in `folder` (the host
+ * profile's `caCopyFolder`): `root` read-only, and the folder above `folder` as `podmanCopyArgv` mounts it. Pure.
  */
 export function podmanProjectRulesCopyArgv(root: string, box: string, folder: string): PodmanArgv {
   const parent = posix.dirname(folder);
@@ -602,11 +535,11 @@ export function podmanRmArgv(name: string): PodmanArgv {
 
 /**
  * The box list from Podman's `ps --format json` output: one entry per container, in the form `shared/boxes.ts` reads
- * (`boxSchema`), or null for a container that is not a box (no label, or a name that is not
- * `containerName` of it), which the list's check then counts as skipped. Output that is not a JSON array is passed on
- * as it is, so the list's check refuses it. Never throws; names no part of the output itself.
- * `image` is the image boxes start from now (`BoxImage.target`), or null when that cannot be told: then none is up to date.
- * A box's preview is its port's address at `base` (`previewBaseIn`), the base the list is checked with.
+ * (`boxSchema`), or null for a container that is not a box (no label, or a name that is not `containerName` of it),
+ * which the list's check then counts as skipped. Output that is not a JSON array is passed on as it is, so the list's
+ * check refuses it. Never throws; names no part of the output itself. `image` is the image boxes start from now
+ * (`BoxImage.target`), or null when that cannot be told: then none is up to date. A box's preview is its port's address
+ * at `base` (the host profile's `preview`), the base the list is checked with.
  */
 export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null = BOX_IMAGE): string {
   let parsed: unknown;

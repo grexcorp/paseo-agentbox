@@ -41,7 +41,7 @@ import {
   probeUrl,
   type ClaudeAccount,
 } from "../shared/claude-settings";
-import { programOf } from "./client-program";
+import { programOf } from "./program-of";
 import { ClaudeStore } from "../server/claude-store";
 import { DataFolder } from "../server/data-dir";
 import { ROOT } from "./sources";

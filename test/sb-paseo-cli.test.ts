@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import fc from "fast-check";
 import {
   asArgument,
@@ -21,9 +21,6 @@ import { type GroupRunEnd, type GroupRunner, type GroupRunSpec } from "../server
 import { Lifetime } from "../server/lifetime";
 import { paseoFixture, nodeFolder } from "./box-fixtures";
 import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
-import ts from "typescript";
-import { initializers, nodesIn, objectOf, parseSource, printed } from "./source-code";
-import { shippedSources } from "./sources";
 import { propertyOptions } from "./property";
 
 /*
@@ -669,37 +666,4 @@ test("PC6: neither output reaches a failure: an exit, a signal, output that is n
     Object.assign(console, original);
   }
   assert.deepEqual(logged, [], "the runner logs nothing");
-});
-
-// --- PC7: one module ----------------------------------------------------------------------------------
-
-test("PC7: one module starts paseo, names the program and makes its argv", () => {
-  const files = shippedSources();
-  const where = (pattern: RegExp) =>
-    files
-      .filter(([, text]) => pattern.test(text))
-      .map(([file]) => file)
-      .sort();
-  // A runner per program: the box runner and this one, the only users of server/child-run.ts, where every
-  // program starts (LG3's check of the shipped code in test/plugin.test.ts, the one home of that rule).
-  assert.deepEqual(where(/\bPASEO_PROGRAM\b/), ["server/paseo-cli.ts"]);
-  // The argv type is made only by the builders, with one cast.
-  assert.deepEqual(where(/as (unknown as )?PaseoArgv/), ["server/paseo-cli.ts"]);
-  const own = files.find(([file]) => file === "server/paseo-cli.ts")![1];
-  assert.equal(own.match(/as unknown as PaseoArgv/g)?.length, 1);
-  // One run, of the real runner or the one put in its place, on one spec: the program is the constant, the argv the
-  // builder's, the environment only the allowed variables. Read as the compiler parses it.
-  const code = parseSource("server/paseo-cli.ts", own);
-  const runs = nodesIn(code).filter(
-    (n): n is ts.CallExpression =>
-      ts.isCallExpression(n) && /^(runInGroup|this\.options\.runner)$/.test(printed(n.expression)),
-  );
-  assert.deepEqual(runs.map(printed), ["this.options.runner(spec)", "runInGroup(spec)"]);
-  const specs = initializers(code, "spec");
-  assert.equal(specs.length, 1);
-  const spec = objectOf(specs[0]);
-  assert.deepEqual(
-    [spec.get("program"), spec.get("argv"), spec.get("daemonEnv"), spec.get("allowedEnv")],
-    ["PASEO_PROGRAM", "argv", "paseoCliEnv(this.options.env)", "ALLOWED_ENV"],
-  );
 });

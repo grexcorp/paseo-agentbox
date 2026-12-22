@@ -70,11 +70,12 @@ export type BoxModeMissing =
 export type SetupUnitState = "running" | "failed" | null;
 
 /**
- * Box mode: on, with whether its network guard runs (null when systemd did not say), or off with the kernel, what the
- * setup lacks, and the state of its unit.
+ * Box mode: on (`refused` when the plugin refuses it for its box homes' folder, `server/host-profile.ts`), with whether
+ * its network guard runs (null when systemd did not say), or off with the kernel, what the setup lacks, and the state
+ * of its unit.
  */
 export type BoxModeFacts =
-  | { on: true; netGuard: boolean | null }
+  | { on: true; refused: boolean; netGuard: boolean | null }
   | {
       on: false;
       kernel: KernelFacts;
@@ -214,12 +215,14 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
 const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.ownFile, MISSING_REASONS.previewBase]);
 
 /**
- * Box mode: green while on with its network guard, red while on without it or when systemd did not say; a setup under
- * way yellow; a kernel feature missing red, naming it; else yellow, naming
- * the first value the setup lacks, or the last setup's failure, or that it can be set up here. Never closes a start.
+ * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
+ * guard, or when systemd did not say whether it runs; a setup under way yellow; a kernel feature missing red, naming
+ * it; else yellow, naming the first value the setup lacks, or the last setup's failure, or that it can be set up here.
+ * Never closes a start.
  */
 export function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (boxMode.on) {
+    if (boxMode.refused) return red("boxModeRefused");
     if (boxMode.netGuard === null) return red("boxModeNetGuardUnknown");
     return boxMode.netGuard ? green("boxModeOn") : red("boxModeNoNetGuard");
   }

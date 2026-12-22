@@ -2,7 +2,7 @@
 // B10, B17-B19, B24, B25, G5-G7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import {
@@ -61,7 +61,6 @@ import {
 import { boxNameOf, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
-import { sourcesIn } from "./sources";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 import { BOX_MODE_BACK_URL, boxModeDialog, SETUP_GUIDE_URL, setupView } from "../client/setup-view";
@@ -920,36 +919,6 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
   );
 });
 
-test("B18: the screen sends an action only as a request the view model made, through one call", () => {
-  const dir = join(import.meta.dirname, "..", "client");
-  const files = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
-  const where = (pattern: RegExp) =>
-    files
-      .filter(([, code]) => pattern.test(code))
-      .map(([f]) => f)
-      .sort();
-  // Only the view model makes the request type.
-  assert.deepEqual(where(/as (unknown as )?TabRequest\b/), ["boxes-view.ts"]);
-  // The action call is made in the screen, once, with a parameter of that type.
-  assert.deepEqual(where(/\bboxActionRpc\b/), ["boxes-screen.tsx"]);
-  const screen = readFileSync(join(dir, "boxes-screen.tsx"), "utf8");
-  assert.equal(screen.match(/useRpc\(boxActionRpc\)/g)?.length, 1);
-  assert.equal(screen.match(/\bact\(/g)?.length, 1);
-  assert.match(screen, /\(request: TabRequest\)[^]*?\bact\(request\)/);
-  // The view model makes requests in one function, which checks each with the daemon's builder.
-  const view = readFileSync(join(dir, "boxes-view.ts"), "utf8");
-  const maker = view.match(/\nfunction request\([^]*?\n\}/)?.[0] ?? "";
-  assert.match(maker, /boxActionArgv\(/);
-  assert.equal(view.match(/as (unknown as )?TabRequest\b/g)?.length, 1);
-  assert.match(maker, /as (unknown as )?TabRequest\b/);
-  // The screen hands on only a request a view-model object holds: a main button's, a dialog's or the name check's.
-  const sent = [...screen.matchAll(/\bsend\(([^)]*)\)/g)].map((m) => m[1]).filter((arg) => !/: TabRequest$/.test(arg!));
-  assert.deepEqual([...new Set(sent)].sort(), ["check.request", "dialog.request", "r", "row.main.request"]);
-  assert.match(screen, /send: \(r: TabRequest\) => void send\(r\)/);
-  // The tab has no select: nothing chosen in a list can make a request.
-  assert.doesNotMatch(screen, /<SettingsSelect\b/);
-});
-
 const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
   projectId: "p-shop",
   assigned: [],
@@ -1075,18 +1044,6 @@ test("B9: a preview opens only as the address safePreview gives, checked again r
   assert.deepEqual(opened, ["https://shop.example.com/a"]);
   assert.equal(openPreview({ address: "http://127.0.0.1:47199", base: DEFAULT_PREVIEW_BASE }, open), 2);
   assert.deepEqual(opened, ["https://shop.example.com/a", "http://127.0.0.1:47199/"]);
-});
-
-test("B9: box fields are shown as plain text only, and links open only through openPreview", () => {
-  const dir = join(import.meta.dirname, "..", "client");
-  const files = [...readdirSync(dir).map((f) => join(dir, f)), join(import.meta.dirname, "..", "index.client.tsx")];
-  for (const file of files) {
-    const code = readFileSync(file, "utf8");
-    assert.doesNotMatch(code, /dangerouslySetInnerHTML|WebView|innerHTML|Linking\.openURL|react-native-markdown/, file);
-    // The one way the plugin opens a link: handed to openPreview, never called with an address of its own.
-    assert.doesNotMatch(code, /openExternalUrl\(/, file);
-  }
-  assert.match(readFileSync(join(dir, "boxes-screen.tsx"), "utf8"), /openPreview\([^,]+, openExternalUrl\)/);
 });
 
 // ---- Own groups --------------------------------------------------------------------------------
@@ -1382,42 +1339,6 @@ test("G7: groups are display only: every request the tab can send is the same wi
     ),
     params,
   );
-});
-
-test("G7: nothing on the box action path reads the groups; the daemon only registers their document", () => {
-  const root = join(import.meta.dirname, "..");
-  const read = (file: string) => readFileSync(join(root, file), "utf8");
-  // The groups' modules make no request and know no action.
-  for (const file of ["shared/box-groups.ts", "client/box-groups-dialogs.ts"]) {
-    assert.doesNotMatch(read(file), /box-actions|TabRequest|boxActionArgv|boxActionRpc/, file);
-  }
-  // The action path imports nothing of the groups.
-  for (const file of [
-    "shared/box-actions.ts",
-    "server/box-actions.ts",
-    "server/box-command.ts",
-    "server/box-source.ts",
-    "shared/rpc.ts",
-  ]) {
-    assert.doesNotMatch(read(file), /box-groups|memberOf|groupOf/, file);
-  }
-  // On the daemon only the plugin's setup names the groups, to register their document.
-  const server = sourcesIn(["server"])
-    .filter(([, text]) => /box-groups/.test(text))
-    .map(([file]) => file);
-  assert.deepEqual(server, [join("server", "plugin.ts")]);
-  const plugin = read("server/plugin.ts");
-  assert.deepEqual(plugin.match(/\bboxGroups\w*/g), ["boxGroupsDefinition", "boxGroupsDefinition"]);
-  assert.match(plugin, /registerSettings\(boxGroupsDefinition\)/);
-  // The tab's one maker of requests and its one sender take nothing from the groups.
-  const view = read("client/boxes-view.ts");
-  const maker = view.match(/function request\([^]*?\n\}/)?.[0] ?? "";
-  assert.ok(maker.length > 0);
-  assert.doesNotMatch(maker, /group|saved|memberOf/i);
-  const screen = read("client/boxes-screen.tsx");
-  const sender = screen.match(/async function send\([^]*?\n {2}\}/)?.[0] ?? "";
-  assert.ok(sender.length > 0);
-  assert.doesNotMatch(sender, /group|saved|memberOf/i);
 });
 
 test("Move to Group: a choice per group, No group, or a new group by name; the box itself doesn't change", () => {
@@ -1826,8 +1747,8 @@ test("without a box overview the groups button stays in the top line, as Move st
  * project, so half the projects find no box and the boxes past the projects are "Other boxes" rows no project maps to;
  * each job's name is a box's, the first of a name at the end of the list. Shared keys and duplicates: every tenth
  * project shares its folder with the one before (`folders`), every tenth box is listed twice (`namesTwice`, the rows
- * keyed by `boxRowKey`), and every job name comes twice (`jobsByName` keeps the first). Chains do not apply: no entry
- * refers to another.
+ * keyed by `boxRowKey`), and every job name comes twice (`boxStates` in `client/box-state.ts` keeps the first).
+ * Chains do not apply: no entry refers to another.
  *
  * B10 keeps a budget in milliseconds rather than a bound on growth (`linearOnLongList`): a row is several microseconds
  * of work, a walk per row over the boxes, the jobs or the projects a cheap comparison per entry, so from 1000 to 10000

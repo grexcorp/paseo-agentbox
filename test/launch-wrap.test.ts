@@ -36,6 +36,7 @@ import { holderOf } from "../server/lock-reader.mjs";
 import { worktreesHash } from "../server/paseo-worktrees";
 import { transcriptsSlug } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
+import { DATA_ROOTS_VAR, NO_BOX_HOMES } from "../server/host-profile";
 import { BOX_IMAGE } from "../server/box-image";
 import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders";
 import { manualClock, stopOnManualClock } from "./manual-clock";
@@ -511,6 +512,31 @@ test("LW3: in built-in mode a project whose box name another project folder's bo
       label(hook, request),
     );
   assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
+});
+
+test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file, starts nothing in a box and shows its line red", async (t) => {
+  const paseo = join(mkdtempSync(join(tmpdir(), "av-lw-refused-")), "paseo");
+  mkdirSync(paseo, { recursive: true });
+  const env = { [DATA_ROOTS_VAR]: "/projects\n", PASEO_HOME: paseo, HOME: paseo };
+  const { h, data, logs } = builtIn(t, { env });
+  boxesRpc.output.parse(await h.rpc("agentbox.boxes", {}));
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
+    await assert.rejects(
+      h.runHook(hook, { request: structuredClone(request) }),
+      (error: Error) => error.message === BUILT_IN_REFUSED.boxMode,
+      label(hook, request),
+    );
+  assert.deepEqual(
+    logs.filter((l) => l.includes(NO_BOX_HOMES)).filter((l) => l.startsWith("box mode: ")),
+    [`box mode: ${NO_BOX_HOMES}`],
+  );
+  assert.equal(existsSync(join(data, NEUTRAL_START_FILE)), false);
+  assert.ok(!logs.some((l) => l.startsWith("box action: new")), logs.join("\n"));
+  // The setup tab says it too: the box mode line is red, with its sentence, and offers no setup.
+  assert.deepEqual(
+    (await setupAnswer(h)).find((l) => l.check === "boxMode"),
+    { check: "boxMode", light: "red", reason: "boxModeRefused", closes: false },
+  );
 });
 
 test("LW3: in built-in mode a project folder named like the neutral box starts nothing", async (t) => {

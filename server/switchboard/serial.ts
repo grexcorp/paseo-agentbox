@@ -18,5 +18,9 @@ export function createSerialQueue() {
       });
       return next;
     },
+    /** The keys with work queued or running; read only by its test (test/sb-serial.test.ts). */
+    size(): number {
+      return tails.size;
+    },
   };
 }

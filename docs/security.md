@@ -433,7 +433,7 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   terminal shows its error in the app, a refused setup fails the worktree's setup, and a refused teardown keeps the
   worktree's folder on archive. The patch also refuses a Paseo with a second terminal manager or a third run of a
   worktree command (Paseo runs them in two places, setup and teardown), and a Paseo where either function changed
-  anywhere (invariant BM32).
+  anywhere, or the terminal hook's file anywhere but its doc comment (invariant BM32).
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as
   the daemon, so it cannot put an unpatched Paseo in place itself; box mode's updater does the update for it and
@@ -495,7 +495,7 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   [Setup](setup.md#box-mode-the-network-guard)) drops every new connection of the host user's processes, pasta among
   them, to an address of the host other than loopback, also for boxes made before it. A built-in box adds pasta's
   `--map-guest-addr none` and `--map-host-loopback none` (`BOX_NETWORK` in `server/podman-boxes.ts`), so no address in
-  the box is mapped to the host's loopback or to `host.containers.internal`'s 169.254.1.2 (invariant BM34). The test
+  the box is mapped to the host's loopback or to `host.containers.internal`'s 169.254.1.2 (invariant BM36). The test
   tries, from a built-in box under the guard and with the daemon listening on `0.0.0.0`, loopback, `localhost`,
   `host.containers.internal`, 169.254.1.2, every local IPv4 address of the host, the box's gateway and name servers,
   the Unix sockets the daemon listens on (named and abstract) and the Podman socket: none connects. The messages

@@ -16,7 +16,7 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   the setup names the command. The rule matches your user's processes, so your own programs reach the host only over
   loopback (docs/setup.md, "Box mode: the network guard"). Built-in boxes also run with pasta mapping no address to the
   host, which needs a pasta release after 9 April 2025. Boxes made before keep their old network until recreated; the
-  guard covers them too (invariant BM34).
+  guard covers them too (invariant BM36).
 - Box mode runs only Claude and Codex: its setup turns every other provider off in Paseo's config, the box mode
   daemon does not start while another is on or Claude or Codex lacks the guard, and the setup checklist closes every
   start while Paseo lists another provider as on. Before, Paseo asked copilot, opencode, pi and the providers of its

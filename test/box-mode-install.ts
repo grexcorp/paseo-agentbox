@@ -12,12 +12,13 @@ export const APPLY_PATCH = join(ROOT, "box-mode", "apply-patch.mjs");
 export const PATCHED_FILES = spawnSync(process.execPath, [APPLY_PATCH, "--files"], { encoding: "utf8" })
   .stdout.split("\n")
   .filter((line) => line !== "");
-/** The files the patch only reads (its names may stand only there, apply-patch.mjs's ONLY), below dist/server. */
+/** The files the patch only reads (its names may stand only there, apply-patch.mjs's ONLY; its HOLDS), below dist/server. */
 export const READ_FILES = [
   "terminal/worker-terminal-manager.js",
   "terminal/terminal-manager.js",
   "terminal/terminal-worker-process.js",
   "terminal-worker/terminal-worker.mjs",
+  "utils/launch-wrap.js",
 ];
 
 /** The server package's files the starter and node read: its package.json (exports) and the module it names. */

@@ -5,7 +5,7 @@ Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/g
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
-`server/box-mode-setup.ts`
+`server/box-mode-setup.ts`, `server/host-profile.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -343,13 +343,13 @@ The box homes' folder (`--box-homes`, docs/setup.md, "Box mode: built-in boxes")
 `AGENTBOX_BOX_HOMES` only when it is one of the data roots (`--root`), so it is mounted with `nosymfollow` and
 `noexec` for the daemon, given once, neither `PASEO_HOME` nor in or above it, and neither in nor above another data
 root; else the starter prints one sentence, exits 78 and starts nothing. The git wrapper's roots
-(`BOX_MODE_GIT_ROOTS`) leave it out, so Paseo's git writes in no box's home. Without `--box-homes` the daemon gets
-no such variable.
+(`BOX_MODE_GIT_ROOTS`) leave it out, so Paseo's git writes in no box's home. Without `--box-homes` the starter
+refuses too (BM34).
 
 **Test:**
 
 - "starter: --box-homes, one of its data roots, reaches the daemon's half in the namespace", "starter: without
-  --box-homes no box homes' folder reaches the daemon's half", "starter: a --box-homes that is no data root refuses
+  --box-homes it refuses the start with its sentence, nothing started", "starter: a --box-homes that is no data root refuses
   the start with its sentence, nothing started", "starter: a --box-homes that is the parent of a data root refuses
   the start with its sentence, nothing started", "starter: a --box-homes given twice refuses the start with its
   sentence, nothing started", "starter: a --box-homes that is Paseo's home itself refuses the start with its
@@ -715,8 +715,9 @@ start.
   "apply-patch: patched, worktree setup and teardown run no paseo.json command without a plugin's wrap, with one they
   do", "apply-patch: a second worker terminal manager or another run of a lifecycle command refuses the patch, nothing
   written", "apply-patch: a Paseo patched already, or one whose anchors do not fit, is refused, nothing written",
-  "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo"
-  in `test/box-mode-apply-patch.test.ts`
+  "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo",
+  "apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing
+  written" in `test/box-mode-apply-patch.test.ts`
 - "starter: a patched Paseo where others may change the patched terminal hook refuses the start, as Paseo's update
   would undo the patch, nothing started" (also the patched worktree commands' folder) in
   `test/box-mode-starter.test.ts`
@@ -763,6 +764,45 @@ keeps its `enabled` (never looser than Paseo's schema).
 
 ### BM34
 
+The plugin reads box mode once, at its start, from the daemon's environment into one value (`hostProfile` in
+`server/host-profile.ts`): the host, box mode with its box homes' folder, data roots, Podman socket and folder of the
+host user's copies, or box mode it refuses; each with the boxes' settings (preview base, own files, rules folder, what
+box mode's setup from the app takes). Box mode is its starter's data roots or box homes' folder in the environment; a
+box homes' folder that is missing, no path a box can mount, or one of, in or above the other data roots makes it box
+mode the plugin refuses: it logs one sentence, writes no neutral start file, the setup checklist's box mode line is
+red with its sentence, and every start in a built-in box, every creation of one and every read of the own files and
+the rules per box refuses; Podman still gets the socket, so the boxes there can be listed, stopped and deleted. Box mode's starter refuses to start without `--box-homes` (exit 78, one sentence,
+nothing started).
+
+**Test:**
+
+- "BM34: the host profile of a daemon with no variable of box mode: the host", "BM34: the host profile of a daemon
+  with box mode complete", "BM34: the host profile of a daemon with box mode without the box homes' folder: refused",
+  "BM34: the host profile of a daemon with a box homes' folder that is one of the other data roots: refused", "BM34: in
+  box mode Podman gets the socket and HOME only for CONTAINER_HOST as unix:// with an absolute path; the copies' folder
+  needs a socket folder other than /", "BM34: each setting of the boxes, set or not, reads the same in the profile of
+  host", "BM34: a preview base the plugin's rule does not take is named and refused, and the default stands" in
+  `test/host-profile.test.ts`
+- "BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file,
+  starts nothing in a box and shows its line red" in `test/launch-wrap.test.ts`
+- "starter: without --box-homes it refuses the start with its sentence, nothing started" in
+  `test/box-mode-starter.test.ts`
+
+### BM35
+
+No file of `server/` but `server/host-profile.ts` names a variable of box mode or of the boxes' settings
+(`AGENTBOX_BOX_HOMES`, the data roots, the preview base, the own files, the rules folder, box mode's setup values,
+`CONTAINER_HOST`) in a string, names the constant of one, or calls a reader of them; the exceptions stand in the test
+with why (the own starter passes the variables Podman gets in box mode on, the plugin builds the profile).
+
+**Test:**
+
+- "BM35: no file of server/ but the host profile names a variable of box mode or of the boxes' settings, the constant
+  of one, or calls a reader of them", "BM35: the check finds a second reader in each shape: a call, an import under
+  another name, a string, a template, a property" in `test/host-profile-source.tree.test.ts`
+
+### BM36
+
 A built-in box reaches none of the daemon's listeners. Its network is rootless Podman's pasta with no address mapped
 to the host (`BOX_NETWORK` in `server/podman-boxes.ts`: `--map-guest-addr none`, `--map-host-loopback none`), in a
 network and PID namespace of its own, and in box mode the network guard on the host (`box-mode/net-guard.sh`) drops
@@ -777,7 +817,7 @@ about, and refuses without root.
 
 **Test:**
 
-- "BM34 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
+- "BM36 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
   host.containers.internal and its address, nor its Unix sockets, and still reaches the outside" in
   `test/box-mode/network.test.ts` (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder

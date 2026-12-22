@@ -36,7 +36,7 @@ import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { boxHomesFolder, PREVIEW_BASE_VAR, previewBaseIn } from "./podman-boxes";
+import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { Catalog } from "./catalog";
 import { connectionKey, makeConnection, type Connection, type Vault } from "./connection";
@@ -226,6 +226,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /** The plugin's own log lines and the `log` of its parts, each built in server/log-text.ts. */
   const log = logSink(deps.log);
   const daemonEnv = deps.daemonEnv ?? process.env;
+  /** What the daemon's environment says about box mode and the boxes' settings, read once (server/host-profile.ts). */
+  const profile = hostProfile(daemonEnv);
   const hookBudget = deps.hookBudgetMs ?? HOOK_BUDGET_MS;
   /** The settings as applied and the Infisical connection made from them; replaced, never changed. */
   let connection: Connection | null = null;
@@ -268,18 +270,21 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // A box is up to date when it runs from the image boxes start from now: with an own Containerfile, its own image.
   const boxCommand: BoxCommand = new BoxCommand({
     daemonEnv,
+    profile,
     lifetime: stop,
     currentImage: (): Promise<string | null> => boxImage.listImage(),
   });
   const boxes = new BoxSource({ command: boxCommand, log, now });
   // The base of built-in boxes' previews: one the plugin does not take is named once, and the default stands.
-  if (previewBaseIn(daemonEnv).refused) {
+  if (profile.settings.preview.refused) {
     log(
-      logLine`preview base: ${outside(PREVIEW_BASE_VAR)} is no http or https address of a host alone; previews use ${outside(DEFAULT_PREVIEW_BASE)}`,
+      logLine`preview base: ${outside(profile.settings.preview.variable)} is no http or https address of a host alone; previews use ${outside(DEFAULT_PREVIEW_BASE)}`,
     );
   }
+  // Box mode the plugin refuses (no box homes' folder): said once here; every box start and creation refuses with it.
+  if (profile.kind === "refused") log(logLine`box mode: ${outside(profile.reason)}`);
   // The host's own Containerfile and agent rules, from the daemon's environment only (server/own-files.ts).
-  const ownFiles = new OwnFiles({ command: boxCommand, daemonEnv, dataDir: data.dir, now });
+  const ownFiles = new OwnFiles({ command: boxCommand, daemonEnv, profile, dataDir: data.dir, now });
   const boxImage: BoxImage = new BoxImage({ command: boxCommand, data, log, now, own: ownFiles });
   // Creating, setting up again and deleting a built-in box: the CA file is the one launches get now; Set Up Again
   // builds the image through the image line's build.
@@ -288,6 +293,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     data,
     image: boxImage,
     daemonEnv,
+    profile,
     caFile: () => (connection ? caFileFor(connection.settings) : Promise.resolve("")),
     log,
     own: ownFiles,
@@ -304,6 +310,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const ownStarter = new OwnStarter({
     data,
     daemonEnv,
+    profile,
     boxes: builtInBoxes,
     create: (name, projectId, projects) => boxActions.ensure(name, projectId, projects),
     log,
@@ -314,7 +321,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // not there. A start without a hook that comes before them (Paseo's model lists at the daemon's start may) is refused
   // by the guard, and Paseo's provider entry shows an error until its next refresh. A write that throws logs one line per
   // failing spell; a creation of `none` that fails in its job logs as every box action does, at each tick it is tried.
-  const inBoxMode = boxHomesFolder(daemonEnv) !== null;
+  const inBoxMode = profile.kind === "boxMode";
   let neutralFailed = false;
   const keepNeutral = () =>
     void ownStarter.keepNeutral().then(
@@ -331,6 +338,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // app"): arguments from the daemon's environment and its own process only.
   const boxMode = new BoxModeSetup({
     daemonEnv,
+    profile,
     command: boxCommand,
     log,
     ...(deps.boxModeKernel ? { kernel: deps.boxModeKernel } : {}),

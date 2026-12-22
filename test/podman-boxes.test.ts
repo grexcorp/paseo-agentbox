@@ -9,13 +9,8 @@ import { BoxSource } from "../server/box-source";
 import { Lifetime } from "../server/lifetime";
 import { createPlugin } from "../server/plugin";
 import { BOX_IMAGE } from "../server/box-image";
-import {
-  BOX_LABEL,
-  containerName,
-  PODMAN_LIST_ARGV,
-  PREVIEW_BASE_VAR,
-  PREVIEW_PORT_LABEL,
-} from "../server/podman-boxes";
+import { BOX_LABEL, containerName, PODMAN_LIST_ARGV, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
+import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { boxesRpc } from "../shared/rpc";
 import { builtInBoxesFor, nodeFolder, podmanFolder } from "./box-fixtures";
 import { boundChecked, createHarness, until } from "./harness";
@@ -55,7 +50,7 @@ const container = (box: string, fields: Record<string, unknown> = {}) => ({
 
 function parts(daemonEnv: NodeJS.ProcessEnv) {
   const logs: string[] = [];
-  const command = new BoxCommand({ daemonEnv, lifetime: new Lifetime() });
+  const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const boxes = new BoxSource({ command, log: (m) => logs.push(m) });
   const actions = new BoxActions({ command, builtIn: builtInBoxesFor(command, daemonEnv), log: (m) => logs.push(m) });
   return { boxes, actions, command, logs };

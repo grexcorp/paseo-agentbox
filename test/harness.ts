@@ -9,6 +9,7 @@ import { claudeSettingsDefinition, claudeSettingsSchema, type ClaudeSettings } f
 import type { createPlugin } from "../server/plugin";
 import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { BOUND_PASSED } from "../server/stop";
+import { hostProfile, type HostProfile } from "../server/host-profile";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
@@ -25,6 +26,20 @@ export function builtInEnv(): NodeJS.ProcessEnv {
     XDG_RUNTIME_DIR: mkdtempSync(join(tmpdir(), "av-run-")),
     HOME: mkdtempSync(join(tmpdir(), "av-home-")),
   };
+}
+
+/**
+ * The host profile of the daemon environment `env` (server/host-profile.ts), read anew at each access: for the parts a
+ * test builds once and whose environment it changes afterwards (a box mode variable set before an action), as the
+ * plugin would read it at a start with that environment. A test of the profile itself takes `hostProfile`'s value.
+ */
+export function profileOf(env: Readonly<Record<string, string | undefined>>): HostProfile {
+  return new Proxy({} as HostProfile, {
+    get: (_, key) => (hostProfile(env) as unknown as Record<string | symbol, unknown>)[key],
+    has: (_, key) => key in hostProfile(env),
+    ownKeys: () => Reflect.ownKeys(hostProfile(env)),
+    getOwnPropertyDescriptor: (_, key) => Reflect.getOwnPropertyDescriptor(hostProfile(env), key),
+  });
 }
 
 /** The lines a plugin's stop logged in this test that say a hook handler ran past its own bound (`boundChecked`). */

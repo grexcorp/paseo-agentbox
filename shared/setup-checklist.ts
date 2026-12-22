@@ -137,6 +137,8 @@ export const SETUP_SENTENCES = Object.freeze({
   gitIdentityReady: "The daemon user has a Git name and e-mail for the boxes.",
   gitIdentityMissing: "The daemon user has no Git name or e-mail: commits in boxes carry none.",
   boxModeOn: "Paseo runs in box mode. Learn More says how to go back.",
+  boxModeRefused:
+    "Paseo runs in box mode without a usable box homes' folder, so nothing starts in a built-in box: start the daemon with --box-homes. The daemon log says why.",
   boxModeNoNetGuard:
     "Paseo runs in box mode, but its network guard is off, so a box can reach the daemon over an address of the host: run net-guard.sh on with sudo, as Learn More says.",
   boxModeNetGuardUnknown:

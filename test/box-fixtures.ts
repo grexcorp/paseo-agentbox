@@ -1,4 +1,5 @@
 import { chmodSync, copyFileSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { hostProfile } from "../server/host-profile";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -70,5 +71,13 @@ export function paseoFixture(folder: string, mode = 0o755): string {
 export function builtInBoxesFor(command: BoxCommand, daemonEnv: NodeJS.ProcessEnv): BuiltInBoxes {
   const data = new DataFolder(mkdtempSync(join(tmpdir(), "av-box-data-")), { land: (write) => write() });
   const image = new BoxImage({ command, data, log: () => undefined });
-  return new BuiltInBoxes({ command, data, image, daemonEnv, caFile: async () => "", log: () => undefined });
+  return new BuiltInBoxes({
+    command,
+    data,
+    image,
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    caFile: async () => "",
+    log: () => undefined,
+  });
 }

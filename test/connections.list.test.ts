@@ -2,7 +2,7 @@
 // invariants N2 and N4-N7 and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import type { ReactElement } from "react";
@@ -34,7 +34,6 @@ import {
   withRoutes,
 } from "./connections.fixtures";
 import { linearOnLongList } from "./linear-cost";
-import { sourcesIn } from "./sources";
 import {
   childrenOf,
   commentedOut,
@@ -1376,17 +1375,8 @@ test("N8: on a phone with large text, a row's services take a third line where t
   thirdLineCheck(SCREEN());
 });
 
-test("both tabs read the box list through one hook: one query, one key, one pace, one answer", () => {
-  const dir = join(import.meta.dirname, "..", "client");
-  const files = readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")] as const);
-  const where = (pattern: RegExp) =>
-    files
-      .filter(([, code]) => pattern.test(code))
-      .map(([f]) => f)
-      .sort();
-  assert.deepEqual(where(/useRpc\(boxesRpc\)/), ["box-list.ts"]);
-  assert.deepEqual(where(/useQuery\(\{\s*queryKey: BOXES_KEY/), ["box-list.ts"]);
-  assert.deepEqual(where(/useBoxList\(/), ["box-list.ts", "boxes-screen.tsx", "connections-screen.tsx"]);
+test("one home per text: the tile of the Claude accounts takes its title from SETTINGS_TABS", () => {
+  assert.equal(view().tiles[1]!.label, "Claude accounts");
 });
 
 test("on a phone: tile labels are never cut, the search spans the width, a title may take two lines (one when wide)", () => {
@@ -1713,22 +1703,6 @@ test("the search field shows focus on its round edge, not as a square outline in
   assert.match(search, /onBlur=\{\(\) => setFocused\(false\)\}/);
   assert.match(search, /borderColor: focused \? theme\.colors\.foreground : theme\.colors\.border/);
   assert.match(search, /outlineWidth: focused \? 1 : 0/);
-});
-
-test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {
-  const literals = (file: string) =>
-    [...readFileSync(join(ROOT, file), "utf8").matchAll(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g)].map((m) => m[0]);
-  const files = sourcesIn(["client", "shared"]).map(([file]) => file);
-  const writing = (pattern: RegExp) => files.filter((f) => literals(f).some((t) => pattern.test(t)));
-  assert.deepEqual(writing(/^"Add an account"$/i), ["shared/claude-texts.ts"]);
-  // The tile takes the tab's title from its one home, SETTINGS_TABS.
-  assert.deepEqual(
-    writing(/^"Claude accounts"$/).filter((f) => f.startsWith("client/connections-")),
-    [],
-  );
-  assert.equal(literals("client/connections-texts.ts").filter((t) => t === '"Services"').length, 1);
-  assert.match(readFileSync(join(ROOT, "client/claude-screen.tsx"), "utf8"), /label=\{ADD_ACCOUNT\}/);
-  assert.equal(view().tiles[1]!.label, "Claude accounts");
 });
 
 test("the list names every jump in one place, and the screen works out the stronger colours once per drawing", () => {

@@ -148,7 +148,7 @@ untested.
 It needs Podman 4.2.0 or later: the image build passes `--pull=newer`, which `podman build` takes from that
 version on; an older Podman refuses it and every build fails.
 It needs pasta (the package `passt`) of a release after 9 April 2025: a built-in box always runs on pasta with
-`--map-guest-addr none` (invariant BM34), which older releases refuse ("Invalid address to remap to host: none"), so
+`--map-guest-addr none` (invariant BM36), which older releases refuse ("Invalid address to remap to host: none"), so
 every box start fails with Podman's error; the setup checklist does not check pasta.
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
@@ -571,16 +571,20 @@ gives the daemon a new folder from `mktemp` instead and says so in its log. The 
 ## Box mode: built-in boxes
 
 The [built-in boxes](#built-in-boxes) work in box mode too, with these
-differences. Start box mode's starter with one more data root for the boxes' homes and name it:
+differences. Box mode's starter needs one more data root for the boxes' homes, named with `--box-homes`:
 
 ```bash
 paseo-daemon.sh --home <PASEO_HOME> --root <projects> --root <box homes> --box-homes <box homes> ...
 ```
 
-The starter refuses (exit 78, one sentence, nothing started) a `--box-homes` that is not also a `--root`, is given
-twice, lies in or above `PASEO_HOME` (the daemon's `HOME` in box mode), or lies in or above another data root. It passes the folder on to the daemon as
-`AGENTBOX_BOX_HOMES`; by that variable the plugin knows it runs in box mode. Without `--box-homes` the plugin does
-not know it and *Create Box* fails, as the daemon cannot run Podman itself.
+The starter refuses (exit 78, one sentence, nothing started) to start without `--box-homes`, and a `--box-homes` that
+is not also a `--root`, is given twice, lies in or above `PASEO_HOME` (the daemon's `HOME` in box mode), or lies in or
+above another data root. It passes the folder on to the daemon as `AGENTBOX_BOX_HOMES`. The plugin reads box mode
+once, at its start, from the daemon's environment (`server/host-profile.ts`, invariant BM34): a daemon with box mode's
+data roots but no box homes' folder, or with one that is no absolute path or is, lies in or above another data root
+(one not started by this starter), is box mode the plugin refuses. It logs one sentence, the setup checklist's box
+mode line is red, and nothing starts in a built-in box and no box is created until the daemon is started with a good
+`--box-homes`; the boxes there can still be stopped and deleted.
 
 - **Podman.** The plugin's own Podman calls, and its own starter's, get `CONTAINER_HOST` from the daemon's
   environment, only in box mode and only as `unix://` with an absolute path, so the box list, the actions, the image
@@ -847,7 +851,7 @@ data roots and the box homes stay as they are.
 Rootless Podman's network, pasta, relays every connection of a box from the host's own network, as your user. A box
 therefore reaches each address of the host where something listens: the daemon on `0.0.0.0` or on a tailnet address,
 a preview port, sshd, also the address of an interface that is down (such as `docker0`). The guard closes that with an
-nftables rule on the host, which needs root once (invariant BM34; the rest of box mode needs no root):
+nftables rule on the host, which needs root once (invariant BM36; the rest of box mode needs no root):
 
 ```bash
 sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>
