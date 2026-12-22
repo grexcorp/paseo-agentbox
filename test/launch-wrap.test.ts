@@ -615,6 +615,52 @@ test("LW3: in box mode a command whose purpose the plugin does not know starts n
   assert.deepEqual(sessions, ["prj-a"]);
 });
 
+test("LW3: in box mode a start in a workspace without a project starts nothing and holds no session; outside box mode it goes into the neutral box without a session", async (t) => {
+  // Paseo 0.22 has workspaces without a project (`projectId` null). Box mode puts each start in its project's box, so
+  // one without a project is refused (fail closed), never put in the neutral box `none`; outside box mode it goes on as
+  // a start without a project does.
+  const loose = (request: Record<string, unknown>): Record<string, unknown> => ({
+    ...request,
+    workspaceId: "ws-loose",
+  });
+  const starts = STARTS.filter(([, r]) => inProject(r)).map(([hook, request]) => [hook, loose(request)] as const);
+  const root = mkdtempSync(join(tmpdir(), "av-lw-loose-"));
+  const paseo = join(root, "paseo");
+  const homes = join(root, "box-homes");
+  for (const folder of [paseo, homes]) mkdirSync(folder, { recursive: true });
+  const boxMode = launchesIn(t, { env: { AGENTBOX_BOX_HOMES: homes, PASEO_HOME: paseo, HOME: paseo } });
+  boxMode.host.workspaces.set("ws-loose", workspace("ws-loose", null, "Loose", { cwd: "/projects/loose" }));
+  for (const [hook, request] of starts) {
+    await assert.rejects(
+      boxMode.run(hook, request),
+      (error: Error) => error.message === BUILT_IN_REFUSED.noProject,
+      label(hook, request),
+    );
+    assert.ok(
+      boxMode.logs.includes(`${hook}: nothing starts in a built-in box: workspace ws-loose belongs to no project`),
+      boxMode.logs.join(" | "),
+    );
+  }
+  assert.deepEqual(boxMode.sessions, [], "no session for a start that never runs");
+
+  const { host, run, data, sessions, problems } = launchesIn(t);
+  host.workspaces.set("ws-loose", workspace("ws-loose", null, "Loose", { cwd: "/projects/loose" }));
+  for (const [hook, request] of starts) {
+    const out = await run(hook, request);
+    assert.deepEqual(
+      out?.wrap?.slice(4, 8),
+      ["--container", "paseo-agentbox-none", "--state", join(data, "boxes", "none")],
+      label(hook, request),
+    );
+    assert.ok(
+      !wrapEnvNames(out.env ?? (request.env as Record<string, string>), BUILT_IN_ENV)!.includes("AGENT_VAULT_PROXY"),
+      label(hook, request),
+    );
+  }
+  assert.deepEqual(sessions, [], "no project, no session");
+  assert.deepEqual(problems, []);
+});
+
 test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ", async (t) => {
   // Through the plugin: the badge comes from the plugin's Switchboard part, whose hook runs after the vault's.
   // TZ in the daemon's environment only, never in the request's: Paseo starts the starter with the daemon's.

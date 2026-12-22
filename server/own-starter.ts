@@ -559,6 +559,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   account: logLine`Agentbox: the Claude account name is not one the plugin takes, so nothing starts.`,
   failed: logLine`Agentbox: the box start could not be prepared, so nothing starts. The daemon log says why.`,
   boxMode: logLine`Agentbox: box mode runs without a usable box homes' folder, so nothing starts. The daemon log says why.`,
+  noProject: logLine`Agentbox: this workspace belongs to no project, so in box mode nothing starts. Open it in a project.`,
 });
 
 /** One start the own starter is prepared for: its working folder and how to find its project. */

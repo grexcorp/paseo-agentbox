@@ -144,7 +144,7 @@ export function VaultPanel({
 
   return (
     <ScrollView contentContainerStyle={{ padding, gap: 16 }}>
-      <SettingsSection title={project.name}>
+      <SettingsSection title={project.name ?? "Workspace without a project"}>
         {problems.length > 0 ? (
           <SettingsCard>
             <SettingsAction

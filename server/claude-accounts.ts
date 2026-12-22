@@ -44,7 +44,8 @@ import { RpcError, type PaseoCalls, type PluginHost } from "./stop";
 
 /** What the plugin knows about the workspace an agent opens in. */
 export interface WorkspaceFacts {
-  projectId: string;
+  /** Null for a workspace without a project: its agents get the default account. */
+  projectId: string | null;
   projectName: string | null;
   untrusted: boolean;
 }

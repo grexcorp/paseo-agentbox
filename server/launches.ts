@@ -56,9 +56,9 @@ export type LaunchHook = "agent.open.before" | "terminal.create.before" | "comma
 /** The request of a start of `K`, as Paseo hands it to the hook. */
 type LaunchRequest<K extends LaunchHook> = Extract<PluginHookPayload<K>, { request: unknown }>["request"];
 
-/** A workspace as a start needs it: its project and whether it gets no session. */
+/** A workspace as a start needs it: its project (null for a workspace without one) and whether it gets no session. */
 export interface LaunchWorkspace {
-  projectId: string;
+  projectId: string | null;
   projectName: string | null;
   untrusted: boolean;
 }
@@ -250,7 +250,7 @@ export class Launches {
     }
     const prepared = this.starter.prepare(hook, {
       cwd: request.cwd,
-      project: () => this.projectOf(paseo, request.workspaceId),
+      project: () => this.projectOf(hook, paseo, request.workspaceId),
       projects: () => this.options.projects(paseo),
     });
     // Past the bound the start is refused; what the preparation ends with then is no one's to hear.
@@ -267,16 +267,28 @@ export class Launches {
 
   /**
    * The workspace's Paseo project with its folder, for a start in a built-in box: null without a workspace, for one
-   * Paseo does not know, and for a project Paseo does not list.
+   * Paseo does not know, and for a project Paseo does not list. A workspace without a project (Paseo 0.22) is null
+   * outside box mode too; in box mode its start is refused (`BUILT_IN_REFUSED.noProject`), never put in the neutral box.
    */
-  private async projectOf(paseo: PaseoCalls, workspaceId: string | null): Promise<ProjectFolder | null> {
+  private async projectOf(
+    hook: LaunchHook,
+    paseo: PaseoCalls,
+    workspaceId: string | null,
+  ): Promise<ProjectFolder | null> {
     if (!workspaceId) return null;
-    let projectId: string;
+    let projectId: string | null;
     try {
       projectId = (await this.options.workspace(paseo, workspaceId)).projectId;
     } catch (error) {
       if (error instanceof VaultUnavailableError) return null;
       throw error;
+    }
+    if (projectId === null) {
+      if (this.options.profile.kind === "host") return null;
+      this.options.log(
+        logLine`${outside(hook)}: nothing starts in a built-in box: workspace ${outside(workspaceId)} belongs to no project`,
+      );
+      throw new RpcError(BUILT_IN_REFUSED.noProject);
     }
     return (await this.options.projects(paseo)).find((p) => p.id === projectId) ?? null;
   }
@@ -293,7 +305,7 @@ export class Launches {
         log(logLine`could not note the wrap conflict for workspace ${outside(workspaceId)}: ${failure(error)}`);
         return null;
       });
-    if (ws) vault.manager.recordError(ws.projectId, WRAP_CONFLICT_REASON);
+    if (ws?.projectId) vault.manager.recordError(ws.projectId, WRAP_CONFLICT_REASON);
   }
 
   /**
@@ -325,7 +337,8 @@ export class Launches {
         try {
           const ws = await this.options.workspace(paseo, workspaceId);
           projectId = ws.projectId;
-          if (ws.untrusted) return null;
+          // Without a project there is no session to give: the start goes on without one.
+          if (ws.untrusted || ws.projectId === null) return null;
           // Not configured: the plugin stays out of the way. The vault cannot change while the lease is held.
           if (!vault.current()?.vault) return null;
           const granted = await vault.manager.acquire(ws.projectId, ws.projectName, lease);

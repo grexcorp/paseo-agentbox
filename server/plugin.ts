@@ -205,7 +205,8 @@ export function logSink(write: ((message: LogText) => void) | undefined): (messa
 }
 
 interface WorkspaceInfo {
-  projectId: string;
+  /** Null for a workspace without a project, which Paseo 0.22 has. */
+  projectId: string | null;
   projectName: string | null;
   untrusted: boolean;
   at: number;

@@ -88,6 +88,10 @@ In box mode a `command.run.before` whose purpose the plugin does not know (Paseo
 the hook throws `UNKNOWN_PURPOSE` (`server/launches.ts`), logs
 `command.run.before: purpose "<purpose>" is not known, nothing starts`, and no session is made. Outside box mode such
 a command is started as a setup command is.
+In box mode a start in a workspace without a project (Paseo 0.22 has them, `projectId` null) starts nothing: the hook
+throws `BUILT_IN_REFUSED.noProject`, logs `<hook>: nothing starts in a built-in box: workspace <id> belongs to no
+project`, and no session is made; it never goes into the neutral box. Outside box mode such a start goes into the
+neutral box, without a session.
 Podman missing from the PATH, not rootless or older than 4.2.0 closes every start through the setup checklist (LW2).
 The tab's checklist (`agentbox.setup`) always has the Podman, image and Git lines, and its read of Podman only asks
 (`info`, `image exists`). The tab's starter line: invariant LW4.
@@ -111,7 +115,9 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
   at each read, so a build that ended shows at once", "LW3: in box mode a command whose purpose the plugin does not
-  know starts nothing and holds no session; outside box mode it goes on as a setup command", "LW3: in box mode the plugin at its start writes the neutral start
+  know starts nothing and holds no session; outside box mode it goes on as a setup command", "LW3: in box mode a start
+  in a workspace without a project starts nothing and holds no session; outside box mode it goes into the neutral box
+  without a session", "LW3: in box mode the plugin at its start writes the neutral start
   file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode
   neither" (`test/launch-wrap.test.ts`)
 

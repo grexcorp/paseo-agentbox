@@ -448,7 +448,9 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   terminal shows its error in the app, a refused setup fails the worktree's setup, and a refused teardown keeps the
   worktree's folder on archive. The patch also refuses a Paseo with a second terminal manager or a third run of a
   worktree command (Paseo runs them in two places, setup and teardown), and a Paseo where either function changed
-  anywhere, or the terminal hook's file anywhere but its doc comment (invariant BM32).
+  anywhere, or the terminal hook's file anywhere but its doc comment (invariant BM32). A start in a workspace without
+  a project (Paseo 0.22 has them) has no project's box, so the plugin refuses it in box mode instead of putting it in
+  the neutral box (invariant LW3).
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
   or you may change every file and folder of every package node loads for Paseo's CLI and server (the CLI, the server,
   `@getpaseo/plugin` and every package they name, such as `@getpaseo/protocol` and express, found as node finds them;
