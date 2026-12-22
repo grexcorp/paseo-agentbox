@@ -74,3 +74,18 @@ black and white keeps the theme's fill, so a danger button stays red.
 - "T3: a label with alpha that cannot read at 4.5:1 on any fill keeps the theme's fill, so a danger button stays red"
 - "T3: for any label with alpha, the fill is moved only when that makes the label read at 4.5:1, else it stays the
   theme's"
+
+### T4
+
+Every colour of the plugin comes from Paseo's theme (`theme.colors`), mixed in `client/colors.ts`, but these of its own,
+each written there once with its reason, because Paseo hands plugins no such colour: the six colours of the Claude
+accounts' marks for a light and a dark theme with their letters (`MARKS`, `MARK_LETTERS`: Paseo's theme has one accent
+and three status colours, and a status colour on a mark would say a state it does not have), and the white thumb of a
+switch that is off with the shadow under it (`THUMB_OFF`, `THUMB_SHADOW`, as Paseo's own switch draws them in every
+theme). No other colour is written in `client/colors.ts`; T1 keeps every other file from writing one.
+
+**Test:**
+
+- In `test/visuals.test.ts`: "T4: every colour written in client/colors.ts is one of the plugin's own, each named with
+  its reason: the accounts' marks and their letters, the switch's thumb and its shadow"
+

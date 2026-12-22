@@ -617,7 +617,7 @@ function TickRow({
         {tick.on ? <Icon name="Check" size={scale.px(14)} color={theme.colors.surface1} /> : null}
       </View>
       <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "70%" : scale.px(200), gap: 2 }}>
-        <Words theme={theme} size="base" style={{ color: theme.colors.foreground, fontWeight: "600" }}>
+        <Words theme={theme} size="base" weight="semibold" style={{ color: theme.colors.foreground }}>
           {tick.title}
         </Words>
         {tick.hint !== null ? (
@@ -649,7 +649,8 @@ function Heading({ text, theme }: { text: string; theme: PluginTheme }) {
       size="base"
       line="base"
       accessibilityRole="header"
-      style={{ color: theme.colors.foreground, fontWeight: "600" }}
+      weight="semibold"
+      style={{ color: theme.colors.foreground }}
     >
       {text}
     </Words>
@@ -658,7 +659,7 @@ function Heading({ text, theme }: { text: string; theme: PluginTheme }) {
 
 function Quiet({ text, theme }: { text: string; theme: PluginTheme }) {
   return (
-    <Words theme={theme} size="smallPlus" line="small" style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}>
+    <Words theme={theme} size="small" line="small" style={{ flexShrink: 1, color: quietTextColor(theme.colors) }}>
       {text}
     </Words>
   );

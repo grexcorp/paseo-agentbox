@@ -20,6 +20,8 @@ export interface UpdaterOptions {
   npm?: string;
   patch?: string;
   allowlist?: string;
+  workerCopy?: string;
+  copies: string;
   limits?: Partial<Limits>;
   log?: (text: string) => void;
 }

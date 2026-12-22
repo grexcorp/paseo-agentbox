@@ -9,6 +9,12 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: Paseo's terminal worker no longer runs from a folder the boxes' user can change. Paseo copied it with
+  node-pty into `PASEO_HOME/terminal-worker/` and started it from there, where that user could swap its files and the
+  next worker would run them as the daemon. Box mode's starter now makes the copy as you in
+  `~/.local/lib/paseo-box/terminal-worker`, the patched Paseo starts the worker only from there, and box mode's updater
+  makes the copy of a new Paseo right after it swaps it in. A host set up before: run `setup.sh off`, then
+  `setup.sh on` (new units, Paseo patched anew; invariant BM37).
 - Box mode: a built-in box no longer reaches the daemon or any other service of the host. Rootless Podman's pasta
   relayed a box's connections to every address of the host, so a daemon listening on `0.0.0.0` answered a box at
   `host.containers.internal` or the host's own address. Box mode now has a network guard, an nftables rule loaded once

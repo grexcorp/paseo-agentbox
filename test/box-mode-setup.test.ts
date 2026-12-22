@@ -243,7 +243,7 @@ test("setup: on checks, copies, patches, writes the units, stops the old unit, h
   assert.match(
     unit,
     new RegExp(
-      `^ExecStart=${lib}/box-mode/paseo-daemon\\.sh --home ${m.paseoHome} --root ${m.projects} --root ${m.boxHomes} --box-homes ${m.boxHomes} --paseo ${m.paseo} --podman-socket ${m.user}/\\.local/share/paseo-box/podman\\.sock --update-socket ${m.user}/\\.local/share/paseo-box/update\\.sock$`,
+      `^ExecStart=${lib}/box-mode/paseo-daemon\\.sh --home ${m.paseoHome} --root ${m.projects} --root ${m.boxHomes} --box-homes ${m.boxHomes} --paseo ${m.paseo} --podman-socket ${m.user}/\\.local/share/paseo-box/podman\\.sock --update-socket ${m.user}/\\.local/share/paseo-box/update\\.sock --worker-copies ${lib}/terminal-worker$`,
       "m",
     ),
   );
@@ -570,7 +570,7 @@ test("setup: a setup.sh that others may change is refused before it reads anythi
   assert.equal(r.status, REFUSED);
   assert.match(
     r.stderr,
-    /^Box mode setup: \S+open-box-mode is not root's or yours alone to change, and setup runs as you; run the copy in ~\/\.local\/lib\/paseo-box\/box-mode; nothing was changed\.$/m,
+    /^Box mode setup: \S+open-box-mode is a link or not root's or yours alone to change, and setup runs as you; run the copy in ~\/\.local\/lib\/paseo-box\/box-mode; nothing was changed\.$/m,
   );
 });
 
@@ -582,21 +582,102 @@ test("setup: a plugin folder others may change, with no copy in LIB yet, is refu
   assert.equal(r.status, REFUSED);
   assert.match(
     r.stderr,
-    /^Box mode setup: \S+\/plugin\/box-mode is not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
+    /^Box mode setup: \S+\/plugin\/box-mode is a link or not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
   );
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
 });
 
-test("setup: a paseo-packages.mjs beside it others may change is refused before it runs, as setup runs it as you", () => {
+test("setup: any file or folder it copies into LIB or runs that others may change is refused before it reads one, naming it, nothing changed", () => {
+  // What goes into LIB (box-mode/ whole, the two files beside it) and what setup runs or reads from there, never a
+  // list by hand: each case is one file the old list missed, or a kind of entry.
+  const cases: Array<[string, (copy: string) => string]> = [
+    [
+      "apply-patch.mjs",
+      (copy) => (chmodSync(join(copy, "box-mode", "apply-patch.mjs"), 0o666), "box-mode/apply-patch.mjs"),
+    ],
+    [
+      "paseo-daemon.sh",
+      (copy) => (chmodSync(join(copy, "box-mode", "paseo-daemon.sh"), 0o777), "box-mode/paseo-daemon.sh"),
+    ],
+    ["providers.mjs", (copy) => (chmodSync(join(copy, "box-mode", "providers.mjs"), 0o666), "box-mode/providers.mjs")],
+    [
+      "allocator-sha256.txt",
+      (copy) => (chmodSync(join(copy, "box-mode", "allocator-sha256.txt"), 0o666), "box-mode/allocator-sha256.txt"),
+    ],
+    [
+      "a unit",
+      (copy) => (
+        chmodSync(join(copy, "box-mode", "paseo-box-daemon.service"), 0o666),
+        "box-mode/paseo-box-daemon.service"
+      ),
+    ],
+    ["a folder inside", (copy) => (chmodSync(join(copy, "box-mode", "bin"), 0o777), "box-mode/bin")],
+    [
+      "a file in a folder inside",
+      (copy) => (chmodSync(join(copy, "box-mode", "bin", "git"), 0o777), "box-mode/bin/git"),
+    ],
+    [
+      "server/program-check.ts",
+      (copy) => (chmodSync(join(copy, "server", "program-check.ts"), 0o666), "server/program-check.ts"),
+    ],
+    [
+      "shared/preview-base.ts",
+      (copy) => (chmodSync(join(copy, "shared", "preview-base.ts"), 0o666), "shared/preview-base.ts"),
+    ],
+    [
+      "paseo-packages.mjs",
+      (copy) => (chmodSync(join(copy, "box-mode", "paseo-packages.mjs"), 0o666), "box-mode/paseo-packages.mjs"),
+    ],
+    [
+      // The copy in LIB would be the link too, leading to a file in a folder others may change.
+      "a link to a file of yours in a folder others may change",
+      (copy) => {
+        const open = join(dirname(copy), "open");
+        mkdirSync(open);
+        chmodSync(open, 0o777);
+        writeFileSync(join(open, "linked.mjs"), "");
+        symlinkSync(join(open, "linked.mjs"), join(copy, "box-mode", "linked.mjs"));
+        return "box-mode/linked.mjs";
+      },
+    ],
+    ["the plugin's folder", (copy) => (chmodSync(copy, 0o775), "")],
+  ];
+  for (const [label, change] of cases) {
+    const m = machine();
+    const copy = pluginCopy(m);
+    const what = change(copy);
+    const before = config(m);
+    const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), {
+      encoding: "utf8",
+      env: m.env,
+      timeout: 60_000,
+    });
+    assert.equal(r.status, REFUSED, `${label}: ${r.stderr}`);
+    assert.match(
+      r.stderr,
+      new RegExp(
+        `^Box mode setup: ${(what ? join(copy, what) : copy).replaceAll(".", "\\.")} is a link or not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w ${copy.replaceAll(".", "\\.")}; nothing was changed\\.$`,
+        "m",
+      ),
+      label,
+    );
+    assert.equal(config(m), before, label);
+    assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false, label);
+  }
+});
+
+test("setup: a file it copies into LIB that is missing from the plugin is refused as missing, nothing changed", () => {
   const m = machine();
   const copy = pluginCopy(m);
-  chmodSync(join(copy, "box-mode", "paseo-packages.mjs"), 0o666);
+  rmSync(join(copy, "shared", "preview-base.ts"));
+  const before = config(m);
   const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
   assert.equal(r.status, REFUSED);
   assert.match(
     r.stderr,
-    /^Box mode setup: \S+\/plugin\/box-mode is not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
+    /^Box mode setup: \S+\/plugin\/shared\/preview-base\.ts of the plugin is missing; nothing was changed\.$/m,
   );
+  assert.equal(config(m), before);
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
 });
 

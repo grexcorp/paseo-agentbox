@@ -1564,3 +1564,24 @@ test("T2: in Paseo 0.20.3's themes the fixed shares alone reach the floors, so t
     );
   }
 });
+
+test("T4: every colour written in client/colors.ts is one of the plugin's own, each named with its reason: the accounts' marks and their letters, the switch's thumb and its shadow", () => {
+  const OWN = ["MARKS", "MARK_LETTERS", "THUMB_OFF", "THUMB_SHADOW"];
+  const file = "client/colors.ts";
+  const source = parseSource(file, readFileSync(join(ROOT, file), "utf8"));
+  // A colour: a hex colour, or a CSS colour function, anywhere in a string.
+  const colour = /#[0-9a-f]{3,8}\b|\brgba?\(|\bhsla?\(/i;
+  const stray: string[] = [];
+  const owned = new Set<string>();
+  for (const node of nodesIn(source)) {
+    if (!(ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) || !colour.test(node.text)) continue;
+    let up: ts.Node = node;
+    while (!ts.isSourceFile(up.parent) && !(ts.isVariableDeclaration(up) && ts.isIdentifier(up.name))) up = up.parent;
+    const name = ts.isVariableDeclaration(up) && ts.isIdentifier(up.name) ? up.name.text : null;
+    // A colour stands in the declaration of one of the own colours, at the top of the module, never in a function.
+    if (name !== null && OWN.includes(name) && ts.isSourceFile(up.parent.parent.parent)) owned.add(name);
+    else stray.push(`${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`);
+  }
+  assert.deepEqual(stray, []);
+  assert.deepEqual([...owned].sort(), [...OWN].sort());
+});

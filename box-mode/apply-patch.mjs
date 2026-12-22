@@ -5,6 +5,8 @@
 //   (`prepareLifecycleCommand`, `command.run.before`), a teardown that no hook was asked for included. Paseo itself
 //   sends the port script through that step, with purpose "port" (getpaseo/paseo#14382); the patch only reads that the
 //   allocator does (PORT_SCRIPT), and a Paseo without it is a misfit: box mode takes no older Paseo.
+// And Paseo's terminal worker runs only from the copy box mode's starter made as the host user (worker-copy.mjs),
+// never from a copy in PASEO_HOME, which the boxes' user can change (`resolveTerminalWorkerEntry`).
 // So a start without the plugin (turned off, reloading, crashed, or no wrap while Podman is missing) fails with a
 // message instead of running in the daemon.
 // Usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server>
@@ -40,9 +42,11 @@ const MARKER = "BOX-MODE PATCH";
  */
 const DIGEST = "@EDITS-DIGEST@";
 const ALLOCATOR = "server/workspace-service-port-allocator.js";
+const WORKER_REFUSED = (why) => `box mode: the terminal worker runs only from box mode's copy, and ${why}`;
 const REFUSED = (what) => `box mode: ${what} runs only behind a plugin's launch wrap, and no plugin gave one`;
 /**
- * Each name, with how often each file of the daemon's code names it (true: at least once); every other file must not.
+ * Each name, with how often each file of the daemon's code names it (true: at least once; a list: one of these counts,
+ * the file may be missing when 0 is one); every other file must not.
  * A new place that runs a port script, starts a terminal manager or a lifecycle command would slip past the patch's
  * refusals.
  */
@@ -51,12 +55,27 @@ const ONLY = {
   "startWorkerTerminalManager(": { "server/bootstrap.js": 1, "terminal/worker-terminal-manager.js": 1 },
   "prepareLifecycleCommand(": { "utils/worktree.js": 3, [ALLOCATOR]: 1 },
   "execLifecycleCommand(": { "utils/worktree.js": 3 },
+  // The worker's entry comes only from the patched resolveTerminalWorkerEntry (the copy into PASEO_HOME only from
+  // there); the copy of the module under dist/src, which the daemon does not load, may be there or not.
+  "prepareTerminalWorkerRuntime(": {
+    "terminal/terminal-worker-runtime.js": 2,
+    "../src/terminal/terminal-worker-runtime.js": [0, 2],
+  },
+  "resolveTerminalWorkerEntry(": {
+    "terminal/terminal-worker-runtime.js": 1,
+    "terminal/terminal-worker-launch.js": 1,
+    "../src/terminal/terminal-worker-runtime.js": [0, 1],
+  },
   "createTerminalManager(": {
     "terminal/terminal-manager.js": 1,
     "terminal/terminal-worker-process.js": 1,
     "terminal-worker/terminal-worker.mjs": 2,
   },
 };
+
+/** Whether `hits` names of a file fit its entry in ONLY (undefined: none). */
+const fitsCount = (rule, hits) =>
+  rule === true ? hits > 0 : Array.isArray(rule) ? rule.includes(hits) : hits === (rule ?? 0);
 
 /** `text` with its one `from` replaced by `to`; a `from` that is not there exactly once stops the patch. */
 function swap(text, from, to) {
@@ -262,6 +281,53 @@ const edits = {
       ),
     ],
   ],
+  // The worker's entry from the starter's copy (BOX_MODE_TERMINAL_WORKER_COPIES, worker-copy.mjs), named as Paseo
+  // names its own copy, so the name the starter's copy got from prepareTerminalWorkerRuntime is the one looked for.
+  "terminal/terminal-worker-runtime.js": [
+    [
+      `    const name = runtimeName(input);
+    const directory = path.join(root, name);`,
+      `    const name = runtimeName(input);
+    const directory = path.join(root, name);`,
+    ],
+    [
+      `function isCompleteRuntime(directory) {
+    return existsSync(path.join(directory, RUNTIME_MARKER));
+}`,
+      `function isCompleteRuntime(directory) {
+    return existsSync(path.join(directory, RUNTIME_MARKER));
+}`,
+    ],
+    [
+      `    return prepareTerminalWorkerRuntime({
+        paseoHome: input.paseoHome,
+        paseoVersion: input.paseoVersion,
+        bundleDirectory,
+        nodePtyDirectory,
+    });
+}`,
+      `    // BOX-MODE PATCH: the worker runs only from the copy box mode's starter made as the host user, never from one in PASEO_HOME.
+    const copies = process.env.BOX_MODE_TERMINAL_WORKER_COPIES;
+    if (!copies?.startsWith("/"))
+        throw new TerminalWorkerRuntimeError(${JSON.stringify(WORKER_REFUSED("no folder of copies was given"))});
+    // The version as on disk, as box mode's copy is named: a daemon still running after an update finds the new one.
+    const paseoVersion = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")).version;
+    const name = runtimeName({ paseoVersion, bundleDirectory, nodePtyDirectory });
+    const directory = path.join(copies, name);
+    if (!isCompleteRuntime(directory))
+        throw new TerminalWorkerRuntimeError(${JSON.stringify(WORKER_REFUSED("the starter made no copy of this one"))} + \` (\${directory}); restart the daemon\`);
+    return { scriptPath: path.join(directory, TERMINAL_WORKER_BUNDLE_NAME), execArgv: [], runtime: name };
+}`,
+    ],
+  ],
+  // No caller hands the launch an entry of its own: every worker starts from resolveTerminalWorkerEntry's.
+  "terminal/terminal-worker-launch.js": [
+    [
+      `    const entry = input.entry ?? resolveTerminalWorkerEntry(input);`,
+      `    // BOX-MODE PATCH: the worker starts only from box mode's copy (resolveTerminalWorkerEntry), never an entry handed in.
+    const entry = resolveTerminalWorkerEntry(input);`,
+    ],
+  ],
   // Whole function: a change anywhere in it (an early run before the hook, say) is a misfit.
   // Setup, teardown and the port script, a teardown without a hook (no prepare) included.
   "utils/worktree.js": [
@@ -346,13 +412,13 @@ const code = codeFiles(dist).map((file) => ({ name: relative(root, file), text: 
 for (const [name, allowed] of Object.entries(ONLY)) {
   const wrong = code
     .map((file) => ({ file: file.name, hits: file.text.split(name).length - 1 }))
-    .filter(({ file, hits }) => (allowed[file] === true ? hits === 0 : hits !== (allowed[file] ?? 0)));
+    .filter(({ file, hits }) => !fitsCount(allowed[file], hits));
   for (const file of Object.keys(allowed))
-    if (!code.some((other) => other.name === file)) wrong.push({ file, hits: 0 });
+    if (!code.some((other) => other.name === file) && !fitsCount(allowed[file], 0)) wrong.push({ file, hits: 0 });
   if (wrong.length) {
     misfit = true;
     const may = Object.entries(allowed)
-      .map(([file, hits]) => (hits === true ? file : `${file} ${hits}x`))
+      .map(([file, hits]) => (hits === true ? file : `${file} ${[hits].flat().join(" or ")}x`))
       .join(", ");
     console.log(
       `MISFIT ${name}: only ${may} may name it, found ${wrong.map(({ file, hits }) => `${file} ${hits}x`).join(", ")}`,

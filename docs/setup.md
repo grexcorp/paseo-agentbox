@@ -466,12 +466,15 @@ the patch as `box-mode/apply-patch.mjs`:
 3. Restart the daemon through box mode's starter.
 
 The patch changes Paseo's terminal hook, its one step before a worktree command or a port script
-(`prepareLifecycleCommand`), and the allocator by one line (`node apply-patch.mjs --files` names them). It writes
-nothing unless every anchor fits exactly, the allocator runs the port script only through that step and behind the
-wrap (with purpose `port`, as Paseo does since getpaseo/paseo#14382), and each place it closes is the only one of its
-kind in the package's code (the allocator names `portScript`, one terminal manager, two runs of a worktree command).
-It writes the allocator last, and the allocator's line carries a digest of the patch, so its sha256 stands for the
-whole patch. It fits no Paseo without getpaseo/paseo#14382 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start the starter checks the allocator node loads for the CLI against
+(`prepareLifecycleCommand`), the allocator by one line, and where Paseo starts its terminal worker from
+(`node apply-patch.mjs --files` names them): only from the copy the starter makes as you in the folder its
+`--worker-copies` names (setup: `~/.local/lib/paseo-box/terminal-worker`), never from Paseo's own copy in `PASEO_HOME`
+([Security](security.md#box-mode-the-daemons-module-search)). It writes nothing unless every anchor fits exactly, the
+allocator runs the port script only through that step and behind the wrap (with purpose `port`, as Paseo does since
+getpaseo/paseo#14382), and each place it closes is the only one of its kind in the package's code (the allocator names
+`portScript`, one terminal manager, two runs of a worktree command). It writes the allocator last, and the allocator's
+line carries a digest of the patch, so its sha256 stands for the whole patch. It fits no Paseo without
+getpaseo/paseo#14382 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change every file and folder of every package node loads for the CLI and
 the server (the CLI itself, the server, `@getpaseo/plugin` and every package they name; no links in them); otherwise it
 prints one sentence, exits 78 and starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the
@@ -498,14 +501,15 @@ daemon cannot change Paseo's install. The plugin ships an updater that runs as y
 
 [Box mode's setup](#box-mode-set-up-and-back) takes these steps for you; by hand they are:
 
-1. Copy `paseo-updater.mjs`, `apply-patch.mjs` and `allocator-sha256.txt` from the plugin's `box-mode/` folder into
-   one folder of your own, as for the CLI wrapper above (`podman unshare cp <the three files>
-   ~/.local/lib/paseo-box/`): never use them where the plugin is installed, in `PASEO_HOME`, which the boxes' user may
-   write, while the updater runs as you. Copy them again after each update of the plugin.
+1. Copy `paseo-updater.mjs`, `apply-patch.mjs`, `allocator-sha256.txt` and `worker-copy.mjs` from the plugin's
+   `box-mode/` folder into one folder of your own, as for the CLI wrapper above (`podman unshare cp <the four files>
+   ~/.local/lib/paseo-box/box-mode/`): never use them where the plugin is installed, in `PASEO_HOME`, which the
+   boxes' user may write, while the updater runs as you. Copy them again after each update of the plugin.
 2. Copy the two unit files into `~/.config/systemd/user/` and fill in the paths: `@NODE@` your `node` (absolute; the
    updater runs the `npm` beside it), `@LIB@` the folder of step 1, `@PREFIX@` the npm prefix of Paseo's install
-   (`npm prefix -g`), `@SOCKET@` the socket, in a folder of yours that the boxes' user may pass and no one else may
-   write, as for the Podman socket (for example `~/.local/share/paseo-box/update.sock`).
+   (`npm prefix -g`), `@COPIES@` the folder of the terminal worker's copies the starter gets as `--worker-copies`
+   (the updater makes the copy of a new Paseo there), `@SOCKET@` the socket, in a folder of yours that the
+   boxes' user may pass and no one else may write, as for the Podman socket (for example `~/.local/share/paseo-box/update.sock`).
 3. `systemctl --user daemon-reload && systemctl --user enable --now paseo-box-updater.socket`.
 4. Start box mode's starter with `--update-socket <socket>` as well.
 
@@ -734,8 +738,12 @@ root and without other steps. It needs:
 ```
 
 `off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
-which the boxes' user owns, and `setup.sh` refuses to run from a folder anyone but root or you may change (before
-`on`, a plugin folder the group may write is refused with the `chmod` that fixes it). An `on` run from the plugin's
+which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
+of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`
+and `shared/preview-base.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
+LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
+trusted later (before `on`, the refusal names the `chmod` that fixes it; one of the two files missing is refused as
+missing). An `on` run from the plugin's
 folder reads nothing more from `setup.sh` once it has started: the shell has read the whole file before the first step,
 so the boxes' user cannot change what still runs after `PASEO_HOME` is handed over. After `off` the plugin's folder
 in `PASEO_HOME` is the one `on` copied, and `on` runs from it again. **A plugin folder box mode handed over**, in the
@@ -849,7 +857,8 @@ unit runs again. Going back runs only the copy in `~/.local/lib/paseo-box`, neve
 boxes' user may have changed by then.
 
 **`off`** stops, disables and removes the new units, hands `PASEO_HOME` back to you (with what the daemon made there),
-puts Paseo's patched files back as they were before the patch, removes the CLI link and the copies, and starts the old
+puts Paseo's patched files back as they were before the patch, removes the CLI link and the copies (the terminal
+worker's too), and starts the old
 unit (enabled again if it was). The files go back only while all of them are as `on` patched them: after an update
 of Paseo (patched anew by the update) `off` refuses and changes nothing, saying to install Paseo anew; a Paseo
 installed anew, not patched, keeps its files.

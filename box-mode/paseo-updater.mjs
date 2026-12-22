@@ -11,7 +11,10 @@
 // nightly unless allowed. It installs into a stage next to the install (npm checks each download's integrity against
 // the registry), applies the box-mode patch (apply-patch.mjs beside this file), checks the patched allocator's sha256
 // against allocator-sha256.txt beside this file, and only then swaps the stage in with one rename (renameat2
-// RENAME_EXCHANGE, `mv --exchange`). Anything else changes nothing and says so in one sentence.
+// RENAME_EXCHANGE, `mv --exchange`). Anything else changes nothing and says so in one sentence. Right after the swap it
+// makes the copy of the new terminal worker the patched Paseo starts the worker from (worker-copy.mjs beside this file,
+// under flock, into the folder of copies the unit names with --copies, the starter's): Paseo starts the new worker
+// without a new start of the daemon. Made after the swap, so a start of the daemon in between keeps it.
 // Limits (LIMITS): one request at a time, one line of at most `lineBytes`, a deadline per request, a number of
 // requests per minute, a number of open connections; the unit adds memory and task limits. docs/security.md, "Box
 // mode: Paseo's update button", says what this gives the daemon and what not.
@@ -24,7 +27,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 const CLI = "@getpaseo/cli";
 const HERE = import.meta.dirname;
@@ -141,8 +144,9 @@ function run(file, args, env, signal) {
  *   prefix        npm prefix of Paseo's install (lib/node_modules/@getpaseo/cli below it)
  *   registry      the registry (REGISTRY)
  *   allowNightly  takes nightlies too (false)
- *   npm, patch, allowlist  npm, apply-patch.mjs and allocator-sha256.txt (default: npm beside node, the files beside
- *                 this one)
+ *   copies        the folder of the terminal worker's copies, as the starter (paseo-daemon.sh) has it
+ *   npm, patch, allowlist, workerCopy  npm, apply-patch.mjs, allocator-sha256.txt and worker-copy.mjs (default: npm
+ *                 beside node, the files beside this one)
  *   limits        LIMITS, or some of them changed
  *   log           where each request's outcome goes (stderr, the unit's journal)
  */
@@ -153,6 +157,8 @@ export function createUpdater(options) {
   const npm = options.npm ?? join(dirname(process.execPath), "npm");
   const patch = options.patch ?? join(HERE, "apply-patch.mjs");
   const allowlist = options.allowlist ?? join(HERE, "allocator-sha256.txt");
+  const workerCopy = options.workerCopy ?? join(HERE, "worker-copy.mjs");
+  const copies = options.copies;
   const limits = { ...LIMITS, ...options.limits };
   const log = options.log ?? ((text) => process.stderr.write(`${text}\n`));
   const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: process.env.HOME ?? "/nonexistent" };
@@ -241,6 +247,21 @@ export function createUpdater(options) {
       const swapped = await run("mv", ["-T", "--exchange", staged, cliDir(prefix)], env, new AbortController().signal);
       if (swapped.code !== 0) return fail(`Paseo ${version} could not be swapped in (${firstLine(swapped.stderr)})`);
       log(`installed ${version} (was ${current}), allocator ${sum.slice(0, 12)}`);
+      const installed = join(cliDir(prefix), relative(staged, server));
+      const copied = await run(
+        "flock",
+        [copies, process.execPath, workerCopy, "copy", installed, copies],
+        env,
+        new AbortController().signal,
+      );
+      if (copied.code !== 0) {
+        log(`no copy of the terminal worker of ${version}: ${lastLine(copied.stderr)}`);
+        return {
+          code: 1,
+          stdout: "",
+          stderr: `Box mode: Paseo ${version} is installed, but its terminal worker could not be copied (${lastLine(copied.stderr)}); terminals start again after a restart of the daemon.\n`,
+        };
+      }
       return {
         code: 0,
         stdout: `changed 1 package: ${CLI} ${current} -> ${version} (patched for box mode)\n`,
@@ -325,12 +346,13 @@ export function createUpdater(options) {
 }
 
 function main(argv) {
-  const usage = "usage: node paseo-updater.mjs --prefix <npm prefix> [--registry <url>] [--allow-nightly]";
-  const options = { prefix: "", registry: REGISTRY, allowNightly: false };
+  const usage =
+    "usage: node paseo-updater.mjs --prefix <npm prefix> --copies <folder> [--registry <url>] [--allow-nightly]";
+  const options = { prefix: "", copies: "", registry: REGISTRY, allowNightly: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--allow-nightly") options.allowNightly = true;
-    else if ((arg === "--prefix" || arg === "--registry") && argv[i + 1] !== undefined) {
+    else if ((arg === "--prefix" || arg === "--copies" || arg === "--registry") && argv[i + 1] !== undefined) {
       options[arg.slice(2)] = argv[++i];
     } else {
       process.stderr.write(`${usage}\n`);
@@ -342,15 +364,26 @@ function main(argv) {
     process.exit(78);
   };
   if (!options.prefix.startsWith("/")) refuse(`--prefix ${options.prefix || "(none)"} is not an absolute path`);
+  if (!options.copies.startsWith("/")) refuse(`--copies ${options.copies || "(none)"} is not an absolute path`);
   for (const path of [
     import.meta.filename,
     join(HERE, "apply-patch.mjs"),
     join(HERE, "allocator-sha256.txt"),
+    join(HERE, "worker-copy.mjs"),
     cliDir(options.prefix),
   ]) {
     if (!existsSync(path)) refuse(`${path} is missing`);
     if (!aloneToChange(path)) refuse(`${path} or a folder above it is not root's or this user's alone to change`);
   }
+  // The folder of copies as the starter checks it: a folder of this user's, no link, closed to group and others.
+  const copies = existsSync(options.copies) ? lstatSync(options.copies) : undefined;
+  if (
+    !copies?.isDirectory() ||
+    copies.uid !== process.getuid?.() ||
+    (copies.mode & 0o022) !== 0 ||
+    !aloneToChange(options.copies)
+  )
+    refuse(`--copies ${options.copies} is no folder of this user's alone to change (box mode's setup makes it)`);
   if (process.env.LISTEN_FDS !== "1" || process.env.LISTEN_PID !== String(process.pid)) {
     refuse("it runs only from its socket unit (paseo-box-updater.socket), which hands it the socket");
   }

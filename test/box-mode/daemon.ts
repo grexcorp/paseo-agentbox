@@ -28,6 +28,7 @@ import { BOX_HOME, containerName, podmanChownArgv, podmanRunArgv } from "../../s
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
 import { until } from "../harness";
+import { installDir } from "../install-dir";
 import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -100,6 +101,21 @@ export interface BoxDaemon {
   /** Starts `script` with sh inside the box, as the box's user, without waiting for it. */
   spawnInBox(script: string): ChildProcess;
   stop(): Promise<void>;
+}
+
+/**
+ * The starter's `--worker-copies` for the daemon of `base`: a folder of the host user's, 755, where tests install Paseo
+ * (installsFolder, never below a folder others may write, as /tmp), as box mode's setup makes it in LIB. One per base.
+ */
+const copiesOf = new Map<string, string>();
+export function workerCopies(base: string): string {
+  let copies = copiesOf.get(base);
+  if (copies === undefined) {
+    copies = installDir("box-mode-copies-");
+    chmodSync(copies, 0o755);
+    copiesOf.set(base, copies);
+  }
+  return copies;
 }
 
 let copiedNode: string | undefined;
@@ -453,6 +469,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
         paseo,
         "--podman-socket",
         socket,
+        // The folder of the terminal worker's copies, as box mode's setup makes it, unless the test names its own.
+        ...((setup.starterArgs ?? []).includes("--worker-copies") ? [] : ["--worker-copies", workerCopies(base)]),
         ...(setup.starterArgs ?? []),
       ],
       { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...setup.env } },

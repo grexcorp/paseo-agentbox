@@ -81,7 +81,11 @@ never the process; so no starter of children is within reach outside `server/chi
 One shipped file besides `server/child-run.ts` may import `spawn` from `child_process`: box mode's updater,
 `box-mode/paseo-updater.mjs`, by that exact path. It never runs in the daemon: it is the host user's own program, a
 systemd user unit ([Setup](../setup.md#box-mode-paseos-update-button)), and must start npm; LG3 guards the daemon's
-output, which it never holds. So no file of the daemon's code (`server/`, `shared/`, `index.server.ts`) loads it.
+output, which it never holds. One shipped file may import `module` and `url` and load a module by a name made at run
+time: box mode's copy of Paseo's terminal worker, `box-mode/worker-copy.mjs`, by that exact path, which box mode's
+starter and its updater run as the host user to load Paseo's own copy function from the install they checked
+([Security](../security.md#box-mode-the-daemons-module-search)); it never runs in the daemon either. So no file of the
+daemon's code (`server/`, `shared/`, `index.server.ts`) loads either of the two.
 What a log line holds is not this check's: the type holds it (LG2), and a type cannot stop a way to the output.
 *Narrowed:* the check reads names and literals, not values or types, and guards against the usual ways to write the
 thing by mistake, not against hostile code ([pattern-source-checks.md](../classes/pattern-source-checks.md)), so a
@@ -104,4 +108,4 @@ time (a name or a file descriptor held in a variable, a starter of children hand
   Paseo's server SDK" and "source check of the shipped code: no dynamic code: eval, Function, process.getBuiltinModule,
   vm, a module loaded by a name made at run time"
 - "server/child-run.ts hands out a run's result and a cancel, nothing that starts a process" (`test/child-run.test.ts`)
-- "source check: no file of the daemon's code loads box mode's updater"
+- "source check: no file of the daemon's code loads box mode's updater or its copy of the terminal worker"

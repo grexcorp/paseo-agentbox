@@ -431,8 +431,10 @@ the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. No provider's command is
 wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
-daemon finds there. It runs only from a folder
-no one but root and the host user can change, and going back runs only the copy in LIB. `off` trusts nothing the
+daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
+copies into LIB (the whole `box-mode/` folder, `server/program-check.ts` and `shared/preview-base.ts` with their
+folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
+step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
 user's to write, or a file or folder in it is not the host user's to read, naming it), refuses when Paseo's config
@@ -479,7 +481,9 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   with its sentence, nothing changed", "setup: a credential file it cannot read refuses with its sentence, nothing
   changed", "setup: an old unit that was not enabled is started on the way back, not enabled", "setup: a setup.sh that others may change is
   refused before it reads anything beside it, naming the copy in LIB", "setup: a plugin folder others may change, with
-  no copy in LIB yet, is refused with what to do about it", "setup: putting back after a failed start runs nothing
+  no copy in LIB yet, is refused with what to do about it", "setup: any file or folder it copies into LIB or runs that
+  others may change is refused before it reads one, naming it, nothing changed", "setup: a file it copies into LIB
+  that is missing from the plugin is refused as missing, nothing changed", "setup: putting back after a failed start runs nothing
   from the plugin's folder, only the copy in LIB", "setup: off refuses, changing nothing, when Paseo was updated since
   the patch", "setup: off after Paseo was installed anew, unpatched, leaves it as it is and goes back", "setup: a
   patch that fails halfway is put back", "setup: a PASEO_HOME with no room for its copy in LIB refuses with its
@@ -915,10 +919,13 @@ which Paseo hands on to its supervisor, worker and terminal worker: it builds ea
 variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
 a folder from either variable, ends the process before its program runs. A launch into a box never gets
 `NODE_OPTIONS` (`WRAP_ENV` in `server/own-starter.ts` passes only its names). Paseo's CLI as the plugin starts it
-gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. Not
-covered: the terminal worker, which Paseo copies into
-`PASEO_HOME/terminal-worker/` and runs from there, so its own files and the `node_modules` folders above it lie in
-`PASEO_HOME`.
+gets no `NODE_OPTIONS` and in box mode no `HOME` (PC2), so its search holds nothing of `PASEO_HOME` either. The
+terminal worker, which Paseo copies with node-pty into `PASEO_HOME/terminal-worker/` and runs from there, runs from no
+folder the boxes' user can change: the starter makes the copy as the host user with Paseo's own copy function
+(`box-mode/worker-copy.mjs`) in the folder `--worker-copies` names, which it refuses unless it is the host user's and
+closed to group and others, every folder above it too, outside PASEO_HOME and the data roots, and the patched Paseo
+starts the worker only from there (`BOX_MODE_TERMINAL_WORKER_COPIES`), takes no entry handed to its launch and copies
+nothing into `PASEO_HOME`. Box mode's updater makes the copy of a new Paseo right after it swaps it in.
 
 **Test:**
 
@@ -927,3 +934,10 @@ covered: the terminal worker, which Paseo copies into
   `test/box-mode-node-paths.test.ts`
 - "box mode: the daemon loads no module the boxes' user put into PASEO_HOME's .node_modules or .node_libraries" in
   `test/box-mode/node-paths.test.ts`
+- "box mode: the terminal worker runs from a folder of the host user outside PASEO_HOME, which the boxes' user cannot
+  change" in `test/box-mode/terminal-worker.test.ts`
+- "starter B140: --worker-copies, a folder only the host user can change outside PASEO_HOME and the data roots,
+  reaches the daemon's half" in `test/box-mode-starter.test.ts`
+- "updater: right after the swap the new install's terminal worker is copied into the folder of copies, under flock",
+  "updater: a terminal worker that cannot be copied after the swap says so in one sentence, the install swapped in, no
+  stage left" in `test/box-mode-updater.test.ts`

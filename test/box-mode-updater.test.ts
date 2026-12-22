@@ -43,6 +43,8 @@ interface FakeNpm {
   registry?: Record<string, unknown>;
   /** The install starts a program that leaves npm's process group and keeps npm's output open (an install script). */
   escape?: boolean;
+  /** The stand-in for worker-copy.mjs fails. */
+  copyFails?: boolean;
 }
 
 /**
@@ -110,7 +112,26 @@ if (args[0] === "install") {
   chmodSync(npm, 0o755);
   const allowlist = join(dir, "allocator-sha256.txt");
   writeFileSync(allowlist, readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt")));
-  return { dir, prefix, cli, npm, calls, done, pid, escaped, allowlist };
+  // A stand-in for worker-copy.mjs (the stand-in npm installs no terminal worker): it logs its arguments, the version
+  // of the install (swapped in yet or not) and whether the folder of copies is locked (flock) while it runs.
+  const copies = join(dir, "copies");
+  mkdirSync(copies);
+  const copyCalls = join(dir, "copy-calls");
+  const workerCopy = join(dir, "worker-copy.mjs");
+  writeFileSync(
+    workerCopy,
+    `import { spawnSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+const installed = JSON.parse(readFileSync(${JSON.stringify(join(cli, "package.json"))}, "utf8")).version;
+const locked = spawnSync("flock", ["-n", "-E", "9", ${JSON.stringify(copies)}, "true"]).status === 9;
+appendFileSync(${JSON.stringify(copyCalls)}, JSON.stringify([process.argv.slice(2), installed, locked]) + "\\n");
+if (${String(fake.copyFails === true)}) {
+  process.stderr.write("box mode: no copy of Paseo's terminal worker (stand-in)\\n");
+  process.exit(1);
+}
+`,
+  );
+  return { dir, prefix, cli, npm, calls, done, pid, escaped, allowlist, copies, copyCalls, workerCopy };
 }
 
 type Machine = ReturnType<typeof machine>;
@@ -118,7 +139,15 @@ type Machine = ReturnType<typeof machine>;
 /** Starts the updater for `m` on a socket of its own; returns the socket. */
 async function updater(m: Machine, options: Partial<UpdaterOptions> = {}): Promise<string> {
   const socket = join(m.dir, "update.sock");
-  const server = createUpdater({ prefix: m.prefix, npm: m.npm, allowlist: m.allowlist, log: () => {}, ...options });
+  const server = createUpdater({
+    prefix: m.prefix,
+    npm: m.npm,
+    allowlist: m.allowlist,
+    workerCopy: m.workerCopy,
+    copies: m.copies,
+    log: () => {},
+    ...options,
+  });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(socket, resolve));
   return socket;
@@ -204,6 +233,34 @@ test("updater: install latest installs the exact version into a stage, patches i
     `npm installed ${JSON.stringify(install)}, not the exact version`,
   );
   assert.ok(install.includes("--registry=https://registry.npmjs.org/"));
+  assert.deepEqual(stages(m), []);
+});
+
+test("updater: right after the swap the new install's terminal worker is copied into the folder of copies, under flock", async () => {
+  const m = machine();
+  const reply = await ask(await updater(m), "install latest");
+  assert.equal(reply.code, 0, reply.stderr);
+  const lines = readFileSync(m.copyCalls, "utf8").trim().split("\n");
+  assert.equal(lines.length, 1, lines.join("\n"));
+  const [args, installed, locked] = JSON.parse(lines[0]!) as [string[], string, boolean];
+  assert.deepEqual(
+    args,
+    ["copy", join(m.cli, "node_modules", "@getpaseo", "server"), m.copies],
+    "the copy of the swapped-in install, without --prune: the updater cannot read the worker records",
+  );
+  assert.equal(installed, "0.24.1", "the copy ran before the swap: a start of the daemon in between would prune it");
+  assert.equal(locked, true, "the folder of copies was not locked while the copy ran");
+});
+
+test("updater: a terminal worker that cannot be copied after the swap says so in one sentence, the install swapped in, no stage left", async () => {
+  const m = machine({ copyFails: true });
+  const reply = await ask(await updater(m), "install latest");
+  assert.equal(reply.code, 1);
+  assert.equal(
+    reply.stderr,
+    "Box mode: Paseo 0.24.1 is installed, but its terminal worker could not be copied (box mode: no copy of Paseo's terminal worker (stand-in)); terminals start again after a restart of the daemon.\n",
+  );
+  assert.equal(version(m), "0.24.1");
   assert.deepEqual(stages(m), []);
 });
 
