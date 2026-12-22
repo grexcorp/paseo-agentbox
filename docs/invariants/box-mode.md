@@ -935,7 +935,10 @@ folder the boxes' user can change: the starter makes the copy as the host user w
 (`box-mode/worker-copy.mjs`) in the folder `--worker-copies` names, which it refuses unless it is the host user's and
 closed to group and others, every folder above it too, outside PASEO_HOME and the data roots, and the patched Paseo
 starts the worker only from there (`BOX_MODE_TERMINAL_WORKER_COPIES`), takes no entry handed to its launch and copies
-nothing into `PASEO_HOME`. Box mode's updater makes the copy of a new Paseo right after it swaps it in.
+nothing into `PASEO_HOME`. The starter removes old copies only when the worker records in PASEO_HOME, read as the
+boxes' uid, all read, each name its copy as Paseo names one (`^[A-Za-z0-9._-]{1,64}$`, not `.` or `..`) and together
+name at most 64 copies; otherwise it keeps every copy and starts the daemon all the same. Box mode's updater makes
+the copy of a new Paseo right after it swaps it in.
 
 **Test:**
 
@@ -948,6 +951,12 @@ nothing into `PASEO_HOME`. Box mode's updater makes the copy of a new Paseo righ
   change" in `test/box-mode/terminal-worker.test.ts`
 - "starter B140: --worker-copies, a folder only the host user can change outside PASEO_HOME and the data roots,
   reaches the daemon's half" in `test/box-mode-starter.test.ts`
+- "box mode B143: worker records in PASEO_HOME that name copies by names of 100 KB do not keep the daemon from
+  starting" in `test/box-mode/terminal-worker.test.ts`
+- "worker copy B143: records prints each name of a copy Paseo gives once, and none for a worker run from source (no
+  name or an empty one, as Paseo reads it)", "worker copy B143: a record that names a copy unlike Paseo's names (too
+  long, a blank, a slash, . or ..) keeps every copy: exit 3, no name", "worker copy B143: up to 64 names of copies
+  come out; one more keeps every copy: exit 3, no name" in `test/box-mode-worker-copy.test.ts`
 - "updater: right after the swap the new install's terminal worker is copied into the folder of copies, under flock",
   "updater: a terminal worker that cannot be copied after the swap says so in one sentence, the install swapped in, no
   stage left" in `test/box-mode-updater.test.ts`

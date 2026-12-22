@@ -246,11 +246,12 @@ setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" &&
 # PASEO_HOME (worker-copy.mjs; the patched Paseo starts the worker only from BOX_MODE_TERMINAL_WORKER_COPIES).
 # The copies the worker records in PASEO_HOME name are kept: read as the box's uid, the daemon's, with its rights and a
 # time limit, so a link or a pipe the boxes' user put there holds or shows the host user nothing. A record that cannot
-# be read, or a read that fails, keeps every copy. One run at a time, also against the updater's (flock).
+# be read, a name unlike Paseo's, more names than worker-copy.mjs hands on (MAX_IN_USE), or a read that fails, keeps
+# every copy. One run at a time, also against the updater's (flock).
 prune=
 in_use=$(timeout 30 setpriv --reuid "$uid" --regid "$gid" --clear-groups --no-new-privs /usr/bin/env -i \
   "$node" "$here/worker-copy.mjs" records "$server" "$home" 2>/dev/null) && prune=--prune
-# shellcheck disable=SC2086 # the names, one per line, are the arguments after --prune (no blanks in Paseo's names)
+# shellcheck disable=SC2086 # the names, one per line, are the arguments after --prune (records prints only Paseo's)
 worker=$(IFS='
 '
   set -f

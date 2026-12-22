@@ -15,8 +15,9 @@
 //     names given (the copies worker records name). Prints the worker's entry, the file the daemon runs.
 //   node worker-copy.mjs records <@getpaseo/server folder> <PASEO_HOME>
 //     As the boxes' uid (the starter, with setpriv and a time limit): prints the copy each worker record in PASEO_HOME
-//     names, one per line, read as Paseo reads them (listTerminalWorkerRecords). Exit 3 when a record cannot be read:
-//     it could name a copy a live worker runs from, so nothing may be pruned.
+//     names, one per line and each once, read as Paseo reads them (listTerminalWorkerRecords). Exit 3 when a record
+//     cannot be read, names a copy unlike the names Paseo gives (COPY_NAME), or the records name more than MAX_IN_USE
+//     copies: it could name a copy a live worker runs from, so nothing may be pruned.
 // The copy's name is Paseo's (`runtimeName`): of the server's version and the bundle and node-pty as they are on disk,
 // as the patched Paseo names the copy it looks for. Exit 1 with one line on stderr on any other failure.
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
@@ -28,6 +29,13 @@ import { pathToFileURL } from "node:url";
 const MARKER = "paseo-terminal-worker-runtime.json";
 /** The stages' names, left only by a run that stopped in between; removed at the next (runs hold flock, one by one). */
 const STAGE = ".stage-";
+/**
+ * The names Paseo gives its copies (`runtimeName`: the version with every other character replaced, a dash, 12 hex
+ * digits), and how many the starter hands on as arguments of `copy --prune`: the boxes' user writes the records, and a
+ * name in them is a string of any length (B143). A record past either keeps every copy.
+ */
+const COPY_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+const MAX_IN_USE = 64;
 const USAGE =
   "usage: node worker-copy.mjs copy <@getpaseo/server folder> <folder of copies> [--prune [<name> ...]] | " +
   "records <@getpaseo/server folder> <PASEO_HOME>";
@@ -63,7 +71,12 @@ async function records(home) {
   const { listTerminalWorkerRecords } = await load("terminal/terminal-worker-record.js");
   const files = await listTerminalWorkerRecords(home);
   if (files.some((file) => "error" in file)) process.exit(3);
-  for (const file of files) if (file.record.runtime) console.log(file.record.runtime);
+  const names = new Set();
+  // An empty name is none, as Paseo reads it (a worker run from source).
+  for (const file of files) if (file.record.runtime) names.add(file.record.runtime);
+  if (names.size > MAX_IN_USE || [...names].some((name) => !COPY_NAME.test(name) || name === "." || name === ".."))
+    process.exit(3);
+  for (const name of names) console.log(name);
 }
 
 async function copy(copies, prune) {
