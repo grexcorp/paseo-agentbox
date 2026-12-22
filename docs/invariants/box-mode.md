@@ -933,7 +933,8 @@ closed to group and others, every folder above it too, outside PASEO_HOME and th
 starts the worker only from there (`BOX_MODE_TERMINAL_WORKER_COPIES`), takes no entry handed to its launch and copies
 nothing into `PASEO_HOME`. The starter removes old copies only when the worker records in PASEO_HOME, read as the
 boxes' uid, all read, each name its copy as Paseo names one (`^[A-Za-z0-9._-]{1,64}$`, not `.` or `..`) and together
-name at most 64 copies; otherwise it keeps every copy and starts the daemon all the same. Box mode's updater makes the copy of a new Paseo right after it swaps it in.
+name at most 64 copies; otherwise it keeps every copy and starts the daemon all the same. Box mode's updater makes
+the copy of a new Paseo right after it swaps it in.
 
 **Test:**
 
