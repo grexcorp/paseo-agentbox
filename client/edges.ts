@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { cardLineColor, openCardEdge, type CardLines } from "./colors";
+import { cardLineColor, openCardEdge, themeLineColor, type CardLines } from "./colors";
 import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";
 import { typeScale } from "./type-scale";
 
@@ -45,6 +45,15 @@ export function cardDivider(
   lines: CardLines,
 ): { readonly borderTopWidth: 1; readonly borderTopColor: string } {
   return { borderTopWidth: 1, borderTopColor: cardLineColor(theme.colors, lines) };
+}
+
+/** The edge of a chip (a service or bundle name as a small tag): the theme's border as the plugin draws a line. */
+export function chipEdge(theme: PluginTheme): {
+  readonly borderWidth: 1;
+  readonly borderRadius: number;
+  readonly borderColor: string;
+} {
+  return { borderWidth: 1, borderRadius: SMALL_RADIUS.chip, borderColor: themeLineColor(theme.colors) };
 }
 
 /** The corners of the small shapes a screen draws itself: a chip (and a tick's box, a quiet text box), a field's. */

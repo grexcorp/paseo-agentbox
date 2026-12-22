@@ -900,7 +900,7 @@ export class BuiltInBoxes {
     const changes: { key: "name" | "email"; value: string | null }[] = [];
     for (const key of ["name", "email"] as const) {
       const read = await command.gitGlobal(`user.${key}`);
-      if (read === null) {
+      if (read === null || "refused" in read) {
         log(logLine`box renew: the daemon user's Git user.${outside(key)} could not be read, the box keeps its own`);
       } else if (read.value === null) {
         log(logLine`box renew: the daemon user's Git user.${outside(key)} is not set, the box gets none`);
@@ -1165,8 +1165,12 @@ export class BuiltInBoxes {
    */
   private async writeGitIdentity(home: string): Promise<void> {
     const { command, log } = this.options;
-    const name = gitValue((await command.gitGlobal("user.name"))?.value ?? null);
-    const email = gitValue((await command.gitGlobal("user.email"))?.value ?? null);
+    const read = async (key: "user.name" | "user.email") => {
+      const answer = await command.gitGlobal(key);
+      return answer !== null && "value" in answer ? answer.value : null;
+    };
+    const name = gitValue(await read("user.name"));
+    const email = gitValue(await read("user.email"));
     if (name === null) log(logLine`box new: the daemon user's Git user.name is not set, the box gets none`);
     if (email === null) log(logLine`box new: the daemon user's Git user.email is not set, the box gets none`);
     if (name === null && email === null) return;

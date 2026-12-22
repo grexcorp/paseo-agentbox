@@ -216,8 +216,8 @@ Paseo gives plugins no API for its schedules, so the parts of the plugin that li
 Paseo's CLI. One runner starts it (`server/paseo-cli.ts`), built like Podman's for the boxes: the program is `paseo` as
 the daemon's `PATH` finds it, never named by a setting, so whoever changes settings from a connected app cannot
 make the daemon run another program. It runs as the daemon user, without a shell, in the folder `/`, in a process
-group of its own, with only `PATH`, `HOME` and `PASEO_HOME` of the daemon's environment
-([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
+group of its own, with only `PATH`, `HOME` (in box mode `/nonexistent` instead) and `PASEO_HOME` of the daemon's
+environment ([Setup](setup.md#paseo-cli)): never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID`, so the CLI never acts for an agent
 or in a workspace, never `PASEO_HOST` or `PASEO_PASSWORD`, and no token, proxy or credential variable of this
 plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While the job is
 turned off (the messages document says `activeIn: "not-here"`, invariant MT6), the Switchboard part runs only the
@@ -393,8 +393,8 @@ not have (`ws` tries `bufferutil`, and `utf-8-validate` on a Node without `buffe
 gives the daemon `NODE_OPTIONS` naming `box-mode/node-paths.cjs`, which every Node process of the daemon loads first
 (Paseo hands its environment on to its supervisor, worker and terminal worker): it builds the search again without
 `HOME` and `NODE_PATH` and stops the process if either still shows in it. `HOME` itself stays `PASEO_HOME` for
-everything else (invariant BM37). Paseo's CLI as the plugin starts it gets no `NODE_OPTIONS`, and in box mode no
-`HOME` either, so its search holds nothing of `PASEO_HOME` (invariant PC2). Paseo copies its terminal worker with
+everything else (invariant BM37). Paseo's CLI as the plugin starts it gets no `NODE_OPTIONS`, and in box mode a
+fixed `HOME` that does not exist, so its search holds nothing of `PASEO_HOME` (invariant PC2). Paseo copies its terminal worker with
 node-pty into `PASEO_HOME/terminal-worker/` and runs it from there, so that a worker outlives an update of the install;
 there the boxes' user could change the worker's files and the `node_modules` folders above them. In box mode the
 starter makes that copy as you, with Paseo's own copy function (`box-mode/worker-copy.mjs`), in

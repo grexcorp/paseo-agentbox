@@ -2261,6 +2261,23 @@ test("while the box list has no overview (Podman did not answer), the setup line
     );
 });
 
+test("B149: while the box list has no overview, a Podman or image line that says the program check refused Podman keeps that sentence, and the image line has no build button", () => {
+  const lines = [setupLine("podman", "red", "programRefused", true), setupLine("image", "red", "programRefused", true)];
+  for (const list of [answer([], { available: false }), FAILED, LISTED]) {
+    const view = setupView(setupRead(lines), list, false);
+    assert.deepEqual(
+      view.rows.map((r) => [r.key, r.pill.label, r.sentence, r.build]),
+      [
+        ["podman", "Not ready", SETUP_SENTENCES.programRefused, null],
+        ["image", "Not ready", SETUP_SENTENCES.programRefused, null],
+      ],
+    );
+  }
+  const built = answer([], { image: { present: false, own: false, job: null } });
+  const row = setupView(setupRead(lines), built, false, false, imageLine(built, false)).rows[1];
+  assert.deepEqual([row?.sentence, row?.build], [SETUP_SENTENCES.programRefused, null]);
+});
+
 const anySetupLine = fc
   .tuple(
     fc.constantFrom<SetupCheck>("wrap", "podman", "image", "infisical"),

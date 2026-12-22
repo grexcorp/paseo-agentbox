@@ -64,7 +64,7 @@ import { useJobStatus } from "./sb-job-reads";
 import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
-import { CORNERS, cardEdge, openEdge } from "./edges";
+import { cardEdge, chipEdge, openEdge } from "./edges";
 import { LIST_ROW, PROJECT_MARK, ROW_PADDING } from "./shapes";
 import { grow, SearchField, Words, type Grow } from "./words";
 import {
@@ -908,9 +908,7 @@ function Chip({ text, theme }: { text: string; theme: PluginTheme }) {
     <View
       style={{
         flexShrink: 0,
-        ...CORNERS.chip,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
+        ...chipEdge(theme),
         backgroundColor: theme.colors.surface2,
         paddingHorizontal: 8,
         paddingVertical: 2,

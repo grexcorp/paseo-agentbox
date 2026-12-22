@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Platform, Text, View, type TextProps, type TextStyle, type TextInputProps } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
-import { strongerColors } from "./colors";
+import { strongerColors, themeLineColor } from "./colors";
 import { SMALL_RADIUS } from "./shapes";
 import {
   fieldOf,
@@ -94,7 +94,7 @@ export function Field({ theme, error, style, ...props }: FieldProps) {
   const frame = {
     borderRadius: SMALL_RADIUS.field,
     borderWidth: 1,
-    borderColor: error ? theme.colors.statusDanger : theme.colors.border,
+    borderColor: error ? theme.colors.statusDanger : themeLineColor(theme.colors),
     backgroundColor: theme.colors.surface1,
     color: theme.colors.foreground,
     paddingHorizontal: 12,
@@ -130,7 +130,7 @@ export function SearchField({ theme, width, ...props }: SearchFieldProps) {
         paddingHorizontal: 12,
         borderRadius: 9999,
         borderWidth: 1,
-        borderColor: focused ? theme.colors.foreground : theme.colors.border,
+        borderColor: focused ? theme.colors.foreground : themeLineColor(theme.colors),
         // Focus shows on the round edge, a step stronger, without moving anything.
         outlineWidth: focused ? 1 : 0,
         outlineStyle: "solid",

@@ -109,6 +109,15 @@ that fails is not started: the tab says *No box overview on this host*, an actio
 path and why, such as `box list: /opt/podman/bin is writable by group or others`. After a fix (such as `chmod go-w`),
 the next read works again, without a restart.
 
+**umask 002.** Debian gives each new user the umask 002 (with `USERGROUPS_ENAB yes` in `/etc/login.defs`, through
+`pam_umask`), so `npm -g` with the prefix `~/.local` and the daemon make their folders with mode 775, writable by the
+user's group. The program check then refuses every program the plugin starts, since every folder of the `PATH` counts:
+the daemon log says, for example, `paseo cli: /home/<user>/.local is writable by group or others`, and the
+[Setup checklist](#setup-checklist) shows the lines that start a program with one sentence for it (`programRefused`).
+Fix each folder the log names with `chmod go-w <folder>`; so that new folders stay that way, set `UMask=0022` in the
+`[Service]` section of the daemon's systemd unit (as box mode's `paseo-box-updater.service` does), then
+`systemctl --user daemon-reload` and restart the daemon.
+
 Two projects whose folders end in the same name get no box, since which one it belongs to cannot be told; that
 box is listed under *Other boxes*, as are the boxes that no project's folder names. The tab keeps at most the first
 1000 boxes and says how many it skipped.
@@ -293,6 +302,11 @@ starts" is red too while a provider other than Claude and Codex counts as on ([B
 mode the line *Box mode* is red while its [network guard](#box-mode-the-network-guard) is off, or while its state
 cannot be read.
 
+A line whose program the [program check](#boxes) refused (Podman for Podman and the box image, Git for the Git
+identity, `setpriv` for box mode) says so with its fix (`programRefused` in `shared/setup-checklist.ts`), rather than
+"no answer": most often a folder of the daemon's `PATH` group or others can write ([umask 002](#boxes)). Neither the
+line nor the report names the folder; the daemon log does.
+
 A red line closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts; Podman and the image (missing and not buildable); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
@@ -301,8 +315,8 @@ image at most every 30 seconds while they close nothing; the tab reads them anew
 close starts only with *Block on failure* on, through that setting as before, and their line says so only where it
 refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
 up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
-lets starts go on without a session or without the CA. The admin group and the Git identity are yellow at most and
-close nothing; box mode closes nothing otherwise.
+lets starts go on without a session or without the CA. The admin group and the Git identity close nothing and are yellow
+at most (the Git identity red only while the program check refuses Git); box mode closes nothing otherwise.
 
 The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
 path or host name), for a bug report.
@@ -331,7 +345,7 @@ another program. Each call runs:
 | Variable | Why |
 |---|---|
 | `PATH` | To find `paseo`, and the `node` it runs with. |
-| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. Not in box mode (also one the plugin refuses): the daemon's `HOME` there is `PASEO_HOME`, and node would search modules in its `.node_modules`. |
+| `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. In box mode (also one the plugin refuses) always `/nonexistent`, not the daemon's (invariant PC2). |
 | `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there and signs in with the local credential the daemon writes there at each start. |
 
 **What rights it needs.** The daemon looks `paseo` up on its `PATH` itself, takes the first file of that name it
@@ -443,8 +457,8 @@ must come before Paseo's own `paseo` on your `PATH`. Going back removes both.
 
 The wrapper enters your rootless user namespace (`podman unshare`) and starts the first `paseo` on your `PATH` that
 is not itself, as the owner of `PASEO_HOME` there, with `setpriv --no-new-privs` and no other groups. Every argument
-reaches `paseo` unchanged, read by no shell. `paseo` gets a clean environment: `PASEO_HOME` (yours, or Paseo's
-default `~/.paseo`), `PATH` (the folder of your `node`, `/usr/bin` and `/bin`), and of yours only `TERM`,
+reaches `paseo` unchanged, read by no shell. `paseo` gets a clean environment: `HOME=/nonexistent`, `PASEO_HOME` (yours,
+or Paseo's default `~/.paseo`), `PATH` (the folder of your `node`, `/usr/bin` and `/bin`), and of yours only `TERM`,
 `COLORTERM`, `NO_COLOR`, `LANG`, `LC_ALL` and `TZ`. A token you have exported does not reach it: the boxes' user,
 the daemon's, could read it there. `paseo`, `node` and every folder on the way to them must be readable for the
 boxes' user, as for the daemon.

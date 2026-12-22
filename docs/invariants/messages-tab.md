@@ -4,7 +4,7 @@ Code: `client/sb-messages-view.ts`, `client/sb-messages-edits.ts`, `client/sb-me
 
 Switchboard's messages checklist, its overview tiles and its typed listener fields (its `client/draft.ts`), ported with
 their tests in `test/sb-messages-view.test.ts`, with the card of where the job is, in the plugin's look (L1 to L10; the
-tab takes the strong card line, the Overview's tiles Paseo's border). Its writes are functions applied to the messages
+tab takes the strong card line, the Overview's tiles the line of a tab beside Paseo's cards, L7). Its writes are functions applied to the messages
 document as saved by then (`switchTo`, `turnOff`, `setMessagesOn`, `setPushLanguage`, `setMessagesService`,
 `saveDraft`), written one at a time through `updateChanged` inside the tab's one runner (Advanced's Save too); the token
 goes only through `setTokenRpc` in `useDialogWrite`. What every surface shows and allows in each phase of the job is one

@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "../harness";
-import { sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
+import { hostPaseo, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** Paseo fetches in the background every 3 minutes (BACKGROUND_GIT_FETCH_INTERVAL_MS); two rounds and a margin. */
@@ -289,6 +289,12 @@ test("box mode git: in a plain repo, worktree create and archive, branch rename,
   assert.ok(created.workspace, JSON.stringify(created));
   const worktree = created.workspace.workspaceDirectory;
   assert.ok(worktree.startsWith(`${layout.worktrees}/`), worktree);
+
+  // The host user's CLI names the folder as it is: with HOME=/ it would put a ~ in front of every path (B159).
+  const listed = hostPaseo(daemon, ["worktree", "ls", "--cwd", plain, "--json"]);
+  assert.equal(listed.status, 0, listed.stdout + listed.stderr);
+  const folders = (JSON.parse(listed.stdout) as { cwd: string }[]).map((one) => one.cwd);
+  assert.deepEqual(folders, [worktree], listed.stdout);
 
   const renamed = await c().renameBranch({ cwd: worktree, branch: "w1-renamed" });
   assert.equal(renamed.success, true, JSON.stringify(renamed));

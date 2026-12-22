@@ -71,9 +71,10 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
     labels.map((t) => t.attributes.get("style")).join("; "),
   );
   assert.deepEqual(initializers(facts, "scale").map(printed), ["typeScale(theme.fontSize)"]);
-  // A hairline in the theme's border between lines, not above the first; every line, wide or stacked, MORE_LINE high.
+  // A hairline in the theme's border as the plugin draws a line (T2) between lines, not above the first; every line,
+  // wide or stacked, MORE_LINE high.
   assert.deepEqual(initializers(facts, "divider").map(printed), [
-    "index > 0 ? { borderTopWidth: 1, borderTopColor: theme.colors.border } : {}",
+    "index > 0 ? { borderTopWidth: 1, borderTopColor: themeLineColor(theme.colors) } : {}",
   ]);
   const lines = jsxIn(facts, "FactLine");
   assert.equal(lines.length, 2);

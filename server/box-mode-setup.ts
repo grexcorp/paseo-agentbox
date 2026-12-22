@@ -1,7 +1,7 @@
 import { readFile, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
+import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits, type RunResult } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxHomesRefusal, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
@@ -291,12 +291,21 @@ export class BoxModeSetup {
       readFile("/proc/sys/user/max_user_namespaces", "utf8").catch(() => "0"),
     ]);
     return {
-      setpriv: version.ok && version.code === 0 ? setprivVersion(version.stdout) : null,
+      setpriv: this.setprivFact(version),
       landlock: lsm.trim().split(",").includes("landlock"),
       landlockRefer: refer.ok && refer.code === 0,
       userNamespaces: /^\d+$/.test(userns.trim()) && Number(userns.trim()) > 0,
       release: release(),
     };
+  }
+
+  /** `setpriv --version`'s version; `refused`, named in the daemon log with its path, when the program check refused it. */
+  private setprivFact(version: RunResult): KernelFacts["setpriv"] {
+    if (!version.ok && version.kind === "refused") {
+      this.options.log(logLine`box mode setup: setpriv: ${version.reason}`);
+      return "refused";
+    }
+    return version.ok && version.code === 0 ? setprivVersion(version.stdout) : null;
   }
 }
 
