@@ -20,7 +20,8 @@ Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each
 `npm run test:touched -- test/<file>.test.ts ...` with the test files the change touches. It adds every tree check:
 a test file that reads the repo's folders rather than one module (the fixed waits, the test names in the docs, the
 import allowlist and the others of that kind), so a change anywhere can break it. `scripts/tree-checks.mjs` finds
-them from their code, with no list to keep. It prints one line per file, pass or FAIL, then only the failing tests
+them from their code, with no list to keep; each new one stands in a file of tree checks alone, named `.tree` ("Where
+tests live" below), so no file of slow tests runs along for one check of a few milliseconds. It prints one line per file, pass or FAIL, then only the failing tests
 with their message, so its output needs no filter. It runs under the lock of `scripts/locked.sh` and may first wait
 for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
 120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
@@ -66,6 +67,21 @@ against Infisical Cloud.
 `docs/invariants/`, each with its test, and says how to run the random tests with other seeds.
 [docs/review.md](docs/review.md) says how every change is reviewed and its findings fixed, and holds the prompt
 for an outside review and the rules that decide which findings are fixed before a release.
+
+## Where tests live
+
+`test/` holds the tests `npm test` runs, cheap and on any machine; `test/box-mode/` those that need a real rootless
+Podman, which only CI runs (`npm run test:box-mode`). A file of either folder whose name ends in `.test.ts` is a test
+file; every helper they share is named without it, in `test/` or a folder of its own (`test/switchboard/`,
+`test/fixtures/`), and no other folder holds a test file. A test file's name is words of lower case letters and
+digits joined by `-`, the first naming the area when it has one (`sb-` for messages and scheduled runs, `box-mode-` for
+a box-mode script tested without Podman, never in `test/box-mode/`), then at most one kind after a dot:
+`.properties` (random tests), `.model` (a model of the parts together), `.view` (a view model), `.cost` (the work's
+growth), `.plugin` (through the whole plugin) or `.tree` (tree checks alone, the files `scripts/tree-checks.mjs` finds,
+and only those). A new file never takes a name the other folder has. Files from before this rule keep their names.
+"test layout: a tree check is named .tree and a .tree file is one, and the list of tree checks from before only
+shrinks" and the other tests of `test/test-layout.tree.test.ts` hold every test file to it; the files from before
+stand there in lists that may only shrink.
 
 ## Checking against a real Infisical
 

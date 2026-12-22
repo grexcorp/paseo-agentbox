@@ -14,8 +14,8 @@ typecheck. The Switchboard part's `failureOf` is `failure`.
 Tests of the builders in `test/log-text.test.ts`. The Switchboard part builds every log line in
 `server/switchboard/texts.ts` with these builders and hands its `log` only `LogText`; the lines reach the sink like
 every other (SR7, SM3); `texts.ts` re-exports this `oneLine` only for the names the part compares and shows.
-Unit and property tests of `oneLine` in `test/one-line.test.ts`; the sink and the source check in
-`test/plugin.test.ts`.
+Unit and property tests of `oneLine` in `test/one-line.test.ts`; the sink in `test/plugin.test.ts`,
+the source checks of the shipped code in `test/shipped.tree.test.ts`.
 
 ### LG1
 

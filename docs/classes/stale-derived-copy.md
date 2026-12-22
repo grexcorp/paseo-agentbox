@@ -41,7 +41,7 @@ A move to another Claude account holds only while the newest check finds the acc
 - C11 (`test/claude.model.test.ts`, `test/claude.plugin.test.ts`)
 - G1, G2 (`test/box-groups.test.ts`), with the source check "a change of several steps is built with allOrNone:
   outside shared/box-groups.ts, no function in client/ or shared/ calls more than one change of the groups" for the
-  usual shapes (the G2 properties guard the behavior)
+  usual shapes in `test/client.tree.test.ts` (the G2 properties guard the behavior)
 - R2 (`test/caps.test.ts`)
 - "a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless
   writes nothing" and "a group change of several steps is made all or none: a step the groups saved by then refuse

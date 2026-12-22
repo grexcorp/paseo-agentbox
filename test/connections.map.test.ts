@@ -2,7 +2,7 @@
 // invariants N10 and N11, N2 for the map's strings, and examples.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
@@ -1558,10 +1558,8 @@ function linesCheck(screen: string): void {
 
 test("the lines are plain views, no SVG: bars and rounded corners along lanes, behind the nodes, never pressed and hidden from screen readers", () => {
   linesCheck(readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"));
-  // No SVG anywhere in the client, by text: a comment naming it fails too.
-  const dir = join(import.meta.dirname, "..", "client");
-  for (const file of readdirSync(dir))
-    assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /react-native-svg|<svg|<Svg/i, file);
+  // No SVG anywhere else in the client either: "the lines are no SVG, nor anything else in the client: ..." in
+  // test/client.tree.test.ts.
 });
 
 test("the lines' check reads code, not text: a rule kept only in a comment and replaced fails it", () => {

@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import ts from "typescript";
 import {
   addSingleService,
   switchServiceOn,
@@ -11,6 +10,7 @@ import {
   bundleState,
   CatalogIndex,
   describeAssignment,
+  describeLeftOut,
   describeSwitchOnClash,
   expandEntries,
   isBundleEntry,
@@ -24,8 +24,6 @@ import { MAX_PREFER_ROWS, names, pickerView } from "../client/bundle-picker-view
 import { assignedServices, setAssignment, settingsSchema as vaultSettingsSchema } from "../shared/settings";
 import type { CatalogService } from "../shared/rpc";
 import { nth } from "./harness";
-import { nodesIn, parseSource, printed } from "./source-code";
-import { sourcesIn } from "./sources";
 import { propertyOptions } from "./property";
 
 /*
@@ -184,6 +182,16 @@ test("A2: the order of the entries does not matter", () => {
   );
 });
 
+const svc = (name: string, bundles: string[], hostPattern: string): CatalogService => ({
+  name,
+  type: "http",
+  description: null,
+  hostPattern,
+  allowedMethods: null,
+  allowedPathPrefixes: null,
+  bundles,
+});
+
 test("A3: single entries win; a clashing bundle member is left out, not used", () => {
   fc.assert(
     fc.property(caseArb, ({ catalog, entries }) => {
@@ -218,6 +226,14 @@ test("A3: single entries win; a clashing bundle member is left out, not used", (
     }),
     params,
   );
+});
+
+test("review: a bundle member that clashes with a chosen service is left out, not fatal", () => {
+  const catalog = [svc("c", [], "api.example"), svc("d", ["one"], "api.example"), svc("e", ["one"], "e.example")];
+  const r = expandEntries(["bundle:one", "c"], catalog);
+  assert.deepEqual(r.services, ["c", "e"]);
+  assert.deepEqual(r.leftOut, [{ service: "d", bundle: "one", with: "c", keys: ["api.example:443"] }]);
+  assert.match(describeLeftOut(nth(r.leftOut, 0)), /d \(bundle one\) is left out: it shares api.example:443 with c/);
 });
 
 type Step =
@@ -403,16 +419,6 @@ test("A5b: switching a service off brings in the members of its bundles that cla
   );
 });
 
-const svc = (name: string, bundles: string[], hostPattern: string): CatalogService => ({
-  name,
-  type: "http",
-  description: null,
-  hostPattern,
-  allowedMethods: null,
-  allowedPathPrefixes: null,
-  bundles,
-});
-
 test("a member left out only for the service switched off comes in", () => {
   const catalog = [
     svc("api-read", ["b"], "api.example"),
@@ -466,6 +472,54 @@ test("A6: taking a left-out service makes it used", () => {
       },
     ),
     params,
+  );
+});
+
+test("a left-out service can be taken instead of the one it clashes with", () => {
+  const catalog = [
+    svc("c", ["alpha"], "api.example"),
+    svc("d", ["beta"], "api.example"),
+    svc("e", ["beta"], "e.example"),
+    svc("f", ["alpha"], "f.example"),
+  ];
+  assert.match(describeAssignment(["bundle:beta", "c"], catalog), / · 1 service left out$/);
+
+  // The rival is a single entry: it goes, d takes its place.
+  const swapped = preferService(["bundle:beta", "c"], "d", catalog);
+  assert.deepEqual(swapped, ["bundle:beta", "d"]);
+  assert.deepEqual(expandEntries(swapped, catalog), { services: ["d", "e"], dropped: [], leftOut: [] });
+
+  // The rival comes with a whole bundle: that bundle stays, and leaves c out instead.
+  const both = ["bundle:alpha", "bundle:beta"];
+  assert.deepEqual(
+    expandEntries(both, catalog).leftOut.map((l) => l.service),
+    ["d"],
+  );
+  const preferred = preferService(both, "d", catalog);
+  assert.deepEqual(preferred, ["bundle:alpha", "bundle:beta", "d"]);
+  const r = expandEntries(preferred, catalog);
+  assert.deepEqual(r.services, ["d", "e", "f"]);
+  assert.deepEqual(
+    r.leftOut.map((l) => `${l.service}/${l.with}`),
+    ["c/d"],
+  );
+
+  // Switching off another member keeps the left-out one out, rather than making it a clashing single.
+  const rest = setSingleService(["bundle:beta", "c"], "e", false, catalog);
+  assert.deepEqual(rest, ["c"]);
+  assert.deepEqual(expandEntries(rest, catalog).services, ["c"]);
+
+  // A service on two hosts displaces a single entry and leaves a bundle member out.
+  const wide = [
+    svc("c", [], "h1.example"),
+    svc("d", ["beta"], "h1.example, h2.example"),
+    svc("a-x", ["beta"], "h2.example"),
+  ];
+  const taken = preferService(["bundle:beta", "c"], "d", wide);
+  assert.deepEqual(taken, ["bundle:beta", "d"]);
+  assert.deepEqual(
+    expandEntries(taken, wide).leftOut.map((l) => l.service),
+    ["a-x"],
   );
 });
 
@@ -843,31 +897,4 @@ test("A8: Add the Service (the Connections tab) is the picker's switch-on applie
     }),
     params,
   );
-});
-
-test("A8: one composition: a client file switches a service on only through switchServiceOn (the picker) or addSingleService, calls setSingleService only to switch one off, and setAssignment only to drop a project's own list (null); a list made from the one a project has goes through changeProjectList", () => {
-  const calls = (name: string) =>
-    sourcesIn(["client"]).flatMap(([file, code]) =>
-      nodesIn(parseSource(file, code))
-        .filter(
-          (n): n is ts.CallExpression =>
-            ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === name,
-        )
-        .map((call): [string, string[]] => [file, call.arguments.map(printed)]),
-    );
-  assert.deepEqual(
-    calls("setSingleService").map(([file, args]) => [file, args[2]]),
-    [["client/bundle-picker.tsx", "false"]],
-  );
-  assert.deepEqual(
-    calls("switchServiceOn").map(([file]) => file),
-    ["client/bundle-picker.tsx"],
-  );
-  // The sheet's write, and its preview, which tries the write on the document as read.
-  assert.deepEqual(
-    new Set(calls("addSingleService").map(([file]) => file)),
-    new Set(["client/connections-sheet.tsx", "client/connections-sheet-view.ts"]),
-  );
-  assert.deepEqual(new Set(calls("setAssignment").map(([, args]) => args[2])), new Set(["null"]));
-  assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));
 });

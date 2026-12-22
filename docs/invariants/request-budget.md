@@ -124,7 +124,7 @@ anything else, as a property, by key or by destructuring.
 
 - "RB4: RPCs and hooks are registered only on the PluginHost of server/stop.ts, where every one gets its budget", with
   the check's own test "RB4: the source check finds a registration on Paseo's own context, as a call, by key and by
-  destructuring"
+  destructuring" (`test/shipped.tree.test.ts`)
 
 Not covered: a hook handler that ran out of its share has refused the launch or left Paseo's request as it was; what
 it still does afterwards (the open's session) does not reach that request. The shares of the launch hooks

@@ -187,6 +187,7 @@ from the sheet (another function, another project's route or entry, another `id`
 - "N7, N12: the tab's one write is which view it shows, on this device: one hook reads the device settings and changes
   only that value"
 - "both tabs read the box list through one hook: one query, one key, one pace, one answer"
+  (`test/client.tree.test.ts`)
 - "the screen reads the messages document and a route's two reads with the Messages tab's keys, as often as it reads the
   box list"
 - in `test/connections.sheet.test.ts`: "N7: the sheet writes only the project's routes, messages within it, its rules
@@ -397,7 +398,8 @@ and what it relates to ("Claude account Work: 2 projects", "Service github: 5 pr
   the map, has none"
 - "a node gone from the map does not move the lanes: they stay inside the gap of the nodes shown"
 - "the lines are plain views, no SVG: bars and rounded corners along lanes, behind the nodes, never pressed and hidden
-  from screen readers"
+  from screen readers", and "the lines are no SVG, nor anything else in the client: no file of client/ names it, by
+  text, so a comment fails too" (`test/client.tree.test.ts`)
 - "L12: every client file uses only the modules and names its group's allowlist names, and none draws with SVG"
   (`test/import-allowlist.test.ts`)
 - "every node is a pill that says what it is and what it relates to, and whether it is picked: one choice of the map's,
