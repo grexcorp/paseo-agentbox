@@ -735,9 +735,10 @@ root and without other steps. It needs:
 `off` runs from the copy `on` makes in `~/.local/lib/paseo-box`: after `on` the plugin's folder lies in `PASEO_HOME`,
 which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
 of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`
-and `shared/preview-base.ts` with their folders, each link followed), naming the first one, before it reads any of
-them: it runs and reads its files from there, and the copies are trusted later (before `on`, the refusal names the
-`chmod` that fixes it). An `on` run from the plugin's
+and `shared/preview-base.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
+LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
+trusted later (before `on`, the refusal names the `chmod` that fixes it; one of the two files missing is refused as
+missing). An `on` run from the plugin's
 folder reads nothing more from `setup.sh` once it has started: the shell has read the whole file before the first step,
 so the boxes' user cannot change what still runs after `PASEO_HOME` is handed over. After `off` the plugin's folder
 in `PASEO_HOME` is the one `on` copied, and `on` runs from it again. **A plugin folder box mode handed over**, in the

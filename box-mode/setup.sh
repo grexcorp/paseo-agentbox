@@ -32,29 +32,32 @@ main() {
   plugin=$(dirname "$here")
   # What goes into LIB: box-mode/ whole and these two files of the plugin's (paths in it). setup runs and reads from
   # there too (checks.sh, setup-config.mjs, apply-patch.mjs, the unit templates and every other file), as the host user,
-  # and the starter trusts the copies later: every file and folder of them and the folders the two files lie in, each
-  # link followed, must be no one's but root's or the host user's to change, before setup reads one. The copy step
-  # below copies this same set, so nothing is checked by a list by hand. After `on` the plugin's own folder lies in
-  # PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
+  # and the starter trusts the copies later: every file and folder of them, the plugin's folder and the folders the two
+  # files lie in must be no one's but root's or the host user's to change, and none a link (a copy would lead out of
+  # LIB), before setup reads one. The copy step below copies this same set, so nothing is checked by a list by hand.
+  # After `on` the plugin's own folder lies in PASEO_HOME, which the boxes' user owns: `off` runs from the copy in LIB.
   lib_files="server/program-check.ts shared/preview-base.ts"
-  # It prints the first such path, from the plugin's folder; a find that fails (a link that leads nowhere or in a loop)
-  # names box-mode/.
-  # shellcheck disable=SC2046,SC2086 # lib_files and its folders hold no space
-  open=$(
-    cd -- "$plugin" &&
-      found=$(find -L "$(basename -- "$here")" $lib_files \( \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit) &&
-      if [ -z "$found" ]; then
-        found=$(find -L $(dirname -- $lib_files) -maxdepth 0 \( \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit)
-      fi &&
-      printf '%s\n' "${found:+$plugin/$found}"
-  ) 2>/dev/null || open=$here
+  open=$(find "$here" \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit 2>/dev/null) || open=
+  [ -n "$open" ] || find "$here" >/dev/null 2>&1 || {
+    printf '%s\n' "Box mode setup: cannot read all of $here; nothing was changed." >&2
+    exit 78
+  }
+  for file in $lib_files; do
+    [ -z "$open" ] || break
+    [ -e "$plugin/$file" ] || [ -L "$plugin/$file" ] || {
+      printf '%s\n' "Box mode setup: $plugin/$file of the plugin is missing; nothing was changed." >&2
+      exit 78
+    }
+    open=$(find "$plugin" "$(dirname -- "$plugin/$file")" "$plugin/$file" -maxdepth 0 \
+      \( -type l -o \( ! -uid 0 ! -uid "$(id -u)" \) -o -perm /022 \) -print -quit)
+  done
   if [ -n "$open" ]; then
     if [ -f "${HOME:?}/.local/lib/paseo-box/box-mode/setup.sh" ]; then
       todo="run the copy in ~/.local/lib/paseo-box/box-mode"
     else
       todo="install the plugin as your own user and run chmod -R go-w $plugin"
     fi
-    printf '%s\n' "Box mode setup: $open is not root's or yours alone to change, and setup runs as you; $todo; nothing was changed." >&2
+    printf '%s\n' "Box mode setup: $open is a link or not root's or yours alone to change, and setup runs as you; $todo; nothing was changed." >&2
     exit 78
   fi
   lib=${HOME:?}/.local/lib/paseo-box
@@ -431,10 +434,6 @@ STAT
   set +f
   [ -n "$daemon_podman" ] ||
     no "podman is not on the PATH the daemon gets in box mode ($daemon_path), only at $podman, and the setup checklist would refuse every start; put podman into one of those folders"
-  # The plugin's box-mode/, its program check and the preview base's rule, which the copies in LIB are made from.
-  for path in "$here" "$plugin/server/program-check.ts" "$plugin/shared/preview-base.ts"; do
-    [ -e "$path" ] || no "$path of the plugin is missing"
-  done
   # neutral-start.sh builds the plugin's server/own-starter.ts with what it imports from server/ and shared/, and runs
   # it as you: the plugin's folder, those two and everything in them must be root's or yours alone to change, no link.
   for path in "$plugin" "$plugin/server" "$plugin/shared"; do

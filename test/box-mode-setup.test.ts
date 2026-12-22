@@ -570,7 +570,7 @@ test("setup: a setup.sh that others may change is refused before it reads anythi
   assert.equal(r.status, REFUSED);
   assert.match(
     r.stderr,
-    /^Box mode setup: \S+open-box-mode is not root's or yours alone to change, and setup runs as you; run the copy in ~\/\.local\/lib\/paseo-box\/box-mode; nothing was changed\.$/m,
+    /^Box mode setup: \S+open-box-mode is a link or not root's or yours alone to change, and setup runs as you; run the copy in ~\/\.local\/lib\/paseo-box\/box-mode; nothing was changed\.$/m,
   );
 });
 
@@ -582,7 +582,7 @@ test("setup: a plugin folder others may change, with no copy in LIB yet, is refu
   assert.equal(r.status, REFUSED);
   assert.match(
     r.stderr,
-    /^Box mode setup: \S+\/plugin\/box-mode is not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
+    /^Box mode setup: \S+\/plugin\/box-mode is a link or not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w \S+\/plugin; nothing was changed\.$/m,
   );
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
 });
@@ -629,15 +629,18 @@ test("setup: any file or folder it copies into LIB or runs that others may chang
       (copy) => (chmodSync(join(copy, "box-mode", "paseo-packages.mjs"), 0o666), "box-mode/paseo-packages.mjs"),
     ],
     [
-      "a link to a file others may change",
+      // The copy in LIB would be the link too, leading to a file in a folder others may change.
+      "a link to a file of yours in a folder others may change",
       (copy) => {
-        const open = join(dirname(copy), "open.mjs");
-        writeFileSync(open, "");
-        chmodSync(open, 0o666);
-        symlinkSync(open, join(copy, "box-mode", "linked.mjs"));
+        const open = join(dirname(copy), "open");
+        mkdirSync(open);
+        chmodSync(open, 0o777);
+        writeFileSync(join(open, "linked.mjs"), "");
+        symlinkSync(join(open, "linked.mjs"), join(copy, "box-mode", "linked.mjs"));
         return "box-mode/linked.mjs";
       },
     ],
+    ["the plugin's folder", (copy) => (chmodSync(copy, 0o775), "")],
   ];
   for (const [label, change] of cases) {
     const m = machine();
@@ -653,7 +656,7 @@ test("setup: any file or folder it copies into LIB or runs that others may chang
     assert.match(
       r.stderr,
       new RegExp(
-        `^Box mode setup: ${join(copy, what).replaceAll(".", "\\.")} is not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w ${copy.replaceAll(".", "\\.")}; nothing was changed\\.$`,
+        `^Box mode setup: ${(what ? join(copy, what) : copy).replaceAll(".", "\\.")} is a link or not root's or yours alone to change, and setup runs as you; install the plugin as your own user and run chmod -R go-w ${copy.replaceAll(".", "\\.")}; nothing was changed\\.$`,
         "m",
       ),
       label,
@@ -661,6 +664,21 @@ test("setup: any file or folder it copies into LIB or runs that others may chang
     assert.equal(config(m), before, label);
     assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false, label);
   }
+});
+
+test("setup: a file it copies into LIB that is missing from the plugin is refused as missing, nothing changed", () => {
+  const m = machine();
+  const copy = pluginCopy(m);
+  rmSync(join(copy, "shared", "preview-base.ts"));
+  const before = config(m);
+  const r = spawnSync(join(copy, "box-mode", "setup.sh"), onArgs(m), { encoding: "utf8", env: m.env, timeout: 60_000 });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode setup: \S+\/plugin\/shared\/preview-base\.ts of the plugin is missing; nothing was changed\.$/m,
+  );
+  assert.equal(config(m), before);
+  assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box")), false);
 });
 
 test("setup: a file or folder in the plugin's server/ or shared/ others may change, or a link there, is refused, as neutral-start.mjs builds and runs them as you", () => {
