@@ -227,11 +227,13 @@ option, no command) start nothing (exit 2). A first word of the command that nam
 (`HOST_GUARD_FILE`, invariant BM12) is taken off: the box runs the rest, and the guard alone is no command. The
 neutral start file (`neutralStartScript`) runs the starter with the plugin's arguments and then the command it gets,
 each word as it is; through box mode's guard a start without the hook so runs in the box, never on the host.
-Paseo hands over the provider's program as the absolute path it found on the host. When that path (the first word,
-after the guard is taken off) is no executable file in the box, the shell of the session there runs the program of
-the same name on the box's `PATH`; an absolute path the box can run, a word that is no absolute path and every other
-word stay as they are. A program the box has nowhere ends with the shell's message and exit code 127. Known limit: in
-a command of its own such as `node /path/cli.js` the path is not the first word and stays a path of the host.
+Paseo hands over the provider's program as the absolute path it found on the host.
+When that path (the first word, after the guard is taken off) is no executable file in the box, the shell of the
+session there runs the program of the same name on the box's `PATH`; an absolute path the box can run, a word that is
+no absolute path and every other word stay as they are.
+A program the box has nowhere ends with the shell's message and exit code 127.
+Known limit: in a command of its own such as `node /path/cli.js` the path is not the first word and stays a path of
+the host.
 
 **Test:**
 
