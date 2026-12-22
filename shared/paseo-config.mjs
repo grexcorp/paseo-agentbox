@@ -2,7 +2,7 @@
 // `agent/provider-registry.js`, `agent/provider-launch-config.js`): the one reader for the plugin (server/setup-facts.ts,
 // server/paseo-worktrees.ts) and for box mode's scripts (box-mode/setup-config.mjs, box-mode/paseo-tools.mjs, which the
 // starter runs from LIB's copy as root of the namespace). Plain JavaScript that imports nothing, so node runs it as it
-// is wherever it lies, and the server bundle takes it like any other file. A check (test/paseo-config-one-home.test.ts)
+// is wherever it lies, and the server bundle takes it like any other file. A check (test/paseo-config-one-home.tree.test.ts)
 // refuses any other file of the plugin or of box mode that reads these fields of Paseo's config itself.
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -184,15 +184,17 @@ export function agentToolsConfig(daemonConfig) {
 
 /**
  * `worktrees.root` of a parsed config as Paseo resolves it (`resolveWorktreesRoot` in its config.js): trimmed, `~` and
- * `~/` the daemon's HOME `home`, a relative path below Paseo's home `paseoHome`, then resolved by `resolve` (node's
+ * `~/` the daemon's HOME `home`, a relative path below Paseo's home `paseoHome`, resolved by `resolve` (node's
  * `path.resolve`, handed in so this file imports nothing). Undefined when the config sets none.
  */
 export function worktreesRoot(config, { paseoHome, home, resolve }) {
   const worktrees = isObject(config) ? config.worktrees : undefined;
   const root = isObject(worktrees) && typeof worktrees.root === "string" ? worktrees.root.trim() : "";
   if (root === "") return undefined;
-  const expanded = root === "~" ? home : root.startsWith("~/") ? `${home}/${root.slice(2)}` : root;
-  return expanded.startsWith("/") ? resolve(expanded) : resolve(paseoHome, expanded);
+  if (root === "~") return resolve(home);
+  // `~/` is the daemon's HOME; any other path is taken from Paseo's home, which an absolute one ignores.
+  if (root.startsWith("~/")) return resolve(home, root.slice(2));
+  return resolve(paseoHome, root);
 }
 
 /**
