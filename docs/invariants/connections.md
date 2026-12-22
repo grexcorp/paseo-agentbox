@@ -245,6 +245,8 @@ with the padding and height of a Boxes row (`LIST_ROW`), wide and compact alike;
 gap of its own.
 Wide, the column names are the first line of the card by projects, at the rows' padding, so each stands over its column:
 Boxes has no columns to follow, and a cell that shows only the dash needs its column's name.
+Compact (a phone, a narrow tab) has no header line: each value stands under its column's name in quiet words
+(`Named`), as Boxes' More stacks a label over its value there.
 A section folds away by its heading, as a folding section of the Boxes tab (`FoldingSection`): the heading holds an
 account's mark, the title, the count pill and what follows it, and is read as the title, the count and what follows it ("Work, 2 projects, the
 active account"); a folded section keeps its rows and count, and a pick shows its project in the list by projects unfolded.
@@ -290,7 +292,8 @@ yet", "No services", "No routes"); More shows the same dash for a box or service
 - in `test/connections.list.test.ts`: "each section of the list is one card, the Boxes tab's (AttentionCard), its
   projects lines in it, never a card of their own", "each section folds away by its heading, as a folding section of the
   Boxes tab, and a pick shows its project unfolded", "a cell without a box, services or routes shows the dash and is read
-  as its word; More shows and reads the same"
+  as its word; More shows and reads the same", "compact, as on a phone, every value of a row stands under its column's
+  name, as Boxes' More stacks a label over its value"
 
 ### N9
 

@@ -390,7 +390,7 @@ as the list.
   its routes (out, in and within it), after a warning mark where one of them does not work (left out when the messages
   settings can't be read). A project without a box, services or routes shows a dash there, which a screen reader
   reads as *No box yet*, *No services* or *No routes*. On a narrow screen the icon, the title (up to two lines) and *More* take the first line and
-  the columns the second, where the account gets all the width the others leave; where the tab's measured width leaves
+  the columns the second, each value under its column's name, where the account gets all the width the others leave; where the tab's measured width leaves
   the account too little room for its name on that line (large text on a phone), the services take a third line; the
   routes take a line of their own.
   *More* opens three lines under the project's line, under a thin line: the box, the

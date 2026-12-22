@@ -1760,6 +1760,18 @@ test("each section of the list is one card, the Boxes tab's (AttentionCard), its
   assert.match(component("ColumnHeader"), /paddingHorizontal: LIST_ROW\.paddingX/);
 });
 
+test("compact, as on a phone, every value of a row stands under its column's name, as Boxes' More stacks a label over its value", () => {
+  // Compact has no header line, so a cell that shows only the dash would not say what it is.
+  assert.match(component("Connections"), /<ProjectLine\b[^>]*?columns=\{view\.columns\}/);
+  const line = component("ProjectLine");
+  for (const cell of ["box", "account", "services", "routes"])
+    assert.match(line, new RegExp(`<Named name=\\{columns\\.${cell}\\} compact=\\{compact\\}`), cell);
+  const named = component("Named");
+  // Wide, the header line names the columns: the value alone. Compact, the name above it, in the quiet words of a label.
+  assert.match(named, /if \(!compact \|\| name === null\) return <>\{children\}<\/>;/);
+  assert.match(named, /<Words[^>]*?style=\{\{ color: quiet \}\}[^>]*?>\s*\{name\}\s*<\/Words>\s*\{children\}/);
+});
+
 test("each section folds away by its heading, as a folding section of the Boxes tab, and a pick shows its project unfolded", () => {
   assert.match(
     component("ListSection"),

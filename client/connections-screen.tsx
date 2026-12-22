@@ -274,6 +274,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
               <ProjectLine
                 key={row.id}
                 row={row}
+                columns={view.columns}
                 onChange={change}
                 refs={refs}
                 compact={compact}
@@ -503,6 +504,33 @@ function Cell({
 }
 
 /**
+ * A cell's value with its column's name above it in the compact layout (as on a phone), which has no header line, as
+ * the Boxes tab's More stacks a label over its value there; wide, the value alone under the header line.
+ */
+function Named({
+  name,
+  compact,
+  look,
+  children,
+}: {
+  name: string | null;
+  compact: boolean;
+  look: Look;
+  children: ReactNode;
+}) {
+  if (!compact || name === null) return <>{children}</>;
+  const { theme, quiet } = look;
+  return (
+    <View style={{ flexShrink: 1, minWidth: 0, gap: 2 }}>
+      <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+        {name}
+      </Words>
+      {children}
+    </View>
+  );
+}
+
+/**
  * The quiet line naming the columns, the first line of the card by projects, wide layout only; a column left out is left
  * out here too. It takes the rows' padding, so its names stand over their columns.
  */
@@ -602,6 +630,7 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
  */
 function ProjectLine({
   row,
+  columns,
   refs,
   compact,
   look,
@@ -610,6 +639,8 @@ function ProjectLine({
   onChange,
 }: {
   row: ProjectRow;
+  /** The list's column names: compact, each value stands under its own (`Named`). */
+  columns: Columns;
   refs: ProjectRefs;
   compact: boolean;
   look: Look;
@@ -640,9 +671,11 @@ function ProjectLine({
   const services =
     row.services !== null ? (
       <Cell width={cols.services} grow={compact} said={row.said.services ?? undefined}>
-        <Words theme={theme} size="smallPlus" line="small" numberOfLines={1} style={{ color: quiet }}>
-          {row.services}
-        </Words>
+        <Named name={columns.services} compact={compact} look={look}>
+          <Words theme={theme} size="smallPlus" line="small" numberOfLines={1} style={{ color: quiet }}>
+            {row.services}
+          </Words>
+        </Named>
       </Cell>
     ) : null;
   // The routes' count after the slot of the mark of a route that needs a look, kept empty without one in the wide
@@ -650,26 +683,40 @@ function ProjectLine({
   const routesCell =
     row.routes !== null ? (
       <Cell width={cols.routes} grow={compact} said={row.said.routes ?? undefined}>
-        {compact && !row.routes.attention ? null : (
-          <View style={{ width: ROUTE_MARK }}>
-            {row.routes.attention ? <LookMark size={12} theme={theme} /> : null}
+        <Named name={columns.routes} compact={compact} look={look}>
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            {compact && !row.routes.attention ? null : (
+              <View style={{ width: ROUTE_MARK }}>
+                {row.routes.attention ? <LookMark size={12} theme={theme} /> : null}
+              </View>
+            )}
+            <Words
+              theme={theme}
+              size="smallPlus"
+              line="small"
+              numberOfLines={1}
+              style={{ flexShrink: 1, color: quiet }}
+            >
+              {row.routes.word}
+            </Words>
           </View>
-        )}
-        <Words theme={theme} size="smallPlus" line="small" numberOfLines={1} style={{ flexShrink: 1, color: quiet }}>
-          {row.routes.word}
-        </Words>
+        </Named>
       </Cell>
     ) : null;
   const cells = (
     <>
       {row.box !== null ? (
         <Cell width={cols.box} said={row.said.box ?? undefined}>
-          <BoxTag box={row.box} look={look} oneLine />
+          <Named name={columns.box} compact={compact} look={look}>
+            <BoxTag box={row.box} look={look} oneLine />
+          </Named>
         </Cell>
       ) : null}
       {row.account !== null ? (
         <Cell width={cols.account}>
-          <AccountTag part={row.account} look={look} />
+          <Named name={columns.account} compact={compact} look={look}>
+            <AccountTag part={row.account} look={look} />
+          </Named>
         </Cell>
       ) : null}
       {below ? null : services}
