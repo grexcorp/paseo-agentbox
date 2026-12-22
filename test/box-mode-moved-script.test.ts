@@ -28,7 +28,10 @@ esac
 `;
 
 /** Runs the script with the stand-in for node; `stale` is a state file an earlier run left, if given. */
-function moved(on: "write" | "fail", stale?: string): { result: SpawnSyncReturns<string>; log: string[]; state: string } {
+function moved(
+  on: "write" | "fail",
+  stale?: string,
+): { result: SpawnSyncReturns<string>; log: string[]; state: string } {
   const dir = tempDir("box-mode-moved-script-");
   const bin = join(dir, "bin");
   mkdirSync(bin);
