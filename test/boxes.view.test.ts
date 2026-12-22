@@ -58,6 +58,7 @@ import {
   boxActionPlan,
   NO_BOX,
   OTHER_PROJECTS_DATA,
+  SHARED_HISTORY_NAME,
   type BoxJob,
 } from "../shared/box-actions";
 import { boxNameOf, BOX_NAME_MAX, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
@@ -528,6 +529,17 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
       [
         "danger",
         "Couldn't create “research-notes”: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.",
+        null,
+      ],
+    ],
+  );
+  // A project folder Claude names as another box's: says why and what to do, no Details.
+  assert.deepEqual(
+    outcome({ action: "new", state: "failed", reason: SHARED_HISTORY_NAME }).map((n) => [n.tone, n.text, n.details]),
+    [
+      [
+        "danger",
+        "Couldn't create “research-notes”: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.",
         null,
       ],
     ],

@@ -3,6 +3,7 @@ import {
   boxActionPlan,
   NO_BOX,
   OTHER_PROJECTS_DATA,
+  SHARED_HISTORY_NAME,
   type BoxAction,
   type BoxActionAnswer,
   type BoxActionInput,
@@ -309,6 +310,8 @@ function activityOf(
       notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: null });
     if (ended === "failed" && job.reason === OTHER_PROJECTS_DATA)
       notices.push({ key, tone: "danger", text: BOX_TEXTS.otherProjectsData(called(name)), details: null });
+    else if (ended === "failed" && job.reason === SHARED_HISTORY_NAME)
+      notices.push({ key, tone: "danger", text: BOX_TEXTS.sharedHistoryName(called(name)), details: null });
     else if (ended === "failed")
       notices.push({ key, tone: "danger", text: BOX_TEXTS.couldNot(verb, called(name)), details: job.reason });
     if (ended === "done" && job.action === "new" && !atProject) {

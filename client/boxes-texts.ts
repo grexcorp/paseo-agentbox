@@ -190,6 +190,9 @@ export const BOX_TEXTS = {
   /** *Create Box* found files a deleted box of this name kept, not known as this project's (B29): nothing is handed over. */
   otherProjectsData: (name: string) =>
     `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.`,
+  /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
+  sharedHistoryName: (name: string) =>
+    `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
