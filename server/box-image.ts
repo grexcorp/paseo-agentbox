@@ -9,7 +9,7 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine, type ImageJob, type ImageJobFailure } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
-import type { BoxCommand, RunFailure, RunLimits } from "./box-command";
+import { ProgramAnswer, type BoxCommand, type RunFailure, type RunLimits, type RunResult } from "./box-command";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
@@ -133,14 +133,13 @@ export class BoxImage {
     const own = this.options.own?.named("containerfile") ?? false;
     const result = await command.podman(podmanImageExistsArgv(), limits);
     if (!result.ok && result.kind === "unavailable") return null;
-    const present = !result.ok ? null : result.code === 0 ? true : result.code === 1 ? false : null;
+    const present = imageThere(result);
     if (!own || present !== true) return { present, own, job: this.job() };
     // Boxes start from the own image: the line says whether that one is built.
     const target = await this.target(true);
     if (!target.ok) return { present: false, own, job: this.job() };
     const ownResult = await command.podman(podmanImageExistsArgv(target.image), limits);
-    const ownPresent = !ownResult.ok ? null : ownResult.code === 0 ? true : ownResult.code === 1 ? false : null;
-    return { present: ownPresent, own, job: this.job() };
+    return { present: imageThere(ownResult), own, job: this.job() };
   }
 
   /**
@@ -181,7 +180,7 @@ export class BoxImage {
       stderr: false,
     };
     const plugin = await this.options.command.podman(podmanImageExistsArgv(), limits);
-    return plugin.ok && plugin.code === 1;
+    return imageThere(plugin) === false;
   }
 
   /** The latest build as a copy, or null before the first. */
@@ -301,6 +300,16 @@ export class BoxImage {
     if (result.code !== 0) return { failure: failed, detail: detail(logLine`exit ${outside(result.code)}`) };
     return { failure: null, detail: outside("") };
   }
+}
+
+/** Whether the image is there by `podman image exists`; null when it gave no plain yes or no. */
+function imageThere(run: RunResult): boolean | null {
+  return ProgramAnswer.ofRun(run).read({
+    // Not known, never missing: the checklist's image line then says Podman's refusal (`hostLines`).
+    refused: () => null,
+    failed: () => null,
+    answer: ({ code }) => (code === 0 ? true : code === 1 ? false : null),
+  });
 }
 
 /** The text of a failed run's kind, as the build keeps it. */

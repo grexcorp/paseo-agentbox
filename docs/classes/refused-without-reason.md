@@ -17,7 +17,7 @@ For the program check, the type holds it too: `BoxCommand.runHost` and `gitGloba
 lookup of `paseo` and `systemd-run` in `server/box-mode-setup.ts`, give a `ProgramAnswer`.
 Its content is private, and its one way out, `read`, takes `refused`, `failed` and `answer` as three cases.
 A Podman run gives a `RunResult`, whose failures carry their reason to the log; a reader that makes a fact of it for the
-setup checklist goes through `ProgramAnswer.ofRun` (`server/setup-facts.ts`).
+setup checklist goes through `ProgramAnswer.ofRun` (`server/setup-facts.ts`, `server/box-image.ts`).
 
 **Covered by:**
 

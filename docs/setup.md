@@ -303,9 +303,9 @@ mode the line *Box mode* is red while its [network guard](#box-mode-the-network-
 cannot be read.
 
 A line whose program the [program check](#boxes) refused (Podman for Podman and the box image, Git for the Git
-identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so with its fix (`programRefused` in `shared/setup-checklist.ts`), rather than
-"no answer": most often a folder of the daemon's `PATH` group or others can write ([umask 002](#boxes)). Neither the
-line nor the report names the folder; the daemon log does.
+identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so with its fix (`programRefused` in
+`shared/setup-checklist.ts`), rather than "no answer": most often a folder of the daemon's `PATH` group or others can
+write ([umask 002](#boxes)). Neither the line nor the report names the folder; the daemon log does.
 
 A red line closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts; Podman and the image (missing and not buildable); Paseo's agent tools,

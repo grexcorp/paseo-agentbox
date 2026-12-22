@@ -258,8 +258,9 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
 /**
  * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
  * guard, or when its state could not be read; a setup under way yellow; a program the program check refused red, before
- * anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else yellow, naming the first value the setup lacks, or the last setup's failure, or that it can be set up here.
- * Its red closes every start only for the network guard (`startLines`).
+ * anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else yellow, naming
+ * the first value the setup lacks, or the last setup's failure, or that it can be set up here. Its red closes every
+ * start only for the network guard (`startLines`).
  */
 function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (boxMode.on) {
