@@ -522,7 +522,10 @@ command never gets the project (the neutral box `none` alone is made without one
 folder's last part is not the box name, that is reached through a link, is no folder or holds `:`, `,` or a control
 character, or that (links resolved, the own folders too) is the daemon user's home, Paseo's home or the plugin's data
 folder or lies above one, lies inside Paseo's home or the data folder, or lies in a hidden folder directly in the
-home, fails as `no project folder` with nothing run. Then, in this order: exactly `image exists <image>` (a missing image ends the
+home, or that is, holds or lies in a folder another box mounts writable (the project folder or worktrees folder of
+any other record `boxes/<name>/box.json`, its links resolved), fails as `no project folder` with nothing run. That
+check against the other records runs once more where the record is written, on the one chain that picks ports, so two
+creations at once never both take folders one inside the other. Then, in this order: exactly `image exists <image>` (a missing image ends the
 job `refused` before any owner changes), a preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
@@ -553,7 +556,8 @@ It is made before the box's port is chosen when it is not there, and the record 
 box mounts none). It is not mounted, with a log line, when it or the nearest folder above it that is there is reached
 through a link (nothing is made then), it is the project folder or above it, it is or lies above the daemon's `HOME`,
 Paseo's home or the data folder, it lies in the data folder or (outside Paseo's home) in a hidden folder directly in
-the daemon's `HOME`, or `config.json` is there but no JSON object (a leading byte order mark dropped, as Paseo does).
+the daemon's `HOME`, it is, holds or lies in a folder another box mounts writable (as for the project folder), or
+`config.json` is there but no JSON object (a leading byte order mark dropped, as Paseo does).
 Paseo's home is Paseo's own: `PASEO_HOME` (also when empty), else `~/.paseo`, `~` the daemon's `HOME`, resolved; the
 plugin's default data folder and its host id take the same.
 Each start in a worktree (a working folder outside the project folder, in the worktrees folder the box mounts) links
@@ -635,6 +639,11 @@ Again* runs it from the own image its build made.
   (`test/built-in-boxes.test.ts`)
 - "B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a
   folder of the user's own stays in place of the history link" (`test/built-in-boxes.test.ts`)
+- "B29: a project folder that holds or lies in another box's project folder fails as no project folder with nothing
+  run, whichever box came first, also in box mode", "B29: another box's project folder counts as it really is: one
+  reached through a link in its record still holds the new box's", "B29: two boxes of nested project folders created
+  at once: at most one is made", "B29: a worktrees folder in another box's project folder is not mounted, and a project
+  folder that holds another box's worktrees folder fails as no project folder" (`test/built-in-boxes.test.ts`)
 - "B29: in built-in mode a box is made only for a Paseo project: New Box without one is refused, and a project that is
   gone, of another folder name or behind a link fails as no project folder with nothing run"
   (`test/built-in-boxes.test.ts`)
@@ -713,7 +722,8 @@ Again* runs it from the own image its build made.
 *Set Up Again* in built-in mode (`BuiltInBoxes.renew` in `server/built-in-boxes.ts`), one job through B27's runner,
 of at most the image build's limit and then a set up's (`BUILT_IN_RENEW_TIMEOUT_MS`) for all its steps together. A
 box without its record, or whose recorded project folder is now not one B29 takes (gone, reached through a link, no
-folder, or one of the daemon's own), fails as `no project folder` with nothing run. Then, in this order: the image
+folder, one of the daemon's own, or one that is, holds or lies in another box's folder), fails as `no project folder`
+with nothing run. Then, in this order: the image
 built anew as the image line's job (B28's exact `build`; a build under way is joined, never a second one started
 beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
 and leaves the box as it was (with an own Containerfile both of B28's builds); in box mode B29's copy of the CA,
@@ -748,6 +758,8 @@ built-in mode only, that the image is built anew first and about how long that t
   fails ends it refused" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
+- "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
+  another's fails as no project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: a build under way is joined, never a second one started, and Set Up Again goes on once it is done"
   (`test/built-in-boxes.test.ts`)
 - "B30: a build that outlasts Set Up Again's limit ends it as timed out, and no step starts after it"

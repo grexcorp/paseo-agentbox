@@ -160,7 +160,7 @@ export class Boxes {
     const inWorktree = folder !== null && workdir !== folder && !inside(workdir, folder);
     if (inWorktree) {
       // A worktree of the project: only in the one folder the box mounts, never another one or above it.
-      const worktrees = missing ? await this.builtIn.worktreesFolder(folder) : record.worktrees;
+      const worktrees = missing ? await this.builtIn.worktreesFolder(box, folder) : record.worktrees;
       if (worktrees === null || (workdir !== worktrees && !inside(workdir, worktrees)))
         return {
           ok: false,

@@ -67,7 +67,10 @@ own mount point, and every other path and option is the plugin's, but for the tw
 Containerfile, which the admin of the host names through the daemon's environment ([above](#own-files); invariant
 B29). A project folder that is the daemon
 user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home or the data folder,
-or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. Owners change once, when the box
+or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links resolved. So is one
+that is, holds or lies in a folder another box mounts writable (its project folder or Paseo's worktrees folder of it,
+from that box's record, links resolved), and a worktrees folder that meets another box's is not mounted: no box writes
+into another box's project, whose `.git/config` and hooks that box and its Git run (invariant B29). Owners change once, when the box
 is made and only once its image is there: the box's home and the project folder, each while it is still the daemon
 user's, go to the box's user, recursively but without following a link (`chown -R -P -h`). After that the plugin changes no owner and no rights in a box's
 folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the

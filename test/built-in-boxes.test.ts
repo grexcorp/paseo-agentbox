@@ -901,6 +901,115 @@ test("B29: in the daemon user's home a project folder may lie anywhere but in a 
   assert.deepEqual(w.podmanRuns(), []);
 });
 
+/** The folder `rel` under the world's `code`, made, as Paseo's project `prj_<id>`. */
+function nestedProject(w: ReturnType<typeof world>, rel: string, id: string): string {
+  const folder = join(w.root, "code", rel);
+  mkdirSync(folder, { recursive: true });
+  w.projects.push({ id: `prj_${id}`, rootPath: folder });
+  return folder;
+}
+
+test("B29: a project folder that holds or lies in another box's project folder fails as no project folder with nothing run, whichever box came first, also in box mode", async () => {
+  for (const boxMode of [false, true]) {
+    for (const outerFirst of [false, true]) {
+      const label = `box mode ${boxMode}, outer first ${outerFirst}`;
+      const w = world(undefined, undefined, boxMode);
+      nestedProject(w, "a", "a");
+      nestedProject(w, "a/b", "b");
+      const [first, second] = outerFirst ? ["a", "b"] : ["b", "a"];
+      assert.deepEqual((await w.act({ action: "new", name: first, project: `prj_${first}` })).state, "done", label);
+      w.podmanRuns();
+      const job = await w.act({ action: "new", name: second, project: `prj_${second}` });
+      assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], label);
+      assert.deepEqual(w.podmanRuns(), [], label);
+      assert.ok(!existsSync(w.record(second)), label);
+      assert.ok(
+        w.logs.includes(`box action: new ${second}: failed (the project folder holds or lies in another box's folder)`),
+        `${label}: ${w.logs.join(" | ")}`,
+      );
+    }
+  }
+});
+
+test("B29: another box's project folder counts as it really is: one reached through a link in its record still holds the new box's", async () => {
+  const w = world();
+  const outer = nestedProject(w, "a", "a");
+  nestedProject(w, "a/b", "b");
+  symlinkSync(outer, join(w.root, "link-a"));
+  // A record as written before this check, naming the folder through a link.
+  mkdirSync(join(w.dataDir, "boxes", "a"), { recursive: true });
+  writeFileSync(w.record("a"), JSON.stringify({ port: 47150, project: join(w.root, "link-a"), worktrees: null }));
+  const job = await w.act({ action: "new", name: "b", project: "prj_b" });
+  assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
+  assert.deepEqual(w.podmanRuns(), []);
+});
+
+test("B29: two boxes of nested project folders created at once: at most one is made", async () => {
+  const w = world();
+  nestedProject(w, "a", "a");
+  nestedProject(w, "a/b", "b");
+  const list = async (): Promise<readonly ProjectFolder[]> => w.projects;
+  assert.deepEqual(w.actions.start({ action: "new", name: "a", project: "prj_a" }, list), { ok: true });
+  assert.deepEqual(w.actions.start({ action: "new", name: "b", project: "prj_b" }, list), { ok: true });
+  await w.actions.settled();
+  const states = ["a", "b"].map((name) => w.actions.list().find((j) => j.name === name)?.state);
+  assert.equal(states.filter((s) => s === "done").length, 1, JSON.stringify(states));
+  const runs = w.podmanRuns().filter((argv) => argv[0] === "run");
+  assert.equal(runs.length, 1, JSON.stringify(runs));
+});
+
+test("B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in another's fails as no project folder with nothing run", async () => {
+  const w = world();
+  const outer = nestedProject(w, "a", "a");
+  const inner = nestedProject(w, "a/b", "b");
+  assert.equal((await w.act({ action: "new", name: "a", project: "prj_a" })).state, "done");
+  // Box b's record as a creation before this check left it.
+  mkdirSync(join(w.dataDir, "boxes", "b"), { recursive: true });
+  writeFileSync(w.record("b"), JSON.stringify({ port: 47150, project: inner, worktrees: null }));
+  w.podmanRuns();
+  for (const name of ["a", "b"]) {
+    const job = await w.act({ action: "renew", name });
+    assert.deepEqual([job.state, job.reason], ["failed", "no project folder"], name);
+  }
+  assert.deepEqual(w.podmanRuns(), []);
+  assert.ok(existsSync(outer));
+});
+
+test("B29: a worktrees folder in another box's project folder is not mounted, and a project folder that holds another box's worktrees folder fails as no project folder", async () => {
+  // Box b first: box a's worktrees folder, configured into b's project folder, is not mounted.
+  {
+    const w = world();
+    const b = nestedProject(w, "b", "b");
+    nestedProject(w, "a", "a");
+    writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+    assert.equal((await w.act({ action: "new", name: "b", project: "prj_b" })).state, "done");
+    w.podmanRuns();
+    const job = await w.act({ action: "new", name: "a", project: "prj_a" });
+    assert.deepEqual([job.state, job.reason], ["done", null]);
+    const run = w.podmanRuns().find((argv) => argv[0] === "run");
+    assert.ok(run);
+    assert.ok(!volumesOf(run).some((source) => source.startsWith(`${b}/`)), run.join(" "));
+    assert.ok(
+      w.logs.includes("box: no worktrees folder to mount, it holds or lies in another box's folder"),
+      w.logs.join(" | "),
+    );
+    assert.equal(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees, null);
+  }
+  // Box a first, its worktrees folder where box b's project folder will be: box b is refused.
+  {
+    const w = world();
+    const b = nestedProject(w, "b", "b");
+    nestedProject(w, "a", "a");
+    writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(b, "trees") } }));
+    assert.equal((await w.act({ action: "new", name: "a", project: "prj_a" })).state, "done");
+    assert.ok(JSON.parse(readFileSync(w.record("a"), "utf8")).worktrees.startsWith(`${b}/`));
+    w.podmanRuns();
+    const job = await w.act({ action: "new", name: "b", project: "prj_b" });
+    assert.deepEqual([job.state, job.reason], ["failed", "no project folder"]);
+    assert.deepEqual(w.podmanRuns(), []);
+  }
+});
+
 /**
  * Asserts that a creation that failed before any step made nothing in the data folder's `boxes/` but the creation mark
  * of each of `names`, saying `missing` (invariant B33): no record, no home, no lock file.
