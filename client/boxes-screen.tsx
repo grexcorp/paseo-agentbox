@@ -80,6 +80,7 @@ import {
   AccountPiece,
   AttentionCard,
   Button,
+  OutsideLink,
   Choice,
   Facts,
   type Fact,
@@ -387,9 +388,7 @@ function TopLine({
         onRefresh={onRefresh}
         theme={theme}
       >
-        {view.groupsButton !== null ? (
-          <Button kind="plain" label={view.groupsButton} onPress={onGroups} theme={theme} />
-        ) : null}
+        {view.groupsButton !== null ? <Button label={view.groupsButton} onPress={onGroups} theme={theme} /> : null}
         {view.canCreate ? <Button label={BOX_TEXTS.newBox} onPress={onNew} theme={theme} /> : null}
       </SummaryLine>
       {view.starter !== null ? (
@@ -419,13 +418,7 @@ function ImageLine({ line, theme, onBuild }: { line: ImageLineView; theme: Plugi
     <View style={{ marginBottom: 10 }}>
       <AttentionCard theme={theme} lines="strong" tone={line.tone}>
         <SettingsRow label={line.label} hint={line.hint}>
-          <Button
-            kind="plain"
-            label={line.button.label}
-            disabled={line.button.disabled}
-            onPress={onBuild}
-            theme={theme}
-          />
+          <Button label={line.button.label} disabled={line.button.disabled} onPress={onBuild} theme={theme} />
         </SettingsRow>
       </AttentionCard>
     </View>
@@ -460,9 +453,9 @@ function GroupsNotice({
         {notice.text}
       </Words>
       {"clear" in notice ? (
-        <Button kind="plain" label={notice.clear} onPress={onClear} theme={theme} />
+        <Button label={notice.clear} onPress={onClear} theme={theme} />
       ) : (
-        <Button kind="plain" label={notice.reload} onPress={onReload} theme={theme} />
+        <Button label={notice.reload} onPress={onReload} theme={theme} />
       )}
     </View>
   );
@@ -574,10 +567,8 @@ function Row({
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginLeft: "auto" }}>
           {row.preview !== null && name !== null ? (
-            <Button
-              kind="plain"
+            <OutsideLink
               label={BOX_TEXTS.preview}
-              icon="ExternalLink"
               accessibilityLabel={BOX_TEXTS.previewLabel(name)}
               onPress={() =>
                 openPreview(row.preview, openExternalUrl)?.catch(() => toast.error(BOX_TEXTS.previewFailed))
@@ -587,7 +578,6 @@ function Row({
           ) : null}
           {row.main !== null ? (
             <Button
-              kind={row.main.kind}
               label={row.main.label}
               disabled={row.main.request === null}
               onPress={() => {
@@ -597,7 +587,6 @@ function Row({
             />
           ) : null}
           <Button
-            kind="plain"
             label={open ? BOX_TEXTS.less : BOX_TEXTS.more}
             icon={open ? "ChevronUp" : "ChevronDown"}
             expanded={open}
@@ -646,7 +635,6 @@ function Row({
                 ) : null}
                 {row.more.remove !== null && name !== null ? (
                   <Button
-                    kind="redText"
                     label={row.more.remove.label}
                     disabled={row.more.remove.disabled}
                     onPress={() => ask({ kind: "delete", name })}
@@ -751,7 +739,7 @@ function ConfirmModal({ dialog, theme, close, send }: ModalProps & { dialog: Con
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button
-            kind="primary"
+            kind="main"
             label={dialog.confirm}
             onPress={() => {
               close();
@@ -775,7 +763,7 @@ function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boo
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button
-            kind="primary"
+            kind="main"
             label={dialog.confirm}
             onPress={() => {
               close();
@@ -815,7 +803,7 @@ function BoxModeModal({
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button
-            kind="primary"
+            kind="main"
             label={dialog.confirm}
             onPress={() => {
               close();
@@ -878,7 +866,7 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button
-            kind="danger"
+            kind="delete"
             label={dialog.confirm}
             disabled={dialog.request === null}
             onPress={confirm}
@@ -942,7 +930,7 @@ function NewBoxModal({
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button
-            kind="primary"
+            kind="main"
             label={BOX_TEXTS.create}
             disabled={check.request === null}
             onPress={create}
@@ -978,7 +966,7 @@ function ClearGroupsModal({
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
           <Button
-            kind="danger"
+            kind="delete"
             label={dialog.confirm}
             disabled={busy}
             onPress={() => submit(() => clear(offer))}
@@ -1053,7 +1041,7 @@ function MoveModal({ saved, group, title, theme, close, apply }: GroupsModalProp
         <FieldLine text={dialog.hint} error={false} theme={theme} />
         <Actions>
           <Button label={BOX_TEXTS.cancel} onPress={close} theme={theme} />
-          <Button kind="primary" label={dialog.confirm} disabled={busy} onPress={move} theme={theme} />
+          <Button kind="main" label={dialog.confirm} disabled={busy} onPress={move} theme={theme} />
         </Actions>
       </Modal.Content>
     </Modal>
@@ -1103,7 +1091,6 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
                   style={{ flex: 1 }}
                 />
                 <Button
-                  kind="redText"
                   label={BOX_TEXTS.deleteGroup}
                   accessibilityLabel={BOX_TEXTS.deleteGroupLabel(g.name)}
                   disabled={busy}
@@ -1135,7 +1122,7 @@ function GroupsModal({ saved, theme, close, apply }: GroupsModalProps) {
         {dialog.deleteHint !== null ? <FieldLine text={dialog.deleteHint} error={false} theme={theme} /> : null}
         <Actions>
           <Button label={dialog.cancel} onPress={close} theme={theme} />
-          <Button kind="primary" label={dialog.confirm} disabled={busy} onPress={done} theme={theme} />
+          <Button kind="main" label={dialog.confirm} disabled={busy} onPress={done} theme={theme} />
         </Actions>
       </Modal.Content>
     </Modal>

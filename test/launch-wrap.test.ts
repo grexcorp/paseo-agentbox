@@ -19,7 +19,7 @@ import fc from "fast-check";
 import { createPlugin } from "../server/plugin";
 import { PROVIDERS_LOADING_MS, PROVIDERS_POLL_MS } from "../server/setup-facts";
 import { forgetRefusedLogins } from "../server/infisical";
-import { LaunchWrap, starterLine, WRAP_CONFLICT, WRAP_CONFLICT_REASON } from "../server/launch-wrap";
+import { LaunchWrap, WRAP_CONFLICT, WRAP_CONFLICT_REASON } from "../server/launch-wrap";
 import { boxesRpc, setupRpc } from "../shared/rpc";
 import {
   createHarness,
@@ -195,25 +195,6 @@ test("LW2: the setup checklist refuses every start while a provider behind the w
   h.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: false } } } };
   const out = await h.runHook("terminal.create.before", { request: terminal() });
   assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), "the provider's own switch is enough");
-});
-
-test("LW3: without Podman on the PATH the setup checklist refuses every start; the tab shows no starter line", async (t) => {
-  for (const env of [{ PATH }]) {
-    const { h, logs } = start(t, env);
-    for (const [hook, request] of STARTS) {
-      await assert.rejects(
-        h.runHook(hook, { request: structuredClone(request) }),
-        (error: Error) => error.message === SETUP_NOT_COMPLETE,
-        `${JSON.stringify(env)}: ${label(hook, request)}`,
-      );
-      assert.ok(
-        logs.some((line) => line.startsWith(`${hook}: setup is not complete, nothing starts: `)),
-        logs.join(" | "),
-      );
-    }
-    assert.deepEqual(mock.sessions, [], "no session for a start that never comes");
-    assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, null);
-  }
 });
 
 test("LW2: a check that does not end within the hook's bound refuses the start", async () => {
@@ -760,7 +741,7 @@ test("LW3: outside box mode the tab names no box to set up again for attachments
 
 test("LW4: in built-in mode the tab shows the Stage 1 boundary", async (t) => {
   const { h } = builtIn(t);
-  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, "boundary");
+  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, true);
 });
 
 test("LW4: in built-in mode with a Podman the check refuses, the tab shows no starter line, as the setup checklist refuses starts", async (t) => {
@@ -774,7 +755,7 @@ test("LW4: in built-in mode with a Podman the check refuses, the tab shows no st
     h.runHook("terminal.create.before", { request: terminal() }),
     (error: Error) => error.message === SETUP_NOT_COMPLETE,
   );
-  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, null);
+  assert.equal(boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).starter, false);
 });
 
 test("LW3: in built-in mode Git's entries are numbered from 0, as the box does not have the daemon's own", async (t) => {
@@ -786,7 +767,7 @@ test("LW3: in built-in mode Git's entries are numbered from 0, as the box does n
     assert.ok(out.wrap.includes(name), name);
 });
 
-test("LW3: without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts", async (t) => {
+test("LW3: without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts; without Podman the tab shows no starter line", async (t) => {
   const info = (rootless: boolean, version: string) => {
     const run = mkdtempSync(join(tmpdir(), "av-lw-run-"));
     writeFileSync(
@@ -800,13 +781,22 @@ test("LW3: without Podman on the PATH, or with a Podman that runs as root or is 
     ["Podman as root", { ...BUILT_IN_ENV, ...info(false, "5.4.2") }],
     ["Podman 4.1.1", { ...BUILT_IN_ENV, ...info(true, "4.1.1") }],
   ] as const) {
-    const { h: refused } = start(t, env);
-    for (const [hook, request] of STARTS)
+    const { h: refused, logs } = start(t, env);
+    for (const [hook, request] of STARTS) {
       await assert.rejects(
         refused.runHook(hook, { request: structuredClone(request) }),
         (error: Error) => error.message === SETUP_NOT_COMPLETE,
         `${what}: ${label(hook, request)}`,
       );
+      assert.ok(
+        logs.some((line) => line.startsWith(`${hook}: setup is not complete, nothing starts: `)),
+        `${what}: ${logs.join(" | ")}`,
+      );
+    }
+    assert.deepEqual(mock.sessions, [], `${what}: no session for a start that never comes`);
+    // Without Podman the tab shows no starter line either.
+    if (what === "no Podman")
+      assert.equal(boxesRpc.output.parse(await refused.rpc("agentbox.boxes", {})).starter, false);
   }
 });
 

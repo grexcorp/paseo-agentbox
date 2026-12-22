@@ -34,7 +34,7 @@ drops a key once its work is done, also after a failure.
 
 **Covered by:**
 
-- B20 (`test/box-actions.test.ts`)
+- B20 (`test/boxes-interface.test.ts`)
 - G1-G4 (`test/box-groups.test.ts`)
 - R1, R2 and "a huge groups document is refused at the cost of listing its keys: 20k groups, 100k memberships, 200k
   collapsed sections" in `test/caps.test.ts`

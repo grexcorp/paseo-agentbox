@@ -99,9 +99,15 @@ export const NOT_CHECKED = `Not checked yet. The plugin checks every account eve
 export const NO_GATEWAY =
   "Set the gateway address under Settings, Claude accounts, Advanced, so the plugin can check this account.";
 
-export function tokenText(expiresAt: number, daysLeft: number, now: number): string {
-  if (expiresAt <= now) return `ended on ${day(expiresAt)}: run claude setup-token`;
-  return `valid until ${day(expiresAt)} (${daysLeft === 1 ? "1 day" : `${daysLeft} days`})`;
+/** The token's end in words; `write` writes its day (the app passes the reader's language, `utcDay` of clock.ts). */
+export function tokenText(
+  expiresAt: number,
+  daysLeft: number,
+  now: number,
+  write: (at: number) => string = day,
+): string {
+  if (expiresAt <= now) return `ended on ${write(expiresAt)}: run claude setup-token`;
+  return `valid until ${write(expiresAt)} (${daysLeft === 1 ? "1 day" : `${daysLeft} days`})`;
 }
 
 /** The message an agent gets after it was moved to another account, so it goes on where it stopped. */

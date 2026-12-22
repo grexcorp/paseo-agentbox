@@ -17,6 +17,9 @@ import {
   mix,
   pillColors,
   quietTextColor,
+  segmentTrack,
+  selectionColors,
+  switchColors,
   stateWordColor,
   strongerColors,
   type ButtonKind,
@@ -25,6 +28,7 @@ import {
 } from "../client/colors";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { CORNERS, cardDivider, cardEdge, openEdge } from "../client/edges";
+import { SWITCH } from "../client/shapes";
 import { typeScale, UI_BASE } from "../client/type-scale";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,6 +36,7 @@ import { CLIENT, clientProgram, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
 import { importGraph, nodesIn, parseSource } from "./source-code";
 import { ROOT } from "./sources";
+import { themeColorsAt, unwrap } from "./theme-colors-check";
 import { propertyOptions } from "./property";
 
 const LIGHT: Colors = {
@@ -372,18 +377,16 @@ test("in every dark Paseo theme a meter's fill stands out from its track at 3:1 
   }
 });
 
-test("buttons take their colours from the theme only: primary in the accent, red text and red fill in the danger colour", () => {
-  assert.deepEqual(buttonColors("primary", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
-  assert.deepEqual(buttonColors("default", LIGHT), { text: "#111111", fill: "#ffffff", border: "#aaaaaa" });
-  assert.deepEqual(buttonColors("plain", LIGHT), { text: "#4d4d4d", fill: "transparent", border: "transparent" });
-  assert.deepEqual(buttonColors("redText", LIGHT), { text: "#9d433b", fill: "transparent", border: "transparent" });
-  assert.deepEqual(buttonColors("danger", LIGHT), { text: "#ffffff", fill: "#9d433b", border: "#9d433b" });
+test("buttons take their colours from the theme only: main in the accent, side framed, delete in the danger colour", () => {
+  assert.deepEqual(buttonColors("main", LIGHT), { text: "#ffffff", fill: "#2f6feb", border: "#2f6feb" });
+  assert.deepEqual(buttonColors("side", LIGHT), { text: "#111111", fill: "#ffffff", border: "#aaaaaa" });
+  assert.deepEqual(buttonColors("delete", LIGHT), { text: "#ffffff", fill: "#9d433b", border: "#9d433b" });
   // In a dark theme the danger color is light, so the label takes the dark base surface.
-  assert.deepEqual(buttonColors("danger", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
+  assert.deepEqual(buttonColors("delete", PASEO_DARK), { text: "#181B1A", fill: "#d8847b", border: "#d8847b" });
 });
 
 test("T3: in every Paseo theme every button's label is readable on what is behind it (4.5:1 or more)", () => {
-  const kinds: ButtonKind[] = ["primary", "default", "plain", "redText", "danger"];
+  const kinds: ButtonKind[] = ["main", "side", "delete"];
   for (const colors of PASEO_THEMES) {
     for (const kind of kinds) {
       const { text, fill } = buttonColors(kind, colors);
@@ -394,11 +397,41 @@ test("T3: in every Paseo theme every button's label is readable on what is behin
   }
 });
 
+test("F7: in every Paseo theme, light and dark, a pill of every tone reads at 4.5:1 or more on its own fill", () => {
+  const tones: Tone[] = ["success", "warning", "danger", "muted", "pending", "active"];
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    for (const tone of tones) {
+      const { text, fill } = pillColors(tone, colors);
+      // A pill's fill may be a tint with alpha: it shows over the card it stands on.
+      const contrast = ratio(text, opaque(fill, colors.surface1));
+      if (!(contrast >= 4.5)) low.push(`${tone} on ${colors.surface0}: ${text} on ${fill} ${contrast.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(low, []);
+});
+
+test("F7: in every Paseo theme, light and dark, a disabled button's label reads at 4.5:1 or more on its fill, and it is drawn without fading", () => {
+  const kinds: ButtonKind[] = ["main", "side", "delete"];
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    for (const kind of kinds) {
+      const { text, fill } = buttonColors(kind, colors, true);
+      const contrast = ratio(text, fill === "transparent" ? colors.surface1 : opaque(fill, colors.surface1));
+      if (!(contrast >= 4.5))
+        low.push(`disabled ${kind} on ${colors.surface0}: ${text} on ${fill} ${contrast.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(low, []);
+  // An opacity over the button would put the label's contrast on what lies behind it: the colours say disabled.
+  assert.doesNotMatch(component("Button", "visuals.tsx"), /opacity: disabled/);
+});
+
 test("T3: a button's fill keeps the theme's colour where its label already reads, and is moved away from the label only where it does not", () => {
   for (const colors of PASEO_THEMES) {
-    for (const kind of ["primary", "danger"] as const) {
+    for (const kind of ["main", "delete"] as const) {
       const { text, fill, border } = buttonColors(kind, colors);
-      const theirs = kind === "primary" ? colors.accent : colors.statusDanger;
+      const theirs = kind === "main" ? colors.accent : colors.statusDanger;
       assert.equal(border, fill);
       if (ratio(text, opaque(theirs, colors.surface0)) >= 4.5)
         assert.equal(fill, theirs, `${kind} on ${colors.surface0}`);
@@ -411,9 +444,90 @@ test("T3: a button's fill keeps the theme's colour where its label already reads
   }
   // Paseo's Claude theme: white on its orange accent reads 3.12:1, so the orange is darkened, as little as it takes.
   const claude = PASEO_THEMES_0_21[4]!;
-  const { fill } = buttonColors("primary", claude);
+  const { fill } = buttonColors("main", claude);
   assert.notEqual(fill, claude.accent);
   assert.ok(ratio("#ffffff", fill) >= 4.5 && ratio("#ffffff", mix(claude.accent, fill, 0.9)) < 4.5, fill);
+});
+
+test("F8: in every Paseo theme a chosen tile has Paseo's accent as its edge, standing out from the card at 3:1 or more, and its words read at 4.5:1 on its fill; in Midnight it is blue", () => {
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    for (const chosen of [true, false]) {
+      const { fill, edge, text, quiet } = selectionColors("tile", chosen, colors);
+      for (const [name, color] of [
+        ["text", text],
+        ["quiet", quiet],
+      ] as const) {
+        const contrast = ratio(color, opaque(fill, colors.surface0));
+        if (!(contrast >= 4.5)) low.push(`tile ${chosen} ${name} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
+      }
+      if (chosen) {
+        // The accent as it is where it stands out on the card; else moved toward the text colour, never another hue.
+        const card = opaque(colors.surface1, colors.surface0);
+        if (ratio(opaque(colors.accent, colors.surface0), card) >= 3) assert.equal(edge, colors.accent);
+        else {
+          const [a, e, f] = [colors.accent, edge, colors.foreground].map((c) => luminance(c, colors.surface0));
+          assert.ok(Math.min(a!, f!) <= e! && e! <= Math.max(a!, f!), `${colors.surface0}: ${edge}`);
+        }
+        const stands = ratio(opaque(edge, colors.surface0), opaque(colors.surface1, colors.surface0));
+        if (!(stands >= 3)) low.push(`tile edge on ${colors.surface0}: ${stands.toFixed(2)}:1`);
+      }
+    }
+  }
+  assert.deepEqual(low, []);
+  // Midnight (Paseo 0.21's dark blue theme): the chosen tile is blue, not the text colour.
+  const midnight = PASEO_THEMES_0_21[3]!;
+  const tile = selectionColors("tile", true, midnight);
+  assert.equal(tile.edge, "#3b6fcf");
+  assert.notEqual(tile.fill, midnight.foreground);
+});
+
+test("F8: in every Paseo theme a chosen segment is a light pill on the grey track, as Paseo's segmented control, its word at 4.5:1 and the others' on the track", () => {
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    const track = segmentTrack(colors);
+    const chosen = selectionColors("segment", true, colors);
+    const other = selectionColors("segment", false, colors);
+    // The pill is lighter than the track, light theme or dark, and never the text colour.
+    assert.ok(luminance(chosen.fill) > luminance(track), `${colors.surface0}: ${chosen.fill} on ${track}`);
+    assert.notEqual(chosen.fill, colors.foreground);
+    assert.equal(other.fill, "transparent");
+    for (const [name, color, under] of [
+      ["chosen", chosen.text, chosen.fill],
+      ["other", other.quiet, track],
+    ] as const) {
+      const contrast = ratio(color, under);
+      if (!(contrast >= 4.5)) low.push(`segment ${name} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(low, []);
+  // In a light theme the pill is the base surface, as Paseo's thumb.
+  assert.equal(selectionColors("segment", true, PASEO_LIGHT).fill, PASEO_LIGHT.surface0.toLowerCase());
+});
+
+test("F6: the plugin's one switch is sized as Paseo's and drawn by Toggle alone: on, the thumb reads on the accent track at 4.5:1; off, a white thumb on a grey track that shows on a card, in every Paseo theme", () => {
+  // Paseo 0.21.6's SWITCH_TOUCH and SWITCH_POINTER.
+  assert.deepEqual(SWITCH, {
+    touch: { width: 44, height: 26, thumb: 22 },
+    pointer: { width: 34, height: 20, thumb: 16 },
+  });
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    const on = switchColors(true, colors);
+    const off = switchColors(false, colors);
+    assert.deepEqual([on.track, on.thumb], [buttonColors("main", colors).fill, buttonColors("main", colors).text]);
+    const reads = ratio(on.thumb, opaque(on.track, colors.surface0));
+    if (!(reads >= 4.5)) low.push(`on ${colors.surface0}: ${reads.toFixed(2)}:1`);
+    // The off track shows on a card, so the switch is a track with its thumb, not a lone circle (B87, F6).
+    const track = ratio(off.track, opaque(colors.surface1, colors.surface0));
+    if (!(track >= 1.25)) low.push(`off track on ${colors.surface0}: ${track.toFixed(2)}:1`);
+    assert.equal(off.thumb, "#ffffff");
+  }
+  assert.deepEqual(low, []);
+  const toggle = component("Toggle", "visuals.tsx");
+  assert.match(toggle, /const size = SWITCH\[useControlSizing\(\)\];/);
+  assert.match(toggle, /const colors = switchColors\(on, theme\.colors\);/);
+  assert.match(toggle, /accessibilityRole="switch"/);
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
@@ -522,76 +636,9 @@ test("a card's lines: in a tab of strong lines the stronger line, not the theme'
   }
 });
 
-/** Whether a type is the theme's colours, by its shape: what `theme.colors` gives, however it is passed on or copied. */
-const isThemeColors = (type: ts.Type) =>
-  ["border", "surface1", "foregroundMuted", "accent"].every((key) => type.getProperty(key) !== undefined);
-
-const unwrap = (e: ts.Expression): ts.Expression =>
-  ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)
-    ? unwrap(e.expression)
-    : e;
-
-/**
- * The lines of a source where a `border…Color` style (or prop) takes the theme's border, each branch of a condition
- * apart, read with the type checker: `.border` or `["border"]` of anything whose type is the theme's colours (a
- * `theme.colors`, a prop `colors`, a parameter they are passed to, a copy), a name destructured as `border` from
- * them, and a const or a shorthand that holds one of these. A pill's or a button's colour set has a border of its
- * own and another type, so it is not the theme's.
- */
+/** The lines of a source where a `border…Color` style (or prop) takes the theme's border (`themeColorsAt`). */
 function themeBorders(program: ts.Program, file: ts.SourceFile): number[] {
-  const checker = program.getTypeChecker();
-  const colorsOf = (e: ts.Node) => isThemeColors(checker.getNonNullableType(checker.getTypeAtLocation(e)));
-  const fromSymbol = (symbol: ts.Symbol | undefined, depth: number): boolean => {
-    const d = resolved(checker, symbol)?.declarations?.[0];
-    if (d === undefined || depth > 20) return false;
-    if (ts.isBindingElement(d)) {
-      const key = d.propertyName ?? d.name;
-      return (ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === "border" && colorsOf(d.parent);
-    }
-    return ts.isVariableDeclaration(d) && d.initializer !== undefined && isBorder(d.initializer, depth + 1);
-  };
-  const isBorder = (e: ts.Expression, depth: number): boolean => {
-    const x = unwrap(e);
-    if (ts.isPropertyAccessExpression(x)) return x.name.text === "border" && colorsOf(x.expression);
-    if (ts.isElementAccessExpression(x))
-      return (
-        ts.isStringLiteralLike(x.argumentExpression) && x.argumentExpression.text === "border" && colorsOf(x.expression)
-      );
-    return ts.isIdentifier(x) && fromSymbol(checker.getSymbolAtLocation(x), depth);
-  };
-  const branches = (e: ts.Expression): ts.Expression[] =>
-    ts.isParenthesizedExpression(e)
-      ? branches(e.expression)
-      : ts.isConditionalExpression(e)
-        ? [...branches(e.whenTrue), ...branches(e.whenFalse)]
-        : ts.isBinaryExpression(e) &&
-            [
-              ts.SyntaxKind.QuestionQuestionToken,
-              ts.SyntaxKind.BarBarToken,
-              ts.SyntaxKind.AmpersandAmpersandToken,
-            ].includes(e.operatorToken.kind)
-          ? [...branches(e.left), ...branches(e.right)]
-          : [e];
-  const lines: number[] = [];
-  const at = (node: ts.Node) => lines.push(file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
-  for (const node of nodesIn(file)) {
-    const key =
-      ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isJsxAttribute(node)
-        ? node.name.getText().replace(/["']/g, "")
-        : "";
-    if (!/^border(?:Top|Bottom|Left|Right)?Color$/.test(key)) continue;
-    if (ts.isShorthandPropertyAssignment(node)) {
-      if (fromSymbol(checker.getShorthandAssignmentValueSymbol(node), 0)) at(node);
-      continue;
-    }
-    const value = ts.isPropertyAssignment(node)
-      ? node.initializer
-      : ts.isJsxAttribute(node) && node.initializer !== undefined && ts.isJsxExpression(node.initializer)
-        ? node.initializer.expression
-        : undefined;
-    for (const branch of value === undefined ? [] : branches(value)) if (isBorder(branch, 0)) at(branch);
-  }
-  return lines;
+  return themeColorsAt(program, file, /^border(?:Top|Bottom|Left|Right)?Color$/, new Set(["border"]));
 }
 
 /** Each source held as a client file of its own, in one program, and how many theme borders the check finds in each. */
@@ -1042,11 +1089,11 @@ test("the strong tabs draw no card edge in the theme's border by hand, in any cl
   ]) {
     assert.ok(files.includes(file), file);
   }
-  // The one text field of the dialogs and the Connections sheet (`Field`) and the Connections search (`SearchField`), the
-  // List | Map switch, a service chip, the rows Learn More opens inside a settings card of Paseo's, and the hairline
+  // The one text field of the dialogs and the Connections sheet (`Field`) and the Connections search (`SearchField`), a
+  // service chip, the rows Learn More opens inside a settings card of Paseo's, and the hairline
   // between the lines of a More panel (L1).
   const kept: Record<string, number> = {
-    "client/connections-screen.tsx": 2,
+    "client/connections-screen.tsx": 1,
     "client/visuals.tsx": 2,
     "client/words.tsx": 2,
   };
@@ -1290,7 +1337,7 @@ test("T1: a theme value that is not a string (a host breaking its type) counts a
     assert.equal(strongerColors(broken).line, value);
     assert.equal(mapLineColors(broken).faint, value);
     assert.equal(pillColors("success", broken).text, value);
-    assert.equal(buttonColors("default", broken).border, value);
+    assert.equal(buttonColors("side", broken).border, value);
     assert.equal(stateWordColor("on", broken), broken.statusSuccess);
     assert.deepEqual(markColors(0, broken), markColors(0, PASEO_LIGHT));
     assert.equal(opaque(value as unknown as string, "#ffffff"), value);
@@ -1416,7 +1463,7 @@ test("T1: any text given as a colour comes back unchanged or as a six-digit hex 
   );
 });
 
-test("T3: a primary button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept where the label already reads, else moved toward black under a light label and toward white under a dark one", () => {
+test("T3: a main button's label reads at 4.5:1 or more on its fill for any accent and any opaque label, the fill kept where the label already reads, else moved toward black under a light label and toward white under a dark one", () => {
   // The accent with or without alpha, as a contributed theme may give it; the label opaque.
   const accent = fc.oneof(
     surface.map(hexOf),
@@ -1425,7 +1472,7 @@ test("T3: a primary button's label reads at 4.5:1 or more on its fill for any ac
   fc.assert(
     fc.property(accent, surface.map(hexOf), surface, (accent, label, under) => {
       const colors = { ...PASEO_DARK, surface0: hexOf(under), accent, accentForeground: label };
-      const { text, fill } = buttonColors("primary", colors);
+      const { text, fill } = buttonColors("main", colors);
       assert.equal(text, label);
       const before = ratio(label, opaque(accent, colors.surface0));
       const after = ratio(label, opaque(fill, colors.surface0));
@@ -1454,8 +1501,8 @@ test("T3: a label with alpha that cannot read at 4.5:1 on any fill keeps the the
       statusDanger: "#d8847b",
     };
     assert.ok(Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) < 4.5, label);
-    assert.deepEqual(buttonColors("primary", colors), { text: label, fill: colors.accent, border: colors.accent });
-    assert.deepEqual(buttonColors("danger", colors), {
+    assert.deepEqual(buttonColors("main", colors), { text: label, fill: colors.accent, border: colors.accent });
+    assert.deepEqual(buttonColors("delete", colors), {
       text: label,
       fill: colors.statusDanger,
       border: colors.statusDanger,
@@ -1468,7 +1515,7 @@ test("T3: for any label with alpha, the fill is moved only when that makes the l
   fc.assert(
     fc.property(surface.map(hexOf), label, surface.map(hexOf), (accent, label, under) => {
       const colors = { ...PASEO_DARK, surface0: under, accent, accentForeground: label };
-      const { text, fill } = buttonColors("primary", colors);
+      const { text, fill } = buttonColors("main", colors);
       assert.equal(text, label);
       const reachable = Math.max(ratio(label, "#000000"), ratio(label, "#ffffff")) >= 4.5;
       if (ratio(label, accent) >= 4.5 || !reachable) assert.equal(fill, accent, `${label} on ${accent}: ${fill}`);
@@ -1504,7 +1551,7 @@ test("T2: in each of Paseo 0.21.2's themes the card lines, a button's outline an
       `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`,
     );
     assert.equal(cardLineColor(colors, "strong"), line);
-    assert.equal(buttonColors("default", colors).border, outline);
+    assert.equal(buttonColors("side", colors).border, outline);
   }
 });
 

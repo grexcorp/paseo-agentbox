@@ -124,7 +124,13 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
       }
       const names = services.map((s) => s.name);
       const shown = names.slice(0, 8).join(", ") + (names.length > 8 ? ", …" : "");
-      return { value: first.name, detail: logLine`${outside(names.length)} service(s): ${outside(shown)}` };
+      return {
+        value: first.name,
+        detail:
+          names.length === 1
+            ? logLine`1 service: ${outside(shown)}`
+            : logLine`${outside(names.length)} services: ${outside(shown)}`,
+      };
     });
 
     await step("proxy", async () => {

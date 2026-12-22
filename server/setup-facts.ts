@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
-import type { BoxImage } from "./box-image";
+import type { BoxImage } from "./boxes";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
 import { setupCloses } from "../shared/setup-checklist";
 import {

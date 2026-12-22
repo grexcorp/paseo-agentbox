@@ -1,5 +1,6 @@
 // What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
 // B10, B17-B19, B24, B25, G5-G7 and examples.
+import { clock } from "../client/clock";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -54,7 +55,7 @@ import {
   BOX_ACTIONS,
   BOX_JOB_FAILURES,
   BOX_JOB_STATES,
-  boxActionArgv,
+  boxActionPlan,
   NO_BOX,
   type BoxJob,
 } from "../shared/box-actions";
@@ -72,6 +73,7 @@ import {
   SETUP_SENTENCES,
   SETUP_TITLES,
   setupReport,
+  SETUP_CLOSES_WORD,
   type SetupCheck,
   type SetupLine,
   type SetupReason,
@@ -100,7 +102,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     skipped: 0,
     checkedAt: iso(CHECKED),
     jobs: [],
-    starter: null,
+    starter: false,
     image: null,
     attachmentsOld: [],
     previewBase: DEFAULT_PREVIEW_BASE,
@@ -127,7 +129,7 @@ const PROJECTS = [
   { id: "p-notes", rootPath: "/home/user/projects/research-notes", title: "Research notes" },
 ];
 
-const time = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const time = (at: number) => clock(at, at);
 const row = (view: BoxesView, title: string): BoxRow => {
   const found = [...view.projects, ...view.others].find((r) => r.title === title);
   assert.ok(found, `no row ${title}`);
@@ -139,15 +141,15 @@ test("LW4: the tab's starter line: the Stage 1 boundary calm while agents start 
   for (const available of [true, false]) {
     const line = (starter: BoxesResult["starter"]) =>
       boxesView(PROJECTS, answer([box("web-shop")], { available, starter }), NOW).starter;
-    assert.deepEqual(line("boundary"), { ...BOX_TEXTS.starter.boundary, tone: "neutral" });
-    assert.equal(line(null), null);
+    assert.deepEqual(line(true), { ...BOX_TEXTS.starter, tone: "neutral" });
+    assert.equal(line(false), null);
   }
   assert.equal(boxesView(PROJECTS, READING, NOW).starter, null);
   assert.equal(boxesView(PROJECTS, FAILED, NOW).starter, null);
 });
 
 test("LW5: while agents start through the box starter, the tab's line says that a plugin with its own wrapper stops every open", () => {
-  const line = boxesView(PROJECTS, answer([box("web-shop")], { starter: "boundary" }), NOW).starter;
+  const line = boxesView(PROJECTS, answer([box("web-shop")], { starter: true }), NOW).starter;
   assert.ok(line?.hint.endsWith(BOX_TEXTS.otherWrapper));
   assert.match(BOX_TEXTS.otherWrapper, /another plugin .* its own wrapper/);
 });
@@ -227,17 +229,13 @@ test("one main button: Start when stopped, Stop when running, Create Box for a p
   );
   const main = (title: string) => {
     const m = row(view, title).main;
-    return m && [m.label, m.kind, m.request];
+    return m && [m.label, m.request];
   };
-  assert.deepEqual(main("Web shop"), ["Stop", "default", { action: "stop", name: "web-shop" }]);
-  assert.deepEqual(main("Research notes"), ["Start", "primary", { action: "start", name: "research-notes" }]);
+  assert.deepEqual(main("Web shop"), ["Stop", { action: "stop", name: "web-shop" }]);
+  assert.deepEqual(main("Research notes"), ["Start", { action: "start", name: "research-notes" }]);
   // The project by its id: the built-in way makes the box for exactly this project's folder (B29).
-  assert.deepEqual(main("Docs site"), [
-    "Create Box",
-    "primary",
-    { action: "new", name: "docs-site", project: "p-docs" },
-  ]);
-  assert.deepEqual(main("old-prototype"), ["Start", "primary", { action: "start", name: "old-prototype" }]);
+  assert.deepEqual(main("Docs site"), ["Create Box", { action: "new", name: "docs-site", project: "p-docs" }]);
+  assert.deepEqual(main("old-prototype"), ["Start", { action: "start", name: "old-prototype" }]);
   const docs = row(view, "Docs site");
   assert.deepEqual([docs.name, docs.state, docs.hint], ["docs-site", null, "No box yet"]);
 });
@@ -423,7 +421,7 @@ test("B19: while a job runs its row shows the job's word with a spinner, and not
     });
     const shop = row(boxesView(PROJECTS, list, NOW), "Web shop");
     assert.deepEqual(shop.state, { word, dot: "busy" }, action);
-    assert.deepEqual(shop.main, { label, kind: "default", request: null }, action);
+    assert.deepEqual(shop.main, { label, request: null }, action);
     assert.deepEqual([shop.more.setUp?.disabled, shop.more.remove?.disabled], [true, true], action);
     assert.deepEqual(shop.notices, [], action);
   }
@@ -892,7 +890,7 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
         const result = answer(boxes as Box[], { jobs: jobs as BoxJob[] });
         const view = boxesView(projects, result, NOW, state);
         for (const { request, from } of requestsOf(view, [...NAMES, ...typed], projects, result, state)) {
-          const plan = boxActionArgv(request);
+          const plan = boxActionPlan(request);
           assert.ok(plan.ok, `${from}: ${JSON.stringify(request)}`);
           assert.ok(Object.isFrozen(request), from);
           const keys = Object.keys(request).sort().join(",");
@@ -2152,7 +2150,7 @@ const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", 
 const LISTED = answer([]);
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
-test("while the box list has no overview (Podman did not answer), the setup lines Podman and Box image say Not ready with the card's sentence, never OK beside No box overview", () => {
+test("while the box list has no overview (Podman did not answer), the setup lines Podman and Box image turn red with the card's sentence, never OK beside No box overview", () => {
   const lines = [
     setupLine("wrap", "green", "wrapReady"),
     setupLine("podman", "green", "podmanReady"),
@@ -2166,8 +2164,8 @@ test("while the box list has no overview (Podman did not answer), the setup line
       view.rows.map((r) => [r.key, r.pill.label, r.sentence]),
       [
         ["wrap", "OK", SETUP_SENTENCES.wrapReady],
-        ["podman", "Not ready", BOX_TEXTS.noOverviewHint],
-        ["image", "Not ready", BOX_TEXTS.noOverviewHint],
+        ["podman", "Problem", BOX_TEXTS.noOverviewHint],
+        ["image", "Problem", BOX_TEXTS.noOverviewHint],
       ],
     );
     assert.equal(view.folded, false);
@@ -2261,8 +2259,17 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
     false,
   );
   assert.deepEqual([closed.summary, closed.tone, closed.folded], [T.closed, "danger", false]);
-  assert.deepEqual(closed.rows[0]?.pill, { tone: "danger", label: T.closes });
-  assert.deepEqual(closed.rows[1]?.pill, { tone: "danger", label: "Not ready" }, "red without block on failure");
+  assert.deepEqual(closed.rows[0]?.pill, { tone: "danger", label: SETUP_CLOSES_WORD });
+  // A red line that does not close starts says another word, so "the lines marked Not ready" are only those that do.
+  assert.deepEqual(closed.rows[1]?.pill, { tone: "danger", label: "Problem" }, "red without block on failure");
+  assert.notEqual(closed.rows[1]?.pill.label, SETUP_CLOSES_WORD);
+  // The copyable report says each line's pill word: Not ready where it closes starts, else Problem.
+  const reported = closed.report?.split("\n").filter((l) => l.startsWith("- ")) ?? [];
+  assert.deepEqual(
+    reported.map((l, i) => l.startsWith(`- ${closed.rows[i]?.title}: ${closed.rows[i]?.pill.label}`)),
+    [true, true],
+    reported.join("\n"),
+  );
 });
 
 test("the setup checklist: the image line has the build button while the image is missing, disabled while it is built; no other line has one", () => {
@@ -2291,7 +2298,7 @@ test("the setup checklist: the box mode line has Set Up Box Mode while the daemo
   const red = row("boxModeLandlock", "red");
   assert.deepEqual(
     [red?.pill, red?.sentence, red?.setUpBoxMode],
-    [{ tone: "danger", label: "Not ready" }, SETUP_SENTENCES.boxModeLandlock, null],
+    [{ tone: "danger", label: "Problem" }, SETUP_SENTENCES.boxModeLandlock, null],
   );
   // In box mode: green, no button, the way back only as the line's link to the docs.
   const on = row("boxModeOn", "green");

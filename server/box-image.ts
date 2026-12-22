@@ -9,13 +9,12 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine, type ImageJob, type ImageJobFailure } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
-import type { BoxCommand, RunFailure, RunResult } from "./box-command";
-import type { PodmanArgv } from "./podman-boxes";
+import type { BoxCommand, RunFailure } from "./box-command";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import type { OwnFiles } from "./own-files";
-import { podmanImageExistsArgv, podmanOwnBuildArgv } from "./podman-boxes";
+import { podmanBuildArgv, podmanImageExistsArgv, podmanOwnBuildArgv } from "./podman-boxes";
 import { wallMs } from "./time";
 
 /*
@@ -70,33 +69,6 @@ export function boxImageName(image: string): boolean {
   if (image === BOX_IMAGE) return true;
   const prefix = `${OWN_IMAGE_REPOSITORY}:`;
   return image.startsWith(prefix) && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(image.slice(prefix.length));
-}
-
-/** The runner's argv for the image check (`server/podman-boxes.ts`). */
-export const IMAGE_EXISTS_ARGV = Object.freeze(["image-exists"] as const);
-
-declare const builtHere: unique symbol;
-/** The runner's argv for the build from `folder`; only `imageBuildArgv` makes one. */
-export type ImageBuildArgv = readonly ["image-build", string] & { readonly [builtHere]: true };
-
-/** The build's argv for the absolute folder `folder`, frozen; null for a folder that is not absolute. Pure. */
-export function imageBuildArgv(folder: string): ImageBuildArgv | null {
-  return isAbsolute(folder) ? (Object.freeze(["image-build", folder]) as unknown as ImageBuildArgv) : null;
-}
-
-/** Podman's argv for the image check and the build (`podman image exists`, `podman build`). Pure. */
-export function podmanImageArgv(argv: typeof IMAGE_EXISTS_ARGV | ImageBuildArgv): readonly string[] {
-  if (argv[0] === "image-exists") return Object.freeze(["image", "exists", BOX_IMAGE]);
-  const folder = argv[1];
-  // Fresh layers and a fresh base, so a build again brings current tools; the folder holds only the Containerfile.
-  return Object.freeze([
-    "build",
-    "--no-cache",
-    "--pull=newer",
-    `--file=${join(folder, CONTAINERFILE_NAME)}`,
-    `--tag=${BOX_IMAGE}`,
-    folder,
-  ]);
 }
 
 /** How long the image check may take. */
@@ -159,8 +131,8 @@ export class BoxImage {
       stderr: false,
     } as const;
     const own = this.options.own?.named("containerfile") ?? false;
-    const result = await command.run(IMAGE_EXISTS_ARGV, limits);
-    if (!result.ok && (result.kind === "unavailable" || result.kind === "notOffered")) return null;
+    const result = await command.podman(podmanImageExistsArgv(), limits);
+    if (!result.ok && result.kind === "unavailable") return null;
     const present = !result.ok ? null : result.code === 0 ? true : result.code === 1 ? false : null;
     if (!own || present !== true) return { present, own, job: this.job() };
     // Boxes start from the own image: the line says whether that one is built.
@@ -285,8 +257,7 @@ export class BoxImage {
     const { command, data } = this.options;
     const failed = own === null ? BUILD_FAILED : OWN_BUILD_FAILED;
     // An absolute folder, so the last argument can never read as an option.
-    const argv = own === null ? imageBuildArgv(folder) : isAbsolute(folder) ? podmanOwnBuildArgv(folder, own) : null;
-    if (argv === null) return { failure: "could not start", detail: outside("the data folder is not absolute") };
+    if (!isAbsolute(folder)) return { failure: "could not start", detail: outside("the data folder is not absolute") };
     const file = join(folder, CONTAINERFILE_NAME);
     try {
       await data.write(file, text, 0o644);
@@ -298,10 +269,10 @@ export class BoxImage {
     // The plugin's build first, with the whole limit the deadline started with; the own build with what is left.
     const timeoutMs = own === null ? left.ms : left.limit(left.ms);
     const limits = { timeoutMs, maxBytes: BUILD_OUTPUT_BYTES, whenOver: "cut", stderr: false } as const;
-    const result: RunResult =
-      own === null
-        ? await command.run(argv as ImageBuildArgv, limits)
-        : await command.podman(argv as PodmanArgv, limits);
+    const result = await command.podman(
+      own === null ? podmanBuildArgv(folder) : podmanOwnBuildArgv(folder, own),
+      limits,
+    );
     const detail = (text: LogText) => (own === null ? text : logLine`own image: ${text}`);
     if (!result.ok) {
       // The build's output is cut, never over: a run that still says so failed as a build.
@@ -316,7 +287,6 @@ export class BoxImage {
 /** The text of a failed run's kind, as the build keeps it. */
 const FAILURES: Record<RunFailure, ImageJobFailure> = {
   unavailable: "could not start",
-  notOffered: "could not start",
   noProjectFolder: "could not start",
   imageBuildFailed: BUILD_FAILED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,

@@ -7,6 +7,7 @@ import { PairIndex, sameProjectAllowed, type PairRule, type Settings } from "../
 import type { Tone } from "./colors";
 import { PHASE_TEXTS, phaseView, type PhaseRoute } from "./sb-phase";
 import type { Known } from "./known";
+import type { PillWord } from "./ui-texts";
 
 /*
  * The route module: a route's state, in one place for every tab that shows a route. The Messages tab counts the
@@ -91,7 +92,7 @@ export type RouteRead = "jobStatus" | "listener" | "notes" | "services";
 export type RouteKey = "working" | "not-working" | "off" | "checking" | "unknown";
 
 /** A route's word and tone per state: one set of words plugin wide, the one table every pill and count shows. */
-export const ROUTE_LOOKS: Readonly<Record<RouteKey, { word: string; tone: Tone }>> = {
+export const ROUTE_LOOKS: Readonly<Record<RouteKey, { word: PillWord; tone: Tone }>> = {
   working: { word: "Working", tone: "success" },
   "not-working": { word: "Not working", tone: "warning" },
   off: { word: "Off", tone: "muted" },
@@ -104,7 +105,7 @@ export const ROUTE_LOOKS: Readonly<Record<RouteKey, { word: string; tone: Tone }
  * checked yet (`checking`) or not checkable (`unknown`) names the read it waits for or lacks (`unread`), so a surface
  * points to the tab that says what is wrong with that read, never to one that cannot.
  */
-export type RouteState = { word: string; tone: Tone } & (
+export type RouteState = { word: PillWord; tone: Tone } & (
   | { key: Exclude<RouteKey, "checking" | "unknown">; reason: string | null }
   | { key: "checking" | "unknown"; reason: null; unread: RouteRead }
 );
@@ -125,7 +126,7 @@ const waiting = (key: "checking" | "unknown", unread: RouteRead): RouteState => 
 });
 
 /** Every word of a route's pill, so the pill's slot is as wide as the widest. */
-export const ROUTE_WORDS: readonly string[] = Object.values(ROUTE_LOOKS).map((look) => look.word);
+export const ROUTE_WORDS: readonly PillWord[] = Object.values(ROUTE_LOOKS).map((look) => look.word);
 
 /**
  * The notes the server found for each rule (by its fields, as the server read the document), with the notes put in a

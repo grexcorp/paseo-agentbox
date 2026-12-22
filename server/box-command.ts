@@ -1,26 +1,11 @@
-import { STOPPED_WITH_PLUGIN, type BoxActionArgv } from "../shared/box-actions";
+import { STOPPED_WITH_PLUGIN } from "../shared/box-actions";
 import type { PreviewBase } from "../shared/preview-base";
-import type { IMAGE_EXISTS_ARGV, ImageBuildArgv } from "./box-image";
 import { allowedVariables, runInGroup, type GroupRunEnd } from "./child-run";
 import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import { type HostProfile, podmanVariablesOf } from "./host-profile";
-import { boxListFromPodman, PODMAN, podmanArgv, podmanOnPath, type PodmanArgv } from "./podman-boxes";
-
-/** The arguments of the box list, always these. */
-export const BOX_LIST_ARGV = Object.freeze(["ls", "--json"] as const);
-
-/**
- * The only argv a run takes: the box list's, one the action builder made, or the image check's and build's
- * (`server/box-image.ts`). Each becomes Podman's argv in `server/podman-boxes.ts` (`podmanArgv`).
- */
-export type BoxCommandArgv = typeof BOX_LIST_ARGV | BoxActionArgv | typeof IMAGE_EXISTS_ARGV | ImageBuildArgv;
-
-/** Whether `argv` is the image check's or build's. */
-function forImage(argv: BoxCommandArgv): argv is typeof IMAGE_EXISTS_ARGV | ImageBuildArgv {
-  return argv[0] === "image-exists" || argv[0] === "image-build";
-}
+import { PODMAN, podmanOnPath, type PodmanArgv } from "./podman-boxes";
 
 /**
  * The variables Podman gets, when the daemon has them, also from the own starter (`server/own-starter.ts`). Rootless
@@ -55,8 +40,6 @@ export interface RunLimits {
 export type RunFailure =
   /** Nobody to run: no `podman` on the daemon's PATH. */
   | "unavailable"
-  /** The built-in way does not offer this argv through one call (`new`, `renew`, `rm`): nothing started. */
-  | "notOffered"
   /** Built-in way, a new box or *Set Up Again*: no Paseo project folder this box may take (`server/built-in-boxes.ts`). */
   | "noProjectFolder"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
@@ -95,17 +78,12 @@ export interface BoxCommandOptions {
    * starts); each run's deadline is one of its own.
    */
   lifetime: Registrar;
-  /**
-   * Built-in way: the image boxes start from now (`BoxImage.listImage`), which a box has to run from to be up to date;
-   * null when it cannot be told. By default the image of this plugin version.
-   */
-  currentImage?: () => Promise<string | null>;
 }
 
 /**
  * The one place that starts the built-in boxes' programs (Podman, Git, box mode's host programs), for the list and the
  * actions alike. Podman is found on the daemon's PATH through the program check. A run goes without a shell, with an
- * argv only the box list, the action builder or the image make, in `/`, with only the allowed variables, in a process
+ * argv only `server/podman-boxes.ts` makes (`PodmanArgv`), in `/`, with only the allowed variables, in a process
  * group of its own. A run ends by its
  * deadline whatever the program does: then the group is killed (SIGKILL), also what the program started
  * in it and left holding its output; so it is when the output runs past its limit. Once the stop has
@@ -141,36 +119,6 @@ export class BoxCommand {
   stop(): void {
     this.stopped = true;
     for (const end of [...this.running]) end();
-  }
-
-  /** Runs the program with `argv`; never after the stop, never throws. */
-  run(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
-    // Checked where the program starts: a run detached from the daemon must not begin once it stops.
-    if (this.stopped) return Promise.resolve({ ok: false, kind: "stopped", reason: outside(STOPPED_WITH_PLUGIN) });
-    return this.runPodman(argv, limits);
-  }
-
-  /**
-   * Podman's argv for `argv` (`server/podman-boxes.ts`) and its answer in the plugin's own form. The list comes as the
-   * box list `shared/boxes.ts` reads; the image check and the build keep Podman's exit code; an action ends 0 when
-   * Podman's did, else 1, and nothing Podman printed is kept. Podman not on the PATH is `unavailable`.
-   */
-  private async runPodman(argv: BoxCommandArgv, limits: RunLimits): Promise<RunResult> {
-    const podman = podmanArgv(argv);
-    if (podman === null) {
-      return { ok: false, kind: "notOffered", reason: logLine`the built-in way does not offer ${outside(argv[0])}` };
-    }
-    const result = await this.podman(podman, limits);
-    if (!result.ok) return result;
-    if (argv[0] === "ls") {
-      if (result.code !== 0) return result;
-      const image = this.options.currentImage === undefined ? undefined : await this.options.currentImage();
-      return { ...result, stdout: boxListFromPodman(result.stdout, this.previewBase(), image) };
-    }
-    // The image check's own code tells yes (0), no (1) and a failure (any other) apart, and the build's names in the
-    // log why it failed; nothing printed is kept.
-    if (forImage(argv)) return { ok: true, code: result.code, stdout: "", stderr: "" };
-    return { ok: true, code: result.code === 0 ? 0 : 1, stdout: "", stderr: "" };
   }
 
   /**

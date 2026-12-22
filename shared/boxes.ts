@@ -110,53 +110,6 @@ export function previewsSafe(boxes: readonly Box[], base: PreviewBase): boolean 
   return boxes.every((box) => box.preview === null || safePreview(box.preview, base) === box.preview);
 }
 
-/** Why a list gives nothing; never names any part of the output. */
-export type ListRefusal = "output is not valid JSON" | "output is not a JSON array";
-
-/** A list of named entries, as `readNamedList` reads it. */
-export type NamedList<Item> = { ok: true; items: Item[]; skipped: number } | { ok: false; reason: ListRefusal };
-
-/**
- * Reads a JSON array of named entries (the box list).
- * Entries `schema` does not take are skipped and counted; so are all entries of a name that more
- * than one valid entry claims (which of them is right is not guessed). Only the first `keepFirst` of the entries
- * left are kept and the rest count as skipped. Kept plus skipped is the number of entries. Never throws.
- */
-export function readNamedList<Schema extends z.ZodType<{ name: string }>>(
-  stdout: string,
-  schema: Schema,
-  limit: { keepFirst: number },
-): NamedList<z.output<Schema>> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    return { ok: false, reason: "output is not valid JSON" };
-  }
-  if (!Array.isArray(parsed)) return { ok: false, reason: "output is not a JSON array" };
-  const valid: Array<z.output<Schema>> = [];
-  for (const entry of parsed) {
-    const result = schema.safeParse(entry);
-    if (result.success) valid.push(result.data);
-  }
-  const claims = new Map<string, number>();
-  for (const item of valid) claims.set(item.name, (claims.get(item.name) ?? 0) + 1);
-  const once = valid.filter((item) => claims.get(item.name) === 1);
-  const items = once.slice(0, limit.keepFirst);
-  return { ok: true, items, skipped: parsed.length - items.length };
-}
-
-export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false; reason: ListRefusal };
-
-/**
- * Reads the box list (`readNamedList`): invalid entries and all entries of a name
- * given twice are skipped and counted, and so is every entry past the first 1000 boxes. Never throws.
- */
-export function parseBoxList(stdout: string, base: PreviewBase): BoxList {
-  const list = readNamedList(stdout, boxSchemaFor(base), { keepFirst: MAX_BOXES });
-  return list.ok ? { ok: true, boxes: list.items, skipped: list.skipped } : list;
-}
-
 /** What the overview shows at a project. */
 export type BoxMatch =
   /** The box named like the project's folder. */

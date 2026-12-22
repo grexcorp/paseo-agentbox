@@ -3,9 +3,10 @@
 // models and the texts modules, with the TypeScript checker.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { titleCase } from "../client/ui-texts";
+import { PILL_WORDS, titleCase } from "../client/ui-texts";
 import { CLIENT, clientProgram } from "./client-program";
 import { ROOT } from "./sources";
 
@@ -557,4 +558,96 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     [...closed].filter((word) => !CLOSED_WORDS.has(word!)),
     [],
   );
+});
+
+/**
+ * Every text of `source` that reads as "..." or "(s)": its string literals, the text of its templates and its JSX text
+ * ("UI texts" in CONTRIBUTING.md: "…" and the plural written out). Code (a spread, a parameter `(s)`) is no text.
+ */
+function looseTexts(file: string, source: string): string[] {
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const parsed = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node) ||
+      ts.isJsxText(node)
+    ) {
+      if (/\.\.\.|\(s\)/.test(node.text)) {
+        const { line } = parsed.getLineAndCharacterOfPosition(node.getStart(parsed));
+        found.push(`${file}:${line + 1}: ${node.text.trim()}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed);
+  return found;
+}
+
+test("F17: the text check finds three dots and a plural in brackets in a literal, a template and JSX text, never in code", () => {
+  const source = [
+    'const a = "Loading...";',
+    "const b = `${n} service(s)`;",
+    "const c = <Words>Wait...</Words>;",
+    "const d = [...list].map((s) => s);",
+    'const e = "Checking…";',
+  ].join("\n");
+  assert.deepEqual(looseTexts("screen.tsx", source), [
+    "screen.tsx:1: Loading...",
+    "screen.tsx:2: service(s)",
+    "screen.tsx:3: Wait...",
+  ]);
+});
+
+test("F17: no text of the client writes three dots or a plural in brackets: the ellipsis and the plural written out", () => {
+  const found = readdirSync(CLIENT)
+    .filter((f) => /\.tsx?$/.test(f))
+    .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8")));
+  assert.deepEqual(found, []);
+});
+
+test("F16: the pill words stand once, in sentence case, each a single state: Not set up for both setups, Not ready for a line that closes starts", () => {
+  assert.equal(new Set(PILL_WORDS).size, PILL_WORDS.length, "a word twice");
+  for (const word of PILL_WORDS) {
+    assert.equal(word.charAt(0), word.charAt(0).toUpperCase(), word);
+    assert.equal(word.slice(1), word === "OK" ? "K" : word.slice(1).toLowerCase(), `${word}: sentence case`);
+  }
+  const words: readonly string[] = PILL_WORDS;
+  for (const gone of ["Setup needed", "Closes starts"]) assert.ok(!words.includes(gone), gone);
+  for (const kept of ["Not set up", "Not ready"]) assert.ok(words.includes(kept), kept);
+});
+
+test("F16: every pill takes its word from the list: a word outside it, or any string, does not compile in StatusPill, RoutePill or a view's pill", () => {
+  const file = join(CLIENT, "pill-check.tsx");
+  const errorsOf = (body: string) => {
+    const source = [
+      'import type { PluginTheme } from "@getpaseo/plugin";',
+      'import { StatusPill, Tile } from "./visuals";',
+      'import { RoutePill } from "./route-pill";',
+      'import type { RoutePill as Pill } from "./connections-list";',
+      'import type { ConnectionState } from "./connection-state";',
+      "declare const theme: PluginTheme;",
+      "declare const text: string;",
+      body,
+    ].join("\n");
+    const program = clientProgram(new Map([[file, source]]));
+    return ts
+      .getPreEmitDiagnostics(program, program.getSourceFile(file))
+      .map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));
+  };
+  assert.deepEqual(errorsOf('export const a = <StatusPill tone="muted" label="Not set up" theme={theme} />;'), []);
+  for (const wrong of [
+    'export const a = <StatusPill tone="muted" label="Setup needed" theme={theme} />;',
+    'export const a = <StatusPill tone="muted" label={text} theme={theme} />;',
+    'export const a: Pill = { tone: "muted", word: "Closes starts" };',
+    'export const a = <RoutePill pill={{ tone: "muted", word: text }} align="flex-start" theme={theme} />;',
+    'export const a: ConnectionState["pill"] = "Setup needed";',
+    'export const a = <Tile theme={theme} lines="paseo" icon="X" title="T" line="L" tone="muted" pill="Waits" hint="H" onPress={() => {}} />;',
+  ]) {
+    assert.notDeepEqual(errorsOf(wrong), [], wrong);
+  }
 });

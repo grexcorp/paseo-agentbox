@@ -6,7 +6,7 @@ import type { Tone } from "./colors";
 import { PHASE_TEXTS, phaseView } from "./sb-phase";
 import type { Known } from "./known";
 import { agoText } from "./sb-runs-view";
-import { SUMMARY_TEXTS } from "./ui-texts";
+import { SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 
 /*
  * What the threads screen (client/sb-threads-screen.tsx) and the Messages tab's Threads card show, without React:
@@ -81,10 +81,10 @@ const TONES: Record<ThreadRow["state"], Tone> = {
 };
 
 /** Every state's word, in the order of a thread's life: the sizers of a row's pill slot. */
-export const THREAD_WORDS: readonly string[] = THREAD_STATES.map((state) => THREADS_TEXTS.states[state]);
+export const THREAD_WORDS: readonly PillWord[] = THREAD_STATES.map((state) => THREADS_TEXTS.states[state]);
 
 /** The legend of the thread states, in the order of a thread's life: each state's pill and what it means. */
-export function threadLegend(): { tone: Tone; word: string; meaning: string }[] {
+export function threadLegend(): { tone: Tone; word: PillWord; meaning: string }[] {
   return THREAD_STATES.map((state) => ({
     tone: TONES[state],
     word: THREADS_TEXTS.states[state],
@@ -118,7 +118,7 @@ export interface ThreadLine {
   from: ThreadProject;
   to: ThreadProject;
   hint: string;
-  pill: { tone: Tone; word: string };
+  pill: { tone: Tone; word: PillWord };
   /** What a screen reader reads for the row. */
   spoken: string;
 }

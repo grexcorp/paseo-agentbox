@@ -479,6 +479,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "AccessibilityInfo",
       "ActivityIndicator",
       "Animated",
+      "Platform",
       "Pressable",
       "Text",
       "TextInputProps",
@@ -487,6 +488,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "View",
       "ViewProps",
       "ViewStyle",
+      "useWindowDimensions",
     ],
     "client/claude-view.ts": ["Mark"],
     "client/colors.ts": [
@@ -500,8 +502,11 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "meterColor",
       "openCardEdge",
       "pillColors",
+      "segmentTrack",
+      "selectionColors",
       "stateWordColor",
       "strongerColors",
+      "switchColors",
     ],
     "client/connections-list.ts": ["RoutePill"],
     "client/edges.ts": ["cardDivider", "cardEdge"],
@@ -511,7 +516,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/shapes.ts": [
       "ACCOUNT_MARK",
       "BUTTON",
+      "BUTTON_HEIGHT",
       "CARD_RADIUS",
+      "ControlSizing",
       "MAP_NODE_RADIUS",
       "MORE_BLEED",
       "MORE_CHEVRON",
@@ -521,11 +528,13 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "PROJECT_CARD_RADIUS",
       "PROJECT_MARK",
       "SMALL_RADIUS",
+      "SWITCH",
+      "controlSizing",
       "moreLabel",
     ],
     "client/soft.tsx": ["SoftPart"],
     "client/type-scale.ts": ["TextLine", "TextSize", "TypeScale", "fieldOf", "fieldStyleOf", "textOf", "typeScale"],
-    "client/ui-texts.ts": ["SUMMARY_TEXTS", "spokenLine"],
+    "client/ui-texts.ts": ["PillWord", "SUMMARY_TEXTS", "spokenLine"],
     "client/visuals.tsx": ["Fact", "StatusPill", "WordSlot"],
     "client/words.tsx": ["Grow"],
     "shared/assignment.ts": ["entryLabel"],
@@ -544,6 +553,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/clock.ts": ["clock"],
     "client/collapsed.ts": ["collapsedSchema"],
     "client/count.ts": ["count"],
+    "client/ui-texts.ts": ["PillWord"],
     "client/colors.ts": ["Tone"],
     "client/connections-choice.ts": ["ConnectionsView", "viewChoiceSchema"],
     "client/connections-texts.ts": ["CONNECTION_TEXTS"],
@@ -673,7 +683,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "@tanstack/react-query": ["useQuery", "useQueryClient"],
     react: ["ReactElement", "ReactNode", "useCallback", "useEffect", "useMemo", "useRef", "useState"],
-    "react-native": ["PixelRatio", "Pressable", "Switch", "View"],
+    "react-native": ["PixelRatio", "Pressable", "View"],
     zod: ["z"],
     "client/box-groups-dialogs.ts": [
       "MoveChoice",
@@ -747,7 +757,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "switchLine",
       "waitingLine",
     ],
-    "client/clock.ts": ["clock", "dayClock"],
+    "client/clock.ts": ["clock", "date", "dayClock", "deviceZone", "timeOfDay", "utcDay", "yearClock"],
     "client/collapsed.ts": ["collapsedIn", "setCollapsed"],
     "client/colors.ts": ["ButtonKind", "Tone", "accountLineColor", "mapLineColors", "quietTextColor", "routeLineColor"],
     "client/connection-state.ts": ["connectionState", "testPassed", "testView"],
@@ -972,7 +982,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/shapes.ts": ["PROJECT_MARK", "accountMarkRoom"],
     "client/soft.tsx": ["GlideView", "SoftPart", "useGlide"],
     "client/tab-projects.ts": ["ProjectRefs", "useTabProjects"],
-    "client/ui-texts.ts": ["SUMMARY_TEXTS", "asWritten", "titleCase"],
+    "client/ui-texts.ts": ["PillWord", "SUMMARY_TEXTS", "asWritten", "titleCase"],
     "client/visuals.tsx": [
       "AccountMark",
       "AccountPiece",
@@ -991,15 +1001,18 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Page",
       "ProjectMark",
       "ProjectName",
+      "OutsideLink",
       "Prose",
-      "QUIET_INSET",
       "RowNotice",
       "Segment",
+      "Segments",
+      "SelectTile",
       "StateDot",
       "StateLine",
       "StatusPill",
       "SummaryLine",
       "Tile",
+      "Toggle",
       "ToneIcon",
       "WordSlot",
       "usePhone",
@@ -1042,7 +1055,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "OWN_CONTAINERFILE_INVALID",
       "STANDARD_ARG",
       "STOPPED_WITH_PLUGIN",
-      "boxActionArgv",
+      "boxActionPlan",
     ],
     "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "ImageJobFailure"],
     "shared/box-groups.ts": [
@@ -1169,6 +1182,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SetupReason",
       "setupCloses",
       "setupLink",
+      "setupLineWord",
       "setupReport",
     ],
     "shared/switchboard/rpc.ts": [
@@ -1709,6 +1723,79 @@ test("L12: the import allowlist keeps the More line's, the pills' and the accoun
       );
 });
 
+/**
+ * The colours of a button, a choice and a pill (L13, L14, F7): only the building blocks reach them, so a screen draws a
+ * button only as `Button`, a choice only as `SelectTile` or `Segments`, a pill only as `StatusPill`.
+ */
+const DRAWN_BY_BLOCKS: Readonly<Record<string, readonly string[]>> = {
+  "client/colors.ts": ["buttonColors", "pillColors", "segmentTrack", "selectionColors", "switchColors"],
+  "client/shapes.ts": ["BUTTON", "BUTTON_HEIGHT", "SWITCH", "controlSizing"],
+};
+
+test("L12: the import allowlist keeps a button's, a choice's and a pill's colours and a button's height to the building blocks, and react-native's Switch to no group, in every form", () => {
+  const cases: Array<[string, string, string]> = [
+    [
+      "button-colors.tsx",
+      `import { buttonColors } from "./colors";\nexport const a = (c: never) => buttonColors("main", c).fill;\n`,
+      "client/colors.ts: buttonColors",
+    ],
+    [
+      "selection-renamed.tsx",
+      `import { selectionColors as pick } from "./colors";\nexport const a = (c: never) => pick("tile", true, c).fill;\n`,
+      "client/colors.ts: selectionColors",
+    ],
+    [
+      "segment-member.tsx",
+      `import * as colors from "./colors";\nexport const a = (c: never) => colors["segmentTrack"](c);\n`,
+      "client/colors.ts: segmentTrack",
+    ],
+    [
+      "pill-required.tsx",
+      `const { pillColors: p } = require("./colors");\nexport const a = (c: never) => p("muted", c).fill;\n`,
+      "client/colors.ts: pillColors",
+    ],
+    [
+      "button-height-loaded.tsx",
+      `export const a = async () => (await import("./shapes")).BUTTON_HEIGHT.touch;\n`,
+      "client/shapes.ts: BUTTON_HEIGHT",
+    ],
+    ["switch.tsx", `import { Switch } from "react-native";\nexport const a = Switch;\n`, "react-native: Switch"],
+    [
+      "switch-renamed.tsx",
+      `import { Switch as Toggle } from "react-native";\nexport const a = Toggle;\n`,
+      "react-native: Switch",
+    ],
+    ["switch-member.tsx", `import * as RN from "react-native";\nexport const a = RN.Switch;\n`, "react-native: Switch"],
+    [
+      "switch-required.tsx",
+      `const { Switch } = require("react-native");\nexport const a = Switch;\n`,
+      "react-native: Switch",
+    ],
+  ];
+  for (const group of ["blocks", "state", "screens"] as const) {
+    // The blocks may take the colours and the height; no group may take the Switch.
+    const asked = cases.filter(([name]) => group !== "blocks" || name.startsWith("switch"));
+    const found = refusedIn(
+      asked.map(([name, code]) => [name, code]),
+      group,
+    );
+    assert.deepEqual(
+      asked.flatMap(([name, , refused], i) =>
+        found[i]!.includes(refused) ? [] : [`${group} ${name}: ${found[i]!.join(", ")}`],
+      ),
+      [],
+    );
+    assert.equal(ALLOWED[group]["react-native"]?.includes("Switch") ?? false, false, group);
+  }
+  for (const group of ["state", "screens"] as const)
+    for (const [module, names] of Object.entries(DRAWN_BY_BLOCKS))
+      assert.deepEqual(
+        names.filter((name) => ALLOWED[group][module]?.includes(name) ?? false),
+        [],
+        `${group}: ${module}`,
+      );
+});
+
 test("L12: the import allowlist gives the More line's measures to client/visuals.tsx alone: another building block that sizes a view as a More line is refused, however it takes the name", () => {
   const cases: Array<[string, string]> = [
     ["MORE_LINE", `import { MORE_LINE } from "./shapes";\nexport const a = { minHeight: MORE_LINE };\n`],
@@ -1745,7 +1832,7 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
  * - a box's image: whether it is current (client/box-state.ts, `boxUpdate`), B4.
  * - the Messages switch: the document's `stage2Enabled` (client/sb-phase.ts, `messagesOn`), B3.
  * - the Agent Vault connection: the last connection test and its steps (client/connection-state.ts), B2.
- * - the setup lines, Podman and the image among them (client/setup-view.ts, which says them Not ready while the box
+ * - the setup lines, Podman and the image among them (client/setup-view.ts, which turns them red while the box
  *   list has no overview, as the box card does; client/setup-read.ts for the poll's pace), B1.
  */
 const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly string[]; homes: readonly string[] }> =
@@ -1800,7 +1887,7 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
       fields: ["state"],
       homes: ["client/box-state.ts", "client/box-list.ts"],
     },
-    // The setup lines, the Podman and image lines among them: shown through `setupView`, which says them Not ready
+    // The setup lines, the Podman and image lines among them: shown through `setupView`, which turns them red
     // while the box list has no overview, as the box card does (B1); the poll's pace reads them too.
     {
       file: "shared/rpc.ts",

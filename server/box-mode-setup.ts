@@ -5,7 +5,7 @@ import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command"
 import { logLine, outside, type LogText } from "./log-text";
 import type { HostProfile, NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
-import { mountable } from "./podman-boxes";
+import { mountable } from "./boxes";
 import { checkProgram } from "./program-check";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
 import { BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SERVICE_NAME } from "../shared/setup-checklist";

@@ -74,7 +74,7 @@ checks of the header line and the columns (worked out once at the scale, the tab
 third line, the phone's tile labels, search and title, and the unreadable tile (`test/connections.list.test.ts`);
 N12's check of the screen and its notice (`test/connections.choice.test.ts`); the map node's check, the lines' check
 (but its ban on SVG in `client/`, see "Still by pattern") and N11's check that `MapLines` keeps its `routesOnce` and
-the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the plain button,
+the screen never calls `routes` (`test/connections.map.test.ts`); L2's check of the summary line and the side button,
 and L10's field height check, with the type checker through a style's spreads, both sides of a choice, a const and the
 function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view that holds one,
 and L11's checks of its five places and that no part

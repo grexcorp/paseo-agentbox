@@ -43,6 +43,7 @@ import {
   type RouteRead,
   type RouteState,
 } from "./sb-routes";
+import type { PillWord } from "./ui-texts";
 
 /*
  * What the Messages tab shows (client/sb-messages-screen.tsx), and the Overview's tiles of Scheduled runs and Messages,
@@ -260,7 +261,7 @@ export interface JobCardView {
   /** The card's buttons, in their order; the last is the main one. */
   actions: JobAction[];
   /** Once the job is here: whether messages are on (the muted Off while they are off). */
-  pill: { tone: Tone; word: string } | null;
+  pill: { tone: Tone; word: PillWord } | null;
   /** Behind More once the job is here: Turn Off. */
   more: { action: { label: string; value: string; action: JobAction } } | null;
 }
@@ -310,7 +311,7 @@ export function messagesSwitchView(
 }
 
 /** The words of the job card's pill, so its slot is as wide as the widest. */
-export const JOB_PILL_WORDS: readonly string[] = ["Working", "Off"];
+export const JOB_PILL_WORDS: readonly PillWord[] = ["Working", "Off"];
 
 // ---- routes ----------------------------------------------------------------------------------------------------
 
@@ -334,7 +335,7 @@ export type CheckStep = "on" | "listener" | "address" | "token" | "routes" | "se
 export type CheckState = "done" | "todo" | "waiting" | "checking" | "unknown";
 
 /** The checklist's pill per state: the word says it, the colour only repeats it. */
-export const CHECK_PILLS: Record<CheckState, { tone: Tone; word: string }> = {
+export const CHECK_PILLS: Record<CheckState, { tone: Tone; word: PillWord }> = {
   done: { tone: "success", word: "Done" },
   todo: { tone: "warning", word: "To do" },
   waiting: { tone: "muted", word: "Waiting" },
@@ -342,7 +343,7 @@ export const CHECK_PILLS: Record<CheckState, { tone: Tone; word: string }> = {
   unknown: { tone: "muted", word: "Unknown" },
 };
 /** The checklist's pill words, so the pill's slot is as wide as the widest. */
-export const CHECK_WORDS: readonly string[] = Object.values(CHECK_PILLS).map((pill) => pill.word);
+export const CHECK_WORDS: readonly PillWord[] = Object.values(CHECK_PILLS).map((pill) => pill.word);
 
 /** One item of the checklist: done, to do, waiting for something else, still read or unknown; what to do; where it leads. */
 export interface CheckItem {
@@ -502,7 +503,7 @@ export interface SbTile {
   title: string;
   line: string;
   tone: Tone;
-  pill: string;
+  pill: PillWord;
 }
 
 /** The tile while this plugin does not do the job, or while where the job is can't be told: the phase's (`phaseView`). */
@@ -520,7 +521,7 @@ export function runsTile(values: Settings, list: Known<ScheduleList>, status: Kn
   const T = MESSAGES_TEXTS.tile;
   const phased = phaseTile("runs", values, status);
   if (phased !== null) return phased;
-  const tile = (tone: Tone, pill: string, line: string): SbTile => ({
+  const tile = (tone: Tone, pill: PillWord, line: string): SbTile => ({
     id: "runs",
     title: tabTitle("runs"),
     line,
@@ -579,7 +580,7 @@ export function messagesTile(
   reads: MessagesReads & { threads: Known<readonly ThreadRow[]> },
 ): SbTile {
   const T = MESSAGES_TEXTS.tile;
-  const tile = (tone: Tone, pill: string, line: string): SbTile => ({
+  const tile = (tone: Tone, pill: PillWord, line: string): SbTile => ({
     id: "messages",
     title: tabTitle("messages"),
     line,
@@ -635,7 +636,7 @@ export function tokenView(
   status: Known<TokenStatus>,
   phase: PhaseView,
 ): {
-  pill: { tone: Tone; word: string } | null;
+  pill: { tone: Tone; word: PillWord } | null;
   note: string | null;
   action: typeof MESSAGES_TEXTS.token.store | typeof MESSAGES_TEXTS.token.replace | null;
   writable: boolean;

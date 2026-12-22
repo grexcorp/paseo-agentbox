@@ -7,7 +7,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import {
+  BUTTON_HEIGHT,
   CARD_RADIUS,
+  controlSizing,
   MAP_NODE_RADIUS,
   MORE_LABEL,
   MORE_LINE,
@@ -33,6 +35,7 @@ import {
   returnedJsx,
 } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
+import { themeColorsAt } from "./theme-colors-check";
 
 /** The type scale at Paseo's default Interface size on the web, where a row's text is 14 px. */
 const ONE = typeScale(undefined);
@@ -346,7 +349,6 @@ function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): vo
   assert.deepEqual(
     [...trio.elements[1]!.attributes],
     [
-      ["kind", '"plain"'],
       ["label", "refreshing ? SUMMARY_TEXTS.refreshing : SUMMARY_TEXTS.refresh"],
       ["disabled", "refreshing"],
       ["onPress", "onRefresh"],
@@ -388,8 +390,8 @@ function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): vo
   // In Boxes the groups button and New Box are the tab's own, at the line's end.
   const top = functionIn("client/boxes-screen.tsx", "TopLine", screens.get("client/boxes-screen.tsx"));
   assert.deepEqual(jsxIn(top, "SummaryLine")[0]!.children.length, 2);
-  // The plain button: 14 px, 32 px high at Paseo's default size, growing with its text; no underline.
-  assert.deepEqual([ONE.base, ONE.px(32)], [14, 32]);
+  // The side button: 14 px, at least as high as Paseo's SettingsAction (BUTTON_HEIGHT); no underline.
+  assert.equal(ONE.base, 14);
   const button = functionIn("client/visuals.tsx", "Button", visuals);
   assert.deepEqual(initializers(button, "scale").map(printed), ["typeScale(theme.fontSize)"]);
   const pressable = returnedJsx(button);
@@ -398,7 +400,9 @@ function summaryCheck(visuals: string, screens: ReadonlyMap<string, string>): vo
     pressable.length === 1 && style !== undefined && ts.isArrowFunction(style),
     pressable.map((p) => printed(p.node)).join(),
   );
-  assert.equal(objectOf(style.body).get("height"), "scale.px(32)");
+  assert.deepEqual(initializers(button, "height").map(printed), ["useButtonHeight()"]);
+  assert.equal(objectOf(style.body).get("minHeight"), "height");
+  assert.equal(objectOf(style.body).get("height"), undefined);
   const label = jsxIn(button, "Text").filter((t) => JSON.stringify(t.children) === '["{label}"]');
   assert.deepEqual(
     label.map((t) => [t.attributes.get("numberOfLines"), [...objectOf(t.values.get("style"))]]),
@@ -427,7 +431,7 @@ test("L2's check reads code, not text: a rule kept only in a comment and replace
   const [visuals, screens] = L2_FILES();
   summaryCheck(visuals, screens);
   assert.throws(
-    () => summaryCheck(commentedOut(visuals, "height: scale.px(32),", "height: 32,"), screens),
+    () => summaryCheck(commentedOut(visuals, "minHeight: height,", "minHeight: 32,"), screens),
     assert.AssertionError,
   );
   const runs = screens.get("client/sb-runs-screen.tsx")!;
@@ -443,8 +447,322 @@ test("L2's check reads code, not text: a rule kept only in a comment and replace
   assert.throws(() => summaryCheck(visuals, byHand), assert.AssertionError);
 });
 
-test("L2: the summary line of Boxes, Scheduled runs and the threads screen: the counts, Updated, then Refresh as the quiet plain button, never a text link; the tab's own buttons at the end", () => {
+test("L2: the summary line of Boxes, Scheduled runs and the threads screen: the counts, Updated, then Refresh as a side button, never a text link; the tab's own buttons at the end", () => {
   summaryCheck(...L2_FILES());
+});
+
+/**
+ * What a JSX tag stands for, as `file:Name` of its declaration: followed with the type checker through imports under any
+ * name, a namespace's member and a const that holds another component.
+ */
+function tagOf(checker: ts.TypeChecker, tag: ts.JsxTagNameExpression, depth = 0): string | null {
+  const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
+  const d = symbol?.declarations?.[0];
+  if (d === undefined || depth > 8) return null;
+  if (
+    ts.isVariableDeclaration(d) &&
+    d.initializer !== undefined &&
+    (ts.isIdentifier(d.initializer) || ts.isPropertyAccessExpression(d.initializer))
+  )
+    return tagOf(checker, d.initializer as ts.JsxTagNameExpression, depth + 1);
+  return declaredAt(d);
+}
+
+/** Whether `node` stands in a function handed to a call (a `map`'s callback): drawn once per item. */
+function repeated(node: ts.Node, until: ts.Node): boolean {
+  for (let at = node.parent; at !== undefined && at !== until; at = at.parent)
+    if ((ts.isArrowFunction(at) || ts.isFunctionExpression(at)) && ts.isCallExpression(at.parent)) return true;
+  return false;
+}
+
+/** The function declared at the top of its file that `node` stands in, by name. */
+function topFunction(node: ts.Node): ts.FunctionDeclaration | null {
+  let found: ts.FunctionDeclaration | null = null;
+  for (let at = node.parent; at !== undefined; at = at.parent) if (ts.isFunctionDeclaration(at)) found = at;
+  return found;
+}
+
+/**
+ * Where a client file breaks the button rule (L13): a `Button` whose kind is not written as a literal or that takes a
+ * spread (so a main one can be counted), a main one drawn once per item of a list, two main ones in one function, a
+ * function holding a main one drawn per item or twice in one function, and a text link by hand (a `Text` that takes
+ * a press). `client/visuals.tsx`, where the blocks are, is left out.
+ */
+function buttonFindings(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const files = program
+    .getSourceFiles()
+    .filter(
+      (f) => f.fileName.startsWith(CLIENT + "/") && f.fileName.endsWith(".tsx") && !f.fileName.endsWith("/visuals.tsx"),
+    );
+  const at = (node: ts.Node) =>
+    `${node.getSourceFile().fileName.slice(CLIENT.length + 1)}:${node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+  const found: string[] = [];
+  const mains = new Map<ts.FunctionDeclaration, number>();
+  const elements = files.flatMap((file) =>
+    jsxIn(file).map((e) => ({
+      e,
+      tag: tagOf(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName),
+    })),
+  );
+  for (const { e, tag } of elements) {
+    if (tag === "visuals.tsx:Button") {
+      if ([...e.attributes.keys()].some((k) => k.startsWith("..."))) found.push(`${at(e.node)}: a spread on a Button`);
+      const kind = e.values.get("kind");
+      if (kind !== undefined && !ts.isStringLiteral(kind)) found.push(`${at(e.node)}: kind={${printed(kind)}}`);
+      if (kind !== undefined && ts.isStringLiteral(kind) && kind.text === "main") {
+        if (repeated(e.node, e.node.getSourceFile())) found.push(`${at(e.node)}: a main button per item`);
+        const fn = topFunction(e.node);
+        if (fn !== null) mains.set(fn, (mains.get(fn) ?? 0) + 1);
+      }
+    }
+    if (e.tag === "Text" && e.attributes.has("onPress")) found.push(`${at(e.node)}: a text link by hand`);
+  }
+  for (const [fn, count] of mains) if (count > 1) found.push(`${at(fn)}: ${count} main buttons in ${fn.name?.text}`);
+  const holders = new Set(
+    [...mains.keys()].map((fn) => `${fn.getSourceFile().fileName.split("/").pop()}:${fn.name?.text}`),
+  );
+  const drawn = new Map<string, number>();
+  for (const { e, tag } of elements) {
+    if (tag === null || !holders.has(tag)) continue;
+    if (repeated(e.node, e.node.getSourceFile()))
+      found.push(`${at(e.node)}: ${tag}, which holds a main button, per item`);
+    const fn = topFunction(e.node);
+    const key = `${fn === null ? "(top)" : at(fn)} ${tag}`;
+    drawn.set(key, (drawn.get(key) ?? 0) + 1);
+    if (drawn.get(key) === 2) found.push(`${at(e.node)}: ${tag}, which holds a main button, twice in one function`);
+  }
+  return found;
+}
+
+/** The button findings in the client with each source held as a file of its own beside it. */
+function buttonsIn(bodies: readonly string[]): string[][] {
+  const imports =
+    'import { Button, OutsideLink } from "./visuals";\nimport * as v from "./visuals";\nimport { Text } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const items: string[];\n';
+  const files = bodies.map((body, i) => [join(CLIENT, `l13-case-${i}.tsx`), imports + body] as const);
+  const all = buttonFindings(clientProgram(new Map(files)));
+  return files.map((_, i) => all.filter((f) => f.startsWith(`l13-case-${i}.tsx:`)));
+}
+
+test("L13: the button check finds a kind it cannot count, a spread, a main button per item or twice in a card, and a text link by hand, however the button is named", () => {
+  const cases: [string, number][] = [
+    [
+      'export function A() { return <><Button kind="main" label="Go" onPress={() => {}} theme={theme} /><Button label="Back" onPress={() => {}} theme={theme} /><Button kind="delete" label="Delete" onPress={() => {}} theme={theme} /><OutsideLink label="Preview" onPress={() => {}} theme={theme} /></>; }',
+      0,
+    ],
+    [
+      'export function A(p: { last: boolean }) { return <Button kind={p.last ? "main" : "side"} label="Go" onPress={() => {}} theme={theme} />; }',
+      1,
+    ],
+    [
+      'const props = { label: "Go", onPress() {}, theme };\nexport function A() { return <Button kind="side" {...props} />; }',
+      1,
+    ],
+    [
+      'export function A() { return <>{items.map((i) => <Button key={i} kind="main" label="Go" onPress={() => {}} theme={theme} />)}</>; }',
+      1,
+    ],
+    [
+      'export function A() { return <><Button kind="main" label="Go" onPress={() => {}} theme={theme} /><Button kind="main" label="Run" onPress={() => {}} theme={theme} /></>; }',
+      1,
+    ],
+    [
+      'export function A() { return <v.Button kind="main" label="Go" onPress={() => {}} theme={theme} />; }\nexport function B() { return <><A /><A /></>; }',
+      1,
+    ],
+    [
+      'const Knob = Button;\nexport function A() { return <>{items.map((i) => <Knob key={i} kind="main" label="Go" onPress={() => {}} theme={theme} />)}</>; }',
+      1,
+    ],
+    [
+      'export function A() { return <Button kind="main" label="Go" onPress={() => {}} theme={theme} />; }\nexport function B() { return <>{items.map((i) => <A key={i} />)}</>; }',
+      1,
+    ],
+    ["export function A() { return <Text onPress={() => {}}>Open</Text>; }", 1],
+  ];
+  assert.deepEqual(
+    buttonsIn(cases.map(([body]) => body)).map((f) => f.length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L13: every button of the client is a main, a side or the delete confirmation, at most one main in a card and none per item, and no text link but OutsideLink", () => {
+  assert.deepEqual(buttonFindings(clientProgram()), []);
+});
+
+test("L13: every button and the outside link are at least as high as Paseo's SettingsAction, the height read from BUTTON_HEIGHT in client/shapes.ts", () => {
+  // Paseo 0.21.6's control sizes: md is 44 touch-sized, 32 pointer-sized; touch-sized below 600 or where touch leads.
+  assert.deepEqual(BUTTON_HEIGHT, { touch: 44, pointer: 32 });
+  assert.deepEqual(
+    [controlSizing(599, false), controlSizing(600, false), controlSizing(1200, true)],
+    ["touch", "pointer", "touch"],
+  );
+  const visuals = readFileSync(join(ROOT, "client/visuals.tsx"), "utf8");
+  const hook = functionIn("client/visuals.tsx", "useButtonHeight", visuals);
+  assert.deepEqual(
+    nodesIn(hook)
+      .filter(ts.isReturnStatement)
+      .map((r) => printed(r.expression!)),
+    ["BUTTON_HEIGHT[useControlSizing()]"],
+  );
+  const sizing = functionIn("client/visuals.tsx", "useControlSizing", visuals);
+  assert.deepEqual(
+    nodesIn(sizing)
+      .filter(ts.isReturnStatement)
+      .map((r) => printed(r.expression!)),
+    ["controlSizing(width, TOUCH_PRIMARY)"],
+  );
+  for (const name of ["Button", "OutsideLink"]) {
+    const piece = functionIn("client/visuals.tsx", name, visuals);
+    assert.deepEqual(initializers(piece, "height").map(printed), ["useButtonHeight()"], name);
+    const style = returnedJsx(piece)[0]?.values.get("style");
+    assert.ok(style !== undefined && ts.isArrowFunction(style), name);
+    assert.equal(objectOf(style.body).get("minHeight"), "height", name);
+    assert.equal(objectOf(style.body).get("height"), undefined, name);
+  }
+});
+
+/** Whether a JSX tag stands for react-native's `Pressable`, by its declaration, under any name. */
+function isPressable(checker: ts.TypeChecker, tag: ts.JsxTagNameExpression): boolean {
+  const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
+  return (
+    symbol?.declarations?.some(
+      (d) => d.getSourceFile().fileName.includes("/node_modules/react-native/") && symbol.name === "Pressable",
+    ) ?? false
+  );
+}
+
+/** The fill and edge styles of a pressable a choice or a button would take. */
+const FILL_KEYS = /^(?:backgroundColor|border(?:Top|Bottom|Left|Right)?Color)$/;
+
+/**
+ * Where a client file fills a pressable by hand with the theme's text colour or accent (L14), as a chosen tile or a
+ * main button would be drawn: a `Pressable`'s style, written in place or held in a const, that takes `foreground` or
+ * `accent` of the theme's colours (`themeColorsAt`). `client/visuals.tsx`, where the blocks draw them, is left out.
+ */
+function handFills(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/") || file.fileName === join(CLIENT, "visuals.tsx")) continue;
+    for (const e of jsxIn(file)) {
+      const tag = ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName;
+      const style = e.values.get("style");
+      if (style === undefined || !isPressable(checker, tag)) continue;
+      const held = ts.isIdentifier(style) ? checker.getSymbolAtLocation(style)?.declarations?.[0] : undefined;
+      const roots: ts.Node[] = [style];
+      if (held !== undefined && ts.isVariableDeclaration(held) && held.initializer !== undefined)
+        roots.push(held.initializer);
+      for (const root of roots)
+        for (const line of themeColorsAt(program, root, FILL_KEYS, new Set(["foreground", "accent"])))
+          found.push(`${file.fileName.slice(CLIENT.length + 1)}:${line}`);
+    }
+  }
+  return found;
+}
+
+test("L14: the fill check finds a pressable filled by hand with the theme's text colour or accent, however the colour is reached, and lets the blocks and other colours pass", () => {
+  const head =
+    'import { Pressable, Pressable as Press, View } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const on: boolean;\n';
+  const cases: [string, number][] = [
+    ["export const a = <Pressable onPress={() => {}} style={{ backgroundColor: theme.colors.surface1 }} />;", 0],
+    ["export const a = <View style={{ backgroundColor: theme.colors.foreground }} />;", 0],
+    [
+      "export const a = <Pressable onPress={() => {}} style={{ backgroundColor: on ? theme.colors.foreground : theme.colors.surface1 }} />;",
+      1,
+    ],
+    [
+      "const { accent } = theme.colors;\nexport const a = <Press onPress={() => {}} style={() => ({ borderColor: accent })} />;",
+      1,
+    ],
+    [
+      'const fill = { backgroundColor: theme.colors["accent"] };\nexport const a = <Pressable onPress={() => {}} style={fill} />;',
+      1,
+    ],
+    [
+      "const c = theme.colors;\nexport const a = <Pressable onPress={() => {}} style={({ pressed }) => ({ backgroundColor: pressed ? c.surface2 : c.foreground })} />;",
+      1,
+    ],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l14-case-${i}.tsx`), head + body] as const);
+  const all = handFills(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l14-case-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L14: no pressable of the client is filled by hand with the theme's text colour or accent: a choice is SelectTile or Segments, a filled button is Button", () => {
+  assert.deepEqual(handFills(clientProgram()), []);
+});
+
+/** The ways of writing a date or clock time the language's library has: a `Date`'s `toLocale…String`, `Intl.DateTimeFormat`. */
+const DATE_METHODS = new Set(["toLocaleTimeString", "toLocaleDateString", "toLocaleString"]);
+
+/** Whether `declaration`, in the language's library, is one of the ways of writing a time (`DATE_METHODS`). */
+function writesTime(program: ts.Program, declaration: ts.Declaration): boolean {
+  if (!program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
+  const name = ts.getNameOfDeclaration(declaration);
+  const text = name !== undefined && ts.isIdentifier(name) ? name.text : null;
+  if (text !== null && DATE_METHODS.has(text))
+    return ts.isInterfaceDeclaration(declaration.parent) && declaration.parent.name.text === "Date";
+  if (text !== "DateTimeFormat") return false;
+  for (let at: ts.Node = declaration; at !== undefined; at = at.parent)
+    if (ts.isModuleDeclaration(at) && at.name.text === "Intl") return true;
+  return false;
+}
+
+/**
+ * Where a client file writes a date or clock time itself rather than through `client/clock.ts` (L15): a `Date`'s
+ * `toLocaleTimeString`, `toLocaleDateString` or `toLocaleString` and `Intl.DateTimeFormat`, by the declaration a name
+ * stands for, however it is reached: called, held, renamed, destructured, by a string key or through `prototype`.
+ * A number's `toLocaleString` is another declaration and passes. `client/clock.ts` is left out.
+ */
+function timeFormats(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/") || file.fileName === join(CLIENT, "clock.ts")) continue;
+    for (const node of nodesIn(file)) {
+      let symbols: Array<ts.Symbol | undefined> = [];
+      if (ts.isIdentifier(node) || (ts.isStringLiteral(node) && ts.isElementAccessExpression(node.parent)))
+        symbols = [resolved(checker, checker.getSymbolAtLocation(node))];
+      if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+        const key = node.propertyName ?? node.name;
+        if (ts.isIdentifier(key) || ts.isStringLiteral(key))
+          symbols = [checker.getTypeAtLocation(node.parent).getProperty(key.text)];
+      }
+      if (symbols.some((symbol) => symbol?.declarations?.some((d) => writesTime(program, d)) ?? false))
+        found.push(
+          `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`,
+        );
+    }
+  }
+  return found;
+}
+
+test("L15: the time check finds a date or clock time written outside clock.ts, however it is reached, and lets a number's toLocaleString pass", () => {
+  const cases: [string, number][] = [
+    ["export const a = (n: number) => n.toLocaleString();", 0],
+    ["export const a = (d: Date) => d.toLocaleTimeString();", 1],
+    ['export const a = (d: Date) => d.toLocaleDateString("en-GB");', 1],
+    ['export const a = (d: Date) => d["toLocaleString"]();', 1],
+    ["export const a = (d: Date) => { const { toLocaleString: f } = d; return f; };", 1],
+    ["export const a = (d: Date) => Date.prototype.toLocaleString.call(d);", 1],
+    ['export const a = new Intl.DateTimeFormat(undefined, { hour: "numeric" });', 1],
+    ["const I = Intl;\nexport const a = I.DateTimeFormat;", 1],
+    ["const { DateTimeFormat: F } = Intl;\nexport const a = new F();", 1],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l15-case-${i}.ts`), body] as const);
+  const all = timeFormats(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l15-case-${i}.ts:`)).length > 0),
+    cases.map(([, n]) => n > 0),
+  );
+});
+
+test("L15: every date and clock time of the client is written by client/clock.ts, nowhere else", () => {
+  assert.deepEqual(timeFormats(clientProgram()), []);
 });
 
 /**
@@ -619,7 +937,7 @@ test("L3: every card, tile, notice and the map card has the one radius of 8; a p
   for (const [name, file, edge] of [
     ["AttentionCard", "visuals.tsx", "cardEdge(theme, lines)"],
     ["Tile", "visuals.tsx", "cardEdge(theme, lines)"],
-    ["TileButton", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
+    ["SelectTile", "visuals.tsx", "cardEdge(theme, lines)"],
     ["MapPanel", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
     ["MapCardView", "connections-screen.tsx", "openEdge(theme)"],
   ] as const) {

@@ -293,7 +293,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
   const problems = draftProblems(current);
   const labels = (fields: Field[]) => fields.map((k) => FIELD_LABELS[k]).join(", ");
   const revokes = (fields: Field[]) => fields.some((k) => CONNECTION_FIELDS.includes(k));
-  const saveLabel = saving ? "Saving..." : "Save";
+  const saveLabel = saving ? "Saving…" : "Save";
   /** Save and discard under a section with unsaved changes; they act on that section's fields only. */
   const sectionSave = (section: keyof typeof SECTION_FIELDS) => {
     const fields = changed.filter((k) => SECTION_FIELDS[section].includes(k));
@@ -344,7 +344,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
           <SettingsAction
             label="Service list"
             hint="Read again after you granted or changed bundles in Infisical"
-            actionLabel={refreshing > 0 ? "Refreshing..." : "Refresh"}
+            actionLabel={refreshing > 0 ? "Refreshing…" : "Refresh"}
             disabled={refreshing > 0}
             onPress={() => void refreshCatalog()}
           />
@@ -386,7 +386,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
             ) : catalog.isError ? (
               <SettingsRow label="Cannot ask the plugin" error={messageOf(catalog.error)} />
             ) : (
-              <SettingsRow label="Loading..." />
+              <SettingsRow label="Loading…" />
             )}
           </SettingsCard>
         )}
@@ -403,7 +403,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                 key={id}
                 label={id}
                 hint={values.assignments[id]?.map(entryLabel).join(", ") || "No services"}
-                actionLabel={removing === id ? "Removing..." : "Remove"}
+                actionLabel={removing === id ? "Removing…" : "Remove"}
                 disabled={removing !== null}
                 onPress={() => {
                   setRemoving(id);
@@ -585,7 +585,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
             />
             <SettingsRow
               label="Host ID"
-              hint={`${cat?.hostId ?? "..."}. Stored in each session's metadata, to find this host's leftover sessions after a crash.`}
+              hint={`${cat?.hostId ?? "…"}. Stored in each session's metadata, to find this host's leftover sessions after a crash.`}
             />
           </SettingsCard>
           {sectionSave("advanced")}

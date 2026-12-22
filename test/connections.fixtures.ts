@@ -48,7 +48,7 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     skipped: 0,
     checkedAt: iso(CHECKED),
     jobs: [],
-    starter: null,
+    starter: false,
     image: null,
     attachmentsOld: [],
     previewBase: DEFAULT_PREVIEW_BASE,
@@ -408,7 +408,8 @@ export function stringsIn(value: unknown, out: string[] = []): string[] {
 /** The source of one component of the screen (or of another file of `client/`), from its `function` line to the next top-level one. */
 export function component(name: string, file = "connections-screen.tsx"): string {
   const screen = readFileSync(join(import.meta.dirname, "..", "client", file), "utf8");
-  const start = screen.indexOf(`function ${name}(`);
+  // A generic component too: `function Segments<T extends string>(`.
+  const start = screen.search(new RegExp(`function ${name}[(<]`));
   assert.ok(start >= 0, name);
   const next = screen.slice(start + 1).search(/\n(?:\/\*\*[^]*?\*\/\n)?(?:export )?function /);
   return next < 0 ? screen.slice(start) : screen.slice(start, start + 1 + next);

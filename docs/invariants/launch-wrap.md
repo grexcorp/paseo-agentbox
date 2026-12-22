@@ -83,8 +83,7 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
 
 **Test:**
 
-- "LW3: without Podman on the PATH the setup checklist refuses every start; the tab shows no starter line", "LW3: in
-  built-in mode every start with a project runs behind the own starter in the
+- "LW3: in built-in mode every start with a project runs behind the own starter in the
   project's box, the variables by name only", "LW3: in built-in mode a start without a project goes into the neutral
   box, in its home, and its first start creates it without a project folder", "LW3: in built-in mode the first starts
   of a project without its box start one creation job and wait for it; a creation that failed is tried again at the
@@ -96,7 +95,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   mounts, and no other", "LW3: in built-in mode a worktree start while its box is missing starts nothing when the
   worktrees folder cannot be made", "LW3: in built-in mode a start in a worktree links the history of its working folder
   into the box's home and opens that transcripts folder for reading", "LW3: without Podman on the PATH, or with a
-  Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts", "LW3: in built-in mode Git's
+  Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts; without Podman the tab shows no
+  starter line", "LW3: in built-in mode Git's
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
   at each read, so a build that ended shows at once", "LW3: in box mode the plugin at its start writes the neutral start

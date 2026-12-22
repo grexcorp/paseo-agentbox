@@ -1,18 +1,16 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
-import { BOX_NAME_PATTERN, previewAddress } from "../shared/boxes";
+import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
-import type { BoxCommandArgv } from "./box-command";
-import { BOX_IMAGE, boxImageName, IMAGE_EXISTS_ARGV, OWN_CONTAINERFILE_NAME, podmanImageArgv } from "./box-image";
+import { BOX_IMAGE, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 
 /*
- * The built-in boxes in Podman: what the runner's argv (`server/box-command.ts`) means as Podman's argv, and Podman's
- * answer in the plugin's own form. One home for how the plugin knows its boxes in Podman: a container carries the label
- * `BOX_LABEL` with the box name and is named `containerName(box)`; only a container with both is a box.
- * `server/box-command.ts` runs `podman` from the daemon's PATH through the one process runner and the program check,
- * without a shell; the list (`server/box-source.ts`) and the actions (`server/box-actions.ts`) see only that form.
+ * The built-in boxes in Podman: every argv Podman gets, and Podman's answer in the plugin's own typed form. One home for
+ * how the plugin knows its boxes in Podman: a container carries the label `BOX_LABEL` with the box name and is named
+ * `containerName(box)`; only a container with both is a box. `server/box-command.ts` runs `podman` from the daemon's
+ * PATH through the one process runner and the program check, without a shell, with an argv only this module makes.
  */
 
 /** The label every built-in box carries, its value the box name. */
@@ -70,16 +68,6 @@ export function containerName(box: string): string {
   return CONTAINER_PREFIX + box;
 }
 
-/** Podman's argv for the box list: every container with the label, also stopped ones, as JSON. */
-export const PODMAN_LIST_ARGV = Object.freeze([
-  "ps",
-  "--all",
-  "--filter",
-  `label=${BOX_LABEL}`,
-  "--format",
-  "json",
-] as const);
-
 declare const builtHere: unique symbol;
 /** An argv for Podman; only this module makes one, so no other code hands Podman arguments of its own. */
 export type PodmanArgv = readonly string[] & { readonly [builtHere]: true };
@@ -87,17 +75,35 @@ export type PodmanArgv = readonly string[] & { readonly [builtHere]: true };
 /** `args`, frozen, as a Podman argv. */
 const podman = (args: readonly string[]): PodmanArgv => Object.freeze([...args]) as unknown as PodmanArgv;
 
+/** Podman's argv for the box list: every container with the label, also stopped ones, as JSON. */
+export const PODMAN_LIST_ARGV: PodmanArgv = podman([
+  "ps",
+  "--all",
+  "--filter",
+  `label=${BOX_LABEL}`,
+  "--format",
+  "json",
+]);
+
+/** Stops or starts the box's container (*Stop*, *Start*). Pure. */
+export function podmanStateArgv(action: "stop" | "start", name: string): PodmanArgv {
+  return podman([action, containerName(name)]);
+}
+
 /**
- * Podman's argv for one of the runner's: the list, `stop` or `start` of a box, the image check and the build
- * (`server/box-image.ts`); null for what is not one call (`new`, `renew` and `rm` run as steps,
- * `server/built-in-boxes.ts`). Pure.
+ * Builds this plugin version's image (`BOX_IMAGE`) from the Containerfile in the absolute folder `folder`, with fresh
+ * layers and a fresh base, so a build again brings current tools; the folder holds only the Containerfile. Pure.
  */
-export function podmanArgv(argv: BoxCommandArgv): PodmanArgv | null {
-  if (argv[0] === "image-exists" || argv[0] === "image-build") return podman(podmanImageArgv(argv));
-  const [action, name] = argv;
-  if (action === "ls") return podman(PODMAN_LIST_ARGV);
-  if (argv.length === 2 && (action === "stop" || action === "start")) return podman([action, containerName(name)]);
-  return null;
+export function podmanBuildArgv(folder: string): PodmanArgv {
+  if (!posix.isAbsolute(folder)) throw new Error("not an absolute folder");
+  return podman([
+    "build",
+    "--no-cache",
+    "--pull=newer",
+    `--file=${posix.join(folder, OWN_CONTAINERFILE_NAME)}`,
+    `--tag=${BOX_IMAGE}`,
+    folder,
+  ]);
 }
 
 /*
@@ -364,7 +370,7 @@ export function podmanOwnReadArgv(file: string, maxBytes: number): PodmanArgv {
 
 /**
  * Podman's build of the own image `image` (`ownImageName`) from the Containerfile in `folder`, on the image of this
- * plugin version (`--build-arg=BOX_IMAGE`), with the options of the plugin's own build (`podmanImageArgv`) but for the
+ * plugin version (`--build-arg=BOX_IMAGE`), with the options of the plugin's own build (`podmanBuildArgv`) but for the
  * pull, which takes an image that is here as it is. Pure.
  */
 export function podmanOwnBuildArgv(folder: string, image: string): PodmanArgv {
@@ -515,7 +521,6 @@ export function projectRulesCopyName(box: string, name: string): boolean {
 
 /** Whether the image `image` (this plugin version's, else an own one) is there: exit 0 yes, 1 no. Pure. */
 export function podmanImageExistsArgv(image: string = BOX_IMAGE): PodmanArgv {
-  if (image === BOX_IMAGE) return podman(podmanImageArgv(IMAGE_EXISTS_ARGV));
   if (!boxImageName(image)) throw new Error("not a box image");
   return podman(["image", "exists", image]);
 }
@@ -545,23 +550,39 @@ export function podmanRmArgv(name: string): PodmanArgv {
   return podman(["rm", "--force", "--ignore", containerName(name)]);
 }
 
+/** Why Podman's list gives no boxes; never names any part of the output. */
+export type ListRefusal = "output is not valid JSON" | "output is not a JSON array";
+
+/** The box list as the boxes answer holds it, or why there is none. */
+export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false; reason: ListRefusal };
+
 /**
- * The box list from Podman's `ps --format json` output: one entry per container, in the form `shared/boxes.ts` reads
- * (`boxSchema`), or null for a container that is not a box (no label, or a name that is not `containerName` of it),
- * which the list's check then counts as skipped. Output that is not a JSON array is passed on as it is, so the list's
- * check refuses it. Never throws; names no part of the output itself. `image` is the image boxes start from now
+ * The box list from Podman's `ps --format json` output, checked by `boxSchemaFor(base)`: a container that is not a box
+ * (no label, or a name that is not `containerName` of it) or whose entry the check does not take is skipped and
+ * counted; so are all entries of a name that more than one valid entry claims (which of them is right is not guessed),
+ * and every entry past the first `MAX_BOXES`. Kept plus skipped is the number of containers. Output that is not a JSON
+ * array gives no list. Never throws; names no part of the output itself. `image` is the image boxes start from now
  * (`BoxImage.target`), or null when that cannot be told: then none is up to date. A box's preview is its port's address
- * at `base` (the host profile's `preview`), the base the list is checked with.
+ * at `base` (the host profile's `preview`).
  */
-export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null = BOX_IMAGE): string {
+export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null = BOX_IMAGE): BoxList {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
   } catch {
-    return stdout;
+    return { ok: false, reason: "output is not valid JSON" };
   }
-  if (!Array.isArray(parsed)) return stdout;
-  return JSON.stringify(parsed.map((container) => boxFromContainer(container, base, image)));
+  if (!Array.isArray(parsed)) return { ok: false, reason: "output is not a JSON array" };
+  const schema = boxSchemaFor(base);
+  const valid: Box[] = [];
+  for (const container of parsed) {
+    const entry = schema.safeParse(boxFromContainer(container, base, image));
+    if (entry.success) valid.push(entry.data);
+  }
+  const claims = new Map<string, number>();
+  for (const box of valid) claims.set(box.name, (claims.get(box.name) ?? 0) + 1);
+  const boxes = valid.filter((box) => claims.get(box.name) === 1).slice(0, MAX_BOXES);
+  return { ok: true, boxes, skipped: parsed.length - boxes.length };
 }
 
 /**

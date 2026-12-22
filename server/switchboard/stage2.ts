@@ -229,7 +229,7 @@ export function createStage2(deps: Stage2Deps) {
         const moved = await listener.moveTo(next.target);
         status = next.target === null ? next.status : moved;
         port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
-        // The port is in use: try again, until the server holding it has stopped.
+        // The port is taken: try again, until the server holding it has stopped.
         if (port?.taken === true && !stopped() && closing === null)
           cancelRetry = deps.retry.later(deps.limits.portRetryMs, () => void applySaved());
       })

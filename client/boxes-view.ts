@@ -1,6 +1,6 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
 import {
-  boxActionArgv,
+  boxActionPlan,
   NO_BOX,
   type BoxAction,
   type BoxActionAnswer,
@@ -18,8 +18,7 @@ import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
 import { clock } from "./clock";
 import { count } from "./count";
-import type { ButtonKind } from "./colors";
-import { SUMMARY_TEXTS, titleCase } from "./ui-texts";
+import { SUMMARY_TEXTS, titleCase, type PillWord } from "./ui-texts";
 import type { Known } from "./known";
 import {
   boxLine,
@@ -49,11 +48,11 @@ export type TabRequest = Readonly<BoxActionInput> & { readonly [madeHere]: true 
 
 /**
  * The one maker of requests: `{ action, name }`, with `data: true` for a delete with its data; frozen, or null for any the daemon's builder
- * (`boxActionArgv`) refuses, by its rules alone.
+ * (`boxActionPlan`) refuses, by its rules alone.
  */
 function request(input: BoxActionInput): TabRequest | null {
   const copy = { ...input };
-  return boxActionArgv(copy).ok ? (Object.freeze(copy) as TabRequest) : null;
+  return boxActionPlan(copy).ok ? (Object.freeze(copy) as TabRequest) : null;
 }
 
 /** A refused action call, kept by the screen per box name until the next action from that row. */
@@ -146,7 +145,6 @@ export interface RowNotice {
 
 export interface MainButton {
   label: string;
-  kind: ButtonKind;
   /** Null while a job runs: then the button is disabled and says what the job does. */
   request: TabRequest | null;
 }
@@ -176,7 +174,7 @@ export interface BoxRow {
   /** The state line with its dot (`boxLine`); null without a box and with nothing under way. */
   state: BoxLine | null;
   /** The small yellow pill beside the state line while the box runs an older image (`boxUpdate`); else null. */
-  update: string | null;
+  update: PillWord | null;
   hint: string | null;
   /** An address `safePreview` keeps at the answer's base, to open only while the box reads as running; else null. */
   preview: PreviewLink | null;
@@ -361,12 +359,7 @@ function boxRow(
     const running = boxRuns(box);
     if (busy === null && running && safe !== null) preview = { address: safe, base: previewBase };
     const next = request({ action: running ? "stop" : "start", name });
-    if (next !== null)
-      main = {
-        label: running ? BOX_TEXTS.stop : BOX_TEXTS.start,
-        kind: running ? "default" : "primary",
-        request: next,
-      };
+    if (next !== null) main = { label: running ? BOX_TEXTS.stop : BOX_TEXTS.start, request: next };
     if (actionable) {
       const disabled = busy !== null;
       more = {
@@ -380,10 +373,10 @@ function boxRow(
   } else if (base.projectId !== null) {
     // The project by its id: the plugin makes the box for exactly this project's folder.
     const create = request({ action: "new", name, project: base.projectId });
-    if (create !== null) main = { label: BOX_TEXTS.create, kind: "primary", request: create };
+    if (create !== null) main = { label: BOX_TEXTS.create, request: create };
   }
   if (busy !== null) {
-    main = { label: titleCase(BOX_TEXTS.underWay[busy]), kind: "default", request: null };
+    main = { label: titleCase(BOX_TEXTS.underWay[busy]), request: null };
     preview = null;
   }
   return {
@@ -515,10 +508,10 @@ export function boxesView(
     return nth === 1 ? boxKey(name)! : `${boxKey(name)!}/${nth}`;
   };
   /** The sections of the rows, and what the groups offer. */
-  const starter = answer.state === "read" ? answer.value.starter : null;
+  const starter = answer.state === "read" && answer.value.starter;
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice" | "starter">): BoxesView => ({
     ...view,
-    starter: starter === null ? null : { ...BOX_TEXTS.starter[starter], tone: "neutral" },
+    starter: starter ? { ...BOX_TEXTS.starter, tone: "neutral" } : null,
     sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
     groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
     groupsNotice:

@@ -9,6 +9,7 @@ import {
 import type { Tone } from "./colors";
 import type { Known } from "./known";
 import type { JobRead } from "./sb-job-reads";
+import type { PillWord } from "./ui-texts";
 
 /*
  * Where the job of messages and schedules set by agents is, and what every surface shows and allows for it: one table
@@ -101,7 +102,7 @@ export const PHASE_TEXTS = {
 /** A tile's pill and line while this plugin does not do the job. */
 export interface PhaseTile {
   tone: Tone;
-  pill: string;
+  pill: PillWord;
   line: string;
 }
 
@@ -142,7 +143,7 @@ export interface PhaseView {
 
 interface Row {
   note: string;
-  tile: { tone: Tone; pill: string; messages?: string };
+  tile: { tone: Tone; pill: PillWord; messages?: string };
   /** Shown while the document does not give the job here. */
   locked: string | null;
   /** Shown while the document gives the job here and the part does not take a token yet. */
