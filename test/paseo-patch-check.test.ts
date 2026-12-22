@@ -52,12 +52,17 @@ test("paseo-patch-check: the pinned Paseo is green, its files untouched", () => 
 });
 
 test("paseo-patch-check: a moved anchor is red, its annotation names the version, the file and the anchor", () => {
-  const r = check(server({ "server/session.js": (text) => text.replace("spawnWorkspaceScript,", "spawnScript,") }));
+  const r = check(
+    server({
+      "server/session/workspace-scripts/workspace-scripts-service.js": (text) =>
+        text.replace('purpose: "port",', 'purpose: "setup",'),
+    }),
+  );
   assert.equal(r.status, 1, r.out);
   assert.equal(r.errors.length, 1, r.out);
   assert.match(
     r.errors[0] ?? "",
-    /^::error title=Paseo 9\.9\.9%3A the box-mode patch does not fit::server\/session\.js: .*spawnWorkspaceScript/,
+    /^::error title=Paseo 9\.9\.9%3A the box-mode patch does not fit::server\/session\/workspace-scripts\/workspace-scripts-service\.js: expected once: .*purpose: \\"port\\"/,
   );
 });
 
@@ -83,12 +88,12 @@ test("paseo-patch-check: an allocator with another hash after the patch is red, 
 
 test("paseo-patch-check: a patched file that moved away is red, its annotation names the version and that file", () => {
   const dir = server();
-  rmSync(join(dir, "dist", "server", "server", "session.js"));
+  rmSync(join(dir, "dist", "server", "server", "bootstrap.js"));
   const r = check(dir);
   assert.equal(r.status, 1, r.out);
   assert.equal(r.errors.length, 1, r.out);
   assert.match(
     r.errors[0] ?? "",
-    /^::error title=Paseo 9\.9\.9%3A the box-mode patch check failed::.*ENOENT.*dist\/server\/server\/session\.js/,
+    /^::error title=Paseo 9\.9\.9%3A the box-mode patch check failed::.*ENOENT.*dist\/server\/server\/bootstrap\.js/,
   );
 });

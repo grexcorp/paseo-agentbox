@@ -1,10 +1,10 @@
 // Box-mode patch for @getpaseo/server: nothing a project names starts as a bare program in the daemon. Paseo asks the
 // plugins' hooks for a wrap and starts behind it; without a wrap it refuses, at the one place of each kind of start:
-// - the port script of `worktree.servicePorts` (the allocator, through `command.run.before`; four more edits hand it
-//   the hook, so without them the port script is refused, not run);
 // - every terminal (`withTerminalCreateHook`, `terminal.create.before`): the app's, a script's, `worktree.terminals`;
-// - every `worktree.setup` and `worktree.teardown` command (`prepareLifecycleCommand`, `command.run.before`), a
-//   teardown that no hook was asked for included.
+// - every `worktree.setup` and `worktree.teardown` command and the port script of `worktree.servicePorts`
+//   (`prepareLifecycleCommand`, `command.run.before`), a teardown that no hook was asked for included. Paseo itself
+//   sends the port script through that step, with purpose "port" (getpaseo/paseo#14382); the patch only reads that the
+//   allocator does (PORT_SCRIPT), and a Paseo without it is a misfit: box mode takes no older Paseo.
 // So a start without the plugin (turned off, reloading, crashed, or no wrap while Podman is missing) fails with a
 // message instead of running in the daemon.
 // Usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server>
@@ -35,7 +35,8 @@ const MARKER = "BOX-MODE PATCH";
 /**
  * The starter and the updater check only the patched allocator's sha256 (allocator-sha256.txt), so it stands for the
  * whole patch: the allocator's text carries a digest of every edit (DIGEST, filled in below), and a Paseo patched by
- * another version of the patch is not taken for one patched by this one.
+ * another version of the patch is not taken for one patched by this one. The allocator itself is not changed beyond
+ * that line, so its sha256 also pins how Paseo runs the port script.
  */
 const DIGEST = "@EDITS-DIGEST@";
 const ALLOCATOR = "server/workspace-service-port-allocator.js";
@@ -48,7 +49,7 @@ const REFUSED = (what) => `box mode: ${what} runs only behind a plugin's launch 
 const ONLY = {
   portScript: { [ALLOCATOR]: true },
   "startWorkerTerminalManager(": { "server/bootstrap.js": 1, "terminal/worker-terminal-manager.js": 1 },
-  "prepareLifecycleCommand(": { "utils/worktree.js": 3 },
+  "prepareLifecycleCommand(": { "utils/worktree.js": 3, [ALLOCATOR]: 1 },
   "execLifecycleCommand(": { "utils/worktree.js": 3 },
   "createTerminalManager(": {
     "terminal/terminal-manager.js": 1,
@@ -157,7 +158,10 @@ const LAUNCH_WRAP = `export function applyLaunchWrap(launch, wrap) {
     const [executable, ...wrapArgs] = wrap;
     return { command: executable, args: [...wrapArgs, launch.command, ...launch.args] };
 }`;
-/** Paseo's one step before each `paseo.json` worktree command, whole, as 0.21.6 has it. */
+/**
+ * Paseo's one step before each `paseo.json` worktree command and each port script, whole, as 0.21.6 has it (the port
+ * script's allocator calls it too since getpaseo/paseo#14382, which exports it).
+ */
 const LIFECYCLE = `async function prepareLifecycleCommand(options) {
     const { prepare, command, signal } = options;
     if (signal?.aborted)
@@ -183,98 +187,63 @@ const LIFECYCLE = `async function prepareLifecycleCommand(options) {
     }
 }`;
 
-const edits = {
-  [ALLOCATOR]: [
-    [
-      `        result = await execCommand(options.command, [options.scriptName, options.workspaceId, options.branchName ?? "", options.cwd], {
-            cwd: options.cwd,
-            envOverlay: {
+/**
+ * How Paseo runs the port script since getpaseo/paseo#14382, the allocator's function up to its run: through
+ * `prepareLifecycleCommand` (`command.run.before`, purpose "port", refused by the patch without a wrap), then behind the
+ * wrap with `applyLaunchWrap`, and only then `execCommand`. A Paseo without it (0.22.2 and older run the port script
+ * themselves) is a misfit.
+ */
+const PORT_SCRIPT = `async function allocatePortFromScript(options) {
+    const prepared = await prepareLifecycleCommand({
+        prepare: options.prepareCommand,
+        command: {
+            command: options.command,
+            env: {
                 PASEO_SCRIPTNAME: options.scriptName,
                 PASEO_WORKSPACE_ID: options.workspaceId,
                 PASEO_BRANCH_NAME: options.branchName ?? "",
                 PASEO_WORKTREE_PATH: options.cwd,
-            },`,
-      `        // BOX-MODE PATCH ${DIGEST}: never run the port script in the daemon; only behind a plugin's wrap.
-        const scriptEnv = {
-            PASEO_SCRIPTNAME: options.scriptName,
-            PASEO_WORKSPACE_ID: options.workspaceId,
-            PASEO_BRANCH_NAME: options.branchName ?? "",
-            PASEO_WORKTREE_PATH: options.cwd,
-        };
-        const prepared = options.prepareCommand
-            ? await options.prepareCommand({ command: options.command, env: scriptEnv })
-            : undefined;
-        if (!prepared?.wrap?.length) {
-            throw new Error(${JSON.stringify(REFUSED("a port script"))});
-        }
-        const [wrapExecutable, ...wrapArgs] = prepared.wrap;
-        result = await execCommand(wrapExecutable, [...wrapArgs, options.command, options.scriptName, options.workspaceId, options.branchName ?? "", options.cwd], {
+            },
+        },
+        fail: (message) => new Error(\`Service port script '\${options.command}' refused: \${message}\`),
+    });
+    const launch = applyLaunchWrap({
+        command: options.command,
+        args: [options.scriptName, options.workspaceId, options.branchName ?? "", options.cwd],
+    }, prepared.wrap);
+    let result;
+    try {
+        result = await execCommand(launch.command, launch.args, {
             cwd: options.cwd,
-            envOverlay: { ...prepared.env, ...scriptEnv },`,
-    ],
-    [
-      `            reservedPorts: options.reservedPorts,
+            envOverlay: prepared.env,
+            timeout: PORT_SCRIPT_TIMEOUT_MS,
+            maxBuffer: PORT_SCRIPT_MAX_OUTPUT_BYTES,
+            shell: false,
         });
-    }
-    if (options.allocation?.range) {`,
-      `            reservedPorts: options.reservedPorts,
-            prepareCommand: options.prepareCommand,
-        });
-    }
-    if (options.allocation?.range) {`,
-    ],
-  ],
-  "server/worktree-bootstrap.js": [
-    // setupServiceScript: both allocateWorkspaceServicePort calls
+    }`;
+/** The allocator's imports of the three steps: the names each stand only here and in PORT_SCRIPT (edits below). */
+const PORT_SCRIPT_IMPORTS = `import { execCommand } from "../utils/spawn.js";
+import { applyLaunchWrap } from "../utils/launch-wrap.js";
+import { prepareLifecycleCommand, } from "../utils/worktree.js";`;
+
+const edits = {
+  // The allocator carries the patch's digest (its sha256 stands for the whole patch) and is otherwise only read: the
+  // port script's run as PORT_SCRIPT has it, the three steps from Paseo's own modules, no second use of any of them.
+  [ALLOCATOR]: [
     [
-      `allocation: servicePortAllocation,`,
-      `allocation: servicePortAllocation, prepareCommand: params.prepareCommand,`,
-      2,
+      PORT_SCRIPT,
+      `// BOX-MODE PATCH ${DIGEST}: the port script runs only through command.run.before, behind a plugin's wrap.\n${PORT_SCRIPT}`,
     ],
-    // spawnWorkspaceScript hands its options.prepareCommand to setupServiceScript
-    [
-      `servicePortAllocation: configResult.config?.worktree?.servicePorts ?? globalServicePorts,`,
-      `servicePortAllocation: configResult.config?.worktree?.servicePorts ?? globalServicePorts, prepareCommand: options.prepareCommand,`,
-    ],
-  ],
-  "server/session/workspace-scripts/workspace-scripts-service.js": [
-    [
-      `export function createWorkspaceScriptsService(deps) {`,
-      `import { commandRunHook } from "../../command-run-hook.js";
-export function createWorkspaceScriptsService(deps) {`,
-    ],
-    [
-      `            globalServicePorts,
-            logger,
-            onLifecycleChanged: () => {`,
-      `            globalServicePorts,
-            logger,
-            // BOX-MODE PATCH: the port script goes through command.run.before (purpose "setup": the hook's schema knows no other)
-            prepareCommand: commandRunHook(deps.lifecycle, { workspaceId: workspace.workspaceId, cwd: workspace.cwd, purpose: "setup" }),
-            onLifecycleChanged: () => {`,
-    ],
-  ],
-  "server/session.js": [
-    [
-      `            spawnWorkspaceScript,
-            assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(this.workspaceRegistry, workspaceId),`,
-      `            spawnWorkspaceScript,
-            lifecycle: this.pluginRuntime,
-            assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(this.workspaceRegistry, workspaceId),`,
-    ],
+    [PORT_SCRIPT_IMPORTS, PORT_SCRIPT_IMPORTS],
+    ["execCommand", "execCommand", 2],
+    ["applyLaunchWrap", "applyLaunchWrap", 2],
+    ["prepareLifecycleCommand", "prepareLifecycleCommand", 2],
   ],
   "server/bootstrap.js": [
     // Every terminal of the daemon goes through the hooked manager (ONLY: no other worker manager).
     [
       `const terminalManager = withTerminalCreateHook(await startWorkerTerminalManager(`,
       `const terminalManager = withTerminalCreateHook(await startWorkerTerminalManager(`,
-    ],
-    [
-      `            spawnWorkspaceScript,
-            assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),`,
-      `            spawnWorkspaceScript,
-            lifecycle: pluginRuntime,
-            assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),`,
     ],
   ],
   // The terminal hook's file whole (TERMINAL_HOOK_FILE), the factory that holds the manager included (no alias of it
@@ -294,7 +263,7 @@ export function createWorkspaceScriptsService(deps) {`,
     ],
   ],
   // Whole function: a change anywhere in it (an early run before the hook, say) is a misfit.
-  // Setup and teardown, a teardown without a hook (no prepare) included.
+  // Setup, teardown and the port script, a teardown without a hook (no prepare) included.
   "utils/worktree.js": [
     [
       LIFECYCLE,
@@ -303,9 +272,9 @@ export function createWorkspaceScriptsService(deps) {`,
           LIFECYCLE,
           `    if (!prepare)
         return { env: command.env };`,
-          `    // BOX-MODE PATCH: no paseo.json command runs in the daemon; only behind a plugin's wrap.
+          `    // BOX-MODE PATCH: no paseo.json command and no port script runs in the daemon; only behind a plugin's wrap.
     if (!prepare)
-        throw options.fail(${JSON.stringify(REFUSED("a paseo.json command"))});`,
+        throw options.fail(${JSON.stringify(REFUSED("this command"))});`,
         ),
         `    try {
         return await Promise.race([prepared, aborted]);
@@ -313,7 +282,7 @@ export function createWorkspaceScriptsService(deps) {`,
         `    try {
         const result = await Promise.race([prepared, aborted]);
         if (result && !result.wrap?.length)
-            throw options.fail(${JSON.stringify(REFUSED("a paseo.json command"))});
+            throw options.fail(${JSON.stringify(REFUSED("this command"))});
         return result;
     }`,
       ),
@@ -321,8 +290,14 @@ export function createWorkspaceScriptsService(deps) {`,
   ],
 };
 
-/** Text each file the patch only reads must hold exactly once: the edits above rely on it. */
-const HOLDS = { "utils/launch-wrap.js": [LAUNCH_WRAP] };
+/**
+ * Text each file the patch only reads must hold exactly once: the edits above rely on it, and Paseo asks the plugins
+ * about the port script with purpose "port" (without it the hook is never asked, and every port script is refused).
+ */
+const HOLDS = {
+  "utils/launch-wrap.js": [LAUNCH_WRAP],
+  "server/session/workspace-scripts/workspace-scripts-service.js": [`                purpose: "port",`],
+};
 
 // The digest of every edit (and of HOLDS) goes into the allocator's text, where DIGEST stands.
 const digest = createHash("sha256").update(JSON.stringify({ edits, HOLDS })).digest("hex").slice(0, 16);

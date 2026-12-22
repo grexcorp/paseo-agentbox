@@ -18,7 +18,13 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
-import { Launches, WRAP_CONFLICT, WRAP_CONFLICT_REASON, type LaunchesOptions } from "../server/launches";
+import {
+  Launches,
+  UNKNOWN_PURPOSE,
+  WRAP_CONFLICT,
+  WRAP_CONFLICT_REASON,
+  type LaunchesOptions,
+} from "../server/launches";
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
 import { boxesRpc, setupRpc } from "../shared/rpc";
@@ -165,6 +171,8 @@ const STARTS: Array<[hook: string, request: Record<string, unknown>]> = [
   ["terminal.create.before", terminal()],
   ["command.run.before", command()],
   ["command.run.before", command({ purpose: "teardown", workspaceId: null })],
+  // The port script of `worktree.servicePorts`: Paseo runs it as `[...wrap, command, ...args]`, without a shell.
+  ["command.run.before", command({ purpose: "port", command: "./port.sh", env: { PASEO_SCRIPTNAME: "web" } })],
 ];
 
 const label = (hook: string, request: Record<string, unknown>) =>
@@ -407,6 +415,22 @@ test("LW3: in built-in mode every start with a project runs behind the own start
       assert.ok(names.includes("AGENT_VAULT_PROXY"), `the session's proxy by name: ${label(hook, request)}`);
   }
   assert.equal(readFileSync(join(data, "own-starter.mjs"), "utf8"), OWN_STARTER_SOURCE);
+});
+
+test("LW3: a command whose purpose the plugin does not know starts nothing, in built-in mode or outside it, and holds no session", async (t) => {
+  // Paseo can add purposes ("Later releases can add values"): one the plugin has not checked is refused, never let
+  // through without a box or a session.
+  for (const env of [{}, { PATH: "/nonexistent" }]) {
+    const { h, logs } = builtIn(t, { env });
+    const request = command({ purpose: "later" });
+    await assert.rejects(
+      h.runHook("command.run.before", { request: structuredClone(request) }),
+      (error: Error) => error.message === UNKNOWN_PURPOSE,
+      label("command.run.before", request),
+    );
+    assert.ok(logs.includes('command.run.before: purpose "later" is not known, nothing starts'), logs.join(" | "));
+  }
+  assert.deepEqual(mock.sessions, [], "no session for a command that never starts");
 });
 
 test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part adds after the vault, and the daemon's TZ", async (t) => {

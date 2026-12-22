@@ -26,15 +26,15 @@ import { until } from "./harness";
 
 const ROOT = join(import.meta.dirname, "..");
 const DEV_SERVER = join(ROOT, "node_modules", "@getpaseo", "server");
-const INSTALLED = "0.21.6";
+const INSTALLED = "0.23.6";
 /** The stand-in registry: what `npm view @getpaseo/cli@<spec> version --json` prints; a missing spec is E404. */
 const REGISTRY: Record<string, unknown> = {
-  latest: "0.22.1",
-  "0.22.1": "0.22.1",
-  "0.21.6": "0.21.6",
-  "0.21.0": "0.21.0",
+  latest: "0.24.1",
+  "0.24.1": "0.24.1",
+  "0.23.6": "0.23.6",
+  "0.23.0": "0.23.0",
   "0.18.0": "0.18.0",
-  "0.22.2-nightly.20261219.1": "0.22.2-nightly.20261219.1",
+  "0.24.2-nightly.20261219.1": "0.24.2-nightly.20261219.1",
 };
 
 const dirs: string[] = [];
@@ -202,15 +202,15 @@ test("updater: install latest installs the exact version into a stage, patches i
   const m = machine();
   const reply = await ask(await updater(m), "install latest");
   assert.equal(reply.code, 0, reply.stderr);
-  assert.match(reply.stdout, /0\.21\.6 -> 0\.22\.1/);
-  assert.equal(version(m), "0.22.1");
+  assert.match(reply.stdout, /0\.23\.6 -> 0\.24\.1/);
+  assert.equal(version(m), "0.24.1");
   const allowed = readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt"), "utf8");
   assert.ok(allowed.split("\n").includes(sha(allocatorOf(m))), "the swapped-in allocator is not the patched one");
   assert.equal(statSync(allocatorOf(m)).mode & 0o022, 0, "group or others may write the new install");
   const [install] = installs(m);
   assert.ok(install);
   assert.ok(
-    install.includes("@getpaseo/cli@0.22.1"),
+    install.includes("@getpaseo/cli@0.24.1"),
     `npm installed ${JSON.stringify(install)}, not the exact version`,
   );
   assert.ok(install.includes("--registry=https://registry.npmjs.org/"));
@@ -237,9 +237,9 @@ test("updater: anything but ls and a version ends with code 1, a sentence, nothi
     ["install lat\\0145st", /only "latest" or a release/],
     ["install latest --prefix /tmp", /takes only "ls" or "install <version>"/],
     ["install @getpaseo/cli@1.0.0", /only "latest" or a release/],
-    ["install 0.22.2-nightly.20261219.1", /is a nightly/],
+    ["install 0.24.2-nightly.20261219.1", /is a nightly/],
     ["install 0.18.0", new RegExp(`older than ${FLOOR.replaceAll(".", "\\.")}`)],
-    ["install 0.21.0", /older than the installed 0\.21\.6, no downgrade/],
+    ["install 0.23.0", /older than the installed 0\.23\.6, no downgrade/],
     ["install 99.0.0", /the registry names no Paseo 99\.0\.0 \(npm error code E404\)/],
     [`install ${"9".repeat(40)}`, /only "latest" or a release/],
     ["install 10000.0.0", /only "latest" or a release/],
@@ -260,7 +260,7 @@ test("updater: anything but ls and a version ends with code 1, a sentence, nothi
 });
 
 test("updater: a registry that names a nightly or no single version for latest is refused, nothing installed", async () => {
-  for (const latest of ["0.22.2-nightly.20261219.1", ["0.22.0", "0.22.1"], "1.0.0-beta.1"]) {
+  for (const latest of ["0.24.2-nightly.20261219.1", ["0.24.0", "0.24.1"], "1.0.0-beta.1"]) {
     const m = machine({ registry: { latest } });
     const reply = await ask(await updater(m), "install latest");
     assert.equal(reply.code, 1, JSON.stringify(latest));
@@ -273,13 +273,13 @@ test("updater: a registry that names a nightly or no single version for latest i
 test("updater: a nightly is taken only when the unit allows nightlies, and still no downgrade", async () => {
   const m = machine();
   const socket = await updater(m, { allowNightly: true });
-  const reply = await ask(socket, "install 0.22.2-nightly.20261219.1");
+  const reply = await ask(socket, "install 0.24.2-nightly.20261219.1");
   assert.equal(reply.code, 0, reply.stderr);
-  assert.equal(version(m), "0.22.2-nightly.20261219.1");
-  const back = await ask(socket, "install 0.22.1");
+  assert.equal(version(m), "0.24.2-nightly.20261219.1");
+  const back = await ask(socket, "install 0.24.1");
   assert.equal(back.code, 1);
-  assert.match(back.stderr, /older than the installed 0\.22\.2-nightly\.20261219\.1, no downgrade/);
-  assert.equal(version(m), "0.22.2-nightly.20261219.1");
+  assert.match(back.stderr, /older than the installed 0\.24\.2-nightly\.20261219\.1, no downgrade/);
+  assert.equal(version(m), "0.24.2-nightly.20261219.1");
 });
 
 test("updater: a patched allocator not on the allowlist is refused in one sentence, the install unchanged, no stage left", async () => {
@@ -289,7 +289,7 @@ test("updater: a patched allocator not on the allowlist is refused in one senten
   assert.equal(reply.code, 1);
   assert.match(
     reply.stderr,
-    /^Box mode: the patched port allocator of Paseo 0\.22\.1 \([0-9a-f]{12}\) is not on box mode's allowlist; nothing was changed\.\n$/,
+    /^Box mode: the patched port allocator of Paseo 0\.24\.1 \([0-9a-f]{12}\) is not on box mode's allowlist; nothing was changed\.\n$/,
   );
   assert.equal(version(m), INSTALLED);
   assert.deepEqual(stages(m), []);
@@ -299,7 +299,7 @@ test("updater: a version the patch does not fit is refused, the install unchange
   const m = machine({ misfit: true });
   const reply = await ask(await updater(m), "install latest");
   assert.equal(reply.code, 1);
-  assert.match(reply.stderr, /the box-mode patch does not fit Paseo 0\.22\.1/);
+  assert.match(reply.stderr, /the box-mode patch does not fit Paseo 0\.24\.1/);
   assert.equal(version(m), INSTALLED);
   assert.deepEqual(stages(m), []);
 });
@@ -316,7 +316,7 @@ test("updater: a second request while an install runs is refused; the first comp
   }
   const reply = await first;
   assert.equal(reply.code, 0, reply.stderr);
-  assert.equal(version(m), "0.22.1");
+  assert.equal(version(m), "0.24.1");
   assert.equal(installs(m).length, 1);
 });
 

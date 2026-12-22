@@ -38,6 +38,16 @@ export const WRAP_CONFLICT_REASON: LogText = logLine`another plugin starts agent
 /** What Paseo hears for such a start. */
 export const WRAP_CONFLICT: LogText = logLine`Agentbox: ${WRAP_CONFLICT_REASON}`;
 
+/**
+ * The purposes of `command.run.before` the plugin knows: a `paseo.json` worktree setup or teardown command, and the port
+ * script of `worktree.servicePorts` (Paseo runs it as `[...wrap, command, ...args]`, without a shell). Each gets the
+ * same box and session. Paseo may add purposes; a command with one not listed here starts nothing (`UNKNOWN_PURPOSE`).
+ */
+const COMMAND_PURPOSES: ReadonlySet<string> = new Set(["setup", "teardown", "port"]);
+
+/** What Paseo hears for a command whose purpose the plugin does not know. */
+export const UNKNOWN_PURPOSE: LogText = logLine`Agentbox: this kind of command is not known to the plugin, so it does not start. Update the plugin.`;
+
 /** The three launch hooks, each a kind of start. */
 export type LaunchHook = "agent.open.before" | "terminal.create.before" | "command.run.before";
 
@@ -166,7 +176,10 @@ export class Launches {
     }
   }
 
-  /** A terminal (also one without a command: the daemon's shell) or a worktree's setup or teardown command. */
+  /**
+   * A terminal (also one without a command: the daemon's shell), a worktree's setup or teardown command, or a service's
+   * port script.
+   */
   private async startShell(
     hook: "terminal.create.before" | "command.run.before",
     request: LaunchRequest<"terminal.create.before" | "command.run.before">,
@@ -176,6 +189,16 @@ export class Launches {
   ): Promise<PluginHookResult<"terminal.create.before" | "command.run.before">> {
     // Every hook hands Paseo's handle to the accounts, so agents that wait across a restart can go on.
     this.options.claude.seen(paseo);
+    if (hook === "command.run.before") {
+      // A string: the plugin's Paseo types may not list every purpose Paseo sends.
+      const purpose: string = (request as LaunchRequest<"command.run.before">).purpose;
+      if (!COMMAND_PURPOSES.has(purpose)) {
+        this.options.log(
+          logLine`${outside(hook)}: purpose ${outside(JSON.stringify(purpose))} is not known, nothing starts`,
+        );
+        throw new RpcError(UNKNOWN_PURPOSE);
+      }
+    }
     const wrap = await this.wrapOf(hook, deadline, limit, paseo, request);
     const granted = await this.grant(paseo, request.workspaceId, request.env, limit, wrap?.inBox);
     if (!granted) return wrap ? { ...request, wrap: wrap(request.env) } : undefined;
