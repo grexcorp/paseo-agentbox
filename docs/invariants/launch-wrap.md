@@ -82,7 +82,9 @@ be made), in it or a folder below it.
 A start of a project whose box name is taken by a box made for (or being created for) another folder (its record
 compared as *Create Box* compares it, links resolved, B29; a kept home without a readable record counts as
 another's), from a folder
-outside the project's folder and that worktrees folder (also with a box that mounts none), with a folder name that
+outside the project's folder and that worktrees folder (also with a box that mounts none), in a worktree whose
+working folder Claude names as another box's project folder or whose history link points into another box's home
+(B29: Paseo would read, and on a rewind write, that box's chats as this start's), with a folder name that
 is no box name or is `none`, while another job runs on the missing box, or with an account name the
 account name rule refuses, starts nothing: the hook throws one of the fixed sentences of `BUILT_IN_REFUSED` and no
 session is made.
@@ -112,7 +114,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode
   neither" (`test/launch-wrap.test.ts`)
 - "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
-  folder of the same name has" (`test/box-ownership.test.ts`)
+  folder of the same name has", "B29: a start in a worktree whose chat history name another box's project has starts
+  nothing, and that box's history link stays; the other order refuses Create Box" (`test/box-ownership.test.ts`)
 
 ### LW4
 

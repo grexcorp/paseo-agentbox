@@ -523,6 +523,14 @@ export class BuiltInBoxes {
   }
 
   /**
+   * Whether the history name Claude gives the working folder `folder` of a start in the box `box` is free for it
+   * (`historyFree`): else Paseo would read, and on a rewind write, another box's chats as this start's. Never throws.
+   */
+  historyFreeFor(box: ProjectBox, folder: string): Promise<boolean> {
+    return this.historyFree(box.name, folder);
+  }
+
+  /**
    * Whether the history name Claude gives the folder `folder` is free for the box `name`: no other box's record names
    * a project folder of the same name (`/code/a-b` and `/code/a/b`), and the daemon user's link of that name, when there
    * is one, points into no other box's home. Never throws.

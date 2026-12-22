@@ -52,7 +52,7 @@ export type StartPrepared =
   { ok: true; podman: string; inWorktree: boolean } | { ok: false; refusal: StartRefusal; why: LogText };
 
 /** Why a start in a box cannot go on: the program check refused Podman (`programRefused`), or as the own starter says. */
-export type StartRefusal = "outside" | "programRefused" | "otherBox" | "busy" | "notCreated";
+export type StartRefusal = "outside" | "programRefused" | "otherBox" | "sharedHistory" | "busy" | "notCreated";
 
 /** One start in a box, as `Boxes.prepareStart` checks it. */
 export interface StartInBox {
@@ -148,7 +148,8 @@ export class Boxes {
   /**
    * Everything of a start in a box the boxes check, in this order: the box is this project's (`BuiltInBoxes.ofProject`,
    * the comparison *Create Box* makes too), a working folder outside the project folder lies in the worktrees folder the
-   * box mounts (its record's; while the box is being created, the one its creation mounts), Podman passes the program
+   * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
+   * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
    * check, a missing box gets the creation job of *Create
    * Box* (joined when under way; resolves once its mark is written), a worktree's transcripts are linked, and in box
    * mode Paseo's attachment folders are as the box mounts them. `hook`
@@ -172,6 +173,13 @@ export class Boxes {
           ok: false,
           refusal: "outside",
           why: logLine`${outside(start.cwd)} lies outside ${outside(folder)} and its worktrees folder`,
+        };
+      // Claude's name for the worktree another box's project has, or its link into another box's home (B29).
+      if (!(await this.builtIn.historyFreeFor(own, workdir)))
+        return {
+          ok: false,
+          refusal: "sharedHistory",
+          why: logLine`another box's project has the chat history name of ${outside(start.cwd)}`,
         };
     }
     const pathValue = daemonEnv.PATH;

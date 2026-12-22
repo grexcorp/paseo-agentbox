@@ -11,13 +11,14 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import fc from "fast-check";
 import { BOX_IMAGE } from "../server/box-image";
 import { Boxes } from "../server/boxes";
 import { transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
+import { worktreesHash } from "../server/paseo-worktrees";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { profileOf } from "./harness";
 import { propertyOptions } from "./property";
@@ -85,21 +86,21 @@ function world() {
     return jobs.find((j) => j.name === request.name)?.state;
   };
   /** A start in the project folder of `p`, as the own starter asks for it; then whatever it set going has ended. */
-  const start = async (p: Project) => {
+  const start = async (p: Project, workdir = folder(p)) => {
     const at = folder(p);
     const prepared = await boxes.prepareStart("test", {
       box: p.box,
       folder: at,
       projectId: p.id,
-      cwd: at,
-      workdir: at,
+      cwd: workdir,
+      workdir,
       projects: list,
     });
     await boxes.settled();
     return prepared;
   };
   const historyLink = (p: Project) => join(home, ".claude", "projects", transcriptsSlug(folder(p)));
-  return { root, act, start, folder, boxHome, record, recordFile, historyLink, logs };
+  return { root, home, paseoHome, projects, act, start, folder, boxHome, record, recordFile, historyLink, logs };
 }
 
 test("B29: a start takes the box whose record names its project folder through a link, and refuses a box another project folder of the same name has", async () => {
@@ -122,6 +123,38 @@ test("B29: a start takes the box whose record names its project folder through a
   const keptHome = await w.start(xw);
   assert.deepEqual(keptHome.ok ? null : keptHome.refusal, "otherBox");
   assert.equal(existsSync(w.recordFile("web")), false);
+});
+
+test("B29: a start in a worktree whose chat history name another box's project has starts nothing, and that box's history link stays; the other order refuses Create Box", async () => {
+  for (const worktreeFirst of [false, true]) {
+    const label = `worktree first ${worktreeFirst}`;
+    const w = world();
+    const [xw] = PROJECTS;
+    assert.equal(await w.act({ action: "new", name: xw.box, project: xw.id }), "done", label);
+    const hash = worktreesHash(w.folder(xw));
+    const worktree = join(w.paseoHome, "worktrees", hash, "feature");
+    mkdirSync(worktree, { recursive: true });
+    // A project folder Claude names as that worktree: `<root>/paseo-worktrees/<hash>-feature`.
+    const other = join(w.root, "paseo-worktrees", `${hash}-feature`);
+    mkdirSync(other, { recursive: true });
+    w.projects.push({ id: "prj_other", rootPath: other });
+    assert.equal(transcriptsSlug(other), transcriptsSlug(worktree), label);
+    const link = join(w.home, ".claude", "projects", transcriptsSlug(worktree));
+    if (worktreeFirst) {
+      assert.equal((await w.start(xw, worktree)).ok, true, label);
+      assert.ok(readlinkSync(link).startsWith(`${w.boxHome(xw.box)}/`), label);
+      assert.equal(await w.act({ action: "new", name: basename(other), project: "prj_other" }), "failed", label);
+      assert.ok(readlinkSync(link).startsWith(`${w.boxHome(xw.box)}/`), label);
+      continue;
+    }
+    assert.equal(await w.act({ action: "new", name: basename(other), project: "prj_other" }), "done", label);
+    const target = readlinkSync(link);
+    assert.ok(target.startsWith(`${w.boxHome(basename(other))}/`), label);
+    // Paseo would read (and on a rewind write) the other box's chats as this worktree's: the start is refused.
+    const prepared = await w.start(xw, worktree);
+    assert.deepEqual(prepared.ok ? null : prepared.refusal, "sharedHistory", label);
+    assert.equal(readlinkSync(link), target, label);
+  }
 });
 
 const step = fc.oneof(

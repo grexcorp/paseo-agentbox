@@ -12,7 +12,7 @@ a type no other code makes, only for the project folder the record names (links 
 The start (`Boxes.prepareStart`) and *Create Box* take the box's state only through it; the port and a worktree's
 history link take a `ProjectBox`.
 A history link is made only where `historyFree` finds no other box's project of that chat history name and no link
-into another box's home; *Create Box* refuses such a folder.
+into another box's home; *Create Box* refuses such a folder, and the start refuses such a worktree.
 
 **Covered by:**
 
