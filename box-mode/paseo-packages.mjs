@@ -6,9 +6,11 @@
 //   package <folder>  a package, its real folder: every file and folder in it but its node_modules folders' content
 //   modules <folder>  a node_modules folder (or a scope folder in one) node looks in for a name, before or where it
 //                     finds it: no one but root or the host user may add a package there
+//   closed <folder>   a folder where node looks for a node_modules folder that is missing, before it finds a name or
+//                     where it never does: no one but root or the host user may add one there, sticky or not
 //   above <folder>    a folder above a package or above a node_modules folder named here, up to /
 // A folder the walk through a package checks already (the package's own, not below its node_modules folders) is not
-// named as modules or above, nor is a node_modules folder named as above.
+// named as modules, closed or above, nor is a node_modules or closed folder named as above.
 // Exits 1 with one line on stderr when a path holds a line break or a package folder cannot be read.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -23,6 +25,7 @@ if (roots.length === 0) fail("usage: paseo-packages.mjs <package folder>...");
 
 const packages = new Set();
 const modules = new Set();
+const closed = new Set();
 const above = new Set();
 
 /** Adds every folder above `path` up to / to `above`. */
@@ -80,7 +83,11 @@ while (queue.length > 0) {
   for (const name of namesOf(folder)) {
     // The node_modules folders node looks in for `name`, nearest first, as it does: up to the first that holds it.
     for (const folderOfModules of modulesFolders(folder)) {
-      if (!existsSync(folderOfModules)) continue;
+      if (!existsSync(folderOfModules)) {
+        closed.add(dirname(folderOfModules));
+        addAbove(folderOfModules);
+        continue;
+      }
       modules.add(folderOfModules);
       addAbove(folderOfModules);
       if (name.startsWith("@")) {
@@ -114,7 +121,10 @@ const inPackage = (path) =>
 const lines = [
   ...[...packages].map((path) => `package ${path}`),
   ...[...modules].filter((path) => !inPackage(path)).map((path) => `modules ${path}`),
-  ...[...above].filter((path) => !inPackage(path) && !modules.has(path)).map((path) => `above ${path}`),
+  ...[...closed].filter((path) => !inPackage(path)).map((path) => `closed ${path}`),
+  ...[...above]
+    .filter((path) => !inPackage(path) && !modules.has(path) && !closed.has(path))
+    .map((path) => `above ${path}`),
 ];
 if (lines.some((line) => line.includes("\n"))) fail("paseo-packages.mjs: a path holds a line break");
 process.stdout.write(lines.map((line) => `${line}\n`).join(""));

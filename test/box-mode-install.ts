@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -35,14 +35,29 @@ const SERVER_PACKAGES = ["esbuild", "zod", "@getpaseo/plugin"].map((name) => {
   assert.ok(folder !== undefined, `the devDependency's @getpaseo/server finds no ${name}`);
   return { name, at: realpathSync(folder) };
 });
+/**
+ * The folder the installs of the tests lie in: no sticky folder (as the system's temp folder) above them, as box mode
+ * refuses a Paseo where someone else could add a node_modules folder node looks in (BM14). In CI the runner's temp
+ * folder, else one in the test user's ~/.cache.
+ */
+const INSTALLS = process.env.RUNNER_TEMP || join(homedir(), ".cache", "paseo-agentbox-tests");
+/**
+ * A new folder for a test's install, its name starting with `prefix`, in INSTALLS; removed when the test process ends,
+ * also after a red test, with the rights of a folder in it the test closed given back first.
+ */
+export function installDir(prefix: string): string {
+  mkdirSync(INSTALLS, { recursive: true, mode: 0o700 });
+  const dir = mkdtempSync(join(INSTALLS, prefix));
+  process.on("exit", () => {
+    spawnSync("chmod", ["-R", "u+rwx", dir]);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
 let checkedCopies: string | undefined;
 /** The copy of the package at `at` the installs of this process link to, made at the first call. */
 function checkedCopy(name: string, at: string): string {
-  if (checkedCopies === undefined) {
-    const made = mkdtempSync(join(tmpdir(), "paseo-install-"));
-    process.on("exit", () => rmSync(made, { recursive: true, force: true }));
-    checkedCopies = made;
-  }
+  checkedCopies ??= installDir("paseo-install-");
   const copy = join(checkedCopies, name);
   if (!existsSync(copy)) cpSync(at, copy, { recursive: true });
   return copy;
@@ -100,18 +115,31 @@ export function serverFiles(server: string, patched: boolean): void {
   }
 }
 
-/** A stand-in package `name` at `folder`: its package.json with `dependencies` and one module at `file`. */
-function standInPackage(folder: string, name: string, file: string, dependencies: Record<string, string> = {}): void {
+/**
+ * A stand-in package `name` at `folder`: its package.json with `dependencies` and `optionalDependencies`, and one module
+ * at `file`.
+ */
+function standInPackage(
+  folder: string,
+  name: string,
+  file: string,
+  dependencies: Record<string, string> = {},
+  optionalDependencies: Record<string, string> = {},
+): void {
   mkdirSync(dirname(join(folder, file)), { recursive: true });
-  writeFileSync(join(folder, "package.json"), JSON.stringify({ name, type: "module", dependencies }));
+  writeFileSync(
+    join(folder, "package.json"),
+    JSON.stringify({ name, type: "module", dependencies, optionalDependencies }),
+  );
   writeFileSync(join(folder, file), "export {};\n");
 }
 
 /**
  * A Paseo install under `dir` as npm -g lays it out (lib/node_modules/@getpaseo/{cli,server}), its server holding the
  * files the patch changes, patched unless `patched` is false. The CLI names the server as its dependency and holds a
- * chunk; the server names @getpaseo/plugin and @getpaseo/protocol, a stand-in beside it that holds a package of its own
- * in its node_modules folder (semver). Returns the `paseo` program.
+ * chunk, and an optional package installed nowhere (bufferutil, as ws names it), which node looks for in every
+ * node_modules folder up to /; the server names @getpaseo/plugin and @getpaseo/protocol, a stand-in beside it that
+ * holds a package of its own in its node_modules folder (semver). Returns the `paseo` program.
  */
 export function paseoInstall(dir: string, patched = true): string {
   const scope = join(dir, "lib", "node_modules", "@getpaseo");
@@ -119,7 +147,13 @@ export function paseoInstall(dir: string, patched = true): string {
   const protocol = join(scope, "protocol");
   standInPackage(protocol, "@getpaseo/protocol", "dist/terminal-input-mode.js", { semver: "*" });
   standInPackage(join(protocol, "node_modules", "semver"), "semver", "index.js");
-  standInPackage(join(scope, "cli"), "@getpaseo/cli", "dist/chunks/index.js", { "@getpaseo/server": "*" });
+  standInPackage(
+    join(scope, "cli"),
+    "@getpaseo/cli",
+    "dist/chunks/index.js",
+    { "@getpaseo/server": "*" },
+    { bufferutil: "*" },
+  );
   const paseo = join(scope, "cli", "bin", "paseo");
   mkdirSync(dirname(paseo), { recursive: true });
   writeFileSync(paseo, "#!/bin/sh\nexit 1\n");

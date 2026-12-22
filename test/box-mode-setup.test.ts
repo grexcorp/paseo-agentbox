@@ -27,7 +27,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { defaultDataDir } from "../server/data-dir";
 import { NEUTRAL_START_FILE, neutralStartFiles, OWN_STARTER_FILE } from "../server/own-starter";
-import { PATCHED_FILES, paseoInstall } from "./box-mode-install";
+import { installDir, PATCHED_FILES, paseoInstall } from "./box-mode-install";
 
 const ROOT = join(import.meta.dirname, "..");
 const SETUP = join(ROOT, "box-mode", "setup.sh");
@@ -54,7 +54,7 @@ function executable(path: string, text: string): void {
 
 /** A stand-in host with a Paseo install of the user's (not patched), its daemon run by OLD_UNIT. */
 function machine(): Machine {
-  const dir = mkdtempSync(join(tmpdir(), "pn06-setup-"));
+  const dir = installDir("pn06-setup-");
   const user = join(dir, "user");
   const standIns = join(dir, "stand-ins");
   const sys = join(dir, "sys");

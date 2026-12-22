@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { paseoInstall, serverFiles } from "./box-mode-install";
+import { installDir, paseoInstall, serverFiles } from "./box-mode-install";
 
 const ROOT = join(import.meta.dirname, "..");
 const STARTER = join(ROOT, "box-mode", "paseo-daemon.sh");
@@ -77,7 +77,7 @@ function start(
   more: (dir: string) => string[] = () => [],
 ): { status: number | null; stderr: string; podmanCalled: boolean } {
   assert.ok(existsSync(STARTER), `the starter ${STARTER} is missing`);
-  const dir = mkdtempSync(join(tmpdir(), "pn01-starter-"));
+  const dir = installDir("pn01-starter-");
   const bin = join(dir, "bin");
   const sys = join(dir, "sys");
   mkdirSync(bin);
@@ -339,7 +339,7 @@ test("starter: a good update socket passes its checks and the daemon's start goe
 
 test("starter: a CONTAINER_HOST of the unit does not reach podman unshare, which runs only locally", () => {
   assert.ok(existsSync(STARTER), `the starter ${STARTER} is missing`);
-  const dir = mkdtempSync(join(tmpdir(), "pn03-starter-"));
+  const dir = installDir("pn03-starter-");
   const bin = join(dir, "bin");
   const sys = join(dir, "sys");
   mkdirSync(bin);
@@ -499,6 +499,21 @@ test("starter: a sticky node_modules folder above Paseo's packages others may wr
   assert.equal(r.podmanCalled, false);
 });
 
+test("starter: a sticky folder others may write where node looks for a missing node_modules folder refuses the start, as others could add one there, nothing started", () => {
+  // The CLI names bufferutil, installed nowhere: node looks for it in a node_modules folder in each folder up to /.
+  const r = start(GOOD, A_SOCKET, (dir) => {
+    const paseo = paseoInstall(dir);
+    chmodSync(dir, 0o1777);
+    return paseo;
+  });
+  assert.equal(r.status, REFUSED);
+  assert.match(
+    r.stderr,
+    /^Box mode: \S+\/pn01-starter-\w+ of the Paseo at \S+ is not root's or the host user's alone to change; nothing was started\.$/m,
+  );
+  assert.equal(r.podmanCalled, false);
+});
+
 test("starter: a link in Paseo's server or plugin package refuses the start, wherever it leads, nothing started", () => {
   for (const at of ["server/dist/server/utils/extra.js", "server/node_modules/@getpaseo/plugin/dist/extra.js"]) {
     const r = start(GOOD, A_SOCKET, (dir) => {
@@ -573,7 +588,7 @@ function startWithEnv(
   here = join(ROOT, "box-mode"),
   more: (dir: string) => string[] = () => [],
 ): { status: number | null; stderr: string; podmanArgs: string[] | null } {
-  const dir = mkdtempSync(join(tmpdir(), "pn07-starter-"));
+  const dir = installDir("pn07-starter-");
   const bin = join(dir, "bin");
   const sys = join(dir, "sys");
   mkdirSync(bin);
@@ -694,7 +709,7 @@ test("starter: --box-homes, one of its data roots, reaches the daemon's half in 
 });
 
 test("starter: without --box-homes it refuses the start with its sentence, nothing started", () => {
-  const dir = mkdtempSync(join(tmpdir(), "b109-starter-"));
+  const dir = installDir("b109-starter-");
   const bin = join(dir, "bin");
   const sys = join(dir, "sys");
   mkdirSync(bin);

@@ -49,7 +49,8 @@ STAT
 # where node finds it, with no list by hand. Every file and folder in each package (a package one holds in a
 # node_modules folder is not walked, each counts as its own; the node_modules folder itself is) is root's or the host
 # user's and closed to group and others (no sticky exception inside: others could add a module there), and so is each
-# node_modules folder node looks in for a name; every folder above them up to / is as alone_to_change wants it. Nothing
+# node_modules folder node looks in for a name, and each folder where node looks for one that is missing (others could
+# add it there); every folder above them up to / is as alone_to_change wants it. Nothing
 # in a package but files and folders: a link is refused wherever it leads. Returns 0 when so; else 1, with paseo_held
 # the first path found and paseo_held_why one of `open` (someone else may change it), `kind` (no file or folder),
 # `unread` (find could not read all of the package paseo_held, or paseo-packages.mjs could not list the packages from
@@ -99,8 +100,9 @@ EOF
   while IFS= read -r held_line; do
     paseo_held=${held_line#* }
     case $held_line in
-      "modules "*)
-        # A folder node looks in for a package: no link, and no one else may add a package there, sticky or not.
+      "modules "* | "closed "*)
+        # A folder node looks in for a package, or for a node_modules folder: no link, and no one else may add a package
+        # or a node_modules folder there, sticky or not.
         { [ -d "$paseo_held" ] && [ ! -L "$paseo_held" ]; } || {
           paseo_held_why=kind
           return 1
