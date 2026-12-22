@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { DEFAULT_PREVIEW_BASE, type PreviewBase, previewBase } from "../shared/preview-base";
 import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_ROOTS_VAR } from "../shared/setup-checklist";
-import { mountable } from "./boxes";
+import { mountable } from "./podman-boxes";
 
 /*
  * The host profile: what the daemon's environment says about box mode and the built-in boxes' settings, read once at

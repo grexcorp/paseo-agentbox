@@ -46,6 +46,11 @@ const EXCEPTIONS: readonly { file: string; target: string; why: string }[] = [
     target: "server/box-command.ts",
     why: "box mode's setup runs host programs (the setup script) through the runner, no box",
   },
+  {
+    file: "server/host-profile.ts",
+    target: "server/podman-boxes.ts",
+    why: "the boxes read the host profile, so through the interface the two would import each other in a circle; it takes only the pure path check `mountable`",
+  },
 ];
 
 /** The files where the string "podman" is the setup checklist's line about Podman, not the program. */

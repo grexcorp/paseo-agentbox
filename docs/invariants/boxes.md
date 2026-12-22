@@ -922,7 +922,9 @@ translation `server/podman-boxes.ts`, and the seams of the list, the jobs, the s
 host's own files, the agent rules, the attachment folders and the seccomp profile) import the runner and the seams;
 every other shipped file imports only the interface. Fixed exceptions, each with its reason in the test, keep the
 runner for the host's own programs: `server/setup-facts.ts` (`podman info`, with its argv and reader from Podman's
-translation) and `server/box-mode-setup.ts` (the setup's host programs). Outside the translation no shipped code names
+translation) and `server/box-mode-setup.ts` (the setup's host programs); `server/host-profile.ts` takes the pure path
+check `mountable` from the translation, as the boxes read the host profile and an import of the interface would close a
+circle. Outside the translation no shipped code names
 the program `podman` (a type's or the setup line's `"podman"` is no program), makes an argv that begins with `ps`,
 `ls`, `stop`, `start`, `rm` or `build`, or, in the module and its exceptions, parses a program's output as JSON. The
 struck words of the old protocol (`BoxCommandArgv`, `BOX_LIST_ARGV`, `readNamedList`, `NamedList`, `parseBoxList`,
