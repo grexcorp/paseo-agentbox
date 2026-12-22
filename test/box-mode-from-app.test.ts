@@ -17,6 +17,7 @@ import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
   unitRunsDaemon,
   daemonUnit,
+  netGuardCovers,
   PLUGIN_ID,
   setupPlan,
   setprivVersion,
@@ -86,6 +87,18 @@ test("the setup unit's state: running while active or on its way, failed until r
   assert.equal(setupUnitState("failed\n"), "failed");
   assert.equal(setupUnitState("inactive\n"), null);
   assert.equal(setupUnitState(""), null);
+});
+
+test("B105: the guard's rules cover the host user only when every rule names the uid the namespace maps its 0 to", () => {
+  const map = "         0       1000          1\n         1     100000      65536\n";
+  const rule = (uid: number) => `meta skuid ${uid} ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject`;
+  assert.equal(netGuardCovers(`${rule(1000)}\n${rule(1000)}\n`, map), true);
+  assert.equal(netGuardCovers(`${rule(1001)}\n`, map), false);
+  assert.equal(netGuardCovers(`${rule(1000)}\n${rule(1001)}\n`, map), false);
+  assert.equal(netGuardCovers("", map), false);
+  assert.equal(netGuardCovers(`${rule(1000)}\n`, ""), false);
+  // Outside a user namespace (the whole range mapped): no host user to name.
+  assert.equal(netGuardCovers(`${rule(0)}\n`, "         0          0 4294967295\n"), false);
 });
 
 test("setpriv's version from its output", () => {
@@ -346,6 +359,10 @@ function readyHost(): Host {
   };
 }
 
+/** The ruleset net-guard.sh writes, for `uid`. */
+const GUARD_RULES = (uid: number) =>
+  `table inet paseo_box_net_guard {\n  chain output {\n    meta skuid ${uid} ct state new fib daddr type local ip daddr != 127.0.0.0/8 reject\n    meta skuid ${uid} ct state new fib daddr type local ip6 daddr != ::1 reject\n  }\n}\n`;
+
 function start(t: TestContext, host: Host, kernel: KernelFacts = KERNEL_READY, settings: Record<string, unknown> = {}) {
   const h = createHarness({ infisicalUrl: mock.url, ...settings });
   h.daemonConfig.value = { tools: { enabled: false }, plugins: { [PLUGIN_ID]: { path: host.plugin } } };
@@ -360,6 +377,13 @@ function start(t: TestContext, host: Host, kernel: KernelFacts = KERNEL_READY, s
     claudeProbe: async () => ({ status: 200, headers: {} }),
     boxModeKernel: async () => kernel,
     daemonCgroup: async () => V2,
+    // The guard's rules for uid 1000 unless the test writes its own; the daemon's namespace maps its 0 to uid 1000.
+    netGuardFiles: async () => ({
+      rules: existsSync(join(host.run, "net-guard.nft"))
+        ? readFileSync(join(host.run, "net-guard.nft"), "utf8")
+        : GUARD_RULES(1000),
+      uidMap: "         0       1000          1\n         1     100000      65536\n",
+    }),
   });
   t.after(() => stopOnManualClock(stop, advance));
   return { h, logs };
@@ -534,6 +558,16 @@ test("B105: in box mode without its network guard the line is red and names it, 
   );
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
   assert.equal(started(host), null);
+});
+
+test("B105: in box mode with the guard's unit active but its rule for another user than the one whose namespace the daemon runs in, the line is red", async (t) => {
+  const host = readyHost();
+  host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
+  host.env[BOX_HOMES_VAR] = "/srv/box-homes";
+  writeFileSync(join(host.run, "net-guard-state"), "active\n");
+  writeFileSync(join(host.run, "net-guard.nft"), GUARD_RULES(1001));
+  const { h } = start(t, host);
+  assert.equal((await boxModeLine(h))?.reason, "boxModeNoNetGuard");
 });
 
 test("B105: in box mode, when systemd does not say whether the network guard runs, the line is red, never green", async (t) => {

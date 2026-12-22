@@ -8,8 +8,9 @@
 // when it maps no address of its own): pasta relays a box's connection from the host's network, so only box mode's
 // network guard on the host (box-mode/net-guard.sh, loaded with sudo in CI's job before the tests) closes them. Then the
 // box tries the daemon's Unix sockets, named and abstract, and the Podman socket. The box's own network still reaches
-// the outside (Infisical, Git and the providers go that way), and the host user's own `paseo` still reaches the daemon
-// under the guard. Fails, never skips, without Podman or without the guard. Not part of `npm test`:
+// the outside (Infisical, Git and the providers go that way), the host user's own `paseo` still reaches the daemon under
+// the guard, and the daemon (with Paseo's relay in it) runs as another uid than the one the guard matches. Fails, never
+// skips, without Podman or without the guard. Not part of `npm test`:
 // `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -200,6 +201,12 @@ test("BM36 box mode: a built-in box reaches none of the daemon's listeners, TCP 
   const boxNet = inBox(["readlink", "/proc/self/ns/net"]);
   assert.equal(boxNet.status, 0, boxNet.stderr);
   assert.notEqual(boxNet.stdout.trim(), ownNet, "the box shares the daemon's network namespace");
+
+  // The daemon, and with it Paseo's relay, runs as the boxes' uid, not as the host user's, whose uid the guard matches.
+  for (const pid of pids) {
+    const uid = /^Uid:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1];
+    assert.ok(uid !== undefined && Number(uid) !== process.getuid?.(), `daemon ${pid} runs as the host user`);
+  }
 
   // The box sees no process of the daemon (its own PID namespace).
   const ps = inBox(["sh", "-c", "cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '"]);

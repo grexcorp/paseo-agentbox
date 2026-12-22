@@ -493,7 +493,9 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   of the host where something listens (the daemon on `0.0.0.0`, also an address of an interface that is down) unless
   the host stops it. In box mode, its network guard (`box-mode/net-guard.sh`, run once with sudo,
   [Setup](setup.md#box-mode-the-network-guard)) drops every new connection of the host user's processes, pasta among
-  them, to an address of the host other than loopback, also for boxes made before it. A built-in box adds pasta's
+  them, to an address of the host other than loopback, also for boxes made before it (but not their way to the host's
+  loopback, where an older Podman maps their gateway: [Setup](setup.md#box-mode-the-network-guard) says to make them
+  anew). A built-in box adds pasta's
   `--map-guest-addr none` and `--map-host-loopback none` (`BOX_NETWORK` in `server/podman-boxes.ts`), so no address in
   the box is mapped to the host's loopback or to `host.containers.internal`'s 169.254.1.2 (invariant BM36). The test
   tries, from a built-in box under the guard and with the daemon listening on `0.0.0.0`, loopback, `localhost`,

@@ -858,13 +858,15 @@ sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>
 ```
 
 `<you>` is the user box mode's setup ran as, who runs box mode's Podman. `on` writes the rule to
-`/etc/paseo-box/net-guard.nft` and the system unit `paseo-box-net-guard.service`, which loads it now, at every boot,
-and again after `nftables.service` loads its own ruleset (which may flush every table). The rule drops every new
+`/etc/paseo-box/net-guard.nft` and the system unit `paseo-box-net-guard.service`, which loads it now and at every boot
+before any user's services start; a drop-in for `nftables.service` loads it again after each start and reload of
+`nftables.service`, whose own ruleset may flush every table. The rule drops every new
 connection a process of that user opens to an address of the host other than loopback (`fib daddr type local`, IPv4
 and IPv6). Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
-(as root also whether the table is loaded), and `off` removes the unit, the rule and the file: the way back. Box mode's
-setup names the command at its end while the guard is off, and the line *Box mode* of the
-[setup checklist](#setup-checklist) is red until it runs; it closes no start.
+(as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
+back. Box mode's setup names the command at its end while the guard is off, and the line *Box mode* of the
+[setup checklist](#setup-checklist) is red until it runs, and while its rule names another user than the one whose
+namespace the daemon runs in; it closes no start.
 
 **What it costs.** The rule matches your user's processes, not pasta alone: a match by cgroup would be resolved when
 the rule loads, and the cgroup of your Podman service is made anew at each of its starts, so the rule would stop
@@ -873,8 +875,16 @@ host's own LAN or tailnet address fails, `localhost` and `127.0.0.1` work. The d
 not matched; your `paseo` reaches it over loopback while the daemon listens there or on `0.0.0.0` (box mode's tests
 run under the rule in CI; a daemon on a tailnet address alone is out of its reach), and the relay goes to an address
 outside. Other machines reach the host as before: the rule matches only connections that start on the
-host.
+host. Boxes lose every service of this host that listens outside loopback, also one they should reach, such as a Git
+server, Infisical, a proxy or a DNS resolver on this host's own LAN or tailnet address: run such a service on another
+machine. A name server in the host's `/etc/resolv.conf` on loopback (such as systemd-resolved's `127.0.0.53`) still
+answers the boxes.
+
+Boxes made before Agentbox mapped no address to the host keep their old network until they are made anew. The guard
+covers their way to the host's other addresses, but not loopback: where Podman's pasta maps a box's gateway to the
+host's loopback (older Podman releases, or `--map-gw` in `containers.conf`), such a box still reaches a daemon on
+`127.0.0.1`. Delete those boxes on the *Boxes* tab; the next start makes them anew.
 
 It needs `nft` (the package `nftables`) and systemd. The daemon cannot read nftables rules (that takes
-`CAP_NET_ADMIN`), so the checklist trusts the unit's state: after `nft flush ruleset` by hand, run
-`sudo systemctl restart paseo-box-net-guard.service`.
+`CAP_NET_ADMIN`), so the checklist trusts the unit's state and the uid in the rule's file: after `nft flush ruleset`
+by hand, run `sudo systemctl restart paseo-box-net-guard.service`.

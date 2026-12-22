@@ -16,9 +16,10 @@
 # Matched by the host user's uid, not by pasta alone: a cgroup match is resolved when the rule loads, and the cgroup of
 # the host user's Podman service is made anew at each of its starts, so the rule would stop matching unseen.
 #
-# on writes the ruleset to RULES (root's, mode 644) and the system unit UNIT, which loads it at boot, again after
-# nftables.service loads its own (which may flush every table) and now. Run again, it loads the same ruleset again.
-# off stops and removes the unit, the table and the file. check says in one sentence whether the guard is on: the unit
+# on writes the ruleset to RULES (root's, mode 644; the setup checklist reads which uid it names) and the system unit
+# UNIT, which loads it at boot before any user's services, and now; a drop-in for nftables.service loads it again
+# after each start and reload of nftables.service, whose own ruleset may flush every table. Run again, it loads the
+# same ruleset again. off stops and removes the unit, the drop-in, the table and the file. check says in one sentence whether the guard is on: the unit
 # active and, as root, the table loaded. Every refusal prints one sentence on stderr and exits 78.
 main() {
   set -eu
@@ -29,6 +30,7 @@ main() {
   table=paseo_box_net_guard
   rules=/etc/paseo-box/net-guard.nft
   unit_file=/etc/systemd/system/$unit
+  drop_in=/etc/systemd/system/nftables.service.d/$name.conf
 
   command=${1:-}
   [ $# -gt 0 ] && shift
@@ -86,15 +88,17 @@ table inet $table {
 # Box mode's network guard, written by net-guard.sh (docs/setup.md, "Box mode: the network guard").
 [Unit]
 Description=Paseo box mode: network guard (boxes reach no address of the host)
+# Loaded before any user's manager (user@.service starts after systemd-user-sessions.service), so no lingering
+# user's box starts first; stopped with nftables.service, whose stop flushes the ruleset.
 After=nftables.service
+Before=systemd-user-sessions.service
 PartOf=nftables.service
-ReloadPropagatedFrom=nftables.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=$nft -f $rules
-ExecReload=$nft -f $rules
+ExecReload=-$nft -f $rules
 ExecStop=-$nft delete table inet $table
 
 [Install]
@@ -102,6 +106,17 @@ WantedBy=multi-user.target
 UNIT
   chmod 644 "$unit_file.new"
   mv -f "$unit_file.new" "$unit_file"
+  # A start or reload of nftables.service may flush every table while this unit stays active: load the rule after it.
+  mkdir -p "$(dirname "$drop_in")"
+  cat > "$drop_in.new" << DROPIN
+# Box mode's network guard, written by net-guard.sh: its rule again after nftables.service loads its own. A failure
+# (the leading -) never fails nftables.service; the setup checklist reads the guard unit.
+[Service]
+ExecStartPost=-$nft -f $rules
+ExecReload=-$nft -f $rules
+DROPIN
+  chmod 644 "$drop_in.new"
+  mv -f "$drop_in.new" "$drop_in"
   systemctl daemon-reload
   systemctl enable --quiet "$unit"
   systemctl restart "$unit"
@@ -110,13 +125,14 @@ UNIT
 
 off() {
   as_root
-  nft_path
-  if [ -f "$unit_file" ]; then
+  nft=$(command -v nft) || nft=
+  if [ -f "$unit_file" ] || [ -f "$drop_in" ]; then
     systemctl disable --now --quiet "$unit" || true
-    rm -f "$unit_file"
+    rm -f "$unit_file" "$drop_in"
+    rmdir "$(dirname "$drop_in")" 2> /dev/null || true
     systemctl daemon-reload
   fi
-  "$nft" delete table inet "$table" 2> /dev/null || true
+  [ -z "$nft" ] || "$nft" delete table inet "$table" 2> /dev/null || true
   rm -f "$rules"
   rmdir "$(dirname "$rules")" 2> /dev/null || true
   echo "Box mode network guard: off; boxes reach the host's addresses again."

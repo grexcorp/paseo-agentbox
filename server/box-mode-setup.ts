@@ -148,6 +148,21 @@ export function setupUnitState(activeState: string): SetupUnitState {
   return ["active", "activating", "deactivating", "reloading", "refreshing"].includes(state) ? "running" : null;
 }
 
+/** Where box mode's network guard keeps its rules (`box-mode/net-guard.sh`), readable by every user. */
+export const NET_GUARD_RULES = "/etc/paseo-box/net-guard.nft";
+
+/**
+ * Whether the guard's rules (`NET_GUARD_RULES`' text) match the host user, who runs box mode's Podman and so pasta:
+ * the uid the daemon's user namespace maps its 0 to (`/proc/self/uid_map`'s text). Every `meta skuid` must name it,
+ * and there must be one; outside a user namespace (0 mapped to 0) no host user is known. Pure.
+ */
+export function netGuardCovers(rules: string, uidMap: string): boolean {
+  const hostUid = /^\s*0\s+(\d+)\s+\d+\s*$/m.exec(uidMap)?.[1];
+  if (hostUid === undefined || hostUid === "0") return false;
+  const uids = [...rules.matchAll(/\bmeta skuid (\d+)\b/g)].map((m) => m[1]);
+  return uids.length > 0 && uids.every((uid) => uid === hostUid);
+}
+
 /** `setpriv --version`'s version number, or null. Pure. */
 export function setprivVersion(output: string): string | null {
   return /^setpriv from util-linux (\d+\.\d+(?:\.\d+)?)/m.exec(output)?.[1] ?? null;
@@ -164,6 +179,8 @@ export interface BoxModeSetupOptions {
   kernel?: () => Promise<KernelFacts>;
   /** `/proc/self/cgroup`'s text; read by default. */
   cgroup?: () => Promise<string>;
+  /** The network guard's rules (`NET_GUARD_RULES`) and `/proc/self/uid_map`'s text; read by default. */
+  netGuardFiles?: () => Promise<{ rules: string; uidMap: string }>;
 }
 
 /** The line's facts and the button's one action; never throws. */
@@ -262,14 +279,24 @@ export class BoxModeSetup {
   }
 
   /**
-   * Whether box mode's network guard runs (`box-mode/net-guard.sh`): its system unit active, from systemd, which any
-   * user may ask; null when systemctl failed. The daemon cannot read the nftables rule itself (that takes
-   * CAP_NET_ADMIN), so the unit stands for it; the unit loads the rule again after nftables.service loads its own.
+   * Whether box mode's network guard runs for the host user (`box-mode/net-guard.sh`): its system unit active, from
+   * systemd, which any user may ask, and its rules for the uid the daemon's namespace maps its 0 to (`netGuardCovers`);
+   * null when systemctl failed. The daemon cannot read the loaded nftables rules (that takes CAP_NET_ADMIN), so the
+   * unit and its file stand for them; the unit loads them again whenever nftables.service loads its own.
    */
   private async netGuard(): Promise<boolean | null> {
     const argv = ["show", NET_GUARD_UNIT, "--property=ActiveState", "--value"];
     const run = await this.options.command.runHost("systemctl", argv, SYSTEMD_ENV, SHORT_RUN);
-    return run.ok && run.code === 0 ? run.stdout.trim() === "active" : null;
+    if (!run.ok || run.code !== 0) return null;
+    if (run.stdout.trim() !== "active") return false;
+    const read =
+      this.options.netGuardFiles ??
+      (async () => ({
+        rules: await readFile(NET_GUARD_RULES, "utf8"),
+        uidMap: await readFile("/proc/self/uid_map", "utf8"),
+      }));
+    const files = await read().catch(() => null);
+    return files !== null && netGuardCovers(files.rules, files.uidMap);
   }
 
   private async unitState(): Promise<SetupUnitState> {

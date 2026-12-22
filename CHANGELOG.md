@@ -15,8 +15,10 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   with `sudo box-mode/net-guard.sh on --user <you>`; the setup checklist's line *Box mode* is red until it runs, and
   the setup names the command. The rule matches your user's processes, so your own programs reach the host only over
   loopback (docs/setup.md, "Box mode: the network guard"). Built-in boxes also run with pasta mapping no address to the
-  host, which needs a pasta release after 9 April 2025. Boxes made before keep their old network until recreated; the
-  guard covers them too (invariant BM36).
+  host, which needs a pasta release after 9 April 2025. Boxes made before keep their old network until made anew: the
+  guard covers their way to the host's other addresses, not to its loopback where an older Podman maps their gateway,
+  so delete them once (invariant BM36). Boxes no longer reach a service that listens on this host's own LAN or tailnet
+  address either.
 - Box mode runs only Claude and Codex: its setup turns every other provider off in Paseo's config, the box mode
   daemon does not start while another is on or Claude or Codex lacks the guard, and the setup checklist closes every
   start while Paseo lists another provider as on. Before, Paseo asked copilot, opencode, pi and the providers of its

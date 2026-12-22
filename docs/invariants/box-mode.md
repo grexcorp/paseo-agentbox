@@ -630,8 +630,9 @@ and its sentence says that the setup turns every other provider off. While
 it offers the button, the line names the unit it passes as `--old-unit`, and the button's dialog names that unit as
 the one the setup stops and turns off; the report does not. The line itself only reads; a missing kernel feature makes it red, a missing value
 yellow, each naming it, and neither closes a start. In box mode it is green only while box mode's network guard runs
-(its system unit `paseo-box-net-guard.service` active, asked with `systemctl show`); without it, or when systemd does
-not say, it is red and closes nothing (B105, docs/setup.md "Box mode: the network guard").
+(its system unit `paseo-box-net-guard.service` active, asked with `systemctl show`, and its rules naming the uid the
+daemon's namespace maps its 0 to); without it, with a rule for another user, or when systemd does not say, it is red
+and closes nothing (B105, docs/setup.md "Box mode: the network guard").
 
 **Test:**
 
@@ -640,7 +641,9 @@ not say, it is red and closes nothing (B105, docs/setup.md "Box mode: the networ
   nothing", "seam 1: a kernel feature missing: the line is red and names it, and the button starts nothing", "seam 1:
   in box mode with its network guard on the line is green, and the button starts nothing", "B105: in box mode without
   its network guard the line is red and names it, and asks systemd for the guard's unit", "B105: in box mode, when
-  systemd does not say whether the network guard runs, the line is red, never green", "seam 1: while the setup runs the line says so and
+  systemd does not say whether the network guard runs, the line is red, never green", "B105: in box mode with the
+  guard's unit active but its rule for another user than the one whose namespace the daemon runs in, the line is red",
+  "B105: the guard's rules cover the host user only when every rule names the uid the namespace maps its 0 to", "seam 1: while the setup runs the line says so and
   offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
   cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", "the daemon's unit
   runs it only when its main process is the daemon or above it through the daemon's own program alone", "seam 1: the
@@ -823,7 +826,10 @@ about, and refuses without root.
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
   on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
   `test/built-in-boxes.test.ts`
-- "B105: net-guard.sh names the unit the setup checklist asks systemd about", "B105: net-guard.sh on and off refuse
-  without root, with one sentence and 78, and a wrong call says how to call it" in `test/net-guard.test.ts`
+- "B105: net-guard.sh names the unit the setup checklist asks systemd about, and the rules file it reads", "B105:
+  net-guard.sh on and off refuse without root, with one sentence and 78, and a wrong call says how to call it" in
+  `test/net-guard.test.ts`
+- "B105 box mode with the plugin: the setup checklist's box mode line is green with the network guard on, read by the
+  real daemon from systemd and the guard's rules" in `test/box-mode/plugin.test.ts`
 - "B105: setup on ends with the one root step left, the network guard, while its unit is not active" in
   `test/box-mode-setup.test.ts`
