@@ -307,7 +307,7 @@ export const BOX_TEXTS = {
       confirm: "Set Up Box Mode",
       /** Why the request did not start the setup, by its fixed reason. */
       refusals: {
-        notOffered: "Box mode can't be set up right now. Refresh the setup checklist to see why.",
+        unavailable: "Box mode can't be set up right now. Refresh the setup checklist to see why.",
         failed: "The setup couldn't start. The daemon log says why.",
         error: TRY_AGAIN,
       },

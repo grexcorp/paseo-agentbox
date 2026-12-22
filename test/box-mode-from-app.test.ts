@@ -490,7 +490,7 @@ test("seam 1: a variable the setup needs is missing: the line names it, and the 
     reason: "boxModeNoRoots",
     closes: false,
   });
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
@@ -504,7 +504,7 @@ test("B106: a file variable box mode cannot mount, or a refused preview base: th
     host.env[variable] = value;
     const { h } = start(t, host);
     assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "yellow", reason, closes: false, variable });
-    assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+    assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
     assert.equal(started(host), null);
   }
 });
@@ -513,7 +513,7 @@ test("seam 1: a kernel feature missing: the line is red and names it, and the bu
   const host = readyHost();
   const { h } = start(t, host, { ...KERNEL_READY, landlock: false });
   assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "red", reason: "boxModeLandlock", closes: false });
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
@@ -524,7 +524,7 @@ test("seam 1: in box mode with its network guard on the line is green, and the b
   guardOn(host);
   const { h } = start(t, host);
   assert.deepEqual(await boxModeLine(h), { check: "boxMode", light: "green", reason: "boxModeOn", closes: false });
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
@@ -535,7 +535,7 @@ test("seam 1: in box mode with the box homes as the only data root (no git roots
   guardOn(host);
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeOn");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
 });
 
 test("B105: in box mode without its network guard the line is red, names it and closes starts: no guard folder, or no rules", async (t) => {
@@ -551,7 +551,7 @@ test("B105: in box mode without its network guard the line is red, names it and 
   guardOn(host);
   rmSync(join(host.run, "net-guard.nft"));
   assert.deepEqual(await boxModeLine(h), red, "the unit's folder without rules");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
@@ -586,7 +586,7 @@ test("seam 1: a unit in the daemon's cgroup whose main process is not the daemon
   writeFileSync(join(host.run, "main-pid"), "999999999\n");
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeNoUnit");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 });
 
@@ -595,7 +595,7 @@ test("seam 1: while the setup runs the line says so and offers nothing; after it
   const { h } = start(t, host);
   writeFileSync(join(host.run, "unit-state"), "active\n");
   assert.equal((await boxModeLine(h))?.reason, "boxModeSettingUp");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   assert.equal(started(host), null);
 
   writeFileSync(join(host.run, "unit-state"), "failed\n");
@@ -621,5 +621,20 @@ test("seam 1: Paseo's config naming no plugin folder with the setup: the line sa
   host.plugin = join(host.plugin, "missing");
   const { h } = start(t, host);
   assert.equal((await boxModeLine(h))?.reason, "boxModeNoPlugin");
-  assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
+  assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
+});
+
+test("B111: a data root or box homes' folder a box cannot mount is missing as such, never in the plan", () => {
+  for (const roots of ["/srv/a,b", "/srv/../x", "/srv/a:/"]) {
+    assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_ROOTS_VAR]: roots } })), {
+      ok: false,
+      missing: "roots",
+    });
+  }
+  for (const boxHomes of ["/srv/a,b", "/srv/../x", "/"]) {
+    assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_BOX_HOMES_VAR]: boxHomes } })), {
+      ok: false,
+      missing: "boxHomes",
+    });
+  }
 });

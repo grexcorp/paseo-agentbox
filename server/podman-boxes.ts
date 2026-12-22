@@ -43,7 +43,7 @@ export async function podmanOnPath(pathValue: string | undefined): Promise<boole
   return false;
 }
 
-/** `podmanOnPath`, answered at once; only where no wait is possible (the launch hooks' answer at the stop). */
+/** `podmanOnPath`, answered at once: built-in mode at each start of the launch hooks (`server/launches.ts`), no wait. */
 export function podmanOnPathNow(pathValue: string | undefined): boolean {
   for (const candidate of podmanCandidates(pathValue)) {
     try {

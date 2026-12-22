@@ -270,15 +270,15 @@ test("B11: rm of none is always refused, and data with any action but rm", () =>
 });
 
 test("B11: examples", () => {
-  const argv = (input: unknown) => {
+  const plan = (input: unknown) => {
     const out = boxActionPlan(input);
     return out.ok ? [out.action, out.name, out.data] : null;
   };
-  assert.deepEqual(argv({ action: "new", name: "web-shop" }), ["new", "web-shop", false]);
-  assert.deepEqual(argv({ action: "renew", name: "research-notes", data: false }), ["renew", "research-notes", false]);
-  assert.deepEqual(argv({ action: "rm", name: "web-shop" }), ["rm", "web-shop", false]);
-  assert.deepEqual(argv({ action: "rm", name: "web-shop", data: true }), ["rm", "web-shop", true]);
-  assert.deepEqual(argv({ action: "stop", name: NO_BOX }), ["stop", NO_BOX, false]);
+  assert.deepEqual(plan({ action: "new", name: "web-shop" }), ["new", "web-shop", false]);
+  assert.deepEqual(plan({ action: "renew", name: "research-notes", data: false }), ["renew", "research-notes", false]);
+  assert.deepEqual(plan({ action: "rm", name: "web-shop" }), ["rm", "web-shop", false]);
+  assert.deepEqual(plan({ action: "rm", name: "web-shop", data: true }), ["rm", "web-shop", true]);
+  assert.deepEqual(plan({ action: "stop", name: NO_BOX }), ["stop", NO_BOX, false]);
   for (const refused of [
     { action: "rm", name: "none" },
     { action: "rm", name: "none", data: true },
@@ -297,9 +297,9 @@ test("B11: examples", () => {
     "rm web-shop",
     ["rm", "web-shop"],
   ]) {
-    assert.equal(argv(refused), null, JSON.stringify(refused));
+    assert.equal(plan(refused), null, JSON.stringify(refused));
   }
-  // Nothing is read through the prototype: an inherited data never adds --data.
+  // Nothing is read through the prototype: an inherited data never sets the plan's data.
   const inherited = (fields: object, proto: object) => Object.assign(Object.create(proto), fields) as object;
   for (const input of [
     inherited({ action: "rm", name: "web-shop" }, { data: true }),
@@ -307,12 +307,12 @@ test("B11: examples", () => {
     inherited({ name: "web-shop" }, { action: "rm" }),
     JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}'),
   ]) {
-    assert.ok(argv(input)?.[2] !== true, JSON.stringify(input));
+    assert.ok(plan(input)?.[2] !== true, JSON.stringify(input));
   }
   // An own key named __proto__ is a key beyond the three, too.
-  assert.equal(argv(JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}')), null);
+  assert.equal(plan(JSON.parse('{"action":"rm","name":"web-shop","__proto__":{"data":true}}')), null);
   // A plain object without a prototype is taken like any plain object.
-  assert.deepEqual(argv(Object.assign(Object.create(null), { action: "stop", name: "web-shop" })), [
+  assert.deepEqual(plan(Object.assign(Object.create(null), { action: "stop", name: "web-shop" })), [
     "stop",
     "web-shop",
     false,
@@ -329,7 +329,7 @@ test("B11: examples", () => {
     new Proxy({ action: "rm", name: "web-shop" }, { getPrototypeOf: fail }),
     new Proxy({ action: "rm", name: "web-shop" }, { ownKeys: fail }),
   ]) {
-    assert.equal(argv(input), null);
+    assert.equal(plan(input), null);
   }
 });
 

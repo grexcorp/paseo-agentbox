@@ -515,7 +515,7 @@ export interface OwnStarterOptions {
   node?: string;
 }
 
-/** Prepares the own starter's wrap of a start in built-in mode (`LaunchWrap`, server/launch-wrap.ts). */
+/** Prepares the own starter's wrap of a start in built-in mode (`Launches`, server/launches.ts). */
 export class OwnStarter {
   constructor(private readonly options: OwnStarterOptions) {}
 

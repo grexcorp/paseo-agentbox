@@ -257,7 +257,7 @@ export const setupRpc = defineRpc({
 export type SetupResult = z.output<typeof setupRpc.output>;
 
 /** Why *Set Up Box Mode…* did not start the setup: the line does not offer it now, or `systemd-run` failed. */
-export const BOX_MODE_SETUP_REFUSALS = ["notOffered", "failed"] as const;
+export const BOX_MODE_SETUP_REFUSALS = ["unavailable", "failed"] as const;
 export type BoxModeSetupRefusal = (typeof BOX_MODE_SETUP_REFUSALS)[number];
 
 /**

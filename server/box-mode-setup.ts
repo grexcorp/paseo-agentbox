@@ -3,7 +3,7 @@ import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
-import type { HostProfile, NamedPath } from "./host-profile";
+import { boxHomesRefusal, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { mountable } from "./boxes";
 import { checkProgram } from "./program-check";
@@ -110,9 +110,10 @@ export function setupPlan(
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
   const roots = (setup.roots ?? "").split(":").filter((root) => root !== "");
-  if (roots.length === 0 || !roots.every((root) => isAbsolute(root))) return { ok: false, missing: "roots" };
-  const boxHomes = absolute(setup.boxHomes);
-  if (boxHomes === null) return { ok: false, missing: "boxHomes" };
+  // A root or box homes' folder a box cannot mount is missing as such: setup.sh would refuse it only later.
+  if (roots.length === 0 || !roots.every((root) => mountable(root))) return { ok: false, missing: "roots" };
+  const boxHomes = setup.boxHomes;
+  if (boxHomes === null || !mountable(boxHomes)) return { ok: false, missing: "boxHomes" };
   // A value the daemon names but box mode does not take stops the setup instead of being left out: box mode would run
   // without the admin's file or base, and nothing would say so any more.
   if (preview.refused) return { ok: false, missing: "previewBase", variable: preview.variable };
@@ -211,7 +212,7 @@ export class BoxModeSetup {
   /** Box mode's facts while it is on (refused or not, with its network guard), null off; for each start too. */
   async onFacts(): Promise<Extract<BoxModeFacts, { on: true }> | null> {
     if (!this.on) return null;
-    return { on: true, refused: this.options.profile.kind === "refused", netGuard: await this.netGuard() };
+    return { on: true, refused: boxHomesRefusal(this.options.profile), netGuard: await this.netGuard() };
   }
 
   /** The line's facts with the setup's plan, both from one read. */
@@ -235,7 +236,7 @@ export class BoxModeSetup {
    */
   async start(paseo: PaseoCalls, offered: (facts: BoxModeFacts) => boolean): Promise<BoxModeSetupRefusal | null> {
     const { facts, plan } = await this.read(paseo);
-    if (!offered(facts) || plan === null || !plan.ok) return "notOffered";
+    if (!offered(facts) || plan === null || !plan.ok) return "unavailable";
     const { command, log } = this.options;
     if (!facts.on && facts.unit === "failed") {
       await command.runHost("systemctl", ["--user", "reset-failed", BOX_MODE_SETUP_UNIT], SYSTEMD_ENV, SHORT_RUN);

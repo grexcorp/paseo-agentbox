@@ -189,6 +189,12 @@ export function boxHomesOf(profile: HostProfile): string | null {
   return profile.kind === "boxMode" ? profile.boxHomes : null;
 }
 
+/** Why the plugin refuses box mode: no box homes' folder, or one it cannot use; null when it does not refuse. Pure. */
+export function boxHomesRefusal(profile: HostProfile): "noBoxHomes" | "badBoxHomes" | null {
+  if (profile.kind !== "refused") return null;
+  return profile.reason === NO_BOX_HOMES ? "noBoxHomes" : "badBoxHomes";
+}
+
 /** The data roots in box mode, else none. Pure. */
 export function dataRootsOf(profile: HostProfile): readonly string[] {
   return profile.kind === "boxMode" ? profile.dataRoots : [];

@@ -5,7 +5,7 @@ Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/bin/g
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`,
 `box-mode/paseo-box-daemon.service`, `box-mode/paseo-box-podman.socket`, `box-mode/paseo-box-podman.service`,
-`server/box-mode-setup.ts`, `server/host-profile.ts`
+`server/box-mode-setup.ts`, `server/setup-checklist.ts`, `server/host-profile.ts`
 
 In box mode the plugin's starter runs the Paseo daemon as the box's uid inside the user's rootless user namespace,
 with each data root (projects, worktrees) mounted again on itself with `nosymfollow` and `noexec`
@@ -621,7 +621,8 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
 
 The setup checklist's line *Box mode* offers *Set Up Box Mode…* only outside box mode, with every kernel feature box
 mode needs and every value its setup needs there, and the daemon starts the setup only while the line offers it, by the
-same rule read anew. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
+same rule read anew (`SetupChecklist.setUpBoxMode` in `server/setup-checklist.ts` applies it). A data root or box homes'
+folder a box cannot mount (`mountable`) counts as missing. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
 `systemd-run --user` in the fixed unit `agentbox-box-mode-setup.service`; every argument comes from the daemon's
 environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
 unit's main process is the daemon, or above it with only the daemon's own program between them), never from the
@@ -648,8 +649,8 @@ start reads (B105, docs/setup.md "Box mode: the network guard").
   offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
   cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", "the daemon's unit
   runs it only when its main process is the daemon or above it through the daemon's own program alone", "seam 1: the
-  button passes --provider claude and --provider codex, none of Paseo's other providers" in
-  `test/box-mode-from-app.test.ts`
+  button passes --provider claude and --provider codex, none of Paseo's other providers", "B111: a data root or box
+  homes' folder a box cannot mount is missing as such, never in the plan" in `test/box-mode-from-app.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
   yellow, names its variable, and offers no button", "B105: box mode without its network guard is red, unknown is red
   too, and neither offers the button" in `test/setup-checklist.test.ts`
@@ -778,7 +779,7 @@ host user's copies, or box mode it refuses; each with the boxes' settings (previ
 box mode's setup from the app takes). Box mode is its starter's data roots or box homes' folder in the environment; a
 box homes' folder that is missing, no path a box can mount, or one of, in or above the other data roots makes it box
 mode the plugin refuses: it logs one sentence, writes no neutral start file, the setup checklist's box mode line is
-red with its sentence, and every start in a built-in box, every creation of one and every read of the own files and
+red and names the profile's reason (two sentences: no box homes' folder, or one it cannot use), and every start in a built-in box, every creation of one and every read of the own files and
 the rules per box refuses; Podman still gets the socket, so the boxes there can be listed, stopped and deleted. Box mode's starter refuses to start without `--box-homes` (exit 78, one sentence,
 nothing started).
 
@@ -791,6 +792,8 @@ nothing started).
   needs a socket folder other than /", "BM34: each setting of the boxes, set or not, reads the same in the profile of
   host", "BM34: a preview base the plugin's rule does not take is named and refused, and the default stands" in
   `test/host-profile.test.ts`
+- "box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again" in
+  `test/setup-checklist.test.ts` (the line's two sentences, `noBoxHomes` and `badBoxHomes`)
 - "BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file,
   starts nothing in a box and shows its line red" in `test/launch-wrap.test.ts`
 - "starter: without --box-homes it refuses the start with its sentence, nothing started" in

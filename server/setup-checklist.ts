@@ -1,3 +1,4 @@
+import type { BoxModeSetupRefusal } from "../shared/rpc";
 import {
   ADMIN_GROUPS,
   BOX_MODE_OFFERED,
@@ -7,22 +8,43 @@ import {
   LEAST_SETPRIV,
   SETUP_VARIABLE,
   SETUP_CHECKS,
+  SETUP_NOT_COMPLETE,
+  setupCloses,
   type SetupLight,
   type SetupLine,
   type SetupReason,
 } from "../shared/setup-checklist";
+import { BoxModeSetup, type BoxModeSetupOptions } from "./box-mode-setup";
+import type { Deadline } from "./deadline";
+import type { Lifetime } from "./lifetime";
+import { failure, logLine, outside, type LogText } from "./log-text";
+import { SetupReader, type SetupReaderOptions } from "./setup-facts";
+import { VaultUnavailableError } from "./sessions";
+import { RpcError, type PaseoCalls } from "./stop";
 
 /*
- * The setup checklist's judge (S5, "Setup checklist"): each check a small pure function from facts read on the host to
- * a light and one fixed sentence; `setupLines` puts them together and says which red closes every
- * start. Reading the facts is not done here: these functions only judge, so a test gives them any facts.
+ * The setup checklist (S5, "Setup checklist"): the one module that reads, judges and caches the host's setup, with
+ * three ways in: `lines` for the tab, `gate` for each start of the launch hooks (`server/launches.ts`), and
+ * `setUpBoxMode` for the box mode line's button, which applies the line's own offer rule. The readers
+ * (`server/setup-facts.ts`, `server/box-mode-setup.ts`) and the judges below sit behind it; no other server module
+ * imports them (lint rule `invariant/setup-readers`, invariant LW6).
  *
- * Which red closes: "Paseo can wrap", Podman and the image always; Infisical and the proxy only
- * with "block on failure" (the existing setting, no second rule), and only where it refuses a start (a failed read of
- * Infisical; a proxy URL missing while Infisical is set up); Paseo's agent tools whenever a provider is behind a
- * wrap. Admin group and Git identity are yellow at most and never close; box mode never closes either (its red says
+ * Each judge is a small pure function from facts read on the host to a light and one fixed sentence; `setupLines` puts
+ * them together and says which red closes every start. Which red closes: "Paseo can wrap", Podman and the image
+ * always; Infisical and the proxy only with "block on failure" (the existing setting, no second rule), and only where
+ * it refuses a start (a failed read of Infisical; a proxy URL missing while Infisical is set up); Paseo's agent tools
+ * whenever a provider is behind a wrap. Admin group and Git identity are yellow at most and never close; box mode
+ * closes only while it runs without its network guard (or its state could not be read), else never (off, its red says
  * which kernel feature the setup would refuse without).
  */
+
+/**
+ * How long a start waits, within its hook's budget, while a provider that would close it is still loading in Paseo's
+ * snapshot (Paseo has not looked for its program yet, as right after the daemon starts); how often it reads again
+ * meanwhile. Still loading after that, the start is refused.
+ */
+export const PROVIDERS_LOADING_MS = 5_000;
+export const PROVIDERS_POLL_MS = 250;
 
 /**
  * One provider of Paseo's snapshot: its ID, whether it is on (enabled and its program there, so Paseo may start it),
@@ -70,12 +92,18 @@ export type BoxModeMissing =
 export type SetupUnitState = "running" | "failed" | null;
 
 /**
- * Box mode: on (`refused` when the plugin refuses it for its box homes' folder, `server/host-profile.ts`), with whether
- * its network guard runs (null when its state could not be read), or off with the kernel, what the setup lacks, and the
+ * Why the plugin refuses box mode for its box homes' folder (`server/host-profile.ts`): none named, or one it cannot
+ * use.
+ */
+export type BoxHomesRefusal = "noBoxHomes" | "badBoxHomes";
+
+/**
+ * Box mode: on (`refused` with why when the plugin refuses it for its box homes' folder, else null), with whether its
+ * network guard runs (null when its state could not be read), or off with the kernel, what the setup lacks, and the
  * state of its unit.
  */
 export type BoxModeFacts =
-  | { on: true; refused: boolean; netGuard: boolean | null }
+  | { on: true; refused: BoxHomesRefusal | null; netGuard: boolean | null }
   | {
       on: false;
       kernel: KernelFacts;
@@ -117,7 +145,7 @@ const yellow = (reason: SetupReason): Judged => ({ light: "yellow", reason });
 const red = (reason: SetupReason): Judged => ({ light: "red", reason });
 
 /** Whether a version text such as `4.9.3` or `5.0.0-dev` is at least `least`; false for a text without numbers. */
-export function versionAtLeast(version: string, least: readonly number[]): boolean {
+function versionAtLeast(version: string, least: readonly number[]): boolean {
   const match = /^v?(\d+)\.(\d+)(?:\.(\d+))?/.exec(version.trim());
   if (!match) return false;
   const parts = [Number(match[1]), Number(match[2]), Number(match[3] ?? 0)];
@@ -134,7 +162,7 @@ export function versionAtLeast(version: string, least: readonly number[]): boole
  * Claude and Codex may be on besides (BM33): Paseo asks every other provider without a hook, and box mode's starter
  * refuses while config.json leaves one on.
  */
-export function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: boolean): Judged {
+function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: boolean): Judged {
   if (providers === null) return red("wrapUnknown");
   const on = providers.filter((p) => p.enabled);
   if (inBoxMode && on.some((p) => !BOX_MODE_PROVIDERS.includes(p.id))) return red("wrapOtherProvider");
@@ -142,7 +170,7 @@ export function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: 
 }
 
 /** Podman on the daemon's PATH, rootless, and at least 4.2.0. */
-export function judgePodman(podman: SetupFacts["podman"]): Judged {
+function judgePodman(podman: SetupFacts["podman"]): Judged {
   if (!podman.onPath) return red("podmanMissing");
   if (podman.info === null) return red("podmanUnreadable");
   if (!podman.info.rootless) return red("podmanNotRootless");
@@ -151,21 +179,21 @@ export function judgePodman(podman: SetupFacts["podman"]): Judged {
 }
 
 /** The box image: there, being built, missing but buildable (yellow, with the build button), or neither (red). */
-export function judgeImage(image: SetupFacts["image"]): Judged {
+function judgeImage(image: SetupFacts["image"]): Judged {
   if (image.present === true) return green("imageReady");
   if (image.building) return yellow("imageBuilding");
   return image.buildable ? yellow("imageMissing") : red("imageNotBuildable");
 }
 
 /** The connection to Infisical as the service list last went. */
-export function judgeInfisical(infisical: SetupFacts["infisical"]): Judged {
+function judgeInfisical(infisical: SetupFacts["infisical"]): Judged {
   if (!infisical.configured) return red("infisicalNotSetUp");
   if (infisical.failed) return red("infisicalFailed");
   return infisical.answered ? green("infisicalReady") : yellow("infisicalUnchecked");
 }
 
 /** The Agent Vault proxy as its CA fetch last went. */
-export function judgeProxy(proxy: SetupFacts["proxy"]): Judged {
+function judgeProxy(proxy: SetupFacts["proxy"]): Judged {
   if (!proxy.configured) return red("proxyNotSetUp");
   if (proxy.failed) return red("proxyFailed");
   return proxy.caReady ? green("proxyReady") : yellow("proxyUnchecked");
@@ -176,18 +204,18 @@ export function judgeProxy(proxy: SetupFacts["proxy"]): Judged {
  * (`daemon.tools.enabled: false` turns them off for every provider, docs/limits.md) or each such provider has its own
  * `paseoTools.enabled: false`.
  */
-export function judgeAgentTools(config: AgentToolsConfig | null, providers: readonly ProviderFact[] | null): Judged {
+function judgeAgentTools(config: AgentToolsConfig | null, providers: readonly ProviderFact[] | null): Judged {
   if (config === null || providers === null) return red("agentToolsUnknown");
   if (config.globalOff) return green("agentToolsOff");
   const off = new Set(config.providersOff);
   const on = providers.filter((p) => p.enabled && !off.has(p.id));
   if (on.length === 0) return green("agentToolsOff");
-  // Only providers still loading: Paseo may yet find them not installed, so the start waits for it (`setupGate`).
+  // Only providers still loading: Paseo may yet find them not installed, so the start waits for it (`SetupChecklist.gate`).
   return on.every((p) => p.loading) ? red("agentToolsLoading") : red("agentToolsOn");
 }
 
 /** The daemon user's groups: yellow at most. */
-export function judgeAdminGroup(groups: readonly string[] | null): Judged {
+function judgeAdminGroup(groups: readonly string[] | null): Judged {
   if (groups === null) return yellow("adminGroupUnknown");
   return groups.some((g) => (ADMIN_GROUPS as readonly string[]).includes(g))
     ? yellow("adminGroupMember")
@@ -195,7 +223,7 @@ export function judgeAdminGroup(groups: readonly string[] | null): Judged {
 }
 
 /** The Git identity a built-in box gets: yellow at most. */
-export function judgeGitIdentity(git: SetupFacts["git"]): Judged {
+function judgeGitIdentity(git: SetupFacts["git"]): Judged {
   return git.name === true && git.email === true ? green("gitIdentityReady") : yellow("gitIdentityMissing");
 }
 
@@ -220,9 +248,11 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
  * it; else yellow, naming the first value the setup lacks, or the last setup's failure, or that it can be set up here.
  * Its red closes every start only for the network guard (`startLines`).
  */
-export function judgeBoxMode(boxMode: BoxModeFacts): Judged {
+function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (boxMode.on) {
-    if (boxMode.refused) return red("boxModeRefused");
+    if (boxMode.refused !== null) {
+      return red(boxMode.refused === "noBoxHomes" ? "boxModeRefusedNoBoxHomes" : "boxModeRefusedBadBoxHomes");
+    }
     if (boxMode.netGuard === null) return red("boxModeNetGuardUnknown");
     return boxMode.netGuard ? green("boxModeOn") : red("boxModeNoNetGuard");
   }
@@ -238,7 +268,7 @@ export function judgeBoxMode(boxMode: BoxModeFacts): Judged {
 }
 
 /** Whether the box mode line offers its button: the one rule of the tab and of the button's request. */
-export function boxModeOffered(boxMode: BoxModeFacts): boolean {
+function boxModeOffered(boxMode: BoxModeFacts): boolean {
   return BOX_MODE_OFFERED.includes(judgeBoxMode(boxMode).reason);
 }
 
@@ -258,7 +288,7 @@ function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean)
 }
 
 /** The host's Podman and image lines; the image counts as buildable only while Podman is green. */
-export function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
+function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
   const podman = judgePodman(facts.podman);
   const image = judgeImage({ ...facts.image, buildable: facts.image.buildable && podman.light === "green" });
   return [setupLine("podman", podman, true), setupLine("image", image, true)];
@@ -269,7 +299,7 @@ export function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLin
  * image, Paseo's agent tools. Infisical and the proxy are not
  * among them: they close starts through the existing "block on failure" at each start, no second rule.
  */
-export function startLines(facts: StartFacts): SetupLine[] {
+function startLines(facts: StartFacts): SetupLine[] {
   const lines = [
     setupLine("wrap", judgeWrap(facts.providers, facts.inBoxMode), true),
     ...hostLines(facts),
@@ -289,7 +319,7 @@ export function startLines(facts: StartFacts): SetupLine[] {
  * failed, or the proxy URL is missing while Infisical is set up. Not set up at all, or a CA not fetched, starts go on
  * without a session or without the CA.
  */
-export function setupLines(facts: SetupFacts): SetupLine[] {
+function setupLines(facts: SetupFacts): SetupLine[] {
   const lines = startLines(facts);
   const infisical = judgeInfisical(facts.infisical);
   const proxy = judgeProxy(facts.proxy);
@@ -313,4 +343,107 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
     ...(stops === null ? {} : { daemonUnit: stops }),
   });
   return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
+}
+
+/** What the checklist reads its facts with: `server/setup-facts.ts` on the host, a stand-in in tests. */
+export interface SetupFactsReader {
+  /** The facts of the lines that may close every start; `fresh` reads Podman and the image anew. */
+  startFacts(paseo: PaseoCalls, fresh?: boolean): Promise<StartFacts>;
+  /** Every fact of the checklist. */
+  facts(paseo: PaseoCalls): Promise<SetupFacts>;
+}
+
+export interface SetupChecklistParts {
+  reader: SetupFactsReader;
+  /** Box mode's setup, the button's one action. */
+  boxMode: Pick<BoxModeSetup, "start">;
+  /** The gate's waits and their deadlines. */
+  lifetime: Pick<Lifetime, "wait" | "deadline">;
+  log: (line: LogText) => void;
+}
+
+/** What the checklist reads on the host: the readers' options without the parts the checklist itself gives them. */
+export type SetupChecklistHost = Omit<SetupReaderOptions, "inBoxMode" | "boxMode" | "boxModeOn" | "hostCloses"> &
+  Omit<BoxModeSetupOptions, "command"> & {
+    command: SetupReaderOptions["command"] & BoxModeSetupOptions["command"];
+    lifetime: SetupChecklistParts["lifetime"];
+  };
+
+/** The setup checklist: the tab's lines, the gate of each start, and box mode's setup. */
+export class SetupChecklist {
+  /** The checklist on the host: its readers of the host, Paseo and the plugin's state, and box mode's setup. */
+  static onHost(host: SetupChecklistHost): SetupChecklist {
+    const boxMode = new BoxModeSetup(host);
+    const reader = new SetupReader({
+      ...host,
+      inBoxMode: () => boxMode.on,
+      boxMode: (paseo) => boxMode.facts(paseo),
+      boxModeOn: () => boxMode.onFacts(),
+      hostCloses: (facts) => setupCloses(hostLines(facts)),
+    });
+    return new SetupChecklist({ reader, boxMode, lifetime: host.lifetime, log: host.log });
+  }
+
+  constructor(private readonly parts: SetupChecklistParts) {}
+
+  /** The checklist's lines for the tab, every fact read anew. */
+  async lines(paseo: PaseoCalls): Promise<SetupLine[]> {
+    return setupLines(await this.parts.reader.facts(paseo));
+  }
+
+  /**
+   * The gate of one start of `hook`: while a line that closes starts is red (`startLines`), nothing starts and Paseo
+   * hears `SETUP_NOT_COMPLETE`; so too when the lines cannot be read within `deadline`. Infisical and the proxy close
+   * through "block on failure" in the session's grant, not here. While the only reason is a provider still loading in
+   * Paseo's snapshot (`agentToolsLoading`, as right after the daemon starts), it reads again every
+   * `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` of the deadline, then refuses.
+   */
+  async gate(hook: string, deadline: Deadline, paseo: PaseoCalls): Promise<void> {
+    const { lifetime, log, reader } = this.parts;
+    // The lines that close, each as its check and reason (fixed words), so the log says which; the check that failed.
+    let closing: string;
+    try {
+      const read = async () =>
+        startLines(
+          await lifetime.wait(reader.startFacts(paseo), deadline, {
+            reject: () => new VaultUnavailableError(logLine`the setup check did not end in time`),
+          }),
+        );
+      let lines = await read();
+      // Only while a provider still loading is all that closes: with another line closing, the refusal stands.
+      const loading = () => {
+        const closing = lines.filter((line) => line.closes);
+        return closing.length > 0 && closing.every((line) => line.reason === "agentToolsLoading");
+      };
+      if (loading()) {
+        const settle = lifetime.deadline(PROVIDERS_LOADING_MS, deadline.signal(Infinity));
+        try {
+          while (loading() && !settle.passed) {
+            const pause = lifetime.deadline(PROVIDERS_POLL_MS, settle.signal(Infinity));
+            await lifetime.wait(new Promise<never>(() => undefined), pause, { resolve: undefined });
+            pause.release();
+            if (settle.passed) break;
+            lines = await read();
+          }
+        } finally {
+          settle.release();
+        }
+      }
+      if (!setupCloses(lines)) return;
+      closing = lines
+        .filter((line) => line.closes)
+        .map((line) => `${line.check} (${line.reason})`)
+        .join(", ");
+    } catch (error) {
+      log(logLine`${outside(hook)}: the setup check failed: ${failure(error)}`);
+      closing = "the setup check";
+    }
+    log(logLine`${outside(hook)}: setup is not complete, nothing starts: ${outside(closing)}`);
+    throw new RpcError(outside(SETUP_NOT_COMPLETE));
+  }
+
+  /** *Set Up Box Mode…*: starts box mode's setup only while its line offers it, by the line's rule on facts read now. */
+  setUpBoxMode(paseo: PaseoCalls): Promise<BoxModeSetupRefusal | null> {
+    return this.parts.boxMode.start(paseo, boxModeOffered);
+  }
 }

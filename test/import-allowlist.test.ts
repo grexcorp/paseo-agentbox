@@ -1136,7 +1136,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ProjectStatus",
       "ProxyCaStatus",
       "SetupResult",
-      "StarterLine",
       "boxActionRpc",
       "boxImageBuildRpc",
       "boxModeSetupRpc",
