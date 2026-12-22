@@ -250,19 +250,20 @@ export class BuiltInBoxes {
   }
 
   /**
-   * In box mode, whether the box homes' folder may hold the homes: an absolute folder reached without links, and
-   * neither the daemon user's home, Paseo's home, the plugin's data folder or another data root (box mode's starter
-   * names the box homes' folder as a data root of its own, left out of `dataRoots`), nor in or above one.
+   * In box mode, whether the box homes' folder may hold the homes now: a folder reached without links, and neither the
+   * daemon user's home, Paseo's home or the plugin's data folder, nor in or above one. That it is a path a box mounts,
+   * beside the data roots, the host profile has checked once (`server/host-profile.ts`); this checks only what the file
+   * system says at each creation.
    */
   private async boxHomesUsable(): Promise<boolean> {
     const homes = boxHomesOf(this.options.profile);
-    if (homes === null || !mountable(homes)) return false;
+    if (homes === null) return false;
     try {
       if (!(await lstat(homes)).isDirectory() || (await realpath(homes)) !== homes) return false;
     } catch {
       return false;
     }
-    for (const other of [...(await this.ownFolders()), ...dataRootsOf(this.options.profile)]) {
+    for (const other of await this.ownFolders()) {
       if (other === homes || inside(other, homes) || inside(homes, other)) return false;
     }
     return true;
