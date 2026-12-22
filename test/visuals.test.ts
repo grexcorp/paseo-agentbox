@@ -1160,6 +1160,8 @@ test("the map's lines: faint ones faint but there, strong ones in the text colou
     // Faint: still seen on the card, but weaker than the card's own lines.
     assert.ok(ratio(faint, card) >= 1.15, `faint ${faint} on ${card}: ${ratio(faint, card).toFixed(2)}:1`);
     assert.ok(ratio(faint, card) < ratio(cardLineColor(colors, "strong"), card), `faint ${faint} weaker than a line`);
+    // In a light theme darker (T2), as far as the marks below still stand apart from it.
+    if (!darkTheme(colors)) assert.ok(ratio(faint, card) >= 1.6, `faint ${faint}: ${ratio(faint, card).toFixed(2)}:1`);
     // Strong: reads like text on the card, and far from the faint ones beside it.
     assert.ok(ratio(strong, card) >= 4.5, `strong ${strong} on ${card}`);
     assert.ok(
@@ -1636,7 +1638,7 @@ test("T2: in every dark Paseo theme each colour of client/colors.ts is the one i
   for (const colors of dark) {
     assert.equal(mutedTextColor(colors), colors.foregroundMuted);
     assert.equal(themeLineColor(colors), colors.border);
-    assert.equal(dimmedOpacity(colors), 0.6);
+    assert.deepEqual(dimmedOpacity(colors), { words: 0.6, pill: 0.6 });
   }
 });
 
@@ -1675,10 +1677,24 @@ test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or mor
   }
 });
 
-test("T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text and its title at 4.5:1 or more on the page, a card and the raised surface", () => {
+test("T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text, its title and its pill's word at 4.5:1 or more on the page, a card and the raised surface", () => {
+  // `TickRow` in client/connections-sheet.tsx dims its parts, never the whole line with its pill.
+  const row = component("TickRow", "connections-sheet.tsx");
+  assert.deepEqual(row.match(/opacity: [\w.]+/g), [
+    "opacity: dimmed.words",
+    "opacity: dimmed.words",
+    "opacity: dimmed.pill",
+  ]);
   for (const colors of LIGHT_THEMES) {
-    const opacity = dimmedOpacity(colors);
+    const { words: opacity, pill: pillOpacity } = dimmedOpacity(colors);
     assert.ok(opacity > 0 && opacity < 1, `${opacity}`);
+    for (const tone of ["success", "warning", "danger", "muted", "pending", "active"] as const) {
+      const pill = pillColors(tone, colors);
+      const card = colors.surface1;
+      const fill = opaque(pill.fill, card);
+      const contrast = ratio(mix(card, pill.text, pillOpacity), mix(card, fill, pillOpacity));
+      assert.ok(contrast >= 4.5, `${tone} pill at ${pillOpacity}: ${contrast.toFixed(2)}:1`);
+    }
     for (const text of [strongerColors(colors).quietText, mutedTextColor(colors), colors.foreground])
       for (const base of [colors.surface0, colors.surface1, colors.surface2]) {
         const shown = mix(base, text, opacity, colors.surface0);

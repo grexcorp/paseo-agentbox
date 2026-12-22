@@ -349,9 +349,11 @@ const OUTLINE_FLOOR = 2;
 /**
  * What a light theme asks of the plugin's quiet text and lines, so they read clearly on white: quiet text at 7:1 (WCAG
  * AAA) on the page, a card and the raised surface (`surface0` to `surface2`), card lines at 3:1 on a card (WCAG
- * non-text contrast), a button's outline a step more. A dark theme keeps the shares and floors above as they are.
+ * non-text contrast), a button's outline a step more. The map's faint lines go only to 1.6:1: any darker, and a
+ * selected line in an account's colour no longer stands out from the many beside it. A dark theme keeps the shares and
+ * floors above as they are.
  */
-const LIGHT_FLOORS = { quietText: 7, line: 3, outline: 3.5 } as const;
+const LIGHT_FLOORS = { quietText: 7, line: 3, outline: 3.5, faint: 1.6 } as const;
 
 /**
  * The theme's border moved toward the text colour by `share`, or further, a hundredth at a time, until
@@ -427,17 +429,18 @@ export function themeLineColor(colors: Colors): string {
 const DIMMED = 0.6;
 
 /**
- * The opacity of a line drawn dimmed while it is locked: `DIMMED` in a dark theme; in a light one as much more as it
- * takes, a hundredth at a time, for its quiet text to read at `LABEL_FLOOR`:1 on the page, a card and the raised surface.
+ * The opacities of a line drawn dimmed while it is locked: `DIMMED` in a dark theme; in a light one its words as much
+ * more as it takes, a hundredth at a time, for quiet text to read at `LABEL_FLOOR`:1 on the page, a card and the raised
+ * surface, and its pill in full, since a status word reads barely above that floor undimmed.
  */
-export function dimmedOpacity(colors: Colors): number {
+export function dimmedOpacity(colors: Colors): { words: number; pill: number } {
   const quiet = solid(strongerColors(colors).quietText, ground(colors));
-  if (darkTheme(colors) || !quiet) return DIMMED;
+  if (darkTheme(colors) || !quiet) return { words: DIMMED, pill: DIMMED };
   const surfaces = surfacesOf(colors);
   const reads = (opacity: number) => surfaces.every((s) => contrast(mixOf(s, quiet, opacity), s) >= LABEL_FLOOR);
   let opacity = DIMMED;
   while (opacity < 1 && !reads(opacity)) opacity = Math.min(1, Math.round((opacity + 0.01) * 100) / 100);
-  return opacity;
+  return { words: opacity, pill: 1 };
 }
 
 /**
@@ -500,7 +503,7 @@ export function openCardEdge(colors: Colors): string {
 
 /**
  * The lines of the Connections tab's map: faint ones a little off the theme's border, so many of
- * them stay quiet, and strong ones (what belongs to the selection) in the text colour, so they stand
+ * them stay quiet (in a light theme at `LIGHT_FLOORS.faint`), and strong ones (what belongs to the selection) in the text colour, so they stand
  * out in a dark theme too. An account's strong line takes its mark's colour instead.
  */
 export interface LineColors {
@@ -509,7 +512,10 @@ export interface LineColors {
 }
 
 export function mapLineColors(colors: Colors): LineColors {
-  return { faint: mix(colors.border, colors.foreground, 0.06, ground(colors)), strong: colors.foreground };
+  const faint = darkTheme(colors)
+    ? mix(colors.border, colors.foreground, 0.06, ground(colors))
+    : fromBorder(colors, 0.06, LIGHT_FLOORS.faint);
+  return { faint, strong: colors.foreground };
 }
 
 /**

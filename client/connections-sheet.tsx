@@ -582,6 +582,8 @@ function TickRow({
   const scale = grow(theme);
   const quiet = quietTextColor(theme.colors);
   const phone = usePhone();
+  // Dimmed part by part, not as a whole: in a light theme the pill's word reads only at its full strength.
+  const dimmed = locked ? dimmedOpacity(theme.colors) : { words: 1, pill: 1 };
   return (
     <Pressable
       accessibilityRole="checkbox"
@@ -599,7 +601,6 @@ function TickRow({
         paddingVertical: 8,
         ...CORNERS.field,
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-        opacity: locked ? dimmedOpacity(theme.colors) : 1,
       })}
     >
       <View
@@ -608,6 +609,7 @@ function TickRow({
           height: scale.px(18),
           ...CORNERS.chip,
           borderWidth: 1.5,
+          opacity: dimmed.words,
           borderColor: tick.on ? theme.colors.foreground : quiet,
           backgroundColor: tick.on ? theme.colors.foreground : "transparent",
           alignItems: "center",
@@ -616,7 +618,9 @@ function TickRow({
       >
         {tick.on ? <Icon name="Check" size={scale.px(14)} color={theme.colors.surface1} /> : null}
       </View>
-      <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "70%" : scale.px(200), gap: 2 }}>
+      <View
+        style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? "70%" : scale.px(200), gap: 2, opacity: dimmed.words }}
+      >
         <Words theme={theme} size="base" weight="semibold" style={{ color: theme.colors.foreground }}>
           {tick.title}
         </Words>
@@ -626,7 +630,9 @@ function TickRow({
           </Words>
         ) : null}
       </View>
-      <RoutePill pill={tick.pill} align="flex-end" theme={theme} />
+      <View style={{ opacity: dimmed.pill }}>
+        <RoutePill pill={tick.pill} align="flex-end" theme={theme} />
+      </View>
     </Pressable>
   );
 }

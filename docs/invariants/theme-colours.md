@@ -53,8 +53,11 @@ or more on the page, a card and the raised surface; its lines (`line`, a card's 
 unchosen tile's edge, a muted pill's edge) at 3:1 or more on a card; a button's outline more still (`LIGHT_FLOORS`).
 So in a light theme a tab of `paseo` lines draws the plugin's cards in the strong line too, while Paseo's own cards
 beside them stay pale (L7).
+The map's faint lines read at 1.6:1 or more on a card there, not at 3:1: darker, a selected line in an account's colour
+would no longer stand apart from them (2.5:1).
 A line drawn dimmed while it is locked (`dimmedOpacity`) keeps its quiet text and its title at 4.5:1 or more on each
-of the three surfaces in a light theme; in a dark one it stays at the opacity it had.
+of the three surfaces in a light theme, and its pill undimmed, so its word reads at 4.5:1 too; in a dark theme all of
+it stays at the opacity it had.
 No client file but `client/colors.ts` draws text or a line in the theme's `foregroundMuted` or `border`: the views take
 `mutedTextColor`, `quietTextColor`, `themeLineColor` or a building block (the edges block's `chipEdge`), found with the
 type checker as L7's check finds the border.
@@ -72,8 +75,8 @@ type checker as L7's check finds the border.
   contrast", against `test/fixtures/dark-theme-colors.json`
 - "T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or more on the page, a card and the raised
   surface, its lines at 3:1 or more on a card, and a button's outline stands out more than a line"
-- "T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text and its title at 4.5:1 or
-  more on the page, a card and the raised surface"
+- "T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text, its title and its
+  pill's word at 4.5:1 or more on the page, a card and the raised surface"
 - "T2: no client file but client/colors.ts draws text or a line in the theme's muted text or border: the views take
   mutedTextColor, quietTextColor, themeLineColor or a building block", with its patterns checked by "T2: the
   quiet-by-hand check finds the theme's muted text and border on a colour style or prop, and not what client/colors.ts
