@@ -7,8 +7,6 @@
 // (`Call`: a call in `PASEO_CALLS`, a settings read, a notification) has the same switches: `fail`, `hang`, `late`
 // (until `release`), `slowMs` and `paced`.
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { SettingsDefinition } from "@getpaseo/plugin";
@@ -20,6 +18,7 @@ import type {
 } from "@getpaseo/plugin/server";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { PASEO_CALLS, type PaseoCalls } from "../server/stop";
+import { tempDir } from "./temp-dir";
 
 /** The Paseo the fake follows: the version of `@getpaseo/plugin` in package.json (pinned in sb-fake-host). */
 export const PASEO_VERSION = "0.21.6";
@@ -272,7 +271,7 @@ const unused = (name: string) => () => {
 };
 
 export function createHost() {
-  const dir = mkdtempSync(join(tmpdir(), "av-host-test-"));
+  const dir = tempDir("av-host-test-");
   const hooks = new Map<string, Handler[]>();
   const rpcs = new Map<string, { contract: any; handler: Handler }>();
   const documents = new Map<string, SettingsDocument>();

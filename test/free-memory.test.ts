@@ -3,10 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { freeMemory } from "../scripts/free-memory.mjs";
+import { tempDir } from "./temp-dir";
 
 const GB = 2 ** 30;
 /** The page cache of the fixture, 1.2 GB in whole bytes as the kernel writes it. */
@@ -15,7 +15,7 @@ const FALLBACK = 123 * 2 ** 20;
 
 /** A cgroup folder holding `files` (name to content), removed after `fn`. */
 function withCgroup<T>(files: Record<string, string>, fn: (root: string) => T): T {
-  const root = mkdtempSync(join(tmpdir(), "free-memory-"));
+  const root = tempDir("free-memory-");
   try {
     for (const [name, content] of Object.entries(files)) writeFileSync(join(root, name), content);
     return fn(root);

@@ -3,8 +3,7 @@
 // button, which starts box-mode/setup.sh with arguments from the daemon's environment and process only.
 import { after, before, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
 import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_ROOTS_VAR, BOX_MODE_SETUP_UNIT } from "../shared/setup-checklist";
@@ -26,6 +25,7 @@ import { nodeFolder } from "./box-fixtures";
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { ROOT } from "./sources";
+import { tempDir } from "./temp-dir";
 
 const V2 = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/paseo.service\n";
 
@@ -293,7 +293,7 @@ const KERNEL_READY: KernelFacts = {
  * $XDG_RUNTIME_DIR/main-pid (else 0), any other `--user show` with $XDG_RUNTIME_DIR/unit-state (else `inactive`).
  */
 function hostPrograms(): string {
-  const bin = mkdtempSync(join(tmpdir(), "av-bm-bin-"));
+  const bin = tempDir("av-bm-bin-");
   const script = (name: string, body: string) => {
     writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
@@ -328,7 +328,7 @@ interface Host {
 
 /** A host where everything box mode's setup needs is there. */
 function readyHost(): Host {
-  const top = mkdtempSync(join(tmpdir(), "av-bm-host-"));
+  const top = tempDir("av-bm-host-");
   const run = join(top, "run");
   const plugin = join(top, "plugin");
   mkdirSync(run);

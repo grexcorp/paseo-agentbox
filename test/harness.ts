@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach } from "node:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
@@ -13,6 +12,7 @@ import { hostProfile, type HostProfile } from "../server/host-profile";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
+import { tempDir } from "./temp-dir";
 
 /**
  * A daemon environment of built-in mode, the one mode there is: Podman (the stand-in of test/fixtures/podman.mjs) and
@@ -23,8 +23,8 @@ import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
 export function builtInEnv(): NodeJS.ProcessEnv {
   return {
     PATH: `${podmanFolder()}:${nodeFolder()}`,
-    XDG_RUNTIME_DIR: mkdtempSync(join(tmpdir(), "av-run-")),
-    HOME: mkdtempSync(join(tmpdir(), "av-home-")),
+    XDG_RUNTIME_DIR: tempDir("av-run-"),
+    HOME: tempDir("av-home-"),
   };
 }
 
@@ -57,7 +57,7 @@ const pastBound: string[] = [];
  * guard. For `createPlugin`'s `netGuardPaths`.
  */
 export function netGuardFixture(on: boolean): { running: string; rules: string; uidMap: string } {
-  const dir = mkdtempSync(join(tmpdir(), "av-net-guard-"));
+  const dir = tempDir("av-net-guard-");
   const paths = { running: join(dir, "run"), rules: join(dir, "net-guard.nft"), uidMap: join(dir, "uid_map") };
   writeFileSync(paths.uidMap, "         0       1000          1\n         1     100000      65536\n");
   if (on) {

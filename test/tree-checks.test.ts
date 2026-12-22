@@ -2,14 +2,14 @@
 // the code of each test file, so a new one runs along with no list to keep.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { treeChecks } from "../scripts/tree-checks.mjs";
+import { tempDir } from "./temp-dir";
 
 /** `fn` on a repo folder holding `files` (path to text), removed afterwards. */
 function withRepo(files: Record<string, string>, fn: (root: string) => void): void {
-  const root = mkdtempSync(join(tmpdir(), "tree-checks-"));
+  const root = tempDir("tree-checks-");
   try {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });

@@ -16,7 +16,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -24,11 +23,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { NS_UID_OF_BOX_USER, sh, startBoxDaemon, type BoxDaemon } from "./daemon";
 import { until } from "../harness";
 import { installsFolder } from "../install-dir";
+import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** The Paseo installed first, and the one the stand-in registry names as `latest`; both patch to a listed allocator. */
@@ -178,7 +178,7 @@ before(async () => {
     `This test needs a systemd user manager (systemctl --user) to run the updater as a unit; it found none: ${manager.stderr}`,
   );
 
-  prefix = mkdtempSync(join(installsFolder(), "pn09-paseo-"));
+  prefix = tempDir("pn09-paseo-", installsFolder());
   chmodSync(prefix, 0o755);
   sh(npm, [
     "install",
@@ -194,12 +194,12 @@ before(async () => {
   sh("chmod", ["-R", "go-w", prefix]);
 
   // The updater's copy, in a folder of the host user's, as setup makes it.
-  lib = mkdtempSync(join(tmpdir(), "pn09-lib-"));
+  lib = tempDir("pn09-lib-");
   chmodSync(lib, 0o755);
   for (const file of ["paseo-updater.mjs", "apply-patch.mjs", "allocator-sha256.txt"]) {
     copyFileSync(join(ROOT, "box-mode", file), join(lib, file));
   }
-  sockDir = mkdtempSync(join(tmpdir(), "pn09-sock-"));
+  sockDir = tempDir("pn09-sock-");
   chmodSync(sockDir, 0o755);
   await startRegistry();
   startUnit();

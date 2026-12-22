@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
@@ -24,6 +23,7 @@ import { builtInBoxesFor, nodeFolder, podmanFolder } from "./box-fixtures";
 import { alive, boundChecked, createHarness, PROCESS_START_MS, until, waitAsLongAgain } from "./harness";
 import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
+import { tempDir } from "./temp-dir";
 
 /*
  * The built-in boxes at their one interface, `Boxes` (server/boxes.ts): invariants B3 to B5, B7, B8, B11 to B16, B20,
@@ -40,7 +40,7 @@ const params = propertyOptions({ seed: 20261213, numRuns: 400 });
 
 const PATH = `${podmanFolder()}:${nodeFolder()}`;
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
-const runDir = () => mkdtempSync(join(tmpdir(), "av-boxes-"));
+const runDir = () => tempDir("av-boxes-");
 const env = (dir: string): NodeJS.ProcessEnv => ({ PATH, XDG_RUNTIME_DIR: dir });
 /** With variables Podman is not to get (HOME) and one it is (LANG). */
 const fullEnv = (dir: string): NodeJS.ProcessEnv => ({ PATH, XDG_RUNTIME_DIR: dir, LANG: "C.UTF-8", HOME: "/root" });
@@ -85,7 +85,7 @@ const container = (box: string, fields: Record<string, unknown> = {}) => ({
 /** The interface on `daemonEnv`, with a data folder of its own, no CA, and its log lines. */
 function boxesWith(daemonEnv: NodeJS.ProcessEnv) {
   const logs: string[] = [];
-  const data = new DataFolder(mkdtempSync(join(tmpdir(), "av-boxes-data-")), { land: (write) => write() });
+  const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
   const boxes = new Boxes({
     data,
     daemonEnv,
@@ -121,7 +121,7 @@ function jobsWith(
   const logs: string[] = [];
   const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
   const builtIn = builtInBoxesFor(command, daemonEnv);
-  const state = mkdtempSync(join(tmpdir(), "av-box-state-"));
+  const state = tempDir("av-box-state-");
   const actions = new BoxActions({
     command,
     builtIn,
@@ -510,7 +510,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 /** Jobs on a held runner, with the built-in steps on it. */
 function heldJobs(options: { now?: () => number; limit?: number; kept?: number; keptMs?: number } = {}) {
   const command = new HeldCommand();
-  const stateRoot = mkdtempSync(join(tmpdir(), "av-box-held-"));
+  const stateRoot = tempDir("av-box-held-");
   const actions = new BoxActions({
     command,
     builtIn: builtInBoxesFor(command, {}),
@@ -786,7 +786,7 @@ test("B27: without Podman on the PATH there is no box list and no log line; a Po
 
 test("B27: without Podman, a PATH folder the program check would refuse gives no log line either", async () => {
   const dir = runDir();
-  const open = mkdtempSync(join(tmpdir(), "av-podman-open-"));
+  const open = tempDir("av-podman-open-");
   chmodSync(open, 0o777);
   const daemonEnv = { PATH: `${open}:${nodeFolder()}`, XDG_RUNTIME_DIR: dir };
   const { list, logs } = listWith(daemonEnv);
@@ -802,7 +802,7 @@ test("B27: without Podman, a PATH folder the program check would refuse gives no
 
 test("B27: a Podman the program check refuses starts nothing, and the log names its path and why", async () => {
   const dir = runDir();
-  const unsafe = mkdtempSync(join(tmpdir(), "av-podman-unsafe-"));
+  const unsafe = tempDir("av-podman-unsafe-");
   copyFileSync(join(podmanFolder(), "podman"), join(unsafe, "podman"));
   chmodSync(join(unsafe, "podman"), 0o757);
   const daemonEnv = { PATH: `${unsafe}:${nodeFolder()}`, XDG_RUNTIME_DIR: dir };

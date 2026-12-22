@@ -3,9 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const SKIPPED = new Set(["node_modules", ".git", "tmp"]);
@@ -36,7 +36,7 @@ function whyReadOn(text: string): string | undefined {
   const lines = text.trimEnd().split("\n");
   const last = lines.pop();
   if (last !== LAST) return `its last line is ${JSON.stringify(last)}, not ${LAST}`;
-  const dir = mkdtempSync(join(tmpdir(), "read-whole-"));
+  const dir = tempDir("read-whole-");
   try {
     const body = join(dir, "body.sh");
     writeFileSync(body, lines.join("\n") + "\n");

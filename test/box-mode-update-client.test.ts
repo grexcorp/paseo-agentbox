@@ -4,14 +4,14 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "update-client.mjs");
 
-const dir = mkdtempSync(join(tmpdir(), "box-mode-update-client-"));
+const dir = tempDir("box-mode-update-client-");
 const servers: Server[] = [];
 after(() => {
   for (const server of servers) server.close();

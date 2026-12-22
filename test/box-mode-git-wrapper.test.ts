@@ -3,9 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const WRAPPER = join(import.meta.dirname, "..", "box-mode", "bin", "git");
 
@@ -25,7 +25,7 @@ interface Run {
  * Landlock, fails without running anything when `landlock` is false; with it, it runs the stand-in git.
  */
 function run(args: string[], { landlock = true, env = {} as Record<string, string | undefined> } = {}): Run {
-  const dir = mkdtempSync(join(tmpdir(), "pn02-wrapper-"));
+  const dir = tempDir("pn02-wrapper-");
   const setprivArgs = join(dir, "setpriv-args");
   const gitMarker = join(dir, "git-ran");
   const allowProtocol = join(dir, "allow-protocol");

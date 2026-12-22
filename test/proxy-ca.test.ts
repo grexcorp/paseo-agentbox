@@ -1,7 +1,6 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
 import { ProxyCaStore, type FetchedCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
@@ -14,6 +13,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { MockInfisical } from "./mock-infisical";
 import { createHarness, nth, openRequest, settle, boundChecked, builtInEnv, until } from "./harness";
 import { workspace } from "./fake-host";
+import { tempDir } from "./temp-dir";
 
 /** The plugin's folder at `dir`, written to as while the plugin runs. */
 const folder = (dir: string) => new DataFolder(dir, new PluginStop());
@@ -155,7 +155,7 @@ test("the connection test keeps the CA it fetched", async () => {
 });
 
 test("review: a CA from a proxy that is no longer configured is dropped", async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), "av-ca-")), "store");
+  const dir = join(tempDir("av-ca-"), "store");
   let current = "http://a:1";
   const releases: Array<() => void> = [];
   const store = new ProxyCaStore(
@@ -184,7 +184,7 @@ test("final review: a CA whose write waits while the proxy changes is dropped", 
   // The proxy is still a when its CA arrives, but the write waits behind another one; the proxy
   // changes to b meanwhile. Before the fix, the check ran when the CA arrived, and a's CA was
   // stored after the change.
-  const dir = join(mkdtempSync(join(tmpdir(), "av-ca-")), "store");
+  const dir = join(tempDir("av-ca-"), "store");
   let current = "http://a:1";
   const ca = await fetchProxyCa(mock.url);
   let arrived!: () => void;
@@ -212,7 +212,7 @@ test("final review: a CA whose write waits while the proxy changes is dropped", 
 });
 
 test("review: switching back to a proxy fetches its CA at once; a failure waits", async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), "av-ca-")), "store");
+  const dir = join(tempDir("av-ca-"), "store");
   let fail = false;
   let calls = 0;
   const store = new ProxyCaStore(folder(dir), new Lifetime(), async () => {
@@ -276,7 +276,7 @@ test("review 2: a proxy change while a start waits for the CA: that start keeps 
 });
 
 test("ci: launches get the CA path only once its record is written, so a restart finds it", async () => {
-  const dir = join(mkdtempSync(join(tmpdir(), "av-ca-")), "store");
+  const dir = join(tempDir("av-ca-"), "store");
   const store = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
   let done = false;
   const refresh = store.refresh("http://a:1").finally(() => (done = true));
@@ -297,7 +297,7 @@ test("ci: launches get the CA path only once its record is written, so a restart
 test("a CA file its record does not describe is not used after a restart", async () => {
   // A stop that ends the process after the new proxy-ca.pem landed and before its record leaves a
   // CA next to a record of another one.
-  const dir = join(mkdtempSync(join(tmpdir(), "av-ca-")), "store");
+  const dir = join(tempDir("av-ca-"), "store");
   const store = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
   await store.refresh("http://a:1");
   assert.equal(store.pathFor("http://a:1"), join(dir, "proxy-ca.pem"));

@@ -5,10 +5,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "../box-mode/providers.mjs";
+import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "setup-config.mjs");
 const TOOLS = ["start_workspace_script", "create_workspace"];
@@ -25,7 +25,7 @@ interface Place {
 }
 
 function place(config: unknown, values?: Record<string, unknown>): Place {
-  const dir = mkdtempSync(join(tmpdir(), "pn06-config-"));
+  const dir = tempDir("pn06-config-");
   const home = join(dir, "home");
   mkdirSync(join(home, "plugin-settings", "agentbox"), { recursive: true });
   const configPath = join(home, "config.json");

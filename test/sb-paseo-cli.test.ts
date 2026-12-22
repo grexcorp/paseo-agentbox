@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import fc from "fast-check";
 import {
@@ -22,6 +21,7 @@ import { Lifetime } from "../server/lifetime";
 import { paseoFixture, nodeFolder } from "./box-fixtures";
 import { PROCESS_START_MS, until, waitAsLongAgain, alive } from "./harness";
 import { propertyOptions } from "./property";
+import { tempDir } from "./temp-dir";
 
 /*
  * Invariants PC1 to PC7 of the runner for Paseo's CLI (docs/invariants.md): the three argv builders,
@@ -38,7 +38,7 @@ const NODE_DIR = nodeFolder();
 
 /** A folder with `bin/paseo` (the fixture) and a PASEO_HOME the fixture writes to, behaving as `behavior` says. */
 function host(behavior = "echo") {
-  const dir = mkdtempSync(join(tmpdir(), "av-paseo-cli-"));
+  const dir = tempDir("av-paseo-cli-");
   const bin = join(dir, "bin");
   const home = join(dir, "home");
   mkdirSync(bin, { mode: 0o755 });

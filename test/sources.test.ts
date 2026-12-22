@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { shippedSources, sourcesIn } from "./sources";
+import { tempDir } from "./temp-dir";
 
 /** A folder with `files` in it, each holding its own path. */
 function tree(files: readonly string[]): string {
-  const root = mkdtempSync(join(tmpdir(), "av-sources-"));
+  const root = tempDir("av-sources-");
   for (const file of files) {
     mkdirSync(join(root, dirname(file)), { recursive: true });
     writeFileSync(join(root, file), file);

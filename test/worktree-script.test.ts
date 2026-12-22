@@ -4,9 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "scripts", "worktree.sh");
 
@@ -37,7 +37,7 @@ function git(cwd: string, ...args: string[]): string {
 /** A project folder cloned from a bare origin whose main holds the script, a lock that only runs its command, and
  * a `setup` script `setup` (shell); the folder is on main. Returns the project folder. */
 function project(setup: string): string {
-  const root = mkdtempSync(join(tmpdir(), "worktree-script-"));
+  const root = tempDir("worktree-script-");
   const seed = join(root, "seed");
   mkdirSync(join(seed, "scripts"), { recursive: true });
   copyFileSync(SCRIPT, join(seed, "scripts", "worktree.sh"));
