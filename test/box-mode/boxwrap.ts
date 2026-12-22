@@ -7,7 +7,7 @@ import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultDataDir } from "../../server/data-dir";
 import { HOST_GUARD_FILE, NEUTRAL_START_FILE } from "../../server/own-starter";
-import { BOX_MODE, BOX_USER, NS_UID_OF_BOX_USER, sh, type BoxDaemon, type Layout } from "./daemon";
+import { BOX_MODE, BOX_USER, NS_UID_OF_BOX_USER, sh, type BoxDaemon, type Client, type Layout } from "./daemon";
 import { tempDir } from "../temp-dir";
 
 /** The provider the stand-in agent runs as. */
@@ -44,8 +44,9 @@ export function makePluginDir(wrap?: string[]): string {
 }
 
 /**
- * The daemon config for the plugin and the stand-in agent: codex with box mode's guard before its command, as setup
- * writes it (the starter refuses it without), every other provider off (startBoxDaemon).
+ * The daemon config for the plugin and the stand-in agent: codex with box mode's guard before its command and Paseo's
+ * agent tools off, as setup writes it (the starter refuses it otherwise), every other provider off (startBoxDaemon).
+ * A test whose agent needs the tools turns them on once the daemon runs (`agentToolsOn`).
  */
 export function pluginConfig(dir: string) {
   return {
@@ -53,10 +54,22 @@ export function pluginConfig(dir: string) {
     plugins: { "box-wrap": { source: "directory", path: dir, required: true } },
     agents: {
       providers: {
-        [AGENT_PROVIDER]: { command: [join(BOX_MODE, HOST_GUARD_FILE), process.execPath, join(dir, "fake-codex.mjs")] },
+        [AGENT_PROVIDER]: {
+          command: [join(BOX_MODE, HOST_GUARD_FILE), process.execPath, join(dir, "fake-codex.mjs")],
+          paseoTools: { enabled: false },
+        },
       },
     },
   };
+}
+
+/**
+ * Turns Paseo's agent tools on for the stand-in agent's provider while the daemon runs, as the app's settings would:
+ * Paseo takes a provider's settings changed while it runs, and the starter checks only at the start (docs/limits.md).
+ * For the tests of what an agent with the tools still cannot do.
+ */
+export async function agentToolsOn(client: Client): Promise<void> {
+  await client.patchDaemonConfig({ providers: { [AGENT_PROVIDER]: { paseoTools: { enabled: true } } } });
 }
 
 /**

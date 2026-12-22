@@ -638,6 +638,10 @@ test("setup: any file or folder it copies into LIB or runs that others may chang
       (copy) => (chmodSync(join(copy, "shared", "preview-base.ts"), 0o666), "shared/preview-base.ts"),
     ],
     [
+      "shared/paseo-config.mjs",
+      (copy) => (chmodSync(join(copy, "shared", "paseo-config.mjs"), 0o666), "shared/paseo-config.mjs"),
+    ],
+    [
       "paseo-packages.mjs",
       (copy) => (chmodSync(join(copy, "box-mode", "paseo-packages.mjs"), 0o666), "box-mode/paseo-packages.mjs"),
     ],
@@ -1186,6 +1190,7 @@ test("setup: the PASEO_HOME off moved aside is closed to everyone but you, and o
   cpSync(join(ROOT, "server", "program-check.ts"), join(plugin, "server", "program-check.ts"));
   mkdirSync(join(plugin, "shared"), { recursive: true });
   cpSync(join(ROOT, "shared", "preview-base.ts"), join(plugin, "shared", "preview-base.ts"));
+  cpSync(join(ROOT, "shared", "paseo-config.mjs"), join(plugin, "shared", "paseo-config.mjs"));
   const r = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
   assert.equal(r.status, REFUSED, r.stdout + r.stderr);
   assert.match(
