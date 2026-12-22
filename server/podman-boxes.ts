@@ -169,9 +169,19 @@ export const BOX_HOME = "/home/node";
 /** The box user as the host user's rootless namespace has it (`--userns=nomap` leaves out the host user, uid 0 there). */
 export const BOX_USER_IN_NAMESPACE = "1001:1001";
 
+/**
+ * The built-in boxes' network: rootless Podman's pasta, which reaches the outside (Infisical, Git, the providers), with
+ * no address of the box mapped to the host. Podman otherwise has pasta map 169.254.1.2 (`host.containers.internal`)
+ * to the host's address, where a daemon listening on every address answers (docs/security.md, "Box mode: the boundary
+ * between daemon and boxes"); `--map-host-loopback none` also keeps the gateway from mapping to the host's loopback.
+ * pasta takes the last value of each, so an option of `containers.conf`'s `pasta_options` does not undo them.
+ */
+export const BOX_NETWORK = "--network=pasta:--map-guest-addr,none,--map-host-loopback,none";
+
 /** The fixed options of every built-in box; nothing from a setting or a name. */
 export const BOX_OPTIONS = Object.freeze([
   "--init",
+  BOX_NETWORK,
   "--pull=never",
   "--http-proxy=false",
   "--userns=nomap",

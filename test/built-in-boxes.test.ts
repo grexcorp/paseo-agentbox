@@ -196,6 +196,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "--label=paseo-agentbox.box=web",
       "--label=paseo-agentbox.preview-port=47100",
       "--init",
+      "--network=pasta:--map-guest-addr,none,--map-host-loopback,none",
       "--pull=never",
       "--http-proxy=false",
       "--userns=nomap",
@@ -233,7 +234,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
     ],
   ]);
   // The fixed options, all of them, and nothing names paseo.json on its own.
-  assert.equal(BOX_OPTIONS.length, 13);
+  assert.equal(BOX_OPTIONS.length, 14);
   // The seccomp profile the box runs with is the package's, as Podman reads it (B31).
   const profile = join(w.dataDir, SECCOMP_FILE);
   assert.equal(readFileSync(profile, "utf8"), SECCOMP_PROFILE_TEXT);

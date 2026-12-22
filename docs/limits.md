@@ -195,6 +195,10 @@ boxes"). In such a box:
 - Chromium's sandbox is unchecked (Chromium is not in the box image); it most likely runs only with `--no-sandbox`.
 - Codex's own sandbox on Linux is unchecked in a box.
 - Processes, threads (Python, Node workers) and `npm` run as before (measured, and checked by invariant B31's test).
+- The box's network is always rootless Podman's pasta, also where `containers.conf` names slirp4netns: a host without
+  pasta (the package `passt`) cannot make a built-in box. `host.containers.internal` and its address 169.254.1.2 reach
+  nothing on the host, and neither does the gateway's address: a service on the host is not reachable from a box this
+  way (invariant BM34).
 
 ## Box mode: what the kernel must offer
 

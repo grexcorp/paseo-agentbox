@@ -15,7 +15,7 @@ own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
 `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
 `test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`,
-`test/box-mode/paseo-update.test.ts` and `test/box-mode/terminal-socket.test.ts`
+`test/box-mode/paseo-update.test.ts`, `test/box-mode/terminal-socket.test.ts` and `test/box-mode/network.test.ts`
 (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
 the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
@@ -755,3 +755,22 @@ keeps its `enabled` (never looser than Paseo's schema).
 - "box mode setup: on moves the daemon into box mode, off brings the old daemon back with its data" (after `on`, a
   copilot, opencode and goose put beside paseo run as no provider; opencode only for Paseo's usage source; no folder
   of the daemon's `PATH` is one the boxes' user could put a program into) in `test/box-mode/setup.test.ts`
+
+### BM34
+
+A built-in box reaches none of the daemon's listeners. Its network is rootless Podman's pasta with no address mapped
+to the host (`BOX_NETWORK` in `server/podman-boxes.ts`: `--map-guest-addr none`, `--map-host-loopback none`), in a
+network and PID namespace of its own. With the daemon listening on `0.0.0.0`, no TCP connection from the box to
+loopback, `localhost`, `host.containers.internal`, 169.254.1.2, the host's address, the box's gateway or its name
+servers connects, nor one to a Unix socket the daemon listens on (named or abstract) or to the Podman socket; the box
+sees no process of the daemon and still reaches an address outside. docs/security.md, "Box mode: the boundary
+between daemon and boxes", says what it covers and what not.
+
+**Test:**
+
+- "BM34 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
+  host.containers.internal and its address, nor its Unix sockets, and still reaches the outside" in
+  `test/box-mode/network.test.ts`
+- "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
+  on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
+  `test/built-in-boxes.test.ts`

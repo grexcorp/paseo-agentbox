@@ -489,6 +489,15 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
 
 - **Processes:** each box has its own PID and network namespaces, so it can neither signal nor trace the daemon,
   nor reach its local listeners; the box's [seccomp profile](#seccomp-profile-of-the-boxes) blocks new namespaces.
+  Rootless Podman's pasta maps the address of `host.containers.internal` to the host by default, where a daemon
+  listening on every address answers; a built-in box runs with pasta's `--map-guest-addr none` and
+  `--map-host-loopback none` (`BOX_NETWORK` in `server/podman-boxes.ts`), so that address and the gateway reach
+  nothing on the host (invariant BM34). The test tries, from a built-in box and with the daemon listening on
+  `0.0.0.0`, loopback, `localhost`, `host.containers.internal`, 169.254.1.2, the host's address, the box's gateway
+  and name servers, the Unix sockets the daemon listens on (named and abstract) and the Podman socket: none
+  connects. The messages listener binds one address in the daemon's network namespace, which the test shows is the
+  host's, so the same tries cover it. Not tested: an address the host has on another interface than the one pasta
+  copies into the box (a second network or a tunnel), which pasta reaches from the host like any address outside.
 - **Files:** a box mounts only its project, its worktrees, its home and Paseo's two attachment folders (below), never
   `PASEO_HOME` itself or anything else in it (the daemon's home, config, plugin data and the credential copies box
   mode's setup puts there) or the folders of the host user's that

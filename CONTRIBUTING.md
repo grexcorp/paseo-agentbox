@@ -301,3 +301,5 @@ one class meet in a line only when they change the same sentence.
 - [unhooked-host-start](docs/classes/unhooked-host-start.md): a program Paseo starts on the host without a plugin hook;
   enforced in box mode by the guard before each provider's command (BM12, BM22), the port script patch, the git
   wrapper and `nosymfollow` (BM13).
+- [box-boundary-only-in-docs](docs/classes/box-boundary-only-in-docs.md): a boundary of the box that stands only in
+  the docs; enforced by a test from inside a real built-in box for each (BM34, B31) and options the box sets itself.
