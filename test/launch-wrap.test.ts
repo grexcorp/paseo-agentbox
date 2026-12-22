@@ -516,7 +516,7 @@ test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence
   // The setup tab says it too: the box mode line is red, with its sentence, and offers no setup.
   assert.deepEqual(
     (await setupAnswer(h)).find((l) => l.check === "boxMode"),
-    { check: "boxMode", light: "red", reason: "boxModeRefused", closes: false },
+    { check: "boxMode", light: "red", reason: "boxModeRefusedNoBoxHomes", closes: false },
   );
 });
 

@@ -3,7 +3,7 @@ import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, type BoxCommand, type RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
-import type { HostProfile, NamedPath } from "./host-profile";
+import { boxHomesRefusal, type HostProfile, type NamedPath } from "./host-profile";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { mountable } from "./boxes";
 import { checkProgram } from "./program-check";
@@ -183,7 +183,7 @@ export class BoxModeSetup {
 
   /** The line's facts with the setup's plan, both from one read. */
   private async read(paseo: PaseoCalls): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
-    if (this.on) return { facts: { on: true, refused: this.options.profile.kind === "refused" }, plan: null };
+    if (this.on) return { facts: { on: true, refused: boxHomesRefusal(this.options.profile) }, plan: null };
     const [kernel, plan, unit] = await Promise.all([
       (this.options.kernel ?? (() => this.kernel()))().catch(() => NO_KERNEL),
       this.plan(paseo),

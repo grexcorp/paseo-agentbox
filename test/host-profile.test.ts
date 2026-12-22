@@ -4,6 +4,7 @@ import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
 import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_ROOTS_VAR } from "../shared/setup-checklist";
 import {
   BAD_BOX_HOMES,
+  boxHomesRefusal,
   BOX_HOMES_VAR,
   BOX_MODE_PODMAN_ENV,
   DATA_ROOTS_VAR,
@@ -106,6 +107,9 @@ for (const [what, env, profile] of [
 ] as const) {
   test(`BM34: the host profile of a daemon with ${what}`, () => {
     assert.deepEqual(hostProfile(env), profile);
+    // The checklist's line names the profile's reason (`boxHomesRefusal`).
+    const refusal = profile.kind !== "refused" ? null : profile.reason === NO_BOX_HOMES ? "noBoxHomes" : "badBoxHomes";
+    assert.equal(boxHomesRefusal(hostProfile(env)), refusal);
   });
 }
 

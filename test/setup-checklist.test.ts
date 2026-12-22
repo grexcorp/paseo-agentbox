@@ -58,7 +58,7 @@ function readyHost(): SetupFacts {
     groups: ["agent"],
     git: { name: true, email: true },
     blockOnFailure: false,
-    boxMode: { on: true, refused: false },
+    boxMode: { on: true, refused: null },
     inBoxMode: true,
   };
 }
@@ -220,7 +220,10 @@ const factsArb = fc.record<SetupFacts>({
   git: fc.record({ name: fc.option(fc.boolean(), { nil: null }), email: fc.option(fc.boolean(), { nil: null }) }),
   blockOnFailure: fc.boolean(),
   boxMode: fc.oneof(
-    fc.record({ on: fc.constant(true as const), refused: fc.boolean() }),
+    fc.record({
+      on: fc.constant(true as const),
+      refused: fc.constantFrom(null, "noBoxHomes" as const, "badBoxHomes" as const),
+    }),
     fc.record({
       on: fc.constant(false as const),
       kernel: fc.record({
@@ -410,16 +413,25 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
 });
 
 test("box mode: on is green; off with all there yellow with the button; a failed setup yellow with the button again", () => {
-  assert.deepEqual(judgeBoxMode({ on: true, refused: false }), { light: "green", reason: "boxModeOn" });
-  // Box mode the plugin refuses for its box homes' folder (BM34): red, and the line still offers no setup.
-  assert.deepEqual(judgeBoxMode({ on: true, refused: true }), { light: "red", reason: "boxModeRefused" });
-  assert.ok(!boxModeOffered({ on: true, refused: true }));
+  assert.deepEqual(judgeBoxMode({ on: true, refused: null }), { light: "green", reason: "boxModeOn" });
+  // Box mode the plugin refuses for its box homes' folder (BM34): red with the profile's reason, and the line still
+  // offers no setup.
+  assert.deepEqual(judgeBoxMode({ on: true, refused: "noBoxHomes" }), {
+    light: "red",
+    reason: "boxModeRefusedNoBoxHomes",
+  });
+  assert.deepEqual(judgeBoxMode({ on: true, refused: "badBoxHomes" }), {
+    light: "red",
+    reason: "boxModeRefusedBadBoxHomes",
+  });
+  assert.ok(!boxModeOffered({ on: true, refused: "noBoxHomes" }));
+  assert.ok(!boxModeOffered({ on: true, refused: "badBoxHomes" }));
   assert.deepEqual(judgeBoxMode(off()), { light: "yellow", reason: "boxModeOff" });
   assert.deepEqual(judgeBoxMode(off({ unit: "failed" })), { light: "yellow", reason: "boxModeFailed" });
   assert.deepEqual(judgeBoxMode(off({ unit: "running" })), { light: "yellow", reason: "boxModeSettingUp" });
   assert.ok(boxModeOffered(off()));
   assert.ok(boxModeOffered(off({ unit: "failed" })));
-  assert.ok(!boxModeOffered({ on: true, refused: false }));
+  assert.ok(!boxModeOffered({ on: true, refused: null }));
   assert.ok(!boxModeOffered(off({ unit: "running" })));
 });
 
@@ -501,8 +513,8 @@ test("box mode: a line that offers the setup names the unit it stops; no other l
     off({ daemonUnit: "pm2-u.service", unit: "running" }),
     off({ daemonUnit: "pm2-u.service", kernel: { ...KERNEL_READY, landlock: false } }),
     off({ missing: "unit" }),
-    { on: true as const, refused: false },
-    { on: true as const, refused: true },
+    { on: true as const, refused: null },
+    { on: true as const, refused: "noBoxHomes" as const },
   ]) {
     assert.equal(lineFor(facts)?.daemonUnit, undefined, JSON.stringify(facts));
   }

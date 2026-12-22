@@ -70,11 +70,17 @@ export type BoxModeMissing =
 export type SetupUnitState = "running" | "failed" | null;
 
 /**
- * Box mode: on (`refused` when the plugin refuses it for its box homes' folder, `server/host-profile.ts`), or off with
- * the kernel, what the setup lacks, and the state of its unit.
+ * Why the plugin refuses box mode for its box homes' folder (`server/host-profile.ts`): none named, or one it cannot
+ * use.
+ */
+export type BoxHomesRefusal = "noBoxHomes" | "badBoxHomes";
+
+/**
+ * Box mode: on (`refused` with why when the plugin refuses it for its box homes' folder, else null), or off with the
+ * kernel, what the setup lacks, and the state of its unit.
  */
 export type BoxModeFacts =
-  | { on: true; refused: boolean }
+  | { on: true; refused: BoxHomesRefusal | null }
   | {
       on: false;
       kernel: KernelFacts;
@@ -218,7 +224,10 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
  * the first value the setup lacks, or the last setup's failure, or that it can be set up here. Never closes a start.
  */
 export function judgeBoxMode(boxMode: BoxModeFacts): Judged {
-  if (boxMode.on) return boxMode.refused ? red("boxModeRefused") : green("boxModeOn");
+  if (boxMode.on) {
+    if (boxMode.refused === null) return green("boxModeOn");
+    return red(boxMode.refused === "noBoxHomes" ? "boxModeRefusedNoBoxHomes" : "boxModeRefusedBadBoxHomes");
+  }
   if (boxMode.unit === "running") return yellow("boxModeSettingUp");
   const { kernel } = boxMode;
   if (kernel.setpriv === null || !versionAtLeast(kernel.setpriv, LEAST_SETPRIV)) return red("boxModeSetpriv");
