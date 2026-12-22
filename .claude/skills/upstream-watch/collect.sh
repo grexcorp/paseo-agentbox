@@ -177,7 +177,7 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-providers.diff packages/protocol/src/provider-manifest.ts \
     packages/protocol/src/provider-config.ts packages/server/src/server/agent/provider-registry.ts \
     packages/server/src/server/agent/provider-launch-config.ts plugins/antigravity-provider plugins/fx-provider \
-    plugins/goose-provider plugins/hermes-provider plugins/hoplite-provider plugins/muse-provider \
+    plugins/goose-provider plugins/hermes-provider plugins/hoplite-provider plugins/muse-provider plugins/mistral-vibe-provider \
     plugins/opencode-go-usage-source plugins/omp-usage-source || return 1
   hits "$PASEO_ANY" "$PASEO_REMOVED" "$run"/paseo-*.diff > "$run/paseo-hits.txt"
   printf '  %-24s %6s lines\n' paseo-hits.txt "$(wc -l < "$run/paseo-hits.txt")"
