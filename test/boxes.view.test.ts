@@ -1402,7 +1402,7 @@ test("Edit Groups: names to change, Delete per group, a field to add one, Done c
   const none = editGroupsDialog(EMPTY_GROUPS);
   assert.deepEqual(
     [none.title, none.groups, none.deleteHint, none.addPlaceholder],
-    ["New group", [], null, "Name, for example: Clients"],
+    ["New group", [], null, "e.g. Clients"],
   );
   assert.equal(
     none.intro,
@@ -1422,7 +1422,7 @@ test("Edit Groups: names to change, Delete per group, a field to add one, Done c
         { id: "g2", name: "Personal" },
       ],
       "Deleting a group moves its boxes to “Other”.",
-      "Another group",
+      "e.g. Suppliers",
     ],
   );
   assert.equal(addCheck(saved, "").error, "Give the group a name.");

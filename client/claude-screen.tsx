@@ -383,7 +383,7 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
       <SettingsInput
         label="Token made on"
         hint="The day claude setup-token made this account's token; it works for one year"
-        placeholder="2026-11-02"
+        placeholder="e.g. 2026-11-02"
         initialValue={tokenCreated}
         onChangeText={setTokenCreated}
         error={problem}
@@ -440,7 +440,7 @@ function AddAccount({ values, saveChanged }: Shared) {
       <SettingsInput
         label={ADD_ACCOUNT}
         hint="Its name as the gateway knows it. Add the display name and token date after with Edit."
-        placeholder="work"
+        placeholder="e.g. work"
         initialValue=""
         onChangeText={setName}
         disabled={busy}
@@ -569,7 +569,7 @@ function Advanced({ values, save, checking, checkNow, theme }: Shared) {
         <SettingsInput
           label={GATEWAY_LABEL}
           hint="The address of one account's way through the gateway, with {account} where its name goes. The plugin sends its checks only here."
-          placeholder="http://gateway.example.com:8080/account/{account}"
+          placeholder="e.g. http://gw:8080/{account}"
           initialValue={values.gatewayUrl}
           onChangeText={setGateway}
           error={problem}

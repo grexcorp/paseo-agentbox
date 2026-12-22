@@ -195,18 +195,18 @@ export const MESSAGES_TEXTS = {
     listenAddress: {
       label: "Listen address",
       hint: "Where Agent Vault reaches this computer. 127.0.0.1 when its proxy runs here; otherwise an address in an encrypted tunnel, never 0.0.0.0.",
-      placeholder: "for example 127.0.0.1",
+      placeholder: "e.g. 127.0.0.1",
     },
-    listenPort: { label: "Listen port", hint: "", placeholder: "for example 8787" },
+    listenPort: { label: "Listen port", hint: "", placeholder: "e.g. 8787" },
     agentAddress: {
       label: "Address for agents",
       hint: "Where agents send through Agent Vault. Empty: the listen address and port.",
-      placeholder: "http://<listen address>:<port>",
+      placeholder: "e.g. http://192.0.2.10:8787",
     },
     rateLimitPerHour: {
       label: "Requests per hour",
       hint: `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`,
-      placeholder: String(RATE_LIMIT_DEFAULT),
+      placeholder: `e.g. ${RATE_LIMIT_DEFAULT}`,
     },
   },
   savedRefused: (fields: string) => `Not saved, since it isn't valid: ${fields}.`,

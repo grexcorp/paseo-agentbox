@@ -54,7 +54,12 @@ interface Found {
  * (a parameter), a `let` or `var`, a label handed over in a spread, a property of an object literal without a type
  * (neither typed nor `as const`), and a property of an interface that such an object could stand for.
  */
-function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Found[] {
+function labelTexts(
+  program: ts.Program,
+  inScope: (file: string) => boolean,
+  pieces: Record<string, readonly string[]> = LABEL_PROPS,
+  fields: Record<string, readonly string[]> = LABEL_FIELDS,
+): Found[] {
   const checker = program.getTypeChecker();
   const files = program.getSourceFiles().filter((f) => inScope(f.fileName));
   const objectProps: (ts.PropertyAssignment | ts.ShorthandPropertyAssignment)[] = [];
@@ -273,7 +278,7 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
   const visit = (node: ts.Node): void => {
     if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
       const piece = node.tagName.getText();
-      const props = LABEL_PROPS[piece] ?? [];
+      const props = pieces[piece] ?? [];
       const attrOf = (name: string) =>
         node.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
       for (const prop of props) {
@@ -303,12 +308,12 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
       }
     }
     // A piece's own default label: `more = "Learn More"` in its props.
-    if (ts.isFunctionDeclaration(node) && node.name && LABEL_PROPS[node.name.text]) {
+    if (ts.isFunctionDeclaration(node) && node.name && pieces[node.name.text]) {
       const first = node.parameters[0]?.name;
       if (first && ts.isObjectBindingPattern(first)) {
         for (const element of first.elements) {
           const name = element.name.getText();
-          if (element.initializer && LABEL_PROPS[node.name.text]!.includes(name)) {
+          if (element.initializer && pieces[node.name.text]!.includes(name)) {
             add(element, ofExpression(element.initializer, new Set()), TOGGLE_PROPS[node.name.text]?.[name] ?? null);
           }
         }
@@ -320,9 +325,9 @@ function labelTexts(program: ts.Program, inScope: (file: string) => boolean): Fo
   // A label handed over in an object of a listed type: every value given to that property, also as a shorthand.
   for (const file of files) {
     for (const node of file.statements) {
-      if (!ts.isInterfaceDeclaration(node) || LABEL_FIELDS[node.name.text] === undefined) continue;
+      if (!ts.isInterfaceDeclaration(node) || fields[node.name.text] === undefined) continue;
       for (const member of node.members) {
-        if (!ts.isPropertySignature(member) || !LABEL_FIELDS[node.name.text]!.includes(member.name.getText())) continue;
+        if (!ts.isPropertySignature(member) || !fields[node.name.text]!.includes(member.name.getText())) continue;
         if (untypedFor(member)) add(member, [null]);
         for (const given of valuesOf(member)) add(given, ofProperty(given, new Set()));
       }
@@ -603,6 +608,48 @@ test("F17: no text of the client writes three dots or a plural in brackets: the 
     .filter((f) => /\.tsx?$/.test(f))
     .flatMap((f) => looseTexts(`client/${f}`, readFileSync(join(CLIENT, f), "utf8")));
   assert.deepEqual(found, []);
+});
+
+/** The props that carry a text field's placeholder (L21); the search field's says what it finds and is left out. */
+const PLACEHOLDER_PROPS: Record<string, readonly string[]> = {
+  SettingsInput: ["placeholder"],
+  Field: ["placeholder"],
+  TextInput: ["placeholder"],
+};
+
+/** Each placeholder of `found` that does not read as an example ("e.g. …"), or that cannot be followed to its text. */
+const notExamples = (found: readonly Found[]) =>
+  found.filter((f) => f.text === null || !/^e\.g\. \S/.test(f.text)).map((f) => `${f.where}: ${f.text}`);
+
+test("L21: the placeholder check follows a placeholder to its text through a texts module and a view model, and finds one without e.g.", () => {
+  const { program, file } = programOf(`
+    declare function SettingsInput(props: { label: string; placeholder?: string }): null;
+    declare function SearchField(props: { placeholder?: string }): null;
+    const TEXTS = { port: { placeholder: "e.g. 8787" }, name: { placeholder: "for example: web-shop" } } as const;
+    declare const field: "port" | "name";
+    const a = <SettingsInput label="Port" placeholder="e.g. 8787" />;
+    const b = <SettingsInput label="Name" placeholder={TEXTS[field].placeholder} />;
+    const c = <SettingsInput label="ID" placeholder="00000000-0000" />;
+    const d = <SearchField placeholder="Find a project" />;
+  `);
+  const found = labelTexts(program, (name) => name === file, PLACEHOLDER_PROPS, {});
+  assert.deepEqual(notExamples(found), [
+    "virtual/screen.tsx:7: for example: web-shop",
+    "virtual/screen.tsx:8: 00000000-0000",
+  ]);
+});
+
+test("L21: every placeholder of a text field in client/ reads as an example: e.g. and the example", () => {
+  // The field blocks of words.tsx hand their caller's placeholder on; the caller's is checked.
+  const blocks = join(CLIENT, "words.tsx");
+  const found = labelTexts(
+    clientProgram(),
+    (name) => name.startsWith(CLIENT) && name !== blocks,
+    PLACEHOLDER_PROPS,
+    {},
+  );
+  assert.ok(found.length >= 10, String(found.length));
+  assert.deepEqual(notExamples(found), []);
 });
 
 /** A text that names what tells more (L19): Learn More anywhere in it, or Details as a whole label. */

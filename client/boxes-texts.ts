@@ -218,7 +218,7 @@ export const BOX_TEXTS = {
   newTitle: "New Box",
   newWhat: "A box is a separate space where agents work on one project. A project uses the box named like its folder.",
   nameLabel: "Name",
-  namePlaceholder: "for example: web-shop",
+  namePlaceholder: "e.g. web-shop",
   nameRule: `Small letters, digits and dashes, starting with a letter or digit, up to ${BOX_NAME_MAX} characters (for example: web-shop).`,
   nameShared: `${quoted(NO_BOX)} is the name of the shared box. Choose another name.`,
   nameTaken: (name: string) => `There is already a box named ${quoted(name)}.`,
@@ -255,7 +255,7 @@ export const BOX_TEXTS = {
   moveTitle: (title: string) => `Move ${quoted(title)} to`,
   noGroup: "No group",
   newGroupChoice: "New group:",
-  newGroupName: "Name",
+  newGroupName: "e.g. Clients",
   moveHint: "Groups only sort this list. The box itself doesn't change.",
   move: "Move",
   groupsTitle: "Groups",
@@ -266,8 +266,8 @@ export const BOX_TEXTS = {
   deleteGroup: "Delete",
   deleteGroupLabel: (name: string) => `Delete the group ${quoted(name)}`,
   addGroup: "Add",
-  firstGroupPlaceholder: "Name, for example: Clients",
-  addGroupPlaceholder: "Another group",
+  firstGroupPlaceholder: "e.g. Clients",
+  addGroupPlaceholder: "e.g. Suppliers",
   done: "Done",
   /** Why a group name is not taken, one sentence. */
   groupNameProblems: {

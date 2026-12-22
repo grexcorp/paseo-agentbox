@@ -2102,7 +2102,7 @@ test("the numbers in the tab's and the listener's texts come from their constant
     MESSAGES_TEXTS.fields.rateLimitPerHour.hint,
     `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`,
   );
-  assert.equal(MESSAGES_TEXTS.fields.rateLimitPerHour.placeholder, String(RATE_LIMIT_DEFAULT));
+  assert.equal(MESSAGES_TEXTS.fields.rateLimitPerHour.placeholder, `e.g. ${RATE_LIMIT_DEFAULT}`);
   assert.equal(problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX)), null);
   assert.equal(
     problemOf("rateLimitPerHour", String(RATE_LIMIT_MAX + 1)),

@@ -418,7 +418,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Infisical URL"
               hint="app.infisical.com, eu.infisical.com or your own instance"
               initialValue={current.infisicalUrl}
-              placeholder="https://app.infisical.com"
+              placeholder="e.g. https://app.infisical.com"
               onChangeText={edit("infisicalUrl")}
               disabled={saving}
               error={problems.infisicalUrl}
@@ -427,7 +427,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Agent Vault project ID"
               hint="Project settings in Infisical"
               initialValue={current.projectId}
-              placeholder="00000000-0000-0000-0000-000000000000"
+              placeholder="e.g. 2f9c41d0-1b7e-…"
               onChangeText={edit("projectId")}
               disabled={saving}
             />
@@ -465,7 +465,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   : "Scheme, host and port"
               }
               initialValue={current.proxyUrl}
-              placeholder="http://agent-vault.internal:17323"
+              placeholder="e.g. http://192.0.2.10:17323"
               onChangeText={edit("proxyUrl")}
               disabled={saving}
               error={problems.proxyUrl}
@@ -534,7 +534,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   : "A file you manage, such as one from systemd LoadCredential ($CREDENTIALS_DIRECTORY works). With paths here, the identity form stores nothing."
               }
               initialValue={current.clientIdFile}
-              placeholder="$CREDENTIALS_DIRECTORY/agentbox-client-id"
+              placeholder="e.g. /run/secrets/client-id"
               onChangeText={edit("clientIdFile")}
               disabled={saving}
             />
@@ -546,7 +546,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
                   : "The settings hold the path only, never the secret"
               }
               initialValue={current.clientSecretFile}
-              placeholder="$CREDENTIALS_DIRECTORY/agentbox-client-secret"
+              placeholder="e.g. /run/secrets/secret"
               onChangeText={edit("clientSecretFile")}
               disabled={saving}
             />
@@ -554,7 +554,7 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               label="Proxy CA file, as agents see it"
               hint="Empty: fetched from the proxy. Set a path when agents see the CA elsewhere, such as inside a container; the plugin does not check it."
               initialValue={current.caFile}
-              placeholder="Fetched from the proxy"
+              placeholder="e.g. /etc/ssl/proxy-ca.pem"
               onChangeText={edit("caFile")}
               disabled={saving}
             />
