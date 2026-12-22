@@ -171,12 +171,14 @@ function versionAtLeast(version: string, least: readonly number[]): boolean {
 /**
  * Paseo applies the wrap when every enabled provider says so; a provider that is off is not asked. In box mode only
  * Claude and Codex may be on besides (BM33): Paseo asks every other provider without a hook, and box mode's starter
- * refuses while config.json leaves one on.
+ * refuses while config.json leaves one on. With none on (Paseo found no provider's program, or each is turned off) no
+ * agent starts, so the line is red, but it closes nothing (`startLines`).
  */
 function judgeWrap(providers: readonly ProviderFact[] | null, inBoxMode: boolean): Judged {
   if (providers === null) return red("wrapUnknown");
   const on = providers.filter((p) => p.enabled);
   if (inBoxMode && on.some((p) => !BOX_MODE_PROVIDERS.includes(p.id))) return red("wrapOtherProvider");
+  if (on.length === 0) return red("wrapNoProvider");
   return on.every((p) => p.launchWrap) ? green("wrapReady") : red("wrapMissing");
 }
 
@@ -327,8 +329,10 @@ function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLine[] {
  * among them: they close starts through the existing "block on failure" at each start, no second rule.
  */
 function startLines(facts: StartFacts): SetupLine[] {
+  const wrap = judgeWrap(facts.providers, facts.inBoxMode);
   const lines = [
-    setupLine("wrap", judgeWrap(facts.providers, facts.inBoxMode), true),
+    // No provider on is no gap in the boundary: terminals and commands still start behind the wrap.
+    setupLine("wrap", wrap, wrap.reason !== "wrapNoProvider"),
     ...hostLines(facts),
     setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true),
   ];

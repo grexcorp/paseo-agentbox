@@ -204,6 +204,16 @@ test("LW2: while a provider of Paseo cannot start behind a wrap, the setup check
   assert.deepEqual(sessions, [], "no session for a start that never comes");
 });
 
+test("LW2: while Paseo finds no provider's program, terminals and commands still start, behind the own starter", async (t) => {
+  const { host, run, data } = launchesIn(t);
+  for (const provider of ["claude", "codex"])
+    host.providers.push({ provider, launchWrap: true, status: "unavailable" });
+  for (const [hook, request] of STARTS.filter(([hook]) => hook !== "agent.open.before")) {
+    const out = await run(hook, request);
+    assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), label(hook, request));
+  }
+});
+
 test("LW2: the setup checklist refuses every start while a provider behind the wrap gets Paseo's agent tools", async (t) => {
   const { host, run, data } = launchesIn(t);
   host.providers.push({ provider: "claude", launchWrap: true });
