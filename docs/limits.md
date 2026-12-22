@@ -83,8 +83,8 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   skills. In box mode the guard box mode's setup puts before each provider's command runs all of them, and the
   provider checks of the item before, in the neutral box `none`, which holds no project folder (invariant BM12;
   docs/security.md, "Box mode: what a project names"). Box mode runs no other provider (the next item).
-- Providers but Claude Code and Codex. Paseo 0.21.6 turns on copilot, opencode, pi and the providers of its built-in
-  plugins (antigravity, fx, goose, hermes, hoplite, muse) by itself and asks each whose program it finds on the
+- Providers but Claude Code and Codex. Paseo 0.22.4-nightly.20261222.4 turns on copilot, opencode, pi and the providers
+  of its built-in plugins (antigravity, fx, goose, hermes, hoplite, muse, mistral-vibe) by itself and asks each whose program it finds on the
   daemon's `PATH`, without a hook: its version, its models, and for an ACP agent `initialize` and `session/new` with
   the project folder as its folder, or opencode's shared helper server. An ACP agent also gets file reads and writes
   in the daemon without a check of the path (`readTextFile`, `writeTextFile`; Paseo does not hold it to its own
@@ -171,8 +171,7 @@ Paseo's update button works in box mode only through box mode's updater (docs/se
 button"); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:
 
 - It updates only to `latest` or a release `x.y.z` that the registry names, never below `FLOOR` in `box-mode/paseo-updater.mjs`
-  (a lower bound: no older Paseo sends the port script through `command.run.before`, so the box-mode patch fits none of
-  them) and never below the installed version. A nightly only
+  (the oldest the box-mode patch fits: no older Paseo sends the port script through `command.run.before`) and never below the installed version. A nightly only
   with `--allow-nightly` in the unit; Paseo's button asks for `latest`, so a nightly installed by hand refuses the
   button's update as a downgrade.
 - It refuses a version the patch does not fit or whose patched port allocator is not in

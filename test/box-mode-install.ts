@@ -9,6 +9,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
   symlinkSync,
   writeFileSync,
@@ -115,17 +116,35 @@ function standInPackage(
 }
 
 /**
+ * @getpaseo/protocol at `folder`: the devDependency's modules and exports, which the plugin imports at run time (so
+ * setup's build of the neutral start file bundles them), naming only semver as its dependency (its zod is the one the
+ * server finds, as for the plugin).
+ */
+function protocolPackage(folder: string): void {
+  const real = join(ROOT, "node_modules", "@getpaseo", "protocol");
+  const { name, exports } = JSON.parse(readFileSync(join(real, "package.json"), "utf8")) as {
+    name: string;
+    exports: unknown;
+  };
+  cpSync(join(real, "dist"), join(folder, "dist"), { recursive: true });
+  writeFileSync(
+    join(folder, "package.json"),
+    JSON.stringify({ name, type: "module", exports, dependencies: { semver: "*" } }),
+  );
+}
+
+/**
  * A Paseo install under `dir` as npm -g lays it out (lib/node_modules/@getpaseo/{cli,server}), its server holding the
  * files the patch changes, patched unless `patched` is false. The CLI names the server as its dependency and holds a
  * chunk, and an optional package installed nowhere (bufferutil, as ws names it), which node looks for in every
- * node_modules folder up to /; the server names @getpaseo/plugin and @getpaseo/protocol, a stand-in beside it that
- * holds a package of its own in its node_modules folder (semver). Returns the `paseo` program.
+ * node_modules folder up to /; the server names @getpaseo/plugin and @getpaseo/protocol, beside it (`protocolPackage`)
+ * holding a package of its own in its node_modules folder (semver, a stand-in). Returns the `paseo` program.
  */
 export function paseoInstall(dir: string, patched = true): string {
   const scope = join(dir, "lib", "node_modules", "@getpaseo");
   serverFiles(join(scope, "server"), patched);
   const protocol = join(scope, "protocol");
-  standInPackage(protocol, "@getpaseo/protocol", "dist/terminal-input-mode.js", { semver: "*" });
+  protocolPackage(protocol);
   standInPackage(join(protocol, "node_modules", "semver"), "semver", "index.js");
   standInPackage(
     join(scope, "cli"),

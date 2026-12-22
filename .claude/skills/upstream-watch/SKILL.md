@@ -197,12 +197,12 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `nosymfollow`. A save that no longer goes through a path inside the project, or an explorer that follows links
   itself (`readlink` and join), is a finding: `nosymfollow` does not stop a link Paseo resolves by hand.
 - **Paseo, the providers it turns on by itself** (`box-mode/providers.mjs`, invariant BM33, docs/limits.md "Boxes:
-  what Paseo runs on the host", as of 0.21.6) (premise `paseo-providers`:
+  what Paseo runs on the host", as of 0.22.4-nightly.20261222.4) (premise `paseo-providers`:
   `packages/protocol/src/provider-manifest.ts`, `packages/protocol/src/provider-config.ts`,
   `packages/server/src/server/agent/provider-registry.ts`,
   `packages/server/src/server/agent/provider-launch-config.ts`, `plugins/antigravity-provider`, `plugins/fx-provider`,
   `plugins/goose-provider`, `plugins/hermes-provider`, `plugins/hoplite-provider`, `plugins/muse-provider`,
-  `plugins/opencode-go-usage-source`, `plugins/omp-usage-source`): Paseo's providers are those of its manifest
+  `plugins/mistral-vibe-provider`, `plugins/opencode-go-usage-source`, `plugins/omp-usage-source`): Paseo's providers are those of its manifest
   (`AGENT_PROVIDER_DEFINITIONS`) and those its built-in plugins register (`PASEO_PROVIDERS` lists them; a test compares
   it with the devDependency); each is on without an entry in `config.json` unless `enabledByDefault` is false, a
   configured one unless `enabled` is false; `agents.providers.<id>.enabled: false` turns any of them off, and Paseo
@@ -473,8 +473,8 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
 - `port-script`: `getpaseo/paseo#14382` (our pull request), `getpaseo/paseo#14381` (its issue),
   `getpaseo/paseo/discussions#14377`; search `prepareLifecycleCommand` (the port allocator asks `command.run.before`).
   Own part went: the patch no longer edits the allocator for the port script, it only reads that Paseo sends it
-  through `command.run.before` with purpose `port` and refuses a Paseo without that. #14382 is merged (b1b4d5d80); watched until a nightly carries
-  the merge of #14382: until then no published Paseo fits box mode's patch.
+  through `command.run.before` with purpose `port` and refuses a Paseo without that. #14382 is merged (b1b4d5d80), first in
+  Paseo 0.22.4-nightly.20261222.4, which box mode now requires.
 - `fail-closed`: `getpaseo/paseo#11290` (closed unmerged); search `requirePlugin`. Own part: the edits of
   `withTerminalCreateHook` and `prepareLifecycleCommand` in `box-mode/apply-patch.mjs`.
 - `daemon-git`: search `"git.run.before"` (a hook name of the form `"git.<name>.before"` or `.after`). Own part: the

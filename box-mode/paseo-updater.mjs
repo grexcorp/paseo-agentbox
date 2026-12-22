@@ -29,10 +29,9 @@ import { dirname, join } from "node:path";
 const CLI = "@getpaseo/cli";
 const HERE = import.meta.dirname;
 /**
- * A lower bound of the Paseo the box-mode patch fits: just past the newest one known to run the port script without
- * `command.run.before` (0.22.4-nightly.20261222.3, checked 2026-12-22; getpaseo/paseo#14382 merged as b1b4d5d80 the same
- * day, in no published Paseo yet). Older ones are refused here at once; for newer ones the patch itself decides (a Paseo
- * without the hook is a misfit). Once a Paseo carries #14382, this becomes that version.
+ * The oldest Paseo the box-mode patch fits: the first that runs the port script through `command.run.before` with
+ * purpose `port` (getpaseo/paseo#14382, first in this nightly). Older ones are refused here at once; for newer ones the
+ * patch itself decides.
  */
 export const FLOOR = "0.22.4-nightly.20261222.4";
 /** The registry an install comes from unless the unit names another one. */
