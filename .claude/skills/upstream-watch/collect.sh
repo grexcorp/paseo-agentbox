@@ -115,7 +115,7 @@ PASEO_REMOVED='export |handle|workspaces|agents|env|stop'
 # Chances (SKILL.md, "Chances"): upstream signals with which own code could go. CHANCE_ITEMS are the listed issues,
 # pull requests and discussions (chances.mjs reads each once and prints only movement since the last run);
 # CHANCE_ANY the search words, taken in the added lines of the Paseo diffs (paseo-chances.txt). Read like PASEO_ANY.
-CHANCE_ITEMS='getpaseo/paseo#14382 getpaseo/paseo#14381 getpaseo/paseo/discussions#14377 getpaseo/paseo#11290 getpaseo/paseo#10925 getpaseo/paseo#14216'
+CHANCE_ITEMS='getpaseo/paseo#14382 getpaseo/paseo#14381 getpaseo/paseo/discussions#14377 getpaseo/paseo#11290 getpaseo/paseo#10925'
 CHANCE_ANY='prepareLifecycleCommand|requirePlugin|"git\.[a-z.]+\.(before|after)"|"(provider|process)\.[a-z.]+\.before"|PluginAgentHelper|PluginAccount([^A-Za-z0-9_]|$)|access\.invitation\.before'
 
 # --- Paseo ---------------------------------------------------------------------------------------

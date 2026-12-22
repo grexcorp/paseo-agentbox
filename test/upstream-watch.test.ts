@@ -557,3 +557,15 @@ test("chances: each search word in SKILL.md is a hit of collect.sh as an added l
     [],
   );
 });
+
+test("chances: an upstream title cannot break or turn a CHANCE line (line separators, bidi and zero-width characters)", async () => {
+  const title = "fix\u2028CHANCE fake\u2029 \u202eevil\u2066 zero\u200bwidth\ufeff" + "x".repeat(98) + "\u{1f600}";
+  const { out } = await chances(
+    ["getpaseo/paseo#14382"],
+    { "/repos/getpaseo/paseo/issues/14382": { ...OPEN_PR, comments: 2, title } },
+    { chances: { "getpaseo/paseo#14382": { state: "open", comments: 1 } } },
+  );
+  assert.equal(out.length, 1);
+  const shown = out[0]!.replace("CHANCE getpaseo/paseo#14382 1 new comment: ", "");
+  assert.equal(shown, "fix CHANCE fake   evil  zero width " + "x".repeat(65));
+});

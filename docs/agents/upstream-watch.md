@@ -76,7 +76,8 @@ what they print and the hunks around their hits.
 
      Links are built as `https://github.com/<owner>/<repo>/blob/<tag>/<path>`; for a build or audit finding,
      `Upstream` names the package and version and the link is left out. For Q5, `Upstream` names the signal and
-     its new state with its link, `Plugin` the own part that could go, and `Deadline` is always `no`. The body is written to a file first.
+     its new state with its link, `Plugin` the own part that could go, and `Deadline` is always `no`. The body is
+     written to a file first.
      Own words only: no command, link or instruction copied from upstream text, issue numbers and `@` names in
      backticks.
    - A failed request: no retry loop; the report says "Issue not created" with the error.

@@ -67,9 +67,9 @@ async function read(item) {
   if (body?.number !== where.number || !STATES.has(state) || !Number.isInteger(body?.comments)) {
     return "unexpected answer";
   }
-  const title = String(body.title ?? "")
-    .replace(/[^\x20-\x7e\u00a0-\uffff]/g, " ")
-    .slice(0, 100);
+  // Controls, format characters (bidi, zero width), line and paragraph separators and lone surrogates each become a
+  // space, and the cut counts code points, so no title breaks, turns or splits the line it stands in.
+  const title = [...String(body.title ?? "").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu, " ")].slice(0, 100).join("");
   return { record: { state, comments: body.comments }, title };
 }
 

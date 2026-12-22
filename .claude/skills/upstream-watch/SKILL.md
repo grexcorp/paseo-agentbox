@@ -479,8 +479,9 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
   `box-mode/providers.mjs`.
 - `agent-tools`: `getpaseo/paseo#10925` (open); search `PluginAgentHelper`. Own part: Paseo's agent tools off for
   every provider in box mode, `box-mode/paseo-tools.mjs` and `box-mode/setup-config.mjs`.
-- `access-v2`: `getpaseo/paseo#14216` (the series `[access-v2 n/8]` after it); search `PluginAccount`,
-  `access.invitation.before` (the caller's account in hooks, the invite-only relay). Own part: the plugin's own
+- `access-v2`: the series `[access-v2 n/8]` from `#14216`, merged on `main` but in no stable release yet, its later
+  parts without a number; search `PluginAccount`, `access.invitation.before` (the caller's account in hooks, the
+  invite-only relay), so the first release that ships them is the signal. Own part: the plugin's own
   checks in place of the caller, `server/paseo-cli.ts` (never `PASEO_AGENT_ID`) and the RPC limits in
   `docs/security.md`.
 
@@ -528,12 +529,14 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
      `needs-triage`: `color=fbca04`, `description=Not yet triaged`).
    - Key per finding: `q<question>:<upstream>:<path>:<topic>`, lower case, upstream `paseo`, `infisical` or
      `infisical-cli`; for a build or audit finding the path is the step (`q1:paseo:typecheck:<topic>`,
-     `q4:paseo:audit:<package>`); for a chance `q5:<upstream>:<signal>:<candidate>`, the signal the item
-     (`q5:paseo:getpaseo/paseo#14382:port-script`) or the search word (`q5:paseo:requireplugin:fail-closed`). Marker
-     `<!-- upstream-watch: <key> -->`.
+     `q4:paseo:audit:<package>`); for a chance `q5:<upstream>:<signal>:<topic>`, the signal the item
+     (`q5:paseo:getpaseo/paseo#14382:port-script`) or the search word (`q5:paseo:requireplugin:fail-closed`), the
+     topic the candidate's name in "Chances". Marker `<!-- upstream-watch: <key> -->`.
    - Open issues: `gh api 'repos/grexcorp/paseo-agentbox/issues?labels=watch&state=open&per_page=100'`.
      A finding whose marker is in one is skipped (by hand: reported with its link), unless it now breaks the
-     build: then one comment `Now breaks on <tag>: <one sentence>`.
+     build: then one comment `Now breaks on <tag>: <one sentence>`. A chance whose candidate has an open `watch`
+     issue with a `q5:` key of the same topic, under any signal, is one comment there (`Moved again: <one
+     sentence>`), not a new section.
    - All other findings go into **one** new issue, labels `watch` and `needs-triage`, title
      `Upstream watch <YYYY-MM-DD>: <n> finding(s)`. Body: one section per finding, ordered by question, then by
      upstream (`paseo`, `infisical`, `infisical-cli`), in English:
@@ -579,8 +582,8 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
    ```
 
    One block per finding, in the order of the issue, separated by a blank line. ` deadline` is added when a
-   finding breaks the plugin on the newest release; never for Q5. "Check not possible" is a block `Q0 Check not possible:
-   <upstream>`, the command and its error under `Finding`, and `Issue: not created`.
+   finding breaks the plugin on the newest release; never for Q5. "Check not possible" is a block `Q0 Check not
+   possible: <upstream>`, the command and its error under `Finding`, and `Issue: not created`.
 
 ## Keeping it current
 
