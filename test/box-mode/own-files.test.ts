@@ -10,8 +10,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BoxCommand } from "../../server/box-command";
 import { BOX_IMAGE, ownImageName } from "../../server/box-image";
@@ -34,6 +33,7 @@ import {
 import { until } from "../harness";
 import { BOX_IMAGE_BASE, NS_UID_OF_BOX_USER, sh, testPreviewPort } from "./daemon";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
+import { tempDir } from "../temp-dir";
 
 const NAME = `b76-${process.pid}`;
 const RULES_NAME = `b95-${process.pid}`;
@@ -48,7 +48,7 @@ let service: ChildProcess | undefined;
 
 before(async () => {
   sh("podman", ["--version"]);
-  base = mkdtempSync(join(tmpdir(), "b76-"));
+  base = tempDir("b76-");
   chmodSync(base, 0o755);
   const build = join(base, "build");
   mkdirSync(build);

@@ -5,8 +5,7 @@
 // the real runner unnoticed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   CLI_LIMITS,
@@ -23,6 +22,7 @@ import { paseoFixture, nodeFolder } from "./box-fixtures";
 import { alive, PROCESS_START_MS, until } from "./harness";
 import { inProcessPaseo, type InProcessAnswer } from "./switchboard/fake-paseo";
 import { hostProfile } from "../server/host-profile";
+import { tempDir } from "./temp-dir";
 
 const NODE_DIR = nodeFolder();
 
@@ -41,7 +41,7 @@ interface Adapter {
 
 /** The real process runner, starting the fixture as `paseo` from the PATH, behaving as `behaviour` says. */
 function real(behaviour: Behaviour): Adapter {
-  const dir = mkdtempSync(join(tmpdir(), "av-cli-contract-"));
+  const dir = tempDir("av-cli-contract-");
   const bin = join(dir, "bin");
   const home = join(dir, "home");
   mkdirSync(bin, { mode: 0o755 });

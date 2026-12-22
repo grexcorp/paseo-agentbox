@@ -1,17 +1,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
@@ -65,6 +55,7 @@ import { WRAP_HOOKS, workspace, type PacedCall } from "./fake-host";
 import { paseoFixture } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
+import { tempDir } from "./temp-dir";
 
 /** The changes the plugin made to Paseo: agents created, archived or given metadata, workspaces archived. */
 const CHANGES = new Set(["agents.create", "agent.setMetadata", "agent.archive", "workspace.archive"]);
@@ -459,8 +450,8 @@ test("an error field of an answer takes only a LogText: a string fails the typec
 });
 
 test("an answer's error field shows the fixed text of the plugin's own errors: data folder, time limit, host lock", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "av-errtext-"));
-  symlinkSync(tmpdir(), join(dir, "linked"));
+  const dir = tempDir("av-errtext-");
+  symlinkSync(tempDir("av-errtext-target-"), join(dir, "linked"));
   const folder = new DataFolder(dir, new PluginStop());
   const refused = await folder.write(join(dir, "linked", "file"), "x", 0o600).then(
     () => assert.fail("a symlinked folder is refused"),
@@ -1284,7 +1275,7 @@ test("P3: once the stop is over, every write to the data folder and every Paseo 
 
 test("P1: once the stop has begun, a schedule create or delete through Paseo's CLI is refused by the plugin's CLI runner (PC5), answering stopped, and Paseo's CLI does not start", async () => {
   // The stand-in program as `paseo` on the PATH, answering as Paseo: the plugin's own runner starts a real program.
-  const dir = mkdtempSync(join(tmpdir(), "av-cli-"));
+  const dir = tempDir("av-cli-");
   const bin = join(dir, "bin");
   mkdirSync(bin, { mode: 0o755 });
   paseoFixture(bin);

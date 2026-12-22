@@ -4,9 +4,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "box-mode", "paseo-cli-ns.sh");
 
@@ -25,7 +25,7 @@ function standIn(path: string, body: string): void {
  * stand-in paseo that writes its arguments and environment as JSON, beside a stand-in node.
  */
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "box-mode-cli-ns-"));
+  const dir = tempDir("box-mode-cli-ns-");
   dirs.push(dir);
   const home = join(dir, "home");
   mkdirSync(home);

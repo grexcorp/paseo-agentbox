@@ -6,14 +6,14 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Deadline } from "../../server/deadline";
 import { OwnFiles, OWN_FILES, type OwnFile } from "../../server/own-files";
 import { hostProfile, OWN_FILE_VARIABLES, PROJECT_RULES_VARIABLE } from "../../server/host-profile";
 import { ProjectRules } from "../../server/project-rules";
 import { NS_UID_OF_BOX_USER, sh, startBoxDaemon } from "./daemon";
+import { tempDir } from "../temp-dir";
 
 const folders: string[] = [];
 
@@ -23,7 +23,7 @@ after(() => {
 
 /** A file with `text`, 0644, in a fresh folder of the host user's (0755), then given to the boxes' uid. */
 function boxOwned(text: string): string {
-  const folder = mkdtempSync(join(tmpdir(), "b76-owner-"));
+  const folder = tempDir("b76-owner-");
   folders.push(folder);
   chmodSync(folder, 0o755);
   const file = join(folder, "own");
@@ -69,9 +69,9 @@ for (const file of Object.keys(OWN_FILES) as OwnFile[]) {
     const path = boxOwned(TEXTS[file]);
     const own = new OwnFiles({
       command: { podman: () => Promise.reject(new Error("no Podman call outside box mode")) },
-      daemonEnv: { PASEO_HOME: join(tmpdir(), "b76-no-paseo-home") },
+      daemonEnv: { PASEO_HOME: join(tempDir("b76-none-"), "no-paseo-home") },
       profile: hostProfile({ [OWN_FILE_VARIABLES[file]]: path }),
-      dataDir: join(tmpdir(), "b76-no-data"),
+      dataDir: join(tempDir("b76-none-"), "no-data"),
     });
     const read = await own.read(file);
     assert.ok(read !== null && !read.ok, JSON.stringify(read));
@@ -81,7 +81,7 @@ for (const file of Object.keys(OWN_FILES) as OwnFile[]) {
 
 /** The admin's folder of rules per box (B95), 0755, whose subfolder `web` holds a file the boxes' uid owns. */
 function boxOwnedRules(): string {
-  const folder = mkdtempSync(join(tmpdir(), "b95-owner-"));
+  const folder = tempDir("b95-owner-");
   folders.push(folder);
   chmodSync(folder, 0o755);
   const rules = join(folder, "rules");
@@ -115,9 +115,9 @@ test("B95: outside box mode the plugin refuses AGENTBOX_BOX_PROJECT_RULES when t
   const rules = boxOwnedRules();
   const projectRules = new ProjectRules({
     command: { podman: () => Promise.reject(new Error("no Podman call outside box mode")) },
-    daemonEnv: { PASEO_HOME: join(tmpdir(), "b95-no-paseo-home") },
+    daemonEnv: { PASEO_HOME: join(tempDir("b95-none-"), "no-paseo-home") },
     profile: hostProfile({ [PROJECT_RULES_VARIABLE]: rules }),
-    dataDir: join(tmpdir(), "b95-no-data"),
+    dataDir: join(tempDir("b95-none-"), "no-data"),
   });
   const read = await projectRules.read("web", Deadline.start(30_000), null);
   assert.ok(!read.ok, JSON.stringify(read));

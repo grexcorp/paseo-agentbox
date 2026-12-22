@@ -1,12 +1,12 @@
-import { chmodSync, copyFileSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostProfile } from "../server/host-profile";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { BoxCommand } from "../server/box-command";
 import { BoxImage } from "../server/box-image";
 import { BuiltInBoxes } from "../server/built-in-boxes";
 import { DataFolder } from "../server/data-dir";
+import { tempDir } from "./temp-dir";
 
 /*
  * The stand-ins the tests start (Podman's, Paseo's CLI) lie in fresh folders of their own (mkdtemp makes them 0700,
@@ -25,7 +25,7 @@ let nodeFolderPath: string | undefined;
  */
 export function nodeFolder(): string {
   if (nodeFolderPath === undefined) {
-    const made = mkdtempSync(join(tmpdir(), "av-node-"));
+    const made = tempDir("av-node-");
     symlinkSync(process.execPath, join(made, "node"));
     nodeFolderPath = made;
   }
@@ -41,7 +41,7 @@ let podmanFolderPath: string | undefined;
  */
 export function podmanFolder(): string {
   if (podmanFolderPath === undefined) {
-    const made = mkdtempSync(join(tmpdir(), "av-podman-"));
+    const made = tempDir("av-podman-");
     copyFileSync(join(import.meta.dirname, "fixtures", "podman.mjs"), join(made, "podman"));
     chmodSync(join(made, "podman"), 0o755);
     copyFileSync(join(import.meta.dirname, "fixtures", "git.mjs"), join(made, "git"));
@@ -69,7 +69,7 @@ export function paseoFixture(folder: string, mode = 0o755): string {
  * jobs whose tests look only at Stop and Start, which run Podman directly.
  */
 export function builtInBoxesFor(command: BoxCommand, daemonEnv: NodeJS.ProcessEnv): BuiltInBoxes {
-  const data = new DataFolder(mkdtempSync(join(tmpdir(), "av-box-data-")), { land: (write) => write() });
+  const data = new DataFolder(tempDir("av-box-data-"), { land: (write) => write() });
   const image = new BoxImage({ command, data, log: () => undefined });
   return new BuiltInBoxes({
     command,

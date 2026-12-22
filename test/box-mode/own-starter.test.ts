@@ -10,8 +10,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { packageCopy } from "../../scripts/package-copy.mjs";
 import { ATTACHMENT_FOLDERS } from "../../server/attachment-folders";
@@ -29,6 +28,7 @@ import {
   type BoxDaemon,
   type Client,
 } from "./daemon";
+import { tempDir } from "../temp-dir";
 
 /** The Codex the box image holds (npm `@openai/codex`), pinned so a new release changes nothing here. */
 const CODEX_VERSION = "0.179.0";
@@ -107,7 +107,7 @@ before(async () => {
   if (spawnSync("podman", ["image", "exists", BOX_IMAGE]).status === 0)
     builtBefore = sh("podman", ["image", "inspect", "--format", "{{.Id}}", BOX_IMAGE]).trim();
   // As the plugin's Containerfile: the box user, and a first process that runs on (node's own would end at once).
-  const build = mkdtempSync(join(tmpdir(), "pnown-image-"));
+  const build = tempDir("pnown-image-");
   writeFileSync(
     join(build, "Containerfile"),
     `FROM ${NODE_IMAGE}\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`,

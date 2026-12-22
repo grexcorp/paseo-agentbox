@@ -7,7 +7,6 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -16,7 +15,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
@@ -45,6 +43,7 @@ import { nodeFolder, podmanFolder } from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { boundChecked, createHarness, until } from "./harness";
 import { manualClock } from "./manual-clock";
+import { tempDir } from "./temp-dir";
 
 /*
  * Invariant B29: creating and deleting a box in built-in mode (`server/built-in-boxes.ts`), at seam 1 with
@@ -71,7 +70,7 @@ function world(
   timeoutMs?: number,
   boxMode = false,
 ) {
-  const root = mkdtempSync(join(tmpdir(), "av-built-in-"));
+  const root = tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
   const home = boxMode ? paseoHome : join(root, "home");

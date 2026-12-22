@@ -8,6 +8,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { daemonPids, nodeFolder } from "./daemon";
 import { answering, BOX, nsOwner, onArgs, prepareHost, runSetup } from "./host";
+import { handTempDirsOver } from "../temp-dir";
 
 test("box mode moved: setup.sh on moves the host's daemon into box mode", async () => {
   const file = process.env.BOX_MODE_MOVE_STATE;
@@ -23,6 +24,9 @@ test("box mode moved: setup.sh on moves the host's daemon into box mode", async 
     host,
   };
   writeFileSync(file, JSON.stringify(state));
+  // From here the host and the copy of node outlive this process: the tests after it run with them, and moved-off.ts
+  // removes them by what the file says. Before, a failed prepareHost leaves them to this process's own removal.
+  handTempDirsOver();
   const on = runSetup(host, onArgs(host));
   assert.equal(on.status, 0, on.out);
   const client = await answering(host);

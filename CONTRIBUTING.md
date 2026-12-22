@@ -300,6 +300,9 @@ one class meet in a line only when they change the same sentence.
 - [free-port-race](docs/classes/free-port-race.md): a port a test found free, bound in a later step; enforced by
   `listenOnFreePort`, `startOnFreePort`, `bindOnFreePort`, `heldPort` and `handedOverPort` in
   `test/switchboard/stage2.ts`, whose settings type refuses a port of the caller's.
+- [test-temp-folders](docs/classes/test-temp-folders.md): temporary folders a test leaves behind; enforced by
+  `tempDir` in `test/temp-dir.ts`, the one home that removes them at the process's end, with its source check
+  (`test/temp-dir.tree.test.ts`).
 - [pattern-source-checks](docs/classes/pattern-source-checks.md): source checks that read code by pattern miss shapes;
   enforced by `parseSource` and `nodesIn` in `test/source-code.ts`, `sourcesIn` in `test/sources.ts`.
 - [unawaited-promise](docs/classes/unawaited-promise.md): a promise nobody awaits; enforced by the lint rule

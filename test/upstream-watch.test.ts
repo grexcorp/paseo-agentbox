@@ -4,18 +4,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { nodesIn, parseSource } from "./source-code";
 import { shippedSources } from "./sources";
+import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", ".claude/skills/upstream-watch/install-specs.mjs");
 
 /** The packages the watch installs for `latest`, given the copy's package.json and the SDK's peers as npm prints them. */
 function specs(latest: string, pkg: object, peers: string): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "av-watch-"));
+  const dir = tempDir("av-watch-");
   try {
     writeFileSync(join(dir, "package.json"), JSON.stringify(pkg));
     writeFileSync(join(dir, "peers.json"), peers);
@@ -420,7 +420,7 @@ async function chances(
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const port = (server.address() as { port: number }).port;
-  const dir = mkdtempSync(join(tmpdir(), "av-chances-"));
+  const dir = tempDir("av-chances-");
   try {
     if (before !== undefined) writeFileSync(join(dir, "state.json"), JSON.stringify(before));
     const stdout = await new Promise<string>((done, fail) =>

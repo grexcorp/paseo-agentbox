@@ -12,14 +12,12 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultDataDir } from "../server/data-dir";
 import {
@@ -33,6 +31,7 @@ import {
 } from "../server/own-starter";
 import { NET_GUARD_PATHS, netGuardRuns } from "../server/net-guard-reader.mjs";
 import { nodeFolder } from "./box-fixtures";
+import { tempDir } from "./temp-dir";
 
 const ROOT = join(import.meta.dirname, "..");
 const SCRIPT = join(ROOT, "box-mode", "neutral-start.sh");
@@ -49,7 +48,7 @@ interface Place {
 
 /** A PASEO_HOME as setup finds it (no plugin data folder yet) and a stand-in Podman (test/fixtures/podman-exec.mjs). */
 function place(): Place {
-  const dir = mkdtempSync(join(tmpdir(), "b107-neutral-"));
+  const dir = tempDir("b107-neutral-");
   const home = join(dir, "home");
   mkdirSync(home);
   const podman = join(dir, "podman");
@@ -120,7 +119,7 @@ test("neutral start: on writes over the files a run before left, and check write
 });
 
 test("neutral start: without Paseo's esbuild, or with a path that is not absolute, it prints one sentence, exits 78 and writes nothing", () => {
-  for (const over of [{ server: join(tmpdir(), "b107-no-server") }, { node: "node" }]) {
+  for (const over of [{ server: join(tempDir("b107-none-"), "no-server") }, { node: "node" }]) {
     const p = place();
     const r = run(p, "on", over);
     assert.equal(r.status, 78, r.stderr);

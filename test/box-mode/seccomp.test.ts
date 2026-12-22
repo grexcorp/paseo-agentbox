@@ -9,12 +9,12 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BOX_USER, containerName } from "../../server/podman-boxes";
 import { until } from "../harness";
 import { BOX_IMAGE_BASE, makeBuiltInBox, sh } from "./daemon";
+import { tempDir } from "../temp-dir";
 
 /** The box image's base with Python for the thread check, under a tag of its own, never the plugin's `BOX_IMAGE`. */
 const IMAGE = `localhost/paseo-agentbox-seccomp-test:${process.pid}`;
@@ -46,7 +46,7 @@ function ok(box: string, script: string): string {
 
 before(() => {
   sh("podman", ["--version"]);
-  base = mkdtempSync(join(tmpdir(), "b54-"));
+  base = tempDir("b54-");
   chmodSync(base, 0o755);
   const build = join(base, "build");
   mkdirSync(build);
