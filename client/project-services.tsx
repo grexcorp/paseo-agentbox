@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useProject, useProjects, type ProjectRef } from "@getpaseo/plugin/client";
@@ -25,7 +26,9 @@ import {
 import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { BundlePicker } from "./bundle-picker";
-import { grow } from "./words";
+import { grow, Words } from "./words";
+import { quietTextColor } from "./colors";
+import { Button, ProjectName } from "./visuals";
 
 type Update = (change: (values: Settings) => Settings) => Promise<boolean>;
 
@@ -234,22 +237,42 @@ interface Shared {
   theme: PluginTheme;
 }
 
+/** A project of the list: its mark and name (L9), what it gets, and Edit at the row's right end. */
 function ProjectRow({
   projectRef,
+  refs,
   onEdit,
   index,
   ...shared
-}: Shared & { projectRef: ProjectRef; onEdit(name: string): void; index: CatalogIndex }) {
+}: Shared & {
+  projectRef: ProjectRef;
+  refs: ReadonlyMap<string, ProjectRef>;
+  onEdit(name: string): void;
+  index: CatalogIndex;
+}) {
   const name = useProject(projectRef, (p) => p.displayName);
   const id = projectRef.id;
   const text = summaryText(assignedServices(shared.values, id), index, shared.catalogError);
+  const { theme } = shared;
   return (
-    <SettingsAction
-      label={name ?? id}
-      hint={shared.values.assignments[id] === undefined ? `Defaults: ${text}` : text}
-      actionLabel="Edit"
-      onPress={() => onEdit(name ?? id)}
-    />
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        minHeight: 56,
+      }}
+    >
+      <View style={{ flex: 1, gap: 3, minWidth: 0 }}>
+        <ProjectName project={{ id, name: name ?? id }} refs={refs} title theme={theme} />
+        <Words theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors) }}>
+          {shared.values.assignments[id] === undefined ? `Defaults: ${text}` : text}
+        </Words>
+      </View>
+      <Button label="Edit" onPress={() => onEdit(name ?? id)} theme={theme} />
+    </View>
   );
 }
 
@@ -274,6 +297,7 @@ export function ProjectsSection({ hostId, ...shared }: Shared & { hostId: string
   };
   // One index of the catalog for every row of the list.
   const index = useMemo(() => new CatalogIndex(shared.services), [shared.services]);
+  const byId = useMemo(() => new Map(refs.map((ref) => [ref.id, ref])), [refs]);
   const defaults = summaryText(shared.values.defaultServices, index, shared.catalogError);
   return (
     <>
@@ -294,6 +318,7 @@ export function ProjectsSection({ hostId, ...shared }: Shared & { hostId: string
           <ProjectRow
             key={ref.id}
             projectRef={ref}
+            refs={byId}
             onEdit={(name) => edit({ kind: "project", ref, name })}
             index={index}
             {...shared}

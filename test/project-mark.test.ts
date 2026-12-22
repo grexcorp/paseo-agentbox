@@ -200,7 +200,7 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   assert.equal(uses.length, PLACES.length, uses.join());
 });
 
-/** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More. */
+/** Where a project is named through `ProjectName` (the last of PLACES, which draws the mark before the name), with the project each hands it: Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More, Agent Vault's list of projects. */
 const NAMED = [
   { file: "client/sb-runs-screen.tsx", fn: "HintLine", projects: ["project"] },
   { file: "client/sb-runs-screen.tsx", fn: "RunLine", projects: ["row.more.project"] },
@@ -210,6 +210,7 @@ const NAMED = [
     fn: "RouteValue",
     projects: ["{ id: line.partner.id, name: line.partner.title }"],
   },
+  { file: "client/project-services.tsx", fn: "ProjectRow", projects: ["{ id, name: name ?? id }"] },
 ] as const;
 
 /** That each place of NAMED names its projects through `ProjectName`, in `code` (path to code) where given, and that these are every use. */
@@ -232,7 +233,7 @@ function namedCheck(code: ReadonlyMap<string, string> = new Map()): void {
   );
 }
 
-test("L9: Scheduled runs' rows and More and the threads screen's routes name each project through ProjectName, so with its mark", () => {
+test("L9: Scheduled runs' rows and More, the threads screen's routes and Agent Vault's projects name each project through ProjectName, so with its mark", () => {
   namedCheck();
   // A route that writes a name by hand fails it.
   const file = "client/sb-threads-screen.tsx";

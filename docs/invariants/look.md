@@ -207,8 +207,8 @@ change the size.
 A project's mark stands before its name in every list of the Boxes, Connections and Scheduled runs tabs and the threads
 screen that names a project: Connections' rows by projects, its pick lines (by account and by service), the two projects
 of a route in its list by routes (`RouteEnd`), the map's project nodes (after the box dot's slot), Boxes' rows, and
-Scheduled runs' rows and More, the threads screen's routes and Connections' route lines in More (`ProjectName`,
-`client/visuals.tsx`).
+Scheduled runs' rows and More, the threads screen's routes, Connections' route lines in More and the Agent Vault tab's
+list of projects, in a project's row in the weight of a row's title (`ProjectName`, `client/visuals.tsx`).
 One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at
 `PROJECT_MARK.size` (`client/shapes.ts`) at the type scale, found by the project's ID among the references
 `useTabProjects` keeps beside the plain projects (`client/tab-projects.ts`), hidden from screen readers
@@ -227,8 +227,8 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
   re-exported, a use outside ProjectMark", "L9: ProjectMark is the project icon at its size, hidden from screen readers,
   in a slot of the same size with or without a reference", "L9: ProjectMark stands before a project's name in every
   list: Connections' rows, its pick lines, the map's project nodes, its routes' projects, Boxes' rows and ProjectName",
-  "L9: Scheduled runs' rows and More and the threads screen's routes name each project through ProjectName, so with its
-  mark", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read",
+  "L9: Scheduled runs' rows and More, the threads screen's routes and Agent Vault's projects name each project through
+  ProjectName, so with its mark", "L9: useTabProjects keeps each project's reference by its ID, outside the plain projects the view models read",
   "L9: the mark fits without cutting a column: the list's title holds it and every More label, the map's project node
   and Boxes' title it and a name"
 

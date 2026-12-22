@@ -1383,16 +1383,21 @@ export function ProjectName({
   refs,
   theme,
   value = false,
+  title = false,
 }: {
   project: { id: string; name: string };
   refs: ReadonlyMap<string, ProjectRef>;
   theme: PluginTheme;
   value?: boolean;
+  /** The name as a row's title: the base size, in the weight of Boxes' rows. */
+  title?: boolean;
 }) {
   const scale = typeScale(theme.fontSize);
-  const style = value
-    ? { color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }
-    : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
+  const style = title
+    ? { color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: "600" as const }
+    : value
+      ? { color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }
+      : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap, flexShrink: 1, minWidth: 0 }}>
       <ProjectMark id={project.id} refs={refs} theme={theme} />
