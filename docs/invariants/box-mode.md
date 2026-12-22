@@ -427,8 +427,10 @@ the CLI link and the copies
 gone) and starts the old unit, enabled again only if it was; run again, it changes nothing. No provider's command is
 wrapped (the plugin's own starter wraps every start) and the agent tools are off; `on` refuses a daemon `PATH`
 without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must read the `podman` the
-daemon finds there. It runs only from a folder
-no one but root and the host user can change, and going back runs only the copy in LIB. `off` trusts nothing the
+daemon finds there. It runs only while no one but root and the host user can change a file or folder of what it
+copies into LIB (the whole `box-mode/` folder, `server/program-check.ts` and `shared/preview-base.ts` with their
+folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
+step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the
 daemon could write in `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and
 refuses first when LIB has no room for it, `PASEO_HOME` is a mount point, the folder above it is not the host
 user's to write, or a file or folder in it is not the host user's to read, naming it), refuses when Paseo's config
@@ -475,7 +477,9 @@ detached from it, is taken so, and ends with the old unit (on a real host too).
   with its sentence, nothing changed", "setup: a credential file it cannot read refuses with its sentence, nothing
   changed", "setup: an old unit that was not enabled is started on the way back, not enabled", "setup: a setup.sh that others may change is
   refused before it reads anything beside it, naming the copy in LIB", "setup: a plugin folder others may change, with
-  no copy in LIB yet, is refused with what to do about it", "setup: putting back after a failed start runs nothing
+  no copy in LIB yet, is refused with what to do about it", "setup: any file or folder it copies into LIB or runs that
+  others may change is refused before it reads one, naming it, nothing changed", "setup: a file it copies into LIB
+  that is missing from the plugin is refused as missing, nothing changed", "setup: putting back after a failed start runs nothing
   from the plugin's folder, only the copy in LIB", "setup: off refuses, changing nothing, when Paseo was updated since
   the patch", "setup: off after Paseo was installed anew, unpatched, leaves it as it is and goes back", "setup: a
   patch that fails halfway is put back", "setup: a PASEO_HOME with no room for its copy in LIB refuses with its
