@@ -24,6 +24,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { randomInt } from "node:crypto";
+import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { HOST_GUARD_FILE } from "../../server/own-starter";
@@ -157,11 +159,22 @@ export function hostPaseo(
 }
 
 /**
- * A preview port of the plugin's range for a test's box, from the test's pid so two runs differ; `offset` for a
- * second box of the same test.
+ * A preview port of the plugin's range for a test's box that nothing on the host listens on now: tried from a random
+ * start, so test files running side by side do not pick the same one (a port from the pid collided across files).
  */
-export function testPreviewPort(offset = 0): number {
-  return PREVIEW_PORTS.first + ((process.pid + offset) % (PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1));
+export async function testPreviewPort(): Promise<number> {
+  const size = PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1;
+  const start = randomInt(size);
+  for (let i = 0; i < size; i++) {
+    const port = PREVIEW_PORTS.first + ((start + i) % size);
+    const free = await new Promise<boolean>((done) => {
+      const server = createServer();
+      server.once("error", () => done(false));
+      server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
+    });
+    if (free) return port;
+  }
+  throw new Error("no free preview port");
 }
 
 /**
@@ -195,7 +208,7 @@ export async function makeBuiltInBox(box: {
     previewBase: DEFAULT_PREVIEW_BASE,
     readOnly: [],
     image: BOX_IMAGE,
-    port: testPreviewPort(),
+    port: await testPreviewPort(),
     seccomp,
   });
   assert.equal(argv.at(-1), BOX_IMAGE);
