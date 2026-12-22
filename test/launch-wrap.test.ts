@@ -332,6 +332,17 @@ test("LW5: a start that comes with another plugin's wrap starts nothing in any h
     WRAP_CONFLICT,
     /^Agentbox: another plugin starts agents in its own wrapper, so the box can't be used\. Turn that plugin off or ask whoever set up this computer\.$/,
   );
+
+  // Through the plugin, with another plugin's hooks before the vault's on the fake host: the problem it notes is the
+  // one the project's status then shows.
+  const { h } = builtIn(t, { other: { order: "first", wrap: OTHER_WRAP } });
+  await assert.rejects(
+    h.runHook("terminal.create.before", { request: terminal() }),
+    (error: Error) => error.message === WRAP_CONFLICT,
+  );
+  assert.deepEqual(mock.sessions, [], "no session through the plugin either");
+  const status = await h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.equal(status.lastError?.message, WRAP_CONFLICT_REASON);
 });
 
 test("LW5: another plugin that sets its wrap after the vault fails the start in Paseo (checked on the fake host; the vault does not see it)", async (t) => {
