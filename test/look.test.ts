@@ -1346,6 +1346,7 @@ test("L8: the map card's count and a list section's count are the count pill, an
     attributes.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText() === name);
   assert.equal(attribute("size")?.initializer?.getText(), '"base"');
   assert.equal(attribute("line"), undefined);
+  assert.equal(attribute("weight")?.initializer?.getText(), '{node.kind === "service" ? "normal" : "semibold"}');
   assert.ok(
     attributes.every((p) => ts.isJsxAttribute(p)),
     "nothing spread into the name",
@@ -1361,7 +1362,7 @@ test("L8: the map card's count and a list section's count are the count pill, an
   );
   assert.deepEqual(
     props.filter((p) => /^(fontSize|fontWeight|\.\.\.)/.test(p)),
-    ['fontWeight: node.kind === "service" ? "400" : "600"'],
+    [],
   );
   assert.deepEqual(textOf("base", undefined, ONE), { fontSize: 14 });
 });
@@ -1372,8 +1373,8 @@ const REMOVED = ["SMALL", "BASE", "SMALL_LINE", "BASE_LINE", "TITLE", "TITLE_LIN
 /**
  * Where a client file writes a text size or a line height by hand: a `fontSize` or `lineHeight` (a style key however
  * quoted or computed, a shorthand, a JSX attribute) whose value holds a number other than as the one argument of the
- * type scale's `px` (`TypeScale.px`, found with the type checker by the declaration it stands for), or names one of the
- * removed sizes, followed through the variables it names, in any file, as far as they are written. And where a client
+ * type scale's `px` (`TypeScale.px`, found with the type checker by the declaration it stands for), a `fontSize` that
+ * holds `px` at all (a text size is one of Paseo's, named by the scale), or names one of the removed sizes, followed through the variables it names, in any file, as far as they are written. And where a client
  * file declares one of the removed sizes in `client/visuals.tsx` or imports one from it.
  */
 function handTypeSizes(program: ts.Program, file: ts.SourceFile): string[] {
@@ -1395,9 +1396,10 @@ function handTypeSizes(program: ts.Program, file: ts.SourceFile): string[] {
       (ts.isBindingElement(p) && p.propertyName === n)
     );
   };
-  const byHand = (value: ts.Node, depth: number): boolean =>
+  const byHand = (value: ts.Node, depth: number, size: boolean): boolean =>
     depth <= 12 &&
     nodesIn(value).some((n) => {
+      if (size && ts.isCallExpression(n) && isScalePx(checker, n)) return true;
       if (ts.isNumericLiteral(n)) {
         let arg: ts.Node = n;
         while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent;
@@ -1421,7 +1423,7 @@ function handTypeSizes(program: ts.Program, file: ts.SourceFile): string[] {
         declaration !== undefined &&
         ts.isVariableDeclaration(declaration) &&
         declaration.initializer !== undefined &&
-        byHand(declaration.initializer, depth + 1)
+        byHand(declaration.initializer, depth + 1, size)
       );
     });
   const found: string[] = [];
@@ -1447,7 +1449,12 @@ function handTypeSizes(program: ts.Program, file: ts.SourceFile): string[] {
     if (ts.isPropertyAssignment(node)) [key, value] = [propertyName(node.name), node.initializer];
     else if (ts.isShorthandPropertyAssignment(node)) [key, value] = [node.name.text, node.name];
     else if (ts.isJsxAttribute(node)) [key, value] = [propertyName(node.name), node.initializer];
-    if (key !== null && /^(fontSize|lineHeight)$/.test(key) && value !== undefined && byHand(value, 0))
+    if (
+      key !== null &&
+      /^(fontSize|lineHeight)$/.test(key) &&
+      value !== undefined &&
+      byHand(value, 0, key === "fontSize")
+    )
       found.push(at(node));
   }
   return found;
@@ -1485,6 +1492,11 @@ test("L10: the type size check finds a text size or line height written by hand,
       ["fontSize={12}"],
     ],
     ["const a = { fontSize: scale.px(10 + 1) };", ["fontSize: scale.px(10 + 1)"]],
+    // A text size is one of Paseo's: px of any size is a size of the plugin's own, a line height may grow by it.
+    [
+      "const n = 11;\nconst a = { fontSize: scale.px(n), lineHeight: scale.px(16) };\nconst b = { fontSize: scale.px(11) };",
+      ["fontSize: scale.px(n)", "fontSize: scale.px(11)"],
+    ],
     // A px that is not the type scale's, and a removed size by its name.
     ["const fake = { px: (n: number) => n };\nconst a = { fontSize: fake.px(12) };", ["fontSize: fake.px(12)"]],
     ["declare function px(n: number): number;\nconst a = { fontSize: px(12) };", ["fontSize: px(12)"]],
@@ -1492,7 +1504,7 @@ test("L10: the type size check finds a text size or line height written by hand,
     ["declare const BASE: number;\nconst a = { fontSize: BASE };", ["fontSize: BASE"]],
     // The scale's sizes, and px of a size at scale 1, through a const or a new scale; a comment or a string is no code.
     [
-      'declare const theme: { fontSize?: import("@getpaseo/plugin").PluginFontSizes };\nconst label = { fontSize: scale.smallPlus, lineHeight: scale.smallLine };\nconst a = { ...label, fontSize: scale.px(10), lineHeight: typeScale(theme.fontSize).px((16)) };\n// fontSize: 12\nconst b = "fontSize: 12";',
+      'declare const theme: { fontSize?: import("@getpaseo/plugin").PluginFontSizes };\nconst label = { fontSize: scale.small, lineHeight: scale.smallLine };\nconst a = { ...label, fontSize: scale.markLetter, lineHeight: typeScale(theme.fontSize).px((16)) };\n// fontSize: 12\nconst b = "fontSize: 12";',
       [],
     ],
   ];
@@ -2232,4 +2244,73 @@ test("L23: the edge check finds an edge in a state's colour, however the colour 
 
 test("L23: no card of the client has an edge in a state's colour: AttentionCard takes no tone, colour stands only in pills", () => {
   assert.deepEqual(colouredEdges(clientProgram()), []);
+});
+
+/** The building blocks that set how text looks beside its size: the shared pieces, the text block and the scale (L24). */
+const TEXT_BLOCKS = ["client/visuals.tsx", "client/words.tsx", "client/type-scale.ts"];
+/** The style keys of a text's look beside its size and line height (those are L10's). */
+const TEXT_LOOK =
+  /^(fontWeight|fontFamily|fontStyle|letterSpacing|textTransform|textDecorationLine|textDecorationStyle)$/;
+
+/**
+ * Where a client file sets a text's look by hand (L24): a key of `TEXT_LOOK` (a style key however quoted or computed, a
+ * shorthand, a JSX attribute) outside `TEXT_BLOCKS`; inside them, a `fontWeight` or `fontFamily` whose value holds a
+ * literal of its own rather than one of `WEIGHTS` or the code font of `textOf`.
+ */
+function handTextLooks(file: string, code: string): string[] {
+  const source = parseSource(file, code);
+  const block = TEXT_BLOCKS.includes(file);
+  const found: string[] = [];
+  for (const node of nodesIn(source)) {
+    let key: string | null = null;
+    let value: ts.Node | undefined;
+    if (ts.isPropertyAssignment(node)) [key, value] = [propertyName(node.name), node.initializer];
+    else if (ts.isShorthandPropertyAssignment(node)) [key, value] = [node.name.text, node.name];
+    else if (ts.isJsxAttribute(node)) [key, value] = [propertyName(node.name), node.initializer];
+    if (key === null || !TEXT_LOOK.test(key)) continue;
+    const literal =
+      value !== undefined &&
+      nodesIn(value).some(
+        (n) => ts.isStringLiteral(n) || ts.isNumericLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n),
+      );
+    if (!block || (/^(fontWeight|fontFamily)$/.test(key) && literal))
+      found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`);
+  }
+  return found;
+}
+
+test("L24: the text look check finds a weight, a font or another look of a text set by hand, however it is written", () => {
+  const cases: [string, string, number][] = [
+    ["client/a-screen.tsx", 'const a = { fontWeight: "600" };', 1],
+    ["client/a-screen.tsx", 'const a = { "fontFamily": "monospace", ["letterSpacing"]: 1 };', 2],
+    ["client/a-screen.tsx", "const fontWeight = WEIGHTS.bold;\nconst a = { fontWeight };", 1],
+    ["client/a-screen.tsx", 'const a = <Label textTransform="uppercase" />;', 1],
+    ["client/a-screen.tsx", 'const a = { fontStyle: "italic", textDecorationLine: "underline" };', 2],
+    // A screen names a weight to `Words`; a comment or a string is no code.
+    [
+      "client/a-screen.tsx",
+      'const a = <Words weight="semibold" caps />;\n// fontWeight: "600"\nconst b = "fontWeight";',
+      0,
+    ],
+    // In the building blocks: a weight of `WEIGHTS` and the code font of `textOf`, never a literal of their own.
+    ["client/visuals.tsx", 'const a = { fontWeight: on ? WEIGHTS.semibold : "400" };', 1],
+    ["client/visuals.tsx", 'const a = { fontFamily: "monospace", fontWeight: 700 };', 2],
+    ["client/words.tsx", "const a = { fontWeight: WEIGHTS[weight], letterSpacing: CAPS_SPACING };", 0],
+    [
+      "client/visuals.tsx",
+      'const a = { ...textOf("code", undefined, scale, Platform.OS), textDecorationLine: "underline" };',
+      0,
+    ],
+  ];
+  assert.deepEqual(
+    cases.map(([file, code]) => handTextLooks(file, code).length),
+    cases.map(([, , n]) => n),
+  );
+});
+
+test("L24: no screen sets a text's weight, font or look of its own: only the building blocks do, from Paseo's names", () => {
+  assert.deepEqual(
+    sourcesIn(["client"]).flatMap(([file, code]) => handTextLooks(file, code)),
+    [],
+  );
 });

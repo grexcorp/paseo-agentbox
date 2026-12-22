@@ -1,33 +1,66 @@
 import { useState, type ReactNode } from "react";
-import { Text, View, type TextProps, type TextStyle, type TextInputProps } from "react-native";
+import { Platform, Text, View, type TextProps, type TextStyle, type TextInputProps } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, TextInput } from "@getpaseo/plugin/client/ui";
 import { strongerColors } from "./colors";
 import { SMALL_RADIUS } from "./shapes";
-import { fieldOf, fieldStyleOf, textOf, typeScale, type TextLine, type TextSize, type TypeScale } from "./type-scale";
+import {
+  fieldOf,
+  fieldStyleOf,
+  textOf,
+  typeScale,
+  WEIGHTS,
+  type TextLine,
+  type TextSize,
+  type TypeScale,
+  type Weight,
+} from "./type-scale";
 
 /*
  * The one way a screen puts text and a text field on the screen: a text's size and line height, a field's text size and
  * height, all from the type scale of Paseo's Interface size (`client/type-scale.ts`), which screens never reach. A
- * screen names a size of the scale (`size="small"`), not a number; the style types refuse a size or a height of its
- * own.
+ * screen names a size of the scale (`size="small"`) and a weight (`weight="semibold"`), not a number; the style types
+ * refuse a size, a height, a weight or a font of its own.
  */
 
-/** A text's style without a size or line height of its own: those come from its `size` and `line`. */
-export type WordsStyle = Omit<TextStyle, "fontSize" | "lineHeight"> & { fontSize?: never; lineHeight?: never };
+/** A text's style without a size, line height, weight or font of its own: those come from its `size`, `line` and `weight`. */
+export type WordsStyle = Omit<
+  TextStyle,
+  "fontSize" | "lineHeight" | "fontWeight" | "fontFamily" | "letterSpacing" | "textTransform"
+> & {
+  fontSize?: never;
+  lineHeight?: never;
+  fontWeight?: never;
+  fontFamily?: never;
+  letterSpacing?: never;
+  textTransform?: never;
+};
 
 export interface WordsProps extends Omit<TextProps, "style"> {
   theme: PluginTheme;
   size: TextSize;
   line?: TextLine;
+  /** Its weight, by Paseo's names (`WEIGHTS`); without one, the font's own. */
+  weight?: Weight;
+  /** In capitals, a little apart: a column's title over a list. */
+  caps?: boolean;
   style?: WordsStyle;
   children?: ReactNode;
 }
 
-/** A text at a size and line height of the type scale of Paseo's Interface size, so it redraws at a new size. */
-export function Words({ theme, size, line, style, ...props }: WordsProps) {
-  return <Text {...props} style={{ ...style, ...textOf(size, line, typeScale(theme.fontSize)) }} />;
+/**
+ * A text at a size and line height of the type scale of Paseo's Interface size, so it redraws at a new size, in the
+ * weight it names, in capitals with `caps`; `size="code"` in the code font.
+ */
+export function Words({ theme, size, line, weight, caps = false, style, ...props }: WordsProps) {
+  const text = textOf(size, line, typeScale(theme.fontSize), Platform.OS);
+  const bold = weight === undefined ? {} : { fontWeight: WEIGHTS[weight] };
+  const capitals = caps ? { letterSpacing: CAPS_SPACING, textTransform: "uppercase" as const } : {};
+  return <Text {...props} style={{ ...style, ...text, ...bold, ...capitals }} />;
 }
+
+/** The room between the letters of a text in capitals (`caps`). */
+const CAPS_SPACING = 0.6;
 
 /**
  * A size that grows with the text beside it (a column's least width, an icon's size, a map node's least height) and the

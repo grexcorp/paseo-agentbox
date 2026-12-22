@@ -38,7 +38,7 @@ import {
   SMALL_RADIUS,
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
-import { textOf, typeScale, type TypeScale } from "./type-scale";
+import { textOf, typeScale, WEIGHTS, type TypeScale } from "./type-scale";
 import { DISCLOSURE_TEXTS, SAVE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
 
@@ -207,6 +207,9 @@ export function Toggle({
  * A round button with a verb on it, of one of two kinds and the delete confirmation (`ButtonKind`), in the colours of
  * its kind (`buttonColors`), with an optional icon after the label, as high as Paseo's `SettingsAction`
  * (`BUTTON_HEIGHT`). Disabled, it takes the disabled colours (`buttonColors`) and does nothing.
+ * Paseo's `SettingsAction` is the button wherever a whole settings row fits (Overview, Agent Vault, Claude accounts);
+ * this one stands where none does (in a card's head, a More line, a summary line, a dialog), since Paseo hands plugins
+ * no bare button.
  */
 export function Button({
   label,
@@ -346,6 +349,9 @@ export function SelectTile({
 /**
  * A row of a few segments of which one is chosen (List or Map), drawn as Paseo's segmented control: the chosen one a
  * light pill on the grey track, its word in the text colour, the others quiet (`selectionColors`, `segmentTrack`).
+ * Paseo's `SettingsSelect` is the choice wherever a whole settings row fits (the Connections sheet, Messages, Claude
+ * accounts); this one stands in a tab's head line beside its title, where none does, since Paseo hands plugins no bare
+ * segmented control.
  */
 export function Segments<T extends string>({
   options,
@@ -395,9 +401,9 @@ export function Segments<T extends string>({
             <Text
               style={{
                 color: on ? colors.text : colors.quiet,
-                fontSize: scale.smallPlus,
+                fontSize: scale.small,
                 lineHeight: scale.smallLine,
-                fontWeight: on ? "600" : "400",
+                fontWeight: on ? WEIGHTS.semibold : WEIGHTS.normal,
               }}
             >
               {label(option)}
@@ -431,7 +437,7 @@ export function SummaryLine({
   children?: ReactNode;
 }) {
   const scale = typeScale(theme.fontSize);
-  const quiet = { color: strongerColors(theme.colors).quietText, fontSize: scale.smallPlus };
+  const quiet = { color: strongerColors(theme.colors).quietText, fontSize: scale.small };
   return (
     <View
       style={{
@@ -513,7 +519,7 @@ export function StateLine({
   return (
     <View accessible accessibilityLabel={word} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <StateDot dot={dot} theme={theme} />
-      <Text style={{ color: stateWordColor(dot, theme.colors), fontSize: typeScale(theme.fontSize).smallPlus }}>
+      <Text style={{ color: stateWordColor(dot, theme.colors), fontSize: typeScale(theme.fontSize).small }}>
         {word}
       </Text>
     </View>
@@ -569,10 +575,10 @@ export function RowNotice({
         <Icon name={colors.icon} size={scale.base} color={colors.text} />
       </View>
       <View style={{ flex: 1, gap: 4 }}>
-        <Text style={{ color: colors.text, ...textOf("smallPlus", "smallPlus", scale) }}>{text}</Text>
+        <Text style={{ color: colors.text, ...textOf("small", "small", scale) }}>{text}</Text>
         {open && details !== null ? (
           <Text
-            style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.small, fontFamily: "monospace" }}
+            style={{ color: strongerColors(theme.colors).quietText, ...textOf("code", undefined, scale, Platform.OS) }}
           >
             {details}
           </Text>
@@ -660,7 +666,7 @@ export function Facts({
   const stacked = narrow ?? phone;
   const quiet = strongerColors(theme.colors).quietText;
   const scale = typeScale(theme.fontSize);
-  const label = { color: quiet, fontSize: scale.smallPlus, lineHeight: scale.smallLine };
+  const label = { color: quiet, fontSize: scale.small, lineHeight: scale.smallLine };
   return (
     <View
       style={{
@@ -690,7 +696,7 @@ export function Facts({
                 style={{
                   flexShrink: 1,
                   color: theme.colors.foreground,
-                  fontSize: scale.smallPlus,
+                  fontSize: scale.small,
                   lineHeight: scale.smallLine,
                 }}
               >
@@ -867,7 +873,9 @@ export function Prose({
   return (
     <View style={{ padding: ROW_PADDING, gap: 8 }}>
       {title === undefined ? null : (
-        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{title}</Text>
+        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: WEIGHTS.semibold }}>
+          {title}
+        </Text>
       )}
       {lines.map((line, index) => (
         <Text key={index} style={body}>
@@ -961,7 +969,7 @@ export function ScreenTitle({ title, lead, theme }: { title: string; lead: strin
     <View style={{ gap: 4, paddingHorizontal: 4 }}>
       <Text
         accessibilityRole="header"
-        style={{ color: theme.colors.foreground, fontWeight: "700", ...textOf("title", "title", scale) }}
+        style={{ color: theme.colors.foreground, fontWeight: WEIGHTS.medium, ...textOf("title", "title", scale) }}
       >
         {title}
       </Text>
@@ -1005,7 +1013,7 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
         })}
       >
         <Icon name={shown ? "ChevronUp" : "ChevronDown"} size={scale.base} color={theme.colors.foregroundMuted} />
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, fontWeight: "600" }}>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, fontWeight: WEIGHTS.semibold }}>
           {shown ? DISCLOSURE_TEXTS.less : DISCLOSURE_TEXTS.details}
         </Text>
       </Pressable>
@@ -1078,7 +1086,7 @@ export function Tile({
             color: theme.colors.foreground,
             fontSize: scale.base,
             lineHeight: scale.baseLine,
-            fontWeight: "600",
+            fontWeight: WEIGHTS.semibold,
           }}
         >
           {title}
@@ -1121,7 +1129,7 @@ export function Meter({
     >
       <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
         <Text style={{ color: theme.colors.foreground, fontSize: scale.base }}>{label}</Text>
-        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>
+        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: WEIGHTS.semibold }}>
           {Math.round(percent)} %
         </Text>
       </View>
@@ -1230,7 +1238,7 @@ export function FoldingSection({
       >
         <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={scale.px(14)} color={quiet} />
         {lead}
-        <Text style={{ color: quiet, fontSize: scale.small, fontWeight: "600" }}>{title}</Text>
+        <Text style={{ color: quiet, fontSize: scale.small, fontWeight: WEIGHTS.semibold }}>{title}</Text>
         {pill === undefined ? (
           <CountPill count={count} theme={theme} />
         ) : pill !== null ? (
@@ -1264,7 +1272,7 @@ export function CountPill({
       accessibilityLabel={accessibilityLabel}
       style={{ borderRadius: 9999, paddingHorizontal: 6, backgroundColor: theme.colors.surface2 }}
     >
-      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.px(11), lineHeight: scale.px(16) }}>
+      <Text style={{ color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.px(16) }}>
         {count}
       </Text>
     </View>
@@ -1379,7 +1387,7 @@ export function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme })
         justifyContent: "center",
       }}
     >
-      <Text style={{ color: text, fontSize: scale.px(10), lineHeight: scale.small, fontWeight: "700" }}>
+      <Text style={{ color: text, fontSize: scale.markLetter, lineHeight: scale.small, fontWeight: WEIGHTS.bold }}>
         {mark.initial}
       </Text>
     </View>
@@ -1436,9 +1444,9 @@ export function ProjectName({
 }) {
   const scale = typeScale(theme.fontSize);
   const style = title
-    ? { color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: "600" as const }
+    ? { color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: WEIGHTS.semibold }
     : value
-      ? { color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }
+      ? { color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }
       : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap, flexShrink: 1, minWidth: 0 }}>
@@ -1488,8 +1496,8 @@ export function AccountPiece({
         style={{
           flexShrink: 1,
           color: mark === null ? quiet : theme.colors.foreground,
-          fontSize: strong ? scale.base : scale.smallPlus,
-          fontWeight: strong ? "600" : "400",
+          fontSize: strong ? scale.base : scale.small,
+          fontWeight: strong ? WEIGHTS.semibold : WEIGHTS.normal,
         }}
       >
         {name}
