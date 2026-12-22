@@ -1,19 +1,19 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { cardLineColor, openCardEdge, type CardLines } from "./colors";
-import { CARD_RADIUS, MAP_NODE_RADIUS, PROJECT_CARD_RADIUS, SMALL_RADIUS } from "./shapes";
+import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";
 import { typeScale } from "./type-scale";
 
 /*
- * The edges of the plugin's cards, the one way a screen gives a card, a tile, a notice, the map card, a project's own
- * card or a map node its radius and its line (invariants L3 and L7): screens reach neither a radius nor a card line's
+ * The edges of the plugin's cards, the one way a screen gives a card, a tile, a notice, the map card or a map node its
+ * radius and its line (invariants L3 and L7): screens reach neither a radius nor a card line's
  * colour themselves (the import allowlist, L12). Pure, for the tests.
  */
 
 /**
- * Which card an edge goes round: `card` for every rectangular card, tile, notice and the map card; `wide` and
- * `compact` for a project's own card in the list by projects; `node` for a map node, whose radius grows with its text.
+ * Which card an edge goes round: `card` for every rectangular card, tile, notice and the map card; `node` for a map
+ * node, whose radius grows with its text.
  */
-export type EdgeShape = "card" | "wide" | "compact" | "node";
+export type EdgeShape = "card" | "node";
 
 /** A card's edge: one pixel, its shape's radius, its colour. */
 export interface Edge {
@@ -25,14 +25,7 @@ export interface Edge {
 /** The radius of `shape` at the theme's Interface size. */
 function corner(theme: PluginTheme, shape: EdgeShape): { readonly borderRadius: number } {
   return {
-    borderRadius:
-      shape === "card"
-        ? CARD_RADIUS
-        : shape === "wide"
-          ? PROJECT_CARD_RADIUS.wide
-          : shape === "compact"
-            ? PROJECT_CARD_RADIUS.compact
-            : typeScale(theme.fontSize).px(MAP_NODE_RADIUS),
+    borderRadius: shape === "card" ? CARD_RADIUS : typeScale(theme.fontSize).px(MAP_NODE_RADIUS),
   };
 }
 

@@ -11,7 +11,14 @@ import { BOX_TEXTS } from "../client/boxes-texts";
 import { connectionsView, type Jump, type ListView, type ProjectRow } from "../client/connections-list";
 import { mapView } from "../client/connections-map";
 import { connectionsModel, type ConnectionsModel, type Inputs, type ModelProject } from "../client/connections-model";
-import { showProject, START, toggleProject, type Pivot, type TabState } from "../client/connections-state";
+import {
+  showProject,
+  START,
+  toggleProject,
+  toggleSection,
+  type Pivot,
+  type TabState,
+} from "../client/connections-state";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { spokenLine } from "../client/ui-texts";
 import type { Fact } from "../client/visuals";
@@ -25,6 +32,7 @@ import {
   bigModel,
   component,
   inputs,
+  INPUTS,
   params,
   read,
   valueOf,
@@ -111,11 +119,12 @@ test("by projects: one section with its count, a row per project sorted by title
   assert.deepEqual(line("research-notes"), [
     { word: "Not working", dot: "bad" },
     { mark: { initial: "P", slot: 1 }, name: "personal" },
-    "No services",
+    CONNECTION_TEXTS.blank,
   ]);
-  // Without a box: the Boxes tab's words, without a dot. Without an own list: the defaults.
+  assert.equal(row(v, "research-notes").said.services, "No services");
+  // Without a box: the dash without a dot, read as the Boxes tab's words. Without an own list: the defaults.
   assert.deepEqual(line("blog"), [
-    { word: "No box yet", dot: null },
+    { word: CONNECTION_TEXTS.blank, dot: null },
     { mark: { initial: "W", slot: 0 }, name: "Work" },
     "1 service",
   ]);
@@ -161,7 +170,8 @@ test("More opens a row in place: the box, the Claude account and the services, e
   const notes = row(v, "research-notes").more!;
   assert.equal(notes.account.how, BOX_TEXTS.ownAccount);
   assert.deepEqual(notes.services.chips, []);
-  assert.equal(notes.services.none, "None");
+  assert.equal(notes.services.none, CONNECTION_TEXTS.blank);
+  assert.equal(notes.services.spoken, "No services");
   // An account not in the list: the words the Boxes tab uses for it.
   const billing = row(v, "billing-api").more!;
   assert.deepEqual([billing.account.value, billing.account.how], [null, BOX_TEXTS.noAccount]);
@@ -401,6 +411,7 @@ const anyState = (ids: string[]) =>
     pivot: fc.constantFrom<Pivot>("projects", "accounts", "services"),
     search: fc.constantFrom("", " ", "web", "B", "zz"),
     opened: fc.subarray([...ids, "gone"]).map((list) => new Set(list)),
+    folded: fc.subarray(["projects", "no-account", "no-services", "gone"]).map((list) => new Set(list)),
   });
 const anyCase = anyHost.chain(({ s, inputs: given }) =>
   anyState(given.projects.map((p) => p.id)).map((tab) => ({ s, input: given, tab })),
@@ -1142,12 +1153,14 @@ test("N6: an account's mark is placed by its position in the settings, the same 
 });
 
 test("a count and what follows it: the count pill, then what follows as its own quiet text, for a section of the list and a card of the map alike; never joined into one line", () => {
-  for (const name of ["ListSection", "MapCardView"]) {
-    const holder = functionIn("client/connections-screen.tsx", name);
-    assert.equal(jsxIn(holder, "CountPill").length, 1, name);
-    const extra = jsxIn(holder, "Words").filter((t) => t.children.some((c) => c.endsWith(".extra}")));
-    assert.equal(extra.length, 1, name);
-  }
+  const card = functionIn("client/connections-screen.tsx", "MapCardView");
+  assert.equal(jsxIn(card, "CountPill").length, 1);
+  assert.equal(jsxIn(card, "Words").filter((t) => t.children.some((c) => c.endsWith(".extra}"))).length, 1);
+  // A section hands both to the folding section of the Boxes tab, which draws the count pill, then the note as its own text.
+  assert.match(component("ListSection"), /count=\{section\.rows\.length\}[^]*?note=\{section\.extra\}/);
+  const folding = functionIn("client/visuals.tsx", "FoldingSection");
+  assert.equal(jsxIn(folding, "CountPill").length, 1);
+  assert.equal(jsxIn(folding, "Text").filter((t) => t.children.includes("{note}")).length, 1);
   const screen = readFileSync(join(import.meta.dirname, "..", "client", "connections-screen.tsx"), "utf8");
   assert.deepEqual(screen.match(/·/g) ?? [], []);
 });
@@ -1405,20 +1418,13 @@ test("a tile whose settings cannot be read says so in small muted words where th
 
 test("L1: a More line that leads to another tab is pressed as a whole, read with its label, its value and the tab it opens, and shows only a chevron at its right end", () => {
   const details = functionIn("client/connections-screen.tsx", "MoreDetails");
-  // The one panel (Facts), on the card's own fill under a line inset by the card's padding, its values at the row's
-  // account column (N8), the lines one under the other where the rows take two lines.
+  // The one panel (Facts), on the card's own fill under a line inset by the row's padding, its values where they stand
+  // in the Boxes tab (N8), the lines one under the other where the rows take two lines.
   const panels = jsxIn(details, "Facts");
   assert.deepEqual(
     panels.map((f) => ["lines", "inset", "columns", "narrow"].map((name) => f.attributes.get(name))),
-    [['"strong"', "card.paddingX", "lined", "compact"]],
+    [['"strong"', "inset", undefined, "compact"]],
   );
-  const lined = initializers(details, "lined");
-  assert.ok(
-    lined.length === 1 && ts.isCallExpression(lined[0]!) && printed(lined[0].expression) === "moreColumns",
-    lined.map(printed).join(),
-  );
-  // At the tab's type scale, as the rows' columns.
-  assert.equal(printed((lined[0] as ts.CallExpression).arguments[1]!), "scale");
   // Every line of More, the box's too, leads to its tab as a whole line, whose jump names the tab ("Open in Boxes");
   // none has a jump button with words beside its value.
   assert.deepEqual(initializers(details, "open").map(printed), [
@@ -1571,14 +1577,11 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
   assert.deepEqual(wideLine.children, ["<Text>", "<View>"]);
   const [labelText, valuesBox] = wideLine.elements;
   assert.deepEqual(valuesBox!.children, ["{value}", "{fact.pill}", "{fact.action}", "{chevron}"]);
-  // The values take the width from the row's column they line up with to the right end; the label the rest.
-  assert.equal(
-    labelText!.attributes.get("style"),
-    "{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }",
-  );
+  // The label takes the label column every tab's More has, the values the rest up to the right end.
+  assert.equal(labelText!.attributes.get("style"), "{ ...label, width: moreLabel(scale) }");
   assert.equal(
     valuesBox!.attributes.get("style"),
-    '{ ...(columns === null ? { flex: 1 } : { width: columns.values }), minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP}',
+    '{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: MORE_GAP}',
   );
   // On a phone the chevron stays at the line's right end, after the label, the value and the pill's line.
   const stacked = nodesIn(stackedIf[0]!.thenStatement).filter(ts.isReturnStatement);
@@ -1616,7 +1619,9 @@ test("L1: a More line that leads to another tab says its label, its value and th
   };
   for (const r of projectRows(opened)) {
     const more = r.more!;
-    if (more.box !== null) check(said(more.box), "Box", [more.box.value.word], "Open in Boxes");
+    // A dash is read as the word it stands for.
+    const word = (shown: string, nothing: string) => (shown === CONNECTION_TEXTS.blank ? nothing : shown);
+    if (more.box !== null) check(said(more.box), "Box", [word(more.box.value.word, BOX_TEXTS.noBox)], "Open in Boxes");
     // An account: its name, then how it is used; without one, how it gets none.
     const account =
       more.account.value === null ? [more.account.how] : [more.account.value.name, lower(more.account.how)];
@@ -1624,7 +1629,9 @@ test("L1: a More line that leads to another tab says its label, its value and th
     check(
       said(more.services),
       "Services",
-      more.services.chips.length > 0 ? more.services.chips : [more.services.none!],
+      more.services.chips.length > 0
+        ? more.services.chips
+        : [word(more.services.none!, CONNECTION_TEXTS.serviceCount(0))],
       "Open in Agent Vault",
     );
   }
@@ -1638,7 +1645,7 @@ test("L1: a More line that leads to another tab says its label, its value and th
       "Services: bundle observability, github, stripe. Open in Agent Vault",
     ],
   );
-  assert.equal(said(row(opened, "research-notes").more!.services), "Services: None. Open in Agent Vault");
+  assert.equal(said(row(opened, "research-notes").more!.services), "Services: No services. Open in Agent Vault");
   assert.equal(
     said(row(opened, "billing-api").more!.account),
     `Claude account: ${BOX_TEXTS.noAccount}. Open in Claude Accounts`,
@@ -1725,29 +1732,102 @@ test("the list names every jump in one place, and the screen works out the stron
   );
 });
 
-test("by projects each project is its own pill card: the opened one with a stronger edge and its details inside, under a line inset by the card's padding", () => {
-  const line = component("ProjectLine");
+test("each section of the list is one card, the Boxes tab's (AttentionCard), its projects lines in it, never a card of their own", () => {
+  const list = component("ListSection");
+  // The rows in the Boxes tab's card, or what the section says without rows in the same card; nothing else draws one.
+  assert.equal(list.match(/<AttentionCard\b/g)?.length, 2);
+  assert.match(component("ListSection", "boxes-screen.tsx"), /<AttentionCard\b/);
+  assert.doesNotMatch(list, /\bcards\b|PROJECT_CARD|gap:/);
   const project = functionIn("client/connections-screen.tsx", "ProjectLine");
-  assert.deepEqual(initializers(project, "shape").map(printed), ['compact ? "compact" : "wide"']);
-  assert.deepEqual(initializers(project, "card").map(printed), ["PROJECT_CARD[shape]"]);
-  // Its edge is the project card's from the edges block, the opened one's edge while open, and nothing writes its own.
+  assert.deepEqual(initializers(project, "card").map(printed), ["PROJECT_ROW"]);
+  // No edge, line or fill of its own: the section's card gives them, and divides its lines.
+  assert.deepEqual(nodesIn(project).filter(ts.isSpreadAssignment).map(printed), []);
   assert.deepEqual(
     nodesIn(project)
-      .filter(ts.isSpreadAssignment)
-      .map((s) => printed(s.expression)),
-    ['(row.open ? openEdge(theme, shape) : cardEdge(theme, "strong", shape))'],
-  );
-  assert.deepEqual(
-    nodesIn(project)
-      .filter((n) => ts.isPropertyAssignment(n) && /^border/.test(propertyName(n.name) ?? printed(n.name)))
+      .filter(
+        (n) => ts.isPropertyAssignment(n) && /^(border|backgroundColor)/.test(propertyName(n.name) ?? printed(n.name)),
+      )
       .map(printed),
     [],
   );
-  assert.match(line, /minHeight: card\.minHeight/);
-  assert.match(component("MoreDetails"), /inset=\{card\.paddingX\}/);
-  // The cards stand apart in their section, not inside one shared card; the header aligns to their padding.
-  assert.match(component("ListSection"), /gap: PROJECT_CARD\.gap/);
-  assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_CARD\.wide\.paddingX \+ 1/);
+  assert.doesNotMatch(component("ProjectLine"), /\b(cardEdge|openEdge)\(/);
+  assert.match(component("ProjectLine"), /minHeight: card\.minHeight/);
+  // Wide, the column names are the first line of the card by projects, the projects after them.
+  assert.match(
+    component("Connections"),
+    /<ListSection[^]*?section\.key === "projects" && !compact[^]*?<ColumnHeader key="columns"[^]*?<ProjectLine/,
+  );
+  assert.match(component("ColumnHeader"), /paddingHorizontal: PROJECT_ROW\.paddingX/);
+});
+
+test("each section folds away by its heading, as a folding section of the Boxes tab, and a pick shows its project unfolded", () => {
+  assert.match(
+    component("ListSection"),
+    /<FoldingSection\b[^]*?collapsed=\{section\.collapsed\}[^]*?label=\{section\.label\}/,
+  );
+  assert.match(component("ListSection", "boxes-screen.tsx"), /<FoldingSection\b/);
+  assert.match(component("Connections"), /onFold=\{\(\) => setState\(\(s\) => toggleSection\(s, section\.key\)\)\}/);
+  const open = view({}, { pivot: "accounts" });
+  assert.ok(open.sections.length > 1);
+  for (const section of open.sections) {
+    assert.equal(section.collapsed, false, section.key);
+    assert.equal(section.label, `${section.title}, ${section.count}`);
+  }
+  const key = open.sections[0]!.key;
+  const folded = toggleSection(state({ pivot: "accounts" }), key);
+  const v = connectionsView(connectionsModel(INPUTS), folded);
+  assert.deepEqual(
+    v.sections.map((s) => [s.key, s.collapsed]),
+    open.sections.map((s) => [s.key, s.key === key]),
+  );
+  // Folding keeps the rows: only the heading shows, and the count stays.
+  assert.deepEqual(v.sections[0]!.rows, open.sections[0]!.rows);
+  assert.deepEqual(toggleSection(folded, key).folded, new Set());
+  // By projects the one section reads its count as the number alone.
+  assert.equal(view().sections[0]!.label, `${CONNECTION_TEXTS.projects}, ${view().sections[0]!.rows.length}`);
+  // A pick pressed shows its project in the list by projects, unfolded.
+  const hidden = toggleSection(state(), "projects");
+  assert.equal(showProject(hidden, "p-shop").folded.has("projects"), false);
+});
+
+test("a cell without a box, services or routes shows the dash and is read as its word; More shows and reads the same", () => {
+  assert.equal(CONNECTION_TEXTS.blank, "\u2013");
+  const found = { box: 0, services: 0, routes: 0, words: 0 };
+  // The fixtures with and without routes: between them a project without a box, without services, without routes.
+  const rows = [INPUTS, inputs(ROUTES)].flatMap((given) => {
+    const model = connectionsModel(given);
+    return projectRows(connectionsView(model, state({ opened: new Set(model.projects.map((p) => p.id)) })));
+  });
+  for (const r of rows) {
+    const more = r.more!;
+    if (r.said.box === BOX_TEXTS.noBox) {
+      found.box++;
+      assert.deepEqual(r.box, { word: CONNECTION_TEXTS.blank, dot: null }, r.title);
+      assert.deepEqual(more.box!.value, r.box, r.title);
+      assert.equal(more.box!.spoken, BOX_TEXTS.noBox, r.title);
+    } else assert.equal(r.box?.word ?? null, r.said.box, r.title);
+    if (r.said.services === CONNECTION_TEXTS.serviceCount(0)) {
+      found.services++;
+      assert.equal(r.services, CONNECTION_TEXTS.blank, r.title);
+      // Head and panel say the same for it: the dash, read as "No services".
+      assert.equal(more.services.none, CONNECTION_TEXTS.blank, r.title);
+      assert.equal(more.services.spoken, r.said.services, r.title);
+    } else assert.equal(r.services, r.said.services, r.title);
+    if (r.said.routes === CONNECTION_TEXTS.routeCount(0)) {
+      found.routes++;
+      assert.equal(r.routes!.word, CONNECTION_TEXTS.blank, r.title);
+    } else {
+      found.words++;
+      assert.equal(r.routes?.word ?? null, r.said.routes, r.title);
+    }
+  }
+  assert.ok(found.box > 0 && found.services > 0 && found.routes > 0 && found.words > 0, JSON.stringify(found));
+  // The screen reads each cell as its word, and writes no dash of its own.
+  const line = component("ProjectLine");
+  for (const cell of ["box", "services", "routes"])
+    assert.match(line, new RegExp(`said=\\{row\\.said\\.${cell} \\?\\? undefined\\}`));
+  assert.match(component("Cell"), /accessibilityLabel=\{said\}/);
+  assert.doesNotMatch(readFileSync(join(ROOT, "client/connections-screen.tsx"), "utf8"), /\u2013/);
 });
 
 // ---- Routes ------------------------------------------------------------------------------------
@@ -1780,7 +1860,8 @@ test("routes: a fourth tile counts them and marks that one needs a look; each ro
     ],
   );
   // Without a route: no number to look at, said in words.
-  assert.deepEqual(row(view(), "web-shop").routes, { word: "No routes", attention: false });
+  assert.deepEqual(row(view(), "web-shop").routes, { word: CONNECTION_TEXTS.blank, attention: false });
+  assert.equal(row(view(), "web-shop").said.routes, "No routes");
   const working = view({
     ...ROUTES,
     messages: read({ ...valueOf(ROUTES.messages), pairs: [ROUTE_SHOP_NOTES] }),

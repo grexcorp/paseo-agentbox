@@ -34,6 +34,7 @@ import {
   moreLabel,
   PHONE_MAX,
   PROJECT_MARK,
+  ROW_PADDING,
   SMALL_RADIUS,
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
@@ -49,7 +50,6 @@ export type { ButtonKind, CardLines, Tone };
  * Interface size (`typeScale` of `theme.fontSize`, `client/type-scale.ts`), so a piece redraws at
  * the new size with the theme; Paseo's row padding is not part of `PluginTheme`.
  */
-const ROW_PADDING = 16;
 const NOTICE_PADDING = 12;
 
 const PhoneContext = createContext(false);
@@ -635,10 +635,8 @@ export type Fact = FactParts &
  * quiet text in a column of `moreLabel` (`MORE_LABEL` at scale 1), then the value, its pill and its action, which
  * ends at the line's right end. A line that leads to another tab is pressed as a whole (`FactLine`) and shows only a
  * chevron there, in a column of `MORE_CHEVRON` at scale 1, and is read as its label, its value and the tab it opens
- * (`spokenLine`), wide and stacked alike. A card whose row has columns gives `columns` (`moreColumns` in
- * `client/connections-layout.ts`): the values take the width from where they start to the row's end (at the row's account column, so they stand under
- * the row's, or without one, where a full row's first column stands), and the label takes the rest; a line without an
- * action or a jump gives its value all of that width. On a phone (or
+ * (`spokenLine`), wide and stacked alike. The values take the width from there to the line's right end, so a line
+ * without an action or a jump gives its value all of it; every tab's values start at the same place. On a phone (or
  * `narrow`) the label, then the value across the width, then one line with the pill at the left and the action at the
  * right; a jump's chevron stays at the line's right end.
  */
@@ -646,7 +644,6 @@ export function Facts({
   facts,
   lines,
   inset = ROW_PADDING,
-  columns = null,
   narrow,
   theme,
 }: {
@@ -655,8 +652,6 @@ export function Facts({
   lines: CardLines;
   /** The card's padding, by which the panel is inset. */
   inset?: number;
-  /** Where the values stand in a card whose row has columns; null for the label column of `moreLabel`. */
-  columns?: { readonly values: number } | null;
   /** The lines one under the other, as on a phone; the page decides when not given. */
   narrow?: boolean;
   theme: PluginTheme;
@@ -751,14 +746,10 @@ export function Facts({
               }}
               spoken={spoken}
             >
-              <Text
-                style={{ ...label, ...(columns === null ? { width: moreLabel(scale) } : { flex: 1, minWidth: 0 }) }}
-              >
-                {fact.label}
-              </Text>
+              <Text style={{ ...label, width: moreLabel(scale) }}>{fact.label}</Text>
               <View
                 style={{
-                  ...(columns === null ? { flex: 1 } : { width: columns.values }),
+                  flex: 1,
                   minWidth: 0,
                   flexDirection: "row",
                   alignItems: "center",
@@ -1185,7 +1176,8 @@ export function CoverageBand({
 /**
  * A section of a settings page whose rows can be folded away, like a folder: a chevron, the title
  * and a count, drawn like Paseo's section headings (muted, small, the same margins). Pressing the
- * heading folds or opens it; the count shows either way. With `soft`, the rows open and close softly.
+ * heading folds or opens it; the count shows either way. With `soft`, the rows open and close softly. A `lead` (an
+ * account's mark) stands before the title and a `note` after the count, both part of the pressed heading.
  */
 export function FoldingSection({
   title,
@@ -1195,10 +1187,16 @@ export function FoldingSection({
   onToggle,
   soft = false,
   pill,
+  lead,
+  note,
   theme,
   children,
 }: {
   title: string;
+  /** Before the title, such as an account's mark. */
+  lead?: ReactNode;
+  /** After the count, in quiet text, such as that the account is the active one. */
+  note?: string | null;
   count: number;
   /** The state of what it holds, in place of the count ("Setup · 2 Not ready"); null while all is well. */
   pill?: { tone: Tone; label: PillWord; count?: number } | null;
@@ -1231,11 +1229,15 @@ export function FoldingSection({
         }}
       >
         <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={scale.px(14)} color={quiet} />
+        {lead}
         <Text style={{ color: quiet, fontSize: scale.small, fontWeight: "600" }}>{title}</Text>
         {pill === undefined ? (
           <CountPill count={count} theme={theme} />
         ) : pill !== null ? (
           <StatusPill tone={pill.tone} label={pill.label} count={pill.count} theme={theme} />
+        ) : null}
+        {note !== undefined && note !== null ? (
+          <Text style={{ color: quiet, fontSize: scale.small }}>{note}</Text>
         ) : null}
       </Pressable>
       <SoftPart open={!collapsed} still={!soft}>

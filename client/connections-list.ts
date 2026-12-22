@@ -70,7 +70,7 @@ export interface MoreView {
   box: { label: string; value: BoxPart; spoken: string; jump: Jump } | null;
   /** Spoken: the account's name, then how it is used ("Studio, the active account"); without one, how it gets none. */
   account: { label: string; value: AccountPart | null; how: string; spoken: string; jump: Jump };
-  /** Spoken: the chips, or what it says without them ("None"). */
+  /** Spoken: the chips, or what it says without them ("No services", shown as `blank`). */
   services: { label: string; chips: string[]; none: string | null; spoken: string; jump: Jump };
   /** Its routes out, its routes in, then the one within it. */
   routes: RouteLine[];
@@ -88,6 +88,11 @@ export interface ProjectRow {
   services: string | null;
   /** How many routes it has, and whether one of them does not work; null exactly when the list has no routes column. */
   routes: { word: string; attention: boolean } | null;
+  /**
+   * What each of box, services and routes is read as: its word, also where the cell shows `blank` for nothing ("No box
+   * yet", "No services", "No routes"); null exactly where the list has no such column.
+   */
+  said: { box: string | null; services: string | null; routes: string | null };
   open: boolean;
   toggle: { label: string; accessibilityLabel: string };
   /** What More shows; null while the row is closed. */
@@ -135,6 +140,10 @@ export interface Section {
   empty: string | null;
   /** A sentence with a jump, above the rows. */
   notice: { text: string; jump: Jump } | null;
+  /** Folded away by its heading (`TabState.folded`): only the heading shows. */
+  collapsed: boolean;
+  /** The heading as it is read out, which also folds it: the title and the count. */
+  label: string;
 }
 
 export interface Tile {
@@ -306,11 +315,10 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
       : p.entries === null
         ? CONNECTION_TEXTS.checking
         : CONNECTION_TEXTS.serviceCount(p.entries.length);
-  const routesPart = (p: ModelProject): ProjectRow["routes"] => {
+  const routesSaid = (p: ModelProject): string | null => {
     if (columns.routes === null) return null;
-    if (p.routes === null) return { word: CONNECTION_TEXTS.checking, attention: false };
-    const all = routesOfProject(p);
-    return { word: CONNECTION_TEXTS.routeCount(all.length), attention: projectNeedsLook(p) };
+    if (p.routes === null) return CONNECTION_TEXTS.checking;
+    return CONNECTION_TEXTS.routeCount(routesOfProject(p).length);
   };
   const pick = (p: ModelProject, by: "accounts" | "services"): PickRow => ({
     kind: "pick",
@@ -328,7 +336,9 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
     rows,
     empty: null,
     notice: null,
+    collapsed: state.folded.has(key),
     ...patch,
+    label: CONNECTION_TEXTS.sectionLabel(title, patch.count ?? CONNECTION_TEXTS.projectCount(rows.length)),
   });
   /** The sections, with those a search leaves empty dropped; one sentence when nothing is left. */
   const finish = (sections: Section[]): ListView => {
@@ -353,7 +363,7 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
 
   if (state.pivot === "projects") {
     const rows = shown.map((p) =>
-      projectRow(p, accountPart(p), servicesLine(p), routesPart(p), state.opened.has(p.id), model),
+      projectRow(p, accountPart(p), servicesLine(p), routesSaid(p), state.opened.has(p.id), model),
     );
     return finish([section("projects", CONNECTION_TEXTS.projects, rows, { count: String(rows.length) })]);
   }
@@ -421,11 +431,25 @@ export function connectionsView(model: ConnectionsModel, state: TabState): ListV
   return finish(none.rows.length > 0 ? [...sections, none] : sections);
 }
 
+/** A box word, a services or a routes count as its cell shows it: `blank` for nothing, which is still read as its word. */
+function shownWord(said: string): string {
+  return said === BOX_TEXTS.noBox ||
+    said === CONNECTION_TEXTS.serviceCount(0) ||
+    said === CONNECTION_TEXTS.routeCount(0)
+    ? CONNECTION_TEXTS.blank
+    : said;
+}
+
+/** A project's box as a cell or More shows it: without a box, `blank` and no dot. */
+function shownBox(box: BoxPart): BoxPart {
+  return box.dot === null ? { word: shownWord(box.word), dot: null } : box;
+}
+
 function projectRow(
   p: ModelProject,
   account: AccountPart | null,
   services: string | null,
-  routes: ProjectRow["routes"],
+  routes: string | null,
   open: boolean,
   model: ConnectionsModel,
 ): ProjectRow {
@@ -437,10 +461,11 @@ function projectRow(
     kind: "project" as const,
     id: p.id,
     title: p.title,
-    box: p.box,
+    box: p.box === null ? null : shownBox(p.box),
     account,
-    services,
-    routes,
+    services: services === null ? null : shownWord(services),
+    routes: routes === null ? null : { word: shownWord(routes), attention: projectNeedsLook(p) },
+    said: { box: p.box?.word ?? null, services, routes },
     open,
     toggle,
   };
@@ -517,10 +542,13 @@ export function moreView(p: ModelProject, model: Pick<ConnectionsModel, "vault" 
       : p.entries === null
         ? CONNECTION_TEXTS.checking
         : p.entries.length === 0
-          ? CONNECTION_TEXTS.none
+          ? CONNECTION_TEXTS.serviceCount(0)
           : null;
   return {
-    box: p.box === null ? null : { label: CONNECTION_TEXTS.box, value: p.box, spoken: p.box.word, jump: JUMPS.boxes },
+    box:
+      p.box === null
+        ? null
+        : { label: CONNECTION_TEXTS.box, value: shownBox(p.box), spoken: p.box.word, jump: JUMPS.boxes },
     account: {
       label: CONNECTION_TEXTS.claude,
       value: account,
@@ -533,7 +561,7 @@ export function moreView(p: ModelProject, model: Pick<ConnectionsModel, "vault" 
     services: {
       label: CONNECTION_TEXTS.services,
       chips,
-      none,
+      none: none === null ? null : shownWord(none),
       spoken: [...chips, ...(none === null ? [] : [none])].join(", "),
       jump: JUMPS.vault,
     },

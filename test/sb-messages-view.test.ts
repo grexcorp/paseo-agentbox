@@ -87,6 +87,7 @@ import { connectionsModel } from "../client/connections-model";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { inputs as connectionInputs, ROUTES as CONNECTION_ROUTES, stringsIn, valueOf } from "./connections.fixtures";
 import { connectionsView } from "../client/connections-list";
+import { START } from "../client/connections-state";
 import { mapView } from "../client/connections-map";
 import { sheetView } from "../client/connections-sheet-view";
 import { listenerStatusText, listenerText } from "../server/switchboard/texts";
@@ -1525,7 +1526,7 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
       [
         "list",
         (["projects", "accounts", "services", "routes"] as const).map((pivot) =>
-          connectionsView(model, { pivot, search: "", opened }),
+          connectionsView(model, { ...START, pivot, opened }),
         ),
       ],
       ["map", mapView(model, null)],

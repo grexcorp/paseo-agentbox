@@ -22,19 +22,16 @@ import {
   type Section,
   type Tile,
 } from "./connections-list";
-import { showProject, START, toggleProject, type TabState } from "./connections-state";
+import { showProject, START, toggleProject, toggleSection, type TabState } from "./connections-state";
 import { VIEWS, shownView, type ConnectionsView } from "./connections-choice";
 import {
   columns,
   columnsShown,
   MAP,
-  moreColumns,
-  PROJECT_CARD,
+  PROJECT_ROW,
   projectNodeHeight,
   ROUTE_MARK,
-  ROW_PADDING,
   wideMin,
-  type CardShape,
   type ColumnSets,
 } from "./connections-layout";
 import {
@@ -69,7 +66,7 @@ import { RoutePill } from "./route-pill";
 import { useVaultSettings, useViewChoice } from "./settings-store";
 import { useTabProjects, type ProjectRefs } from "./tab-projects";
 import { CORNERS, cardEdge, openEdge } from "./edges";
-import { PROJECT_MARK } from "./shapes";
+import { PROJECT_MARK, ROW_PADDING } from "./shapes";
 import { grow, SearchField, Words, type Grow } from "./words";
 import {
   AccountMark,
@@ -79,6 +76,7 @@ import {
   CountPill,
   Facts,
   type FactJump,
+  FoldingSection,
   ProjectMark,
   ProjectName,
   Segments,
@@ -252,7 +250,6 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
           {map.card !== null ? (
             <MapCardView
               card={map.card}
-              columns={view.columns}
               refs={refs}
               look={look}
               onPick={(id) => setSelection({ kind: "project", key: id })}
@@ -266,10 +263,14 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         <ListSection
           key={section.key}
           section={section}
-          header={section.key === "projects" && !compact ? <ColumnHeader columns={view.columns} look={look} /> : null}
           look={look}
           onJump={jump}
-          cards={section.rows.map((row) =>
+          onFold={() => setState((s) => toggleSection(s, section.key))}
+        >
+          {section.key === "projects" && !compact && section.rows.length > 0 ? (
+            <ColumnHeader key="columns" columns={view.columns} look={look} />
+          ) : null}
+          {section.rows.map((row) =>
             row.kind === "project" ? (
               <ProjectLine
                 key={row.id}
@@ -277,16 +278,11 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 onChange={change}
                 refs={refs}
                 compact={compact}
-                columns={view.columns}
                 look={look}
                 onToggle={() => setState((s) => toggleProject(s, row.id))}
                 onJump={jump}
               />
-            ) : null,
-          )}
-        >
-          {section.rows.map((row) =>
-            row.kind === "pick" ? (
+            ) : row.kind === "pick" ? (
               <PickLine
                 key={row.id}
                 row={row}
@@ -378,12 +374,10 @@ function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginT
   );
 }
 
-/** "Change…" below a project's More panel, at its right end, inside the project's card. */
-function ChangeLine({ title, card, look, onPress }: { title: string; card: CardShape; look: Look; onPress(): void }) {
+/** "Change…" below a project's More panel, at its right end, inset as the panel. */
+function ChangeLine({ title, inset, look, onPress }: { title: string; inset: number; look: Look; onPress(): void }) {
   return (
-    <View
-      style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: card.paddingX, paddingVertical: 6 }}
-    >
+    <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: inset, paddingVertical: 6 }}>
       <ChangeButton title={title} theme={look.theme} onPress={onPress} />
     </View>
   );
@@ -482,13 +476,37 @@ function BoxTag({ box, look, oneLine = false }: { box: BoxPart; look: Look; oneL
   );
 }
 
-/** A cell of a fixed width, the same in the header line and in every row; one that grows takes the rest of its line, from that width on. */
-function Cell({ width, grow = false, children }: { width: number; grow?: boolean; children?: ReactNode }) {
+/**
+ * A cell of a fixed width, the same in the header line and in every row; one that grows takes the rest of its line, from
+ * that width on. With `said` it is read as that, its word also where it shows `blank` ("No services").
+ */
+function Cell({
+  width,
+  grow = false,
+  said,
+  children,
+}: {
+  width: number;
+  grow?: boolean;
+  said?: string;
+  children?: ReactNode;
+}) {
   const size = grow ? { flexGrow: 1, flexBasis: width, minWidth: width } : { width };
-  return <View style={{ ...size, flexDirection: "row", alignItems: "center", overflow: "hidden" }}>{children}</View>;
+  return (
+    <View
+      accessible={said !== undefined}
+      accessibilityLabel={said}
+      style={{ ...size, flexDirection: "row", alignItems: "center", overflow: "hidden" }}
+    >
+      {children}
+    </View>
+  );
 }
 
-/** The quiet line naming the columns above the rows, wide layout only; a column left out is left out here too. */
+/**
+ * The quiet line naming the columns, the first line of the card by projects, wide layout only; a column left out is left
+ * out here too. It takes the rows' padding, so its names stand over their columns.
+ */
 function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
   const { theme, quiet } = look;
   const wide = look.widths.wide;
@@ -505,7 +523,8 @@ function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
         flexDirection: "row",
         alignItems: "center",
         gap: wide.gap,
-        paddingHorizontal: PROJECT_CARD.wide.paddingX + 1,
+        paddingHorizontal: PROJECT_ROW.paddingX,
+        paddingVertical: 8,
       }}
     >
       <View style={{ flex: 1 }} />
@@ -524,74 +543,50 @@ function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
 }
 
 /**
- * A section: its head (an account's mark, the title, the count pill and what follows it), its notice as a card with its
- * jump, then its rows: by projects each its own card (`cards`), else lines in one card (`children`).
+ * A section, as a folding section of the Boxes tab (`FoldingSection`): its heading (an account's mark, the title, the
+ * count and what follows it) folds it away; then its notice as a card with its jump, then its rows as lines in one card
+ * (`AttentionCard`, the Boxes tab's), divided by the card's line, or what it says without rows.
  */
 function ListSection({
   section,
-  header,
   look,
   onJump,
-  cards,
+  onFold,
   children,
 }: {
   section: Section;
-  header: ReactNode;
   look: Look;
   onJump(jump: Jump): void;
-  /** The projects' own cards, drawn by projects. */
-  cards: ReactNode;
-  /** The lines of the other sections, drawn in one card. */
+  onFold(): void;
+  /** Its lines: by projects the column names, then the projects; else the picks or the routes. */
   children: ReactNode;
 }) {
-  const { theme, quiet } = look;
+  const { theme } = look;
   return (
-    <View style={{ gap: 10, marginTop: 6 }}>
-      <View
-        accessibilityRole="header"
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          columnGap: 8,
-          rowGap: 4,
-          paddingHorizontal: 4,
-        }}
-      >
-        {section.mark !== null ? (
-          <AccountTag part={{ mark: section.mark, name: section.title }} look={look} strong />
-        ) : (
-          <Words theme={theme} size="base" style={{ color: theme.colors.foreground, fontWeight: "600" }}>
-            {section.title}
-          </Words>
-        )}
-        <CountPill count={section.rows.length} accessibilityLabel={section.count} theme={theme} />
-        {section.extra !== null ? (
-          <Words theme={theme} size="smallPlus" style={{ color: quiet }}>
-            {section.extra}
-          </Words>
-        ) : null}
-      </View>
+    <FoldingSection
+      title={section.title}
+      count={section.rows.length}
+      collapsed={section.collapsed}
+      label={section.label}
+      onToggle={onFold}
+      lead={section.mark !== null ? <AccountMark mark={section.mark} theme={theme} /> : undefined}
+      note={section.extra}
+      soft
+      theme={theme}
+    >
       {section.notice !== null ? (
         <NoticeCard text={section.notice.text} jump={section.notice.jump} theme={theme} look={look} onJump={onJump} />
       ) : null}
       {section.rows.length > 0 ? (
-        <>
-          {header}
-          {section.key === "projects" ? (
-            <View style={{ gap: PROJECT_CARD.gap }}>{cards}</View>
-          ) : (
-            <AttentionCard theme={theme} lines="strong">
-              {children}
-            </AttentionCard>
-          )}
-        </>
+        <AttentionCard theme={theme} lines="strong">
+          {children}
+        </AttentionCard>
       ) : section.empty !== null ? (
         <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={section.empty} />
         </AttentionCard>
       ) : null}
-    </View>
+    </FoldingSection>
   );
 }
 
@@ -604,13 +599,12 @@ function JumpButton({ jump, theme, onJump }: { jump: Jump; theme: PluginTheme; o
  * mark and title, box, account, services, routes, More); compact, the mark, title and More on the first line
  * and the columns, at the same widths, on the second, the services on a third where large text leaves
  * the account too little beside them (`servicesBelow`), and the routes on a line of their own. More opens
- * the project's lines in place.
+ * the project's lines in place. A line of its section's card, with the padding of a Boxes row (`PROJECT_ROW`).
  */
 function ProjectLine({
   row,
   refs,
   compact,
-  columns,
   look,
   onToggle,
   onJump,
@@ -619,7 +613,6 @@ function ProjectLine({
   row: ProjectRow;
   refs: ProjectRefs;
   compact: boolean;
-  columns: Columns;
   look: Look;
   onToggle(): void;
   onJump(jump: Jump): void;
@@ -629,8 +622,7 @@ function ProjectLine({
   const { theme, quiet } = look;
   const more = row.more;
   const cols = look.widths[compact ? "compact" : "wide"];
-  const shape = compact ? "compact" : "wide";
-  const card = PROJECT_CARD[shape];
+  const card = PROJECT_ROW;
   // The services on a line of their own when the layout says so, and only below a box or an account.
   const below = cols.servicesBelow && (row.box !== null || row.account !== null);
   const title = (
@@ -648,7 +640,7 @@ function ProjectLine({
   );
   const services =
     row.services !== null ? (
-      <Cell width={cols.services} grow={compact}>
+      <Cell width={cols.services} grow={compact} said={row.said.services ?? undefined}>
         <Words theme={theme} size="smallPlus" line="small" numberOfLines={1} style={{ color: quiet }}>
           {row.services}
         </Words>
@@ -658,7 +650,7 @@ function ProjectLine({
   // columns; compact, on a line of their own, the count starts at the text's edge without a mark (F11).
   const routesCell =
     row.routes !== null ? (
-      <Cell width={cols.routes} grow={compact}>
+      <Cell width={cols.routes} grow={compact} said={row.said.routes ?? undefined}>
         {compact && !row.routes.attention ? null : (
           <View style={{ width: ROUTE_MARK }}>
             {row.routes.attention ? <LookMark size={12} theme={theme} /> : null}
@@ -672,7 +664,7 @@ function ProjectLine({
   const cells = (
     <>
       {row.box !== null ? (
-        <Cell width={cols.box}>
+        <Cell width={cols.box} said={row.said.box ?? undefined}>
           <BoxTag box={row.box} look={look} oneLine />
         </Cell>
       ) : null}
@@ -697,13 +689,7 @@ function ProjectLine({
     </View>
   );
   return (
-    <View
-      style={{
-        ...(row.open ? openEdge(theme, shape) : cardEdge(theme, "strong", shape)),
-        backgroundColor: theme.colors.surface1,
-        overflow: "hidden",
-      }}
-    >
+    <View>
       {compact ? (
         <View
           style={{
@@ -748,18 +734,10 @@ function ProjectLine({
         </View>
       )}
       {more !== null ? (
-        <MoreDetails
-          more={more}
-          card={card}
-          compact={compact}
-          columns={columns}
-          refs={refs}
-          look={look}
-          onJump={onJump}
-        />
+        <MoreDetails more={more} inset={card.paddingX} compact={compact} refs={refs} look={look} onJump={onJump} />
       ) : null}
       {more !== null && onChange !== undefined ? (
-        <ChangeLine title={row.title} card={card} look={look} onPress={() => onChange(row.id)} />
+        <ChangeLine title={row.title} inset={card.paddingX} look={look} onPress={() => onChange(row.id)} />
       ) : null}
     </View>
   );
@@ -767,8 +745,8 @@ function ProjectLine({
 
 /**
  * What More shows of a project, the one More panel (`Facts`) inside its card: in the list's row and in the map's card.
- * Wide, the values start at the row's account column (without one, where a full row's box column stands:
- * `moreColumns`), so the account's mark and name stand under the row's; each line leads to the tab where it is
+ * Its labels in the label column every tab's More has (`moreLabel`), inset by the row's padding, so in the list the
+ * values start where they start in the Boxes tab; each line leads to the tab where it is
  * changed: pressed as a whole, it shows only a chevron at its right end and is read as its label, its value (the view
  * model's `spoken`) and the tab it opens. Then its routes out, its routes in and the one within it, each a line with
  * the other project, why it does not work, and its pill in the line's pill slot (at the left of its own line where
@@ -776,30 +754,26 @@ function ProjectLine({
  */
 function MoreDetails({
   more,
-  card,
+  inset,
   compact,
-  columns,
   refs,
   look,
   onJump,
 }: {
   more: MoreView;
-  card: CardShape;
+  /** The padding of the row or card it opens under. */
+  inset: number;
   compact: boolean;
-  /** The columns of the list's rows, which the values line up with. */
-  columns: Columns;
   refs: ProjectRefs;
   look: Look;
   onJump(jump: Jump): void;
 }) {
-  const { theme, quiet, scale } = look;
+  const { theme, quiet } = look;
   const open = (target: Jump): FactJump => ({ label: target.label, onPress: () => onJump(target) });
-  const lined = moreColumns(columnsShown(columns), scale);
   return (
     <Facts
       lines="strong"
-      inset={card.paddingX}
-      columns={lined}
+      inset={inset}
       narrow={compact}
       theme={theme}
       facts={[
@@ -1076,7 +1050,7 @@ function MapPanel({
   onJump(jump: Jump): void;
 }) {
   const { theme, quiet, scale } = look;
-  const card = PROJECT_CARD.wide;
+  const card = MAP.card;
   const [measured, setMeasured] = useState<Measured>({ columns: {}, nodes: {} });
   const gaps = map.gaps;
   const columnAt = (key: ColumnKey, at: Point) =>
@@ -1485,7 +1459,6 @@ function NoticeCard({
 
 function MapCardView({
   card,
-  columns,
   refs,
   look,
   onPick,
@@ -1493,7 +1466,6 @@ function MapCardView({
   onChange,
 }: {
   card: MapCard;
-  columns: Columns;
   refs: ProjectRefs;
   look: Look;
   onPick(id: string): void;
@@ -1501,7 +1473,7 @@ function MapCardView({
   onChange?(id: string): void;
 }) {
   const { theme, quiet } = look;
-  const shape = PROJECT_CARD.wide;
+  const shape = MAP.card;
   const head = (children: ReactNode) => (
     <View
       accessibilityRole="header"
@@ -1532,17 +1504,9 @@ function MapCardView({
     return (
       <View style={frame}>
         {head(title)}
-        <MoreDetails
-          more={card.more}
-          card={shape}
-          compact={false}
-          columns={columns}
-          refs={refs}
-          look={look}
-          onJump={onJump}
-        />
+        <MoreDetails more={card.more} inset={shape.paddingX} compact={false} refs={refs} look={look} onJump={onJump} />
         {onChange !== undefined ? (
-          <ChangeLine title={card.title} card={shape} look={look} onPress={() => onChange(card.id)} />
+          <ChangeLine title={card.title} inset={shape.paddingX} look={look} onPress={() => onChange(card.id)} />
         ) : null}
       </View>
     );

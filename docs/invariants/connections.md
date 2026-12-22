@@ -207,14 +207,14 @@ The routes column (a route count after the slot of the mark of a route needing a
 services: on the row's one line wide, on a line of its own compact; `wideMin` counts it where the rows show it, and
 `mapWidth` a lane for each route the map draws, from the counts alone.
 Every width that holds text is a function of the scale and grows with Paseo's Interface size (L10): the columns, the
-title's least width, More / Less, the narrowest wide page (`wideMin`), where More's values start (`moreColumns`), its
-label column (`moreLabel`) and the map's least width (`mapWidth`, from the counts alone, never names, its columns never
+title's least width, More / Less, the narrowest wide page (`wideMin`), More's label column (`moreLabel`) and the map's least width (`mapWidth`, from the counts alone, never names, its columns never
 narrower than at scale 1); paddings, gaps and the phone's budget stay.
 At scale 1 every width is the one before only on the 360 px phone (the tab not measured, or measured as that phone) with
 every column shown; a narrow web tab gives the account all the width the others leave.
 The box column fits the longest box word with its dot and the services column the longest services text; a compact row's
-second line takes the tab's measured width less the card's padding and edge; before the tab is measured, or with a width
-of none, `COMPACT_BUDGET`, a 360 px phone less the page's padding (measured in the app) and the card's padding and edge;
+second line takes the tab's measured width less the row's padding and the card's edge; before the tab is measured, or
+with a width of none, `COMPACT_BUDGET`, a 360 px phone less the page's padding (measured in the app), the row's padding
+and the card's edge;
 no width is ever below none.
 On that line the shown columns stand with their gaps: box and services keep their least widths (fixed words, so the rows
 line up), the account gets all the width the others leave in whole pixels (a measured tab is often fractional, and a
@@ -226,22 +226,28 @@ third line of their own (`servicesBelow`) and the account gets what the box leav
 least.
 On a 360 px phone at its own size (base 15) a row with every column keeps two lines, from base 16 on it takes three, and
 without a box column two at every size; a narrow web tab of 760 px keeps two lines at every size.
-Wide, the values of More's lines start at the row's account column (`moreColumns`: that column, the columns after it,
-their gaps and More / Less), so an account's mark and name in More stand under the row's, with or without a box or a
-services column; without an account column they take the room of the columns the row leaves out too, starting where the
-box column of a row with every column stands (box, account and services, their gaps and More / Less, whether or not box
-or services are shown); without any column the label column of `moreLabel` stays.
-At every Interface size, in every one of the eight combinations of box, account and services columns, a jump line's
-value holds the fixtures' widest service chip and widest fact, and a chip never shrinks, so its words never wrap inside
-it.
-The label takes the rest, at least `moreLabel`, as the title does in the row.
+More's values stand where they stand in the Boxes tab, at every Interface size, wide and on a phone: the panel is inset
+by the row's padding (`PROJECT_ROW.paddingX`, every tab's `ROW_PADDING`, the panel's default in Boxes), and wide its
+label takes the label column every tab's More has (`moreLabel`), so the values start after it and its gap (179 px from
+the card's outer edge at scale 1); stacked, the label stands above the value.
+At every Interface size and wide page a jump line's value holds the fixtures' widest service chip and widest fact, and a
+chip never shrinks, so its words never wrap inside it.
 A value runs to the line's right end; a line that leads to another tab (every line of Connections' More) keeps only its
 chevron's column there (`MORE_CHEVRON` at the scale), and is pressed as a whole (L1).
-The alignment holds for the screen as written: the wide row's padding is `card.paddingX` and a More line's padding
+The alignment holds for the screen as written: the row's padding is `card.paddingX` and a More line's padding
 `MORE_BLEED`, which its margin takes back, and neither is set by a literal.
 The compact layout stacks the lines (L5).
-Each project is its own card with the radii, paddings and gap of `PROJECT_CARD`; an opened card's edge reads at 4.5:1 or
-more on a card in every Paseo theme and clearly stronger than the border.
+Each section of the list (by projects, each account, *No account*, each service, *No services*, the routes) is one card,
+the Boxes tab's (`AttentionCard`, radius `CARD_RADIUS`, L3), its projects lines in it divided by the card's line, each
+with the padding and height of a Boxes row (`PROJECT_ROW`), wide and compact alike; no project has a card, an edge or a
+gap of its own.
+Wide, the column names are the first line of the card by projects, at the rows' padding, so each stands over its column:
+Boxes has no columns to follow, and a cell that shows only the dash needs its column's name.
+A section folds away by its heading, as a folding section of the Boxes tab (`FoldingSection`): the heading holds an
+account's mark, the title, the count pill and what follows it, and is read as the title and the count ("Work, 2
+projects"); a folded section keeps its rows and count, and a pick shows its project in the list by projects unfolded.
+A cell without a box, services or routes shows the dash (`CONNECTION_TEXTS.blank`) and is read as its word ("No box
+yet", "No services", "No routes"); More shows the same dash for a box or services of none and reads the same word.
 
 **Test:**
 
@@ -263,28 +269,26 @@ more on a card in every Paseo theme and clearly stronger than the border.
   width, the columns and More"
 - "N8: in both layouts the box column fits the longest box word with its dot, and the services column the longest
   services text"
-- "each project is its own card shaped like a tall pill: the owner's radii, paddings and height, 8 px apart"
-- "N8: in every row, More's values start at the row's account column, without one where a full row's box column stands,
-  without any at moreLabel"
+- "by projects the rows are lines of their section's card, with the padding and height of a Boxes row, wide and compact
+  alike"
+- "N8: More's values stand where they stand in the Boxes tab, at every Interface size, wide and on a phone"
 - "N8: a More line without an action runs its value to the panel's right edge; a jump line keeps only the chevron's
   column"
-- "N8: with and without a box, an account or a services column, at every Interface size and page, More's account mark
-  stands at the row's and every jump line's value holds the fixtures' widest chip and widest fact"
+- "N8: at every Interface size and wide page, every jump line's value in More holds the fixtures' widest chip and widest
+  fact"
 - "N8: the map's least width grows with the scale and comes from the counts alone, never from names"
 - "N8: the routes column holds its mark's slot and the longest routes text in both layouts, at every Interface size;
   compact it takes a line of its own, which holds it"
-- "N8: with the routes column, More's values still start at the row's account column, without one where a full row's box
-  column stands"
 - in `test/connections.map.test.ts`: "N8: the map's least width comes from the counts alone: the same counts with names
   of 4 and of 60 characters give the same width, at every Interface size"
 - in `test/connections.layout.test.ts`: "N8: a service chip never shrinks or wraps inside itself: its view does not
   shrink, and nothing inside it shrinks or sizes it", "N8: the chip check reads a name however it is quoted: a quoted
   flex or width inside the chip, a quoted flexShrink on it", "N8: the alignment above is the screen's own: the wide
   row's padding and a More line's padding are the named constants it reads, never a literal"
-- in `test/visuals.test.ts`: "an opened card's edge: the text colour in a light theme, a light grey in a dark one; in
-  every Paseo theme clearly stronger than a card's border"
-- in `test/connections.list.test.ts`: "by projects each project is its own pill card: the opened one with a stronger
-  edge and its details inside, under a line inset by the card's padding"
+- in `test/connections.list.test.ts`: "each section of the list is one card, the Boxes tab's (AttentionCard), its
+  projects lines in it, never a card of their own", "each section folds away by its heading, as a folding section of the
+  Boxes tab, and a pick shows its project unfolded", "a cell without a box, services or routes shows the dash and is read
+  as its word; More shows and reads the same"
 
 ### N9
 
@@ -404,7 +408,7 @@ and what it relates to ("Claude account Work: 2 projects", "Service github: 5 pr
   (`test/import-allowlist.test.ts`)
 - "every node is a pill that says what it is and what it relates to, and whether it is picked: one choice of the map's,
   a radio in a radio group"
-- "the map's shapes: pill nodes like the project cards, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes,
+- "the map's shapes: pill nodes, lines 1.5 px faint and 2.5 px strong, gaps that fit the lanes,
   dimmed nodes still readable"
 - "N11: the crossings counted by sorted lanes are exactly those counted pair by pair, for any lines, rows and lanes,
   ties too"
@@ -682,7 +686,7 @@ The screen (`client/connections-screen.tsx`) has no automated test beyond source
 and their pace, one line per kind of row, the route pill's slot and its place on a phone, the tiles two by two on a
 phone, the project nodes' height), and that tile labels are never cut, the search spans the width on a phone, a title takes up to two lines there, every jump, under More and
 in a notice, sits at the right end of its line, the tab leaves room below its last card and the search shows focus on
-its round edge, that each project is its own card with More inside it, and that the list's More and the map's card of
+its round edge, that each section is one card with its projects as lines and More inside a project's line, and that the list's More and the map's card of
 a project are one component. That it draws these views, that the columns line up on screen, that the map's lines meet
 their nodes once laid out, that a jump opens the right tab and that it redraws at a new Interface size are checked
 only by reading its source and in the app.
