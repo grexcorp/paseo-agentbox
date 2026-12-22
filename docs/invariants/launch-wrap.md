@@ -11,9 +11,12 @@ the tab's line in `test/boxes.view.test.ts`; the own starter as a program, with 
 
 ### LW2
 
-A check of built-in mode that cannot run, or does not end within the hook's own bound, starts nothing in any of the
-three hooks: the hook throws a fixed sentence of `BUILT_IN_REFUSED`, the log gets `<hook>: nothing starts in a built-in
-box: the check could not run`, and no session is made; the session's wait ends by the same bound.
+Built-in mode is read at once at each start (Podman on the daemon's PATH), so outside it a start awaits nothing more,
+whatever is left of its bound. A check of built-in mode that cannot run starts nothing in any of the three hooks: the
+hook throws a fixed sentence of `BUILT_IN_REFUSED`, the log gets `<hook>: nothing starts in a built-in box: the check
+could not run`, and no session is made. In built-in mode the own starter's preparation is held to the hook's own bound:
+past it the hook throws `the check did not end in time` and no session is made; the session's wait ends by the same
+bound.
 In built-in mode (LW3, with Podman or without), a start that comes once the plugin's stop has begun is refused too,
 never let through without its wrap.
 Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `SetupChecklist.gate` in
@@ -32,7 +35,8 @@ once Paseo finds it not installed; still loading then, it is refused and the log
 
 **Test:**
 
-- "LW2: a check that does not end within the hook's bound refuses the start",
+- "LW2: a check that does not end within the hook's bound refuses the start", "LW2: outside built-in mode a start
+  whose hook's bound has passed by the wrap goes on unwrapped, as Podman is read at once",
   "LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has
   begun is refused, never let through unwrapped", "LW2: while a provider of Paseo cannot start behind a wrap, the
   setup checklist refuses every start", "LW2: the setup checklist refuses

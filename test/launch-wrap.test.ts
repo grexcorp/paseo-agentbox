@@ -54,7 +54,7 @@ import { SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 
 /*
- * Invariants LW2 to LW5: the launch wrap (server/launch-wrap.ts) through the plugin and the fake Paseo host, in
+ * Invariants LW2 to LW5: the start preparation (server/launches.ts) through the plugin and the fake Paseo host, in
  * built-in mode with the stand-in for Podman (test/fixtures/podman.mjs) on the PATH, and without Podman.
  */
 
@@ -199,8 +199,8 @@ test("LW2: the setup checklist refuses every start while a provider behind the w
 });
 
 test("LW2: a check that does not end within the hook's bound refuses the start", async () => {
-  // The start module alone: the setup checklist lets the start through, and the hook's bound has already passed when
-  // built-in mode is read. Nothing past that check is reached, so the rest of the plugin is not there.
+  // The start module alone: the setup checklist lets the start through, built-in mode is read at once, and the hook's
+  // bound has already passed when the own starter's preparation is waited for. Its sentence goes to Paseo as it is.
   const logs: string[] = [];
   const lifetime = new Lifetime();
   const unreached = new Proxy({}, { get: () => assert.fail("not reached") }) as never;
@@ -222,9 +222,42 @@ test("LW2: a check that does not end within the hook's bound refuses the start",
   const passed = lifetime.deadline(0);
   await assert.rejects(
     new Launches(options).prepare("terminal.create.before", terminal() as never, {} as never, passed),
-    (error: Error) => error.message === BUILT_IN_REFUSED.failed,
+    (error: Error) => error.message === "the check did not end in time",
   );
-  assert.deepEqual(logs, ["terminal.create.before: nothing starts in a built-in box: the check could not run"]);
+  assert.deepEqual(logs, []);
+});
+
+test("LW2: outside built-in mode a start whose hook's bound has passed by the wrap goes on unwrapped, as Podman is read at once", async () => {
+  // The start module alone, without Podman on the PATH: the setup checklist lets the start through, and the hook's
+  // bound has already passed. Nothing waits for built-in mode there, so the bound refuses nothing.
+  const logs: string[] = [];
+  const lifetime = new Lifetime();
+  const env = { PATH: "/nonexistent" };
+  const unreached = new Proxy({}, { get: () => assert.fail("not reached") }) as never;
+  const options: LaunchesOptions = {
+    data: unreached,
+    daemonEnv: env,
+    profile: hostProfile(env),
+    boxes: unreached,
+    log: (line) => logs.push(line),
+    lifetime,
+    checklist: { gate: () => Promise.resolve() },
+    startLimit: () => lifetime.deadline(Infinity),
+    hookBudgetMs: 10_000,
+    vault: { loaded: async () => undefined, current: () => null } as never,
+    workspace: () => assert.fail("not reached"),
+    projects: () => assert.fail("not reached"),
+    claude: { seen: () => undefined, accountForOpen: () => assert.fail("not reached") },
+  };
+  const passed = lifetime.deadline(0);
+  const prepared = await new Launches(options).prepare(
+    "terminal.create.before",
+    terminal() as never,
+    {} as never,
+    passed,
+  );
+  assert.equal(prepared, undefined);
+  assert.deepEqual(logs, []);
 });
 
 test("LW2: in built-in mode (with Podman or without), a start that comes once the plugin's stop has begun is refused, never let through unwrapped", async (t) => {

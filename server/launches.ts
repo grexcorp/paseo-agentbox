@@ -2,7 +2,7 @@ import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@get
 import { proxyUrlProblem, type Settings } from "../shared/settings";
 import { agentInstructions, instructionFacts } from "./agent-instructions";
 import type { Boxes, ProjectFolder } from "./boxes";
-import { podmanOnPath } from "./boxes";
+import { podmanOnPathNow } from "./boxes";
 import { ACCOUNT_ENV, type ClaudeAccounts } from "./claude-accounts";
 import type { Connection } from "./connection";
 import type { DataFolder } from "./data-dir";
@@ -187,10 +187,10 @@ export class Launches {
 
   /**
    * The gate of the setup checklist within the start's budget (`limit`), then the wrap of the start in built-in mode, as
-   * a function of the start's final variables, or undefined outside it. Built-in mode is read once, and the own
-   * starter's preparation held to the hook's own bound (`deadline`); the session then ends by the same bound, so the
-   * wrap and the session together stay within it. A check that cannot run or does not end within the bound refuses the
-   * start (`BUILT_IN_REFUSED.failed`); the preparation throws the own starter's sentences. `request.wrap` is the wrap an
+   * a function of the start's final variables, or undefined outside it. Built-in mode is read once and at once, and only
+   * the own starter's preparation held to the hook's own bound (`deadline`); the session then ends by the same bound, so
+   * the wrap and the session together stay within it. A check that cannot run, or a preparation that does not end within
+   * the bound, refuses the start (`BUILT_IN_REFUSED.failed`); the preparation throws the own starter's sentences. `request.wrap` is the wrap an
    * earlier plugin set: in built-in mode such a start is refused (`WRAP_CONFLICT`), noted under the project.
    */
   private async wrapOf(
@@ -206,9 +206,10 @@ export class Launches {
       lifetime.wait(work, deadline, {
         reject: () => new VaultUnavailableError(logLine`the check did not end in time`),
       });
+    // Built-in mode, read at once: outside it a start awaits nothing more, whatever is left of its bound.
     let builtIn: boolean;
     try {
-      builtIn = await bound(podmanOnPath(daemonEnv.PATH));
+      builtIn = podmanOnPathNow(daemonEnv.PATH);
     } catch {
       log(logLine`${outside(hook)}: nothing starts in a built-in box: the check could not run`);
       throw new RpcError(BUILT_IN_REFUSED.failed);
