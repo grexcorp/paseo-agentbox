@@ -346,7 +346,7 @@ export interface Setup {
   noPasswdEntry?: boolean;
   /**
    * The daemon listens on a Unix socket in PASEO_HOME instead of TCP, so Paseo's CLI connects over a socket, as it
-   * does to every local daemon since Paseo 0.22.3 at the latest. The test's own client gets there through `socketRelay`.
+   * does to a local daemon in Paseo 0.22.3 and 0.22.4 nightly. The test's own client gets there through `socketRelay`.
    */
   listenOnSocket?: boolean;
   /** A PASEO_HOME too long for the terminal worker's socket, as `~/.paseo` of a longer user name is on a real host. */
