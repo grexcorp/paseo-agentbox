@@ -560,10 +560,14 @@ terminals and port scripts in the project's box: BM27.
 A host box mode's setup moved into box mode (`setup.sh on`) runs the box mode tests of PN01 to PN05 green with what
 setup installed: the starter and the CLI wrapper from its copy in LIB, the Paseo it patched (an npm -g install) and the
 Podman socket of its unit. `setup.sh off` from the copy in LIB then starts the old daemon as it was, as the host user,
-with no file of Paseo holding the patch.
+with no file of Paseo holding the patch. `setup.sh off` takes back only the host this run's `on` set up, never one an
+earlier run left in the state file (`BOX_MODE_MOVE_STATE`), and no run leaves that file behind, green or red.
 
 **Test:**
 
+- "box mode moved: a run whose moved-on fails before writing takes back no host an earlier run left in the state file"
+  and "box mode moved: a green run hands moved-off the state file moved-on wrote and leaves none behind" in
+  `test/box-mode-moved-script.test.ts`
 - "box mode moved: setup.sh on moves the host's daemon into box mode" in `test/box-mode/moved-on.ts`, then the files
   `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
   `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts` and
