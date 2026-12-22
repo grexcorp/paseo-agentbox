@@ -186,7 +186,7 @@ from the sheet (another function, another project's route or entry, another `id`
 - "N7: the read-only check fails on a settings write anywhere in the tab's graph, not only in its own modules"
 - "N7, N12: the tab's one write is which view it shows, on this device: one hook reads the device settings and changes
   only that value"
-- "both tabs read the box list through one hook: one query, one key, one pace, one answer"
+- "the tabs and the overview read the box list through one hook: one query, one key, one pace, one answer"
   (`test/client.tree.test.ts`)
 - "the screen reads the messages document and a route's two reads with the Messages tab's keys, as often as it reads the
   box list"
@@ -426,7 +426,7 @@ and what it relates to ("Claude account Work: 2 projects", "Service github: 5 pr
 
 ### N12
 
-List or Map is chosen at the right of the title line on a wide screen only (tabs, `aria-selected` on the web); a narrow
+List or Map is chosen at the top right of the tab on a wide screen only (tabs, `aria-selected` on the web); a narrow
 screen (a phone, or a tab narrower than the list's columns, `wideMin` at the Interface size) shows the list without the
 switch, and a map wider than the tab (`mapLeast`: `mapWidth` of its accounts, services and drawn routes at the Interface
 size) shows as the list, with "Too many to draw here; this is the list." above it (`shownView` in
@@ -446,7 +446,7 @@ fails) holds for the page and is said once in a toast.
 - "N12: compact always shows the list, whatever was chosen; wide shows the choice"
 - "N12: a map wider than the tab shows the list, and says so in one plain sentence"
 - "N12: the choice is kept on this device only, and an older document (no field, a wrong value) reads as the list"
-- "the switch: List or Map, wide only, at the right of the title line; a phone shows the list"
+- "the switch: List or Map, wide only, at the top right of the tab; a phone shows the list"
 - "the web announces what is selected: the List or Map switch sets aria-selected, as native gets accessibilityState"
 - in `test/device-settings.test.ts`: "a device setting is written alone, on the document as stored: every other value,
   known or not, odd or not, stays as it was", "odd documents: a value that does not fit reads as its default but is not
@@ -529,8 +529,8 @@ A project's ports are laid out in work that grows linearly with its routes: 500 
 - in `test/route-module.test.ts`: "one state per route on every surface: for any document, job status, listener, notes
   and Agent Vault document, the Messages checklist and tile, the Connections tiles, list, More, map and sheet show each
   route with the route module's word and tone and count the same routes"
-- in `test/look.test.ts`: "L5: on a phone a More line, a tile and the Claude account head put the pill at the left,
-  under the text and before the action, never at the right end"
+- in `test/look.test.ts`: "L5: on a phone a More line, a tile, the Claude account head and a line of the Boxes setup
+  list put the pill at the left, under the text and before the action, never at the right end"
 
 ### N14
 

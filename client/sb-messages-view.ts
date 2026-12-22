@@ -20,7 +20,7 @@ import type { Tone } from "./colors";
 import { count } from "./count";
 import { PHASE_TEXTS, phaseView, type Phase, type PhaseKey, type PhaseView } from "./sb-phase";
 import type { Known, KnownState } from "./known";
-import { SETTINGS_TABS, type TabId } from "./nav";
+import { tabTitle, type TabId } from "./nav";
 import {
   doubtsFirst,
   RUNS_TEXTS,
@@ -55,8 +55,6 @@ import type { PillWord } from "./ui-texts";
 
 export type { ListenerStatus };
 export type TokenStatus = z.output<typeof tokenStatusRpc.output>;
-
-const tabTitle = (id: TabId) => SETTINGS_TABS.find((tab) => tab.id === id)!.title;
 
 /** How soon the part takes the job once the listen port is free: as often as it tries the port. */
 const WITHIN_RETRY = `within ${PORT_RETRY_MS / 1000} seconds`;
@@ -187,6 +185,7 @@ export const MESSAGES_TEXTS = {
   more: "More",
   less: "Less",
   advancedLocked: "Save or discard your changes before you hide them.",
+  readAgain: "Read the state again",
   checkAgain: "Check Again",
   listenerTitle: "Listener",
   listenerStatus: "State",
@@ -195,24 +194,20 @@ export const MESSAGES_TEXTS = {
     listenAddress: {
       label: "Listen address",
       hint: "Where Agent Vault reaches this computer. 127.0.0.1 when its proxy runs here; otherwise an address in an encrypted tunnel, never 0.0.0.0.",
-      placeholder: "for example 127.0.0.1",
+      placeholder: "e.g. 127.0.0.1",
     },
-    listenPort: { label: "Listen port", hint: "", placeholder: "for example 8787" },
+    listenPort: { label: "Listen port", hint: "", placeholder: "e.g. 8787" },
     agentAddress: {
       label: "Address for agents",
       hint: "Where agents send through Agent Vault. Empty: the listen address and port.",
-      placeholder: "http://<listen address>:<port>",
+      placeholder: "e.g. http://192.0.2.10:8787",
     },
     rateLimitPerHour: {
       label: "Requests per hour",
       hint: `Per project, refused ones included; ${RATE_LIMIT_DEFAULT} by default.`,
-      placeholder: String(RATE_LIMIT_DEFAULT),
+      placeholder: `e.g. ${RATE_LIMIT_DEFAULT}`,
     },
   },
-  notSaved: "Not saved yet",
-  saveLabel: "Save",
-  goBack: "Go back to the saved values",
-  discard: "Discard",
   savedRefused: (fields: string) => `Not saved, since it isn't valid: ${fields}.`,
   secretTitle: "Secret",
   token: {

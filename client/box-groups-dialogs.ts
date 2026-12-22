@@ -128,8 +128,13 @@ export interface EditGroupsDialog {
   addPlaceholder: string;
   /** Closes and drops the names typed. */
   cancel: string;
-  /** Saves the names typed, and adds what the add field holds. */
+  /** Saves the names typed, and adds what the add field holds: Add while there are no groups, else Done. */
   confirm: string;
+  /**
+   * Whether an Add button stands beside the add field, so a group is added and the dialog stays: only while there are
+   * groups. Without groups the dialog is New Group, with one field and one main action, Add (F24).
+   */
+  addBeside: boolean;
 }
 
 export function editGroupsDialog(saved: BoxGroups): EditGroupsDialog {
@@ -141,7 +146,8 @@ export function editGroupsDialog(saved: BoxGroups): EditGroupsDialog {
     deleteHint: none ? null : BOX_TEXTS.groupsDeleteHint,
     addPlaceholder: none ? BOX_TEXTS.firstGroupPlaceholder : BOX_TEXTS.addGroupPlaceholder,
     cancel: BOX_TEXTS.cancel,
-    confirm: BOX_TEXTS.done,
+    confirm: none ? BOX_TEXTS.addGroup : BOX_TEXTS.done,
+    addBeside: !none,
   };
 }
 

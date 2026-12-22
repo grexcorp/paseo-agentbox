@@ -156,8 +156,8 @@ sentence; the setup checklist does not check pasta.
   `paseo-agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
   container is left alone and counted as skipped. The exact Podman calls: invariant B27.
 - **The box image.** The plugin brings its own Containerfile: a Node base system (`node:22-bookworm-slim` from Docker
-  Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. A line *Box image* above the list says
-  whether the image of this plugin version is built; its button *Build Image…* (or *Build Again…*) asks first, saying
+  Hub) with Git, Claude Code and Codex, running as the box user `1000:1000`. The line *Box image* of the checklist *Setup* says
+  whether the image of this plugin version is built; its button *Build Image…* (the same word once built) asks first, saying
   what the build does and how long it takes, and only then builds. The build runs as a job of at most 30 minutes
   (usually 10 to 20): the plugin writes the Containerfile into `box-image/` of its
   [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
@@ -268,7 +268,8 @@ that a plugin without a wrap changes nothing: invariant LW5.
 
 ## Setup checklist
 
-The *Boxes* tab opens with the checklist *Setup*, under its summary line: one line per check, each with a light (green, yellow, red), one
+The *Boxes* tab opens with the checklist *Setup*, its head with a pill of the worst word (with how many lines say it
+only for Not ready: "2 Not ready"), folded while no line is red (neither Not ready nor Problem); under its summary line: one line per check, each with a light (green, yellow, red), one
 sentence and a link to its topic of [Recommended hardening](hardening.md#standard). It only reads; it never changes
 the host. The lines: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0
 or later), the box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off, the
@@ -470,9 +471,10 @@ nothing unless every anchor fits exactly, the allocator runs the port script onl
 wrap (with purpose `port`, as Paseo does since getpaseo/paseo#14382), and each place it closes is the only one of its
 kind in the package's code (the allocator names `portScript`, one terminal manager, two runs of a worktree command).
 It writes the allocator last, and the allocator's line carries a digest of the patch, so its sha256 stands for the
-whole patch. It fits no Paseo that runs the port script without the hook, so none before getpaseo/paseo#14382 is merged
-(`FLOOR` in `box-mode/paseo-updater.mjs` lies just past the newest one known without it). At each start the starter checks the allocator node loads for the CLI against
-`box-mode/allocator-sha256.txt`, and who may change it and the CLI's program; otherwise it prints one sentence, exits 78 and
+whole patch. It fits no Paseo without getpaseo/paseo#14382 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start
+the starter checks the allocator node loads for the CLI against `box-mode/allocator-sha256.txt`, and who may change
+the CLI's program and every file and folder of `@getpaseo/server` and `@getpaseo/plugin` (no links in them); otherwise
+it prints one sentence, exits 78 and
 starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the daemon cannot change: without box
 mode's updater it shows npm's error, and you update Paseo yourself (steps 2 and 3). With it, the button works
 ([Box mode: Paseo's update button](#box-mode-paseos-update-button)).
@@ -886,9 +888,10 @@ and IPv6). Run again, it loads the rule again; for another user it replaces the 
 (as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
 back. Box mode's setup names the command at its end while the guard is off, and the line *Box mode* of the
 [setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user
-than the one whose namespace the daemon runs in. That closes the starts through Paseo's launch hooks; what Paseo starts
-without them (its model and command lists, version checks) still runs in the neutral box `none`, behind box mode's
-guard before Claude's and Codex's command, and without the network guard that box reaches the host's addresses too.
+than the one whose namespace the daemon runs in. What Paseo starts without its launch hooks (its model and command
+lists, version checks, an ACP probe), which runs in the neutral box `none` behind box mode's guard before Claude's and
+Codex's command, is closed too until then: the plugin's starter asks the same check before every start in box mode
+and ends with one sentence that names the guard and the command above.
 
 **What it costs**: [Limits](limits.md#box-mode-what-the-network-guard-costs). In short, the rule matches your user's
 processes, so your own programs reach this host only over loopback, and boxes reach no service on this host's own LAN

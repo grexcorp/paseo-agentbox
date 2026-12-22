@@ -2,7 +2,7 @@ import { Children, createContext, isValidElement, useContext, useState, type Rea
 import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
-import { Icon, ProjectIcon } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Icon, Modal, ProjectIcon, SettingsRow } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import {
   buttonColors,
@@ -38,7 +38,7 @@ import {
 } from "./shapes";
 import { cardDivider, cardEdge } from "./edges";
 import { textOf, typeScale, type TypeScale } from "./type-scale";
-import { spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
+import { DISCLOSURE_TEXTS, SAVE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
 
 export type { ButtonKind, CardLines, Tone };
@@ -78,13 +78,25 @@ export function usePhone(): boolean {
  * A short state word with an icon on a pill, coloured as Paseo's status badges. The word and the
  * icon carry the state, so colour is never the only signal.
  */
-export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord; theme: PluginTheme }) {
+export function StatusPill({
+  tone,
+  label,
+  count,
+  theme,
+}: {
+  tone: Tone;
+  label: PillWord;
+  /** How many have this state, said before the word ("2 Not ready"), as in a folding section's head. */
+  count?: number;
+  theme: PluginTheme;
+}) {
   const colors = pillColors(tone, theme.colors);
   const scale = typeScale(theme.fontSize);
+  const words = count === undefined ? label : `${count} ${label}`;
   return (
     <View
       accessible
-      accessibilityLabel={label}
+      accessibilityLabel={words}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -98,7 +110,7 @@ export function StatusPill({ tone, label, theme }: { tone: Tone; label: PillWord
       }}
     >
       <Icon name={colors.icon} size={scale.small} color={colors.text} />
-      <Text style={{ color: colors.text, fontSize: scale.small }}>{label}</Text>
+      <Text style={{ color: colors.text, fontSize: scale.small }}>{words}</Text>
     </View>
   );
 }
@@ -876,18 +888,113 @@ export function Prose({
   );
 }
 
-/** More explanation behind a button, folded by default; its row is as high as a More line (`MORE_LINE`). */
-export function LearnMore({
+/**
+ * The save line (L20): the last row of the card whose typed values it saves, never a card of its own between others.
+ * It says Saved, or Not saved yet with what is not (`unsaved`, the fields' labels) as the row's error, with Save as the
+ * card's main button and, while something is unsaved and the screen can go back, Discard beside it.
+ */
+export function SaveLine({
+  unsaved,
+  saving,
+  locked = false,
+  hint,
+  onSave,
+  onDiscard,
   theme,
-  more = "Learn More",
-  less = "Less",
+}: {
+  /** What is typed but not saved yet, as the fields' labels; null while everything is saved. */
+  unsaved: string | null;
+  /** Whether a save runs: Save says so, and neither button can be pressed. */
+  saving: boolean;
+  /** Whether Save cannot be pressed for another reason (a value refused, the tab locked). */
+  locked?: boolean;
+  hint?: string;
+  onSave(): void;
+  onDiscard?: () => void;
+  theme: PluginTheme;
+}) {
+  return (
+    <SettingsRow
+      label={unsaved === null ? SAVE_TEXTS.saved : SAVE_TEXTS.unsaved}
+      hint={hint}
+      error={unsaved ?? undefined}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        {unsaved !== null && onDiscard !== undefined ? (
+          <Button label={SAVE_TEXTS.discard} disabled={saving} onPress={onDiscard} theme={theme} />
+        ) : null}
+        <Button
+          kind="main"
+          label={saving ? SAVE_TEXTS.saving : SAVE_TEXTS.saveButton}
+          disabled={unsaved === null || saving || locked}
+          onPress={onSave}
+          theme={theme}
+        />
+      </View>
+    </SettingsRow>
+  );
+}
+
+/**
+ * A dialog of the plugin (F24): Paseo's own dialog with its head (title, icon, close), the title in Title Case (L6
+ * checks it as a label), and the body below. `close` runs when Paseo closes it; a caller that must stay open (a write
+ * under way) ignores it there. The one place the client opens Paseo's `Modal` (L12).
+ */
+export function Dialog({
+  title,
+  icon,
+  open = true,
+  close,
   children,
 }: {
-  theme: PluginTheme;
-  more?: string;
-  less?: string;
+  title: string;
+  icon?: ReactNode;
+  open?: boolean;
+  close(): void;
   children: ReactNode;
 }) {
+  return (
+    <Modal title={title} icon={icon} open={open} onOpenChange={(next) => (next ? undefined : close())}>
+      <Modal.Content>{children}</Modal.Content>
+    </Modal>
+  );
+}
+
+/**
+ * The title of a screen of its own in Paseo's main window (the threads screen), with the sentence that says what it
+ * shows under it: the only text at the title size (L18). A settings tab has none, since Paseo names the tab.
+ */
+export function ScreenTitle({ title, lead, theme }: { title: string; lead: string; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  return (
+    <View style={{ gap: 4, paddingHorizontal: 4 }}>
+      <Text
+        accessibilityRole="header"
+        style={{ color: theme.colors.foreground, fontWeight: "700", ...textOf("title", "title", scale) }}
+      >
+        {title}
+      </Text>
+      <Text style={{ color: strongerColors(theme.colors).quietText, ...textOf("base", "base", scale) }}>{lead}</Text>
+    </View>
+  );
+}
+
+/**
+ * What tells more, in one of two forms (L19). With `href`, a link out of Paseo: "Learn More" with ↗, read with what it
+ * is `about`. With `children`, more explanation behind a row that says Details while closed and Less while open, as high
+ * as a More line (`MORE_LINE`), folded by default.
+ */
+export function LearnMore(props: { theme: PluginTheme } & ({ href: string; about: string } | { children: ReactNode })) {
+  if ("href" in props)
+    return (
+      <ExternalLink href={props.href} accessibilityLabel={`${DISCLOSURE_TEXTS.learnMore}: ${props.about}`}>
+        {DISCLOSURE_TEXTS.learnMore}
+      </ExternalLink>
+    );
+  return <Details theme={props.theme}>{props.children}</Details>;
+}
+
+function Details({ theme, children }: { theme: PluginTheme; children: ReactNode }) {
   const [shown, setShown] = useState(false);
   const scale = typeScale(theme.fontSize);
   return (
@@ -908,7 +1015,7 @@ export function LearnMore({
       >
         <Icon name={shown ? "ChevronUp" : "ChevronDown"} size={scale.base} color={theme.colors.foregroundMuted} />
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, fontWeight: "600" }}>
-          {shown ? less : more}
+          {shown ? DISCLOSURE_TEXTS.less : DISCLOSURE_TEXTS.details}
         </Text>
       </Pressable>
       {shown
@@ -926,8 +1033,8 @@ export function LearnMore({
 }
 
 /**
- * One task on the overview as a card that can be pressed: its icon and title, one short line, a
- * status pill and a chevron, since pressing it opens the tab where it is set.
+ * One tab on the overview as a card that can be pressed: its icon at the title's line, title, one short line, a
+ * status pill where the tab has a state, and a chevron, since pressing it opens the tab.
  */
 export function Tile({
   theme,
@@ -946,18 +1053,19 @@ export function Tile({
   title: string;
   line: string;
   tone: Tone;
-  pill: PillWord;
+  pill: PillWord | null;
   hint: string;
   onPress(): void;
 }) {
   // On a phone the pill goes under the line, so the line keeps the width whatever the pill says.
   const phone = usePhone();
   const scale = typeScale(theme.fontSize);
-  const pillShown = <StatusPill tone={tone} label={pill} theme={theme} />;
+  const iconSize = scale.px(20);
+  const pillShown = pill === null ? null : <StatusPill tone={tone} label={pill} theme={theme} />;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}: ${pill}. ${line}`}
+      accessibilityLabel={pill === null ? `${title}. ${line}` : `${title}: ${pill}. ${line}`}
       accessibilityHint={hint}
       onPress={onPress}
       style={({ pressed }) => ({
@@ -969,13 +1077,25 @@ export function Tile({
         backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
       })}
     >
-      <Icon name={icon} size={scale.px(20)} color={theme.colors.foreground} />
+      {/* At the title's line, not in the middle of the card (F11). */}
+      <View style={{ alignSelf: "flex-start", marginTop: Math.max(0, (scale.baseLine - iconSize) / 2) }}>
+        <Icon name={icon} size={iconSize} color={theme.colors.foreground} />
+      </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: theme.colors.foreground, fontSize: scale.base, fontWeight: "600" }}>{title}</Text>
+        <Text
+          style={{
+            color: theme.colors.foreground,
+            fontSize: scale.base,
+            lineHeight: scale.baseLine,
+            fontWeight: "600",
+          }}
+        >
+          {title}
+        </Text>
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, lineHeight: scale.smallLine }}>
           {line}
         </Text>
-        {phone ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}
+        {phone && pillShown !== null ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}
       </View>
       {phone ? null : pillShown}
       <Icon name="ChevronRight" size={scale.base} color={theme.colors.foregroundMuted} />
@@ -1074,11 +1194,14 @@ export function FoldingSection({
   label,
   onToggle,
   soft = false,
+  pill,
   theme,
   children,
 }: {
   title: string;
   count: number;
+  /** The state of what it holds, in place of the count ("Setup · 2 Not ready"); null while all is well. */
+  pill?: { tone: Tone; label: PillWord; count?: number } | null;
   collapsed: boolean;
   /** Read out for the heading, such as the title with the count. */
   label: string;
@@ -1109,7 +1232,11 @@ export function FoldingSection({
       >
         <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={scale.px(14)} color={quiet} />
         <Text style={{ color: quiet, fontSize: scale.small, fontWeight: "600" }}>{title}</Text>
-        <CountPill count={count} theme={theme} />
+        {pill === undefined ? (
+          <CountPill count={count} theme={theme} />
+        ) : pill !== null ? (
+          <StatusPill tone={pill.tone} label={pill.label} count={pill.count} theme={theme} />
+        ) : null}
       </Pressable>
       <SoftPart open={!collapsed} still={!soft}>
         <View style={{ gap: 12 }}>{children}</View>
@@ -1204,37 +1331,20 @@ export function Choice({
 }
 
 /**
- * A settings card outlined in the danger color, for state that is lost unless the user acts, such
- * as unsaved changes, or in the warning color for something that needs a look. Rows inside get
- * dividers in the tab's card line (`cardDivider`).
+ * A settings card of the plugin, its edge in the tab's card line: no card has a coloured edge, colour stands only in
+ * pills (L23). Rows inside get dividers in the tab's card line (`cardDivider`).
  */
 export function AttentionCard({
   theme,
   lines,
-  tone = "danger",
   children,
 }: {
   theme: PluginTheme;
   lines: CardLines;
-  /** "neutral" draws its edge in the card line, so a card that switches tone keeps its size. */
-  tone?: "danger" | "warning" | "neutral";
   children: ReactNode;
 }) {
-  const edge = cardEdge(theme, lines);
   return (
-    <View
-      style={{
-        ...edge,
-        borderColor:
-          tone === "danger"
-            ? theme.colors.statusDanger
-            : tone === "warning"
-              ? theme.colors.statusWarning
-              : edge.borderColor,
-        overflow: "hidden",
-        backgroundColor: theme.colors.surface1,
-      }}
-    >
+    <View style={{ ...cardEdge(theme, lines), overflow: "hidden", backgroundColor: theme.colors.surface1 }}>
       {Children.toArray(children).map((child, index) => (
         <View
           key={isValidElement(child) && child.key !== null ? child.key : index}
@@ -1313,16 +1423,21 @@ export function ProjectName({
   refs,
   theme,
   value = false,
+  title = false,
 }: {
   project: { id: string; name: string };
   refs: ReadonlyMap<string, ProjectRef>;
   theme: PluginTheme;
   value?: boolean;
+  /** The name as a row's title: the base size, in the weight of Boxes' rows. */
+  title?: boolean;
 }) {
   const scale = typeScale(theme.fontSize);
-  const style = value
-    ? { color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }
-    : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
+  const style = title
+    ? { color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: "600" as const }
+    : value
+      ? { color: theme.colors.foreground, fontSize: scale.smallPlus, lineHeight: scale.smallLine }
+      : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap, flexShrink: 1, minWidth: 0 }}>
       <ProjectMark id={project.id} refs={refs} theme={theme} />

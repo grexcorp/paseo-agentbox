@@ -181,7 +181,7 @@ test("box mode setup: on moves the daemon into box mode, off brings the old daem
     assert.equal(sh("podman", ["unshare", "cat", join(data, OWN_STARTER_FILE)]), OWN_STARTER_SOURCE);
     assert.match(
       sh("podman", ["unshare", "cat", join(data, NEUTRAL_START_FILE)]),
-      /^exec '[^']+' '[^']+\/own-starter\.mjs' '--podman' '[^']+' '--container' 'paseo-agentbox-none' .* '--container-host' '--' "\$@"$/m,
+      /^exec '[^']+' '[^']+\/own-starter\.mjs' '--podman' '[^']+' '--container' 'paseo-agentbox-none' .* '--container-host' '--net-guard-running' '\/run\/paseo-box-net-guard' '--net-guard-rules' '\/etc\/paseo-box\/net-guard\.nft' '--net-guard-uid-map' '\/proc\/self\/uid_map' '--' "\$@"$/m,
     );
     // Paseo's probe of the provider runs without a hook: through box mode's guard to the neutral start file, here a
     // stand-in over setup's (no neutral box is set up here), asked again.

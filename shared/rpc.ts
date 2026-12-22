@@ -33,6 +33,18 @@ export type CatalogService = z.output<typeof catalogServiceSchema>;
  */
 export const MAX_CATALOG = 1000;
 
+/**
+ * The kind of a failed read of the service list, beside its raw text, so the app says one plain sentence per kind
+ * (`catalogTrouble` in client/connection-state.ts): no answer, not reachable or not in time (`unreachable`), an answer of 500 or more
+ * (`unavailable`), the identity refused (`denied`, 401 or 403), a service not granted (`not-granted`), another refusal
+ * of Infisical (`refused`, 400 or more), or anything else (`other`). `status` is Infisical's HTTP status, null without one.
+ */
+export const catalogFailureSchema = z.object({
+  kind: z.enum(["unreachable", "unavailable", "denied", "not-granted", "refused", "other"]),
+  status: z.number().int().nullable(),
+});
+export type CatalogFailure = z.output<typeof catalogFailureSchema>;
+
 export const catalogRpc = defineRpc({
   name: "agentbox.catalog",
   input: z.object({ refresh: z.boolean().optional() }),
@@ -40,6 +52,8 @@ export const catalogRpc = defineRpc({
     services: z.array(catalogServiceSchema).max(MAX_CATALOG),
     fetchedAt: z.string().nullable(),
     error: errorText.nullable(),
+    /** The kind of the failure `error` names; null exactly when `error` is. */
+    failure: catalogFailureSchema.nullable(),
     configProblems: z.array(z.string()),
     hostId: z.string(),
   }),
@@ -112,6 +126,11 @@ export const connectionTestResultSchema = z.object({
   ok: z.boolean(),
   steps: z.array(testStepSchema),
   ranAt: z.string(),
+  /**
+   * The settings the test read, by name (`testedSettings` in shared/settings.ts): its result holds only while they are
+   * the saved settings (`connectionState` in client/connection-state.ts).
+   */
+  ranWith: z.record(z.string(), z.unknown()),
 });
 export type ConnectionTestResult = z.output<typeof connectionTestResultSchema>;
 /** The result as the daemon answers it: each step's detail a `LogText`. */

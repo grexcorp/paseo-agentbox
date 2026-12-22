@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import ts from "typescript";
 import {
   BUTTON_HEIGHT,
@@ -143,8 +143,8 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
   }
 });
 
-test("L1: Learn More's row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has one", () => {
-  const learn = functionIn("client/visuals.tsx", "LearnMore");
+test("L1: the Details row is at least as high as a More line (MORE_LINE, 44 px), as in the sheet, in every tab that has one", () => {
+  const learn = functionIn("client/visuals.tsx", "Details");
   const pressable = jsxIn(learn, "Pressable");
   assert.equal(pressable.length, 1);
   const style = pressable[0]!.values.get("style");
@@ -435,8 +435,8 @@ test("L2's check reads code, not text: a rule kept only in a comment and replace
     assert.AssertionError,
   );
   const runs = screens.get("client/sb-runs-screen.tsx")!;
-  const drawn = "<SummaryLine\n        counts={view.counts}";
-  assert.ok(runs.includes(drawn));
+  const drawn = /<SummaryLine\s+counts=\{view\.counts\}/;
+  assert.match(runs, drawn);
   const byHand = new Map(screens).set(
     "client/sb-runs-screen.tsx",
     runs.replace(
@@ -483,10 +483,72 @@ function topFunction(node: ts.Node): ts.FunctionDeclaration | null {
 }
 
 /**
+ * The cards of the client (L13 counts main buttons per card, L22 wants every action in one): the blocks `AttentionCard`,
+ * a More panel's `Facts`, a `Tile`, the `SummaryLine` (a line of its own above the cards) and a `Dialog`; Paseo's
+ * `SettingsCard`; and a view drawn by hand with the card's frame (`cardEdge` or `openEdge` of client/edges.ts) in its
+ * style, written in place or held in a const.
+ */
+const CARDS = new Set([
+  "visuals.tsx:AttentionCard",
+  "visuals.tsx:Facts",
+  "visuals.tsx:Tile",
+  "visuals.tsx:SummaryLine",
+  "visuals.tsx:Dialog",
+]);
+const PASEO_CARDS = new Set(["SettingsCard"]);
+const FRAMES = new Set(["edges.ts:cardEdge", "edges.ts:openEdge"]);
+
+/** Whether a JSX tag draws a card (`CARDS`, `PASEO_CARDS`, a view framed by one of `FRAMES`). */
+function isCardOf(checker: ts.TypeChecker): (tag: ts.JsxTagNameExpression) => boolean {
+  return (tag) => {
+    // A card drawn by hand takes the card's frame (`cardEdge` or `openEdge` of client/edges.ts) in its style.
+    const style = (tag.parent as ts.JsxOpeningLikeElement).attributes.properties.find(
+      (a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === "style",
+    );
+    const framed = (node: ts.Node, depth: number): boolean =>
+      nodesIn(node).some((n) => {
+        const d = resolved(checker, checker.getSymbolAtLocation(ts.isCallExpression(n) ? n.expression : n))
+          ?.declarations?.[0];
+        if (d === undefined) return false;
+        if (ts.isCallExpression(n)) return FRAMES.has(declaredAt(d) ?? "");
+        // A const the style reads (`style={frame}`), with its frame in its value.
+        return (
+          ts.isIdentifier(n) &&
+          depth < 3 &&
+          ts.isVariableDeclaration(d) &&
+          d.initializer !== undefined &&
+          framed(d.initializer, depth + 1)
+        );
+      });
+    if (style !== undefined && framed(style, 0)) return true;
+    const name = tagOf(checker, tag);
+    if (name !== null && CARDS.has(name)) return true;
+    const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
+    const declared = symbol?.declarations?.[0]?.getSourceFile();
+    return declared !== undefined && declared.isDeclarationFile && PASEO_CARDS.has(symbol!.name);
+  };
+}
+
+/**
+ * The card `node` stands in, up its JSX parents inside the function declared at the top of its file; without one there,
+ * that function (whose card is where it is drawn), or null at the file's top.
+ */
+function cardAround(node: ts.Node, isCard: (tag: ts.JsxTagNameExpression) => boolean): ts.Node | null {
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    if ((ts.isJsxElement(at) || ts.isJsxSelfClosingElement(at)) && at !== node)
+      if (isCard(ts.isJsxElement(at) ? at.openingElement.tagName : at.tagName)) return at;
+    if (ts.isFunctionDeclaration(at) && at.parent !== undefined && ts.isSourceFile(at.parent)) return at;
+  }
+  return null;
+}
+
+/**
  * Where a client file breaks the button rule (L13): a `Button` whose kind is not written as a literal or that takes a
- * spread (so a main one can be counted), a main one drawn once per item of a list, two main ones in one function, a
- * function holding a main one drawn per item or twice in one function, and a text link by hand (a `Text` that takes
- * a press). `client/visuals.tsx`, where the blocks are, is left out.
+ * spread (so a main one can be counted), a main one drawn once per item of a list, two main ones in one card
+ * (`cardAround`), a function holding a main one outside a card of its own drawn per item, and a text link by hand (a
+ * `Text` that takes a press). A function whose main button no card of its own holds counts as a main one where it is
+ * drawn, so it and another main one in the card it is drawn in are two. `client/visuals.tsx`, where the blocks are, is
+ * left out.
  */
 function buttonFindings(program: ts.Program): string[] {
   const checker = program.getTypeChecker();
@@ -498,13 +560,22 @@ function buttonFindings(program: ts.Program): string[] {
   const at = (node: ts.Node) =>
     `${node.getSourceFile().fileName.slice(CLIENT.length + 1)}:${node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
   const found: string[] = [];
-  const mains = new Map<ts.FunctionDeclaration, number>();
+  const isCard = isCardOf(checker);
   const elements = files.flatMap((file) =>
     jsxIn(file).map((e) => ({
       e,
       tag: tagOf(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName),
     })),
   );
+  const named = (fn: ts.FunctionDeclaration) => `${fn.getSourceFile().fileName.split("/").pop()}:${fn.name?.text}`;
+  /** Each card's main buttons: written in it, or drawn in it inside a function that holds one outside its own card. */
+  const mains = new Map<ts.Node | null, ts.Node[]>();
+  const count = (node: ts.Node) => {
+    const card = cardAround(node, isCard);
+    mains.set(card, [...(mains.get(card) ?? []), node]);
+    return card;
+  };
+  const holders = new Set<string>();
   for (const { e, tag } of elements) {
     if (tag === "visuals.tsx:Button") {
       if ([...e.attributes.keys()].some((k) => k.startsWith("..."))) found.push(`${at(e.node)}: a spread on a Button`);
@@ -512,39 +583,45 @@ function buttonFindings(program: ts.Program): string[] {
       if (kind !== undefined && !ts.isStringLiteral(kind)) found.push(`${at(e.node)}: kind={${printed(kind)}}`);
       if (kind !== undefined && ts.isStringLiteral(kind) && kind.text === "main") {
         if (repeated(e.node, e.node.getSourceFile())) found.push(`${at(e.node)}: a main button per item`);
-        const fn = topFunction(e.node);
-        if (fn !== null) mains.set(fn, (mains.get(fn) ?? 0) + 1);
+        const card = count(e.node);
+        if (card !== null && ts.isFunctionDeclaration(card)) holders.add(named(card));
       }
     }
     if (e.tag === "Text" && e.attributes.has("onPress")) found.push(`${at(e.node)}: a text link by hand`);
   }
-  for (const [fn, count] of mains) if (count > 1) found.push(`${at(fn)}: ${count} main buttons in ${fn.name?.text}`);
-  const holders = new Set(
-    [...mains.keys()].map((fn) => `${fn.getSourceFile().fileName.split("/").pop()}:${fn.name?.text}`),
-  );
-  const drawn = new Map<string, number>();
+  // A holder drawn outside a card of the drawing function makes that function a holder too.
+  for (let seen = -1; seen !== holders.size;) {
+    seen = holders.size;
+    for (const { e, tag } of elements) {
+      if (tag === null || !holders.has(tag)) continue;
+      const card = cardAround(e.node, isCard);
+      if (card !== null && ts.isFunctionDeclaration(card)) holders.add(named(card));
+    }
+  }
   for (const { e, tag } of elements) {
     if (tag === null || !holders.has(tag)) continue;
     if (repeated(e.node, e.node.getSourceFile()))
       found.push(`${at(e.node)}: ${tag}, which holds a main button, per item`);
-    const fn = topFunction(e.node);
-    const key = `${fn === null ? "(top)" : at(fn)} ${tag}`;
-    drawn.set(key, (drawn.get(key) ?? 0) + 1);
-    if (drawn.get(key) === 2) found.push(`${at(e.node)}: ${tag}, which holds a main button, twice in one function`);
+    count(e.node);
   }
+  for (const [card, nodes] of mains)
+    if (card !== null && !ts.isFunctionDeclaration(card) && nodes.length > 1)
+      found.push(`${at(card)}: ${nodes.length} main buttons in one card`);
+    else if (card !== null && ts.isFunctionDeclaration(card) && nodes.length > 1)
+      found.push(`${at(card)}: ${nodes.length} main buttons in ${card.name?.text}, outside a card of its own`);
   return found;
 }
 
 /** The button findings in the client with each source held as a file of its own beside it. */
 function buttonsIn(bodies: readonly string[]): string[][] {
   const imports =
-    'import { Button, OutsideLink } from "./visuals";\nimport * as v from "./visuals";\nimport { Text } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const items: string[];\n';
+    'import { AttentionCard, Button, OutsideLink } from "./visuals";\nimport * as v from "./visuals";\nimport { Text } from "react-native";\nimport type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const items: string[];\n';
   const files = bodies.map((body, i) => [join(CLIENT, `l13-case-${i}.tsx`), imports + body] as const);
   const all = buttonFindings(clientProgram(new Map(files)));
   return files.map((_, i) => all.filter((f) => f.startsWith(`l13-case-${i}.tsx:`)));
 }
 
-test("L13: the button check finds a kind it cannot count, a spread, a main button per item or twice in a card, and a text link by hand, however the button is named", () => {
+test("L13: the button check finds a kind it cannot count, a spread, a main button per item or twice in a card (and lets one in each of two cards of a function pass), and a text link by hand, however the button is named", () => {
   const cases: [string, number][] = [
     [
       'export function A() { return <><Button kind="main" label="Go" onPress={() => {}} theme={theme} /><Button label="Back" onPress={() => {}} theme={theme} /><Button kind="delete" label="Delete" onPress={() => {}} theme={theme} /><OutsideLink label="Preview" onPress={() => {}} theme={theme} /></>; }',
@@ -579,6 +656,22 @@ test("L13: the button check finds a kind it cannot count, a spread, a main butto
       1,
     ],
     ["export function A() { return <Text onPress={() => {}}>Open</Text>; }", 1],
+    [
+      'export function A() { return <><AttentionCard theme={theme} lines="strong"><Button kind="main" label="Go" onPress={() => {}} theme={theme} /></AttentionCard><AttentionCard theme={theme} lines="strong"><Button kind="main" label="Run" onPress={() => {}} theme={theme} /></AttentionCard></>; }',
+      0,
+    ],
+    [
+      'export function A() { return <AttentionCard theme={theme} lines="strong"><Button kind="main" label="Go" onPress={() => {}} theme={theme} /><Button kind="main" label="Run" onPress={() => {}} theme={theme} /></AttentionCard>; }',
+      1,
+    ],
+    [
+      'function Go() { return <Button kind="main" label="Go" onPress={() => {}} theme={theme} />; }\nexport function A() { return <AttentionCard theme={theme} lines="strong"><Go /><Button kind="main" label="Run" onPress={() => {}} theme={theme} /></AttentionCard>; }',
+      1,
+    ],
+    [
+      'function Go() { return <AttentionCard theme={theme} lines="strong"><Button kind="main" label="Go" onPress={() => {}} theme={theme} /></AttentionCard>; }\nexport function A() { return <><Go /><Go /></>; }',
+      0,
+    ],
   ];
   assert.deepEqual(
     buttonsIn(cases.map(([body]) => body)).map((f) => f.length),
@@ -696,15 +789,123 @@ test("L14: no pressable of the client is filled by hand with the theme's text co
   assert.deepEqual(handFills(clientProgram()), []);
 });
 
-/** The ways of writing a date or clock time the language's library has: a `Date`'s `toLocale…String`, `Intl.DateTimeFormat`. */
+/**
+ * The pressables of the client that are a whole row or a chip, not a button: a press opens what they name, so they take
+ * the button role for a screen reader but no look of Button. Each with the function it stands in.
+ */
+const PRESS_ROWS = new Map([
+  ["connections-screen.tsx:PickLine", "a project's row in the lists by account and by service, opening the project"],
+  ["connections-screen.tsx:MapCardView", "a project's chip on a map card, opening the project"],
+  ["sb-threads-screen.tsx:ThreadItem", "a thread's row, opening its agent"],
+]);
+const PRESS_ROLES = /^(?:button|switch)$/;
+
+/**
+ * Where a client file builds a button or a switch by hand (L13): a `Pressable` (under any name) whose
+ * `accessibilityRole` or `role` is "button" or "switch", or not written as a literal, outside `client/visuals.tsx`,
+ * where `Button`, `OutsideLink` and `Toggle` draw them. The rows of `PRESS_ROWS` are named and left out.
+ */
+function handButtons(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/") || file.fileName === join(CLIENT, "visuals.tsx")) continue;
+    for (const e of jsxIn(file)) {
+      if (!isPressable(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName)) continue;
+      const fn = topFunction(e.node);
+      const where = `${file.fileName.slice(CLIENT.length + 1)}:${fn?.name?.text ?? "(top)"}`;
+      for (const key of ["accessibilityRole", "role"]) {
+        const role = e.values.get(key);
+        if (role === undefined) continue;
+        const literal = ts.isStringLiteral(role) ? role.text : null;
+        if ((literal === null || PRESS_ROLES.test(literal)) && !PRESS_ROWS.has(where))
+          found.push(`${where}: ${key}=${literal ?? `{${printed(role)}}`}`);
+      }
+    }
+  }
+  return found;
+}
+
+test("L13: the hand-made button check finds a pressable with the button or switch role outside visuals.tsx, under any name or with a role it cannot read, and lets other roles pass", () => {
+  const head =
+    'import { Pressable, Pressable as Press } from "react-native";\nimport * as RN from "react-native";\ndeclare const role: "button" | "link";\n';
+  const cases: [string, number][] = [
+    ['export function A() { return <Pressable accessibilityRole="link" onPress={() => {}} />; }', 0],
+    ["export function A() { return <Pressable onPress={() => {}} />; }", 0],
+    ['export function A() { return <Pressable accessibilityRole="button" onPress={() => {}} />; }', 1],
+    ['export function A() { return <Press role="switch" onPress={() => {}} />; }', 1],
+    ['export function A() { return <RN.Pressable accessibilityRole="switch" onPress={() => {}} />; }', 1],
+    ["export function A() { return <Pressable accessibilityRole={role} onPress={() => {}} />; }", 1],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l13-press-${i}.tsx`), head + body] as const);
+  const all = handButtons(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l13-press-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L13: no button or switch of the client is a pressable built by hand: Button, OutsideLink and Toggle draw them, and only the named rows and chips take the button role", () => {
+  assert.deepEqual(handButtons(clientProgram()), []);
+  // Each named row still stands where it is named, so the list cannot keep a name that lets a new one through.
+  const program = clientProgram();
+  const checker = program.getTypeChecker();
+  const pressing = new Set(
+    program
+      .getSourceFiles()
+      .filter((f) => f.fileName.startsWith(CLIENT + "/"))
+      .flatMap((f) =>
+        jsxIn(f)
+          .filter((e) => isPressable(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName))
+          .filter((e) => e.values.has("accessibilityRole"))
+          .map((e) => `${f.fileName.slice(CLIENT.length + 1)}:${topFunction(e.node)?.name?.text}`),
+      ),
+  );
+  assert.deepEqual(
+    [...PRESS_ROWS.keys()].filter((k) => !pressing.has(k)),
+    [],
+  );
+});
+
+/** The shared folder: its files the client reaches are read by the time check too. */
+const SHARED = join(ROOT, "shared");
+
+/**
+ * The ways of writing a date or clock time the language's library has: a `Date`'s `toLocale…String`, `Intl.DateTimeFormat`,
+ * and a `Date`'s parts, from which a clock is built by hand (`${h}:${mm}`).
+ */
 const DATE_METHODS = new Set(["toLocaleTimeString", "toLocaleDateString", "toLocaleString"]);
+
+/** A `Date`'s parts, from which a clock is built by hand (`${h}:${mm}`) when one reaches a text (`inText`). */
+const DATE_PARTS = new Set(
+  ["Hours", "Minutes", "Seconds", "Date", "Day", "Month", "FullYear"].flatMap((part) => [
+    `get${part}`,
+    `getUTC${part}`,
+  ]),
+);
+
+/**
+ * Whether `node` (a `Date` part) is written into a text within its statement: in a template, through `String(…)`, or
+ * by `.padStart`/`.toString` on it. A part used to reckon with (a year added to a date) is no clock and passes.
+ */
+function inText(node: ts.Node): boolean {
+  for (let at: ts.Node = node; !ts.isStatement(at) && at.parent !== undefined; at = at.parent) {
+    if (ts.isTemplateSpan(at) || ts.isTemplateExpression(at)) return true;
+    if (ts.isCallExpression(at) && ts.isIdentifier(at.expression) && at.expression.text === "String") return true;
+    if (ts.isPropertyAccessExpression(at.parent) && at.parent.expression === at) {
+      const member = at.parent.name.text;
+      if (member === "padStart" || member === "toString") return true;
+    }
+  }
+  return false;
+}
 
 /** Whether `declaration`, in the language's library, is one of the ways of writing a time (`DATE_METHODS`). */
 function writesTime(program: ts.Program, declaration: ts.Declaration): boolean {
   if (!program.isSourceFileDefaultLibrary(declaration.getSourceFile())) return false;
   const name = ts.getNameOfDeclaration(declaration);
   const text = name !== undefined && ts.isIdentifier(name) ? name.text : null;
-  if (text !== null && DATE_METHODS.has(text))
+  if (text !== null && (DATE_METHODS.has(text) || DATE_PARTS.has(text)))
     return ts.isInterfaceDeclaration(declaration.parent) && declaration.parent.name.text === "Date";
   if (text !== "DateTimeFormat") return false;
   for (let at: ts.Node = declaration; at !== undefined; at = at.parent)
@@ -715,14 +916,19 @@ function writesTime(program: ts.Program, declaration: ts.Declaration): boolean {
 /**
  * Where a client file writes a date or clock time itself rather than through `client/clock.ts` (L15): a `Date`'s
  * `toLocaleTimeString`, `toLocaleDateString` or `toLocaleString` and `Intl.DateTimeFormat`, by the declaration a name
- * stands for, however it is reached: called, held, renamed, destructured, by a string key or through `prototype`.
- * A number's `toLocaleString` is another declaration and passes. `client/clock.ts` is left out.
+ * stands for, however it is reached: called, held, renamed, destructured, by a string key or through `prototype`; and a
+ * clock built by hand from a `Date`'s parts (`getHours`, `getUTCMinutes`, …): any part in `client/` (the client reckons
+ * with dates only in clock.ts), a part written into a text in `shared/` (`inText`). A number's `toLocaleString` is another
+ * declaration and passes. Every file of `client/` and each file of `shared/` the client reaches is read (a shared text
+ * reaches the screen too); `client/clock.ts` is left out.
  */
 function timeFormats(program: ts.Program): string[] {
   const checker = program.getTypeChecker();
   const found: string[] = [];
   for (const file of program.getSourceFiles()) {
-    if (!file.fileName.startsWith(CLIENT + "/") || file.fileName === join(CLIENT, "clock.ts")) continue;
+    const inShared = file.fileName.startsWith(SHARED + "/");
+    const reached = file.fileName.startsWith(CLIENT + "/") || inShared;
+    if (!reached || file.fileName === join(CLIENT, "clock.ts")) continue;
     for (const node of nodesIn(file)) {
       let symbols: Array<ts.Symbol | undefined> = [];
       if (ts.isIdentifier(node) || (ts.isStringLiteral(node) && ts.isElementAccessExpression(node.parent)))
@@ -732,9 +938,12 @@ function timeFormats(program: ts.Program): string[] {
         if (ts.isIdentifier(key) || ts.isStringLiteral(key))
           symbols = [checker.getTypeAtLocation(node.parent).getProperty(key.text)];
       }
-      if (symbols.some((symbol) => symbol?.declarations?.some((d) => writesTime(program, d)) ?? false))
+      const writes = (d: ts.Declaration) =>
+        writesTime(program, d) &&
+        (!DATE_PARTS.has(ts.getNameOfDeclaration(d)?.getText() ?? "") || !inShared || inText(node));
+      if (symbols.some((symbol) => symbol?.declarations?.some(writes) ?? false))
         found.push(
-          `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`,
+          `${relative(CLIENT, file.fileName)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`,
         );
     }
   }
@@ -752,12 +961,34 @@ test("L15: the time check finds a date or clock time written outside clock.ts, h
     ['export const a = new Intl.DateTimeFormat(undefined, { hour: "numeric" });', 1],
     ["const I = Intl;\nexport const a = I.DateTimeFormat;", 1],
     ["const { DateTimeFormat: F } = Intl;\nexport const a = new F();", 1],
+    ['export const a = (d: Date) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;', 2],
+    ["export const a = (at: number) => String(new Date(at).getUTCDate());", 1],
+    ["export const a = (d: Date) => d.getUTCHours().toString();", 1],
+    ["export const a = (d: Date) => { const h = d.getHours(); return `${h} h`; };", 1],
+    ["export const a = (d: Date) => d.getTime();", 0],
   ];
   const files = cases.map(([body], i) => [join(CLIENT, `l15-case-${i}.ts`), body] as const);
   const all = timeFormats(clientProgram(new Map(files)));
   assert.deepEqual(
     files.map((_, i) => all.filter((f) => f.startsWith(`l15-case-${i}.ts:`)).length > 0),
     cases.map(([, n]) => n > 0),
+  );
+  // A file of shared/ the client reaches is read too (a shared text reaches the screen); one it does not reach is not.
+  const shared = timeFormats(
+    clientProgram(
+      new Map([
+        [join(SHARED, "l15-reached.ts"), "export const day = (d: Date) => d.toLocaleDateString();"],
+        [join(SHARED, "l15-reckons.ts"), "export const year = (d: Date) => d.setUTCFullYear(d.getUTCFullYear() + 1);"],
+        [
+          join(CLIENT, "l15-reaches.ts"),
+          'export { day } from "../shared/l15-reached";\nexport { year } from "../shared/l15-reckons";',
+        ],
+      ]),
+    ),
+  );
+  assert.deepEqual(
+    shared.filter((f) => f.includes("l15-")),
+    ["../shared/l15-reached.ts:1: toLocaleDateString"],
   );
 });
 
@@ -1011,7 +1242,31 @@ test("L4: an account's name stands as the account piece, with its mark: the Clau
   );
 });
 
-test("L5: on a phone a More line, a tile and the Claude account head put the pill at the left, under the text and before the action, never at the right end", () => {
+test("L5: on a phone a More line, a tile, the Claude account head and a line of the Boxes setup list put the pill at the left, under the text and before the action, never at the right end", () => {
+  // The setup list (F15): the text across the width on a phone, then the pill at the left of its own line.
+  const setup = functionIn("client/setup-section.tsx", "SetupRow");
+  assert.deepEqual(initializers(setup, "phone").map(printed), ["usePhone()"]);
+  assert.deepEqual(
+    jsxIn(setup, "View")
+      .filter((v) => v.children.includes("<StatusPill>"))
+      .map((v) => v.attributes.get("style")),
+    ['phone ? { marginRight: "auto" } : {}'],
+  );
+  assert.deepEqual(
+    jsxIn(setup, "View")
+      .filter((v) => v.children.includes("<Words>"))
+      .map((v) => objectOf(v.values.get("style")).get("flexBasis")),
+    ['phone ? "100%" : scale.px(200)'],
+  );
+  // Wide, a line's action stands before its pill, so every pill of the list ends at the same edge, before Learn More;
+  // on a phone the pill comes first, at the left, and the action after it.
+  assert.deepEqual(
+    jsxIn(setup, "View")
+      .filter((v) => v.children.includes("<LearnMore>"))
+      .map((v) => v.children),
+    [["{phone ? null : actions}", "<View>", "{phone ? actions : null}", "<LearnMore>"]],
+  );
+  assert.deepEqual(jsxIn(setup, "SettingsRow"), [], "Paseo's row puts its children at the right half on a phone");
   const facts = component("Facts", "visuals.tsx");
   const stacked = facts.slice(facts.indexOf("if (stacked)"), facts.search(/\n {8}return \(/));
   assert.match(
@@ -1023,7 +1278,7 @@ test("L5: on a phone a More line, a tile and the Claude account head put the pil
   // Under the line, at the left, on a phone; at the right end only wide.
   assert.match(
     tile,
-    /\{line\}\s*<\/Text>\s*\{phone \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
+    /\{line\}\s*<\/Text>\s*\{phone && pillShown !== null \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
   );
   assert.equal(tile.match(/\{pillShown\}|\? null : pillShown/g)?.length, 2);
   // The Claude account card's head: the account piece across the width, then its pills at the left, under it.
@@ -1593,10 +1848,52 @@ test("L11: an own group of the Boxes tab opens and closes softly, the folding se
   assert.deepEqual(softOf("client/sb-threads-screen.tsx"), ["none"]);
 });
 
-test("L11: the Agent Vault tab's Connection settings open and close as a SoftPart, not at once", () => {
+test("L11: the Agent Vault tab's Connection settings, and Behavior and Advanced while not set up, open and close as a SoftPart, not at once", () => {
   const source = parseSource("client/settings-screen.tsx", readClient("client/settings-screen.tsx"));
-  assert.deepEqual(softParts(source), ["setupOpen"]);
+  assert.deepEqual(softParts(source), ["setupOpen", "extrasOpen"]);
   assert.deepEqual(shownOnlyWhen(source, "setupOpen"), []);
+  assert.deepEqual(shownOnlyWhen(source, "extrasOpen"), []);
+});
+
+/** What shows `node`: each conditional it stands in (`flag` or `!flag` by its branch) and each SoftPart's `open`, outermost first. */
+function shownUnder(node: ts.Node): string[] {
+  const under: string[] = [];
+  for (let child = node, at = node.parent; at !== undefined; child = at, at = at.parent) {
+    if (ts.isConditionalExpression(at) && child !== at.condition)
+      under.unshift(child === at.whenTrue ? printed(at.condition) : `!${printed(at.condition)}`);
+    if (ts.isJsxElement(at) && jsx(at).tag === "SoftPart") under.unshift(`SoftPart ${jsx(at).attributes.get("open")}`);
+  }
+  return under;
+}
+
+test("F20: the Agent Vault tab's sections stand in the order of the steps, the setup guide first; while not set up only the steps are open: Projects is not shown, Behavior and Advanced fold behind their own row", () => {
+  const source = parseSource("client/settings-screen.tsx", readClient("client/settings-screen.tsx"));
+  const sections = jsxIn(functionIn("client/settings-screen.tsx", "HostSettings"), "SettingsSection").map((s) => [
+    s.attributes.get("title"),
+    shownUnder(s.node),
+  ]);
+  assert.deepEqual(sections, [
+    // The page when the settings cannot be read.
+    ['"Status"', []],
+    ['"Status"', []],
+    ['"Projects"', ["!notSetUp"]],
+    ['"Removed projects"', ["stale.length > 0"]],
+    ['"Setup"', []],
+    ['"Infisical"', ["SoftPart setupOpen"]],
+    ['"Machine identity"', ["SoftPart setupOpen"]],
+    ['"Proxy"', ["SoftPart setupOpen"]],
+    ['"More settings"', ["SoftPart setupOpen", "notSetUp"]],
+    ['"Behavior"', ["SoftPart setupOpen", "SoftPart extrasOpen"]],
+    ['"Advanced"', ["SoftPart setupOpen", "SoftPart extrasOpen"]],
+  ]);
+  // Not set up: the steps open, Behavior and Advanced closed until asked for (or holding unsaved edits).
+  assert.deepEqual(initializers(source, "notSetUp").map(printed), ["head.steps"]);
+  assert.deepEqual(initializers(source, "setupOpen").map(printed), ["notSetUp || showSetup || unsaved"]);
+  assert.deepEqual(initializers(source, "extrasOpen").map(printed), ["!notSetUp || showExtras || extrasUnsaved"]);
+  // The setup guide is the first row of Setup, before the first step.
+  const setup = jsxIn(source, "SettingsSection").find((s) => s.attributes.get("title") === '"Setup"')!;
+  assert.equal(jsxIn(setup.node, "SettingsRow")[0]?.attributes.get("label"), '"Setup guide"');
+  assert.equal(jsxIn(source, "SettingsRow").filter((r) => r.attributes.get("label") === '"Setup guide"').length, 1);
 });
 
 test("L11: on the Connections map a node's highlight and dimming and each line's strength fade with the shared move", () => {
@@ -1637,4 +1934,304 @@ test("L11: no SoftPart stands in a container with a gap, so closing ends without
     files.flatMap(([file, code]) => softPartsInGaps(file, code)),
     [],
   );
+});
+
+/**
+ * Where a client file outside `client/visuals.tsx` draws text at the title size (L18): a string "title" handed where a
+ * size or line of the type scale goes (`size="title"`, `textOf("title")`), or the scale's `title` or `titleLine` read,
+ * found by the type the place takes, however it is written. A tab has no page title; the threads screen takes its
+ * title from `ScreenTitle`, the only text at that size.
+ */
+const OWN_TITLE_SIZE = new Set(["visuals.tsx", "type-scale.ts"]);
+
+function titleSizes(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const scaleKeys = (type: ts.Type | undefined) => {
+    const parts = type === undefined ? [] : type.isUnion() ? type.types : [type];
+    const words = new Set(parts.filter((t) => t.isStringLiteral()).map((t) => (t as ts.StringLiteralType).value));
+    return words.has("title") && words.has("base") && words.has("small");
+  };
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/") || OWN_TITLE_SIZE.has(file.fileName.slice(CLIENT.length + 1))) continue;
+    for (const node of nodesIn(file)) {
+      let hit = false;
+      if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && node.text === "title")
+        hit = scaleKeys(checker.getContextualType(node));
+      const key = ts.isIdentifier(node) || (ts.isStringLiteral(node) && ts.isElementAccessExpression(node.parent));
+      if (key && (node.text === "title" || node.text === "titleLine")) {
+        const symbol =
+          ts.isIdentifier(node) && ts.isBindingElement(node.parent) && node.parent.propertyName === node
+            ? checker.getTypeAtLocation(node.parent.parent).getProperty(node.text)
+            : checker.getSymbolAtLocation(node);
+        hit = symbol?.declarations?.some((d) => d.getSourceFile().fileName === join(CLIENT, "type-scale.ts")) ?? false;
+      }
+      if (hit)
+        found.push(
+          `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.parent.getText()}`,
+        );
+    }
+  }
+  return found;
+}
+
+test("L18: the title check finds text at the title size outside visuals.tsx, however it is written, and lets a title prop pass", () => {
+  const cases: [string, number][] = [
+    ['import { Words } from "./words";\nexport const a = (t: any) => <Words theme={t} size="title">A</Words>;', 1],
+    [
+      'import { Words } from "./words";\nexport const a = (t: any) => <Words theme={t} size="base" line="title">A</Words>;',
+      1,
+    ],
+    ['import { Words } from "./words";\nexport const a = (t: any) => <Words theme={t} size={"title"}>A</Words>;', 1],
+    ['import { typeScale } from "./type-scale";\nexport const a = typeScale(16).title;', 1],
+    ['import { typeScale } from "./type-scale";\nexport const a = typeScale(16)["titleLine"];', 1],
+    ['import { typeScale } from "./type-scale";\nexport const { title: a } = typeScale(16);', 1],
+    [
+      'import { textOf, typeScale } from "./type-scale";\nexport const a = textOf("title", undefined, typeScale(16));',
+      1,
+    ],
+    ['import { Words } from "./words";\nexport const a = (t: any) => <Words theme={t} size="base">title</Words>;', 0],
+    ['export const a = { title: "title" };', 0],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l18-case-${i}.tsx`), body] as const);
+  const all = titleSizes(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l18-case-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L18: no tab draws a page title: no text of the client outside visuals.tsx is at the title size, and only the threads screen takes ScreenTitle", () => {
+  assert.deepEqual(titleSizes(clientProgram()), []);
+  const users = sourcesIn(["client"])
+    .filter(([file, code]) => !file.endsWith("visuals.tsx") && /<ScreenTitle\b/.test(code))
+    .map(([file]) => file);
+  assert.deepEqual(users, ["client/sb-threads-screen.tsx"]);
+});
+
+/**
+ * Where an action of the client stands outside a card (L22): a `Button` or `OutsideLink` none of whose places is inside
+ * a card (`AttentionCard`, Paseo's `SettingsCard`, a More panel's `Facts`, a `Tile`, or a view framed by
+ * client/edges.ts's `cardEdge` or `openEdge`, such as a project's own card). Its place is followed through
+ * the code, not the text: up its JSX parents; through a const that holds it (`const toggle = <Button …/>`) to each
+ * place the const is read; through the function it stands in to each place that function is drawn or called. One
+ * place no card holds (a function nobody draws, such as a tab's root) is a finding. The blocks that are a line of their
+ * own above the cards (`SummaryLine`) and a `Dialog`, a card of its own, end the walk too (`isCardOf`). Handed to a
+ * component as a prop (or as its children), the action's place is where that component draws the prop.
+ */
+function looseActions(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const files = program
+    .getSourceFiles()
+    .filter((f) => f.fileName.startsWith(CLIENT + "/") && f.fileName.endsWith(".tsx"));
+  const at = (node: ts.Node) =>
+    `${node.getSourceFile().fileName.slice(CLIENT.length + 1)}:${node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+  const references = new Map<ts.Symbol, ts.Identifier[]>();
+  for (const file of program.getSourceFiles().filter((f) => !f.isDeclarationFile))
+    for (const node of nodesIn(file)) {
+      if (!ts.isIdentifier(node)) continue;
+      const symbol = resolved(checker, checker.getSymbolAtLocation(node));
+      if (symbol === undefined || symbol.declarations?.some((d) => (d as ts.NamedDeclaration).name === node)) continue;
+      references.set(symbol, [...(references.get(symbol) ?? []), node]);
+    }
+  const isCard = isCardOf(checker);
+  type Place = "card" | "loose" | "edge";
+  /** All places as one: loose if one is, a card if all are (and there is one), else at the edge. */
+  const all = (places: Place[]): Place =>
+    places.length === 0 || places.includes("loose") ? "loose" : places.every((p) => p === "card") ? "card" : "edge";
+  const held = new Map<ts.Node, Map<ts.Node | null, Place>>();
+  /** Every place `name` (a declaration's name) is read, climbed up to `edge`; one read nowhere is loose. */
+  const everyRead = (declaration: ts.Node, name: ts.Identifier, edge: ts.Node | null): Place => {
+    const memo = held.get(declaration) ?? new Map<ts.Node | null, Place>();
+    held.set(declaration, memo);
+    const known = memo.get(edge);
+    if (known !== undefined) return known;
+    memo.set(edge, "card"); // a place that leads back to itself adds nothing
+    const symbol = checker.getSymbolAtLocation(name);
+    const answer = all((symbol === undefined ? [] : (references.get(symbol) ?? [])).map((r) => climb(r, edge)));
+    memo.set(edge, answer);
+    return answer;
+  };
+  /** The prop `prop` as the component drawn by `tag` takes it apart from its first parameter, with that component. */
+  const propOf = (tag: ts.JsxTagNameExpression, prop: string): { binding: ts.BindingElement; fn: ts.Node } | null => {
+    const symbol = resolved(checker, checker.getSymbolAtLocation(ts.isPropertyAccessExpression(tag) ? tag.name : tag));
+    const d = symbol?.declarations?.[0];
+    const fn =
+      d !== undefined && ts.isFunctionDeclaration(d)
+        ? d
+        : d !== undefined &&
+            ts.isVariableDeclaration(d) &&
+            d.initializer !== undefined &&
+            ts.isArrowFunction(d.initializer)
+          ? d.initializer
+          : null;
+    const first = fn?.parameters[0]?.name;
+    if (fn === null || first === undefined || !ts.isObjectBindingPattern(first)) return null;
+    const binding = first.elements.find(
+      (b) => ((b.propertyName ?? b.name) as ts.Identifier).text === prop && ts.isIdentifier(b.name),
+    );
+    return binding === undefined ? null : { binding, fn };
+  };
+  /**
+   * Where `node` stands, climbed up to `edge` (a component whose prop it is read as, or null for the whole client):
+   * in a card, loose, or at the edge, where the component's place decides.
+   */
+  const climb = (node: ts.Node, edge: ts.Node | null): Place => {
+    let prop: string | null = null;
+    for (let prev = node, up = node.parent; up !== undefined; prev = up, up = up.parent) {
+      if (up === edge) return "edge";
+      if (ts.isJsxAttribute(up)) prop = up.name.getText();
+      if (ts.isJsxElement(up) && prev !== up.openingElement) prop = "children";
+      if (ts.isJsxElement(up) || ts.isJsxSelfClosingElement(up)) {
+        const tag = ts.isJsxElement(up) ? up.openingElement.tagName : up.tagName;
+        if (isCard(tag)) return "card";
+        // Handed to a component as a prop: where that component draws it, and where this element stands if it
+        // draws it outside a card of its own.
+        const taken = prop === null ? null : propOf(tag, prop);
+        if (taken !== null) {
+          const inside = everyRead(taken.binding, taken.binding.name as ts.Identifier, taken.fn);
+          if (inside !== "edge") return inside;
+        }
+        prop = null;
+      }
+      if (
+        (ts.isVariableDeclaration(up) || ts.isFunctionDeclaration(up)) &&
+        up.name !== undefined &&
+        ts.isIdentifier(up.name)
+      )
+        return everyRead(up, up.name, edge);
+    }
+    return "loose";
+  };
+  const found: string[] = [];
+  for (const file of files)
+    for (const e of jsxIn(file)) {
+      const tag = tagOf(checker, ts.isJsxElement(e.node) ? e.node.openingElement.tagName : e.node.tagName);
+      if (
+        (tag === "visuals.tsx:Button" || tag === "visuals.tsx:OutsideLink") &&
+        !file.fileName.endsWith("/visuals.tsx")
+      )
+        if (climb(e.node, null) !== "card") found.push(`${at(e.node)}: ${e.attributes.get("label") ?? "?"}`);
+    }
+  return found;
+}
+
+test("L22: the card check finds an action no card holds, however it reaches its place, and lets one in a card pass", () => {
+  const head =
+    'import { View } from "react-native";\nimport { AttentionCard, Button } from "./visuals";\nimport { cardEdge } from "./edges";\ndeclare const t: any;\n';
+  const go = '<Button label="Go" onPress={() => {}} theme={t} />';
+  const cases: [string, number][] = [
+    [`export const A = () => <AttentionCard theme={t} lines="strong" tone="neutral">${go}</AttentionCard>;`, 0],
+    [`export const A = () => <View>${go}</View>;`, 1],
+    [`export function A() { const b = ${go}; return <View>{b}</View>; }`, 1],
+    [
+      `export function A() { const b = ${go}; return <AttentionCard theme={t} lines="strong" tone="neutral">{b}</AttentionCard>; }`,
+      0,
+    ],
+    [
+      `function Row({ end }: { end: any }) { return <View>{end}</View>; }\nexport const A = () => <AttentionCard theme={t} lines="strong" tone="neutral"><Row end={${go}} /></AttentionCard>;`,
+      0,
+    ],
+    [
+      `function Row({ end }: { end: any }) { return <View>{end}</View>; }\nexport const A = () => <Row end={${go}} />;`,
+      1,
+    ],
+    [
+      `function Card({ children }: { children: any }) { return <AttentionCard theme={t} lines="strong" tone="neutral">{children}</AttentionCard>; }\nexport const A = () => <View><Card>${go}</Card></View>;`,
+      0,
+    ],
+    [
+      `function Soft({ children }: { children: any }) { return <View>{children}</View>; }\nexport const A = () => <AttentionCard theme={t} lines="strong" tone="neutral"><Soft>${go}</Soft></AttentionCard>;\nexport const B = () => <Soft>${go}</Soft>;`,
+      1,
+    ],
+    [`export const A = () => <View style={{ ...cardEdge(t, "strong") }}>${go}</View>;`, 0],
+    [`const frame = { ...cardEdge(t, "strong") };\nexport const A = () => <View style={frame}>${go}</View>;`, 0],
+    [
+      `function Lost() { return ${go}; }\nexport const A = () => <AttentionCard theme={t} lines="strong" tone="neutral"><View /></AttentionCard>;`,
+      1,
+    ],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l22-case-${i}.tsx`), head + body] as const);
+  const all = looseActions(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l22-case-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L22: every action of the client stands in a card", () => {
+  assert.deepEqual(looseActions(clientProgram()), []);
+});
+
+/**
+ * Where a client file draws an edge in a state's colour (L23): a `border…Color` whose value reads one of Paseo's
+ * theme colours `status…` (`statusDanger`, `statusWarning`, …), however it is reached (a member, an element access,
+ * a destructured name, a choice). No card has a coloured edge; colour stands in pills alone, whose edge comes from
+ * `pillColors` in client/colors.ts, no style. A text field is no card: `Field` (client/words.tsx) draws its edge in
+ * the danger colour while its value is wrong, as Paseo's own inputs do, and is left out.
+ */
+const FIELD_EDGE = "words.tsx:Field";
+const EDGE_KEYS = /^border(?:Top|Bottom|Left|Right)?Color$/;
+const STATE_COLOUR = /^status[A-Z]/;
+
+function colouredEdges(program: ts.Program): string[] {
+  const checker = program.getTypeChecker();
+  const fromPaseo = (symbol: ts.Symbol | undefined) =>
+    symbol?.declarations?.some((d) => d.getSourceFile().isDeclarationFile) ?? false;
+  const stateColour = (node: ts.Node): boolean => {
+    if (ts.isPropertyAccessExpression(node))
+      return STATE_COLOUR.test(node.name.text) && fromPaseo(checker.getSymbolAtLocation(node.name));
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression))
+      return (
+        STATE_COLOUR.test(node.argumentExpression.text) &&
+        fromPaseo(checker.getTypeAtLocation(node.expression).getProperty(node.argumentExpression.text))
+      );
+    if (ts.isIdentifier(node)) {
+      const d = checker.getSymbolAtLocation(node)?.declarations?.[0];
+      if (d === undefined || !ts.isBindingElement(d)) return false;
+      const key = (d.propertyName ?? d.name) as ts.Identifier;
+      return STATE_COLOUR.test(key.text) && fromPaseo(checker.getTypeAtLocation(d.parent).getProperty(key.text));
+    }
+    return false;
+  };
+  const found: string[] = [];
+  for (const file of program.getSourceFiles()) {
+    if (!file.fileName.startsWith(CLIENT + "/")) continue;
+    for (const node of nodesIn(file))
+      if (
+        ts.isPropertyAssignment(node) &&
+        EDGE_KEYS.test(propertyName(node.name) ?? "") &&
+        `${file.fileName.slice(CLIENT.length + 1)}:${topFunction(node)?.name?.text}` !== FIELD_EDGE &&
+        nodesIn(node.initializer).some(stateColour)
+      )
+        found.push(
+          `${file.fileName.slice(CLIENT.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${node.getText()}`,
+        );
+  }
+  return found;
+}
+
+test("L23: the edge check finds an edge in a state's colour, however the colour is reached, and lets a fill and the card line pass", () => {
+  const head =
+    'import type { PluginTheme } from "@getpaseo/plugin";\ndeclare const theme: PluginTheme;\ndeclare const on: boolean;\n';
+  const cases: [string, number][] = [
+    ["export const a = { borderColor: theme.colors.statusDanger };", 1],
+    ["export function Field() { return { borderColor: theme.colors.statusDanger }; }", 1],
+    ['export const a = { borderTopColor: theme.colors["statusWarning"] };', 1],
+    ["const { statusDanger: red } = theme.colors;\nexport const a = { borderColor: red };", 1],
+    ["export const a = { borderLeftColor: on ? theme.colors.statusSuccess : theme.colors.border };", 1],
+    ["export const a = { borderColor: theme.colors.border };", 0],
+    ["export const a = { backgroundColor: theme.colors.statusDanger };", 0],
+    ['const statusDanger = "#f00";\nexport const a = { borderColor: statusDanger };', 0],
+  ];
+  const files = cases.map(([body], i) => [join(CLIENT, `l23-case-${i}.tsx`), head + body] as const);
+  const all = colouredEdges(clientProgram(new Map(files)));
+  assert.deepEqual(
+    files.map((_, i) => all.filter((f) => f.startsWith(`l23-case-${i}.tsx:`)).length),
+    cases.map(([, n]) => n),
+  );
+});
+
+test("L23: no card of the client has an edge in a state's colour: AttentionCard takes no tone, colour stands only in pills", () => {
+  assert.deepEqual(colouredEdges(clientProgram()), []);
 });

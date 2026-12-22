@@ -228,7 +228,8 @@ ACP probes) in the neutral box `none`, which holds no project folder, through th
 in box mode (`NEUTRAL_START_FILE`); without that file it starts nothing. Box mode's setup writes the file and the own
 starter first, before the daemon's first start, with the plugin's own text (`neutralStartFiles`, built by
 `box-mode/neutral-start.sh`), so Paseo's first model list finds it; until `none` exists, a start through it waits for
-the plugin's creation of `none` or ends with the own starter's sentence, and never runs on the host. The plugin writes
+the plugin's creation of `none` or ends with the own starter's sentence, and never runs on the host. Without box mode's
+network guard for the host user such a start runs nowhere (BM36). The plugin writes
 the file again and creates `none` at its start in box mode. Behind the hook the own starter takes the guard off, so the
 provider runs in the project's box.
 
@@ -249,8 +250,9 @@ provider runs in the project's box.
 - "built-in mode in box mode: with setup's guard before Codex's command, Codex's model list comes from the neutral box,
   and a Codex agent is created and starts in the project's box" in `test/box-mode/own-starter.test.ts`
 - "neutral start: setup's on writes the own starter and the neutral start file (0600, in a 0700 data folder) with the
-  text the plugin writes in box mode", "neutral start: with the files setup wrote, the guard no longer ends 78; before
-  the neutral box exists the start ends with the starter's sentence and nothing runs on the host" in
+  text the plugin writes in box mode", "neutral start: with the files setup wrote, the start goes to the own starter,
+  which checks this host's network guard: without it nothing starts, not even the neutral box, and nothing runs on the
+  host" in
   `test/box-mode-neutral-start.test.ts`
 - "setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode,
   in that order" in `test/box-mode-setup.test.ts`; "box mode setup: on moves the daemon into box mode, off brings the
@@ -269,16 +271,18 @@ linked folder: no link on a data root is followed.
 ### BM14
 
 The starter starts only a Paseo patched for box mode that no one but root and the host user can change: the sha256 of
-the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`, and the allocator, the files the
-patch changes or relies on unchanged (`apply-patch.mjs --guarded`), the CLI's program and every folder above them are root's or the host user's, closed to group and others unless sticky, and so are the
-folder of the `paseo` it is given (it goes on the daemon's `PATH`, closed to them even when sticky) and every folder
-above it. Otherwise, and
-when it finds no `@getpaseo/server` or no allocator for the `paseo` it is given, it prints one sentence, exits 78 and
-starts nothing (podman is not called). The patch writes nothing unless all its anchors fit, the allocator runs the
-port script only through `prepareLifecycleCommand` and behind the wrap (`PORT_SCRIPT`, Paseo since
-getpaseo/paseo#14382; a Paseo that runs it without the hook is a misfit), Paseo asks the hook for it
-with purpose `port`, and the allocator is the only file of the package's code (`dist`, without types and the app's
-web bundle) that names `portScript`.
+the port allocator node loads for the CLI is in `box-mode/allocator-sha256.txt`; every file and folder of the packages
+`@getpaseo/server` and `@getpaseo/plugin` node loads for the CLI (taken from the packages themselves, the packages they
+hold in a `node_modules` folder aside; the plugin resolved from the server), the CLI's program and every folder above
+them are root's or the host user's, closed to group and others (unless a sticky folder above the packages), and nothing
+in the two packages is a link or other than a file or folder; and so are the folder of the `paseo` it is given (it goes
+on the daemon's `PATH`, closed to them even when sticky) and every folder above it. Otherwise, and when it finds no
+`@getpaseo/server`, no `@getpaseo/plugin` or no allocator for the `paseo` it is given, or cannot read the packages
+whole, it prints one sentence, exits 78 and starts nothing (podman is not called). `setup.sh on` checks the packages the
+same way. The patch writes nothing unless all its anchors fit, the allocator runs the port script only through
+`prepareLifecycleCommand` and behind the wrap (`PORT_SCRIPT`, Paseo since getpaseo/paseo#14382; a Paseo that runs it
+without the hook is a misfit), Paseo asks the hook for it with purpose `port`, and the allocator is the only file of the
+package's code (`dist`, without types and the app's web bundle) that names `portScript`.
 
 **Test:**
 
@@ -289,8 +293,16 @@ web bundle) that names `portScript`.
   `test/box-mode-starter.test.ts`
 - "starter: a patched Paseo where others may change the port allocator refuses the start, as Paseo's update would undo
   the patch, nothing started" (also its folder, the folder of the package, the folder the packages lie in, the CLI's
-  program, and the files the patch relies on unchanged: the wrap Paseo puts first, the port script's run and its hook
-  call) in `test/box-mode-starter.test.ts`
+  program, a file of the server the patch neither changes nor reads, a folder of the server the patch never names, the
+  server's node_modules folder, a file of @getpaseo/plugin, the folder of @getpaseo/plugin), "starter: a link in Paseo's
+  server or plugin package refuses the start, wherever it leads, nothing started", "starter: a folder of Paseo's server
+  the host user cannot read refuses the start, nothing started", "starter: a sticky folder in Paseo's server or plugin
+  package others may write refuses the start, as others could add a module there, nothing started", "starter: a Paseo
+  whose server finds no @getpaseo/plugin refuses the start, nothing started" in `test/box-mode-starter.test.ts`
+- "setup: a file of Paseo's server the patch neither changes nor reads that others may write refuses with its
+  sentence, nothing changed", "setup: a file of @getpaseo/plugin others may write refuses with its sentence, nothing
+  changed", "setup: a link in Paseo's server package refuses with its sentence, nothing changed" in
+  `test/box-mode-setup.test.ts`
 - "starter: a paseo named from a folder others may write refuses the start, as that folder goes on the daemon's PATH,
   nothing started" in `test/box-mode-starter.test.ts`
 - "apply-patch: it fits the devDependency's Paseo, and the patched allocator is the one the starter allows",
@@ -721,15 +733,16 @@ stderr.
 ### BM32
 
 No terminal, no `worktree.setup` or `worktree.teardown` command from `paseo.json` and no port script starts in the
-daemon without a plugin's wrap: the patched Paseo refuses each (an empty wrap too), whatever the reason no plugin gave
-one (no plugin loaded, a hook that answers without a wrap). That holds for a terminal of the app, a script, `worktree.terminals` and
-a teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with
-the reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as
-before. The patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in
-the package's code. The starter and `setup.sh on` check who may change every file the patch changes, and their
-folders, as the allocator's (BM14). The patch writes the allocator last, and its one added line carries a digest of
-every edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the patch, does
-not start.
+daemon without a plugin's wrap: the patched Paseo refuses each (an empty wrap too), whatever the reason no plugin gave one (no plugin
+loaded, a hook that answers without a wrap). That holds for a terminal of the app, a script, `worktree.terminals` and a
+teardown run without any hook (`prepareAndTryPluginWorktreeRemove`). A refused setup fails the worktree's setup with the
+reason, a refused teardown keeps the worktree's folder on archive. Behind a wrap each starts behind it, as before. The
+patch writes nothing when a second worker terminal manager or a third run of a worktree command stands in the package's
+code. The starter and `setup.sh on` check who may change every file and folder of `@getpaseo/server` and
+`@getpaseo/plugin`, not only those the patch changes (an unpatched file the patched code imports could undo it), and the
+folders above them, as the allocator's (BM14). The patch writes the allocator last, and its one added line carries a
+digest of every edit, so its sha256 stands for the whole patch: a Paseo patched halfway, or by another version of the
+patch, does not start.
 
 **Test:**
 
@@ -842,8 +855,15 @@ interface that is down), the box's gateway or its name servers connects, nor one
 on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
 outside, and the host user's own `paseo` still reaches the daemon. docs/security.md, "Box mode: the boundary between
 daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
-where the setup checklist reads them, and refuses without root. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
-the fixed reason naming pasta and its least release, and the start waiting for the box with the same in one sentence.
+where the setup checklist reads them, and refuses without root. While the guard is off, set up for another user than
+the one whose namespace the daemon runs in, or cannot be read, every start is closed: those through Paseo's launch
+hooks by the setup checklist's line *Box mode*, and every start in box mode, those without the hooks (box mode's guard
+`no-host-start` and the neutral start file) among them, by the own starter, which asks the same one check
+(`netGuardRuns` in `server/net-guard-reader.mjs`, whose text the starter holds as it is) before anything else, also
+behind a neutral start file written before it named the guard's paths, ends 78 with one sentence naming the guard and
+its command, and starts nothing. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
+the fixed reason naming pasta and its least release, and the start waiting for the box, or the next one after either
+(also its musl or translated "unrecognized option" message), with the same in one sentence.
 
 **Test:**
 
@@ -864,3 +884,10 @@ the fixed reason naming pasta and its least release, and the start waiting for t
   release, and the creation mark says so to the starters" in `test/built-in-boxes.test.ts`; "B105: a creation that
   pasta refused as too old refuses the start with the sentence naming pasta and its least release" in
   `test/own-starter.test.ts`
+- "B129: pasta too old is read from each way it says so: the new release's remap refusal, and the option it does not
+  know in glibc's, musl's or a translated getopt message; no other pasta error" in `test/built-in-boxes.test.ts`
+- "B129: a start without the hook in box mode runs only while the network guard covers the host user: missing, for
+  another uid or unreadable, it starts nothing" and "B129: the own starter holds server/net-guard-reader.mjs as it is:
+  NET_GUARD_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again",
+  "B129: in box mode a wrap without the guard's paths (a neutral start file written before them) still checks the
+  guard where it lies, and without it starts nothing" in `test/own-starter.test.ts`

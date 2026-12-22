@@ -61,7 +61,7 @@ import { useSbLists } from "./connections-sheet-reads";
 import { loaded } from "./known";
 import { idLabel, removedLines } from "./connections-sheet-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { SETTINGS_TABS, useNav } from "./nav";
+import { useNav } from "./nav";
 import { GlideView, useGlide } from "./soft";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
@@ -115,8 +115,6 @@ interface Look {
   scale: Grow;
   widths: ColumnSets;
 }
-
-const TITLE_TEXT = SETTINGS_TABS.find((tab) => tab.id === "connections")!.title;
 
 /** Room below the last card, before what Paseo draws under the tab. */
 const BOTTOM_SPACE = 32;
@@ -188,7 +186,6 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
     scale,
     widths: columns(scale, width, columnsShown(view.columns)),
   };
-  const { quiet } = look;
   const jump = (target: Jump) => nav.openTab(target.tab);
   const notices = map?.notices ?? view.notices;
   const empty = map !== null ? map.empty : view.empty;
@@ -198,23 +195,11 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
       style={{ gap: 14, marginTop: 8, marginBottom: BOTTOM_SPACE }}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, paddingHorizontal: 4 }}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Words
-            theme={theme}
-            size="title"
-            line="title"
-            accessibilityRole="header"
-            style={{ color: theme.colors.foreground, fontWeight: "700" }}
-          >
-            {TITLE_TEXT}
-          </Words>
-          <Words theme={theme} size="base" line="base" style={{ color: quiet }}>
-            {CONNECTION_TEXTS.intro}
-          </Words>
+      {compact ? null : (
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 4 }}>
+          <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />
         </View>
-        {compact ? null : <ViewSwitch chosen={views.chosen} look={look} onChoose={views.choose} />}
-      </View>
+      )}
       {!compact && views.chosen === "map" && shown === "list" ? (
         <NoticeCard text={CONNECTION_TEXTS.tooMany} theme={theme} look={look} />
       ) : null}
@@ -250,7 +235,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
         />
       ))}
       {empty !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={empty.label} hint={empty.hint ?? undefined} />
         </AttentionCard>
       ) : null}
@@ -284,8 +269,7 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
           header={section.key === "projects" && !compact ? <ColumnHeader columns={view.columns} look={look} /> : null}
           look={look}
           onJump={jump}
-        >
-          {section.rows.map((row) =>
+          cards={section.rows.map((row) =>
             row.kind === "project" ? (
               <ProjectLine
                 key={row.id}
@@ -298,7 +282,11 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 onToggle={() => setState((s) => toggleProject(s, row.id))}
                 onJump={jump}
               />
-            ) : row.kind === "pick" ? (
+            ) : null,
+          )}
+        >
+          {section.rows.map((row) =>
+            row.kind === "pick" ? (
               <PickLine
                 key={row.id}
                 row={row}
@@ -306,9 +294,9 @@ function Connections({ theme, host, layout }: PluginSurfaceProps) {
                 look={look}
                 onPress={() => setState((s) => showProject(s, row.id))}
               />
-            ) : (
+            ) : row.kind === "route" ? (
               <RouteLine key={row.id} row={row} refs={refs} look={look} onChange={change} />
-            ),
+            ) : null,
           )}
         </ListSection>
       ))}
@@ -350,7 +338,7 @@ function RemovedCard({
 }) {
   const { theme, quiet } = look;
   return (
-    <AttentionCard theme={theme} lines="strong" tone="neutral">
+    <AttentionCard theme={theme} lines="strong">
       <SettingsRow label={CONNECTION_TEXTS.removedTitle} hint={CONNECTION_TEXTS.removedHint} />
       {rows.map((row) => (
         <View
@@ -390,7 +378,7 @@ function ChangeButton({ title, theme, onPress }: { title: string; theme: PluginT
   );
 }
 
-/** "Change…" below a project's More panel, at its right end. */
+/** "Change…" below a project's More panel, at its right end, inside the project's card. */
 function ChangeLine({ title, card, look, onPress }: { title: string; card: CardShape; look: Look; onPress(): void }) {
   return (
     <View
@@ -535,18 +523,25 @@ function ColumnHeader({ columns, look }: { columns: Columns; look: Look }) {
   );
 }
 
-/** A section: its head (an account's mark, the title, the count pill and what follows it), then its rows in one card. */
+/**
+ * A section: its head (an account's mark, the title, the count pill and what follows it), its notice as a card with its
+ * jump, then its rows: by projects each its own card (`cards`), else lines in one card (`children`).
+ */
 function ListSection({
   section,
   header,
   look,
   onJump,
+  cards,
   children,
 }: {
   section: Section;
   header: ReactNode;
   look: Look;
   onJump(jump: Jump): void;
+  /** The projects' own cards, drawn by projects. */
+  cards: ReactNode;
+  /** The lines of the other sections, drawn in one card. */
   children: ReactNode;
 }) {
   const { theme, quiet } = look;
@@ -578,37 +573,21 @@ function ListSection({
         ) : null}
       </View>
       {section.notice !== null ? (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            columnGap: 12,
-            rowGap: 6,
-            paddingHorizontal: 4,
-          }}
-        >
-          <Words theme={theme} size="smallPlus" line="small" style={{ color: quiet, flexShrink: 1 }}>
-            {section.notice.text}
-          </Words>
-          <View style={{ marginLeft: "auto" }}>
-            <JumpButton jump={section.notice.jump} theme={theme} onJump={onJump} />
-          </View>
-        </View>
+        <NoticeCard text={section.notice.text} jump={section.notice.jump} theme={theme} look={look} onJump={onJump} />
       ) : null}
       {section.rows.length > 0 ? (
         <>
           {header}
           {section.key === "projects" ? (
-            <View style={{ gap: PROJECT_CARD.gap }}>{children}</View>
+            <View style={{ gap: PROJECT_CARD.gap }}>{cards}</View>
           ) : (
-            <AttentionCard theme={theme} lines="strong" tone="neutral">
+            <AttentionCard theme={theme} lines="strong">
               {children}
             </AttentionCard>
           )}
         </>
       ) : section.empty !== null ? (
-        <AttentionCard theme={theme} lines="strong" tone="neutral">
+        <AttentionCard theme={theme} lines="strong">
           <SettingsRow label={section.empty} />
         </AttentionCard>
       ) : null}
@@ -675,11 +654,16 @@ function ProjectLine({
         </Words>
       </Cell>
     ) : null;
-  // The routes' count after the slot of the mark of a route that needs a look, kept empty without one.
+  // The routes' count after the slot of the mark of a route that needs a look, kept empty without one in the wide
+  // columns; compact, on a line of their own, the count starts at the text's edge without a mark (F11).
   const routesCell =
     row.routes !== null ? (
       <Cell width={cols.routes} grow={compact}>
-        <View style={{ width: ROUTE_MARK }}>{row.routes.attention ? <LookMark size={12} theme={theme} /> : null}</View>
+        {compact && !row.routes.attention ? null : (
+          <View style={{ width: ROUTE_MARK }}>
+            {row.routes.attention ? <LookMark size={12} theme={theme} /> : null}
+          </View>
+        )}
         <Words theme={theme} size="smallPlus" line="small" numberOfLines={1} style={{ flexShrink: 1, color: quiet }}>
           {row.routes.word}
         </Words>
@@ -1468,7 +1452,7 @@ function NoticeCard({
   onJump?(jump: Jump): void;
 }) {
   return (
-    <AttentionCard theme={theme} lines="strong" tone="warning">
+    <AttentionCard theme={theme} lines="strong">
       <View
         style={{
           flexDirection: "row",

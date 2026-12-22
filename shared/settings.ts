@@ -162,6 +162,18 @@ export function setDefaultServices(settings: Settings, list: readonly string[]):
   return { values: { ...settings, defaultServices: [...list] }, problem: null };
 }
 
+/**
+ * The settings the connection test reads (server/connection-test.ts), by name: the test's answer names them
+ * (`ranWith`), so its result holds only while they are the saved settings (`connectionState` in
+ * client/connection-state.ts).
+ */
+export function testedSettings(
+  settings: Settings,
+): Pick<Settings, "infisicalUrl" | "projectId" | "clientIdFile" | "clientSecretFile" | "proxyUrl"> {
+  const { infisicalUrl, projectId, clientIdFile, clientSecretFile, proxyUrl } = settings;
+  return { infisicalUrl, projectId, clientIdFile, clientSecretFile, proxyUrl };
+}
+
 /** What is still missing before the plugin can fetch sessions. Empty when usable. */
 export function missingConnectionSettings(settings: Settings): string[] {
   const missing: string[] = [];

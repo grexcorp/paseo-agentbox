@@ -25,7 +25,7 @@ main() {
   set -eu
   umask 022
   # The unit's name; its runtime folder /run/$name and RULES are where the setup checklist looks
-  # (NET_GUARD_PATHS in server/box-mode-setup.ts; test/net-guard.test.ts compares them).
+  # (NET_GUARD_PATHS in server/net-guard-reader.mjs; test/net-guard.test.ts compares them).
   name=paseo-box-net-guard
   unit=$name.service
   table=paseo_box_net_guard

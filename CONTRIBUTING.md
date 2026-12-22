@@ -153,11 +153,17 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
   and the tab it opens (*Claude account: Studio, the active account. Open in Claude Accounts*, the tab written by
   `openIn`, the whole by `spokenLine`). A button on such a line that does something else keeps its words
   (*Change…*). A disclosure toggle says *More* while closed and *Less* while open; one whose closed word names what it
-  opens (*Learn More*, *Advanced*, *Choose*, *Details*) also says *Less* while open.
+  opens (*Advanced*, *Choose*, *Details*) also says *Less* while open.
+- *Details* opens more text in place (a toggle with a chevron); *Learn More ↗* only opens a page outside Paseo. Both
+  come from `LearnMore` in `client/visuals.tsx`, their words from `DISCLOSURE_TEXTS`; no screen writes them (L19).
+- Typed values say *Saved* or *Not saved yet* in the one save line (`SaveLine`, words in `SAVE_TEXTS`), at the end of
+  the fields it saves (L20).
+- A placeholder is an example: *e.g.* and the example, short enough to show whole (*e.g. work*, L21).
+- A dialog's title is in Title Case, like a label (*New Group*); a name in it stays as written (`quoted`).
 
-`test/ui-texts.test.ts` follows every label handed to `Button`, `SettingsAction` (`actionLabel`), `LearnMore` and
-`RowNotice`, and every label of a More line's jump (`FactJump`), back to its text, through the view models, the texts
-modules and shorthand properties, and fails on one that is not in Title Case or that it cannot follow (a template
+`test/ui-texts.test.ts` follows every label handed to `Button`, `OutsideLink`, `SettingsAction` (`actionLabel`),
+`Dialog` (its title) and `RowNotice`, and every label of a More line's jump (`FactJump`), back to its text, through
+the view models, the texts modules and shorthand properties, and fails on one that is not in Title Case or that it cannot follow (a template
 placeholder that is no text, a spread, a `let`, an object without a type). A literal given to `titleCase` or
 `asWritten` is checked as written, so the plugin's own words are written in Title Case and `asWritten` is only for
 names someone gave. It checks each screen's toggles for *Less* while open and *More* (or what it opens) while
@@ -313,8 +319,9 @@ one class meet in a line only when they change the same sentence.
   enforced by `REFUSAL_STATUS` in `server/switchboard/texts.ts` (SL8), `paseo-plugin.json`, and tests that compare texts
   and docs with the code.
 - [starter-copy-of-plugin-logic](docs/classes/starter-copy-of-plugin-logic.md): logic the plugin and its own starter
-  both need, written twice; enforced by one JavaScript module the plugin imports and the starter text holds as it is
-  (`server/lock-reader.mjs`), with OS2's check (`test/own-starter.test.ts`).
+  both need, written twice; enforced by one JavaScript module per piece the plugin imports and the starter text holds
+  as it is (`server/lock-reader.mjs`, `server/net-guard-reader.mjs`), with OS2's and B129's checks
+  (`test/own-starter.test.ts`).
 - [read-after-handover](docs/classes/read-after-handover.md): a script that reads its own file after handing
   `PASEO_HOME` over; enforced by BM25's check of every script that hands it over (`test/box-mode-read-whole.test.ts`).
 - [unhooked-host-start](docs/classes/unhooked-host-start.md): a program Paseo starts on the host without a plugin hook;

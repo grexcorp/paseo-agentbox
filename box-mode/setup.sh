@@ -288,20 +288,21 @@ STAT
   for path in "$cli" "$server"; do
     [ "$(stat -c %u -- "$path")" = "$(id -u)" ] || no "Paseo at $path is not installed as you; install it as your own user"
   done
-  # The CLI's program and every file the patch changes or relies on unchanged, as the starter checks them.
-  patched=$("$node" "$here/apply-patch.mjs" --guarded) || no "the files of box mode's patch could not be listed"
-  while IFS= read -r path; do
-    # The patch names its files below dist/server; the CLI's program comes as it is.
-    case $path in /*) ;; *) path=$server/dist/server/$path ;; esac
-    while :; do
-      alone_to_change "$path" || no "$path of Paseo is not root's or yours alone to change"
-      [ "$path" != / ] || break
-      path=$(dirname -- "$path")
-    done
-  done <<EOF
-$entry
-$patched
-EOF
+  # Paseo's packages @getpaseo/server and @getpaseo/plugin whole and the CLI's program, as the starter checks them.
+  if ! paseo_packages_held "$node" "$server"; then
+    case $paseo_held_why in
+      plugin) no "found no @getpaseo/plugin for $paseo" ;;
+      unread) no "Paseo at $paseo cannot be read whole by you ($paseo_held)" ;;
+      kind) no "$paseo_held of Paseo is no file or folder (a link or another kind)" ;;
+      *) no "$paseo_held of Paseo is not root's or yours alone to change" ;;
+    esac
+  fi
+  path=$entry
+  while :; do
+    alone_to_change "$path" || no "$path of Paseo is not root's or yours alone to change"
+    [ "$path" != / ] || break
+    path=$(dirname -- "$path")
+  done
 
   # The old unit runs the daemon alone: on stops it and turns it off, off starts it again as the daemon's, so a unit that
   # runs other programs too (a process manager such as pm2 with apps of its own) is refused. A process in its cgroup

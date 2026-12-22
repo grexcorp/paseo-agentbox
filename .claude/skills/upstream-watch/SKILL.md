@@ -473,7 +473,7 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
 - `port-script`: `getpaseo/paseo#14382` (our pull request), `getpaseo/paseo#14381` (its issue),
   `getpaseo/paseo/discussions#14377`; search `prepareLifecycleCommand` (the port allocator asks `command.run.before`).
   Own part went: the patch no longer edits the allocator for the port script, it only reads that Paseo sends it
-  through `command.run.before` with purpose `port` and refuses a Paseo without that. Watched until a nightly carries
+  through `command.run.before` with purpose `port` and refuses a Paseo without that. #14382 is merged (b1b4d5d80); watched until a nightly carries
   the merge of #14382: until then no published Paseo fits box mode's patch.
 - `fail-closed`: `getpaseo/paseo#11290` (closed unmerged); search `requirePlugin`. Own part: the edits of
   `withTerminalCreateHook` and `prepareLifecycleCommand` in `box-mode/apply-patch.mjs`.

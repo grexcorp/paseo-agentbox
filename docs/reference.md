@@ -70,6 +70,15 @@ project role *Member*.
 | Advanced: client ID file, client secret file | Files you manage instead of the *Machine identity* form; `$CREDENTIALS_DIRECTORY` works |
 | Advanced: proxy CA file | The CA path **as agents see it**; empty fetches it from the proxy |
 
+The *Agent Vault* tab shows what its state needs. While the setup is not complete, it shows only the steps, in their
+order: the setup guide, then *Infisical*, *Machine identity* and *Proxy*; *Projects* waits until the setup is
+complete, and *Behavior* and *Advanced* stay folded behind their own row. Once set up, the setup sections fold behind
+*Connection settings*, also while Infisical cannot be read. A failure (reading the services, a step of the connection
+test, fetching the proxy CA) is one plain sentence of what does not work and what to do, with a pill; the raw message
+stands behind *Details*. When the services cannot be read, *Try Again* reads them again. The connection test shows
+each step with a pill (*OK*, *Failed*, *Not checked* with the reason), and its result holds only for the settings it
+ran with: saving a change to one of them drops it.
+
 The Claude accounts have a settings document of their own (`claude-accounts`), described in
 [Claude accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`, see
 [The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab with the state of both parts.

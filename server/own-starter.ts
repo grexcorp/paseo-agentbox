@@ -21,6 +21,8 @@ import {
 } from "./boxes";
 import { type DataFolder, defaultDataDir, type FileWrite } from "./data-dir";
 import { LOCK_READER_SOURCE } from "./lock-reader-source";
+import { NET_GUARD_PATHS, type NetGuardPaths } from "./net-guard-reader.mjs";
+import { NET_GUARD_READER_SOURCE } from "./net-guard-reader-source";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { BOX_MODE_PODMAN_ENV, type HostProfile, podmanVariablesOf } from "./host-profile";
 import { RpcError } from "./stop";
@@ -33,6 +35,10 @@ import { BADGE_VARIABLE } from "./switchboard/keys";
  * (`server/box-seccomp.ts`). It reads no setting: everything comes as arguments the plugin made (`ownStarterWrap`).
  *
  * What it does, in this order:
+ * 0. In box mode (`--container-host`) it asks first whether box mode's network guard covers the host user
+ *    (`netGuardRuns` of server/net-guard-reader.mjs, the one source of the setup checklist and the starter, whose text
+ *    holds it as it is), where `--net-guard-*` say (the neutral start file's) or else at `NET_GUARD_PATHS`; no, or no
+ *    answer, starts nothing. The setup checklist closes the starts through the hook before; this closes those without.
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
  *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Stop* or *Delete* under way,
  *    `server/box-lock.ts`) refuses the start. Each side writes before it reads, so one of the two always sees the
@@ -94,7 +100,8 @@ const STARTER_MODE = 0o600;
  * box's wrap with the daemon's Node (`node`), the
  * Podman the daemon's PATH finds (`podman`, links resolved, as the program check starts it), the variables a start
  * without the hook may name (`wrapEnvNames` of none, the daemon's environment holding no badge) and Podman on the host
- * user's service (`--container-host`). The plugin writes both again at its start. Pure.
+ * user's service (`--container-host`), and the network guard's paths (`NET_GUARD_PATHS`), which the starter checks
+ * before such a start. The plugin writes both again at its start. Pure.
  */
 export function neutralStartFiles(given: { home: string; node: string; podman: string }): FileWrite[] {
   const dir = defaultDataDir({ PASEO_HOME: given.home });
@@ -109,6 +116,7 @@ export function neutralStartFiles(given: { home: string; node: string; podman: s
     env: wrapEnvNames({}, {}) ?? [],
     transcripts: null,
     containerHost: true,
+    netGuard: NET_GUARD_PATHS,
   });
   return [
     { path: script, content: OWN_STARTER_SOURCE, mode: STARTER_MODE },
@@ -192,6 +200,12 @@ export interface OwnStarterStart {
    * (`BOX_MODE_PODMAN_ENV`, the host profile's `podmanVariables`).
    */
   containerHost: boolean;
+  /**
+   * In box mode, for a start without the plugin's hook (the neutral start file): where the starter reads whether box
+   * mode's network guard covers the host user (`netGuardRuns`), before anything else; nothing starts unless it does.
+   * Absent for a start through the hook: in box mode the starter then reads `NET_GUARD_PATHS`.
+   */
+  netGuard?: NetGuardPaths;
 }
 
 /** The wrap of a start in a built-in box: the starter's fixed arguments, then `--`; Paseo appends the command. Pure. */
@@ -212,6 +226,16 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
     ...start.env.flatMap((name) => ["--env", name]),
     ...(start.transcripts === null ? [] : ["--transcripts", start.transcripts]),
     ...(start.containerHost ? ["--container-host"] : []),
+    ...(start.netGuard === undefined
+      ? []
+      : [
+          "--net-guard-running",
+          start.netGuard.running,
+          "--net-guard-rules",
+          start.netGuard.rules,
+          "--net-guard-uid-map",
+          start.netGuard.uidMap,
+        ]),
     "--",
   ];
 }
@@ -237,6 +261,8 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   pasta:
     "the box could not be created: its network needs pasta (the package passt) of a release after 9 April 2025, so nothing starts.",
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
+  netGuard:
+    "box mode's network guard is off, set up for another user, or could not be read, so nothing starts without the plugin's hook. Turn it on with sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you> (docs/setup.md, \"Box mode: the network guard\").",
 });
 
 /** The starter's program text, as written to `OWN_STARTER_FILE`. */
@@ -249,6 +275,7 @@ import { constants } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 ${LOCK_READER_SOURCE}
+${NET_GUARD_READER_SOURCE}
 const BOX_USER = ${JSON.stringify(BOX_USER)};
 const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
 const BOX_MODE_ENV = ${JSON.stringify(BOX_MODE_PODMAN_ENV)};
@@ -277,7 +304,8 @@ function fail(key, code = 1) {
 }
 
 function parse(argv) {
-  const options = { env: [], transcripts: null, containerHost: false };
+  const options = { env: [], transcripts: null, containerHost: false, netGuard: null };
+  const netGuard = {};
   let i = 0;
   for (; i < argv.length; i++) {
     const arg = argv[i];
@@ -294,9 +322,17 @@ function parse(argv) {
     else if (arg === "--workdir") options.workdir = value;
     else if (arg === "--transcripts") options.transcripts = value;
     else if (arg === "--env" && NAME.test(value)) options.env.push(value);
+    else if (arg === "--net-guard-running") netGuard.running = value;
+    else if (arg === "--net-guard-rules") netGuard.rules = value;
+    else if (arg === "--net-guard-uid-map") netGuard.uidMap = value;
     else return null;
   }
   options.command = argv.slice(i + 1);
+  const guardPaths = Object.values(netGuard);
+  if (guardPaths.length > 0) {
+    if (guardPaths.length !== 3 || !guardPaths.every(isAbsolute)) return null;
+    options.netGuard = netGuard;
+  }
   // Box mode's guard before the provider's command (box-mode/no-host-start) is for starts without the hook; here the
   // box runs the provider itself.
   if (options.command.length > 0 && options.command[0].endsWith(HOST_GUARD)) options.command.shift();
@@ -311,6 +347,10 @@ function parse(argv) {
 
 const options = parse(process.argv.slice(2));
 if (options === null) fail("usage", 2);
+// In box mode nothing starts unless the network guard covers the host user (step 0): read where the wrap says, else
+// where it lies (a neutral start file written before the wrap named it).
+const guardAt = options.netGuard ?? (options.containerHost ? NET_GUARD_PATHS : null);
+if (guardAt !== null && netGuardRuns(guardAt) !== true) fail("netGuard", 78);
 const { podman, container, state, workdir, transcripts, command } = options;
 
 /** Podman's own environment: only the variables of BOX_COMMAND_ENV, and in box mode the socket and HOME. */
@@ -548,6 +588,8 @@ export interface OwnStarterOptions {
   log: (line: LogText) => void;
   /** The daemon's Node; `process.execPath` by default. */
   node?: string;
+  /** Where the neutral start file's starter reads box mode's network guard; `NET_GUARD_PATHS` by default, for tests. */
+  netGuardPaths?: NetGuardPaths;
 }
 
 /** Prepares the own starter's wrap of a start in built-in mode (`Launches`, server/launches.ts). */
@@ -584,15 +626,25 @@ export class OwnStarter {
    * which starts its creation when it is missing, `prepare`) and writes its wrap, with the variables a start without
    * the hook may name (`wrapEnvNames` of none), as the neutral start file (`NEUTRAL_START_FILE`), over the one box
    * mode's setup wrote before the daemon's first start (`neutralStartFiles`, the same text). Box mode's guard runs that
-   * file for every start Paseo makes without the hook. Throws as `prepare` does; the file stays as it was then.
+   * file for every start Paseo makes without the hook; its starter first checks the network guard (`netGuard` of
+   * `OwnStarterStart`). Throws as `prepare` does; the file stays as it was then.
    */
   async writeNeutralStart(): Promise<void> {
-    const finish = await this.prepare("neutral start", {
-      cwd: BOX_HOME,
-      project: () => Promise.resolve(null),
-      projects: () => Promise.resolve([]),
-    });
     const { data } = this.options;
+    // Today's starter first, before the neutral box is prepared: a neutral start file left from before (whose wrap
+    // names no guard's paths) then runs a starter that checks the guard; one that cannot be written takes that file
+    // with it, so box mode's guard starts nothing (B129).
+    try {
+      await data.write(join(data.dir, OWN_STARTER_FILE), OWN_STARTER_SOURCE, STARTER_MODE);
+    } catch (error) {
+      await data.remove(join(data.dir, NEUTRAL_START_FILE)).catch(() => undefined);
+      throw error;
+    }
+    const finish = await this.prepareWith(
+      "neutral start",
+      { cwd: BOX_HOME, project: () => Promise.resolve(null), projects: () => Promise.resolve([]) },
+      this.options.netGuardPaths ?? NET_GUARD_PATHS,
+    );
     await data.write(join(data.dir, NEUTRAL_START_FILE), neutralStartScript(finish({})), STARTER_MODE);
   }
 
@@ -604,7 +656,16 @@ export class OwnStarter {
    * written: the own starter waits for the job. Throws
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
    */
-  async prepare(hook: string, start: BuiltInStart): Promise<FinishWrap> {
+  prepare(hook: string, start: BuiltInStart): Promise<FinishWrap> {
+    return this.prepareWith(hook, start, undefined);
+  }
+
+  /** `prepare`, with the network guard's paths for a start without the hook (`netGuard` of `OwnStarterStart`). */
+  private async prepareWith(
+    hook: string,
+    start: BuiltInStart,
+    netGuard: NetGuardPaths | undefined,
+  ): Promise<FinishWrap> {
     const { data, daemonEnv, profile, boxes, log } = this.options;
     const refuse = (sentence: LogText, why: LogText): never => {
       log(logLine`${outside(hook)}: nothing starts in a built-in box: ${why}`);
@@ -654,6 +715,7 @@ export class OwnStarter {
       // In box mode the daemon owns the transcripts: nothing to open for it; the neutral box keeps none for Paseo.
       transcripts: profile.kind === "host" && folder !== null ? transcriptsInBox(inWorktree ? workdir : folder) : null,
       containerHost: podmanVariablesOf(profile).length > 0,
+      ...(netGuard === undefined ? {} : { netGuard }),
     };
     const finish = (env: Readonly<Record<string, string>>) => {
       const names = wrapEnvNames(env, daemonEnv);

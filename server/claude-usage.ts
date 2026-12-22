@@ -23,6 +23,11 @@ import {
   windowLabel,
 } from "../shared/claude-texts";
 
+/** A day such as "2 Nov 2027", for Paseo's usage report, which the daemon writes in one language. */
+function day(at: number): string {
+  return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 /** A further window's length from its key (`7d_oi`: seven days). */
 function seconds(key: string): number {
   const [, size, unit] = /^([0-9]+)([hd])/.exec(key) ?? [];
@@ -106,7 +111,7 @@ export function usageReport(
     details.push({
       id: "token",
       label: "Token",
-      value: tokenText(expiry.expiresAt, expiry.daysLeft, now),
+      value: tokenText(expiry.expiresAt, expiry.daysLeft, now, day),
       tone: expiry.tone,
     });
   }

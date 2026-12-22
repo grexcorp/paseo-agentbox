@@ -1446,11 +1446,26 @@ test("N10: the map's projects per node come from one index: the map with it is e
 
 // ---- The screen, by its source -------------------------------------------------------------------
 
-test("the switch: List or Map, wide only, at the right of the title line; a phone shows the list", () => {
+test("the switch: List or Map, wide only, at the top right of the tab; a phone shows the list", () => {
   const tab = component("Connections");
   assert.match(tab, /const views = useViewChoice\(\);/);
   assert.match(tab, /const shown = shownView\(views\.chosen, compact, fits\);/);
-  assert.match(tab, /\{compact \? null : <ViewSwitch chosen=\{views\.chosen\}/);
+  // The tab has no title (L18): the switch stands alone in a row at the right, drawn only while not compact.
+  const switches = jsxIn(functionIn("client/connections-screen.tsx", "Connections"), "ViewSwitch");
+  assert.deepEqual(
+    switches.map((s) => {
+      const row = s.node.parent;
+      let at: ts.Node = row.parent;
+      while (ts.isParenthesizedExpression(at)) at = at.parent;
+      return [
+        s.attributes.get("chosen"),
+        ts.isJsxElement(row) ? objectOf(jsx(row).values.get("style")).get("justifyContent") : null,
+        ts.isJsxElement(row) ? jsx(row).children : null,
+        ts.isConditionalExpression(at) ? [printed(at.condition), printed(at.whenTrue)] : null,
+      ];
+    }),
+    [["views.chosen", '"flex-end"', ["<ViewSwitch>"], ["compact", "null"]]],
+  );
   // The tiles and the search belong to the list.
   assert.match(tab, /\{shown === "list" \? \(\s*<>\s*<View accessibilityRole="tablist"/);
   // Drawn as Paseo's segmented control, the one segments block of the client (`Segments`, `client/visuals.tsx`).

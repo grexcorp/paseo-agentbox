@@ -41,6 +41,7 @@ import {
   accountViews,
   recommendationView,
   switchLine,
+  usageSwitch,
   waitingLine,
   type AccountView,
 } from "./claude-view";
@@ -48,7 +49,20 @@ import { useDialogWrite } from "./dialog-write";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { AccountPiece, AttentionCard, LearnMore, Meter, Notice, Prose, StatusPill, usePhone } from "./visuals";
+import { quietTextColor } from "./colors";
+import { Field, Words } from "./words";
+import {
+  AccountPiece,
+  AttentionCard,
+  Button,
+  LearnMore,
+  Meter,
+  Notice,
+  Prose,
+  SaveLine,
+  StatusPill,
+  usePhone,
+} from "./visuals";
 import { messageOf } from "../shared/one-line";
 
 /** The server's view of the accounts, read again every minute while the tab is open. */
@@ -214,7 +228,7 @@ function Recommendation({ values, save, theme, status, now }: Shared & { status:
   return (
     <SettingsSection title="Recommendation">
       {view.kind === "use" ? (
-        <AttentionCard theme={theme} lines="paseo" tone="warning">
+        <AttentionCard theme={theme} lines="paseo">
           <Prose lines={[view.text]} theme={theme} />
           <SettingsAction
             label={`Use ${view.title} for new agents`}
@@ -224,7 +238,7 @@ function Recommendation({ values, save, theme, status, now }: Shared & { status:
           />
         </AttentionCard>
       ) : view.kind === "full" ? (
-        <AttentionCard theme={theme} lines="paseo" tone="danger">
+        <AttentionCard theme={theme} lines="paseo">
           <Notice text={view.text} theme={theme} tone="danger" />
         </AttentionCard>
       ) : (
@@ -258,7 +272,7 @@ function AccountCard({
     .filter(Boolean)
     .join(" · ");
   return (
-    <AttentionCard theme={theme} lines="paseo" tone={view.pill.tone === "danger" ? "danger" : "neutral"}>
+    <AttentionCard theme={theme} lines="paseo">
       <AccountHead view={view} how={hint || null} theme={theme} />
       {view.meters.map((m) => (
         <Meter key={m.label} label={m.label} percent={m.percent} line={m.line} tone={m.tone} theme={theme} />
@@ -373,7 +387,7 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
       <SettingsInput
         label="Token made on"
         hint="The day claude setup-token made this account's token; it works for one year"
-        placeholder="2026-11-02"
+        placeholder="e.g. 2026-11-02"
         initialValue={tokenCreated}
         onChangeText={setTokenCreated}
         error={problem}
@@ -417,41 +431,56 @@ function AccountEditor({ account, save, onDone }: { account: ClaudeAccount; save
   );
 }
 
-function AddAccount({ values, saveChanged }: Shared) {
+/** Adding an account: its name in a field with Add beside it in one row (F25); on a phone Add goes under the field. */
+function AddAccount({ values, saveChanged, theme }: Shared) {
   const [name, setName] = useState("");
-  const [formKey, setFormKey] = useState(0);
   // A form, not a dialog: it never closes. Its write goes through the dialogs' hook (D4): one at a time, the field
   // and Add disabled meanwhile, and the field emptied only once the account was added.
   const { busy, send } = useDialogWrite(() => undefined);
   const trimmed = name.trim();
   const problem = trimmed === "" ? canAddAccount(values) : addAccountProblem(values, trimmed);
+  const quiet = quietTextColor(theme.colors);
+  const add = () => send(() => saveChanged((v) => addAccount(v, trimmed)), { stay: true, then: () => setName("") });
   return (
-    <SettingsCard key={formKey}>
-      <SettingsInput
-        label={ADD_ACCOUNT}
-        hint="Its name as the gateway knows it. Add the display name and token date after with Edit."
-        placeholder="work"
-        initialValue=""
-        onChangeText={setName}
-        disabled={busy}
-        error={problem}
-      />
-      <SettingsAction
-        label={
-          values.accounts.length === 0 ? "The first account becomes the active one" : "Added to the end of the list"
-        }
-        actionLabel="Add"
-        disabled={busy || trimmed === "" || problem !== null}
-        onPress={() =>
-          send(() => saveChanged((v) => addAccount(v, trimmed)), {
-            stay: true,
-            then: () => {
-              setName("");
-              setFormKey((k) => k + 1);
-            },
-          })
-        }
-      />
+    <SettingsCard>
+      <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+        <View style={{ gap: 3 }}>
+          <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
+            {ADD_ACCOUNT}
+          </Words>
+          <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+            {`Its name as the gateway knows it. ${values.accounts.length === 0 ? "The first account becomes the active one." : "It is added to the end of the list."} Add the display name and token date after with Edit.`}
+          </Words>
+        </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+          <Field
+            theme={theme}
+            error={problem !== null && trimmed !== ""}
+            accessibilityLabel={ADD_ACCOUNT}
+            placeholder="e.g. work"
+            placeholderTextColor={quiet}
+            value={name}
+            editable={!busy}
+            onChangeText={setName}
+            onSubmitEditing={() => {
+              if (!busy && trimmed !== "" && problem === null) add();
+            }}
+            style={{ flexGrow: 1, flexShrink: 1, flexBasis: 200, minWidth: 0 }}
+          />
+          <Button
+            kind="main"
+            label="Add"
+            disabled={busy || trimmed === "" || problem !== null}
+            onPress={add}
+            theme={theme}
+          />
+        </View>
+        {problem !== null ? (
+          <Words theme={theme} size="small" line="small" style={{ color: theme.colors.statusDanger }}>
+            {problem}
+          </Words>
+        ) : null}
+      </View>
     </SettingsCard>
   );
 }
@@ -536,7 +565,10 @@ function ProjectAccounts({ hostId, values, saveChanged }: Shared & { hostId: str
   );
 }
 
-function Advanced({ values, save, checking, checkNow }: Shared) {
+const GATEWAY_LABEL = "Gateway address";
+const PROVIDERS_LABEL = "Agent providers";
+
+function Advanced({ values, save, checking, checkNow, theme }: Shared) {
   const [gateway, setGateway] = useState(values.gatewayUrl);
   const [providers, setProviders] = useState(values.providers.join(", "));
   const trimmed = gateway.trim();
@@ -545,37 +577,47 @@ function Advanced({ values, save, checking, checkNow }: Shared) {
     .split(",")
     .map((p) => p.trim())
     .filter(Boolean);
-  const changed = trimmed !== values.gatewayUrl || providerList.join(",") !== values.providers.join(",");
+  const unsaved = [
+    ...(trimmed !== values.gatewayUrl ? [GATEWAY_LABEL] : []),
+    ...(providerList.join(",") !== values.providers.join(",") ? [PROVIDERS_LABEL] : []),
+  ];
+  const [saving, setSaving] = useState(false);
+  const usage = usageSwitch(values);
   return (
     <SettingsSection title="Advanced" info="Where the plugin checks the usage, and which agents get an account">
       <SettingsCard>
         <SettingsInput
-          label="Gateway address"
+          label={GATEWAY_LABEL}
           hint="The address of one account's way through the gateway, with {account} where its name goes. The plugin sends its checks only here."
-          placeholder="http://gateway.example.com:8080/account/{account}"
+          placeholder="e.g. http://gw:8080/{account}"
           initialValue={values.gatewayUrl}
           onChangeText={setGateway}
           error={problem}
         />
         <SettingsInput
-          label="Agent providers"
+          label={PROVIDERS_LABEL}
           hint="Agents of these providers get an account, separated by commas"
           initialValue={values.providers.join(", ")}
           onChangeText={setProviders}
           error={providerList.length === 0 ? "At least one provider" : null}
         />
-        <SettingsAction
-          label={changed ? "Not saved yet" : "Saved"}
-          actionLabel="Save"
-          disabled={!changed || problem !== null || providerList.length === 0}
-          onPress={() => void save((v) => ({ ...v, gatewayUrl: trimmed, providers: providerList }))}
+        <SaveLine
+          unsaved={unsaved.length === 0 ? null : unsaved.join(", ")}
+          saving={saving}
+          locked={problem !== null || providerList.length === 0}
+          onSave={() => {
+            setSaving(true);
+            void save((v) => ({ ...v, gatewayUrl: trimmed, providers: providerList })).finally(() => setSaving(false));
+          }}
+          theme={theme}
         />
       </SettingsCard>
       <SettingsCard>
         <SettingsSwitch
           label={`Check the usage every ${CHECK_EVERY}`}
           hint="Each check is one tiny question per account, which also starts an idle account's 5-hour window"
-          value={values.probe}
+          value={usage.on}
+          disabled={usage.locked}
           onValueChange={(probe) => void save((v) => ({ ...v, probe }))}
         />
         <SettingsAction

@@ -437,7 +437,9 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   worktree command (Paseo runs them in two places, setup and teardown), and a Paseo where either function changed
   anywhere, or the terminal hook's file anywhere but its doc comment (invariant BM32).
 - **The starter starts only that Paseo**: the allocator node loads for the CLI must be the patched one, and only root
-  or you may change it, the CLI's program, and every folder above them (invariant BM14). Paseo's own update button runs npm as
+  or you may change the CLI's program, every file and folder of `@getpaseo/server` and `@getpaseo/plugin` (also those
+  the patch does not change, as the patched code imports them; no links in them), and every folder above them
+  (invariant BM14). Paseo's own update button runs npm as
   the daemon, so it cannot put an unpatched Paseo in place itself; box mode's updater does the update for it and
   installs only a patched Paseo whose allocator is on the allowlist
   ([Box mode: Paseo's update button](#box-mode-paseos-update-button)).
@@ -453,7 +455,8 @@ in box mode, as daemon and boxes share one uid. So box mode closes the way in, n
   ([Setup](setup.md#box-mode-set-up-and-back), step 7): without the hook it runs the command in the neutral box
   `none`, which holds no project folder and gets no project's grant, through the neutral start file that box mode's
   setup writes before the daemon's first start and the plugin again at its start (`NEUTRAL_START_FILE` in
-  `server/own-starter.ts`); without that file it starts nothing. Behind
+  `server/own-starter.ts`); without that file, or while box mode's network guard does not cover the host user
+  ([Setup](setup.md#box-mode-the-network-guard)), it starts nothing. Behind
   the hook the own starter takes the guard off and the provider runs in the project's box (invariants BM12 and
   BM22). So a draft's lists and the model lists come from `none`, with the provider of the box image and without
   the account's login there. The archive and import of a Codex thread and the app's update of a provider run in

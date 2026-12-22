@@ -3,14 +3,24 @@
 // from the devDependency.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 /**
  * The packages setup's neutral-start.sh looks up from Paseo's server: its esbuild and the modules Paseo hands the
- * plugin at run time, as the devDependency's @getpaseo/server finds them.
+ * plugin at run time, as the devDependency's @getpaseo/server finds them. @getpaseo/plugin is copied, not linked: the
+ * starter and setup check who may change each of its files (box-mode/checks.sh, paseo_packages_held).
  */
 const serverRequire = createRequire(join(ROOT, "node_modules", "@getpaseo", "server", "package.json"));
 const SERVER_PACKAGES = ["esbuild", "zod", "@getpaseo/plugin"].map((name) => {
@@ -33,8 +43,10 @@ export const READ_FILES = [
   "terminal-worker/terminal-worker.mjs",
   "utils/launch-wrap.js",
   "server/session/workspace-scripts/workspace-scripts-service.js",
-  "utils/spawn.js",
 ];
+
+/** Files of @getpaseo/server the patch neither changes nor reads, below dist/server: the owner check covers them too. */
+export const OTHER_FILES = ["server/command-run-hook.js", "utils/spawn.js"];
 
 /**
  * The server package's files the starter and node read: its package.json (exports) and the module it names, and its
@@ -48,13 +60,14 @@ export function serverPackage(server: string): void {
   writeFileSync(join(server, "dist", "server", "server", "exports.js"), "export {};\n");
   for (const { name, at } of SERVER_PACKAGES) {
     mkdirSync(dirname(join(server, "node_modules", name)), { recursive: true });
-    symlinkSync(at, join(server, "node_modules", name));
+    if (name === "@getpaseo/plugin") cpSync(at, join(server, "node_modules", name), { recursive: true });
+    else symlinkSync(at, join(server, "node_modules", name));
   }
 }
 
 /** Copies of the files the patch changes into `server`, patched with apply-patch.mjs unless `patched` is false. */
 export function serverFiles(server: string, patched: boolean): void {
-  for (const file of [...PATCHED_FILES, ...READ_FILES]) {
+  for (const file of [...PATCHED_FILES, ...READ_FILES, ...OTHER_FILES]) {
     const to = join(server, "dist", "server", file);
     mkdirSync(dirname(to), { recursive: true });
     copyFileSync(join(ROOT, "node_modules", "@getpaseo", "server", "dist", "server", file), to);

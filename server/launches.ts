@@ -17,6 +17,7 @@ import type { SessionManager, LiveSession } from "./sessions";
 import { VaultUnavailableError } from "./sessions";
 import type { SetupChecklist } from "./setup-checklist";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
+import type { NetGuardPaths } from "./net-guard-reader.mjs";
 
 /*
  * The start of an agent, a terminal or a command (S5, "Launch wrap"): the one module that prepares each start of the
@@ -68,6 +69,8 @@ export interface LaunchesOptions {
   profile: HostProfile;
   boxes: Boxes;
   log: (line: LogText) => void;
+  /** Where the neutral start file's starter reads box mode's network guard (`OwnStarterOptions.netGuardPaths`). */
+  netGuardPaths?: NetGuardPaths;
   /** The plugin's lifetime: every wait of a start is one of its deadlines. */
   lifetime: Pick<Lifetime, "wait">;
   /** The setup checklist, whose gate each start passes first. */
@@ -101,8 +104,15 @@ export class Launches {
   private readonly starter: OwnStarter;
 
   constructor(private readonly options: LaunchesOptions) {
-    const { data, daemonEnv, profile, boxes, log } = options;
-    this.starter = new OwnStarter({ data, daemonEnv, profile, boxes, log });
+    const { data, daemonEnv, profile, boxes, log, netGuardPaths } = options;
+    this.starter = new OwnStarter({
+      data,
+      daemonEnv,
+      profile,
+      boxes,
+      log,
+      ...(netGuardPaths ? { netGuardPaths } : {}),
+    });
   }
 
   /** Box mode's neutral start file and box (`OwnStarter.keepNeutral`). */

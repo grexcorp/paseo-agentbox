@@ -21,6 +21,7 @@ import { count } from "./count";
 import { SUMMARY_TEXTS, titleCase, type PillWord } from "./ui-texts";
 import type { Known } from "./known";
 import {
+  boxCounts,
   boxLine,
   boxUpdate,
   noBoxOverview,
@@ -93,36 +94,29 @@ export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   return underWayNames(answer.value).length > 0 ? POLL_FAST_MS : POLL_MS;
 }
 
-/** The box image line of the built-in Podman way, under the top line. */
+/** What the setup list's image line adds from the box list (built-in Podman way): a sentence, and its build button. */
 export interface ImageLineView {
-  label: string;
-  hint: string;
-  tone: "neutral" | "warning" | "danger";
-  /** Opens the build dialog; disabled while a build runs or its call is under way. */
+  /** A build under way, why the last one failed, or that the image holds this computer's own additions; else null. */
+  note: string | null;
+  /** Opens the build dialog, one word whether the image is built or not (F13); disabled while a build runs or its call is under way. */
   button: { label: string; disabled: boolean };
 }
 
 /**
- * The image line: only with a box list read and an image line in it (built-in mode with Podman there). While a build
- * runs or its call is under way (`sent`) it says so and its button is disabled; a failed build says why in plain words
- * by its fixed reason; else whether the image boxes start from is built, and that it holds this computer's own
- * additions when the daemon names an own Containerfile.
+ * The image line's part from the box list: only with a box list read and an image line in it (built-in mode with
+ * Podman there). While a build runs or its call is under way (`sent`) it says so and its button is disabled; a failed
+ * build says why in plain words by its fixed reason; else that the image holds this computer's own additions when the
+ * daemon names an own Containerfile. Whether the image is built is the setup line's own sentence.
  */
 export function imageLine(answer: Known<BoxesResult>, sent: boolean): ImageLineView | null {
   if (answer.state !== "read" || boxListState(answer) !== "read" || answer.value.image === null) return null;
-  const { present, own, job } = answer.value.image;
+  const { own, job } = answer.value.image;
   const words = BOX_TEXTS.image;
-  const withOwn = (hint: string) => (own ? `${hint} ${words.own}` : hint);
-  const label = words.label;
-  if (sent || job?.state === "running") {
-    return { label, hint: words.building, tone: "neutral", button: { label: words.buildingButton, disabled: true } };
-  }
-  const button: ImageLineView["button"] = { label: present === true ? words.buildAgain : words.build, disabled: false };
-  if (job?.state === "failed" && job.reason !== null) {
-    return { label, hint: words.failed[job.reason], tone: "danger", button };
-  }
-  if (present === true) return { label, hint: withOwn(words.present), tone: "neutral", button };
-  return { label, hint: withOwn(present === false ? words.missing : words.unknown), tone: "warning", button };
+  if (sent || job?.state === "running")
+    return { note: words.building, button: { label: words.buildingButton, disabled: true } };
+  const button: ImageLineView["button"] = { label: words.build, disabled: false };
+  if (job?.state === "failed" && job.reason !== null) return { note: words.failed[job.reason], button };
+  return { note: own ? words.own : null, button };
 }
 
 /**
@@ -227,7 +221,7 @@ export interface BoxesView {
   /**
    * The line about the box starter (the plugin's own, at the Stage 1 boundary); null before the first answer.
    */
-  starter: { text: string; hint: string; tone: "neutral" | "danger" } | null;
+  starter: { text: string; hint: string } | null;
   /** "3 running · 2 stopped"; null without box data. */
   counts: string | null;
   /** When the list was read, in the reader's time. */
@@ -391,13 +385,6 @@ function boxRow(
   };
 }
 
-function countsOf(boxes: readonly Box[]): string {
-  if (boxes.length === 0) return BOX_TEXTS.noBoxes;
-  const running = boxes.filter(boxRuns).length;
-  const broken = boxes.filter((b) => boxLine(b, null)?.dot === "bad").length;
-  return BOX_TEXTS.counts(running, boxes.length - running - broken, broken);
-}
-
 function updatedOf(checkedAt: string, now: number): string | null {
   const at = Date.parse(checkedAt);
   return Number.isNaN(at) ? null : SUMMARY_TEXTS.updated(clock(at, now));
@@ -511,7 +498,7 @@ export function boxesView(
   const starter = answer.state === "read" && answer.value.starter;
   const finish = (view: Omit<BoxesView, "sections" | "groupsButton" | "groupsNotice" | "starter">): BoxesView => ({
     ...view,
-    starter: starter ? { ...BOX_TEXTS.starter, tone: "neutral" } : null,
+    starter: starter ? BOX_TEXTS.starter : null,
     sections: sectionsOf(view.projects, view.others, saved, groups.collapsed),
     groupsButton: saved === null ? null : saved.groups.length === 0 ? BOX_TEXTS.newGroup : BOX_TEXTS.editGroups,
     groupsNotice:
@@ -603,7 +590,7 @@ export function boxesView(
   }
   return finish({
     note: null,
-    counts: countsOf(list.boxes),
+    counts: boxCounts(list.boxes),
     updated: updatedOf(read.checkedAt, now),
     skipped: list.skipped === 0 ? null : BOX_TEXTS.skipped(list.skipped),
     canCreate: true,

@@ -3,11 +3,13 @@
 Code: `server/launches.ts` (each start of the three launch hooks, which `server/plugin.ts` only registers), the setup
 checklist's gate in `server/setup-checklist.ts`, the answer in `server/program-check.ts`, the own starter of built-in
 mode in `server/own-starter.ts`.
-Through the plugin and the fake Paseo host, with the Podman stand-in, in `test/launch-wrap.test.ts`; the checklist's
-gate through its interface with a stand-in for its readers in `test/setup-checklist.test.ts`; the lint rules of LW6 in
-`test/launch-wrap-lint.test.ts`;
-the tab's line in `test/boxes.view.test.ts`; the own starter as a program, with a stand-in for Podman, in
-`test/own-starter.test.ts`.
+Through the start module with the fake Paseo host's calls, the real setup checklist and the Podman stand-in, in
+`test/launch-wrap.test.ts` (through the plugin only where a test shows the plugin's own part: its stop, the order of
+another plugin's hooks, the Switchboard badge, the neutral start file and box mode it refuses at its start, its
+connection to Infisical, and the wrap conflict as the status shows it); the checklist's gate through its interface
+with a stand-in for its readers in `test/setup-checklist.test.ts`; the lint rules of LW6 in
+`test/launch-wrap-lint.test.ts`; the tab's line in `test/boxes.view.test.ts`; the own starter as a program, with a
+stand-in for Podman, in `test/own-starter.test.ts`.
 
 ### LW2
 

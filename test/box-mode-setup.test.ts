@@ -466,6 +466,21 @@ refuses(
   (m) => chmodSync(join(m.server, "dist", "server", "server"), 0o777),
 );
 refuses(
+  "a file of Paseo's server the patch neither changes nor reads that others may write",
+  /^Box mode setup: \S+\/server\/command-run-hook\.js of Paseo is not root's or yours alone to change; nothing was changed\.$/m,
+  (m) => chmodSync(join(m.server, "dist", "server", "server", "command-run-hook.js"), 0o666),
+);
+refuses(
+  "a file of @getpaseo/plugin others may write",
+  /^Box mode setup: \S+\/plugin\/dist\/server\/index\.js of Paseo is not root's or yours alone to change; nothing was changed\.$/m,
+  (m) => chmodSync(join(m.server, "node_modules", "@getpaseo", "plugin", "dist", "server", "index.js"), 0o666),
+);
+refuses(
+  "a link in Paseo's server package",
+  /^Box mode setup: \S+\/utils\/extra\.js of Paseo is no file or folder \(a link or another kind\); nothing was changed\.$/m,
+  (m) => symlinkSync(join(m.server, "package.json"), join(m.server, "dist", "server", "utils", "extra.js")),
+);
+refuses(
   "a folder above a data root the boxes' user may write",
   /^Box mode setup: the boxes' user can write the folder \/data above a data root, so a box could swap the data root for a link; nothing was changed\.$/m,
   () => {},

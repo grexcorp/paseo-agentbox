@@ -1,5 +1,6 @@
 import { timeoutSignal } from "./lifetime";
-import type { CatalogService } from "../shared/rpc";
+import type { CatalogFailure, CatalogService } from "../shared/rpc";
+import { InfisicalError } from "./infisical";
 import { SharedRead } from "./shared-read";
 import type { LogText } from "./log-text";
 import { errorText } from "./stop";
@@ -10,6 +11,22 @@ export interface CatalogSnapshot {
   fetchedAt: number | null;
   /** Why the last read failed, as the app shows it; null after a read that worked. */
   error: LogText | null;
+  /** The kind of that failure (`failureOf`); null exactly when `error` is. */
+  failure: CatalogFailure | null;
+}
+
+/** The kind of a failed read, from Infisical's status and code; `other` for an error that is not Infisical's. */
+export function failureOf(error: unknown): CatalogFailure {
+  if (!(error instanceof InfisicalError)) return { kind: "other", status: null };
+  const status = error.status;
+  // No answer at all: not reachable, or no answer in time.
+  if (status === null) return { kind: "unreachable", status };
+  // An answer that refused nothing, such as one without an access token.
+  if (status < 400) return { kind: "other", status };
+  if (error.code === "ServiceNotGranted") return { kind: "not-granted", status };
+  if (status === 401 || status === 403) return { kind: "denied", status };
+  if (status >= 500) return { kind: "unavailable", status };
+  return { kind: "refused", status };
 }
 
 /**
@@ -21,6 +38,7 @@ export class Catalog {
   private services: CatalogService[] = [];
   private fetchedAt: number | null = null;
   private error: LogText | null = null;
+  private failure: CatalogFailure | null = null;
   private readonly reads: SharedRead<CatalogService[]>;
 
   constructor(
@@ -37,11 +55,13 @@ export class Catalog {
           this.services = services;
           this.fetchedAt = this.now();
           this.error = null;
+          this.failure = null;
           this.onRead(services);
           return services;
         },
         (error: unknown) => {
           this.error = errorText(error);
+          this.failure = failureOf(error);
           throw error;
         },
       ),
@@ -49,7 +69,7 @@ export class Catalog {
   }
 
   snapshot(): CatalogSnapshot {
-    return { services: this.services, fetchedAt: this.fetchedAt, error: this.error };
+    return { services: this.services, fetchedAt: this.fetchedAt, error: this.error, failure: this.failure };
   }
 
   /** Returns a list no older than `maxAgeMs`, reading when needed. Throws when none is available. */
