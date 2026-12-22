@@ -379,7 +379,7 @@ function main(argv) {
     (copies.mode & 0o022) !== 0 ||
     !aloneToChange(options.copies)
   )
-    refuse(`--copies ${options.copies} is no folder of this user's alone to change (the daemon's start makes it)`);
+    refuse(`--copies ${options.copies} is no folder of this user's alone to change (box mode's setup makes it)`);
   if (process.env.LISTEN_FDS !== "1" || process.env.LISTEN_PID !== String(process.pid)) {
     refuse("it runs only from its socket unit (paseo-box-updater.socket), which hands it the socket");
   }
