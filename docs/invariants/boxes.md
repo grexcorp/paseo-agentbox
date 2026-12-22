@@ -523,7 +523,10 @@ folder's last part is not the box name, that is reached through a link, is no fo
 character, or that (links resolved, the own folders too) is the daemon user's home, Paseo's home or the plugin's data
 folder or lies above one, lies inside Paseo's home or the data folder, or lies in a hidden folder directly in the
 home, or that is, holds or lies in a folder another box mounts writable (the project folder or worktrees folder of
-any other record `boxes/<name>/box.json`, its links resolved), fails as `no project folder` with nothing run. That
+any other record `boxes/<name>/box.json`, its links resolved), fails as `no project folder` with nothing run. A record
+`boxes/<name>/box.json` that a *Delete Box* without data kept for another project folder (links resolved on both
+sides) ends the job `failed` as `another project's box data` with nothing run, made, changed or removed: the kept home
+and port come back only to their own project, never to another project whose folder ends in the same name. That
 check runs once more on the one chain that writes records, together with the record's write (at *Set Up Again*
 together with writing the new worktrees folder into the record before the old box goes), so no two boxes made or
 set up again at once take folders one inside the other; a worktrees folder that meets another box's folder there is
@@ -639,6 +642,9 @@ Again* runs it from the own image its build made.
   (`test/paseo-worktrees.test.ts`)
 - "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port"
   (`test/built-in-boxes.test.ts`)
+- "B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as
+  another project's box data with nothing run or changed, also in box mode", "B29: the kept home comes back to its own
+  project also when its record names the folder through a link" (`test/built-in-boxes.test.ts`)
 - "B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a
   folder of the user's own stays in place of the history link" (`test/built-in-boxes.test.ts`)
 - "B29: a project folder that holds or lies in another box's project folder fails as no project folder with nothing

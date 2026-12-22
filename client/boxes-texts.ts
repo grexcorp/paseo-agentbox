@@ -187,6 +187,9 @@ export const BOX_TEXTS = {
     `${quoted(name)} is still in use: a chat or terminal is open in it. Close it, then try again.`,
   couldNot: (verb: string, name: string) =>
     `Couldn't ${verb} ${quoted(name)}. Try again; if it keeps failing, ask whoever set up this computer.`,
+  /** *Create Box* found files a deleted box of this name kept for another project (B29): nothing is handed over. */
+  otherProjectsData: (name: string) =>
+    `Couldn't create ${quoted(name)}: the files and chats of a deleted box of this name, made for another project, are still kept and stay with that project. Rename this project's folder, or ask whoever set up this computer to delete that box with its files and chats.`,
   ready: (name: string) =>
     `${quoted(name)} is ready. Next: add its folder as a project in Paseo, then choose its services in the Agent Vault tab.`,
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */

@@ -15,7 +15,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { BOX_ACTION_TIMEOUT_MS, BoxActions, BUILT_IN_RENEW_TIMEOUT_MS } from "../server/box-actions";
 import { BoxCommand } from "../server/box-command";
 import { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "../server/box-lock";
@@ -36,7 +36,7 @@ import {
 } from "../server/podman-boxes";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/paseo-worktrees";
-import { NO_BOX, PASTA_TOO_OLD } from "../shared/box-actions";
+import { NO_BOX, OTHER_PROJECTS_DATA, PASTA_TOO_OLD } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import { boxesRpc } from "../shared/rpc";
 import { nodeFolder, podmanFolder } from "./box-fixtures";
@@ -631,6 +631,54 @@ test("B29: Delete Box without data removes only the container; Create Box again 
     ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", w.boxHome("web"), web],
   );
   assert.ok(runs.find((argv) => argv[0] === "run")?.includes("--publish=127.0.0.1:47100:47100"));
+});
+
+test("B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as another project's box data with nothing run or changed, also in box mode", async () => {
+  for (const boxMode of [false, true]) {
+    const label = `box mode ${boxMode}`;
+    const w = world(undefined, undefined, boxMode);
+    nestedProject(w, "a/web", "a");
+    assert.equal((await w.act({ action: "new", name: "web", project: "prj_a" })).state, "done", label);
+    const secret = join(w.boxHome("web"), ".claude", ".credentials.json");
+    mkdirSync(dirname(secret), { recursive: true });
+    writeFileSync(secret, "project a's login\n");
+    assert.equal((await w.act({ action: "rm", name: "web" })).state, "done", label);
+    const kept = readFileSync(w.record("web"), "utf8");
+    nestedProject(w, "b/web", "b");
+    w.podmanRuns();
+
+    const job = await w.act({ action: "new", name: "web", project: "prj_b" });
+    assert.deepEqual([job.state, job.reason], ["failed", OTHER_PROJECTS_DATA], label);
+    assert.deepEqual(w.podmanRuns(), [], label);
+    // Nothing removed in silence, and the record still names project a.
+    assert.equal(readFileSync(secret, "utf8"), "project a's login\n", label);
+    assert.equal(readFileSync(w.record("web"), "utf8"), kept, label);
+    assert.ok(
+      w.logs.includes("box action: new web: failed (the box's kept home and record belong to another project folder)"),
+      `${label}: ${w.logs.join(" | ")}`,
+    );
+  }
+});
+
+test("B29: the kept home comes back to its own project also when its record names the folder through a link", async () => {
+  const w = world();
+  const web = w.project("web");
+  symlinkSync(join(w.root, "code"), join(w.root, "link-code"));
+  // A record as written before the check, naming the same folder through a link.
+  mkdirSync(join(w.dataDir, "boxes", "web"), { recursive: true });
+  writeFileSync(
+    w.record("web"),
+    JSON.stringify({ port: 47150, project: join(w.root, "link-code", "web"), worktrees: null }),
+  );
+  const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([job.state, job.reason], ["done", null]);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).project, web);
+  assert.ok(
+    w
+      .podmanRuns()
+      .find((argv) => argv[0] === "run")
+      ?.includes("--publish=127.0.0.1:47150:47150"),
+  );
 });
 
 test("B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a folder of the user's own stays in place of the history link", async () => {

@@ -521,6 +521,14 @@ export class BuiltInBoxes {
       if ("kind" in checked) return checked;
       ownedByDaemon = checked.ownedByDaemon;
     }
+    // A home and record a deleted box kept come back only to their own project folder (B29): never to another's.
+    const kept = await this.record(name);
+    if (kept !== null && kept.project !== null && project !== null && (await real(kept.project)) !== project)
+      return {
+        kind: "failed",
+        failure: "otherProjectData",
+        reason: outside("the box's kept home and record belong to another project folder"),
+      };
     // The profile first: without it nothing is run, no box made (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;

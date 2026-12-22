@@ -140,6 +140,12 @@ export const OWN_BUILD_FAILED = "own build failed";
 export const OWN_RULES_INVALID = "agent rules not usable";
 
 /**
+ * Built-in way: *Create Box* found the home and record a deleted box of this name kept for another project folder
+ * (B29); nothing of it is handed to this project, and nothing is removed.
+ */
+export const OTHER_PROJECTS_DATA = "another project's box data";
+
+/**
  * Built-in way: Podman's pasta refused the box's network as too old (`--map-guest-addr none`, B105): the least release
  * of pasta that takes it.
  */
@@ -162,6 +168,7 @@ export const BOX_JOB_FAILURES = [
   /** Built-in way: *Create Box* and *Set Up Again* start no box without the host's agent rules. */
   OWN_RULES_INVALID,
   PASTA_TOO_OLD,
+  OTHER_PROJECTS_DATA,
 ] as const;
 
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
