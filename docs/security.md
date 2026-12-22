@@ -371,6 +371,17 @@ What holds the line:
   ([Box mode: Paseo's own Git](#box-mode-paseos-own-git)). What runs in the daemon's place enters a box through the
   socket; whatever runs in the box has no socket.
 
+## Box mode: the daemon's module search
+
+In box mode the daemon's `HOME` is `PASEO_HOME`, which the boxes' user can write. Node adds `$HOME/.node_modules`,
+`$HOME/.node_libraries` and `NODE_PATH` to the folders `require()` searches last, so a module Paseo asks for but does
+not have (`ws` tries `bufferutil` and `utf-8-validate`) would be loaded from `PASEO_HOME`, in the daemon. The starter
+gives the daemon `NODE_OPTIONS` naming `box-mode/node-paths.cjs`, which every Node process of the daemon loads first
+(Paseo hands its environment on to its supervisor, worker and terminal worker): it builds the search again without
+`HOME` and `NODE_PATH` and stops the process if either still shows in it. `HOME` itself stays `PASEO_HOME` for
+everything else. A Node program the daemon starts with an environment of its own, without `NODE_OPTIONS`, is not
+covered by this (invariant BM37).
+
 ## Box mode: Paseo's update button
 
 Box mode's updater (`box-mode/paseo-updater.mjs`, [Setup](setup.md#box-mode-paseos-update-button)) runs as you and
