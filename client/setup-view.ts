@@ -1,6 +1,6 @@
 import {
   BOX_MODE_OFFERED,
-  SETUP_LIGHT_WORDS,
+  setupLineWord,
   SETUP_SENTENCES,
   SETUP_TITLES,
   setupCloses,
@@ -95,7 +95,7 @@ export function setupView(
       ...(line.provider === undefined ? [] : [words.provider(line.provider)]),
       ...(line.variable === undefined ? [] : [words.variable(line.variable)]),
     ].join(" "),
-    pill: { tone: TONES[line.light], label: line.closes ? words.closes : SETUP_LIGHT_WORDS[line.light] },
+    pill: { tone: TONES[line.light], label: setupLineWord(line) },
     link: setupLink(line.check),
     build: line.check === "image" ? imageBuild(line.reason, building) : null,
     setUpBoxMode: line.check === "boxMode" ? boxModeButton(line.reason, settingUp) : null,

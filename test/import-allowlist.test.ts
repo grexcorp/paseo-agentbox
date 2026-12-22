@@ -1182,6 +1182,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SetupReason",
       "setupCloses",
       "setupLink",
+      "setupLineWord",
       "setupReport",
     ],
     "shared/switchboard/rpc.ts": [

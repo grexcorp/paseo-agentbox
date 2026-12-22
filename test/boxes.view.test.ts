@@ -74,6 +74,7 @@ import {
   SETUP_SENTENCES,
   SETUP_TITLES,
   setupReport,
+  SETUP_CLOSES_WORD,
   type SetupCheck,
   type SetupLine,
   type SetupReason,
@@ -2337,10 +2338,17 @@ test("the setup checklist: each line its title, sentence, light as a pill and on
     false,
   );
   assert.deepEqual([closed.summary, closed.tone, closed.folded], [T.closed, "danger", false]);
-  assert.deepEqual(closed.rows[0]?.pill, { tone: "danger", label: T.closes });
+  assert.deepEqual(closed.rows[0]?.pill, { tone: "danger", label: SETUP_CLOSES_WORD });
   // A red line that does not close starts says another word, so "the lines marked Not ready" are only those that do.
   assert.deepEqual(closed.rows[1]?.pill, { tone: "danger", label: "Problem" }, "red without block on failure");
-  assert.notEqual(closed.rows[1]?.pill.label, T.closes);
+  assert.notEqual(closed.rows[1]?.pill.label, SETUP_CLOSES_WORD);
+  // The copyable report says each line's pill word: Not ready where it closes starts, else Problem.
+  const reported = closed.report?.split("\n").filter((l) => l.startsWith("- ")) ?? [];
+  assert.deepEqual(
+    reported.map((l, i) => l.startsWith(`- ${closed.rows[i]?.title}: ${closed.rows[i]?.pill.label}`)),
+    [true, true],
+    reported.join("\n"),
+  );
 });
 
 test("the setup checklist: the image line has the build button while the image is missing, disabled while it is built; no other line has one", () => {
