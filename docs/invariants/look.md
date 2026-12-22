@@ -157,13 +157,16 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
 ### L7
 
 The strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone (Boxes,
-Connections, Scheduled runs, Messages) and the threads screen; every plugin card elsewhere takes Paseo's border.
+Connections, Scheduled runs, Messages) and the threads screen; every plugin card elsewhere takes Paseo's border as the
+plugin draws a line (`themeLineColor`).
+That holds in a dark theme; in a light one both kinds are the strong line, also beside Paseo's pale cards (T2).
 A tab is its screen's import graph: a client file only the strong tabs' screens reach, however deep, is theirs (a new
 file `boxes-screen.tsx` imports counts as Boxes), one only the other screens reach takes Paseo's border, and one both
 reach is shared and takes the tab's line as its `lines` prop.
 Screens take a card's line only through the building blocks: the card pieces, and the edges block's `cardEdge` and
-`cardDivider` (the line as their second argument) and `openEdge` (an opened card's edge); `cardLineColor`,
-`openCardEdge` and the stronger colours are for the blocks alone (L12), and a screen's quiet text is `quietTextColor`.
+`cardDivider` (the line as their second argument) and `openEdge` (an opened card's edge), and a chip's edge as
+`chipEdge`; `cardLineColor`, `openCardEdge`, `themeLineColor` and the stronger colours are for the blocks alone (L12),
+and a screen's quiet text is `quietTextColor` or `mutedTextColor`.
 A card piece, `cardLineColor` and the edges block's functions count under any import name, a namespace import or a
 const that stands for them. The check stays beside the allowlist: a line named by a literal (`"strong"` in a tab of
 Paseo's border) is no import.
@@ -180,8 +183,7 @@ in the theme's border by hand, found with the type checker through any name that
   Messages and threads screens: a file only they import is theirs, one both kinds import is shared", "L7: the strong
   card line only in Boxes, Connections, Scheduled runs, Messages and the threads screen, Paseo's border on the plugin's
   cards in every other tab", "the card line check finds the theme's border however it is written, and only the theme's",
-  "the strong tabs draw no card edge in the theme's border by hand, in any client file they import: it is left to
-  controls and to rows inside Paseo's own cards", "L3, L7: the edges block gives each card the radius and line it had,
+  "the strong tabs draw no card edge in the theme's border by hand, in any client file they import", "L3, L7: the edges block gives each card the radius and line it had,
   in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the
   text", "an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme
   clearly stronger than a card's border"
@@ -340,7 +342,8 @@ counted at the file that imports it. No group may use `react-native-svg` or an i
 `client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
 no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`,
-`openCardEdge` or `strongerColors`, only the edges block and `quietTextColor`. A button's, a choice's, a pill's and the
+`openCardEdge`, `themeLineColor` or `strongerColors`, only the edges block, `quietTextColor`, `mutedTextColor` and
+`dimmedOpacity` (T2). A button's, a choice's, a pill's and the
 switch's colours and sizes (`buttonColors`, `selectionColors`, `segmentTrack`, `pillColors`, `switchColors`, `BUTTON`,
 `BUTTON_HEIGHT`, `SWITCH`, `controlSizing`) are the building blocks' alone (L13, L14, L16, L17), and React Native's
 `Switch` is listed for no group (L16).

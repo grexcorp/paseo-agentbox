@@ -125,9 +125,9 @@ export function darkTheme(colors: Colors): boolean {
 /** The colours and icon of a pill of `tone`; its text reads at `LABEL_FLOOR`:1 on its fill on a card (`legible`). */
 export function pillColors(tone: Tone, colors: Colors): { text: string; fill: string; border: string; icon: string } {
   const icon = TONE_ICONS[tone];
-  const shell = { fill: colors.surface2, border: colors.border, icon };
+  const shell = { fill: colors.surface2, border: themeLineColor(colors), icon };
   const on = (text: string, fill: string) => legible(text, fill, colors);
-  if (tone === "muted") return { text: on(colors.foregroundMuted, shell.fill), ...shell };
+  if (tone === "muted") return { text: on(mutedTextColor(colors), shell.fill), ...shell };
   // Paseo's accent is too dark for text in its dark theme, and plugins get no brighter one.
   if (tone === "active") return { text: on(colors.foreground, shell.fill), ...shell };
   if (tone === "pending") return { text: on(colors.statusWarning, shell.fill), ...shell };
@@ -150,13 +150,7 @@ function legible(text: string, fill: string, colors: Colors): string {
   if (!from || !to || grounds.some((g) => g === null)) return text;
   const reads = (rgb: number[]) => grounds.every((g) => contrast(rgb, g!) >= LABEL_FLOOR);
   if (reads(from)) return text;
-  let step = 0;
-  let rgb = from;
-  while (step < 1 && !reads(rgb)) {
-    step = Math.min(1, step + 0.01);
-    rgb = mixOf(from, to, step);
-  }
-  return hexOf(rgb);
+  return hexOf(moveUntil(from, to, 0, reads));
 }
 
 /** The fill of a meter whose share has `tone`: the status colour, or the muted text colour while unknown. */
@@ -269,13 +263,7 @@ const EDGE_FLOOR = 3;
 function standingOut(color: string, colors: Colors): string {
   const [from, to, card] = [color, colors.foreground, colors.surface1].map((c) => solid(c, ground(colors)));
   if (!from || !to || !card || contrast(from, card) >= EDGE_FLOOR) return color;
-  let step = 0;
-  let rgb = from;
-  while (step < 1 && contrast(rgb, card) < EDGE_FLOOR) {
-    step = Math.min(1, step + 0.01);
-    rgb = mixOf(from, to, step);
-  }
-  return hexOf(rgb);
+  return hexOf(moveUntil(from, to, 0, (rgb) => contrast(rgb, card) >= EDGE_FLOOR));
 }
 
 /**
@@ -339,40 +327,77 @@ function mixOf(a: number[], b: number[], share: number): number[] {
   return a.map((c, i) => Math.round(c + (b[i]! - c) * share));
 }
 
+/**
+ * `from` moved toward `to` by `share`, then further, a hundredth at a time, until `enough` holds or it is `to`: the one
+ * way a colour here is moved only as far as it takes.
+ */
+function moveUntil(from: number[], to: number[], share: number, enough: (rgb: number[]) => boolean): number[] {
+  let step = share;
+  let rgb = mixOf(from, to, step);
+  while (step < 1 && !enough(rgb)) {
+    step = Math.min(1, step + 0.01);
+    rgb = mixOf(from, to, step);
+  }
+  return rgb;
+}
+
 // The least contrast on a card (`surface1`) of the card lines and of a button's outline; test/visuals.test.ts
-// checks them in every built-in theme.
+// checks them in every built-in theme. A light theme asks more of both (`LIGHT_FLOORS`).
 const LINE_FLOOR = 1.4;
 const OUTLINE_FLOOR = 2;
 
 /**
+ * What a light theme asks of the plugin's quiet text and lines, so they read clearly on white: quiet text at 7:1 (WCAG
+ * AAA) on the page, a card and the raised surface (`surface0` to `surface2`), card lines at 3:1 on a card (WCAG
+ * non-text contrast), a button's outline a step more. A dark theme keeps the shares and floors above as they are.
+ */
+const LIGHT_FLOORS = { quietText: 7, line: 3, outline: 3.5 } as const;
+
+/**
  * The theme's border moved toward the text colour by `share`, or further, a hundredth at a time, until
  * it reads at `floor`:1 on a card. Paseo 0.21 derives its border fainter than before (in its light
- * theme a fixed share no longer reaches the floor); in the themes of 0.20 the share alone reaches it.
+ * theme a fixed share no longer reaches the floor); in the dark themes of 0.20 the share alone reaches it.
  */
 function fromBorder(colors: Colors, share: number, floor: number): string {
   const [border, text, card] = [colors.border, colors.foreground, colors.surface1].map((c) => solid(c, ground(colors)));
   if (!border || !text) return colors.border;
-  let step = share;
-  let rgb = mixOf(border, text, step);
-  while (card && step < 1 && contrast(rgb, card) < floor) {
-    step = Math.min(1, step + 0.01);
-    rgb = mixOf(border, text, step);
-  }
-  return hexOf(rgb);
+  return hexOf(moveUntil(border, text, share, (rgb) => !card || contrast(rgb, card) >= floor));
+}
+
+/**
+ * The theme's muted text moved toward the text colour by `share`; in a light theme further, a hundredth at a time,
+ * until it reads at `LIGHT_FLOORS.quietText`:1 on the page, a card and the raised surface.
+ */
+function fromMuted(colors: Colors, share: number): string {
+  const [muted, text] = [colors.foregroundMuted, colors.foreground].map((c) => solid(c, ground(colors)));
+  if (!muted || !text) return mix(colors.foregroundMuted, colors.foreground, share, ground(colors));
+  if (darkTheme(colors)) return hexOf(mixOf(muted, text, share));
+  const surfaces = surfacesOf(colors);
+  const reads = (rgb: number[]) => surfaces.every((s) => contrast(rgb, s) >= LIGHT_FLOORS.quietText);
+  return hexOf(moveUntil(muted, text, share, reads));
+}
+
+/** The page, a card and the raised surface (`surface0` to `surface2`) as they show; those that cannot be read left out. */
+function surfacesOf(colors: Colors): number[][] {
+  return [colors.surface0, colors.surface1, colors.surface2]
+    .map((c) => solid(c, ground(colors)))
+    .filter((rgb): rgb is number[] => rgb !== null);
 }
 
 /**
  * A step more contrast than the theme's quiet colours, mixed from the theme by fixed shares, so it
  * follows every theme, light or dark: `quietText` for quiet lines that still say something (hints,
  * fact labels, group titles), `line` for dividers and card edges (taken as `cardLineColor` in a tab of strong lines),
- * `outline` for a button's edge; the last two at least `LINE_FLOOR` and `OUTLINE_FLOOR` on a card.
+ * `outline` for a button's edge; the last two at least `LINE_FLOOR` and `OUTLINE_FLOOR` on a card. In a light theme
+ * each goes on until it reaches its floor of `LIGHT_FLOORS`.
  * A border with alpha is taken as it shows on the base surface.
  */
 export function strongerColors(colors: Colors): { quietText: string; line: string; outline: string } {
+  const light = !darkTheme(colors);
   return {
-    quietText: mix(colors.foregroundMuted, colors.foreground, 0.3, ground(colors)),
-    line: fromBorder(colors, 0.12, LINE_FLOOR),
-    outline: fromBorder(colors, 0.25, OUTLINE_FLOOR),
+    quietText: fromMuted(colors, 0.3),
+    line: fromBorder(colors, 0.12, light ? LIGHT_FLOORS.line : LINE_FLOOR),
+    outline: fromBorder(colors, 0.25, light ? LIGHT_FLOORS.outline : OUTLINE_FLOOR),
   };
 }
 
@@ -382,18 +407,54 @@ export function quietTextColor(colors: Colors): string {
 }
 
 /**
+ * The theme's muted text as the plugin draws it (a placeholder, a quiet icon, a quiet label): as the theme gives it in a
+ * dark theme, the stronger quiet text (`LIGHT_FLOORS.quietText`) in a light one. No view takes `foregroundMuted` itself.
+ */
+export function mutedTextColor(colors: Colors): string {
+  return darkTheme(colors) ? colors.foregroundMuted : strongerColors(colors).quietText;
+}
+
+/**
+ * The theme's border as the plugin draws a line (a field's edge, a chip's, a divider, a card's in a tab beside Paseo's
+ * own cards): as the theme gives it in a dark theme, the stronger `line` (`LIGHT_FLOORS.line`) in a light one, also
+ * where Paseo's own cards beside it stay pale. No view takes `border` itself.
+ */
+export function themeLineColor(colors: Colors): string {
+  return darkTheme(colors) ? colors.border : strongerColors(colors).line;
+}
+
+// How strong a locked line is drawn (an opacity), in a dark theme and as the least in a light one.
+const DIMMED = 0.6;
+
+/**
+ * The opacity of a line drawn dimmed while it is locked: `DIMMED` in a dark theme; in a light one as much more as it
+ * takes, a hundredth at a time, for its quiet text to read at `LABEL_FLOOR`:1 on the page, a card and the raised surface.
+ */
+export function dimmedOpacity(colors: Colors): number {
+  const quiet = solid(strongerColors(colors).quietText, ground(colors));
+  if (darkTheme(colors) || !quiet) return DIMMED;
+  const surfaces = surfacesOf(colors);
+  const reads = (opacity: number) => surfaces.every((s) => contrast(mixOf(s, quiet, opacity), s) >= LABEL_FLOOR);
+  let opacity = DIMMED;
+  while (opacity < 1 && !reads(opacity)) opacity = Math.min(1, Math.round((opacity + 0.01) * 100) / 100);
+  return opacity;
+}
+
+/**
  * Which line a tab's plugin cards take (invariant L7): `strong` in a tab made of plugin cards alone (Boxes,
  * Connections), `paseo` where plugin cards stand beside Paseo's own settings cards (Overview, Agent Vault, Claude
- * accounts), so one tab shows one border. The tab decides; a shared piece takes it as a prop.
+ * accounts), so one tab shows one border in a dark theme. In a light theme both are the stronger line, also beside
+ * Paseo's pale cards, so the plugin's lines read on white. The tab decides; a shared piece takes it as a prop.
  */
 export type CardLines = "strong" | "paseo";
 
 /**
  * The edge and dividers of a card the plugin draws: the stronger `line`, a step more contrast than the theme's
- * border, in a tab of `strong` lines; the theme's border, as Paseo's own cards keep it, in a tab of `paseo` lines.
+ * border, in a tab of `strong` lines; in a tab of `paseo` lines the theme's border as the plugin draws a line
+ * (`themeLineColor`): as Paseo's own cards keep it in a dark theme, the stronger line in a light one.
  */
 export function cardLineColor(colors: Colors, lines: CardLines): string {
-  return lines === "strong" ? strongerColors(colors).line : colors.border;
+  return lines === "strong" ? strongerColors(colors).line : themeLineColor(colors);
 }
 
 /**

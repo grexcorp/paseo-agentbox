@@ -13,9 +13,11 @@ import {
   pillColors,
   segmentTrack,
   selectionColors,
+  mutedTextColor,
   stateWordColor,
   strongerColors,
   switchColors,
+  themeLineColor,
   type ButtonKind,
   type CardLines,
   type Tone,
@@ -528,7 +530,7 @@ export function StateLine({
 
 /** The dot of a box's state, or a spinner while something is under way; `StateLine` writes the word beside it. */
 export function StateDot({ dot, theme }: { dot: "on" | "off" | "bad" | "busy"; theme: PluginTheme }) {
-  if (dot === "busy") return <ActivityIndicator size={12} color={theme.colors.foregroundMuted} />;
+  if (dot === "busy") return <ActivityIndicator size={12} color={mutedTextColor(theme.colors)} />;
   return (
     <View
       style={{ width: 8, height: 8, borderRadius: SMALL_RADIUS.dot, backgroundColor: dotColor(dot, theme.colors) }}
@@ -678,7 +680,7 @@ export function Facts({
     >
       {facts.map((fact, index) => {
         const spoken = spokenLine(fact);
-        const divider = index > 0 ? { borderTopWidth: 1, borderTopColor: theme.colors.border } : {};
+        const divider = index > 0 ? { borderTopWidth: 1, borderTopColor: themeLineColor(theme.colors) } : {};
         const value = (
           <View
             style={{
@@ -866,7 +868,7 @@ export function Prose({
 }) {
   const scale = typeScale(theme.fontSize);
   const body = {
-    color: title === undefined ? theme.colors.foreground : theme.colors.foregroundMuted,
+    color: title === undefined ? theme.colors.foreground : mutedTextColor(theme.colors),
     fontSize: scale.base,
     lineHeight: scale.baseLine,
   };
@@ -1012,8 +1014,8 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
           backgroundColor: pressed ? theme.colors.surface2 : "transparent",
         })}
       >
-        <Icon name={shown ? "ChevronUp" : "ChevronDown"} size={scale.base} color={theme.colors.foregroundMuted} />
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, fontWeight: WEIGHTS.semibold }}>
+        <Icon name={shown ? "ChevronUp" : "ChevronDown"} size={scale.base} color={mutedTextColor(theme.colors)} />
+        <Text style={{ color: mutedTextColor(theme.colors), fontSize: scale.small, fontWeight: WEIGHTS.semibold }}>
           {shown ? DISCLOSURE_TEXTS.less : DISCLOSURE_TEXTS.details}
         </Text>
       </Pressable>
@@ -1021,7 +1023,7 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
         ? Children.toArray(children).map((child, index) => (
             <View
               key={isValidElement(child) && child.key !== null ? child.key : index}
-              style={{ borderTopWidth: 1, borderTopColor: theme.colors.border }}
+              style={{ borderTopWidth: 1, borderTopColor: themeLineColor(theme.colors) }}
             >
               {child}
             </View>
@@ -1091,13 +1093,13 @@ export function Tile({
         >
           {title}
         </Text>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, lineHeight: scale.smallLine }}>
+        <Text style={{ color: mutedTextColor(theme.colors), fontSize: scale.small, lineHeight: scale.smallLine }}>
           {line}
         </Text>
         {phone && pillShown !== null ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}
       </View>
       {phone ? null : pillShown}
-      <Icon name="ChevronRight" size={scale.base} color={theme.colors.foregroundMuted} />
+      <Icon name="ChevronRight" size={scale.base} color={mutedTextColor(theme.colors)} />
     </Pressable>
   );
 }
@@ -1143,7 +1145,7 @@ export function Meter({
       >
         <View style={{ width: `${shown}%`, height: 6, backgroundColor: meterColor(tone, theme.colors) }} />
       </View>
-      <Text style={{ color: theme.colors.foregroundMuted, fontSize: scale.small, lineHeight: scale.smallLine }}>
+      <Text style={{ color: mutedTextColor(theme.colors), fontSize: scale.small, lineHeight: scale.smallLine }}>
         {line}
       </Text>
     </View>
@@ -1315,7 +1317,7 @@ export function Choice({
             height: scale.px(16),
             borderRadius: scale.px(SMALL_RADIUS.radio),
             borderWidth: 1.5,
-            borderColor: chosen ? theme.colors.foreground : theme.colors.foregroundMuted,
+            borderColor: chosen ? theme.colors.foreground : mutedTextColor(theme.colors),
             alignItems: "center",
             justifyContent: "center",
           }}

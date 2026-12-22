@@ -26,7 +26,7 @@ import {
   type Settings as MessagesSettings,
 } from "../shared/switchboard/settings";
 import type { TabProject } from "./boxes-view";
-import { quietTextColor } from "./colors";
+import { dimmedOpacity, quietTextColor } from "./colors";
 import type { ModelRoute } from "./connections-model";
 import { useSbLists, useSheetReads } from "./connections-sheet-reads";
 import {
@@ -599,7 +599,7 @@ function TickRow({
         paddingVertical: 8,
         ...CORNERS.field,
         backgroundColor: pressed ? theme.colors.surface2 : "transparent",
-        opacity: locked ? 0.6 : 1,
+        opacity: locked ? dimmedOpacity(theme.colors) : 1,
       })}
     >
       <View
