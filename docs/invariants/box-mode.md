@@ -15,7 +15,7 @@ own Git in box mode).
 The daemon itself, in a real rootless Podman box and spoken to with Paseo's own client (`@getpaseo/client`), in
 `test/box-mode/files.test.ts`, `test/box-mode/git.test.ts`, `test/box-mode/podman.test.ts`,
 `test/box-mode/project-code.test.ts`, `test/box-mode/portscript.test.ts`, `test/box-mode/portscript-paths.test.ts`,
-`test/box-mode/paseo-update.test.ts` and `test/box-mode/terminal-socket.test.ts`
+`test/box-mode/paseo-update.test.ts`, `test/box-mode/terminal-socket.test.ts` and `test/box-mode/network.test.ts`
 (setup in
 `test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
 the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
@@ -629,23 +629,36 @@ plugin's settings or the request. It passes `--provider claude --provider codex`
 and its sentence says that the setup turns every other provider off. While
 it offers the button, the line names the unit it passes as `--old-unit`, and the button's dialog names that unit as
 the one the setup stops and turns off; the report does not. The line itself only reads; a missing kernel feature makes it red, a missing value
-yellow, each naming it, and neither closes a start.
+yellow, each naming it, and neither closes a start. In box mode it is green only while box mode's network guard runs
+(its system unit's runtime folder `/run/paseo-box-net-guard` there, which systemd keeps exactly while the unit is
+active, and its rules naming the uid the daemon's namespace maps its 0 to); without it, with a rule for another user,
+or when those files cannot be read, it is red and closes every start (fail closed); it is then among the lines each
+start reads (B105, docs/setup.md "Box mode: the network guard").
 
 **Test:**
 
 - "seam 1: the button starts setup.sh in its own unit with fixed arguments from the daemon's environment and process,
   nothing from the settings", "seam 1: a variable the setup needs is missing: the line names it, and the button starts
   nothing", "seam 1: a kernel feature missing: the line is red and names it, and the button starts nothing", "seam 1:
-  in box mode the line is green, and the button starts nothing", "seam 1: while the setup runs the line says so and
+  in box mode with its network guard on the line is green, and the button starts nothing", "B105: in box mode without
+  its network guard the line is red, names it and closes starts: no guard folder, or no rules", "B105: in box mode,
+  when the guard's rules cannot be read, the line is red and closes starts, never green", "B105: in box mode with the guard on but its rule for another
+  user than the one whose namespace the daemon runs in, the line is red",
+  "B105: the guard's rules cover the host user only when every rule names the uid the namespace maps its 0 to", "seam 1: while the setup runs the line says so and
   offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
   cgroup whose main process is not the daemon or above it is not the daemon's: nothing starts", "the daemon's unit
   runs it only when its main process is the daemon or above it through the daemon's own program alone", "seam 1: the
   button passes --provider claude and --provider codex, none of Paseo's other providers" in
   `test/box-mode-from-app.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
-  yellow, names its variable, and offers no button" in `test/setup-checklist.test.ts`
+  yellow, names its variable, and offers no button", "B105: box mode without its network guard is red, unknown is red
+  too, and neither offers the button" in `test/setup-checklist.test.ts`
 - "box mode: a line that offers the setup names the unit it stops; no other line does, nor the report" in
   `test/setup-checklist.test.ts`
+- "B105: in box mode the box mode line is among the start's lines and closes starts without the guard or when its
+  state is unknown, never otherwise" in `test/setup-checklist.test.ts`; "B105: in box mode without its network guard
+  every start is refused as setup not complete, and the box mode line says it closes starts; with the guard the same
+  start goes on" in `test/launch-wrap.test.ts`
 - "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no
   other line has it", "the box mode dialog names the systemd user service the setup stops and turns off, as the line
   names it" in `test/boxes.view.test.ts`
@@ -795,3 +808,38 @@ with why (the own starter passes the variables Podman gets in box mode on, the p
 - "BM35: no file of server/ but the host profile names a variable of box mode or of the boxes' settings, the constant
   of one, or calls a reader of them", "BM35: the check finds a second reader in each shape: a call, an import under
   another name, a string, a template, a property" in `test/host-profile-source.tree.test.ts`
+
+### BM36
+
+A built-in box reaches none of the daemon's listeners. Its network is rootless Podman's pasta with no address mapped
+to the host (`BOX_NETWORK` in `server/podman-boxes.ts`: `--map-guest-addr none`, `--map-host-loopback none`), in a
+network and PID namespace of its own, and in box mode the network guard on the host (`box-mode/net-guard.sh`) drops
+each new connection of the host user's processes, pasta's among them, to an address of the host other than loopback.
+With the daemon listening on `0.0.0.0` and the guard on, no TCP connection from the box to loopback, `localhost`,
+`host.containers.internal`, 169.254.1.2, any local IPv4 address of the host (`/proc/net/fib_trie`, also those of an
+interface that is down), the box's gateway or its name servers connects, nor one to a Unix socket the daemon listens
+on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
+outside, and the host user's own `paseo` still reaches the daemon. docs/security.md, "Box mode: the boundary between
+daemon and boxes", says what it covers and what not. The guard's script keeps its unit's runtime folder and its rules
+where the setup checklist reads them, and refuses without root. A pasta too old for the box's network ends *Create Box* and *Set Up Again* with
+the fixed reason naming pasta and its least release, and the start waiting for the box with the same in one sentence.
+
+**Test:**
+
+- "BM36 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
+  host.containers.internal and its address, nor its Unix sockets, and still reaches the outside" in
+  `test/box-mode/network.test.ts` (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
+- "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
+  on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
+  `test/built-in-boxes.test.ts`
+- "B105: net-guard.sh keeps its unit's runtime folder and its rules where the setup checklist reads them", "B105:
+  net-guard.sh on and off refuse without root, with one sentence and 78, and a wrong call says how to call it" in
+  `test/net-guard.test.ts`
+- "B105 box mode with the plugin: the setup checklist's box mode line is green with the network guard on, read by the
+  real daemon from the guard's folder and rules" in `test/box-mode/plugin.test.ts`
+- "B105: setup on ends with the one root step left, the network guard, while its unit is not active" in
+  `test/box-mode-setup.test.ts`
+- "B105: a box run that pasta refuses as too old ends the job failed with the fixed reason naming pasta and its least
+  release, and the creation mark says so to the starters" in `test/built-in-boxes.test.ts`; "B105: a creation that
+  pasta refused as too old refuses the start with the sentence naming pasta and its least release" in
+  `test/own-starter.test.ts`

@@ -11,6 +11,7 @@ import {
   boxStateFolder,
   containerName,
   CREATE_MISSING,
+  CREATE_PASTA_TOO_OLD,
   CREATING_FILE,
   JOB_FILE,
   SESSIONS_FOLDER,
@@ -198,6 +199,8 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   podman: "Podman could not be started, so nothing starts.",
   creating: "the box is being created. The first start waits for it, which takes a few minutes.",
   created: "the box could not be created, so nothing starts. The Boxes tab says why.",
+  pasta:
+    "the box could not be created: its network needs pasta (the package passt) of a release after 9 April 2025, so nothing starts.",
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
 });
 
@@ -219,6 +222,7 @@ const SESSIONS_FOLDER = ${JSON.stringify(SESSIONS_FOLDER)};
 const JOB_FILE = ${JSON.stringify(JOB_FILE)};
 const CREATING_FILE = ${JSON.stringify(CREATING_FILE)};
 const CREATE_MISSING = ${JSON.stringify(CREATE_MISSING)};
+const CREATE_PASTA_TOO_OLD = ${JSON.stringify(CREATE_PASTA_TOO_OLD)};
 const CREATE_WAIT_MS = ${JSON.stringify(CREATE_WAIT_MS)};
 const CREATE_POLL_MS = 250;
 const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
@@ -353,6 +357,7 @@ const parentGone = () => {
       if (error.code === "ENOENT") break;
       fail("lock");
     }
+    if (content === CREATE_PASTA_TOO_OLD) fail("pasta");
     if (content === CREATE_MISSING || !holds(content)) fail("created");
     if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
     if (!told) {

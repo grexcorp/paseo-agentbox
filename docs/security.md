@@ -487,8 +487,26 @@ In box mode the daemon and every box run as one uid on disk, the boxes' user ([S
 That is what lets the daemon read and save a box's files, also those of mode 0600, without root. It is enough as a
 boundary, because a box reaches the daemon by no way that uid alone opens:
 
-- **Processes:** each box has its own PID and network namespaces, so it can neither signal nor trace the daemon,
-  nor reach its local listeners; the box's [seccomp profile](#seccomp-profile-of-the-boxes) blocks new namespaces.
+- **Processes:** each box has its own PID and network namespaces, so it can neither signal nor trace the daemon, nor
+  reach its local listeners; the box's [seccomp profile](#seccomp-profile-of-the-boxes) blocks new namespaces. Rootless
+  Podman's pasta relays every connection of a box from the host's own network, so a box reaches each address of the host
+  where something listens (the daemon on `0.0.0.0`, also an address of an interface that is down) unless the host stops
+  it. In box mode, its network guard (`box-mode/net-guard.sh`, run once with sudo,
+  [Setup](setup.md#box-mode-the-network-guard)) drops every new connection of the host user's processes, pasta among
+  them, to an address of the host other than loopback, also for boxes made before it (but not their way to the host's
+  loopback, where an older Podman maps their gateway: [Setup](setup.md#box-mode-the-network-guard) says to make them
+  anew). A built-in box adds pasta's `--map-guest-addr none` and `--map-host-loopback none` (`BOX_NETWORK` in
+  `server/podman-boxes.ts`), so no address in the box is mapped to the host's loopback or to
+  `host.containers.internal`'s 169.254.1.2 (invariant BM36). The test tries, from a built-in box under the guard and
+  with the daemon listening on `0.0.0.0`, loopback, `localhost`, `host.containers.internal`, 169.254.1.2, every local
+  IPv4 address of the host, the box's gateway and name servers, the Unix sockets the daemon listens on (named and
+  abstract) and the Podman socket: none connects. The messages listener binds one address in the daemon's network
+  namespace, which the test shows is the host's, so the same tries cover it. Without the guard, the setup checklist's
+  line *Box mode* is red and closes every start through Paseo's launch hooks; what Paseo starts without them still runs
+  in the neutral box, which then reaches the host's addresses too ([Setup](setup.md#box-mode-the-network-guard)). Not
+  covered: pasta options of the host's `containers.conf` (`pasta_options`) other than the two map options, which the
+  box's own options override: `-T` there would forward ports of the box's loopback to the host's loopback, which the
+  guard leaves open.
 - **Files:** a box mounts only its project, its worktrees, its home and Paseo's two attachment folders (below), never
   `PASEO_HOME` itself or anything else in it (the daemon's home, config, plugin data and the credential copies box
   mode's setup puts there) or the folders of the host user's that

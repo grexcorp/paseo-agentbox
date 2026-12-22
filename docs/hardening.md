@@ -173,7 +173,9 @@ following a link a box put there, and no Git config or port script a box wrote r
 ([Limits](limits.md#box-mode-what-the-kernel-must-offer)). The line *Box mode* of the setup checklist says which is
 missing; with all of it there, its *Set Up Box Mode…* starts the setup
 ([Box mode: set up from the app](setup.md#box-mode-set-up-from-the-app)). The way back:
-[Box mode: set up and back](setup.md#box-mode-set-up-and-back), `off`.
+[Box mode: set up and back](setup.md#box-mode-set-up-and-back), `off`. One step needs root once: box mode's network
+guard, which keeps every box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard));
+the line stays red and closes every start until it runs.
 
 <a id="simple-systemd-options"></a>
 
@@ -217,8 +219,10 @@ and to refuse it otherwise ([Security](security.md#box-mode-what-a-project-names
 
 ### The daemon on loopback or a Unix socket
 
-From a box, Podman's address for the host, `169.254.1.2`, reaches every service of the host that listens on more than
-loopback. Keep the daemon on loopback (Paseo's default, `127.0.0.1:6767`) or put it on a Unix socket
+Rootless Podman's network (pasta) relays a box's connections from the host's own network: without a rule on the host, a
+box reaches every service of the host that listens on more than loopback, at any address of the host, also one of an
+interface that is down. In box mode, its network guard closes that for every built-in box
+([Box mode: the network guard](setup.md#box-mode-the-network-guard)). Without it, keep the daemon on loopback (Paseo's default, `127.0.0.1:6767`) or put it on a Unix socket
 (`daemon.listen` in Paseo's `config.json`, or `PASEO_LISTEN`, such as `/run/paseo/paseo.sock`), and do the same for
 every other service of the host that boxes need not reach. A listener of the plugin that has to be reachable from
 outside (such as the messages listener on a private network) is reachable from every box too, and then relies on its
@@ -247,12 +251,14 @@ mirrors) and lets in only the way you reach Paseo (such as a VPN), nothing else.
 
 <a id="hardened-host-address"></a>
 
-### Podman's address for the host blocked
+### The host's addresses blocked for the boxes
 
-The firewall blocks `169.254.1.2` for the daemon user, so no box reaches a service of the host, whatever address it
-listens on. Rootless Podman may pass that traffic on through a helper process of the daemon user, so the packets
-the host sees need not name `169.254.1.2`: write the rule for what your network setup shows, then try from inside a box
-that a service of the host no longer answers.
+In box mode, its network guard does this ([Box mode: the network guard](setup.md#box-mode-the-network-guard)): an
+nftables rule drops every new connection of your user's processes to an address of the host other than loopback, and
+rootless Podman's pasta, which relays every connection of a box, runs as your user. Without box mode, write such a rule
+for the daemon user yourself: a rule on `169.254.1.2` alone is not enough, since the packets the host sees come from
+pasta in the host's own network and name the host's real address. Then try from inside a box that a service of the
+host no longer answers.
 
 <a id="hardened-token-gateway"></a>
 

@@ -29,6 +29,11 @@ export const SESSIONS_FOLDER = "sessions";
  */
 export const CREATING_FILE = "creating";
 export const CREATE_MISSING = "missing";
+/**
+ * A creation pasta refused as too old (B105): as `CREATE_MISSING` for the plugin, but the own starter refuses the
+ * start with the sentence naming pasta and its least release.
+ */
+export const CREATE_PASTA_TOO_OLD = "missing: pasta too old";
 
 /** This daemon as a lock file names it; throws when its start time cannot be read. */
 function ownHolder(): string {
@@ -119,7 +124,7 @@ export async function markCreating(state: string): Promise<BoxOutcome | null> {
  * the mark is still there: a creation that ran its box (`boxRuns`) and failed after that leaves the box to start.
  * Never throws.
  */
-export async function endCreating(state: string, made: boolean): Promise<void> {
+export async function endCreating(state: string, made: boolean, pastaTooOld = false): Promise<void> {
   const file = join(state, CREATING_FILE);
   if (made) return boxRuns(state);
   try {
@@ -127,7 +132,7 @@ export async function endCreating(state: string, made: boolean): Promise<void> {
   } catch {
     return;
   }
-  await writeFile(file, CREATE_MISSING, { mode: 0o600 }).catch(() => undefined);
+  await writeFile(file, pastaTooOld ? CREATE_PASTA_TOO_OLD : CREATE_MISSING, { mode: 0o600 }).catch(() => undefined);
 }
 
 /** The box whose state folder is `state` runs (made or set up again): its creation mark goes. Never throws. */

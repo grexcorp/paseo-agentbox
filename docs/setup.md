@@ -147,6 +147,10 @@ untested.
 
 It needs Podman 4.2.0 or later: the image build passes `--pull=newer`, which `podman build` takes from that
 version on; an older Podman refuses it and every build fails.
+It needs pasta (the package `passt`) of a release after 9 April 2025: a built-in box always runs on pasta with
+`--map-guest-addr none` (invariant BM36), which older releases refuse. Then *Create Box* and *Set Up Again* fail
+with the reason "pasta too old" and the release it needs, and a start that waits for its box says the same in one
+sentence; the setup checklist does not check pasta.
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
   `paseo-agentbox-NAME`; the box is called `NAME` and matches a project by its last folder, as above. Every other
@@ -274,17 +278,20 @@ these lines while Paseo may start it: enabled and its program found (Paseo lists
 pi as enabled until told otherwise, installed or not; one it reports `unavailable` counts as off). Right after the
 daemon starts, Paseo still looks for its providers' programs: while a provider that would get the agent tools is still
 loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode the line "Paseo can wrap
-starts" is red too while a provider other than Claude and Codex counts as on ([Box mode: set up and back](#box-mode-set-up-and-back)).
+starts" is red too while a provider other than Claude and Codex counts as on ([Box mode: set up and back](#box-mode-set-up-and-back)). In box
+mode the line *Box mode* is red while its [network guard](#box-mode-the-network-guard) is off, or while its state
+cannot be read.
 
 A red line closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts; Podman and the image (missing and not buildable); Paseo's agent tools,
-whenever a provider is behind a wrap. Each start reads these lines anew (Podman and the
+whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
+off or its state cannot be read. Each start reads these lines anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy
 close starts only with *Block on failure* on, through that setting as before, and their line says so only where it
 refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
 up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
 lets starts go on without a session or without the CA. The admin group and the Git identity are yellow at most and
-close nothing; box mode closes nothing either.
+close nothing; box mode closes nothing otherwise.
 
 The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
 path or host name), for a bug report.
@@ -840,3 +847,43 @@ of the credential files `on` made, `off` says so too: delete the folder aside on
 each folder there in `~/.local/lib/paseo-box/handed` (yours, kept after `off`; it gives each folder its owner's
 rights first, in case the boxes' user closed one). Run again, it says box mode is not set up and changes nothing. The
 data roots and the box homes stay as they are.
+
+## Box mode: the network guard
+
+Rootless Podman's network, pasta, relays every connection of a box from the host's own network, as your user. A box
+therefore reaches each address of the host where something listens: the daemon on `0.0.0.0` or on a tailnet address,
+a preview port, sshd, also the address of an interface that is down (such as `docker0`). The guard closes that with an
+nftables rule on the host, which needs root once (invariant BM36; the rest of box mode needs no root):
+
+```bash
+sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>
+```
+
+`<you>` is the user box mode's setup ran as, who runs box mode's Podman. `on` writes the rule to
+`/etc/paseo-box/net-guard.nft` and the system unit `paseo-box-net-guard.service`, which loads it now and at every boot
+before any user's services start; a drop-in for `nftables.service` loads it again after each start and reload of
+`nftables.service`, whose own ruleset may flush every table. The rule drops every new
+connection a process of that user opens to an address of the host other than loopback (`fib daddr type local`, IPv4
+and IPv6). Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
+(as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
+back. Box mode's setup names the command at its end while the guard is off, and the line *Box mode* of the
+[setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user
+than the one whose namespace the daemon runs in. That closes the starts through Paseo's launch hooks; what Paseo starts
+without them (its model and command lists, version checks) still runs in the neutral box `none`, behind box mode's
+guard before Claude's and Codex's command, and without the network guard that box reaches the host's addresses too.
+
+**What it costs**: [Limits](limits.md#box-mode-what-the-network-guard-costs). In short, the rule matches your user's
+processes, so your own programs reach this host only over loopback, and boxes reach no service on this host's own LAN
+or tailnet address.
+
+Boxes made before Agentbox mapped no address to the host keep their old network until they are made anew. The guard
+covers their way to the host's other addresses, but not loopback: where Podman's pasta maps a box's gateway to the
+host's loopback (older Podman releases, or `--map-gw` in `containers.conf`), such a box still reaches a daemon on
+`127.0.0.1`. Delete those boxes on the *Boxes* tab; the next start makes them anew.
+
+It needs `nft` (the package `nftables`) and systemd. The daemon cannot read nftables rules (that takes
+`CAP_NET_ADMIN`) nor ask systemd over the system bus from its user namespace, so the checklist trusts the unit's
+runtime folder `/run/paseo-box-net-guard` (there exactly while the unit is active) and the uid in the rule's file:
+after `nft flush ruleset` by hand, or after `systemctl stop nftables` (which stops the guard too; a later start
+loads its rule again but does not start the guard's unit, so the line stays red), run
+`sudo systemctl restart paseo-box-net-guard.service`.

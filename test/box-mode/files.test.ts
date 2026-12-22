@@ -7,12 +7,12 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { BOX_HOME } from "../../server/podman-boxes";
 import { transcriptsSlug } from "../../server/built-in-boxes";
 import {
-  CLI_WRAPPER,
   daemonPids,
+  hostPaseo,
   listAsBox,
   sh,
   PASEO,
@@ -22,7 +22,6 @@ import {
   type Client,
 } from "./daemon";
 
-const ROOT = join(import.meta.dirname, "..", "..");
 const RACE_SAVES = 3000;
 /** The preview base the unit names (B91). */
 const PREVIEW_BASE = "https://box.example.com";
@@ -236,24 +235,8 @@ test("box mode: while the box swaps a folder and a link to outside, no save land
   assert.ok(written > 0, "no save was written at all");
 });
 
-/** Runs `paseo` as the host user through box-mode/paseo-cli.sh, as a user's terminal would. */
-function hostPaseo(args: string[]): { status: number | null; stdout: string; stderr: string } {
-  const r = spawnSync(CLI_WRAPPER, args, {
-    cwd: daemon?.base,
-    encoding: "utf8",
-    timeout: 60_000,
-    env: {
-      ...process.env,
-      PATH: `${join(ROOT, "node_modules", ".bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
-      PASEO_HOME: daemon?.home,
-    },
-  });
-  if (r.error) throw r.error;
-  return { status: r.status, stdout: r.stdout, stderr: r.stderr };
-}
-
 test("box mode: the host user's paseo ls --json reaches the daemon through the wrapper", () => {
-  const r = hostPaseo(["ls", "--json"]);
+  const r = hostPaseo(daemon!, ["ls", "--json"]);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(Array.isArray(JSON.parse(r.stdout)), r.stdout);
 });
@@ -261,7 +244,7 @@ test("box mode: the host user's paseo ls --json reaches the daemon through the w
 test("box mode: the host user's paseo gets an argument with a space and a $ unchanged, after the daemon's answer", () => {
   const id = "agent 1 costs $HOME and $(id)";
   // The CLI asks the daemon for this agent, and only after its answer names the id it was given.
-  const r = hostPaseo(["inspect", id, "--json"]);
+  const r = hostPaseo(daemon!, ["inspect", id, "--json"]);
   assert.notEqual(r.status, 0);
   // Paseo writes the error as JSON with --json; on stdout or stderr, whichever it chose.
   const answer = JSON.parse(r.stdout.trim() || r.stderr) as { error?: { code?: string; message?: string } };
