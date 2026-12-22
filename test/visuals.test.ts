@@ -17,6 +17,8 @@ import {
   mix,
   pillColors,
   quietTextColor,
+  segmentTrack,
+  selectionColors,
   stateWordColor,
   strongerColors,
   type ButtonKind,
@@ -442,6 +444,62 @@ test("T3: a button's fill keeps the theme's colour where its label already reads
   const { fill } = buttonColors("main", claude);
   assert.notEqual(fill, claude.accent);
   assert.ok(ratio("#ffffff", fill) >= 4.5 && ratio("#ffffff", mix(claude.accent, fill, 0.9)) < 4.5, fill);
+});
+
+test("F8: in every Paseo theme a chosen tile has Paseo's accent as its edge, standing out from the card at 3:1 or more, and its words read at 4.5:1 on its fill; in Midnight it is blue", () => {
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    for (const chosen of [true, false]) {
+      const { fill, edge, text, quiet } = selectionColors("tile", chosen, colors);
+      for (const [name, color] of [
+        ["text", text],
+        ["quiet", quiet],
+      ] as const) {
+        const contrast = ratio(color, opaque(fill, colors.surface0));
+        if (!(contrast >= 4.5)) low.push(`tile ${chosen} ${name} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
+      }
+      if (chosen) {
+        // The accent as it is where it stands out on the card; else moved toward the text colour, never another hue.
+        const card = opaque(colors.surface1, colors.surface0);
+        if (ratio(opaque(colors.accent, colors.surface0), card) >= 3) assert.equal(edge, colors.accent);
+        else {
+          const [a, e, f] = [colors.accent, edge, colors.foreground].map((c) => luminance(c, colors.surface0));
+          assert.ok(Math.min(a!, f!) <= e! && e! <= Math.max(a!, f!), `${colors.surface0}: ${edge}`);
+        }
+        const stands = ratio(opaque(edge, colors.surface0), opaque(colors.surface1, colors.surface0));
+        if (!(stands >= 3)) low.push(`tile edge on ${colors.surface0}: ${stands.toFixed(2)}:1`);
+      }
+    }
+  }
+  assert.deepEqual(low, []);
+  // Midnight (Paseo 0.21's dark blue theme): the chosen tile is blue, not the text colour.
+  const midnight = PASEO_THEMES_0_21[3]!;
+  const tile = selectionColors("tile", true, midnight);
+  assert.equal(tile.edge, "#3b6fcf");
+  assert.notEqual(tile.fill, midnight.foreground);
+});
+
+test("F8: in every Paseo theme a chosen segment is a light pill on the grey track, as Paseo's segmented control, its word at 4.5:1 and the others' on the track", () => {
+  const low: string[] = [];
+  for (const colors of PASEO_THEMES) {
+    const track = segmentTrack(colors);
+    const chosen = selectionColors("segment", true, colors);
+    const other = selectionColors("segment", false, colors);
+    // The pill is lighter than the track, light theme or dark, and never the text colour.
+    assert.ok(luminance(chosen.fill) > luminance(track), `${colors.surface0}: ${chosen.fill} on ${track}`);
+    assert.notEqual(chosen.fill, colors.foreground);
+    assert.equal(other.fill, "transparent");
+    for (const [name, color, under] of [
+      ["chosen", chosen.text, chosen.fill],
+      ["other", other.quiet, track],
+    ] as const) {
+      const contrast = ratio(color, under);
+      if (!(contrast >= 4.5)) low.push(`segment ${name} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(low, []);
+  // In a light theme the pill is the base surface, as Paseo's thumb.
+  assert.equal(selectionColors("segment", true, PASEO_LIGHT).fill, PASEO_LIGHT.surface0.toLowerCase());
 });
 
 test("a state dot: running in the success colour, not working in the danger colour, stopped muted", () => {
@@ -1070,11 +1128,11 @@ test("the strong tabs draw no card edge in the theme's border by hand, in any cl
   ]) {
     assert.ok(files.includes(file), file);
   }
-  // The one text field of the dialogs and the Connections sheet (`Field`) and the Connections search (`SearchField`), the
-  // List | Map switch, a service chip, the rows Learn More opens inside a settings card of Paseo's, and the hairline
+  // The one text field of the dialogs and the Connections sheet (`Field`) and the Connections search (`SearchField`), a
+  // service chip, the rows Learn More opens inside a settings card of Paseo's, and the hairline
   // between the lines of a More panel (L1).
   const kept: Record<string, number> = {
-    "client/connections-screen.tsx": 2,
+    "client/connections-screen.tsx": 1,
     "client/visuals.tsx": 2,
     "client/words.tsx": 2,
   };

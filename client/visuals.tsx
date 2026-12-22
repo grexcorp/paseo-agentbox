@@ -11,6 +11,8 @@ import {
   markColors,
   meterColor,
   pillColors,
+  segmentTrack,
+  selectionColors,
   stateWordColor,
   strongerColors,
   type ButtonKind,
@@ -216,6 +218,117 @@ export function OutsideLink({
       </Text>
       <Icon name="ExternalLink" size={scale.px(BUTTON.icon)} color={color} />
     </Pressable>
+  );
+}
+
+/**
+ * One of a few tiles of which one is chosen (a big number that chooses how a list is sorted), in the colours of a choice
+ * (`selectionColors`): chosen, Paseo's accent as its edge over a light tint of it; unchosen, a card with the tab's
+ * edge (`lines`), a step darker while pressed. `layout` places it (its share of the line), never its colours; `children`
+ * draws its content in the words' colours it is handed.
+ */
+export function SelectTile({
+  chosen,
+  lines,
+  accessibilityLabel,
+  layout,
+  onPress,
+  theme,
+  children,
+}: {
+  chosen: boolean;
+  /** The tab's card lines (L7): its unchosen edge. */
+  lines: CardLines;
+  accessibilityLabel: string;
+  layout: Pick<ViewStyle, "flexGrow" | "flexShrink" | "flexBasis" | "minWidth">;
+  onPress(): void;
+  theme: PluginTheme;
+  children(words: { text: string; quiet: string }): ReactNode;
+}) {
+  const colors = selectionColors("tile", chosen, theme.colors);
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected: chosen }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        ...layout,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        ...cardEdge(theme, lines),
+        ...(chosen ? { borderColor: colors.edge } : null),
+        backgroundColor: pressed && !chosen ? theme.colors.surface2 : colors.fill,
+      })}
+    >
+      {children({ text: colors.text, quiet: colors.quiet })}
+    </Pressable>
+  );
+}
+
+/**
+ * A row of a few segments of which one is chosen (List or Map), drawn as Paseo's segmented control: the chosen one a
+ * light pill on the grey track, its word in the text colour, the others quiet (`selectionColors`, `segmentTrack`).
+ */
+export function Segments<T extends string>({
+  options,
+  chosen,
+  label,
+  onChoose,
+  theme,
+}: {
+  options: readonly T[];
+  chosen: T;
+  label(option: T): string;
+  onChoose(option: T): void;
+  theme: PluginTheme;
+}) {
+  const scale = typeScale(theme.fontSize);
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={{
+        flexDirection: "row",
+        padding: 2,
+        gap: 2,
+        borderRadius: 9999,
+        backgroundColor: segmentTrack(theme.colors),
+      }}
+    >
+      {options.map((option) => {
+        const on = option === chosen;
+        const colors = selectionColors("segment", on, theme.colors);
+        return (
+          <Pressable
+            key={option}
+            accessibilityRole="tab"
+            accessibilityLabel={label(option)}
+            accessibilityState={{ selected: on }}
+            aria-selected={on}
+            onPress={() => onChoose(option)}
+            style={{
+              paddingHorizontal: 14,
+              paddingVertical: 4,
+              borderRadius: 9999,
+              borderWidth: 1,
+              borderColor: colors.edge,
+              backgroundColor: colors.fill,
+            }}
+          >
+            <Text
+              style={{
+                color: on ? colors.text : colors.quiet,
+                fontSize: scale.smallPlus,
+                lineHeight: scale.smallLine,
+                fontWeight: on ? "600" : "400",
+              }}
+            >
+              {label(option)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 

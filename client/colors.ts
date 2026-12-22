@@ -228,6 +228,61 @@ function filled(label: string, fill: string, colors: Colors): { text: string; fi
   return { text: label, fill: moved, border: moved };
 }
 
+/**
+ * The colours of a choice among a few (`SelectTile` and `Segments` in `client/visuals.tsx`), from the theme only, so
+ * no screen fills a choice by hand. A `tile` chosen takes Paseo's accent as its edge (`standingOut`) over a light tint
+ * of it, unchosen the card's; a `segment` is drawn as Paseo's segmented control: the chosen one a light pill (`thumb`) on the grey
+ * track, the base surface in a light theme, a step lighter than the track in a dark one (Paseo's own thumb colours are
+ * not handed to plugins). `text` and `quiet` read at `LABEL_FLOOR`:1 on the fill they stand on (`legible`). Pure, for
+ * the tests.
+ */
+export function selectionColors(
+  shape: "tile" | "segment",
+  chosen: boolean,
+  colors: Colors,
+): { fill: string; edge: string; text: string; quiet: string } {
+  const quiet = strongerColors(colors).quietText;
+  const on = (fill: string) => ({
+    text: legible(colors.foreground, fill, colors),
+    quiet: legible(quiet, fill, colors),
+  });
+  if (shape === "tile") {
+    if (!chosen) return { fill: colors.surface1, edge: strongerColors(colors).line, ...on(colors.surface1) };
+    const fill = mix(colors.surface1, colors.accent, darkTheme(colors) ? 0.18 : 0.1, ground(colors));
+    return { fill, edge: standingOut(colors.accent, colors), ...on(fill) };
+  }
+  const track = segmentTrack(colors);
+  if (!chosen) return { fill: "transparent", edge: "transparent", ...on(track) };
+  const thumb = darkTheme(colors) ? mix(track, colors.foreground, 0.12) : ground(colors);
+  return { fill: thumb, edge: darkTheme(colors) ? mix(track, colors.foreground, 0.2) : thumb, ...on(thumb) };
+}
+
+// The least contrast of a chosen tile's edge on a card (WCAG non-text contrast); test/visuals.test.ts checks it in
+// every built-in theme.
+const EDGE_FLOOR = 3;
+
+/**
+ * `color` as an edge on a card (`surface1`): as it is where it stands out at `EDGE_FLOOR`:1, else moved toward the
+ * theme's text colour, a hundredth at a time, only as far as it takes (a dark green accent on a dark card). A colour
+ * that cannot be read stays as it is.
+ */
+function standingOut(color: string, colors: Colors): string {
+  const [from, to, card] = [color, colors.foreground, colors.surface1].map((c) => solid(c, ground(colors)));
+  if (!from || !to || !card || contrast(from, card) >= EDGE_FLOOR) return color;
+  let step = 0;
+  let rgb = from;
+  while (step < 1 && contrast(rgb, card) < EDGE_FLOOR) {
+    step = Math.min(1, step + 0.01);
+    rgb = mixOf(from, to, step);
+  }
+  return hexOf(rgb);
+}
+
+/** The track a row of segments lies on (`Segments` in `client/visuals.tsx`): Paseo's segmented control's grey. */
+export function segmentTrack(colors: Colors): string {
+  return opaque(colors.surface2, ground(colors));
+}
+
 /** The dot before a box's state word: running, stopped or not working. */
 export function dotColor(dot: "on" | "off" | "bad", colors: Colors): string {
   if (dot === "on") return colors.statusSuccess;

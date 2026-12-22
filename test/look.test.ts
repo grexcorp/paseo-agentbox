@@ -786,7 +786,7 @@ test("L3: every card, tile, notice and the map card has the one radius of 8; a p
   for (const [name, file, edge] of [
     ["AttentionCard", "visuals.tsx", "cardEdge(theme, lines)"],
     ["Tile", "visuals.tsx", "cardEdge(theme, lines)"],
-    ["TileButton", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
+    ["SelectTile", "visuals.tsx", "cardEdge(theme, lines)"],
     ["MapPanel", "connections-screen.tsx", 'cardEdge(theme, "strong")'],
     ["MapCardView", "connections-screen.tsx", "openEdge(theme)"],
   ] as const) {
