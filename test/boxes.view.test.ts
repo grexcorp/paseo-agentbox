@@ -527,7 +527,7 @@ test("B19: a finished job's outcome as one sentence under its row; Details only 
     [
       [
         "danger",
-        "Couldn't create “research-notes”: the files and chats of a deleted box of this name, made for another project, are still kept and stay with that project. Rename this project's folder, or ask whoever set up this computer to delete that box with its files and chats.",
+        "Couldn't create “research-notes”: files and chats of an earlier box of this name are still kept, and they are not this project's, or that can't be told. They stay where they are. Rename this project's folder, or ask whoever set up this computer to remove that box's files and chats.",
         null,
       ],
     ],

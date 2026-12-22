@@ -140,8 +140,8 @@ export const OWN_BUILD_FAILED = "own build failed";
 export const OWN_RULES_INVALID = "agent rules not usable";
 
 /**
- * Built-in way: *Create Box* found the home and record a deleted box of this name kept for another project folder
- * (B29); nothing of it is handed to this project, and nothing is removed.
+ * Built-in way: *Create Box* found the home a deleted box of this name kept, and its record names another project
+ * folder or cannot be read (B29); nothing of it is handed to this project, and nothing is removed.
  */
 export const OTHER_PROJECTS_DATA = "another project's box data";
 
