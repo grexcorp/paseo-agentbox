@@ -888,4 +888,6 @@ host's loopback (older Podman releases, or `--map-gw` in `containers.conf`), suc
 It needs `nft` (the package `nftables`) and systemd. The daemon cannot read nftables rules (that takes
 `CAP_NET_ADMIN`) nor ask systemd over the system bus from its user namespace, so the checklist trusts the unit's
 runtime folder `/run/paseo-box-net-guard` (there exactly while the unit is active) and the uid in the rule's file:
-after `nft flush ruleset` by hand, run `sudo systemctl restart paseo-box-net-guard.service`.
+after `nft flush ruleset` by hand, or after `systemctl stop nftables` (which stops the guard too; a later start
+loads its rule again but does not start the guard's unit, so the line stays red), run
+`sudo systemctl restart paseo-box-net-guard.service`.

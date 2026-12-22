@@ -71,8 +71,8 @@ export type SetupUnitState = "running" | "failed" | null;
 
 /**
  * Box mode: on (`refused` when the plugin refuses it for its box homes' folder, `server/host-profile.ts`), with whether
- * its network guard runs (null when systemd did not say), or off with the kernel, what the setup lacks, and the state
- * of its unit.
+ * its network guard runs (null when its state could not be read), or off with the kernel, what the setup lacks, and the
+ * state of its unit.
  */
 export type BoxModeFacts =
   | { on: true; refused: boolean; netGuard: boolean | null }
@@ -216,7 +216,7 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
 
 /**
  * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
- * guard, or when systemd did not say whether it runs; a setup under way yellow; a kernel feature missing red, naming
+ * guard, or when its state could not be read; a setup under way yellow; a kernel feature missing red, naming
  * it; else yellow, naming the first value the setup lacks, or the last setup's failure, or that it can be set up here.
  * Never closes a start.
  */
