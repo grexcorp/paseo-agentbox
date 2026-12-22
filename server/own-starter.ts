@@ -2,7 +2,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { NO_BOX } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, boxNameOf } from "../shared/boxes";
-import { ACCOUNT_ENV, ACCOUNT_NAME } from "../shared/claude-settings";
+import { ACCOUNT_ENV, ACCOUNT_NAME, TOKEN_PLACEHOLDER } from "../shared/claude-settings";
 import {
   BOX_COMMAND_ENV,
   BOX_HOME,
@@ -126,9 +126,23 @@ export function neutralStartFiles(given: { home: string; node: string; podman: s
   ];
 }
 
+/** Where Claude Code sends its requests, and the token it sends there; in a box only as `withClaudeRoute` sets them. */
+const CLAUDE_URL_ENV = "ANTHROPIC_BASE_URL";
+const CLAUDE_TOKEN_ENV = "ANTHROPIC_AUTH_TOKEN";
+
+/**
+ * `env` with Claude's requests on the gateway route `route` and the placeholder as the token (invariant OS8), or
+ * without either for null; what `env` held of a way to Claude, a key included, is gone. Pure.
+ */
+export function withClaudeRoute(env: Readonly<Record<string, string>>, route: string | null): Record<string, string> {
+  const { [CLAUDE_URL_ENV]: _url, [CLAUDE_TOKEN_ENV]: _token, ANTHROPIC_API_KEY: _key, ...rest } = env;
+  return route === null ? rest : { ...rest, [CLAUDE_URL_ENV]: route, [CLAUDE_TOKEN_ENV]: TOKEN_PLACEHOLDER };
+}
+
 /**
  * The variables a start in a built-in box gets by name, when the request's environment has them: what `grant` sets
- * (server/env.ts), the account name for the gateway (checked), and Git's numbered entries up to `GIT_CONFIG_COUNT`.
+ * (server/env.ts), the account name for the gateway (checked) with
+ * its route and the placeholder token (`withClaudeRoute`), and Git's numbered entries up to `GIT_CONFIG_COUNT`.
  * Never one of the daemon's own (PATH, HOME, PASEO_HOME, …): the box has its own.
  */
 export const WRAP_ENV = Object.freeze([
@@ -144,6 +158,8 @@ export const WRAP_ENV = Object.freeze([
   "GIT_SSL_CAINFO",
   "GIT_CONFIG_COUNT",
   ACCOUNT_ENV,
+  CLAUDE_URL_ENV,
+  CLAUDE_TOKEN_ENV,
 ] as const);
 
 /** The variables a built-in start names whatever the request's environment holds (invariant OS6). */
@@ -155,7 +171,8 @@ const GIT_ENTRIES_MAX = 256;
 /**
  * The names a built-in start passes into the box, in a fixed order: those of `WRAP_ENV` that `env` holds, then
  * `WRAP_ENV_LATE` but the badge when `daemonEnv` holds one (the starter would find the daemon's where the part set
- * none), then Git's entries; null when the account name in `env` does not pass the account name rule (the open then
+ * none), then Git's entries. Claude's route and token only together, beside an account name and with the placeholder as
+ * the token (invariant OS8). Null when the account name in `env` does not pass the account name rule (the open then
  * fails). Pure.
  */
 export function wrapEnvNames(
@@ -165,7 +182,12 @@ export function wrapEnvNames(
   const account = env[ACCOUNT_ENV];
   if (account !== undefined && !ACCOUNT_NAME.test(account)) return null;
   const late = WRAP_ENV_LATE.filter((name) => name !== BADGE_VARIABLE || daemonEnv[name] === undefined);
-  const names: string[] = [...WRAP_ENV.filter((name) => env[name] !== undefined), ...late];
+  const routed =
+    account !== undefined && env[CLAUDE_URL_ENV] !== undefined && env[CLAUDE_TOKEN_ENV] === TOKEN_PLACEHOLDER;
+  const given = WRAP_ENV.filter(
+    (name) => env[name] !== undefined && (routed || (name !== CLAUDE_URL_ENV && name !== CLAUDE_TOKEN_ENV)),
+  );
+  const names: string[] = [...given, ...late];
   const count = Number(env.GIT_CONFIG_COUNT);
   if (Number.isInteger(count) && count > 0) {
     for (let i = 0; i < Math.min(count, GIT_ENTRIES_MAX); i++) {
@@ -282,6 +304,8 @@ ${LOCK_READER_SOURCE}
 ${NET_GUARD_READER_SOURCE}
 const BOX_USER = ${JSON.stringify(BOX_USER)};
 const PODMAN_ENV = ${JSON.stringify(BOX_COMMAND_ENV)};
+const CLAUDE_TOKEN_ENV = ${JSON.stringify(CLAUDE_TOKEN_ENV)};
+const TOKEN_PLACEHOLDER = ${JSON.stringify(TOKEN_PLACEHOLDER)};
 const BOX_MODE_ENV = ${JSON.stringify(BOX_MODE_PODMAN_ENV)};
 const SESSION_PID_PREFIX = ${JSON.stringify(SESSION_PID_PREFIX)};
 const SESSIONS_FOLDER = ${JSON.stringify(SESSIONS_FOLDER)};
@@ -365,6 +389,8 @@ for (const name of [...PODMAN_ENV, ...(options.containerHost ? BOX_MODE_ENV : []
 /** The session's: Podman's, and the named variables, which \`--env=NAME\` takes from it into the box. */
 const sessionEnv = { ...podmanEnv };
 for (const name of options.env) if (process.env[name] !== undefined) sessionEnv[name] = process.env[name];
+// Another plugin may change the variables after the wrap is made: no Claude token but the placeholder goes in.
+if (sessionEnv[CLAUDE_TOKEN_ENV] !== TOKEN_PLACEHOLDER) delete sessionEnv[CLAUDE_TOKEN_ENV];
 // A named TZ the daemon does not set: the host's zone, as Node reads it from /etc/localtime.
 if (options.env.includes("TZ") && sessionEnv.TZ === undefined) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

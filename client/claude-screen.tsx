@@ -203,7 +203,7 @@ function Intro({ theme }: { theme: PluginTheme }) {
             title="Which account an agent gets"
             lines={[
               "When an agent opens, it gets its project's account if the project has one, otherwise the active account.",
-              `The plugin hands the account's name to the agent's start as ${ACCOUNT_ENV}; your launcher maps it to the account's way through the gateway.`,
+              `The plugin hands the account's name to the agent's start as ${ACCOUNT_ENV}; your launcher maps it to the account's way through the gateway. In the plugin's own boxes no launcher is needed.`,
               "A running agent keeps its account. A new choice applies when the agent is opened again.",
             ]}
             theme={theme}

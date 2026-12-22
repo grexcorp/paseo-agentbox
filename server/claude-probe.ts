@@ -1,4 +1,5 @@
 import { PROBE_MODEL, type CheckAnswer } from "../shared/claude-model";
+import { TOKEN_PLACEHOLDER } from "../shared/claude-settings";
 import { anySignal, timeoutSignal } from "./lifetime";
 
 export { PROBE_MODEL };
@@ -41,7 +42,7 @@ export async function probe(
         "content-type": "application/json",
         "anthropic-version": "2023-06-01",
         "anthropic-beta": "oauth-2025-04-20",
-        authorization: "Bearer placeholder",
+        authorization: `Bearer ${TOKEN_PLACEHOLDER}`,
       },
       body: JSON.stringify({
         model,

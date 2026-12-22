@@ -673,6 +673,33 @@ test("OS6: the variables passed by name: the plugin's list only, present ones on
     assert.ok(!(WRAP_ENV as readonly string[]).includes(own), own);
 });
 
+test("OS8: Claude's route and token are named only together, with an account and the placeholder, never another token", () => {
+  const route = { ANTHROPIC_BASE_URL: "https://gateway.example/account/work", ANTHROPIC_AUTH_TOKEN: "placeholder" };
+  const claude = (env: Record<string, string>) =>
+    wrapEnvNames(env, {})!.filter((name) => name.startsWith("ANTHROPIC_"));
+  assert.deepEqual(claude({ [ACCOUNT_ENV]: "work", ...route }), ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]);
+  assert.deepEqual(claude(route), [], "no account");
+  assert.deepEqual(claude({ [ACCOUNT_ENV]: "work", ...route, ANTHROPIC_AUTH_TOKEN: SECRET }), []);
+  assert.deepEqual(claude({ [ACCOUNT_ENV]: "work", ANTHROPIC_BASE_URL: route.ANTHROPIC_BASE_URL }), []);
+  assert.deepEqual(claude({ [ACCOUNT_ENV]: "work", ANTHROPIC_AUTH_TOKEN: "placeholder" }), []);
+  assert.deepEqual(claude({ [ACCOUNT_ENV]: "work", ANTHROPIC_API_KEY: "placeholder" }), []);
+});
+
+test("OS8: the starter passes a named Claude token only when its value is the placeholder", () => {
+  const b = box();
+  const marker = join(b.dir, "claude-token");
+  const script = `printf '%s' "\${ANTHROPIC_AUTH_TOKEN-none}" > '${marker}'`;
+  for (const [value, passed] of [
+    [SECRET, "none"],
+    ["placeholder", "placeholder"],
+  ] as const) {
+    b.env.ANTHROPIC_AUTH_TOKEN = value;
+    const out = run(b, argv(b, ["sh", "-c", script], { env: ["ANTHROPIC_AUTH_TOKEN"] }));
+    assert.equal(out.status, 0, out.stderr);
+    assert.equal(readFileSync(marker, "utf8"), passed);
+  }
+});
+
 test("OS6: TZ is named in every wrap, and the Switchboard badge too unless the daemon's environment holds one: their values come later", () => {
   const envs: Array<Record<string, string>> = [
     {},
