@@ -189,9 +189,10 @@ export class Launches {
    * The gate of the setup checklist within the start's budget (`limit`), then the wrap of the start in built-in mode, as
    * a function of the start's final variables, or undefined outside it. Built-in mode is read once and at once, and only
    * the own starter's preparation held to the hook's own bound (`deadline`); the session then ends by the same bound, so
-   * the wrap and the session together stay within it. A check that cannot run, or a preparation that does not end within
-   * the bound, refuses the start (`BUILT_IN_REFUSED.failed`); the preparation throws the own starter's sentences. `request.wrap` is the wrap an
-   * earlier plugin set: in built-in mode such a start is refused (`WRAP_CONFLICT`), noted under the project.
+   * the wrap and the session together stay within it. A preparation that does not end within the bound refuses the start
+   * with the bound's sentence (`the check did not end in time`); one that fails otherwise with the own starter's
+   * sentences (`BUILT_IN_REFUSED`). `request.wrap` is the wrap an earlier plugin set: in built-in mode such a start is
+   * refused (`WRAP_CONFLICT`), noted under the project.
    */
   private async wrapOf(
     hook: LaunchHook,
@@ -207,14 +208,7 @@ export class Launches {
         reject: () => new VaultUnavailableError(logLine`the check did not end in time`),
       });
     // Built-in mode, read at once: outside it a start awaits nothing more, whatever is left of its bound.
-    let builtIn: boolean;
-    try {
-      builtIn = podmanOnPathNow(daemonEnv.PATH);
-    } catch {
-      log(logLine`${outside(hook)}: nothing starts in a built-in box: the check could not run`);
-      throw new RpcError(BUILT_IN_REFUSED.failed);
-    }
-    if (!builtIn) return undefined;
+    if (!podmanOnPathNow(daemonEnv.PATH)) return undefined;
     if (request.wrap !== undefined) {
       log(logLine`${outside(hook)}: another plugin set a wrap, nothing starts`);
       if (request.workspaceId) await this.recordConflict(paseo, request.workspaceId, deadline);

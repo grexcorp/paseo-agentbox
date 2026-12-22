@@ -198,7 +198,7 @@ test("LW2: the setup checklist refuses every start while a provider behind the w
   assert.equal(out?.wrap?.[1], join(data, "own-starter.mjs"), "the provider's own switch is enough");
 });
 
-test("LW2: a check that does not end within the hook's bound refuses the start", async () => {
+test("LW2: a preparation that does not end within the hook's bound refuses the start", async () => {
   // The start module alone: the setup checklist lets the start through, built-in mode is read at once, and the hook's
   // bound has already passed when the own starter's preparation is waited for. Its sentence goes to Paseo as it is.
   const logs: string[] = [];
