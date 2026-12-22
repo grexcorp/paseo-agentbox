@@ -16,7 +16,15 @@ import {
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
 import type { BoxCommand, RunFailure } from "./box-command";
-import { aloneOnBox, endCreating, markCreating } from "./box-lock";
+import {
+  aloneOnBox,
+  CREATE_IMAGE_FAILED,
+  CREATE_MISSING,
+  CREATE_PASTA_TOO_OLD,
+  endCreating,
+  markCreating,
+  type MissingMark,
+} from "./box-lock";
 import type { BoxOutcome, BuiltInBoxes, ProjectFolder } from "./built-in-boxes";
 import { logLine, outside, type LogText } from "./log-text";
 import { wallMs } from "./time";
@@ -179,11 +187,7 @@ export class BoxActions {
         ? marked.then(async (unmarked) => {
             if (unmarked !== null) return unmarked;
             const result = await act();
-            await endCreating(
-              stateFolder(plan.name),
-              result.kind === "done",
-              result.kind === "failed" && result.failure === "pastaTooOld",
-            );
+            await endCreating(stateFolder(plan.name), result.kind === "done", missingMark(result));
             return result;
           })
         : act();
@@ -271,6 +275,13 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   tooMuchOutput: "too much output",
   stopped: STOPPED_WITH_PLUGIN,
 };
+
+/** The mark a creation that ended as `result`, not done, leaves for its starters: why, where they have a sentence. */
+function missingMark(result: BoxOutcome): MissingMark {
+  if (result.kind !== "failed") return CREATE_MISSING;
+  if (result.build === true) return CREATE_IMAGE_FAILED;
+  return result.failure === "pastaTooOld" ? CREATE_PASTA_TOO_OLD : CREATE_MISSING;
+}
 
 /**
  * How an action ended, as a job state, a fixed reason and a detail for the log: a failure's reason, or a refused step

@@ -22,7 +22,7 @@ import {
   sameAttachments,
   type AttachmentIds,
 } from "./attachment-folders";
-import { boxRuns, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
+import { boxRuns, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, markMissing, SESSIONS_FOLDER } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
 import type { BoxImage } from "./box-image";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
@@ -212,13 +212,13 @@ type HistoryMissing = "too long" | "taken" | "another box's";
 /**
  * How a box action ended (`server/box-actions.ts`): done, refused because a session holds the box (`inUse`), refused
  * otherwise (the step of Podman that ended with another exit code, and that code), or failed with a fixed kind and a
- * reason for the log.
+ * reason for the log (`build`: its image build failed, whatever the kind).
  */
 export type BoxOutcome =
   | { kind: "done" }
   | { kind: "inUse" }
   | { kind: "refused"; step: PodmanStep; code: number }
-  | { kind: "failed"; failure: RunFailure; reason: LogText };
+  | { kind: "failed"; failure: RunFailure; reason: LogText; build?: true };
 /** A failed action's outcome. */
 export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
 
@@ -858,7 +858,7 @@ export class BuiltInBoxes {
     if (run !== null) {
       // The old box went before the run: pasta too old for the new one leaves it missing, and its starts say why.
       if (run.kind === "failed" && run.failure === "pastaTooOld")
-        await markMissing(boxStateFolder(this.options.data, name), true);
+        await markMissing(boxStateFolder(this.options.data, name), CREATE_PASTA_TOO_OLD);
       return run;
     }
     await this.pruneRules(name, rules.copy, left);
@@ -1016,6 +1016,7 @@ export class BuiltInBoxes {
       kind: "failed",
       failure: BUILD_FAILURES[built.failure],
       reason: logLine`image build: ${outside(built.failure)}`,
+      build: true,
     };
   }
 

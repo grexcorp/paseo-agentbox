@@ -95,6 +95,7 @@ function world() {
       cwd: workdir,
       workdir,
       projects: list,
+      forFile: false,
     });
     await boxes.settled();
     return prepared;

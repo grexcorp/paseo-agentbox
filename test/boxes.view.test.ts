@@ -2387,16 +2387,13 @@ test("the setup checklist: the image line has the build button while the image i
   assert.equal(row("imageReady", "green", built)?.sentence, SETUP_SENTENCES.imageReady);
   assert.deepEqual(row("imageReady", "green", built, true)?.build, { label: I.buildingButton, disabled: true });
   assert.equal(row("imageReady", "green", built, true)?.sentence, `${SETUP_SENTENCES.imageReady} ${I.building}`);
-  const failed = {
-    state: "failed" as const,
-    reason: IMAGE_JOB_FAILURES[0]!,
-    startedAt: iso(CHECKED),
-    endedAt: iso(CHECKED),
-  };
-  assert.equal(
-    row("imageMissing", "yellow", listed({ present: false, own: false, job: failed }))?.sentence,
-    `${SETUP_SENTENCES.imageMissing} ${I.failed[IMAGE_JOB_FAILURES[0]!]}`,
-  );
+  // B150: whatever failed the build, the line says so with its reason and has the button that builds it.
+  for (const reason of IMAGE_JOB_FAILURES) {
+    const job = { state: "failed" as const, reason, startedAt: iso(CHECKED), endedAt: iso(CHECKED) };
+    const failed = row("imageMissing", "yellow", listed({ present: false, own: false, job }));
+    assert.equal(failed?.sentence, `${SETUP_SENTENCES.imageMissing} ${I.failed[reason]}`);
+    assert.deepEqual(failed?.build, { label: I.build, disabled: false });
+  }
   assert.equal(row("imageNotBuildable", "red", built)?.build, null);
   const others = setupView(setupRead([setupLine("podman", "red", "podmanMissing", true)]), LISTED, true);
   assert.equal(others.rows[0]?.build, null, "a build under way gives no other line a button");

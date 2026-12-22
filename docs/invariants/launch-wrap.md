@@ -72,10 +72,15 @@ project, or for `none` without a project folder; the hook returns the wrap once 
 the own starter waits for the job (invariant OS7), and logs `<hook>: the box <box> is being created, the start waits for
 it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
 start.
+Only the neutral box is held back (B150): while the last image build failed and the image is not there, no start without
+a project and no upkeep tick creates `none`, so none of them builds again. Such a start throws the sentence that says the
+build failed and where to build the image (`BUILT_IN_REFUSED.imageFailed`), and the box's creation mark says it for the
+starters of the neutral start file (OS7). The image line's button, a project's box or a new start of the plugin builds
+again; once the image is there, the next start or tick creates `none`.
 In box mode the plugin at its start prepares such a start without a project (creating `none` when it is missing) and
 writes its wrap as the neutral start file (`NEUTRAL_START_FILE`, mode 0600), which box mode's guard runs for every
 start without a hook (invariant BM12); it does so again at each upkeep tick while `none` is missing (no record, or its
-creation marked missing) or the last write failed. Outside box mode it does neither.
+creation marked missing) and not held back, or the last write failed. Outside box mode it does neither.
 A start in a worktree runs in the box only in the worktrees folder its box mounts (the record's `worktrees`, B29;
 while the box is missing or being created, the one its creation mounts, made by the start then; none when it cannot
 be made), in it or a folder below it.
@@ -110,7 +115,10 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   starter line", "LW3: in built-in mode Git's
   entries are numbered from 0, as the box does not have the daemon's own", "LW3: in built-in mode the setup tab shows the Podman, image and Git lines, only reads
   Podman, and its report names no path or host", "LW3: in built-in mode the setup tab reads Podman and the image anew
-  at each read, so a build that ended shows at once", "LW3: in box mode the plugin at its start writes the neutral start
+  at each read, so a build that ended shows at once", "LW3 B150: in box mode a failed
+  image build is not tried again by the upkeep ticks; the neutral start file says why, and once the image is built from
+  the tab the next tick creates the neutral box", "LW3 B150: after a failed image build a start without a project is refused, saying so and what to do, and builds nothing; a project's start builds again",
+  "LW3: in box mode the plugin at its start writes the neutral start
   file with the neutral box's wrap and creates that box, again at an upkeep tick while it is missing; outside box mode
   neither" (`test/launch-wrap.test.ts`)
 - "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
@@ -284,7 +292,8 @@ An account name the account name rule refuses fails the open.
 While the box is being created (`<state>/creating` names a live process by pid and start time, invariant B33), the own
 starter holds the box shared, says once on its error output that the box is being created
 (`OWN_STARTER_SENTENCES.creating`), runs no Podman and waits; once the mark is gone it goes in as usual. A mark of
-`missing` (the creation failed), of a process that is gone, of a pid another process has now, one without a start time,
+`missing` (the creation failed; `missing: image build failed` and `missing: pasta too old` each with a sentence that
+says so and what to do), of a process that is gone, of a pid another process has now, one without a start time,
 or one it cannot read, refuses the start with one sentence and runs nothing in the box; the plugin reads each such mark
 as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit, its image build included, and one minute), from its own start
 and from the mark's: past it the start is refused. A signal or a lost parent while it waits ends it without a session.
@@ -293,7 +302,8 @@ and from the mark's: past it the start is refused. A signal or a lost parent whi
 
 - "OS7: while the box is being created, two starters each say so once, wait for the job and run nothing; once it ends
   done both go in", "OS7: a creation that fails while starters wait refuses both: the one sentence, nothing run in the
-  box", "OS7: a creation that failed before, or whose job is gone or its pid used
+  box", "B150: a creation whose image build failed refuses the start with the sentence that says so and where to build
+  it", "OS7: a creation that failed before, or whose job is gone or its pid used
   again, refuses the start at once; the plugin reads each such mark as missing", "OS7: the wait has a
   fixed limit: a job that runs past it refuses the start", "OS7: a starter that waits for the box and loses its parent,
   or gets a signal, ends without a session" (`test/own-starter.test.ts`)

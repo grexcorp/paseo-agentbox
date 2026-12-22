@@ -137,7 +137,10 @@ holds one) by name only, and ends the session in the box when Paseo ends it. The
 does (the box image too, when it is not built yet), and waits for it (a few minutes, up to the build's limit and a
 creation's when it builds the image); a terminal shows that the box is being created. A start without
 a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
-working folder is the box's home. A start from a folder outside the project's folder starts nothing and says why in
+working folder is the box's home. In box mode the plugin creates `none` at its start, so it may build the image then.
+When an image build failed, neither the plugin on its own nor a start without a project builds again: such a start is
+refused with a sentence that says so. Press *Build Image…* in the setup list of the *Boxes* tab, which says why the
+build failed; creating a project's box or a restart of the plugin builds again too. A start from a folder outside the project's folder starts nothing and says why in
 one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
 Without Podman on the daemon's `PATH`, with a Podman that runs as root or one older than 4.2.0, the
 [setup checklist](#setup-checklist) closes every start (invariants LW2, LW3, OS1 to OS7, B33). With it, the *Boxes* tab

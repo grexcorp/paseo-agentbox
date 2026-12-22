@@ -1,9 +1,9 @@
-import type { BoxActionAnswer } from "../shared/box-actions";
+import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import type { BoxesResult } from "../shared/rpc";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxImage } from "./box-image";
-import { creationMark } from "./box-lock";
+import { CREATE_IMAGE_FAILED, creationMark, markMissing } from "./box-lock";
 import { BoxSource } from "./box-source";
 import { boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
 import type { DataFolder } from "./data-dir";
@@ -26,7 +26,14 @@ import { checkProgram } from "./program-check";
 
 export { BOX_COMMAND_ENV, boxCommandEnv, type BoxCommand, type RunLimits } from "./box-command";
 export { BUILT_IN_NEW_TIMEOUT_MS } from "./box-actions";
-export { CREATE_MISSING, CREATE_PASTA_TOO_OLD, CREATING_FILE, JOB_FILE, SESSIONS_FOLDER } from "./box-lock";
+export {
+  CREATE_IMAGE_FAILED,
+  CREATE_MISSING,
+  CREATE_PASTA_TOO_OLD,
+  CREATING_FILE,
+  JOB_FILE,
+  SESSIONS_FOLDER,
+} from "./box-lock";
 export { boxStateFolder, transcriptsInBox, type ProjectFolder } from "./built-in-boxes";
 export type { BoxImage } from "./box-image";
 export { BOX_HOME, BOX_USER, containerName, mountable, PODMAN, podmanOnPath, podmanOnPathNow } from "./podman-boxes";
@@ -52,7 +59,8 @@ export type StartPrepared =
   { ok: true; podman: string; inWorktree: boolean } | { ok: false; refusal: StartRefusal; why: LogText };
 
 /** Why a start in a box cannot go on: the program check refused Podman (`programRefused`), or as the own starter says. */
-export type StartRefusal = "outside" | "programRefused" | "otherBox" | "sharedHistory" | "busy" | "notCreated";
+export type StartRefusal =
+  "outside" | "programRefused" | "otherBox" | "sharedHistory" | "busy" | "notCreated" | "imageFailed";
 
 /** One start in a box, as `Boxes.prepareStart` checks it. */
 export interface StartInBox {
@@ -68,6 +76,11 @@ export interface StartInBox {
   workdir: string;
   /** Paseo's projects, for a creation. */
   projects: () => Promise<readonly ProjectFolder[]>;
+  /**
+   * The start prepared for the neutral start file, not one that comes now: it is never refused for a failed image
+   * build (`neutralHeld`), as its starter says that when it runs.
+   */
+  forFile: boolean;
 }
 
 /** The built-in boxes: one object, made once by the plugin. */
@@ -146,12 +159,24 @@ export class Boxes {
   }
 
   /**
+   * Whether the missing neutral box is not to be created now (B150): the last image build failed and the image is not
+   * there. Only the image line's button, a project's box or a new start of the plugin builds again then, never a start
+   * without a project or an upkeep tick. Its creation mark then says so for the starters of the neutral start file.
+   */
+  async neutralHeld(): Promise<boolean> {
+    if (this.image.job()?.state !== "failed" || (await this.image.read())?.present === true) return false;
+    const state = boxStateFolder(this.options.data, NO_BOX);
+    if ((await creationMark(state)) !== "running") await markMissing(state, CREATE_IMAGE_FAILED);
+    return true;
+  }
+
+  /**
    * Everything of a start in a box the boxes check, in this order: the box is this project's (`BuiltInBoxes.ofProject`,
    * the comparison *Create Box* makes too), a working folder outside the project folder lies in the worktrees folder the
    * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
    * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
    * check, a missing box gets the creation job of *Create
-   * Box* (joined when under way; resolves once its mark is written), a worktree's transcripts are linked, and in box
+   * Box* (joined when under way; resolves once its mark is written; the neutral box none while `neutralHeld`), a worktree's transcripts are linked, and in box
    * mode Paseo's attachment folders are as the box mounts them. `hook`
    * names the start in the log.
    */
@@ -197,7 +222,14 @@ export class Boxes {
             ? logLine`${outside(podman.path)} ${outside(podman.reason)}`
             : logLine`podman cannot start (${outside(podman.code)})`,
       };
-    if (missing) {
+    const held = missing && box === NO_BOX && mark !== "running" && (await this.neutralHeld());
+    if (held && !start.forFile)
+      return {
+        ok: false,
+        refusal: "imageFailed",
+        why: logLine`the box ${outside(box)} is not created: the last image build failed`,
+      };
+    if (missing && !held) {
       const made = await this.actions.ensure(box, start.projectId, start.projects);
       if (!made.ok)
         return {

@@ -34,6 +34,13 @@ export const CREATE_MISSING = "missing";
  * start with the sentence naming pasta and its least release.
  */
 export const CREATE_PASTA_TOO_OLD = "missing: pasta too old";
+/**
+ * A creation whose image build failed (B150): as `CREATE_MISSING` for the plugin, but the own starter refuses the start
+ * with the sentence that says so and where to build the image.
+ */
+export const CREATE_IMAGE_FAILED = "missing: image build failed";
+/** The marks of a box that is missing, each with its own sentence of the own starter. */
+export type MissingMark = typeof CREATE_MISSING | typeof CREATE_PASTA_TOO_OLD | typeof CREATE_IMAGE_FAILED;
 
 /** This daemon as a lock file names it; throws when its start time cannot be read. */
 function ownHolder(): string {
@@ -120,11 +127,11 @@ export async function markCreating(state: string): Promise<BoxOutcome | null> {
 
 /**
  * Ends the creation mark of the box whose state folder is `state` at the end of its job: gone when the box was made
- * (`made`); else `CREATE_MISSING`, so the starters waiting refuse and the next start creates it again, but only while
+ * (`made`); else `missing` (`CREATE_MISSING`, or a mark that says why), so the starters waiting refuse and the next start creates it again, but only while
  * the mark is still there: a creation that ran its box (`boxRuns`) and failed after that leaves the box to start.
  * Never throws.
  */
-export async function endCreating(state: string, made: boolean, pastaTooOld = false): Promise<void> {
+export async function endCreating(state: string, made: boolean, missing: MissingMark = CREATE_MISSING): Promise<void> {
   const file = join(state, CREATING_FILE);
   if (made) return boxRuns(state);
   try {
@@ -132,7 +139,7 @@ export async function endCreating(state: string, made: boolean, pastaTooOld = fa
   } catch {
     return;
   }
-  await writeFile(file, pastaTooOld ? CREATE_PASTA_TOO_OLD : CREATE_MISSING, { mode: 0o600 }).catch(() => undefined);
+  await writeFile(file, missing, { mode: 0o600 }).catch(() => undefined);
 }
 
 /** The box whose state folder is `state` runs (made or set up again): its creation mark goes. Never throws. */
@@ -142,11 +149,16 @@ export async function boxRuns(state: string): Promise<void> {
 
 /**
  * The box whose state folder is `state` is gone (deleted without its data, or its *Set Up Again* removed it and pasta
- * refused the new one as too old, `pastaTooOld`): the next start creates it again, and the own starter says why.
+ * refused the new one as too old, or a neutral box not created while the image build failed): the next start creates it
+ * again, and the own starter says why (`mark`). Never throws.
  */
-export async function markMissing(state: string, pastaTooOld = false): Promise<void> {
-  const mark = pastaTooOld ? CREATE_PASTA_TOO_OLD : CREATE_MISSING;
-  await writeFile(join(state, CREATING_FILE), mark, { mode: 0o600 }).catch(() => undefined);
+export async function markMissing(state: string, mark: MissingMark = CREATE_MISSING): Promise<void> {
+  try {
+    await mkdir(state, { recursive: true, mode: 0o700 });
+    await writeFile(join(state, CREATING_FILE), mark, { mode: 0o600 });
+  } catch {
+    // Without the mark the starter finds no box to start and says so.
+  }
 }
 
 /**
