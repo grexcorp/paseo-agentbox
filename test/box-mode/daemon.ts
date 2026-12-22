@@ -82,7 +82,7 @@ export interface BoxDaemon {
   home: string;
   /** The Podman socket the starter was given. */
   socket: string;
-  /** The port of the daemon's `daemon.listen`. */
+  /** The port of the daemon's `daemon.listen`, or with `Setup.listenOnSocket` of the relay to it. */
   port: number;
   /** The box's container name. */
   box: string;
@@ -174,6 +174,23 @@ exec '${podman}' unshare unshare --mount --propagation private /bin/sh -c \
     { mode: 0o755 },
   );
   return folder;
+}
+
+/**
+ * Relays 127.0.0.1:`port` to the daemon's Unix socket `path`, which only the box's uid may use: run as root of the
+ * user's namespace. A connection ends at once while the daemon does not listen yet. Ends with its stdin.
+ */
+function socketRelay(port: number, path: string): ChildProcess {
+  const code = `const net = require("node:net");
+    process.stdin.on("end", () => process.exit(0)).resume();
+    net.createServer((client) => {
+      const daemon = net.connect(process.argv[2]);
+      for (const [from, to] of [[client, daemon], [daemon, client]])
+        from.on("error", () => to.destroy()).on("close", () => to.destroy()).pipe(to);
+    }).listen(Number(process.argv[1]), "127.0.0.1");`;
+  return spawn("podman", ["unshare", process.execPath, "-e", code, String(port), path], {
+    stdio: ["pipe", "ignore", "inherit"],
+  });
 }
 
 /** Runs `paseo` as the host user through box-mode/paseo-cli.sh against `daemon`, as a user's terminal would. */
@@ -327,6 +344,11 @@ export interface Setup {
   listenHost?: string;
   /** The daemon and `hostPaseo` run where the box's uid has no entry in /etc/passwd (`podmanWithoutPasswdEntry`). */
   noPasswdEntry?: boolean;
+  /**
+   * The daemon listens on a Unix socket in PASEO_HOME instead of TCP, so Paseo's CLI connects over a socket, as it
+   * always does to a local daemon of Paseo 0.22.4 and later. The test's own client gets there through `socketRelay`.
+   */
+  listenOnSocket?: boolean;
   /** A PASEO_HOME too long for the terminal worker's socket, as `~/.paseo` of a longer user name is on a real host. */
   longHome?: boolean;
 }
@@ -389,13 +411,15 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const socket = moved?.socket ?? join(base, "podman.sock");
   const layout: Layout = { base, projects, project, worktrees, outside, boxHomes, home, socket };
   const port = 20_000 + Math.floor(Math.random() * 20_000);
+  const daemonSocket = setup.listenOnSocket ? join(home, "d.sock") : undefined;
+  const listen = daemonSocket === undefined ? `${setup.listenHost ?? "127.0.0.1"}:${port}` : `unix://${daemonSocket}`;
   const more = (typeof setup.config === "function" ? setup.config(layout) : setup.config) ?? {};
   const agents = (more.agents ?? {}) as { providers?: Record<string, unknown> };
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
       version: 1,
-      daemon: { listen: `${setup.listenHost ?? "127.0.0.1"}:${port}`, relay: { enabled: false } },
+      daemon: { listen, relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
       worktrees: { root: worktrees },
       ...more,
@@ -468,8 +492,10 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   let output = "";
   let daemon: ChildProcess | undefined;
   let client: Client | undefined;
+  let relay: ChildProcess | undefined;
   const stop = async () => {
     await client?.close().catch(() => {});
+    relay?.stdin?.end();
     daemon?.kill("SIGTERM");
     service?.kill("SIGTERM");
     spawnSync("podman", ["rm", "-f", "-t", "0", box]);
@@ -511,6 +537,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     );
     daemon.stdout?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     daemon.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    if (daemonSocket !== undefined) relay = socketRelay(port, daemonSocket);
     client = await connect(port, daemon, () => output);
   } catch (error) {
     await stop();

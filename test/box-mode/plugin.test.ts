@@ -2,7 +2,8 @@
 // of the stand-in wrap of test/box-mode/boxwrap.ts: the Infisical connection works against the fake Infisical
 // (test/mock-infisical.ts) with credential files in PASEO_HOME, and the Switchboard part reads Paseo's schedules through
 // Paseo's CLI. The box's uid has no entry in /etc/passwd here, as on a host without a user of that number: what runs as
-// that uid without HOME and asks Node for the home folder fails (B159). Starts in the project's box through the plugin's own starter: test/box-mode/own-starter.test.ts. Not
+// that uid without HOME and asks Node for the home folder fails, as Paseo's CLI does for a daemon on a Unix socket, so
+// the daemon listens on one (B159). Starts in the project's box through the plugin's own starter: test/box-mode/own-starter.test.ts. Not
 // part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -55,6 +56,7 @@ before(async () => {
   sh("chmod", ["-R", "a+rX,go-w", plugin]);
   daemon = await startBoxDaemon(NAME, {
     noPasswdEntry: true,
+    listenOnSocket: true,
     config: () => ({
       pluginsEnabled: true,
       plugins: { agentbox: { source: "directory", path: plugin } },
