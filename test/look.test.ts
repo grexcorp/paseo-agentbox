@@ -1267,66 +1267,29 @@ test("L5: on a phone a More line, a tile, the Claude account head and a line of 
     [["{phone ? null : actions}", "<View>", "{phone ? actions : null}", "<LearnMore>"]],
   );
   assert.deepEqual(jsxIn(setup, "SettingsRow"), [], "Paseo's row puts its children at the right half on a phone");
-  // A More line, stacked: its label, its value, then its pill at the left and the action at the right of one row.
-  const facts = functionIn("client/visuals.tsx", "Facts");
-  const stacked = nodesIn(facts).find(
-    (n): n is ts.IfStatement => ts.isIfStatement(n) && printed(n.expression) === "stacked",
+  const facts = component("Facts", "visuals.tsx");
+  const stacked = facts.slice(facts.indexOf("if (stacked)"), facts.search(/\n {8}return \(/));
+  assert.match(
+    stacked,
+    /<Text style=\{label\}>\{fact\.label\}<\/Text>\s*\{value\}\s*\{fact\.pill !== undefined \|\| fact\.action !== undefined \? \(\s*<View style=\{\{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 \}\}>\s*\{fact\.pill\}\s*<View style=\{\{ marginLeft: "auto" \}\}>\{fact\.action\}<\/View>/,
   );
-  assert.ok(stacked, "Facts: if (stacked)");
-  const factViews = jsxIn(stacked.thenStatement, "View");
-  assert.deepEqual(
-    factViews.filter((v) => v.children[1] === "{value}").map((v) => v.children.slice(0, 2)),
-    [["<Text>", "{value}"]],
+  const tile = component("Tile", "visuals.tsx");
+  assert.match(tile, /const phone = usePhone\(\);/);
+  // Under the line, at the left, on a phone; at the right end only wide.
+  assert.match(
+    tile,
+    /\{line\}\s*<\/Text>\s*\{phone && pillShown !== null \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
   );
-  assert.deepEqual(
-    factViews
-      .filter((v) => v.children.includes("{fact.pill}"))
-      .map((v) => [v.children, v.elements.map((e) => [e.attributes.get("style"), e.children])]),
-    [[["{fact.pill}", "<View>"], [['{ marginLeft: "auto" }', ["{fact.action}"]]]]],
-  );
-  // A tile: under the line, at the left, on a phone; at the right end only wide.
-  const tile = functionIn("client/visuals.tsx", "Tile");
-  assert.deepEqual(initializers(tile, "phone").map(printed), ["usePhone()"]);
-  const tileViews = jsxIn(tile);
-  assert.deepEqual(
-    tileViews.filter((v) => v.children.some((c) => c.includes("pillShown"))).map((v) => [v.tag, v.children]),
-    [
-      ["Pressable", ["<View>", "<View>", "{phone ? null : pillShown}", "<Icon>"]],
-      [
-        "View",
-        [
-          "<Text>",
-          "<Text>",
-          '{phone && pillShown !== null ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}',
-        ],
-      ],
-      ["View", ["{pillShown}"]],
-    ],
-  );
+  assert.equal(tile.match(/\{pillShown\}|\? null : pillShown/g)?.length, 2);
   // The Claude account card's head: the account piece across the width, then its pills at the left, under it.
-  const head = functionIn("client/claude-screen.tsx", "AccountHead");
-  assert.deepEqual(initializers(head, "phone").map(printed), ["usePhone()"]);
-  const [outer, ...headViews] = jsxIn(head, "View");
-  const outerStyle = objectOf(outer?.values.get("style"));
-  assert.deepEqual(
-    [outerStyle.get("flexDirection"), outerStyle.get("alignItems"), outer?.children],
-    ['phone ? "column" : "row"', 'phone ? "flex-start" : "center"', ["<View>", "<View>"]],
+  const head = component("AccountHead", "claude-screen.tsx");
+  assert.match(head, /const phone = usePhone\(\);/);
+  assert.match(head, /flexDirection: phone \? "column" : "row",\s*alignItems: phone \? "flex-start" : "center",/);
+  assert.match(
+    head,
+    /<View style=\{\{ flex: phone \? undefined : 1, minWidth: 0, alignSelf: phone \? "stretch" : "auto" \}\}>\s*<AccountPiece [^>]*\/>\s*<\/View>\s*<View style=\{\{ flexDirection: "row", gap: 6 \}\}>\s*\{view\.active \? <StatusPill [^>]*\/> : null\}\s*<StatusPill [^>]*\/>\s*<\/View>\s*<\/View>/,
   );
-  assert.deepEqual(
-    headViews.map((v) => [v.attributes.get("style"), v.children]),
-    [
-      ['{ flex: phone ? undefined : 1, minWidth: 0, alignSelf: phone ? "stretch" : "auto" }', ["<AccountPiece>"]],
-      [
-        '{ flexDirection: "row", gap: 6 }',
-        ['{view.active ? <StatusPill tone="active" label="Active" theme={theme}/> : null}', "<StatusPill>"],
-      ],
-    ],
-  );
-  const headStyles = jsxIn(head).flatMap((e) => [...e.attributes.values()]);
-  assert.deepEqual(
-    headStyles.filter((v) => /marginLeft|flex-end|space-between|row-reverse/.test(v)),
-    [],
-  );
+  assert.doesNotMatch(head, /marginLeft|flex-end|space-between|row-reverse/);
   // Connections: a More line's route pill is the line's pill (never in its value), at the left where the lines stack;
   // a row of the list by routes takes the width on a phone and puts its pill at the left of its own line.
   const details = functionIn("client/connections-screen.tsx", "MoreDetails");

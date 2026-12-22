@@ -2273,31 +2273,6 @@ test("the setup checklist: still read or not readable says so with no lines and 
   assert.equal(setupView({ state: "failed" }, LISTED, false).report, null);
 });
 
-test("F13: while the setup can't be read, the Box image line from the box list stays, with its build button", () => {
-  const T = BOX_TEXTS.setup;
-  for (const present of [false, true, null]) {
-    const list = answer([box("web-shop")], { image: { present, own: false, job: null } });
-    const view = setupView({ state: "failed" }, list, false, false, imageLine(list, false));
-    assert.equal(view.summary, T.failed);
-    assert.deepEqual(
-      view.rows.map((r) => [r.key, r.pill, r.sentence, r.build]),
-      [
-        [
-          "image",
-          present === true ? { tone: "success", label: "OK" } : { tone: "warning", label: "Check" },
-          present === true ? SETUP_SENTENCES.imageReady : SETUP_SENTENCES.imageMissing,
-          { label: BOX_TEXTS.image.build, disabled: false },
-        ],
-      ],
-      String(present),
-    );
-    assert.deepEqual([view.report, view.folded], [null, false]);
-  }
-  // Without an image line in the box list (no Podman, or the list not read), no line at all, as before.
-  assert.deepEqual(setupView({ state: "failed" }, FAILED, false, false, imageLine(FAILED, false)).rows, []);
-  assert.deepEqual(setupView({ state: "reading" }, LISTED, false, false, imageLine(LISTED, false)).rows, []);
-});
-
 test("the setup checklist: each line its title, sentence, light as a pill and one link to its anchor of the hardening page; the worst word as a pill in the head, folded while no line is red (F14)", () => {
   const T = BOX_TEXTS.setup;
   const green = [setupLine("wrap", "green", "wrapReady"), setupLine("infisical", "green", "infisicalReady")];

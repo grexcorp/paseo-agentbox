@@ -99,10 +99,7 @@ export function setupView(
   const words = BOX_TEXTS.setup;
   if (answer.state !== "read") {
     const summary = answer.state === "reading" ? words.reading : words.failed;
-    // Not readable: the box image line still stands from the box list, so its build button is never out of reach (F13).
-    const listed = answer.state === "failed" ? imageFromList(list) : null;
-    const rows = listed === null || image === null ? [] : [setupRow(listed, building, settingUp, image)];
-    return { summary, pill: null, folded: false, rows, report: null, boxModeUnit: null };
+    return { summary, pill: null, folded: false, rows: [], report: null, boxModeUnit: null };
   }
   const lines = linesShown(answer.value.lines, list);
   const closed = setupCloses(lines);
@@ -116,14 +113,6 @@ export function setupView(
     report: setupReport(lines, PLUGIN_VERSION),
     boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
   };
-}
-
-/** The image line as the daemon would judge it from the box list's image (`judgeImage`), while the setup can't be read. */
-function imageFromList(list: Known<BoxesResult>): SetupLine | null {
-  if (list.state !== "read" || list.value.image === null) return null;
-  return list.value.image.present === true
-    ? { check: "image", light: "green", reason: "imageReady", closes: false }
-    : { check: "image", light: "yellow", reason: "imageMissing", closes: false };
 }
 
 /** One line of the checklist as the tab shows it. */
