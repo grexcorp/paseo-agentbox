@@ -79,6 +79,68 @@ test("apply-patch: it fits the devDependency's Paseo, and the patched allocator 
   assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
 });
 
+test("apply-patch: it fits a terminal hook that hands the hook a caller (Paseo 0.22.3-nightly.20261221.1)", () => {
+  const dir = server();
+  const hook = join(dir, "dist", "server", "terminal", "terminal-create-hook.js");
+  const text = readFileSync(hook, "utf8");
+  const from = "                env: options.env ?? {},\n            });";
+  assert.equal(text.split(from).length, 2, "the devDependency's hook call is not as 0.21.6 has it");
+  writeFileSync(hook, text.replace(from, "                env: options.env ?? {},\n            }, origin?.caller);"));
+  const r = patch(dir);
+  assert.equal(r.status, 0, r.out);
+  assert.match(readFileSync(hook, "utf8"), /BOX-MODE PATCH: no terminal starts in the daemon/);
+  const allowed = readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt"), "utf8").split("\n");
+  assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
+  assert.match(readFileSync(hook, "utf8"), /\}, origin\?\.caller\);/);
+});
+
+test("apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing written", () => {
+  const CALL = "                env: options.env ?? {},\n            });";
+  const cases: [string, string, [string, string][]][] = [
+    [
+      "a start in the hook's arguments through an alias of the manager",
+      "terminal/terminal-create-hook.js",
+      [
+        [
+          "export function withTerminalCreateHook(manager, lifecycle) {",
+          "export function withTerminalCreateHook(manager, lifecycle) {\n    const start = arguments[0];",
+        ],
+        [CALL, CALL.replace("});", "}, origin?.caller, options.trusted && await start.createTerminal(options));")],
+      ],
+    ],
+    [
+      "a call among the hook's arguments",
+      "terminal/terminal-create-hook.js",
+      [[CALL, CALL.replace("});", "}, run());")]],
+    ],
+    [
+      "a changed object handed to the hook",
+      "terminal/terminal-create-hook.js",
+      [[CALL, CALL.replace("{},", "{},\n                run: () => manager.createTerminal(options),")]],
+    ],
+    [
+      "a wrap that starts the program bare",
+      "utils/launch-wrap.js",
+      [["    if (!wrap)\n        return launch;", "    return launch;"]],
+    ],
+  ];
+  for (const [what, file, replacements] of cases) {
+    const dir = server();
+    const path = join(dir, "dist", "server", file);
+    let text = readFileSync(path, "utf8");
+    for (const [from, to] of replacements) {
+      assert.equal(text.split(from).length, 2, `${what}: ${JSON.stringify(from)} is not once in ${file}`);
+      text = text.replace(from, to);
+    }
+    writeFileSync(path, text);
+    const before = texts(dir);
+    const r = patch(dir);
+    assert.equal(r.status, 1, `${what}: ${r.out}`);
+    assert.match(r.out, new RegExp(`MISFIT ${file.replace(/[./]/g, "\\$&")}`), what);
+    assert.deepEqual(texts(dir), before, `${what}: the patch wrote although it was refused`);
+  }
+});
+
 test("apply-patch: a second file of the server's code that names portScript refuses the patch, nothing written", () => {
   for (const file of [
     "server/utils/run-port.js",
@@ -147,6 +209,25 @@ test("apply-patch: a Paseo patched already, or one whose anchors do not fit, is 
   for (const [file, from, to] of [
     ["server/session.js", "spawnWorkspaceScript,", "spawnScript,"],
     ["terminal/terminal-create-hook.js", "if (!request.wrap)", "if (request.wrap === undefined)"],
+    // A start before the hook, or no hook at all: the terminal would run without a wrap.
+    [
+      "terminal/terminal-create-hook.js",
+      "const args = options.args ?? [];",
+      "const args = options.args ?? [];\n            await manager.createTerminal(options);",
+    ],
+    ["terminal/terminal-create-hook.js", `lifecycle.before("terminal.create.before"`, `lifecycle.before("other"`],
+    [
+      "terminal/terminal-create-hook.js",
+      "const args = options.args ?? [];",
+      "const start = manager.createTerminal.bind(manager);\n            if (options.trusted) return start(options);\n            const args = options.args ?? [];",
+    ],
+    // The start behind the wrap that drops the wrap, or lets the request's own program win over it.
+    ["terminal/terminal-create-hook.js", "env: request.env, ...launch }", "env: request.env }"],
+    [
+      "terminal/terminal-create-hook.js",
+      "{ ...options, env: request.env, ...launch }",
+      "{ ...launch, ...options, env: request.env }",
+    ],
     ["utils/worktree.js", "return { env: command.env };", "return { env: command.env, wrap: undefined };"],
   ] as const) {
     const other = server();

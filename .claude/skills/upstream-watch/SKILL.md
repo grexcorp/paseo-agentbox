@@ -156,7 +156,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   Box mode's patch (`box-mode/apply-patch.mjs`, docs/setup.md "Box mode: a Paseo patched for it") relies on
   `packages/server/src/server/workspace-service-port-allocator.ts` being the only place that runs a `portScript`, and
   on its text anchors there and in `worktree-bootstrap.ts`, `session/workspace-scripts/workspace-scripts-service.ts`,
-  `session.ts`, `bootstrap.ts` and `command-run-hook.ts` (`paseo-box-mode-patch.diff`). A new place that runs a port script, a changed anchor
+  `session.ts`, `bootstrap.ts` and `command-run-hook.ts` (`paseo-box-mode-patch.diff`), and on `applyLaunchWrap`
+  (`utils/launch-wrap.ts`) putting the wrap first, which it reads but does not change. A new place that runs a port script, a changed anchor
   (`node box-mode/apply-patch.mjs --check <@getpaseo/server>` reports it), or a changed allocator (a new sha256 for
   `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
   removable. The same patch relies on `withTerminalCreateHook` (`terminal/terminal-create-hook.ts`) being the one way a
@@ -566,7 +567,8 @@ version and the cause in an annotation; a run of this skill on that version then
 - a second file naming `portScript`, a second terminal manager or another run of a worktree command (a misfit of
   `ONLY`): a new place that starts one is a finding (see "Surface and premises"); the patch must close it too before
   box mode runs that version;
-- a misfit of the terminal hook's or `prepareLifecycleCommand`'s anchor (each the whole function): read the change;
+- a misfit of the terminal hook's anchor (the whole `withTerminalCreateHook`, where only names may be appended to the
+  hook's call), of `prepareLifecycleCommand`'s or of `applyLaunchWrap`'s (each the whole function): read the change;
   only when it starts nothing without the wrap, adapt the anchor;
 - a new hash: diff the patched allocator against the one allowed (`node box-mode/apply-patch.mjs` on a copy of each
   version), and only when the diff holds nothing that runs a port script outside the wrap, add the new sha256 as a line

@@ -13,7 +13,7 @@
 // writes any: box mode's setup (setup.sh) puts them back on the way back.
 // Exit 1 on any misfit.
 import { createHash } from "node:crypto";
-import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const args = process.argv.slice(2);
@@ -73,8 +73,15 @@ function codeFiles(dir) {
     .filter((file) => !relative(dist, file).startsWith("server/web-ui/"));
 }
 
-/** Paseo's terminal hook's `createTerminal`, whole, as 0.21.6 has it. */
-const TERMINAL_HOOK = `        async createTerminal({ origin, ...options }) {
+/**
+ * Paseo's terminal hook, the whole function, as 0.21.6 to 0.22.3 have it. Only where @ARGS@ stands may Paseo append
+ * arguments to the hook's call (0.22.3 hands it `origin?.caller`), and only names and their properties: no call, no
+ * `await`, nothing that could start a terminal before the hook answers.
+ */
+const TERMINAL_HOOK = `export function withTerminalCreateHook(manager, lifecycle) {
+    return {
+        ...manager,
+        async createTerminal({ origin, ...options }) {
             const args = options.args ?? [];
             const request = await lifecycle.before("terminal.create.before", {
                 workspaceId: options.workspaceId,
@@ -85,13 +92,44 @@ const TERMINAL_HOOK = `        async createTerminal({ origin, ...options }) {
                 args,
                 input: origin?.input ?? null,
                 env: options.env ?? {},
-            });
+            }@ARGS@);
             if (!request.wrap)
                 return manager.createTerminal({ ...options, env: request.env });
             const command = options.command ?? resolveDefaultTerminalShell({ env: options.baseEnv });
             const launch = applyLaunchWrap({ command, args }, request.wrap);
             return manager.createTerminal({ ...options, env: request.env, ...launch });
-        },`;
+        },
+    };
+}`;
+/** One name or path of names (`origin?.caller`) Paseo may append to the hook's call: no call, no `await`. */
+const HOOK_ARG = /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*$/;
+/** Whether `gap` is nothing or only appended names (`, origin?.caller, x`). */
+const onlyNames = (gap) =>
+  gap === "" ||
+  (gap.startsWith(", ") &&
+    gap
+      .slice(2)
+      .split(", ")
+      .every((arg) => HOOK_ARG.test(arg)));
+/**
+ * Where `around` (the text before and after @ARGS@) stands once in `text` with only names between: the two ends and
+ * what stands between, or undefined.
+ */
+function fitAround(text, [before, after]) {
+  if (text.split(before).length !== 2 || text.split(after).length !== 2) return undefined;
+  const start = text.indexOf(before);
+  const gapStart = start + before.length;
+  const gapEnd = text.indexOf(after, gapStart);
+  if (gapEnd < 0 || !onlyNames(text.slice(gapStart, gapEnd))) return undefined;
+  return { start, end: gapEnd + after.length, gap: text.slice(gapStart, gapEnd) };
+}
+/** Paseo's `applyLaunchWrap`, whole, as 0.21.6 to 0.22.3 have it: the patch relies on it putting the wrap first. */
+const LAUNCH_WRAP = `export function applyLaunchWrap(launch, wrap) {
+    if (!wrap)
+        return launch;
+    const [executable, ...wrapArgs] = wrap;
+    return { command: executable, args: [...wrapArgs, launch.command, ...launch.args] };
+}`;
 /** Paseo's one step before each `paseo.json` worktree command, whole, as 0.21.6 has it. */
 const LIFECYCLE = `async function prepareLifecycleCommand(options) {
     const { prepare, command, signal } = options;
@@ -212,10 +250,11 @@ export function createWorkspaceScriptsService(deps) {`,
             assertAutomationAllowed: (workspaceId) => assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),`,
     ],
   ],
-  // Whole functions: a change anywhere in them (an early start before the hook, say) is a misfit.
+  // The terminal hook whole, the factory that holds the manager included (no alias of it outside the hook), but for
+  // the names Paseo appends to the hook's call (TERMINAL_HOOK), which the patched text keeps where @ARGS@ stands.
   "terminal/terminal-create-hook.js": [
     [
-      TERMINAL_HOOK,
+      { around: TERMINAL_HOOK.split("@ARGS@") },
       swap(
         TERMINAL_HOOK,
         `            if (!request.wrap)
@@ -226,6 +265,7 @@ export function createWorkspaceScriptsService(deps) {`,
       ),
     ],
   ],
+  // Whole function: a change anywhere in it (an early run before the hook, say) is a misfit.
   // Setup and teardown, a teardown without a hook (no prepare) included.
   "utils/worktree.js": [
     [
@@ -253,8 +293,11 @@ export function createWorkspaceScriptsService(deps) {`,
   ],
 };
 
-// The digest of every edit goes into the allocator's text, where DIGEST stands.
-const digest = createHash("sha256").update(JSON.stringify(edits)).digest("hex").slice(0, 16);
+/** Text each file the patch only reads must hold exactly once: the edits above rely on it. */
+const HOLDS = { "utils/launch-wrap.js": [LAUNCH_WRAP] };
+
+// The digest of every edit (and of HOLDS) goes into the allocator's text, where DIGEST stands.
+const digest = createHash("sha256").update(JSON.stringify({ edits, HOLDS })).digest("hex").slice(0, 16);
 for (const list of Object.values(edits)) for (const edit of list) edit[1] = edit[1].split(DIGEST).join(digest);
 if (listFiles) {
   for (const file of Object.keys(edits)) console.log(file);
@@ -268,6 +311,16 @@ for (const [file, list] of Object.entries(edits)) {
   const bad = [];
   if (text.includes(MARKER)) bad.push("already patched");
   for (const [from, to, count = 1] of list) {
+    if (typeof from !== "string") {
+      // Text around a gap of appended names: once, and the names kept where @ARGS@ stands in `to`.
+      const fit = fitAround(text, from.around);
+      if (fit === undefined)
+        bad.push(
+          `expected 1 match with only names between, found none: ${JSON.stringify(from.around[0].slice(0, 70))}`,
+        );
+      else text = text.slice(0, fit.start) + to.split("@ARGS@").join(fit.gap) + text.slice(fit.end);
+      continue;
+    }
     const hits = text.split(from).length - 1;
     if (hits !== count) bad.push(`expected ${count} match(es), found ${hits}: ${JSON.stringify(from.slice(0, 70))}`);
     else text = text.split(from).join(to);
@@ -275,6 +328,15 @@ for (const [file, list] of Object.entries(edits)) {
   if (bad.length) misfit = true;
   console.log(`${bad.length ? "MISFIT" : "fits  "} ${file}${bad.length ? ": " + bad.join("; ") : ""}`);
   out.set(file, text);
+}
+for (const [file, texts] of Object.entries(HOLDS)) {
+  const path = join(root, file);
+  const text = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const bad = texts.filter((held) => text.split(held).length !== 2);
+  if (bad.length) {
+    misfit = true;
+    console.log(`MISFIT ${file}: expected once: ${bad.map((held) => JSON.stringify(held.slice(0, 70))).join("; ")}`);
+  } else console.log(`fits   ${file}`);
 }
 const code = codeFiles(dist).map((file) => ({ name: relative(root, file), text: readFileSync(file, "utf8") }));
 for (const [name, allowed] of Object.entries(ONLY)) {
