@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { connectionState, testView } from "../client/connection-state";
+import { catalogTrouble, connectionState, testView } from "../client/connection-state";
 import type { CatalogResult, ConnectionTestResult, TestStep } from "../shared/rpc";
 import { propertyOptions } from "./property";
 
@@ -13,6 +13,7 @@ const CONNECTED: CatalogResult = {
   services: [],
   fetchedAt: "2026-12-21T09:59:00.000Z",
   error: null,
+  failure: null,
   configProblems: [],
   hostId: "host-a",
 };
@@ -73,6 +74,7 @@ const anyCatalog: fc.Arbitrary<CatalogResult | undefined> = fc.option(
     services: fc.constant([]),
     fetchedAt: fc.option(fc.constant("2026-12-21T09:59:00.000Z")),
     error: fc.option(fc.constantFrom("Infisical did not answer")),
+    failure: fc.option(fc.constant({ kind: "unreachable" as const, status: null })),
     configProblems: fc.array(fc.constantFrom("Set the Infisical URL"), { maxLength: 1 }),
     hostId: fc.constant("host-a"),
   }) as fc.Arbitrary<CatalogResult>,
@@ -100,4 +102,46 @@ test("one state of the Agent Vault connection: for any service list and last tes
     }),
     propertyOptions({ seed: 20261221, numRuns: 300 }),
   );
+});
+
+/** The service list as read when Infisical failed: the raw message and its kind. */
+const failedCatalog = (failure: NonNullable<CatalogResult["failure"]>, error: string): CatalogResult =>
+  ({ ...CONNECTED, fetchedAt: null, error, failure }) as CatalogResult;
+
+test("F19: a failed read of the service list says one plain sentence per kind of failure, the raw message only as the detail", () => {
+  const cases: [NonNullable<CatalogResult["failure"]>, string, RegExp][] = [
+    [
+      { kind: "unavailable", status: 503 },
+      "Infisical refused GET /api/v1/agent-vault/services (HTTP 503)",
+      /^Infisical is not reachable \(503\)\./,
+    ],
+    [
+      { kind: "denied", status: 401 },
+      "Infisical refused GET /api/v1/agent-vault/services: bad token",
+      /^Infisical refused the machine identity \(401\)\./,
+    ],
+    [
+      { kind: "denied", status: 403 },
+      "Infisical refused GET /api/v1/agent-vault/services: forbidden",
+      /^Infisical refused the machine identity \(403\)\./,
+    ],
+    [
+      { kind: "not-granted", status: 400 },
+      "Infisical refused GET /api/v1/agent-vault/services: ServiceNotGranted",
+      /^A service is no longer granted to this host's identity\./,
+    ],
+    [
+      { kind: "unreachable", status: null },
+      "Infisical is not reachable at http://192.0.2.10 (ECONNREFUSED)",
+      /^Infisical cannot be reached\./,
+    ],
+  ];
+  for (const [failure, raw, sentence] of cases) {
+    const head = connectionState(failedCatalog(failure, raw), null, null);
+    assert.equal(head.pill, "Error");
+    assert.match(head.hint, sentence);
+    assert.ok(!head.hint.includes("/api/"), head.hint);
+    assert.equal(head.detail, raw);
+    assert.equal(catalogTrouble(failure), head.hint);
+  }
 });

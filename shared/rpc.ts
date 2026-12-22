@@ -33,6 +33,18 @@ export type CatalogService = z.output<typeof catalogServiceSchema>;
  */
 export const MAX_CATALOG = 1000;
 
+/**
+ * The kind of a failed read of the service list, beside its raw text, so the app says one plain sentence per kind
+ * (`catalogTrouble` in client/connection-state.ts): not reachable at all (`unreachable`), an answer of 500 or more
+ * (`unavailable`), the identity refused (`denied`, 401 or 403), a service not granted (`not-granted`), another answer
+ * of Infisical (`refused`), or no answer of Infisical (`other`). `status` is Infisical's HTTP status, null without one.
+ */
+export const catalogFailureSchema = z.object({
+  kind: z.enum(["unreachable", "unavailable", "denied", "not-granted", "refused", "other"]),
+  status: z.number().int().nullable(),
+});
+export type CatalogFailure = z.output<typeof catalogFailureSchema>;
+
 export const catalogRpc = defineRpc({
   name: "agentbox.catalog",
   input: z.object({ refresh: z.boolean().optional() }),
@@ -40,6 +52,8 @@ export const catalogRpc = defineRpc({
     services: z.array(catalogServiceSchema).max(MAX_CATALOG),
     fetchedAt: z.string().nullable(),
     error: errorText.nullable(),
+    /** The kind of the failure `error` names; null exactly when `error` is. */
+    failure: catalogFailureSchema.nullable(),
     configProblems: z.array(z.string()),
     hostId: z.string(),
   }),

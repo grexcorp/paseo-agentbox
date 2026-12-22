@@ -432,7 +432,7 @@ test("an error field of an answer takes only a LogText: a string fails the typec
   handle(statusRpc, () => ({ ...status, lastError: { message: made, at: "now" } }));
   // @ts-expect-error a session's last error is a LogText, not a string.
   handle(statusRpc, () => ({ ...status, lastError: { message: plain, at: "now" } }));
-  const catalog = { services: [], fetchedAt: null, configProblems: [], hostId: "h" };
+  const catalog = { services: [], fetchedAt: null, failure: null, configProblems: [], hostId: "h" };
   handle(catalogRpc, () => ({ ...catalog, error: made }));
   // @ts-expect-error the catalog's error is a LogText, not a string.
   handle(catalogRpc, () => ({ ...catalog, error: plain }));

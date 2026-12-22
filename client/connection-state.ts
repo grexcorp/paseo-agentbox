@@ -1,5 +1,5 @@
 import { bundleGroups } from "../shared/assignment";
-import type { CatalogResult, ConnectionTestResult } from "../shared/rpc";
+import type { CatalogFailure, CatalogResult, ConnectionTestResult } from "../shared/rpc";
 import { clock } from "./clock";
 import { count } from "./count";
 import type { Tone } from "./colors";
@@ -11,12 +11,38 @@ import type { PillWord } from "./ui-texts";
  * it from here, so a test that failed never sits under a pill that says Ready (B2).
  */
 
-/** The connection's state: one word on the pill, the reason or the reach under it. */
+/**
+ * The connection's state: one word on the pill, the reason or the reach under it as plain words, and the raw message
+ * of a failure behind Details (`detail`, null when there is none to show).
+ */
 export interface ConnectionState {
   label: string;
   hint: string;
   tone: Tone;
   pill: PillWord;
+  detail: string | null;
+}
+
+/**
+ * A failed read of the service list as one plain sentence: what does not work and what to do, by its kind. The one
+ * place that words it, for the Agent Vault tab and the Overview alike (through `connectionState`).
+ */
+export function catalogTrouble(failure: CatalogFailure): string {
+  const status = failure.status === null ? "" : ` (${failure.status})`;
+  switch (failure.kind) {
+    case "unreachable":
+      return "Infisical cannot be reached. Check the Infisical URL and this host's network.";
+    case "unavailable":
+      return `Infisical is not reachable${status}. Try Again in a moment.`;
+    case "denied":
+      return `Infisical refused the machine identity${status}. Check its client ID and secret, and that it is a Member of the Agent Vault project.`;
+    case "not-granted":
+      return "A service is no longer granted to this host's identity. Grant its bundle again in Infisical.";
+    case "refused":
+      return `Infisical refused the service list${status}. Check the Agent Vault project ID.`;
+    case "other":
+      return "The service list could not be read. Try Again in a moment.";
+  }
 }
 
 /** When `iso` was, as a clock time with its weekday when it was not today. */
@@ -34,15 +60,24 @@ export function connectionState(
   failed: string | null,
   test: ConnectionTestResult | null,
 ): ConnectionState {
-  if (failed !== null) return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error" };
-  if (!cat)
-    return { label: "Checking the connection", hint: "Reading the service list…", tone: "muted", pill: "Checking" };
+  if (failed !== null)
+    return { label: "Cannot ask the plugin", hint: failed, tone: "danger", pill: "Error", detail: null };
+  if (!cat) {
+    return {
+      label: "Checking the connection",
+      hint: "Reading the service list…",
+      tone: "muted",
+      pill: "Checking",
+      detail: null,
+    };
+  }
   if (cat.configProblems.length > 0) {
     return {
       label: "Not set up yet",
       hint: `${cat.configProblems.join(". ")}. The sections below go in order.`,
       tone: "warning",
       pill: "Not set up",
+      detail: null,
     };
   }
   if (test !== null && !test.ok) {
@@ -52,15 +87,25 @@ export function connectionState(
       hint: at === undefined ? "The connection test failed." : `${at.label}: ${at.detail ?? "failed"}`,
       tone: "danger",
       pill: "Test failed",
+      detail: null,
     };
   }
-  if (cat.error) return { label: "Cannot read the services", hint: cat.error, tone: "danger", pill: "Error" };
+  if (cat.error) {
+    return {
+      label: "Cannot read the services",
+      hint: catalogTrouble(cat.failure ?? { kind: "other", status: null }),
+      tone: "danger",
+      pill: "Error",
+      detail: cat.error,
+    };
+  }
   if (!cat.fetchedAt) {
     return {
       label: "Checking the connection",
       hint: "Infisical has not answered yet. Refresh the service list in a moment.",
       tone: "muted",
       pill: "Checking",
+      detail: null,
     };
   }
   const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
@@ -69,6 +114,7 @@ export function connectionState(
     hint: `${count(cat.services.length, "service")} in ${count(bundles, "bundle")} granted to this host, read at ${clockOf(cat.fetchedAt)}`,
     tone: "success",
     pill: "Ready",
+    detail: null,
   };
 }
 
