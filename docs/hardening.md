@@ -175,7 +175,7 @@ missing; with all of it there, its *Set Up Box Mode…* starts the setup
 ([Box mode: set up from the app](setup.md#box-mode-set-up-from-the-app)). The way back:
 [Box mode: set up and back](setup.md#box-mode-set-up-and-back), `off`. One step needs root once: box mode's network
 guard, which keeps every box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard));
-the line stays red until it runs.
+the line stays red and closes every start until it runs.
 
 <a id="simple-systemd-options"></a>
 

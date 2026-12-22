@@ -632,7 +632,8 @@ the one the setup stops and turns off; the report does not. The line itself only
 yellow, each naming it, and neither closes a start. In box mode it is green only while box mode's network guard runs
 (its system unit's runtime folder `/run/paseo-box-net-guard` there, which systemd keeps exactly while the unit is
 active, and its rules naming the uid the daemon's namespace maps its 0 to); without it, with a rule for another user,
-or when those files cannot be read, it is red and closes nothing (B105, docs/setup.md "Box mode: the network guard").
+or when those files cannot be read, it is red and closes every start (fail closed); it is then among the lines each
+start reads (B105, docs/setup.md "Box mode: the network guard").
 
 **Test:**
 
@@ -640,8 +641,8 @@ or when those files cannot be read, it is red and closes nothing (B105, docs/set
   nothing from the settings", "seam 1: a variable the setup needs is missing: the line names it, and the button starts
   nothing", "seam 1: a kernel feature missing: the line is red and names it, and the button starts nothing", "seam 1:
   in box mode with its network guard on the line is green, and the button starts nothing", "B105: in box mode without
-  its network guard the line is red and names it: no guard folder, or no rules", "B105: in box mode, when the guard's
-  rules cannot be read, the line is red, never green", "B105: in box mode with the guard on but its rule for another
+  its network guard the line is red, names it and closes starts: no guard folder, or no rules", "B105: in box mode,
+  when the guard's rules cannot be read, the line is red and closes starts, never green", "B105: in box mode with the guard on but its rule for another
   user than the one whose namespace the daemon runs in, the line is red",
   "B105: the guard's rules cover the host user only when every rule names the uid the namespace maps its 0 to", "seam 1: while the setup runs the line says so and
   offers nothing; after it failed the button resets the unit and starts again", "seam 1: a unit in the daemon's
@@ -654,6 +655,10 @@ or when those files cannot be read, it is red and closes nothing (B105, docs/set
   too, and neither offers the button" in `test/setup-checklist.test.ts`
 - "box mode: a line that offers the setup names the unit it stops; no other line does, nor the report" in
   `test/setup-checklist.test.ts`
+- "B105: in box mode the box mode line is among the start's lines and closes starts without the guard or when its
+  state is unknown, never otherwise" in `test/setup-checklist.test.ts`; "B105: in box mode without its network guard
+  every start is refused as setup not complete, and the box mode line says it closes starts; with the guard the same
+  start goes on" in `test/launch-wrap.test.ts`
 - "the setup checklist: the box mode line has Set Up Box Mode while the daemon offers it, disabled while it is sent; no
   other line has it", "the box mode dialog names the systemd user service the setup stops and turns off, as the line
   names it" in `test/boxes.view.test.ts`

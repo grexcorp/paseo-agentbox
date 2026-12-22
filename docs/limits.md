@@ -211,6 +211,21 @@ boxes"). In such a box:
   reachable from a box (invariant BM36, [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
   reaches each of the host's addresses outside loopback where something listens.
 
+## Box mode: what the network guard costs
+
+Box mode's network guard ([Setup](setup.md#box-mode-the-network-guard)) is an nftables rule on the host that drops every
+new connection of the host user's processes to an address of the host other than loopback. The rule matches the host
+user's processes, not pasta alone: a match by cgroup would be resolved when the rule loads, and the cgroup of the host
+user's Podman service is made anew at each of its starts, so the rule would stop matching without anyone seeing it. So
+the host user's own programs reach the host only over loopback too: `ssh` or `curl` to the host's own LAN or tailnet
+address fails, `localhost` and `127.0.0.1` work. The daemon runs as the boxes' user and is not matched; the host user's
+`paseo` reaches it over loopback while the daemon listens there or on `0.0.0.0` (box mode's tests run under the rule in
+CI; a daemon on a tailnet address alone is out of its reach), and the relay goes to an address outside. Other machines
+reach the host as before: the rule matches only connections that start on the host. Boxes lose every service of this
+host that listens outside loopback, also one they should reach, such as a Git server, Infisical, a proxy or a DNS
+resolver on this host's own LAN or tailnet address: run such a service on another machine. A name server in the host's
+`/etc/resolv.conf` on loopback (such as systemd-resolved's `127.0.0.53`) still answers the boxes.
+
 ## Box mode: what the kernel must offer
 
 The box mode starter (`box-mode/paseo-daemon.sh`) runs the daemon as the box's uid in the user's rootless user

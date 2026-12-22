@@ -218,7 +218,7 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
  * Box mode: green while on with its network guard; red while on but refused for its box homes' folder, without the
  * guard, or when its state could not be read; a setup under way yellow; a kernel feature missing red, naming
  * it; else yellow, naming the first value the setup lacks, or the last setup's failure, or that it can be set up here.
- * Never closes a start.
+ * Its red closes every start only for the network guard (`startLines`).
  */
 export function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (boxMode.on) {
@@ -242,8 +242,16 @@ export function boxModeOffered(boxMode: BoxModeFacts): boolean {
   return BOX_MODE_OFFERED.includes(judgeBoxMode(boxMode).reason);
 }
 
-/** The facts of the lines that may close every start: read at each start, so the rest is not read then. */
-export type StartFacts = Pick<SetupFacts, "providers" | "inBoxMode" | "podman" | "image" | "agentTools">;
+/**
+ * The facts of the lines that may close every start: read at each start, so the rest is not read then. Box mode's
+ * facts only while it is on (its line closes starts then, without its network guard); null off, where it never closes.
+ */
+export type StartFacts = Pick<SetupFacts, "providers" | "inBoxMode" | "podman" | "image" | "agentTools"> & {
+  boxMode: BoxModeFacts | null;
+};
+
+/** The box mode line's reasons that close every start: box mode on without its network guard, or with it unknown. */
+const BOX_MODE_CLOSES: readonly SetupReason[] = Object.freeze(["boxModeNoNetGuard", "boxModeNetGuardUnknown"]);
 
 function setupLine(check: SetupLine["check"], judged: Judged, mayClose: boolean): SetupLine {
   return { check, light: judged.light, reason: judged.reason, closes: mayClose && judged.light === "red" };
@@ -262,16 +270,21 @@ export function hostLines(facts: Pick<SetupFacts, "podman" | "image">): SetupLin
  * among them: they close starts through the existing "block on failure" at each start, no second rule.
  */
 export function startLines(facts: StartFacts): SetupLine[] {
-  return [
+  const lines = [
     setupLine("wrap", judgeWrap(facts.providers, facts.inBoxMode), true),
     ...hostLines(facts),
     setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true),
   ];
+  if (facts.boxMode?.on) {
+    const judged = judgeBoxMode(facts.boxMode);
+    lines.push(setupLine("boxMode", judged, BOX_MODE_CLOSES.includes(judged.reason)));
+  }
+  return lines;
 }
 
 /**
- * The checklist for the host's facts, in the tab's order: `startLines`, and the lines that never close a start by
- * themselves, box mode last. Infisical and the proxy say "closes
+ * The checklist for the host's facts, in the tab's order: `startLines` (box mode's line among them while it is on),
+ * and the lines that never close a start by themselves, box mode's while off. Infisical and the proxy say "closes
  * starts" with "block on failure" only where `grant` then refuses a start that needs a session: Infisical's read
  * failed, or the proxy URL is missing while Infisical is set up. Not set up at all, or a CA not fetched, starts go on
  * without a session or without the CA.
@@ -286,12 +299,14 @@ export function setupLines(facts: SetupFacts): SetupLine[] {
     setupLine("adminGroup", judgeAdminGroup(facts.groups), false),
   );
   lines.push(setupLine("gitIdentity", judgeGitIdentity(facts.git), false));
+  // On, the line is among the start's lines above; off, it closes nothing and may carry the setup's extras.
+  if (facts.boxMode.on) return lines.sort((a, b) => SETUP_CHECKS.indexOf(a.check) - SETUP_CHECKS.indexOf(b.check));
   const boxMode = setupLine("boxMode", judgeBoxMode(facts.boxMode), false);
   // The variable is named only on its own reason, and only when its name fits the line's field.
-  const variable = !facts.boxMode.on && VARIABLE_REASONS.includes(boxMode.reason) ? facts.boxMode.variable : null;
+  const variable = VARIABLE_REASONS.includes(boxMode.reason) ? facts.boxMode.variable : null;
   const nameable = variable !== null && SETUP_VARIABLE.test(variable);
   // The unit the setup stops goes with the button, for its dialog.
-  const stops = !facts.boxMode.on && BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
+  const stops = BOX_MODE_OFFERED.includes(boxMode.reason) ? facts.boxMode.daemonUnit : null;
   lines.push({
     ...boxMode,
     ...(nameable ? { variable } : {}),

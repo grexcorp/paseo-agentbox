@@ -538,12 +538,12 @@ test("seam 1: in box mode with the box homes as the only data root (no git roots
   assert.deepEqual(await press(h), { ok: false, reason: "notOffered" });
 });
 
-test("B105: in box mode without its network guard the line is red and names it: no guard folder, or no rules", async (t) => {
+test("B105: in box mode without its network guard the line is red, names it and closes starts: no guard folder, or no rules", async (t) => {
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
   const { h } = start(t, host);
-  const red = { check: "boxMode", light: "red", reason: "boxModeNoNetGuard", closes: false };
+  const red = { check: "boxMode", light: "red", reason: "boxModeNoNetGuard", closes: true };
   assert.deepEqual(await boxModeLine(h), red);
   guardOn(host);
   rmSync(join(host.run, "net-guard"), { recursive: true });
@@ -564,7 +564,7 @@ test("B105: in box mode with the guard on but its rule for another user than the
   assert.equal((await boxModeLine(h))?.reason, "boxModeNoNetGuard");
 });
 
-test("B105: in box mode, when the guard's rules cannot be read, the line is red, never green", async (t) => {
+test("B105: in box mode, when the guard's rules cannot be read, the line is red and closes starts, never green", async (t) => {
   const host = readyHost();
   host.env[DATA_ROOTS_VAR] = "/srv/projects\n";
   host.env[BOX_HOMES_VAR] = "/srv/box-homes";
@@ -576,7 +576,7 @@ test("B105: in box mode, when the guard's rules cannot be read, the line is red,
     check: "boxMode",
     light: "red",
     reason: "boxModeNetGuardUnknown",
-    closes: false,
+    closes: true,
   });
 });
 

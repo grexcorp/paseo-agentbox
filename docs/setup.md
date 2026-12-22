@@ -283,13 +283,14 @@ cannot be read.
 
 A red line closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
 what is missing.", for: Paseo can wrap starts; Podman and the image (missing and not buildable); Paseo's agent tools,
-whenever a provider is behind a wrap. Each start reads these lines anew (Podman and the
+whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
+off or its state cannot be read. Each start reads these lines anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). Infisical and the proxy
 close starts only with *Block on failure* on, through that setting as before, and their line says so only where it
 refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
 up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
 lets starts go on without a session or without the CA. The admin group and the Git identity are yellow at most and
-close nothing; box mode closes nothing either.
+close nothing; box mode closes nothing otherwise.
 
 The checklist is folded away while every line is green. *Copy Report* copies the lines as fixed words only (no token,
 path or host name), for a bug report.
@@ -865,20 +866,12 @@ connection a process of that user opens to an address of the host other than loo
 and IPv6). Run again, it loads the rule again; for another user it replaces the first. `check` says whether it is on
 (as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
 back. Box mode's setup names the command at its end while the guard is off, and the line *Box mode* of the
-[setup checklist](#setup-checklist) is red until it runs, and while its rule names another user than the one whose
-namespace the daemon runs in; it closes no start.
+[setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user
+than the one whose namespace the daemon runs in.
 
-**What it costs.** The rule matches your user's processes, not pasta alone: a match by cgroup would be resolved when
-the rule loads, and the cgroup of your Podman service is made anew at each of its starts, so the rule would stop
-matching without anyone seeing it. So your own programs reach the host only over loopback too: `ssh` or `curl` to the
-host's own LAN or tailnet address fails, `localhost` and `127.0.0.1` work. The daemon runs as the boxes' user and is
-not matched; your `paseo` reaches it over loopback while the daemon listens there or on `0.0.0.0` (box mode's tests
-run under the rule in CI; a daemon on a tailnet address alone is out of its reach), and the relay goes to an address
-outside. Other machines reach the host as before: the rule matches only connections that start on the
-host. Boxes lose every service of this host that listens outside loopback, also one they should reach, such as a Git
-server, Infisical, a proxy or a DNS resolver on this host's own LAN or tailnet address: run such a service on another
-machine. A name server in the host's `/etc/resolv.conf` on loopback (such as systemd-resolved's `127.0.0.53`) still
-answers the boxes.
+**What it costs**: [Limits](limits.md#box-mode-what-the-network-guard-costs). In short, the rule matches your user's
+processes, so your own programs reach this host only over loopback, and boxes reach no service on this host's own LAN
+or tailnet address.
 
 Boxes made before Agentbox mapped no address to the host keep their old network until they are made anew. The guard
 covers their way to the host's other addresses, but not loopback: where Podman's pasta maps a box's gateway to the

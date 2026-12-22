@@ -502,7 +502,7 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   `host.containers.internal`, 169.254.1.2, every local IPv4 address of the host, the box's gateway and name servers,
   the Unix sockets the daemon listens on (named and abstract) and the Podman socket: none connects. The messages
   listener binds one address in the daemon's network namespace, which the test shows is the host's, so the same tries
-  cover it. Not covered: a host without the guard (the setup checklist's line *Box mode* is red then); and pasta
+  cover it. Without the guard, the setup checklist's line *Box mode* is red and closes every start. Not covered: pasta
   options of the host's `containers.conf` (`pasta_options`) other than the two map options, which the box's own
   options override: `-T` there would forward ports of the box's loopback to the host's loopback, which the guard
   leaves open.

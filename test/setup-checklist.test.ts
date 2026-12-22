@@ -23,6 +23,7 @@ import {
   type BoxModeMissing,
   type KernelFacts,
   type SetupFacts,
+  type StartFacts,
   type SetupUnitState,
 } from "../server/setup-checklist";
 import {
@@ -253,13 +254,18 @@ const factsArb = fc.record<SetupFacts>({
   ),
 });
 
-test("only a red line closes; admin group, Git identity and box mode never; Infisical and proxy only with block on failure, where it refuses a start", () => {
+test("only a red line closes; admin group and Git identity never, box mode only while on without its network guard (B105); Infisical and proxy only with block on failure, where it refuses a start", () => {
   fc.assert(
     fc.property(factsArb, (facts) => {
       for (const l of setupLines(facts)) {
         if (l.closes) assert.equal(l.light, "red");
         if (l.check === "adminGroup" || l.check === "gitIdentity") assert.ok(l.light !== "red" && !l.closes);
-        if (l.check === "boxMode") assert.ok(!l.closes);
+        if (l.check === "boxMode")
+          assert.equal(
+            l.closes,
+            facts.boxMode.on && !facts.boxMode.refused && facts.boxMode.netGuard !== true,
+            JSON.stringify(facts.boxMode),
+          );
         if (l.check === "infisical")
           assert.equal(l.closes, facts.blockOnFailure && facts.infisical.configured && facts.infisical.failed);
         if (l.check === "proxy")
@@ -428,6 +434,23 @@ test("box mode: on is green; off with all there yellow with the button; a failed
   assert.ok(boxModeOffered(off({ unit: "failed" })));
   assert.ok(!boxModeOffered({ on: true, refused: false, netGuard: true }));
   assert.ok(!boxModeOffered(off({ unit: "running" })));
+});
+
+test("B105: in box mode the box mode line is among the start's lines and closes starts without the guard or when its state is unknown, never otherwise", () => {
+  const line = (boxMode: StartFacts["boxMode"]) =>
+    startLines({ ...readyHost(), boxMode }).find((l) => l.check === "boxMode");
+  assert.equal(line({ on: true, refused: false, netGuard: false })?.closes, true);
+  assert.equal(line({ on: true, refused: false, netGuard: null })?.closes, true);
+  assert.equal(line({ on: true, refused: false, netGuard: true })?.closes, false);
+  // Box mode the plugin refuses already refuses every start in a box by itself (BM34): its line does not close.
+  assert.equal(line({ on: true, refused: true, netGuard: false })?.closes, false);
+  // Off, the start does not read box mode, and the line never closes.
+  assert.equal(line(null), undefined);
+  assert.ok(!setupLines({ ...readyHost(), boxMode: off() }).find((l) => l.check === "boxMode")?.closes);
+  const all = setupLines({ ...readyHost(), boxMode: { on: true, refused: false, netGuard: false } });
+  assert.equal(all.find((l) => l.check === "boxMode")?.closes, true);
+  assert.equal(all.filter((l) => l.check === "boxMode").length, 1);
+  assert.ok(setupCloses(all));
 });
 
 test("B105: box mode without its network guard is red, unknown is red too, and neither offers the button", () => {

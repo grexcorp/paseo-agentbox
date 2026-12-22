@@ -208,12 +208,16 @@ export class BoxModeSetup {
     return (await this.read(paseo)).facts;
   }
 
+  /** Box mode's facts while it is on (refused or not, with its network guard), null off; for each start too. */
+  async onFacts(): Promise<Extract<BoxModeFacts, { on: true }> | null> {
+    if (!this.on) return null;
+    return { on: true, refused: this.options.profile.kind === "refused", netGuard: await this.netGuard() };
+  }
+
   /** The line's facts with the setup's plan, both from one read. */
   private async read(paseo: PaseoCalls): Promise<{ facts: BoxModeFacts; plan: ReturnType<typeof setupPlan> | null }> {
-    if (this.on) {
-      const refused = this.options.profile.kind === "refused";
-      return { facts: { on: true, refused, netGuard: await this.netGuard() }, plan: null };
-    }
+    const on = await this.onFacts();
+    if (on !== null) return { facts: on, plan: null };
     const [kernel, plan, unit] = await Promise.all([
       (this.options.kernel ?? (() => this.kernel()))().catch(() => NO_KERNEL),
       this.plan(paseo),

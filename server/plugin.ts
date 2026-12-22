@@ -356,6 +356,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     now,
     inBoxMode: () => boxMode.on,
     boxMode: (paseo) => boxMode.facts(paseo),
+    boxModeOn: () => boxMode.onFacts(),
   });
   /** Infisical, the proxy and "block on failure" for the checklist, as `connection` and the proxy's CA have them. */
   function setupConnection(current: Connection | null): Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure"> {

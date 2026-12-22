@@ -121,6 +121,8 @@ export interface SetupReaderOptions {
   inBoxMode: () => boolean;
   /** The box mode line's facts (`server/box-mode-setup.ts`). */
   boxMode: (paseo: PaseoCalls) => Promise<SetupFacts["boxMode"]>;
+  /** Box mode's facts while it is on, null off: read at each start (`BoxModeSetup.onFacts`). */
+  boxModeOn: () => Promise<StartFacts["boxMode"]>;
 }
 
 type HostFacts = Pick<SetupFacts, "podman" | "image">;
@@ -140,12 +142,13 @@ export class SetupReader {
    * read closes nothing and is fresh, or read anew with `fresh` (the tab, so a build shows at once).
    */
   async startFacts(paseo: PaseoCalls, fresh = false): Promise<StartFacts> {
-    const [providers, agentTools, host] = await Promise.all([
+    const [providers, agentTools, host, boxMode] = await Promise.all([
       readProviders(paseo),
       readAgentTools(paseo),
       this.hostFacts(fresh),
+      this.options.boxModeOn(),
     ]);
-    return { providers, inBoxMode: this.options.inBoxMode(), agentTools, ...host };
+    return { providers, inBoxMode: this.options.inBoxMode(), agentTools, ...host, boxMode };
   }
 
   /** Every fact of the checklist, for the tab. */
@@ -156,6 +159,7 @@ export class SetupReader {
       this.git(),
       this.options.boxMode(paseo),
     ]);
+    // The line's own facts, read once more for the tab, stand over the start's (the same while box mode is on).
     return { ...start, ...this.options.connection(), groups, git, boxMode };
   }
 
