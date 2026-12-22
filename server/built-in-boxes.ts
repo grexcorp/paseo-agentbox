@@ -92,6 +92,28 @@ export interface BoxRecord {
   worktrees: string | null;
 }
 
+declare const projectBox: unique symbol;
+
+/**
+ * What the plugin keeps of the box `name` (its record with port, project and worktrees folder; its home), handed out
+ * only to the project folder it belongs to: `BuiltInBoxes.ofProject` alone makes one, and the start and *Create Box*
+ * both take the box's kept state only through it (B29).
+ */
+export interface ProjectBox {
+  readonly [projectBox]: true;
+  readonly name: string;
+  /** The project folder as the caller named it; null for the neutral box (`NO_BOX`). */
+  readonly project: string | null;
+  /** The box's record, null when there is none (and then no home kept either). */
+  readonly record: BoxRecord | null;
+}
+
+/** Why `BuiltInBoxes.ofProject` hands the box's kept state to no one: its fixed kind and why, for the log. */
+export interface NotThisProject {
+  notThis: "otherProject" | "keptWithoutRecord";
+  why: string;
+}
+
 /** A Paseo project as the job looks it up: its id and folder. */
 export interface ProjectFolder {
   id: string;
@@ -178,6 +200,12 @@ function gitConfig(name: string | null, email: string | null): string {
 }
 
 /**
+ * Why no history link was made: Claude's name for the folder is too long, something else is at its place, or another
+ * box's project has that name or its link (`historyFree`).
+ */
+type HistoryMissing = "too long" | "taken" | "another box's";
+
+/**
  * How a box action ended (`server/box-actions.ts`): done, refused because a session holds the box (`inUse`), refused
  * otherwise (a step of Podman ended with another exit code), or failed with a fixed kind and a reason for the log.
  */
@@ -194,6 +222,12 @@ export const failedRun = (run: RunResult & { ok: false }): Failed => ({
   failure: run.kind,
   reason: run.reason,
 });
+/** *Create Box* for a project folder whose chat history name another box's project has (`historyFree`). */
+const historyTaken: Failed = {
+  kind: "failed",
+  failure: "sharedHistoryName",
+  reason: outside("another box's project folder has the project folder's chat history name"),
+};
 const noFolder = (why: string): Failed => ({ kind: "failed", failure: "noProjectFolder", reason: outside(why) });
 
 /** How an image build that did not end done ends *Set Up Again*: its fixed reason as the job's. */
@@ -416,11 +450,14 @@ export class BuiltInBoxes {
    * place (each a log line); a link that is there already stays. The rights to read it the own starter sets from
    * inside the box (outside box mode). Never throws.
    */
-  linkHistory(name: string, folder: string): Promise<void> {
+  linkHistory(box: ProjectBox, folder: string): Promise<void> {
+    const { name } = box;
     return this.placeHistoryLink(name, folder, (why) =>
       why === "too long"
         ? logLine`box ${outside(name)}: no history link for a worktree, its path is too long`
-        : logLine`box ${outside(name)}: no history link for a worktree, something else is at its place`,
+        : why === "taken"
+          ? logLine`box ${outside(name)}: no history link for a worktree, something else is at its place`
+          : logLine`box ${outside(name)}: no history link for a worktree, another box's project has its name`,
     );
   }
 
@@ -429,23 +466,22 @@ export class BuiltInBoxes {
    * already stays. When there is none to make, as Claude's name for the folder is too long or something else is at its
    * place, logs the line `said` gives for why. Never throws.
    */
-  private async placeHistoryLink(
-    name: string,
-    folder: string,
-    said: (why: "too long" | "taken") => LogText,
-  ): Promise<void> {
+  private async placeHistoryLink(name: string, folder: string, said: (why: HistoryMissing) => LogText): Promise<void> {
     const history = this.historyLink(name, folder);
     if (history === null) return this.options.log(said("too long"));
+    if (!(await this.historyFree(name, folder))) return this.options.log(said("another box's"));
     const linked = await this.options.data.link(history.target, history.path).catch(() => false);
     if (!linked) this.options.log(said("taken"));
   }
 
   /** The log line of a project folder's history link that `action` (`new`, `renew`) could not make. */
-  private projectLinkSaid(action: "new" | "renew", name: string): (why: "too long" | "taken") => LogText {
+  private projectLinkSaid(action: "new" | "renew", name: string): (why: HistoryMissing) => LogText {
     return (why) =>
       why === "too long"
         ? logLine`box ${outside(action)}: no history link for ${outside(name)}, the project path is too long`
-        : logLine`box ${outside(action)}: no history link for ${outside(name)}, something else is at its place`;
+        : why === "taken"
+          ? logLine`box ${outside(action)}: no history link for ${outside(name)}, something else is at its place`
+          : logLine`box ${outside(action)}: no history link for ${outside(name)}, another box's project has its name`;
   }
 
   /**
@@ -467,9 +503,60 @@ export class BuiltInBoxes {
     }
   }
 
-  /** The record of the box `name`: its port and project folder; null without one (no box made). */
-  recordOf(name: string): Promise<BoxRecord | null> {
-    return this.record(name);
+  /** Whether the box `name` has a record (a box made, also one deleted without its data). */
+  async hasRecord(name: string): Promise<boolean> {
+    return (await this.record(name)) !== null;
+  }
+
+  /**
+   * The kept state of the box `name` for the project folder `project` (null: the neutral box), the one comparison of
+   * a box's owner (B29): a record that names another folder (links resolved on both sides) or the neutral box's for a
+   * project, and a home kept without a readable record, are no project's. Never throws.
+   */
+  async ofProject(name: string, project: string | null): Promise<ProjectBox | NotThisProject> {
+    const record = await this.record(name);
+    if (record !== null && !(await sameFolder(record.project, project)))
+      return { notThis: "otherProject", why: "the box's kept home and record belong to another project folder" };
+    if (record === null && project !== null && (await exists(this.homePath(name))))
+      return { notThis: "keptWithoutRecord", why: "the box's kept home has no record that names its project folder" };
+    return { name, project, record } as ProjectBox;
+  }
+
+  /**
+   * Whether the history name Claude gives the working folder `folder` of a start in the box `box` is free for it
+   * (`historyFree`): else Paseo would read, and on a rewind write, another box's chats as this start's. Never throws.
+   */
+  historyFreeFor(box: ProjectBox, folder: string): Promise<boolean> {
+    return this.historyFree(box.name, folder);
+  }
+
+  /**
+   * Whether the history name Claude gives the folder `folder` is free for the box `name`: no other box's record names
+   * a project folder of the same name (`/code/a-b` and `/code/a/b`), and the daemon user's link of that name, when there
+   * is one, points into no other box's home. Never throws.
+   */
+  private async historyFree(name: string, folder: string): Promise<boolean> {
+    const slug = transcriptsSlug(folder);
+    for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
+      if (other === name) continue;
+      const project = (await this.record(other))?.project ?? null;
+      if (project !== null && transcriptsSlug(project) === slug) return false;
+    }
+    const history = this.historyLink(name, folder);
+    if (history === null) return true;
+    const target = await readlink(history.path).catch(() => null);
+    if (target === null) return true;
+    const owner = this.homeOwner(resolve(dirname(history.path), target));
+    return owner === null || owner === name;
+  }
+
+  /** The box whose home `path` lies in, or null when it lies in none. */
+  private homeOwner(path: string): string | null {
+    const homes = boxHomesOf(this.options.profile);
+    const base = homes ?? boxesFolder(this.options.data);
+    if (!inside(path, base)) return null;
+    const [box = "", below] = path.slice(base.length + 1).split("/");
+    return homes !== null || below === "home" ? box : null;
   }
 
   /**
@@ -523,22 +610,10 @@ export class BuiltInBoxes {
     }
     // A home and record a deleted box kept come back only to their own project folder (B29): never to another's, and
     // a kept home without a record that names this folder to none.
-    if (project !== null) {
-      const kept = await this.record(name);
-      const owner = kept?.project ?? null;
-      if (owner !== null && (await real(owner)) !== project)
-        return {
-          kind: "failed",
-          failure: "otherProjectData",
-          reason: outside("the box's kept home and record belong to another project folder"),
-        };
-      if (owner === null && (await exists(this.homePath(name))))
-        return {
-          kind: "failed",
-          failure: "otherProjectData",
-          reason: outside("the box's kept home has no record that names its project folder"),
-        };
-    }
+    const own = await this.ofProject(name, project);
+    if ("notThis" in own) return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
+    // Nor does one project's chat history become another box's: Claude names some folders alike (B29).
+    if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
     // The profile first: without it nothing is run, no box made (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
@@ -559,7 +634,7 @@ export class BuiltInBoxes {
     if (!("mounts" in rules)) return rules;
 
     const found = project === null ? null : await this.worktreesFolder(name, project);
-    const chosen = await this.port(name, project, found);
+    const chosen = await this.port(own, found);
     if ("kind" in chosen) return chosen;
     const { port, worktrees } = chosen;
 
@@ -958,16 +1033,19 @@ export class BuiltInBoxes {
   /**
    * The box's preview port: the one its record keeps, else the lowest of `PREVIEW_PORTS` no other box keeps, written
    * into its record with the project folder and the worktrees folder it mounts (`claim`). Fails when the project
-   * folder meets another box's, when all ports are taken or the record cannot be written.
+   * folder meets another box's or another box's project has its chat history name (`historyFree`), when all ports are
+   * taken or the record cannot be written.
    */
   private async port(
-    name: string,
-    project: string | null,
+    box: ProjectBox,
     found: string | null,
   ): Promise<{ port: number; worktrees: string | null } | Failed> {
+    const { name, project } = box;
+    const own = box.record;
     const full: Failed = { kind: "failed", failure: "cannotStart", reason: outside("no free preview port") };
     const chosen = this.claim(name, project, found, async (worktrees) => {
-      const own = await this.record(name);
+      // Checked once more on the one chain that writes records: two creations at once never both take the name.
+      if (project !== null && !(await this.historyFree(name, project))) return historyTaken;
       const used = new Set<number>();
       for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
         if (other === name) continue;
@@ -1227,6 +1305,12 @@ async function linkFree(path: string): Promise<boolean> {
       if (errorCode(error) !== "ENOENT" || at === "/") return false;
     }
   }
+}
+
+/** Whether two project folders, either null for none, are the same: both none, or the same with links resolved. */
+async function sameFolder(a: string | null, b: string | null): Promise<boolean> {
+  if (a === null || b === null) return a === b;
+  return (await real(a)) === (await real(b));
 }
 
 /** `folder` with its links resolved; as written, normalized, when it is not there. */

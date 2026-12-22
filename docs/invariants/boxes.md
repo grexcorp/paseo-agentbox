@@ -531,7 +531,14 @@ not mounted, with the same log line. A record `boxes/<name>/box.json` that a *De
 for another project folder (links resolved on both sides), and a kept home with no readable record naming the
 project's folder, end the job `failed` as `another project's box data` with nothing run, made, changed or removed:
 the kept home and port come back only to their own project, never to another project whose folder ends in the same
-name. Then, in this order: exactly `image exists <image>` (a missing image ends the
+name. The start makes the same comparison (`BuiltInBoxes.ofProject`, the one module that hands out a box's kept
+state, as a type only it makes; LW3). A project folder Claude gives the chat history name of a folder another box's
+record names (`/code/a-b` and `/code/a/b`, both `-code-a-b`), or whose history link points into another box's home,
+ends the job `failed` as `chat history name of another box's project` with nothing run, made or changed (checked
+again on the chain that writes records, so two creations at once never both take the name); no history
+link is made where another box's project has its name, at *Set Up Again* either (a log line); a start in a worktree
+whose working folder has such a name starts nothing (LW3).
+Then, in this order: exactly `image exists <image>` (a missing image ends the
 job `refused` before any owner changes), a preview port of 47100 to 47199 (the
 box's own from its record `boxes/<name>/box.json`, else the lowest no other record holds; a record whose port lies
 outside the range counts as none), the home
@@ -647,7 +654,15 @@ Again* runs it from the own image its build made.
   another project's box data with nothing run or changed, also in box mode", "B29: a kept home whose record is
   unreadable or gone is never handed to a project either: Create Box fails as another project's box data, also in box
   mode", "B29: the kept home comes back to its own
-  project also when its record names the folder through a link" (`test/built-in-boxes.test.ts`)
+  project also when its record names the folder through a link", "B29: Create Box refuses a project folder Claude
+  names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was
+  deleted without data, and also in box mode", "B29: two boxes of project folders Claude names alike, created at
+  once: at most one is made, and it alone has the history link" (`test/built-in-boxes.test.ts`)
+- "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
+  folder of the same name has", "B29: a start in a worktree whose chat history name another box's project has starts
+  nothing, and that box's history link stays; the other order refuses Create Box", and over the class: "B29: in any
+  order of Create Box, Delete Box with or without data and starts, for project folders of one name or one chat history
+  name, no project gets another's home, history link or port" (`test/box-ownership.test.ts`)
 - "B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a
   folder of the user's own stays in place of the history link" (`test/built-in-boxes.test.ts`)
 - "B29: a project folder that holds or lies in another box's project folder fails as no project folder with nothing

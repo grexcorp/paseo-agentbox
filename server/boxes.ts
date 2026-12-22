@@ -52,7 +52,7 @@ export type StartPrepared =
   { ok: true; podman: string; inWorktree: boolean } | { ok: false; refusal: StartRefusal; why: LogText };
 
 /** Why a start in a box cannot go on: the program check refused Podman (`programRefused`), or as the own starter says. */
-export type StartRefusal = "outside" | "programRefused" | "otherBox" | "busy" | "notCreated";
+export type StartRefusal = "outside" | "programRefused" | "otherBox" | "sharedHistory" | "busy" | "notCreated";
 
 /** One start in a box, as `Boxes.prepareStart` checks it. */
 export interface StartInBox {
@@ -139,14 +139,18 @@ export class Boxes {
 
   /** Whether box `name` is missing: no record, or its creation marked missing (deleted, or a creation that failed). */
   async missing(name: string): Promise<boolean> {
-    const record = await this.builtIn.recordOf(name);
-    return record === null || (await creationMark(boxStateFolder(this.options.data, name))) === "missing";
+    return (
+      !(await this.builtIn.hasRecord(name)) ||
+      (await creationMark(boxStateFolder(this.options.data, name))) === "missing"
+    );
   }
 
   /**
-   * Everything of a start in a box the boxes check, in this order: a working folder outside the project folder lies in
-   * the worktrees folder the box mounts (its record's; while the box is being created, the one its creation mounts),
-   * Podman passes the program check, the box was made for this project, a missing box gets the creation job of *Create
+   * Everything of a start in a box the boxes check, in this order: the box is this project's (`BuiltInBoxes.ofProject`,
+   * the comparison *Create Box* makes too), a working folder outside the project folder lies in the worktrees folder the
+   * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
+   * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
+   * check, a missing box gets the creation job of *Create
    * Box* (joined when under way; resolves once its mark is written), a worktree's transcripts are linked, and in box
    * mode Paseo's attachment folders are as the box mounts them. `hook`
    * names the start in the log.
@@ -154,7 +158,10 @@ export class Boxes {
   async prepareStart(hook: string, start: StartInBox): Promise<StartPrepared> {
     const { data, daemonEnv, log } = this.options;
     const { box, folder, workdir } = start;
-    const record = await this.builtIn.recordOf(box);
+    const own = await this.builtIn.ofProject(box, folder);
+    if ("notThis" in own)
+      return { ok: false, refusal: "otherBox", why: logLine`the box ${outside(box)}: ${outside(own.why)}` };
+    const { record } = own;
     const mark = await creationMark(boxStateFolder(data, box));
     const missing = record === null || mark === "missing";
     const inWorktree = folder !== null && workdir !== folder && !inside(workdir, folder);
@@ -166,6 +173,13 @@ export class Boxes {
           ok: false,
           refusal: "outside",
           why: logLine`${outside(start.cwd)} lies outside ${outside(folder)} and its worktrees folder`,
+        };
+      // Claude's name for the worktree another box's project has, or its link into another box's home (B29).
+      if (!(await this.builtIn.historyFreeFor(own, workdir)))
+        return {
+          ok: false,
+          refusal: "sharedHistory",
+          why: logLine`another box's project has the chat history name of ${outside(start.cwd)}`,
         };
     }
     const pathValue = daemonEnv.PATH;
@@ -183,12 +197,6 @@ export class Boxes {
             ? logLine`${outside(podman.path)} ${outside(podman.reason)}`
             : logLine`podman cannot start (${outside(podman.code)})`,
       };
-    if (record !== null && record.project !== folder)
-      return {
-        ok: false,
-        refusal: "otherBox",
-        why: logLine`the box ${outside(box)} was made for ${outside(record.project ?? "no project")}`,
-      };
     if (missing) {
       const made = await this.actions.ensure(box, start.projectId, start.projects);
       if (!made.ok)
@@ -200,7 +208,7 @@ export class Boxes {
       log(logLine`${outside(hook)}: the box ${outside(box)} is being created, the start waits for it`);
     }
     // Claude keeps a worktree's transcripts under its working folder's name: Paseo finds them through this link.
-    if (inWorktree) await this.builtIn.linkHistory(box, workdir);
+    if (inWorktree) await this.builtIn.linkHistory(own, workdir);
     // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
     if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
     return { ok: true, podman: podman.path, inWorktree };

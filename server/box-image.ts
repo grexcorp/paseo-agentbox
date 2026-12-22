@@ -289,6 +289,7 @@ const FAILURES: Record<RunFailure, ImageJobFailure> = {
   unavailable: "could not start",
   noProjectFolder: "could not start",
   otherProjectData: "could not start",
+  sharedHistoryName: "could not start",
   imageBuildFailed: BUILD_FAILED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,
   ownBuildFailed: OWN_BUILD_FAILED,
