@@ -252,7 +252,7 @@ fi
 # and would put the unpatched files back for the next worker, and a file the patch does not change could undo what it
 # closes (the patched code imports it). So every file and folder of the packages @getpaseo/server and @getpaseo/plugin
 # (checks.sh, paseo_packages_held), the CLI's program, and every folder from them up to / are root's or the host user's,
-# and closed to group and others unless sticky, as for the Podman socket's folders.
+# and closed to group and others (a sticky folder only above the packages), as for the Podman socket's folders.
 if ! paseo_packages_held "$node" "$server"; then
   case $paseo_held_why in
     plugin) refuse "Box mode found no @getpaseo/plugin for $paseo; nothing was started." ;;
