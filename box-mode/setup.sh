@@ -682,6 +682,10 @@ EOF
 
   trap - EXIT
   printf '%s\n' "Box mode is on: the daemon runs as $DAEMON_UNIT; setup.sh off goes back to $old_unit."
+  # The one step that needs root, which setup leaves to the owner: box mode's network guard (net-guard.sh).
+  if ! systemctl is-active --quiet paseo-box-net-guard.service; then
+    printf '%s\n' "Its network guard is off, so a box can reach the daemon over an address of the host: run sudo $lib/box-mode/net-guard.sh on --user $(id -un) (docs/setup.md, \"Box mode: the network guard\")."
+  fi
 }
 
 main "$@"; exit

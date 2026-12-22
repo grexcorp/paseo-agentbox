@@ -9,6 +9,14 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
 
 ### Changed
 
+- Box mode: a built-in box no longer reaches the daemon or any other service of the host. Rootless Podman's pasta
+  relayed a box's connections to every address of the host, so a daemon listening on `0.0.0.0` answered a box at
+  `host.containers.internal` or the host's own address. Box mode now has a network guard, an nftables rule loaded once
+  with `sudo box-mode/net-guard.sh on --user <you>`; the setup checklist's line *Box mode* is red until it runs, and
+  the setup names the command. The rule matches your user's processes, so your own programs reach the host only over
+  loopback (docs/setup.md, "Box mode: the network guard"). Built-in boxes also run with pasta mapping no address to the
+  host, which needs a pasta release after 9 April 2025. Boxes made before keep their old network until recreated; the
+  guard covers them too (invariant BM34).
 - Box mode runs only Claude and Codex: its setup turns every other provider off in Paseo's config, the box mode
   daemon does not start while another is on or Claude or Codex lacks the guard, and the setup checklist closes every
   start while Paseo lists another provider as on. Before, Paseo asked copilot, opencode, pi and the providers of its

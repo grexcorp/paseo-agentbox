@@ -82,6 +82,7 @@ exec "$@"
     join(standIns, "systemctl"),
     `#!/bin/sh
 printf 'systemctl %s\\n' "$*" >> '${log}'
+[ "$*" = 'is-active --quiet paseo-box-net-guard.service' ] && { [ ! -e '${join(dir, "net-guard-off")}' ]; exit; }
 case "$2" in
   cat) [ "$3" = '${OLD_UNIT}' ] ;;
   is-enabled) [ ! -e '${join(dir, "old-not-enabled")}' ] ;;
@@ -181,11 +182,29 @@ const patchedTexts = (m: Machine) =>
   PATCHED_FILES.map((file) => readFileSync(join(m.server, "dist", "server", file), "utf8"));
 const config = (m: Machine) => readFileSync(join(m.paseoHome, "config.json"), "utf8");
 
+test("B105: setup on ends with the one root step left, the network guard, while its unit is not active", () => {
+  const m = machine();
+  writeFileSync(join(m.dir, "net-guard-off"), "");
+  const r = setup(m, onArgs(m));
+  assert.equal(r.status, 0, r.stderr);
+  const lib = join(m.user, ".local", "lib", "paseo-box");
+  const user = spawnSync("id", ["-un"], { encoding: "utf8" }).stdout.trim();
+  assert.match(
+    r.stdout,
+    new RegExp(
+      `^Box mode is on: .*\\nIts network guard is off, so a box can reach the daemon over an address of the host: run sudo ${lib}/box-mode/net-guard\\.sh on --user ${user} \\(docs/setup\\.md, "Box mode: the network guard"\\)\\.$`,
+      "m",
+    ),
+  );
+});
+
 test("setup: on checks, copies, patches, writes the units, stops the old unit, hands PASEO_HOME over and starts box mode, in that order", () => {
   const m = machine();
   const r = setup(m, onArgs(m));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^Box mode is on: the daemon runs as paseo-box-daemon\.service; /m);
+  // The network guard runs (the stand-in says so): the setup asks nothing more of root.
+  assert.doesNotMatch(r.stdout, /net-guard\.sh/);
   const lib = join(m.user, ".local", "lib", "paseo-box");
   // The copies and the CLI link.
   for (const file of [

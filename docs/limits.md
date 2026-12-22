@@ -196,9 +196,12 @@ boxes"). In such a box:
 - Codex's own sandbox on Linux is unchecked in a box.
 - Processes, threads (Python, Node workers) and `npm` run as before (measured, and checked by invariant B31's test).
 - The box's network is always rootless Podman's pasta, also where `containers.conf` names slirp4netns: a host without
-  pasta (the package `passt`) cannot make a built-in box. `host.containers.internal` and its address 169.254.1.2 reach
-  nothing on the host, and neither does the gateway's address: a service on the host is not reachable from a box this
-  way (invariant BM34).
+  pasta (the package `passt`) of a release after 9 April 2025, which takes `--map-guest-addr none`, cannot start a
+  built-in box (Podman's error says "Invalid address to remap to host: none"); the setup checklist does not check
+  pasta. `host.containers.internal` and its address 169.254.1.2 reach nothing on the host, and neither does the
+  gateway's address. In box mode with its network guard, no address of the host does: a service on the host is not
+  reachable from a box (invariant BM34, [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
+  reaches each of the host's addresses outside loopback where something listens.
 
 ## Box mode: what the kernel must offer
 

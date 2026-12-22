@@ -765,17 +765,25 @@ keeps its `enabled` (never looser than Paseo's schema).
 
 A built-in box reaches none of the daemon's listeners. Its network is rootless Podman's pasta with no address mapped
 to the host (`BOX_NETWORK` in `server/podman-boxes.ts`: `--map-guest-addr none`, `--map-host-loopback none`), in a
-network and PID namespace of its own. With the daemon listening on `0.0.0.0`, no TCP connection from the box to
-loopback, `localhost`, `host.containers.internal`, 169.254.1.2, the host's address, the box's gateway or its name
-servers connects, nor one to a Unix socket the daemon listens on (named or abstract) or to the Podman socket; the box
-sees no process of the daemon and still reaches an address outside. docs/security.md, "Box mode: the boundary
-between daemon and boxes", says what it covers and what not.
+network and PID namespace of its own, and in box mode the network guard on the host (`box-mode/net-guard.sh`) drops
+each new connection of the host user's processes, pasta's among them, to an address of the host other than loopback.
+With the daemon listening on `0.0.0.0` and the guard on, no TCP connection from the box to loopback, `localhost`,
+`host.containers.internal`, 169.254.1.2, any local IPv4 address of the host (`/proc/net/fib_trie`, also those of an
+interface that is down), the box's gateway or its name servers connects, nor one to a Unix socket the daemon listens
+on (named or abstract) or to the Podman socket; the box sees no process of the daemon and still reaches an address
+outside, and the host user's own `paseo` still reaches the daemon. docs/security.md, "Box mode: the boundary between
+daemon and boxes", says what it covers and what not. The guard's script names the unit the setup checklist asks
+about, and refuses without root.
 
 **Test:**
 
 - "BM34 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
   host.containers.internal and its address, nor its Unix sockets, and still reaches the outside" in
-  `test/box-mode/network.test.ts`
+  `test/box-mode/network.test.ts` (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
   on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
   `test/built-in-boxes.test.ts`
+- "B105: net-guard.sh names the unit the setup checklist asks systemd about", "B105: net-guard.sh on and off refuse
+  without root, with one sentence and 78, and a wrong call says how to call it" in `test/net-guard.test.ts`
+- "B105: setup on ends with the one root step left, the network guard, while its unit is not active" in
+  `test/box-mode-setup.test.ts`

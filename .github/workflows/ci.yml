@@ -148,6 +148,19 @@ jobs:
           echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
           XDG_RUNTIME_DIR="$runtime" systemctl --user show-environment > /dev/null
+      # Box mode's network guard (box-mode/net-guard.sh), the one root step of box mode: test/box-mode/network.test.ts
+      # fails without it, since pasta relays a box's connection to every address of the host (docker0's too). Loaded
+      # twice (the second load replaces the first) and checked as root; the tests then show that the runner's own
+      # programs, the host user's, still reach the daemon under it.
+      - name: Box mode's network guard on
+        if: matrix.check == 'box-mode-tests'
+        run: |
+          command -v nft || { sudo apt-get update && sudo apt-get install -y nftables; }
+          sudo sh box-mode/net-guard.sh on --user "$USER"
+          sudo sh box-mode/net-guard.sh on --user "$USER"
+          sudo sh box-mode/net-guard.sh check
+          sh box-mode/net-guard.sh check
+          sudo nft list table inet paseo_box_net_guard
       - run: npm run "$SCRIPT" 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
         shell: bash -o pipefail {0}
         env:
@@ -167,6 +180,15 @@ jobs:
               const data = text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
               console.log(`::error title=${process.env.CHECK} run, last lines::${data}`);
             });'
+      # The way back (docs/setup.md, "Box mode: the network guard"): off removes unit and table, check then says off.
+      - name: Box mode's network guard off
+        if: always() && matrix.check == 'box-mode-tests'
+        run: |
+          sudo sh box-mode/net-guard.sh off
+          # `!` alone does not end a step under `set -e`: each must fail, or the step exits 1.
+          if sudo sh box-mode/net-guard.sh check; then exit 1; fi
+          if sudo nft list table inet paseo_box_net_guard 2> /dev/null; then exit 1; fi
+          if systemctl cat paseo-box-net-guard.service 2> /dev/null; then exit 1; fi
 
   # Box mode's patch (box-mode/apply-patch.mjs) against Paseo's newest stable release and newest nightly, every night
   # only: an early warning that an update would be refused, since the starter starts only a Paseo whose patched
