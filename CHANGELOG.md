@@ -519,3 +519,9 @@ folder `$PASEO_HOME/plugin-data/agentbox`.
   Switchboard part) fails and says in plain words that Agentbox took too long to get it ready, held it back
   and that it can be started again, whatever *When no session can be fetched* says, as it failed before once Paseo
   gave up after 30 seconds: it never starts without its services.
+
+### Fixed
+
+- Agent Vault and Claude account settings are read again by themselves after a failed read; before, new agents could stay
+  without a session or an account, and a removed service could stay in effect, until the next saved change or a restart
+  (invariants S8, C16).

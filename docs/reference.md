@@ -114,7 +114,9 @@ that the document is invalid and keeps the settings it applied last (after a dae
 agents start without a session and without an account), and the settings screen says the settings cannot be
 read and offers *Reload* and *Reset*. When reading the settings failed instead (they may be fine), it offers only
 *Reload*; a reset is made only while the document does not match, so one read again meanwhile is not reset. The
-Claude accounts screen does the same with its document. While the messages settings cannot be read, nothing listens and no
+Claude accounts screen does the same with its document. When the Agent Vault or Claude account settings cannot
+be read, the plugin keeps the settings it applied last and reads them again every 10 seconds until it can; after a daemon
+start there are none yet, so agents start without a session and without an account until then. While the messages settings cannot be read, nothing listens and no
 agent gets a badge; the plugin reads them again every 10 seconds until it can.
 
 ## What a launch gets
