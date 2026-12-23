@@ -265,7 +265,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
   - **Mounts.** The project folder on its own path (the folder itself, never one above it), Paseo's worktrees folder
     of the project on its own path (see *Worktrees* below), the home as `/home/node`,
     and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
-    certificates of the proxy's CA file launches get (of a file set by hand a copy, which changes only with *Set Up Again*;
+    certificates of the proxy's CA file launches get (of a file set by hand a copy, written anew at each *Create Box* and *Set Up Again*;
     one with other content gives none, invariant B29), each only when it is there when the box is made. `paseo.json` gets no mount of its
     own.
   - **Preview.** One port per box from 47100 to 47199, published only on `127.0.0.1` with the same port inside the
