@@ -11,8 +11,8 @@ instead of your token. Both are set per project, by clicking in Paseo's settings
   token to a request on its way out. You choose which services a project may use.
 - **Messages between projects.** Off until you turn them on. An agent asks an agent of another project, only along the
   routes you allow.
-- **Scheduled runs.** For the schedules you switch on, a run with nothing new is archived and a run with news sends you
-  a push. With messages on, agents can set schedules for their own project, within your limits.
+- **Scheduled runs.** For the schedules you switch on and those agents set up, a run with nothing new is archived and a
+  run with news sends you a push. With messages on, agents can set schedules for their own project, within your limits.
 - **Several Claude accounts.** See how much of each account's limits is used, choose an account per project, and let an
   agent move on when one is at its limit.
 
@@ -29,10 +29,10 @@ With Agent Vault connected, each start gets the proxy's address and a session fo
 Sessions are renewed while they are in use, and revoked when you change what the project may use.
 
 *Box mode* is an optional step up. Without it an agent can leave something in its project, such as a program in its Git
-configuration, that Paseo then runs on your computer, outside the box. With it that runs fenced off, and the boxes no
-longer reach your computer's own network addresses.
+configuration, that Paseo then runs on your computer, outside the box. With it such a program is refused or runs only in
+a box, and the boxes no longer reach your computer's own network addresses.
 
-[The guide](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/guide/README.md) explains the parts with pictures
+[The guide](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/guide/README.md) explains the parts with pictures
 and says which of them fit you.
 
 ## Setup
@@ -53,18 +53,18 @@ version of the plugin is built from the same sources without asking again.
 
 For services you also need an Infisical Agent Vault project with a running proxy; for several Claude accounts, a gateway
 of your own that holds their logins. Every step:
-[Setup](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md).
+[Setup](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md).
 
 ## Access and data
 
 - **On your computer.** The plugin runs as the user Paseo runs as, starts Podman, and reads Paseo's list of projects.
   When it creates a project's box, it gives the project's files to the box's user: you no longer write them yourself,
   and files only their owner may read are closed to you ([how to take a project
-  back](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/setup.md#take-a-project-back)).
+  back](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#take-a-project-back)).
 - **What it keeps.** Settings lie in Paseo; the Infisical client ID and secret and the plugin's records lie in its own
   data folder, readable only by that user. The boxes' homes, with logins and chats, lie there too, in box mode in a
   folder you name ([every
-  file](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/reference.md#files-the-plugin-keeps)).
+  file](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/reference.md#files-the-plugin-keeps)).
 - **Where data goes.** To Infisical, when you connect it: the login of the machine identity, and sessions, whose names
   can hold the project's name. Your proxy is asked for its certificate, and your Claude gateway, when you use one, gets
   a very small test question per account. A push goes the way of all of Paseo's pushes and names the project. There is
@@ -76,10 +76,10 @@ of your own that holds their logins. Every step:
 - A session keeps a token from being taken, not from being used wrongly. Give the token itself few rights.
 - The login of Claude or Codex lies in the box, unless Claude runs through a gateway.
 - Without box mode an agent can get past its box through what Paseo runs in the project's folder ([what that
-  is](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/limits.md#boxes-what-paseo-runs-on-the-host)).
+  is](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/limits.md#boxes-what-paseo-runs-on-the-host)).
 - Without box mode every box can read the files attached in Paseo, of all projects.
 - The choice of services per project is a boundary only because the boxes keep the agents apart
-  ([Security](https://github.com/grexcorp/paseo-agentbox/blob/b190-docs-guide/docs/security.md#separation)).
+  ([Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#separation)).
 
 This plugin was developed with the help of AI coding agents and has had no independent review or security audit. It is a
 community plugin, not affiliated with or endorsed by Infisical or Paseo.
